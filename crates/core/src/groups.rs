@@ -198,6 +198,27 @@ impl Core {
             .collect())
     }
 
+    /// The tasks whose sessions could write into `task`'s worktree or worktrees, each with its
+    /// repository if it is a member of `task`, a group's task: `task` itself, the group's task
+    /// of a member, and a group's task's members. Unlike [`Core::kin_ids`], a member's siblings
+    /// are none of them: they write only into worktrees of their own.
+    pub(crate) fn writers_of(&self, task: &Task) -> Result<Vec<(Task, Option<String>)>> {
+        let mut writers = vec![(task.clone(), None)];
+        let group = task.group_task.map(|group| self.store().task_by_id(group));
+        if let Some(head) = group.transpose()?.flatten().filter(|head| !head.archived) {
+            writers.push((head, None));
+        }
+        if self.is_group_task(task) {
+            let members = self.members_of(task)?;
+            writers.extend(
+                members
+                    .into_iter()
+                    .map(|(project, member)| (member, Some(project.name))),
+            );
+        }
+        Ok(writers)
+    }
+
     /// `task` of `project` with every task that goes, is put away and comes back with it: a
     /// group's task first, then each member not removed, with its repository; any other task
     /// alone.
@@ -295,7 +316,9 @@ impl Core {
 }
 
 /// `error`, which one member of a group's task refused, said with its repository: a refusal to
-/// take files back stays one, its reason after the repository's name.
+/// take files back stays one, its reason after the repository's name. The repository comes
+/// first, as the place the reason is about, which is said as `this worktree`; a removal's
+/// refusal puts it last instead (`removing::in_member`), after what would be lost.
 pub(crate) fn in_repository(repository: &str, error: Error) -> Error {
     match error {
         Error::Rewind(reason) => Error::Rewind(format!("in `{repository}`: {reason}")),

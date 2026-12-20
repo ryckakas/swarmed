@@ -444,26 +444,6 @@ impl Core {
         Ok(())
     }
 
-    /// The tasks whose sessions could write into `task`'s worktree or worktrees, each with its
-    /// repository if it is a member of `task`, a group's task: `task` itself, the group's task
-    /// of a member, and a group's task's members.
-    fn writers_of(&self, task: &Task) -> Result<Vec<(Task, Option<String>)>> {
-        let mut writers = vec![(task.clone(), None)];
-        let group = task.group_task.map(|group| self.store().task_by_id(group));
-        if let Some(head) = group.transpose()?.flatten().filter(|head| !head.archived) {
-            writers.push((head, None));
-        }
-        if self.is_group_task(task) {
-            let members = self.members_of(task)?;
-            writers.extend(
-                members
-                    .into_iter()
-                    .map(|(project, member)| (member, Some(project.name))),
-            );
-        }
-        Ok(writers)
-    }
-
     /// Refuses while anything of `task` itself could write into its worktree.
     fn one_quiet(&self, task: &Task) -> Result<()> {
         let sessions = self.store().sessions(task.id)?;
@@ -765,6 +745,62 @@ mod tests {
             files: false,
             resume_at: resume_at.map(String::from),
             commits_since: None,
+        }
+    }
+
+    #[test]
+    fn no_message_goes_to_any_of_a_groups_tasks_while_one_of_their_sessions_is_taken_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = Store::open(&dir.path().join("swarmed.db")).expect("opens");
+        let project = store.project_insert("p", dir.path()).expect("inserts");
+        let task = |(name, slot): (&str, u32), group_task: Option<i64>| {
+            let new = crate::store::NewTask {
+                project_id: project.id,
+                name,
+                branch: name,
+                base_ref: "main",
+                worktree_path: dir.path(),
+                slot,
+                environment: None,
+                branch_made: true,
+                issue: None,
+                tracker_issue: None,
+                fetched_head: None,
+                account: None,
+                group_task,
+            };
+            store.task_insert(&new).expect("inserts")
+        };
+        let group = task(("login", 1), None);
+        let web = task(("web", 2), Some(group.id));
+        let api = task(("api", 3), Some(group.id));
+        let alone = task(("alone", 4), None);
+        let options = crate::SessionOptions::default();
+        let session = |task: &Task| store.session_insert(task.id, &options).expect("inserts").id;
+        let (in_group, in_web, in_api, in_alone) = (
+            session(&group),
+            session(&web),
+            session(&api),
+            session(&alone),
+        );
+        let store = Mutex::new(store);
+        let live = Live::default();
+
+        // What a rewind of the group's task's session holds, as `take_back` holds it: the
+        // group's task and every member (`Core::kin_ids`).
+        let tasks = vec![group.id, web.id, api.id];
+        lock(&live.taking_back).extend(tasks.iter().copied());
+        let held = TakingBack { live: &live, tasks };
+        for id in [in_group, in_web, in_api] {
+            let refused = live.not_taking_back(&store, id).map(drop);
+            assert!(matches!(refused, Err(Error::Rewind(_))), "{refused:?}");
+        }
+        // A task of no group goes on.
+        drop(live.not_taking_back(&store, in_alone).expect("not held"));
+        // Done, every one of them goes on.
+        drop(held);
+        for id in [in_group, in_web, in_api] {
+            drop(live.not_taking_back(&store, id).expect("let go"));
         }
     }
 

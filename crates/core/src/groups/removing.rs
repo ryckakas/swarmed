@@ -133,7 +133,10 @@ async fn members_checked(
 }
 
 /// `error`, refusing to remove a member, as the refusal of group task `task`'s removal: what
-/// would be lost, in the member of repository `repository`.
+/// would be lost, in the member of repository `repository`. The repository comes after the
+/// reason, since the reason says what is lost and the repository where; a refusal to take files
+/// back puts it first instead ([`super::in_repository`]), as the place every reason there is
+/// about.
 fn in_member(error: Error, task: &Task, repository: &str) -> Error {
     match error {
         Error::TaskNotClean { reason, .. } => Error::TaskNotClean {

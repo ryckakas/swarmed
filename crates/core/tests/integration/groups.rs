@@ -2152,6 +2152,46 @@ async fn a_members_own_rewind_is_refused_while_a_group_tasks_session_works() {
 }
 
 #[tokio::test]
+async fn a_turn_names_beside_it_only_the_sessions_that_write_into_its_worktrees() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, _, group) = group_session(&core, &fx).await;
+    let titled = |project: &str, title: &str| {
+        let made = core
+            .session_new(project, "login", &SessionOptions::default())
+            .expect("creates");
+        core.session_rename(made.id, title).expect("renames");
+        made
+    };
+    core.session_rename(group.id, "group").expect("renames");
+    let own = titled("web", "web's own");
+    let sibling = titled("demo", "demo's own");
+    core.session_start(sibling.id, Auth::Subscription)
+        .expect("starts");
+
+    // The group's task's session and the sibling member's own are at work while web's own
+    // takes a turn.
+    at_work(&core, &mut bus, group.id).await;
+    at_work(&core, &mut bus, sibling.id).await;
+    say(&core, &mut bus, own.id, "write: notes.txt = mine").await;
+    let beside = |id: i64| {
+        let turns = core.session_turns(id).expect("lists");
+        let mut named = turns.last().expect("a turn").beside.clone();
+        named.sort();
+        named
+    };
+    // A member's turn names its group's task's session, which writes into its worktree, and
+    // never a sibling's, which cannot.
+    assert_eq!(beside(own.id), ["group"]);
+    assert_eq!(beside(sibling.id), ["group"]);
+    // The group's task's turn names every member's own, since it writes into all of them.
+    assert_eq!(beside(group.id), ["demo's own", "web's own"]);
+    stopped(&core, &mut bus, group.id).await;
+    stopped(&core, &mut bus, sibling.id).await;
+}
+
+#[tokio::test]
 async fn a_members_line_authors_name_the_group_sessions_turns() {
     let fx = fixture();
     let core = core_with_project(&fx).await;

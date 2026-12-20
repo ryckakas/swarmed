@@ -16,8 +16,9 @@
 //! own for that member ([`Paths::group_checkpoints`]), never the member's own, which a Swarmed
 //! that knows nothing of these rows would prune. What such a turn changed is every member's,
 //! each path after its member's folder (`web/src/x.ts`), and a path is read from the member its
-//! folder names. Who else was at work beside a turn counts the sessions of every task that
-//! goes with its own: a group's task and its members.
+//! folder names. Who else was at work beside a turn counts the sessions that could write into
+//! the same worktrees (`Core::writers_of`): a member's group's task's, a group's task's
+//! members', never a member's siblings'.
 //!
 //! Who wrote each line a task's diff adds, a turn of one of its sessions or the time between
 //! turns, is read from the same checkpoints ([`authors`]): nothing more is recorded for it.
@@ -109,9 +110,10 @@ pub struct Turn {
     /// Whether its end was recorded. Without one, its changes are counted up to now: it is
     /// under way, or its agent went without ending it.
     pub ended: bool,
-    /// The titles of the other sessions that were at work while it was, of its task and of
-    /// every task that goes with it (a group's task and its members). What they changed
-    /// meanwhile is in its changes too: a checkpoint cannot tell who wrote a file.
+    /// The titles of the other sessions that were at work while it was and could write into
+    /// the same worktrees: of its task, of a member's group's task, and of a group's task's
+    /// members, never of a member's siblings. What they changed meanwhile is in its changes
+    /// too: a checkpoint cannot tell who wrote a file.
     pub beside: Vec<String>,
 }
 
@@ -450,12 +452,17 @@ impl Others {
 
 impl Core {
     /// The turns of session `id` whose checkpoints are kept, oldest first: the latest
-    /// [`KEPT_TURNS`]. A chat's session has none.
+    /// [`KEPT_TURNS`]. A chat's session has none. What each names beside it are the sessions
+    /// that could write into the same worktrees (`writers_of`): for a member's session, its own
+    /// task's and its group's task's, never a sibling member's.
     pub fn session_turns(&self, id: i64) -> Result<Vec<Turn>> {
         let session = self.session(id)?;
+        let Some(task) = self.store().task_by_id(session.task_id)? else {
+            return Ok(vec![]);
+        };
         let mut by_session = BTreeMap::new();
-        for task in self.kin_ids(session.task_id)? {
-            by_session.extend(self.store().checkpoints_of_task(task)?);
+        for (writer, _) in self.writers_of(&task)? {
+            by_session.extend(self.store().checkpoints_of_task(writer.id)?);
         }
         let own = by_session.remove(&id).unwrap_or_default();
         let now = now_ms();

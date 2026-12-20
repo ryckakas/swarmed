@@ -739,7 +739,7 @@ const MIGRATIONS: &[&str] = &[
         head       TEXT,
         UNIQUE (session_id, message, side, task_id)
     );
-    ALTER TABLE rewinds ADD COLUMN task_id INTEGER REFERENCES tasks(id);
+    ALTER TABLE rewinds ADD COLUMN task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE;
 ",
 ];
 

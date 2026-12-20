@@ -108,9 +108,9 @@ pub(crate) struct Restoring<'a> {
 /// Every worktree is checked before any is written: taken as it is, so that it can be put back,
 /// and refused in the middle of a rebase or a merge, or, with `only_from`, unless it is at that
 /// tree now. Then each is written in turn. If git gives up in one, those written before it are
-/// written back as they were, and it is put as it was ([`left_at`]): whatever stays part-way is
-/// in [`Stopped::left`]. Returns each as it was, in their order. One worktree alone is what a
-/// task's rewind takes back.
+/// written back as they were, and it is put as it was ([`left_at`]): whatever stays part-way,
+/// or at the tree it was written to, is in [`Stopped::left`]. Returns each as it was, in their
+/// order. One worktree alone is what a task's rewind takes back.
 pub(crate) fn restore_all(worktrees: &[Restoring<'_>]) -> std::result::Result<Vec<Taken>, Stopped> {
     let mut checked = Vec::with_capacity(worktrees.len());
     for restoring in worktrees {
@@ -128,10 +128,7 @@ pub(crate) fn restore_all(worktrees: &[Restoring<'_>]) -> std::result::Result<Ve
                 .is_err()
         });
     match (failed, why) {
-        (Some(failed), Some(why)) => Err(Stopped {
-            why,
-            left: undone(worktrees, checked, failed),
-        }),
+        (Some(failed), Some(why)) => Err(undone(worktrees, checked, (failed, why))),
         _ => Ok(checked.into_iter().map(|ready| ready.was).collect()),
     }
 }
@@ -167,14 +164,18 @@ impl<'a> Ready<'a> {
     }
 }
 
-/// Puts the worktrees up to and with `failed`, the one git gave up in, as they were: those
-/// before it were written whole. Says which stay part-way.
-fn undone(worktrees: &[Restoring<'_>], checked: Vec<Ready<'_>>, failed: usize) -> Vec<Left> {
+/// Puts the worktrees up to and with `failed`, the one git gave up in with `why`, as they
+/// were: those before it were written whole. Says which stay part-way or where they went, and,
+/// if the one git gave up in could not be read again, that its files may be left part-way.
+fn undone(
+    worktrees: &[Restoring<'_>],
+    checked: Vec<Ready<'_>>,
+    (failed, why): (usize, Error),
+) -> Stopped {
     let mut left = vec![];
-    for (member, (restoring, ready)) in worktrees.iter().zip(checked).enumerate() {
-        if member > failed {
-            break;
-        }
+    let mut unread = None;
+    let tried = worktrees.iter().zip(checked).enumerate().take(failed + 1);
+    for (member, (restoring, ready)) in tried {
         let Ready {
             repository,
             taking,
@@ -182,16 +183,43 @@ fn undone(worktrees: &[Restoring<'_>], checked: Vec<Ready<'_>>, failed: usize) -
         } = ready;
         // Git writes file by file, and may have written some: they are put as they were.
         drop(taking);
-        let now = left_at(restoring.worktree, restoring.store, &repository, &was.tree);
-        if let Some(now) = now.ok().flatten() {
-            left.push(Left {
-                member,
-                was: was.tree,
-                now,
-            });
+        let retaken = left_at(restoring.worktree, restoring.store, &repository, &was.tree);
+        match left_of((member, failed), (was.tree, restoring.to), retaken) {
+            Ok(found) => left.extend(found),
+            Err(error) => unread = Some(error),
         }
     }
-    left
+    let why = match unread {
+        Some(error) => part_way(&why, &error),
+        None => why,
+    };
+    Stopped { why, left }
+}
+
+/// Where worktree `member` is left, once put back from tree `to` to tree `was`, as `retaken`
+/// says ([`left_at`]): `None` if as it was. One written whole before git gave up in another,
+/// `failed`, is still at `to` if it cannot be read again; the one git gave up in is then
+/// unknown, and what kept it from being read is returned.
+fn left_of(
+    (member, failed): (usize, usize),
+    (was, to): (String, &str),
+    retaken: Result<Option<String>>,
+) -> Result<Option<Left>> {
+    let now = match retaken {
+        Ok(now) => now,
+        Err(_) if member < failed => Some(to.to_string()),
+        Err(error) => return Err(error),
+    };
+    Ok(now.map(|now| Left { member, was, now }))
+}
+
+/// `why` git gave up, with what is not known since: the files of the worktree it gave up in
+/// could not be read again, for `error`, so some may be left part-way.
+fn part_way(why: &Error, error: &Error) -> Error {
+    Error::Rewind(format!(
+        "{why}. The files of that worktree may be left part-way: they could not be read again \
+         to put them as they were ({error})"
+    ))
 }
 
 /// `why`, refusing `restoring`, said with the repository of a group's member.
@@ -213,13 +241,14 @@ impl From<Error> for Stopped {
 pub(crate) struct Stopped {
     /// What refused it, or what git said.
     pub(crate) why: Error,
-    /// What became of the files of each worktree git gave up part-way in that could not be put
-    /// as it was either. Every other is as it was.
+    /// What became of the files of each worktree that could not be put as it was: one git gave
+    /// up part-way in, or one written whole before it that could not be read again. Every other
+    /// is as it was.
     pub(crate) left: Vec<Left>,
 }
 
-/// A worktree whose files are part-way between two trees.
-#[derive(Debug)]
+/// A worktree whose files are part-way between two trees, or at the tree they were written to.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Left {
     /// Which of the worktrees it is, by its place among them.
     pub(crate) member: usize,
@@ -1233,7 +1262,7 @@ mod tests {
         let rebase = api.join(".git/rebase-merge");
         std::fs::create_dir_all(&rebase).expect("test setup");
         let refused = restore_all(&both(None)).expect_err("refused");
-        assert!(refused.left.is_empty());
+        assert_eq!(refused.left, []);
         let said = refused.why.to_string();
         assert!(
             said.starts_with("in `api`: a rebase is under way"),
@@ -1261,6 +1290,103 @@ mod tests {
             assert_eq!(read(repo, "notes.txt").as_deref(), Some("first\n"));
             assert_eq!(read(repo, "new.txt"), None);
         }
+    }
+
+    /// Gives folder `0` back its writing when dropped, so that the test's folder can go.
+    struct Writable(PathBuf);
+
+    impl Drop for Writable {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let writable = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&self.0, writable).ok();
+        }
+    }
+
+    #[test]
+    fn a_worktree_git_gives_up_in_has_those_written_before_it_put_as_they_were() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("test setup");
+        let root = dir.path().canonicalize().expect("test setup");
+        let (web, api) = (committed(&root, "web"), committed(&root, "api"));
+        std::fs::create_dir(api.join("locked")).expect("test setup");
+        std::fs::write(api.join("locked/a.txt"), "first\n").expect("test setup");
+        let (web_store, api_store) = (root.join("stores/web"), root.join("stores/api"));
+        let web_then = take(&web, &web_store).expect("takes").tree;
+        let api_then = take(&api, &api_store).expect("takes").tree;
+        std::fs::write(web.join("notes.txt"), "second\n").expect("writes");
+        std::fs::write(api.join("locked/a.txt"), "second\n").expect("writes");
+        // The second's one change is in a folder git can write nothing in.
+        let locked = Writable(api.join("locked"));
+        let read_only = std::fs::Permissions::from_mode(0o555);
+        std::fs::set_permissions(&locked.0, read_only).expect("test setup");
+        let both = [
+            Restoring {
+                folder: Some("web"),
+                worktree: &web,
+                store: &web_store,
+                to: &web_then,
+                only_from: None,
+            },
+            Restoring {
+                folder: Some("api"),
+                worktree: &api,
+                store: &api_store,
+                to: &api_then,
+                only_from: None,
+            },
+        ];
+
+        let stopped = restore_all(&both).expect_err("git gives up in the second");
+        let said = stopped.why.to_string();
+        assert!(
+            said.starts_with("in `api`: git would not take the files back"),
+            "{said}"
+        );
+        // The first, written whole, is put as it was, and the second was never changed.
+        assert_eq!(stopped.left, []);
+        let read = |repo: &Path, path: &str| std::fs::read_to_string(repo.join(path)).ok();
+        assert_eq!(read(&web, "notes.txt").as_deref(), Some("second\n"));
+        assert_eq!(read(&api, "locked/a.txt").as_deref(), Some("second\n"));
+        drop(locked);
+        let was = restore_all(&both).expect("goes back once it can");
+        assert_eq!(was.len(), 2);
+        assert_eq!(read(&api, "locked/a.txt").as_deref(), Some("first\n"));
+    }
+
+    #[test]
+    fn a_worktree_written_whole_that_cannot_be_read_again_is_left_where_it_went() {
+        let unread = || Err(Error::Rewind("git could not read it".to_string()));
+        let at = |member: usize, now: &str| Left {
+            member,
+            was: "was".to_string(),
+            now: now.to_string(),
+        };
+        // Written whole before git gave up in the second: still at the tree it went to.
+        let first = left_of((0, 1), ("was".to_string(), "to"), unread());
+        assert_eq!(first.expect("known"), Some(at(0, "to")));
+        // The one git gave up in, unread, is not known.
+        assert!(left_of((1, 1), ("was".to_string(), "to"), unread()).is_err());
+        // Read again: as it was, or where it was left.
+        assert_eq!(
+            left_of((0, 1), ("was".to_string(), "to"), Ok(None)).expect("known"),
+            None
+        );
+        let part = left_of(
+            (1, 1),
+            ("was".to_string(), "to"),
+            Ok(Some("mid".to_string())),
+        );
+        assert_eq!(part.expect("known"), Some(at(1, "mid")));
+        let why = Error::Rewind("in `api`: git would not take the files back".to_string());
+        let said = part_way(&why, &Error::Rewind("no index".to_string())).to_string();
+        assert!(
+            said.starts_with(
+                "in `api`: git would not take the files back. The files of that \
+                              worktree may be left part-way"
+            ),
+            "{said}"
+        );
     }
 
     #[test]

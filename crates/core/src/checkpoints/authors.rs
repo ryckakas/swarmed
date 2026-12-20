@@ -27,10 +27,12 @@
 //! another session was at work.
 //!
 //! The lines are read from [`Core::task_diff`]'s own text, so that they are the lines the diff
-//! shows. The file as it is now is hashed into the task's checkpoint store, as a checkpoint
-//! taken now would hold it, without taking the rest of the worktree ([`trees::Reading`]), which
-//! reads a group's task's store of the member as well: Changes reads every open diff again as
-//! an agent works, and nothing else is written, least of all into the repository. A session's
+//! shows. Reading them opens the task's own checkpoint store, made then if it is not there yet
+//! (a member task none of whose own sessions took a checkpoint has none), and hashes the file
+//! as it is now into it, as a checkpoint taken now would hold it, without taking the rest of
+//! the worktree ([`trees::Reading`]), which reads a group's task's store of the member as well:
+//! Changes reads every open diff again as an agent works, and nothing else is written, least of
+//! all into the repository. A session's
 //! place, which picks its colour, counts the member's sessions and its group's task's together,
 //! oldest first.
 
