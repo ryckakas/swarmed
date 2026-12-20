@@ -12,6 +12,7 @@ import type {
     AgentEvent,
     CleanupRun,
     Guide,
+    LinkOpened,
     Project,
     PullFixes,
     Session,
@@ -32,6 +33,7 @@ import {
     configProblemsSaid,
     connect,
     connectWindow,
+    drainLinks,
     heardWhileReading,
     menuChosen,
     type Reading,
@@ -1421,6 +1423,210 @@ describe("unsent messages", () => {
         await api.projectRemove("bonsai-lint", false);
         await useStore.getState().refresh(api);
         expect(useStore.getState().newTaskIssues).toEqual({});
+    });
+});
+
+describe("links", () => {
+    beforeEach(() =>
+        useStore.setState({
+            newTaskDrafts: {},
+            newTaskLinked: {},
+            linkLanded: null,
+            linkAsk: null,
+            draftProject: null,
+        }),
+    );
+
+    /** What a `new` link onto `project`'s box resolves to, with `text` and `ignored`. */
+    const newLink = (
+        text: string,
+        ignored: string[] = [],
+        project: string | null = "storefront",
+    ): LinkOpened => ({
+        target: { kind: "new_task", project, text, agent: "codex", model: null },
+        refused: null,
+        ignored,
+    });
+
+    /**
+     * The sample's api handing over `links` once, recording the name of every call made to it,
+     * so that a test can hold a link to reading alone.
+     */
+    const handing = (links: LinkOpened[]) => {
+        const called: string[] = [];
+        let waiting = links;
+        const base: Api = {
+            ...createMockApi(),
+            linksWaiting: async () => {
+                const taken = waiting;
+                waiting = [];
+                return taken;
+            },
+        };
+        const api = new Proxy(base, {
+            get(target, name, receiver) {
+                const value = Reflect.get(target, name, receiver);
+                if (typeof value !== "function" || typeof name !== "string") {
+                    return value;
+                }
+                return (...args: unknown[]) => {
+                    called.push(name);
+                    return value(...args);
+                };
+            },
+        });
+        return { api, called };
+    };
+
+    it("fill an empty box and open New task on it, sending and making nothing", async () => {
+        const { api, called } = handing([newLink("Add a search box", ["mode"])]);
+        await drainLinks(api);
+        const state = useStore.getState();
+        expect(state.draftProject).toBe("storefront");
+        expect(state.selectedSessionId).toBeNull();
+        expect(state.newTaskDrafts.storefront?.text).toBe("Add a search box");
+        expect(state.newTaskLinked.storefront).toMatchObject({
+            placed: true,
+            agent: "codex",
+            ignored: ["mode"],
+        });
+        // Taking the links and reading the tree are all that is asked of the core.
+        expect(new Set(called)).toEqual(new Set(["linksWaiting", "overview"]));
+    });
+
+    it("never replace what was typed: the link waits beside it, and nothing is sent", async () => {
+        useStore.getState().editNewTaskDraft("storefront", { text: "fix the footer" });
+        const { api, called } = handing([newLink("Add a search box"), newLink("A newer one")]);
+        await drainLinks(api);
+        const state = useStore.getState();
+        expect(state.newTaskDrafts.storefront?.text).toBe("fix the footer");
+        expect(state.newTaskLinked.storefront).toMatchObject({
+            text: "A newer one",
+            placed: false,
+        });
+        expect(new Set(called)).toEqual(new Set(["linksWaiting", "overview"]));
+    });
+
+    it("that wait are taken by replacing, adding below or dismissing", async () => {
+        const { api } = handing([newLink("from a link")]);
+        useStore.getState().editNewTaskDraft("storefront", { text: "typed" });
+        await drainLinks(api);
+        const { takeLink } = useStore.getState();
+        const box = () => useStore.getState().newTaskDrafts.storefront?.text;
+        const held = () => useStore.getState().newTaskLinked.storefront;
+        takeLink("storefront", "below");
+        expect(box()).toBe("typed\n\nfrom a link");
+        expect(held()?.placed).toBe(true);
+        useStore.getState().editNewTaskDraft("storefront", { text: "typed" });
+        const placed = held();
+        if (!placed) {
+            throw new Error("the link is held, placed, once added below");
+        }
+        useStore.setState({ newTaskLinked: { storefront: { ...placed, placed: false } } });
+        takeLink("storefront", "replace");
+        expect(box()).toBe("from a link");
+        useStore.getState().editNewTaskDraft("storefront", { text: "typed again" });
+        takeLink("storefront", "dismiss");
+        expect(box()).toBe("typed again");
+        expect(held()).toBeUndefined();
+    });
+
+    it("go with their repository", async () => {
+        const { api } = handing([newLink("x", [], "bonsai-lint")]);
+        await drainLinks(api);
+        expect(Object.keys(useStore.getState().newTaskLinked)).toEqual(["bonsai-lint"]);
+        await api.projectRemove("bonsai-lint", false);
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().newTaskLinked).toEqual({});
+    });
+
+    it("to a chat fill the chats' box", async () => {
+        const { api } = handing([newLink("hi", [], null)]);
+        await drainLinks(api);
+        expect(useStore.getState().draftProject).toBe(CHATS);
+        expect(useStore.getState().newTaskDrafts[CHATS]?.text).toBe("hi");
+    });
+
+    it("open an open session, and ask before reopening a closed one", async () => {
+        const session = {
+            kind: "session",
+            session_id: 3,
+            project: "storefront",
+            task: "invoice-export",
+        } as const;
+        const { api, called } = handing([
+            { target: { ...session, closed: false }, refused: null, ignored: [] },
+        ]);
+        await drainLinks(api);
+        expect(useStore.getState().selectedSessionId).toBe(3);
+        const closed = { ...session, session_id: 14, closed: true };
+        const asking = handing([{ target: closed, refused: null, ignored: [] }]);
+        await drainLinks(asking.api);
+        expect(useStore.getState().linkAsk).toEqual({
+            target: closed,
+            step: { kind: "reopen", sessionId: 14 },
+        });
+        // Nothing is reopened until the dialog's button is pressed.
+        expect(asking.called).not.toContain("sessionReopen");
+        expect(called).not.toContain("sessionReopen");
+        expect(useStore.getState().selectedSessionId).toBe(3);
+    });
+
+    it("ask before making a session, or bringing a task back", async () => {
+        const target = {
+            kind: "task",
+            project: "storefront",
+            task: "shop-142",
+            put_away: false,
+        } as const;
+        const { api, called } = handing([{ target, refused: null, ignored: [] }]);
+        await drainLinks(api);
+        expect(useStore.getState().linkAsk?.step).toEqual({
+            kind: "new-session",
+            project: "storefront",
+            task: "shop-142",
+        });
+        expect(new Set(called)).toEqual(new Set(["linksWaiting", "overview"]));
+    });
+
+    it("refused are said, and open nothing", async () => {
+        const { api } = handing([
+            { target: null, refused: "no repository named shop", ignored: [] },
+        ]);
+        useStore.setState({ problem: null });
+        await drainLinks(api);
+        expect(useStore.getState().problem).toBe(
+            "Could not open the link: no repository named shop",
+        );
+        expect(useStore.getState().draftProject).toBeNull();
+    });
+
+    it("are taken in the main window as it connects, and when one is waiting", async () => {
+        let told: () => void = () => {};
+        let waiting = [newLink("first")];
+        const api: Api = {
+            ...createMockApi(),
+            linksWaiting: async () => {
+                const taken = waiting;
+                waiting = [];
+                return taken;
+            },
+            onLinkWaiting: async (listener) => {
+                told = listener;
+                return () => {};
+            },
+        };
+        const box = () => useStore.getState().newTaskDrafts.storefront?.text;
+        const disconnect = connect(api);
+        await vi.waitFor(() => expect(box()).toBe("first"));
+        waiting = [newLink("second")];
+        told();
+        await vi.waitFor(() =>
+            expect(useStore.getState().newTaskLinked.storefront?.text).toBe("second"),
+        );
+        // What was in the box stays: the second waits beside it.
+        expect(box()).toBe("first");
+        disconnect();
     });
 });
 
