@@ -2505,9 +2505,10 @@ export type AgentEvent =
           description: string | null;
       }
     /**
-     * How full the agent's context window is, reported after a turn and after a compaction.
-     * `max` is the window measured against: the lower one auto-compaction uses where one
-     * applies, so the share is how near compaction is. `compact_at` is the count Claude Code
+     * How full the agent's context window is, reported after a turn and after a compaction,
+     * and by Claude Code as a run's first turn starts. `max` is the window measured against:
+     * the lower one auto-compaction uses where one applies, so the share is how near
+     * compaction is. `compact_at` is the count Claude Code
      * compacts at, while it compacts by itself; `auto_compact` whether it does, where it says.
      */
     | {
@@ -2518,6 +2519,12 @@ export type AgentEvent =
           compact_at?: number;
           auto_compact?: boolean;
       }
+    /**
+     * How full the context window is as a request of the agent's own goes out, while its turn
+     * runs: Claude Code's, counted from what each request was sent. Published, never stored:
+     * the window's size and breakdown are the last `context_usage`'s, which the next stands for.
+     */
+    | { type: "context_now"; used: number }
     /**
      * The conversation was compacted: summed up to make room. `auto` when the agent did it by
      * itself as its context filled up, else it was asked to (`/compact`); `before` the tokens

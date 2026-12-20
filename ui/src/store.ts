@@ -1076,6 +1076,7 @@ async function readTree(api: Api, set: (change: (state: State) => Partial<State>
  */
 const NEVER_STORED = new Set<AgentEvent["type"]>([
     "text_delta",
+    "context_now",
     "compacting",
     "queue",
     "config_changed",

@@ -45,6 +45,15 @@ notice adds its line under Unreleased.
   later. An older Swarmed on the same data lists a group as a repository it cannot use; the
   member tasks stay ordinary tasks it can use.
 
+### Fixed
+
+- **The context meter moves while Claude Code works.** It showed "–%" through a session's
+  whole first turn, and on later turns stood at the last turn's figure until the turn ended.
+  Now Claude Code is asked how full its context is as its first turn starts, and the figure
+  follows each request it makes as the turn goes on, as Claude Code's own status line does. The
+  card's breakdown stays the one from the last report, with what came since as a part of its
+  own, **Since the last breakdown**.
+
 ## [0.4.34] - 2026-12-19
 
 ### Added

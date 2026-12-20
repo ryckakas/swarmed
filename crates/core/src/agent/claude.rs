@@ -24,10 +24,9 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard,
-    HelperLaunch, McpServerInfo, ModelsAsking, NAMING_INSTRUCTIONS, Namer, Naming,
-    PULL_INSTRUCTIONS, RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision,
-    UsageLimit,
+    COMMIT_INSTRUCTIONS, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard, HelperLaunch,
+    McpServerInfo, ModelsAsking, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
+    RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision, UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -37,6 +36,7 @@ use crate::returned::Taking;
 
 mod apps;
 mod artifacts;
+mod context;
 mod models;
 mod screens;
 mod tokens;
@@ -766,11 +766,15 @@ async fn read_events(
     });
     let mut lines = BufReader::new(stdout).lines();
     let mut point = None;
+    let mut started = false;
     let mut counts = tokens::Counts::default();
     let mut artifacts = artifacts::Calls::default();
     while let Ok(Some(line)) = lines.next_line().await {
         let parsed = serde_json::from_str::<Value>(&line).ok();
-        for question in parsed.as_ref().map_or_else(Vec::new, questions_after) {
+        let questions = parsed
+            .as_ref()
+            .map_or_else(Vec::new, |message| questions_after(message, &mut started));
+        for question in questions {
             asks.send(question).ok();
         }
         let mut new_events = parsed.as_ref().map_or_else(Vec::new, |message| {
@@ -835,17 +839,25 @@ async fn write_commands(
     }
 }
 
-/// What to ask the CLI once it has sent `message`. When it starts, which model and effort it
-/// really runs with, since a default says neither, and what extra usage stands at. After a
-/// turn, the model and effort again, as either can have changed, and how full the context
-/// window has become; after a compaction, how full it is now, which an automatic one in the
-/// middle of a turn changes long before the turn ends. Extra usage again whenever a usage
-/// report says it pays for this turn, which is when its amount moves.
-fn questions_after(message: &Value) -> Vec<Value> {
+/// What to ask the CLI once it has sent `message`. As a turn starts (Claude Code says `init`
+/// with every one), which model and effort it really runs with, since a default says neither,
+/// and what extra usage stands at; at the first of the run, `started` still false, how full
+/// the context window is too (`context.rs`). After a turn, the model and effort again, as
+/// either can have changed, and how full the context window has become; after a compaction,
+/// how full it is now, which an automatic one in the middle of a turn changes long before the
+/// turn ends. Extra usage again whenever a usage report says it pays for this turn, which is
+/// when its amount moves.
+fn questions_after(message: &Value, started: &mut bool) -> Vec<Value> {
     match (kind_of(message, "type"), kind_of(message, "subtype")) {
-        (Some("system"), Some("init")) => vec![settings_request(), usage_request()],
-        (Some("system"), Some("compact_boundary")) => vec![context_request()],
-        (Some("result"), _) => vec![context_request(), settings_request()],
+        (Some("system"), Some("init")) => {
+            let mut asked = vec![settings_request(), usage_request()];
+            if !std::mem::replace(started, true) {
+                asked.push(context::request());
+            }
+            asked
+        }
+        (Some("system"), Some("compact_boundary")) => vec![context::request()],
+        (Some("result"), _) => vec![context::request(), settings_request()],
         (Some("rate_limit_event"), _) if on_extra_usage(message) => vec![usage_request()],
         _ => vec![],
     }
@@ -881,7 +893,7 @@ fn usage_request() -> Value {
 /// is what the context card shows. The `/memory` screen names the auto-memory folder, which
 /// comes before the screen, so that it is kept by the time the screen is shown.
 fn parse_answer(message: &Value) -> Vec<AgentEvent> {
-    let known = parse_context(message)
+    let known = context::answer(message)
         .or_else(|| parse_applied(message))
         .or_else(|| parse_remote_answer(message))
         .or_else(|| parse_background_answer(message));
@@ -1027,45 +1039,6 @@ fn parse_applied(message: &Value) -> Option<AgentEvent> {
     Some(AgentEvent::Applied {
         model: kind_of(applied, "model")?.to_string(),
         effort: kind_of(applied, "effort").map(String::from),
-    })
-}
-
-/// The id of the request that asks how full the context window is.
-const CONTEXT_REQUEST: &str = "swarmed-context";
-
-fn context_request() -> Value {
-    json!({
-        "type": "control_request",
-        "request_id": CONTEXT_REQUEST,
-        "request": { "subtype": "get_context_usage" },
-    })
-}
-
-/// The answer to [`context_request`], if `message` is one.
-fn parse_context(message: &Value) -> Option<AgentEvent> {
-    let response = message.get("response")?;
-    if kind_of(response, "request_id") != Some(CONTEXT_REQUEST) {
-        return None;
-    }
-    let usage = response.get("response")?;
-    let categories = usage.get("categories").and_then(Value::as_array);
-    let category = |c: &Value| ContextCategory {
-        name: str_of(c, "name"),
-        tokens: c.get("tokens").and_then(Value::as_u64).unwrap_or(0),
-        kind: str_of(c, "kind"),
-    };
-    // Near what it compacts, said only while it compacts by itself at all.
-    let auto_compact = usage.get("isAutoCompactEnabled").and_then(Value::as_bool);
-    let compact_at = usage
-        .get("autoCompactThreshold")
-        .and_then(Value::as_u64)
-        .filter(|_| auto_compact == Some(true));
-    Some(AgentEvent::ContextUsage {
-        used: usage.get("totalTokens").and_then(Value::as_u64)?,
-        max: usage.get("maxTokens").and_then(Value::as_u64)?,
-        categories: categories.map_or_else(Vec::new, |c| c.iter().map(category).collect()),
-        compact_at,
-        auto_compact,
     })
 }
 
@@ -1385,7 +1358,10 @@ fn parse_message(message: &Value, pending: &Pending) -> Vec<AgentEvent> {
         }
         "control_request" => vec![parse_control_request(message, pending)],
         "control_cancel_request" => withdraw(message, pending),
-        "stream_event" => text_delta(message).into_iter().collect(),
+        "stream_event" => text_delta(message)
+            .into_iter()
+            .chain(context::now(message))
+            .collect(),
         "rate_limit_event" => vec![parse_rate_limit(message)],
         "result" => vec![AgentEvent::TurnDone {
             is_error: message
@@ -1809,6 +1785,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::agent::ContextCategory;
 
     /// The line `command` is told as, for a command that is told.
     fn line_of(command: AgentCommand, pending: &Pending, requests: &mut u64) -> Value {
@@ -2298,16 +2275,49 @@ mod tests {
         }});
         assert_eq!(parse(&bare), vec![]);
 
-        let asked = |message: Value| questions_after(&message).len();
+        let asked = |message: Value| questions_after(&message, &mut true).len();
         assert_eq!(asked(json!({ "type": "system", "subtype": "init" })), 2);
         assert_eq!(asked(json!({ "type": "result" })), 2);
         assert_eq!(asked(json!({ "type": "assistant" })), 0);
     }
 
     #[test]
+    fn how_full_the_context_is_is_asked_as_a_runs_first_turn_starts_and_not_at_every_start() {
+        let subtypes = |message: &Value, started: &mut bool| -> Vec<Value> {
+            questions_after(message, started)
+                .iter()
+                .filter_map(|question| question.pointer("/request/subtype").cloned())
+                .collect()
+        };
+        let init = json!({ "type": "system", "subtype": "init" });
+        let mut started = false;
+        assert!(subtypes(&init, &mut started).contains(&json!("get_context_usage")));
+        assert!(started);
+        // Claude Code says `init` with every turn: the next turns' ends have said it since.
+        assert!(!subtypes(&init, &mut started).contains(&json!("get_context_usage")));
+        let end = json!({ "type": "result" });
+        assert!(subtypes(&end, &mut started).contains(&json!("get_context_usage")));
+    }
+
+    #[test]
+    fn a_request_of_the_agents_own_moves_the_context_figure_while_its_turn_runs() {
+        let started = json!({
+            "type": "stream_event", "parent_tool_use_id": null,
+            "event": { "type": "message_start", "message": { "usage": {
+                "input_tokens": 3, "cache_creation_input_tokens": 1_200,
+                "cache_read_input_tokens": 52_000, "output_tokens": 1,
+            } } },
+        });
+        assert_eq!(
+            parse(&started),
+            vec![AgentEvent::ContextNow { used: 53_203 }]
+        );
+    }
+
+    #[test]
     fn extra_usage_is_asked_at_the_start_and_whenever_it_pays_for_a_turn() {
         let subtypes = |message: Value| -> Vec<Value> {
-            questions_after(&message)
+            questions_after(&message, &mut true)
                 .iter()
                 .filter_map(|question| question.pointer("/request/subtype").cloned())
                 .collect()
@@ -2631,11 +2641,11 @@ mod tests {
             compact_at: None,
             auto_compact: None,
         };
-        assert_eq!(parse(&answer(CONTEXT_REQUEST)), vec![usage]);
+        assert_eq!(parse(&answer(context::REQUEST_ID)), vec![usage]);
         // The answer to an interrupt, or to anything else, is not shown.
         assert_eq!(parse(&answer("swarmed-1")), vec![]);
         assert_eq!(
-            context_request().pointer("/request/subtype"),
+            context::request().pointer("/request/subtype"),
             Some(&json!("get_context_usage"))
         );
     }
@@ -2644,7 +2654,7 @@ mod tests {
     fn where_the_context_compacts_is_read_only_while_auto_compact_is_on() {
         let answer = |usage: Value| {
             json!({ "type": "control_response", "response": {
-                "subtype": "success", "request_id": CONTEXT_REQUEST, "response": usage,
+                "subtype": "success", "request_id": context::REQUEST_ID, "response": usage,
             }})
         };
         let read = |usage: Value| match parse(&answer(usage)).as_slice() {
@@ -2691,7 +2701,7 @@ mod tests {
                     "session_id": "abc", "compact_metadata": metadata })
         };
         let asked = |message: &Value| -> Vec<Value> {
-            questions_after(message)
+            questions_after(message, &mut true)
                 .iter()
                 .filter_map(|question| question.pointer("/request/subtype").cloned())
                 .collect()
@@ -2759,7 +2769,7 @@ mod tests {
         );
         // Asks nothing: the boundary that follows does.
         assert_eq!(
-            questions_after(&status(json!("compacting"))),
+            questions_after(&status(json!("compacting")), &mut true),
             Vec::<Value>::new()
         );
     }

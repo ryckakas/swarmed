@@ -27,7 +27,14 @@ import { BESIDE_ASKED, BESIDE_REVIEW, BESIDE_TITLE, besideAsked } from "./mockBe
 import { browserApi, MockBrowsers } from "./mockBrowser";
 import { builtinMcpApi } from "./mockBuiltinMcp";
 import { MOCK_COMMANDS, mockQuestions, mockSaid, mockScreen, mockScreenOnly } from "./mockCommands";
-import { mockCompact, mockFill, nearlyFullEvents, sampleContextAfterTurn } from "./mockCompact";
+import {
+    contextCounter,
+    mockCompact,
+    mockFill,
+    nearlyFullEvents,
+    sampleContextAfterTurn,
+    sampleContextAtStart,
+} from "./mockCompact";
 import {
     CONTINUE_MESSAGE,
     MockContinuations,
@@ -232,8 +239,11 @@ import type {
 // it presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
-// turn's tokens as they go (`mockTokens.ts`); on the sample Codex and OpenCode a plain answer
-// and a stopped `slow` say what the turn used only at its end, and nothing counts before.
+// turn's tokens as they go (`mockTokens.ts`), and its context meter moves with each request
+// (`contextCounter` in `mockCompact.ts`), a `slow` turn's for as long as it runs; a session
+// that never reported says how full it is as its first turn starts. On the sample Codex and
+// OpenCode a plain answer and a stopped `slow` say what the turn used only at its end, and
+// nothing counts before.
 //
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
@@ -3997,9 +4007,16 @@ class MockAgent {
         read: number,
     ): Tokens {
         const counts = requestCounts(before, read);
+        // Only the session's own requests fill its context; a sub-agent has its own.
+        const context = parent === null ? contextCounter(this.history(id)) : () => null;
         counts.forEach((count, index) => {
             const at = from + ((to - from) * index) / (counts.length - 1);
-            this.stream(id, countEvent(count, parent), at);
+            const event = countEvent(count, parent);
+            this.stream(id, event, at);
+            const now = context(event);
+            if (now !== null) {
+                this.stream(id, now, at);
+            }
         });
         return counts.at(-1)?.tokens ?? before;
     }
@@ -4070,9 +4087,15 @@ class MockAgent {
         this.workedOn(id);
         const message: AgentEvent = { type: "user_message", text, ...marked(marks) };
         this.publish(id, message, "working");
-        // Claude Code says what it loaded at the start of every turn, not once.
+        // Claude Code says what it loaded at the start of every turn, not once, and is asked
+        // how full its context is at the first.
         if (this.agentOf(id) === "claude") {
             this.later(id, INIT, null, 0.1);
+            const window = this.configure(id, {}).compact_window;
+            const start = sampleContextAtStart(this.history(id), window);
+            if (start !== null) {
+                this.later(id, start, null, 0.15);
+            }
         }
         const said = this.history(id).filter((event) => event.type === "user_message");
         const first = said.length === 1;
@@ -4848,7 +4871,15 @@ class MockAgent {
      */
     private slowCount(id: number): (() => Tokens) | null {
         if (this.saysTokens(id)) {
-            return keepCounting((event) => this.shown(id, event), PACE);
+            const context = contextCounter(this.history(id));
+            const show = (event: AgentEvent) => {
+                this.shown(id, event);
+                const now = context(event);
+                if (now !== null) {
+                    this.shown(id, now);
+                }
+            };
+            return keepCounting(show, PACE);
         }
         return this.saysTotals(id) ? () => ACP_TURN_TOKENS : null;
     }

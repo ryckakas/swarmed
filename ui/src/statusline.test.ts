@@ -16,6 +16,7 @@ import {
     formatTokens,
     movedItem,
     offersCompact,
+    SINCE_BREAKDOWN,
     type StatusSource,
     statusParts,
     tokensUsed,
@@ -172,6 +173,31 @@ describe("the context window", () => {
             "Free space",
             "MCP tools (deferred)",
         ]);
+    });
+
+    it("moves with each request while a turn runs, keeping the last report's window", () => {
+        const now = (used: number): AgentEvent => ({ type: "context_now", used });
+        const said: AgentEvent = { type: "text", text: "Reading the tests." };
+        const events = [usage(29_629), now(41_000), said, now(52_629)];
+        const latest = contextUsage(events);
+        expect(latest?.used).toBe(52_629);
+        expect(latest?.max).toBe(1_000_000);
+        expect(statusParts(["context"], source({ events }))[0]?.text).toBe("5% of 1M");
+        // What came since is a part of its own, out of the free space.
+        const parts = latest ? contextBreakdown(latest) : [];
+        expect(parts.find((part) => part.name === SINCE_BREAKDOWN)?.tokens).toBe(23_000);
+        expect(parts.find((part) => part.name === "Free space")?.tokens).toBe(914_371);
+        // The next report stands for the counts before it.
+        const reported = contextUsage([...events, usage(53_100)]);
+        expect(reported?.used).toBe(53_100);
+        expect(reported?.categories.some((part) => part.name === SINCE_BREAKDOWN)).toBe(false);
+    });
+
+    it("needs a report to measure a count against, and adds no part for one lower", () => {
+        expect(contextUsage([{ type: "context_now", used: 41_000 }])).toBeNull();
+        const lower = contextUsage([usage(29_629), { type: "context_now", used: 29_000 }]);
+        expect(lower?.used).toBe(29_000);
+        expect(lower?.categories).toHaveLength(6);
     });
 
     it("writes token counts the short way", () => {
