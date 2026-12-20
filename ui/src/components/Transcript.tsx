@@ -4,7 +4,7 @@ import { api } from "../api";
 import type { AgentEvent, PullFix, TokenPhase, Tokens } from "../api/types";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
-import { memberPulls, pullNewsOf } from "../groups";
+import { groupTaskOfSession, memberPulls, pullNewsOf } from "../groups";
 import { memoriesRepository } from "../memories";
 import { type Mentioned, mentionedApart } from "../mentions";
 import { TYPED_OUTSIDE, takenInSaid } from "../outside";
@@ -640,7 +640,9 @@ function RewoundLine(props: {
         [item.dropped, turnEnds, toolCalls],
     );
     const messages = item.dropped.filter((one) => one.kind === "user" || one.kind === "peer");
-    const commits = item.putBack ? null : commitsSaid(item.commitsSince, words.terms);
+    // A group task's session took back every member's files, whose commits stay on their own.
+    const group = useStore((state) => groupTaskOfSession(state.projects, sessionId) !== null);
+    const commits = item.putBack ? null : commitsSaid(item.commitsSince, words.terms, group);
     const putBack = () => {
         setPutting(true);
         api.sessionFilesPutBack(sessionId)

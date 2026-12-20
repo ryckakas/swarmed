@@ -114,26 +114,52 @@ export interface CommitTerms {
     commit: string;
     commits: string;
     branch: string;
+    branches: string;
+    repository: string;
 }
 
-const PLAIN_TERMS: CommitTerms = { commit: "commit", commits: "commits", branch: "branch" };
+const PLAIN_TERMS: CommitTerms = {
+    commit: "commit",
+    commits: "commits",
+    branch: "branch",
+    branches: "branches",
+    repository: "repository",
+};
 
 /**
  * What a rewind's line says of commits made since, which stay on the branch, in the style's
- * words (`terms`): "1 seal made since stays on the strain".
+ * words (`terms`): "1 seal made since stays on the strain". A group task's session (`group`)
+ * took back every member's files, whose commits stay each on its own repository's branch: "2
+ * commits made since stay on their branches".
  */
 export function commitsSaid(
     commits: number | null | undefined,
     terms: CommitTerms = PLAIN_TERMS,
+    group = false,
 ): string | null {
     if (!commits) {
         return null;
     }
-    const made =
-        commits === 1
-            ? `1 ${terms.commit} made since stays`
-            : `${commits} ${terms.commits} made since stay`;
-    return `${made} on the ${terms.branch}: only the files went back.`;
+    const one = commits === 1;
+    const made = one
+        ? `1 ${terms.commit} made since stays`
+        : `${commits} ${terms.commits} made since stay`;
+    const where = group
+        ? one
+            ? `its ${terms.repository}'s ${terms.branch}`
+            : `their ${terms.branches}`
+        : null;
+    return `${made} on ${where ?? `the ${terms.branch}`}: only the files went back.`;
+}
+
+/**
+ * What the rewind dialog says of commits before any is counted: they stay on the branch, or for
+ * a group task's session (`group`) each on its own repository's.
+ */
+export function commitsStaySaid(terms: CommitTerms, group: boolean): string {
+    return group
+        ? `Any ${terms.commit} stays on its ${terms.repository}'s ${terms.branch}: only the files go back.`
+        : `Any ${terms.commit} stays on the ${terms.branch}: only the files go back.`;
 }
 
 /** A turn that taking the session back would drop, as "What goes" lists it. */

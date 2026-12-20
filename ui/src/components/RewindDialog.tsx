@@ -3,7 +3,15 @@ import { rewindSession } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, FileChange, RewindCheck, SessionStatus } from "../api/types";
 import {
+    filesByRepository,
+    groupTaskOfSession,
+    type MemberTask,
+    membersOf,
+    type RepositoryFile,
+} from "../groups";
+import {
     commitsSaid,
+    commitsStaySaid,
     filesSaid,
     type Lines,
     linesChanged,
@@ -78,6 +86,7 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
     const askToRewind = useStore((state) => state.askToRewind);
     const events = useStore((state) => state.events[sessionId]);
     const status = useStore((state) => findSession(state.projects, sessionId)?.status ?? null);
+    const members = useGroupMembers(sessionId);
     const choices = useMemo(() => rewindChoices(events ?? []), [events]);
     const [message, setMessage] = useState(rewinding.message ?? choices[0]?.number ?? null);
     const [files, setFiles] = useState(false);
@@ -159,10 +168,27 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
                 <Refused sessionId={sessionId} refused={refused} stoppable={inTurn(status)} />
             )}
             {check !== null && refused === null && (
-                <RewindChoices check={check} files={withFiles} onFiles={setFiles} />
+                <RewindChoices
+                    check={check}
+                    members={members}
+                    files={withFiles}
+                    onFiles={setFiles}
+                />
             )}
         </Dialog>
     );
+}
+
+/**
+ * The members of the group task session `sessionId` works in, whose files its rewind takes back
+ * together, listed by repository; `null` for any other session.
+ */
+function useGroupMembers(sessionId: number): MemberTask[] | null {
+    const projects = useStore((state) => state.projects);
+    return useMemo(() => {
+        const home = groupTaskOfSession(projects, sessionId);
+        return home ? membersOf(projects, home.task.id) : null;
+    }, [projects, sessionId]);
 }
 
 /**
@@ -344,18 +370,22 @@ function MessagePicker(props: {
 
 /**
  * What goes back and what does not: the conversation only, or the files too, which are named
- * with what becomes of each; and what never comes back.
+ * with what becomes of each, by repository for a group task's session (`members`); and what
+ * never comes back.
  */
 function RewindChoices(props: {
     check: RewindCheck;
+    /** The members of the group task the session works in; `null` for any other session. */
+    members: MemberTask[] | null;
     files: boolean;
     onFiles(files: boolean): void;
 }) {
-    const { check, files, onFiles } = props;
+    const { check, members, files, onFiles } = props;
     const words = useWords();
-    const { commit, push, pullRequest, worktree } = words.terms;
+    const { push, pullRequest, worktree } = words.terms;
     const filesOut = check.files_refused;
-    const commits = commitsSaid(check.commits_since, words.terms);
+    const group = members !== null;
+    const commits = commitsSaid(check.commits_since, words.terms, group);
     return (
         <>
             <fieldset className="rewind-ways">
@@ -390,34 +420,58 @@ function RewindChoices(props: {
             {filesOut === null ? (
                 <div className="rewind-files-box">
                     <span className="rewind-files-said">{filesSaid(check.files.length)}</span>
-                    <FilesGoingBack check={check} />
+                    <FilesGoingBack check={check} members={members} />
                 </div>
             ) : (
                 <p className="aside rewind-files-out">The files cannot go back: {filesOut}.</p>
             )}
             <p className="aside rewind-aside">
-                {commits ??
-                    `Any ${commit} stays on the ${words.terms.branch}: only the files go back.`}{" "}
-                Nothing outside the {worktree} comes back: {withArticle(push)},{" "}
-                {withArticle(pullRequest)}, a database, a package installed elsewhere. Files git
-                ignores are left as they are.
+                {commits ?? commitsStaySaid(words.terms, group)} Nothing outside the {worktree}{" "}
+                comes back: {withArticle(push)}, {withArticle(pullRequest)}, a database, a package
+                installed elsewhere. Files git ignores are left as they are.
             </p>
         </>
     );
 }
 
-/** The files that would go back, each by its path with what becomes of it, named up to a few. */
-function FilesGoingBack({ check }: { check: RewindCheck }) {
+/**
+ * The files that would go back, each by its path with what becomes of it, named up to a few: for
+ * a group task's session (`members`) under each repository's name, each path without its folder.
+ */
+function FilesGoingBack({ check, members }: { check: RewindCheck; members: MemberTask[] | null }) {
+    const words = useWords();
     if (check.files.length === 0) {
         return null;
     }
     const named = check.files.slice(0, FILES_NAMED);
     const more = check.files.length - named.length;
+    if (members === null) {
+        return <FileLines files={named.map((file) => ({ file, shown: file.path }))} more={more} />;
+    }
+    const lists = filesByRepository(named, members);
+    return (
+        <>
+            {lists.map(({ repository, files }, at) => (
+                <div key={repository ?? ""} className="rewind-repository">
+                    <span className="rewind-repository-name">
+                        {repository ?? `Outside every ${words.terms.repository}`}
+                    </span>
+                    <FileLines files={files} more={at === lists.length - 1 ? more : 0} />
+                </div>
+            ))}
+        </>
+    );
+}
+
+/** Files that would go back, each by the path shown with what becomes of it, and how many more. */
+function FileLines({ files, more }: { files: RepositoryFile<FileChange>[]; more: number }) {
     return (
         <ul className="rewind-files">
-            {named.map((file) => (
+            {files.map(({ file, shown }) => (
                 <li key={file.path} className="rewind-file">
-                    <span className="rewind-file-path">{file.path}</span>
+                    <span className="rewind-file-path" title={file.path}>
+                        {shown}
+                    </span>
                     <span className="rewind-file-going" data-kind={file.kind}>
                         {GOING[file.kind]}
                     </span>
