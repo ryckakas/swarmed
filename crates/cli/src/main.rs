@@ -643,10 +643,10 @@ impl VersionFlags {
     }
 }
 
-/// Writes one version of the changed file `path` out: text as it is, an image byte for byte,
-/// for sending to a file. What is not written, a file not there, something neither text nor an
-/// image, or an image for a terminal, is said aside in one line, and so is text cut short. A
-/// closed pipe is not an error, as with [`say`].
+/// Writes one version of the file `path` out, a changed one or any of a task's worktree: text as
+/// it is, an image byte for byte, for sending to a file. What is not written, a file not there,
+/// something neither text nor an image, or an image for a terminal, is said aside in one line,
+/// and so is text cut short. A closed pipe is not an error, as with [`say`].
 pub(crate) fn write_version(path: &str, side: VersionSide, version: &FileVersion) {
     let out = |bytes: &[u8]| drop(std::io::stdout().lock().write_all(bytes));
     match version {
@@ -672,6 +672,16 @@ pub(crate) fn write_version(path: &str, side: VersionSide, version: &FileVersion
             ));
         }
     }
+}
+
+/// Prints the file `path` of a task's worktree as [`write_version`] writes one out. One not
+/// there is only said to be so: it may never have been, a path mistyped.
+async fn print_file(core: &Core, (project, name): (&str, &str), path: &str) -> Result<()> {
+    match core.task_file(project, name, path).await?.version {
+        FileVersion::Absent => aside(&format!("{path} is not there")),
+        version => write_version(path, VersionSide::New, &version),
+    }
+    Ok(())
 }
 
 /// Lists the files a task has changed, or prints one file's diff, with who wrote each added
@@ -1906,10 +1916,7 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             project,
             name,
             path,
-        } => {
-            let file = core.task_file(&project, &name, &path).await?;
-            write_version(&path, VersionSide::New, &file.version);
-        }
+        } => print_file(core, (&project, &name), &path).await?,
         TaskCommand::Open {
             project,
             name,

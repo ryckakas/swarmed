@@ -1334,6 +1334,10 @@ async fn a_file_is_read_with_whether_git_ignores_it_and_never_through_a_link_out
     assert_eq!((readme.version, readme.ignored), (text, false));
     let env = core.task_file("demo", "one", ".env").await.expect("reads");
     assert!(env.ignored, "{env:?}");
+    // One deleted or renamed meanwhile is not there, and nothing of it is asked of git.
+    let gone = core.task_file("demo", "one", "no/such.file").await;
+    let gone = gone.expect("reads");
+    assert_eq!((gone.version, gone.ignored), (FileVersion::Absent, true));
     assert!(matches!(
         core.task_file("demo", "one", "elsewhere/secret.txt").await,
         Err(Error::PathOutsideWorktree(_))

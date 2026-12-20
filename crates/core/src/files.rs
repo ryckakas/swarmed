@@ -5,13 +5,17 @@
 //! A file is read as the Changes tab reads a changed one as it is (`versions.rs`): text cut as
 //! a diff is, at a line end; an image as a `data:` address; anything else said by what it is.
 //! Where a changed link is said to be one, here a link is followed, as opening it in the editor
-//! follows it, and one that leads out of the worktree is refused (`inside`).
+//! follows it, and one that leads out of the worktree, or nowhere, is refused (`inside`). A
+//! file not there, deleted or renamed by an agent while it is shown, is said to be absent, as
+//! a deleted one is in Changes; but only where the nearest part of its path that is there
+//! lies inside the worktree, so that nothing is told of what lies beyond a link out.
 //!
 //! With a file comes whether git ignores it: a comment on one of its lines goes to the agent
 //! without the line's text, so that what git keeps out of the repository, such as a `.env`'s
 //! secrets, does not go along. What git cannot say counts as ignored.
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -94,15 +98,45 @@ pub(crate) fn inside(worktree: &Path, path: &str) -> Result<PathBuf> {
     }
 }
 
-/// The file `path` of `worktree` as it really lies on disk, and what it holds: refused if
-/// `path` is empty, or is not there, or leads out of the worktree by its wording or a link.
-fn read_in(worktree: &Path, path: &str) -> Result<(PathBuf, FileVersion)> {
-    if path.is_empty() {
+/// The file `path` of `worktree` as it really lies on disk, and what it holds; none and
+/// [`FileVersion::Absent`] if nothing is there (`gone`). Refused if `path` is empty, or leads
+/// out of the worktree by its wording or a link, or is a link that leads nowhere.
+fn read_in(worktree: &Path, path: &str) -> Result<(Option<PathBuf>, FileVersion)> {
+    if !stays_inside(path) {
         return Err(Error::PathOutsideWorktree(path.to_string()));
     }
-    let real = inside(worktree, path)?;
-    let version = versions::real_file(&real, path)?;
-    Ok((real, version))
+    match inside(worktree, path) {
+        Ok(real) => {
+            let version = versions::real_file(&real, path)?;
+            Ok((Some(real), version))
+        }
+        Err(_) if gone(worktree, path) => Ok((None, FileVersion::Absent)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether nothing is at `at`, as git would see it: a link that leads nowhere is something.
+fn nothing_at(at: &Path) -> bool {
+    std::fs::symlink_metadata(at)
+        .is_err_and(|error| matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+}
+
+/// Whether nothing is at `path` of `worktree`, said only where the nearest part of the path
+/// that is there leads inside the worktree: a folder, or a file where a folder was. Through a
+/// link out, or one that leads nowhere, it is not said, so that whether something is there
+/// tells nothing of what lies outside.
+fn gone(worktree: &Path, path: &str) -> bool {
+    let full = worktree.join(path);
+    if !nothing_at(&full) {
+        return false;
+    }
+    let Some(there) = full.ancestors().find(|at| !nothing_at(at)) else {
+        return false;
+    };
+    match (worktree.canonicalize(), there.canonicalize()) {
+        (Ok(root), Ok(there)) => there.starts_with(root),
+        _ => false,
+    }
 }
 
 /// Whether git ignores the file at `real`, or cannot say.
@@ -132,12 +166,17 @@ impl Core {
     /// Text comes cut as a diff is, an image as a `data:` address, anything else said by what
     /// it is, as [`Core::task_change_version`] gives a changed file as it is; nothing over
     /// [`MAX_IMAGE_MB`](crate::MAX_IMAGE_MB) is read. A link inside the worktree is
-    /// followed. An empty path, one not there, or one out of the worktree by its wording or a
-    /// link, is [`Error::PathOutsideWorktree`].
+    /// followed. A file not there, deleted or renamed meanwhile, is [`FileVersion::Absent`]. An
+    /// empty path, one out of the worktree by its wording or a link, or a link that leads
+    /// nowhere, is [`Error::PathOutsideWorktree`].
     pub async fn task_file(&self, project: &str, task: &str, path: &str) -> Result<TaskFile> {
         let (_, task) = self.task(project, task)?;
         let (real, version) = read_in(&task.worktree_path, path)?;
-        let ignored = ignored(&real).await;
+        // Nothing is there to ask git about, and what git cannot say counts as ignored.
+        let ignored = match real {
+            Some(real) => ignored(&real).await,
+            None => true,
+        };
         Ok(TaskFile { version, ignored })
     }
 
@@ -256,20 +295,32 @@ mod tests {
         link(outside.path(), "elsewhere");
         link(&outside.path().join("secret.txt"), "secret.txt");
         link(&worktree.path().join("src/a.rs"), "a.rs");
+        link(&worktree.path().join("src/gone.rs"), "dangling");
 
         // An absolute path is refused by its wording, even to a file in the worktree.
         let absolute = worktree.path().join("src/a.rs").display().to_string();
         let paths = ["", "../x", "src/../src/a.rs", absolute.as_str()];
-        let links_out = ["elsewhere/secret.txt", "secret.txt", "src/missing.rs"];
-        for refused in paths.into_iter().chain(links_out) {
+        // Through a link out, whether a file is there or not is never told.
+        let links = [
+            "elsewhere/secret.txt",
+            "elsewhere/no.txt",
+            "secret.txt",
+            "dangling",
+        ];
+        for refused in paths.into_iter().chain(links) {
             let read = read_in(worktree.path(), refused);
             let out = matches!(read, Err(Error::PathOutsideWorktree(_)));
             assert!(out, "{refused}: {read:?}");
         }
+        // Nothing there, in a folder of the worktree, gone with its folder, or past a file.
+        for missing in ["src/missing.rs", "gone/x.rs", "src/a.rs/x"] {
+            let read = read_in(worktree.path(), missing).expect("reads");
+            assert_eq!(read, (None, FileVersion::Absent), "{missing}");
+        }
         // A link within the worktree is followed, to the file it leads to.
         let (real, version) = read_in(worktree.path(), "a.rs").expect("reads");
         let file = worktree.path().join("src/a.rs");
-        assert_eq!(real, file.canonicalize().expect("there"));
+        assert_eq!(real, Some(file.canonicalize().expect("there")));
         let text = FileVersion::Text {
             text: "fn a() {}\n".to_string(),
             truncated: false,
