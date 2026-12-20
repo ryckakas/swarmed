@@ -11,6 +11,7 @@ mod commands;
 mod glyph;
 mod inbox;
 mod keys;
+mod links;
 mod menu;
 mod navigation;
 mod notify;
@@ -238,7 +239,8 @@ fn view_response(core: &Core, host: &str, path: &str) -> Response<Cow<'static, [
 }
 
 /// Gives a Tauri app the core, the guard on where its windows may go, what the session windows
-/// hand each other, and the scheme agents' views are served from.
+/// hand each other, the links waiting for the window, and the scheme agents' views are served
+/// from.
 fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     builder
         .plugin(navigation::guard())
@@ -246,6 +248,7 @@ fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         .manage(inbox::InboxPoke::default())
         .manage(update::Updates::default())
         .manage(windows::SessionWindows::default())
+        .manage(links::WaitingLinks::default())
         .on_window_event(windows::window_event)
         .on_permission_request(media_refused)
         .register_uri_scheme_protocol(VIEW_SCHEME, move |_context, request| {
@@ -301,7 +304,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::snapshot_save, commands::snapshot_remove, commands::task_remove,
         commands::task_done, commands::task_descendants_elsewhere, commands::task_undone,
         commands::task_open_editor, commands::task_open_terminal, commands::task_files,
-        commands::task_file, commands::task_open_file, commands::task_open_url, commands::open_link,
+        commands::task_file, commands::task_open_file, commands::task_open_url, commands::open_link, commands::links_waiting,
         commands::task_unpublished, commands::task_commit, commands::task_commit_message, commands::task_pull_message,
         commands::task_push, commands::task_switch, commands::task_pull_draft, commands::task_pull_create,
         commands::task_pull, commands::task_pull_failure, commands::task_pull_check_summaries,
@@ -383,6 +386,18 @@ fn served_without_window() -> bool {
     true
 }
 
+/// Serves Swarmed's tools for reaching other sessions to the agents this app starts, saying on
+/// stderr if it cannot.
+fn serve_session_tools(core: &Arc<Core>) {
+    if let Err(error) = tauri::async_runtime::block_on(async { core.serve_session_tools() }) {
+        writeln!(
+            std::io::stderr().lock(),
+            "Could not start session tools: {error}"
+        )
+        .ok();
+    }
+}
+
 fn main() {
     if served_without_window() {
         return;
@@ -406,13 +421,7 @@ fn main() {
     }
     let core = Arc::new(core);
     // Bind before any restored session starts and is given its helper environment.
-    if let Err(error) = tauri::async_runtime::block_on(async { core.serve_session_tools() }) {
-        writeln!(
-            std::io::stderr().lock(),
-            "Could not start session tools: {error}"
-        )
-        .ok();
-    }
+    serve_session_tools(&core);
     let leaving = Arc::clone(&core);
     let noticing = Arc::clone(&core);
     let resuming = Arc::clone(&core);
@@ -525,6 +534,9 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => bring_forward(app),
+            // A link opened with Swarmed, from anywhere: only macOS hands one over (`links.rs`).
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => links::opened(app, urls),
             _ => {}
         });
 }
