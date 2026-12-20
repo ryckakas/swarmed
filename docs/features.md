@@ -385,6 +385,25 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   only you change, and proposes rules, environments, commands and the secrets it asks for by
   name for your yes.
 
+## Links into Swarmed
+
+- **`swarmed://` links open what they name.** `swarmed://open/REPOSITORY` opens a repository's
+  New task, `swarmed://open/REPOSITORY/TASK` a task's first open session and
+  `swarmed://session/ID` a session, from a note, an issue, a message or a script.
+  `swarmed://new/REPOSITORY?q=TEXT` (`swarmed://new?q=TEXT` for a chat) opens New task with the
+  text in its box, and may choose its agent (`agent=`) and model (`model=`) where they are
+  offered; anything it cannot choose, or does not know, is named under the box.
+- **A link never sends anything.** It starts no agent and makes no task or session. What it puts
+  in New task's box waits for you to read and send, says it came from a link, and is plain text:
+  it makes no mention and attaches nothing. Text you already typed is never replaced: the link's
+  waits beside it, to **Replace** it, **Add below** or **Dismiss**. A closed session, a task put
+  away or one with no open session is asked about first, and nothing changes until you press
+  the step offered: **Reopen**, **Bring back**, **New session**, or **Open** for a session of a
+  task put away. A link never picks supervision.
+- **Copy link.** **Copy link** in a session's header, beside **Export…**, and on a task's row
+  in the sidebar, puts its link on the clipboard. `swarmed link` writes and reads them too: see
+  [Links](command.md#links) in the command's guide.
+
 ## The `swarmed` command
 
 - **The same core and data as the app,** from a terminal, a script or an agent's shell. What it
