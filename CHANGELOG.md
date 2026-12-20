@@ -17,6 +17,12 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **`swarmed://` links into Swarmed.** `swarmed://open/REPOSITORY` and
+  `swarmed://open/REPOSITORY/TASK`, `swarmed://session/ID`, and `swarmed://new/REPOSITORY?q=TEXT`
+  (`swarmed://new?q=TEXT` for a chat) open Swarmed on a repository, a task or a session, or fill
+  New task with a prompt, from a note, an issue, a message or a script. A link never sends
+  anything: its text waits in New task for you to read, and never replaces what you typed. A
+  session's header and a task's row offer Copy link, and `swarmed link` reads and writes links.
 - **Draw on an image before you send it.** An image pasted into the message box, or attached
   from the task's worktree, has Draw on it: arrows, boxes, a pen and text in the palette's
   colours, and a black box, with Undo. Attach puts the drawn version in place of a pasted image,
