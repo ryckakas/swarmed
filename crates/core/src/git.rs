@@ -47,6 +47,21 @@ pub(crate) async fn git_bytes(
     output_of(command(dir, args), args, stdin).await
 }
 
+/// Runs `git <args>` in `dir` as [`git`] does, with what it prints written straight into
+/// `file` and never held in memory: a file's contents, however large.
+pub(crate) async fn git_into(dir: &Path, args: &[&str], file: std::fs::File) -> Result<()> {
+    let child = command(dir, args)
+        .stdin(Stdio::null())
+        .stdout(file)
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let output = child.wait_with_output().await?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(failed(args, &output.stderr))
+}
+
 /// What `command`, which runs `git <args>`, printed. `stdin` is written to it meanwhile, so
 /// that neither pipe fills up and holds the other.
 async fn output_of(mut command: Command, args: &[&str], stdin: Option<Vec<u8>>) -> Result<Vec<u8>> {

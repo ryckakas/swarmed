@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::{Core, git};
 
 /// Diffs longer than this are cut off; nobody reads more, and the UI stays quick.
-const MAX_DIFF_BYTES: usize = 400_000;
+pub(crate) const MAX_DIFF_BYTES: usize = 400_000;
 /// New files larger than this are listed without counting their lines.
 const MAX_COUNTED_BYTES: u64 = 1_000_000;
 
@@ -107,7 +107,7 @@ pub(crate) fn stays_inside(path: &str) -> bool {
 }
 
 /// The commit the task's branch started from. If the base is gone, only uncommitted work shows.
-async fn starting_point(worktree: &Path, base_ref: &str) -> String {
+pub(crate) async fn starting_point(worktree: &Path, base_ref: &str) -> String {
     let merge_base = git::git(worktree, &["merge-base", "HEAD", base_ref]).await;
     merge_base.unwrap_or_else(|_| "HEAD".to_string())
 }

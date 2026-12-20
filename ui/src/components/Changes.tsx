@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import type { FileChange, FileDiff, Project, SkippedFile, Task, Turn } from "../api/types";
+import type {
+    FileChange,
+    FileDiff,
+    FileVersion,
+    Project,
+    SkippedFile,
+    Task,
+    Turn,
+    VersionSide,
+} from "../api/types";
 import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
 import { type ReviewComment, reviewMessage } from "../review";
@@ -15,9 +24,22 @@ import {
     WHOLE,
 } from "../turnChanges";
 import { useWords } from "../useWords";
+import {
+    type CompareMode,
+    MODE_NAMES,
+    modeShown,
+    modesFor,
+    type ShownAs,
+    shownAs,
+    sideThere,
+    type Versions,
+} from "../versions";
 import { DiffLines } from "./DiffRows";
+import { FilePreview } from "./FilePreview";
 import { EditorIcon } from "./IconButton";
+import { ImageCompare } from "./ImageCompare";
 import { Picker } from "./Picker";
+import { Segmented } from "./Segmented";
 
 interface Props {
     project: Project;
@@ -303,6 +325,8 @@ const KIND_MARK = { added: "A", modified: "M", deleted: "D" } as const;
 
 function FileRow({ change, open, onToggle, onOpenFile, target }: FileRowProps) {
     const { folder, name } = splitPath(change.path);
+    // Kept while the row is folded, as the tab keeps which rows are open.
+    const [chosen, setChosen] = useState<CompareMode | null>(null);
     return (
         <div className="change">
             {/* Two buttons side by side: one button cannot hold another. */}
@@ -345,9 +369,87 @@ function FileRow({ change, open, onToggle, onOpenFile, target }: FileRowProps) {
                     <span className="change-open-gap" />
                 )}
             </div>
-            {open && <Diff path={change.path} target={target} />}
+            {open && (
+                <FileBody change={change} target={target} chosen={chosen} onChoose={setChosen} />
+            )}
         </div>
     );
+}
+
+interface FileBodyProps {
+    change: FileChange;
+    target: Target;
+    /** The way chosen to look at the file, kept by its row; `null` for the first offered. */
+    chosen: CompareMode | null;
+    onChoose(mode: CompareMode): void;
+}
+
+/**
+ * An open file: its diff, or another way to look at it chosen above it (`modesFor`): a changed
+ * image compared, a page or Markdown previewed. A PDF, or an image the window does not draw,
+ * offers the system's viewer beside its diff: the version there is, the old one if deleted.
+ */
+function FileBody({ change, target, chosen, onChoose }: FileBodyProps) {
+    const shown = shownAs(change.path);
+    const modes = modesFor(shown, change.kind);
+    const mode = modeShown(modes, chosen);
+    const versions = versionsOf(target, change.path);
+    return (
+        <>
+            {(modes.length > 1 || shown === "viewer") && (
+                <div className="change-modes">
+                    {modes.length > 1 && (
+                        <Segmented
+                            label={`How to show ${change.path}`}
+                            value={mode}
+                            onChange={(value) => {
+                                const picked = modes.find((each) => each === value);
+                                if (picked) {
+                                    onChoose(picked);
+                                }
+                            }}
+                            options={modes.map((each) => [each, MODE_NAMES[each]])}
+                        />
+                    )}
+                    {shown === "viewer" && (
+                        <button
+                            type="button"
+                            className="changes-refresh"
+                            onClick={() => versions.open(sideThere(change.kind))}
+                        >
+                            Open in viewer
+                        </button>
+                    )}
+                </div>
+            )}
+            <ModeBody
+                mode={mode}
+                shown={shown}
+                change={change}
+                target={target}
+                versions={versions}
+            />
+        </>
+    );
+}
+
+/** The file drawn the way chosen: the bodies themselves are `ImageCompare` and `FilePreview`. */
+function ModeBody(props: {
+    mode: CompareMode;
+    shown: ShownAs;
+    change: FileChange;
+    target: Target;
+    versions: Versions;
+}) {
+    const { mode, shown, change, target, versions } = props;
+    if (mode === "diff") {
+        return <Diff path={change.path} target={target} />;
+    }
+    if (mode === "preview") {
+        const kind = shown === "html" ? "html" : "markdown";
+        return <FilePreview path={change.path} kind={kind} versions={versions} />;
+    }
+    return <ImageCompare mode={mode} kind={change.kind} versions={versions} />;
 }
 
 /** A reference that stays the same, so a file without comments is not drawn again. */
@@ -357,6 +459,33 @@ function readDiff(source: Source, path: string): Promise<FileDiff> {
     return source.kind === "task"
         ? api.taskDiff(source.project, source.task, path)
         : api.sessionTurnDiff(source.session, source.message, path);
+}
+
+/** One side of a changed file, as the whole task or one turn changed it. */
+function readVersion(source: Source, path: string, side: VersionSide): Promise<FileVersion> {
+    return source.kind === "task"
+        ? api.taskChangeVersion(source.project, source.task, path, side)
+        : api.sessionTurnVersion(source.session, source.message, path, side);
+}
+
+/** Opens one side of a changed file in the system's viewer. */
+function openVersion(source: Source, path: string, side: VersionSide): Promise<void> {
+    return source.kind === "task"
+        ? api.taskChangeOpen(source.project, source.task, path, side)
+        : api.sessionTurnOpen(source.session, source.message, path, side);
+}
+
+/** How the versions of `path` are read and opened, from where the tab reads its changes. */
+function versionsOf(target: Target, path: string): Versions {
+    const { source, version } = target;
+    return {
+        key: `${sourceKey(source)}:${path}`,
+        version,
+        read: (side) => readVersion(source, path, side),
+        open: (side) => {
+            openVersion(source, path, side).catch(useStore.getState().report);
+        },
+    };
 }
 
 function Diff({ path, target }: { path: string; target: Target }) {

@@ -89,6 +89,12 @@ window, where the view's script hears it through `swarmed.onData`. Nothing is fe
 and the view's policy is unchanged: the frame is handed the JSON the agent sent, and nothing
 else. Only views shown through `show_html` can be updated, not `html-view` blocks in a reply.
 
+A changed HTML file's preview in the Changes tab is shown the same way: the file as it is in the
+worktree is handed over as a view and drawn in the same frame, under the same policy, never in
+the app's origin. Whatever the branch holds runs there as an agent's view would, and loads
+nothing. The file is read, as it was and as it is, by `versions.rs`, which hands the window an
+image only as a `data:` address.
+
 ## Math in replies
 
 Formulas in agents' replies are drawn by KaTeX, whose script, stylesheet and fonts are bundled

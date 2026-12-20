@@ -2557,6 +2557,246 @@ code {
     background: var(--dusk);
 }
 
+/*
+ * A changed file's other ways to be looked at (`ImageCompare`, `FilePreview`), and the choice
+ * between them above them: as wide as the pane shows, at its left however far the diffs scroll.
+ */
+.changes-wide :is(.change-modes, .change-view) {
+    position: sticky;
+    left: 0;
+    width: 100cqi;
+}
+
+.change-modes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4) var(--space-1);
+}
+
+.change-view {
+    padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+/*
+ * Images are drawn on a stage of one height whatever they are, and whether they are read yet,
+ * so nothing moves when they come; a step of the spacing scale, so every layout follows.
+ */
+.image-compare {
+    --compare-stage: calc(var(--space-8) * 8);
+    --checker: var(--space-2);
+}
+
+.compare-sides {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+}
+
+.compare-column {
+    min-width: 0;
+}
+
+.compare-stage {
+    position: relative;
+    height: var(--compare-stage);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--dusk);
+}
+
+.skeleton.compare-skeleton {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+}
+
+/* Where an image is clear, a checkerboard in the theme's own greys shows through. */
+.compare-canvas,
+.compare-over {
+    background:
+        repeating-conic-gradient(var(--raised) 0 25%, var(--panel) 0 50%) 0 0 /
+        calc(var(--checker) * 2) calc(var(--checker) * 2);
+}
+
+.compare-canvas {
+    position: relative;
+    width: fit-content;
+}
+
+/* An image with no size of its own fills the stage instead, kept whole. */
+.compare-canvas:has(> .compare-image:not([data-fitted])) {
+    width: 100%;
+    height: 100%;
+}
+
+.compare-image {
+    display: block;
+    max-width: none;
+    user-select: none;
+}
+
+.compare-image:not([data-fitted]) {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: left top;
+}
+
+/* Both in one box, from its top left corner: the newer over the older, with its own board. */
+.compare-both > .compare-image,
+.compare-over {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.compare-over {
+    width: 100%;
+    height: 100%;
+}
+
+/* A small image drawn larger keeps its pixels as they are, rather than blurred. */
+.compare-canvas[data-enlarged] .compare-image {
+    image-rendering: pixelated;
+}
+
+/*
+ * The swipe's divider is a native slider laid over both images, its thumb drawn as the line
+ * with a knob in its middle. It reaches half a thumb past each edge, so that the thumb's middle
+ * is where the newer image is cut; the stage cuts what reaches past it.
+ */
+.compare-swipe {
+    --thumb: var(--space-6);
+    position: absolute;
+    top: 0;
+    left: calc(var(--thumb) / -2);
+    width: calc(100% + var(--thumb));
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: none;
+    appearance: none;
+    cursor: ew-resize;
+}
+
+.compare-swipe::-webkit-slider-runnable-track {
+    height: 100%;
+    background: none;
+}
+
+.compare-swipe::-webkit-slider-thumb {
+    width: var(--thumb);
+    height: var(--canvas-height);
+    border: 0;
+    background:
+        radial-gradient(circle, var(--focus) 0 5px, transparent 5.5px),
+        linear-gradient(
+            to right,
+            transparent calc(50% - 1px),
+            var(--focus) 0 calc(50% + 1px),
+            transparent 0
+        );
+    appearance: none;
+}
+
+/* Reached with the keyboard, the knob is ringed, in the room the thumb already has. */
+.compare-swipe:focus-visible {
+    outline: none;
+}
+
+.compare-swipe:focus-visible::-webkit-slider-thumb {
+    background:
+        radial-gradient(
+            circle,
+            var(--focus) 0 5px,
+            var(--dusk) 5.5px 7px,
+            var(--focus) 7.5px 9px,
+            transparent 9.5px
+        ),
+        linear-gradient(
+            to right,
+            transparent calc(50% - 1px),
+            var(--focus) 0 calc(50% + 1px),
+            transparent 0
+        );
+}
+
+/* How far the newer image is faded in, between the words for each end. */
+.compare-onion {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.compare-onion input {
+    flex: 1;
+    max-width: calc(var(--space-8) * 8);
+    margin: 0;
+    accent-color: var(--focus);
+}
+
+.compare-said-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-3);
+}
+
+/* A version's name and size, its line's room held while it is read: as tall as its button. */
+.compare-said {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2em;
+    margin-top: var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.compare-said-name {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* In a stage, in place of an image: why there is none. */
+.compare-instead {
+    padding: var(--space-3);
+    color: var(--faint);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+}
+
+/* A changed page or README as it is, below its own note when it was cut. */
+.file-preview-skeleton {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+}
+
+.file-preview-cut {
+    margin-bottom: var(--space-2);
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
+.file-preview-text {
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    user-select: text;
+}
+
 .main {
     display: flex;
     flex-direction: column;

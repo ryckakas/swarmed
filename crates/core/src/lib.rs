@@ -130,6 +130,7 @@ mod trackers;
 mod usage;
 mod usage_copy;
 mod vars;
+mod versions;
 mod views;
 mod watches;
 
@@ -274,6 +275,7 @@ pub use trackers::{
 };
 pub use usage::{ProcessUsage, SessionUsage, Usage, WorktreeUsage};
 pub use usage_copy::UsageAsk;
+pub use versions::{FileVersion, VersionSide};
 pub use views::VIEW_POLICY;
 use views::ViewStore;
 pub use watches::{

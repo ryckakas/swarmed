@@ -25,17 +25,17 @@ use swarmed_core::{
     BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun,
     CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant,
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
-    FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter,
-    IssueList, IssueRef, IssueSource, JiraSite, KeyInput, McpServerInput, McpServerView, Memories,
-    MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList, MouseInput, NewSchedule,
-    NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview,
-    Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
-    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, SideAnswer, SideTurn, SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task,
-    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
-    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
-    Viewport, Watch, hooks,
+    FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail,
+    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, McpServerInput,
+    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
+    MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement,
+    Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
+    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
+    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
+    SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, SignInStart, Skill,
+    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
+    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
+    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -1580,6 +1580,32 @@ pub(crate) async fn task_diff(
     Ok(core.task_diff(&project, &name, &path).await?)
 }
 
+/// A file a task changed, as it was where its branch started or as it is in its worktree.
+#[tauri::command]
+pub(crate) async fn task_change_version(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    path: String,
+    side: VersionSide,
+) -> Command<FileVersion> {
+    Ok(core
+        .task_change_version(&project, &name, &path, side)
+        .await?)
+}
+
+/// Opens a file a task changed in the system's viewer, as it was or as it is.
+#[tauri::command]
+pub(crate) async fn task_change_open(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    path: String,
+    side: VersionSide,
+) -> Command<()> {
+    Ok(core.task_change_open(&project, &name, &path, side).await?)
+}
+
 /// The turns of a session whose checkpoints are kept, oldest first. Off the main thread: it
 /// reads the task's checkpoints.
 #[tauri::command(async)]
@@ -1633,6 +1659,31 @@ pub(crate) async fn session_turn_diff(
     path: String,
 ) -> Command<FileDiff> {
     Ok(core.session_turn_diff(id, message, &path).await?)
+}
+
+/// A file one turn of a session changed, as the turn found it or left it.
+#[tauri::command]
+pub(crate) async fn session_turn_version(
+    core: CoreState<'_>,
+    id: i64,
+    message: usize,
+    path: String,
+    side: VersionSide,
+) -> Command<FileVersion> {
+    Ok(core.session_turn_version(id, message, &path, side).await?)
+}
+
+/// Opens a file one turn of a session changed in the system's viewer, as the turn found it or
+/// left it.
+#[tauri::command]
+pub(crate) async fn session_turn_open(
+    core: CoreState<'_>,
+    id: i64,
+    message: usize,
+    path: String,
+    side: VersionSide,
+) -> Command<()> {
+    Ok(core.session_turn_open(id, message, &path, side).await?)
 }
 
 #[tauri::command(async)]

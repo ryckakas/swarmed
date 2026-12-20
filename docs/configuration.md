@@ -860,6 +860,30 @@ task, as before, or one turn of the session on screen, picked by its message: th
 differ from where the turn began to where it ended, each with its diff. `swarmed session turns`
 and `swarmed session turn-diff` show the same from the command line.
 
+Some files are shown as more than a diff, for the whole task and for one turn alike:
+
+- **Images:** a changed PNG, JPEG, GIF, WebP or SVG is shown as images, its diff one press away:
+  **Side by side**; **Swipe**, the new one over the old up to a divider you drag or move with the
+  arrow keys; and **Onion skin**, the new one over the old with a slider for its opacity. Each
+  version's size is said, in pixels and in bytes, and an added or a deleted image is shown alone.
+  An SVG is drawn as an image, where none of its scripts runs.
+- **Previews:** a changed HTML or Markdown file gets **Preview** beside its diff, of the file as
+  it is now. HTML is shown as an agent's [view](architecture.md#html-views) is, in the same
+  sandboxed frame, and loads nothing: what the page links to (stylesheets, scripts, images) is
+  missing, and the preview says so. Markdown is drawn as a GitHub issue is, its images as links,
+  since a branch can hold anyone's text.
+- **In the system's viewer:** an image in a format the window does not draw (TIFF, HEIC, BMP,
+  AVIF), one too large to show (over 20 MB), and a PDF open in the system's viewer.
+
+A version from where the task's branch started, or from a turn's checkpoint, is on no disk:
+opening it writes a copy for you alone into the system's temporary folder, under the file's own
+name, and nothing into your repository. Only an image or a PDF is opened that way. From the
+command line, `swarmed task changes <repository> <task> <path> --old` writes a file out as it was
+where the task's branch started, and `--new` as it is in the worktree;
+`swarmed session turn-diff <id> <message> <path> --old` or `--new` writes it as the turn found it
+or left it. Text comes as text, an image byte for byte, to send to a file
+(`--old > logo-before.png`), and anything else is said in one line.
+
 - **What is kept:** the files git tracks and the new files it does not ignore, as `git add -A`
   sees them. Files your repository ignores (`node_modules`, `.env`, build output) are never in
   a checkpoint, and neither is a new file git does not track that is over 10 MB: the turn says

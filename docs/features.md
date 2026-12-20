@@ -146,7 +146,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   an answer into the message box, or keep the side chat as a fork. See
   [A side question](coding-agents.md#a-side-question-btw).
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,
-  edits made by shell commands included. See
+  edits made by shell commands included. A changed image is compared side by side, by swipe or
+  as an onion skin, and a changed page or Markdown file is previewed beside its diff. See
   [What a turn changed](configuration.md#what-a-turn-changed).
 - **Take a turn back.** A session goes back to before one of your messages, its files too if
   you choose, and the message waits in the box to be changed and sent again. See

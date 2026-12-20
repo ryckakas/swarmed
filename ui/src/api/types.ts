@@ -1374,6 +1374,26 @@ export interface FileDiff {
     truncated: boolean;
 }
 
+/** Which version of a changed file: as it was, or as it is. */
+export type VersionSide = "old" | "new";
+
+/** One version of a changed file, as the core reads it. */
+export type FileVersion =
+    /** None on that side: the file was added (old side) or deleted (new side). */
+    | { kind: "absent" }
+    /** An image, as a `data:` address the core checked (PNG, JPEG, GIF, WebP or SVG). */
+    | { kind: "image"; address: string; bytes: number }
+    /**
+     * Text, cut at a size as diffs are. `opens` when the system's viewer can show it: a file's
+     * contents with an image's or a PDF's name.
+     */
+    | { kind: "text"; text: string; truncated: boolean; bytes: number; opens: boolean }
+    /**
+     * Anything else, said in words: "a TIFF image", "a binary file", "a link"… `opens` as for
+     * text: a link's name may be an image's, but it is no file's contents.
+     */
+    | { kind: "other"; what: string; bytes: number; opens: boolean };
+
 /**
  * One turn of a session whose checkpoints are kept: a message sent to its agent, and what came
  * of it. The core keeps the latest 50 of each session.

@@ -34,6 +34,7 @@ import type {
     ExportFormat,
     FileChange,
     FileDiff,
+    FileVersion,
     Found,
     GitHubItem,
     GitHubItems,
@@ -321,6 +322,14 @@ export const tauriApi: Api = {
         invoke<TurnChanges>("session_turn_changes", { id, message }),
     sessionTurnDiff: (id, message, path) =>
         invoke<FileDiff>("session_turn_diff", { id, message, path }),
+    taskChangeVersion: (project, name, path, side) =>
+        invoke<FileVersion>("task_change_version", { project, name, path, side }),
+    taskChangeOpen: (project, name, path, side) =>
+        invoke<void>("task_change_open", { project, name, path, side }),
+    sessionTurnVersion: (id, message, path, side) =>
+        invoke<FileVersion>("session_turn_version", { id, message, path, side }),
+    sessionTurnOpen: (id, message, path, side) =>
+        invoke<void>("session_turn_open", { id, message, path, side }),
     sessionRewindCheck: (id, message) =>
         invoke<RewindCheck>("session_rewind_check", { id, message }),
     sessionRewind: (id, message, files) =>

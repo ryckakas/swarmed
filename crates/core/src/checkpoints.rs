@@ -11,7 +11,7 @@
 
 mod trees;
 
-pub(crate) use trees::{Left, Stopped, commits_since, restore};
+pub(crate) use trees::{Left, Stopped, blob, blob_into, commits_since, entry, restore};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ use crate::changes::{FileChange, FileDiff, cut, stays_inside};
 use crate::error::{Error, Result};
 use crate::sessions::{Live, is_busy_status, title_from};
 use crate::store::Store;
+use crate::versions::VersionSide;
 use crate::{Core, Paths, lock};
 
 pub use trees::{MAX_UNTRACKED_BYTES, SkippedFile};
@@ -363,6 +364,28 @@ impl Core {
             let (to, _) = ends.end()?;
             let text = trees::diff(&ends.worktree, &ends.store, (&ends.from, &to), &path)?;
             Ok(cut(text))
+        })
+        .await
+    }
+
+    /// Runs `read` off the runtime on the tree turn `message` of session `id` began at, for
+    /// [`VersionSide::Old`], or ended at, with the worktree and the store to read it from. A
+    /// turn with no end is read from the worktree as it is now, as
+    /// [`Core::session_turn_diff`] compares it.
+    pub(crate) async fn turn_tree_read<T: Send + 'static>(
+        &self,
+        id: i64,
+        message: usize,
+        side: VersionSide,
+        read: impl FnOnce(&Path, &Path, &str) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let ends = self.turn_ends(id, message)?;
+        blocking(move || {
+            let tree = match side {
+                VersionSide::Old => ends.from.clone(),
+                VersionSide::New => ends.end()?.0,
+            };
+            read(&ends.worktree, &ends.store, &tree)
         })
         .await
     }
