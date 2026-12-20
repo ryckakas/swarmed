@@ -13,6 +13,7 @@ import { EnvironmentsDialog } from "./components/EnvironmentsDialog";
 import { InboxDialog } from "./components/InboxDialog";
 import { IssuesDialog } from "./components/IssuesDialog";
 import { LinkDialog } from "./components/LinkDialog";
+import { LinkHeld } from "./components/LinkHeld";
 import { MemoriesDialog } from "./components/MemoriesDialog";
 import { NoteDialog } from "./components/NoteDialog";
 import { OutsideSessionsDialog } from "./components/OutsideSessionsDialog";
@@ -70,6 +71,7 @@ export function App() {
                 {/* The window has no title bar; this strip is what the user drags it by. */}
                 <div className="drag-strip" data-tauri-drag-region />
                 <Problem />
+                <LinkHeld />
                 <StylesheetNotice />
                 {load === "ready" && <UsageNotice />}
                 {load === "loading" && <Splash />}

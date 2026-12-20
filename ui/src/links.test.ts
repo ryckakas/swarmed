@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
 import { plainAgent } from "./api/mockAgents";
-import type { AgentInfo } from "./api/types";
+import type { AgentInfo, LinkOpened } from "./api/types";
 import { CHATS } from "./chats";
 import { elementsIn } from "./elements";
 import { githubIn } from "./githubMentions";
@@ -9,13 +9,19 @@ import {
     type LinkedDraft,
     linkArrived,
     linkAskSaid,
+    linkChoseSaid,
+    linkEmptied,
     linkedMind,
+    linkHeldSaid,
     linkHome,
     linkLeftOut,
+    linkNoteSaid,
     linkShown,
     linkStep,
     linkTaken,
     linkTo,
+    linkUseSaid,
+    linkWhen,
     untokened,
 } from "./links";
 import { mentionedIn } from "./mentions";
@@ -50,11 +56,24 @@ describe("a link arriving in New task's box", () => {
         expect(linkArrived("fix the footer", newer).linked).toEqual({ ...newer, placed: false });
     });
 
-    it("with no text, leaves the box as it is and has nothing to wait with", () => {
+    it("with no text, leaves the box as it is, and picks only into an empty box", () => {
         const empty = { ...LINK, text: " ", agent: "codex" };
+        expect(linkArrived("", empty)).toEqual({ text: "", linked: { ...empty, placed: true } });
+        // Beside typed text, its agent and model would change under the user's own words.
         expect(linkArrived("typed", empty)).toEqual({
             text: "typed",
-            linked: { ...empty, placed: true },
+            linked: { ...empty, placed: false },
+        });
+        expect(linkArrived("typed", { ...empty, agent: null, model: "opus" }).linked?.placed).toBe(
+            false,
+        );
+    });
+
+    it("with neither text nor picks, is placed beside typed text, as it changes nothing", () => {
+        const bare = { ...LINK, text: "" };
+        expect(linkArrived("typed", bare)).toEqual({
+            text: "typed",
+            linked: { ...bare, placed: true },
         });
     });
 
@@ -107,16 +126,71 @@ describe("taking a link that waits", () => {
     it("dismisses it, leaving the box as it is", () => {
         expect(linkTaken("typed", WAITING, "dismiss")).toEqual({ text: "typed", linked: null });
     });
+
+    it("uses only its agent and model, leaving the box as it is, placed", () => {
+        const picks: LinkedDraft = { ...WAITING, text: "", agent: "codex" };
+        expect(linkTaken("typed", picks, "use")).toEqual({
+            text: "typed",
+            linked: { ...picks, placed: true },
+        });
+        expect(linkTaken("typed", WAITING, "use").text).toBe("typed");
+        // One with no text never empties the box, however it is taken.
+        expect(linkTaken("typed", picks, "replace").text).toBe("typed");
+        expect(linkTaken("typed", picks, "below").text).toBe("typed");
+    });
 });
 
 describe("the note of a link under the box", () => {
-    it("shows a placed link while its box holds something, and one that waits", () => {
-        const placed = { ...WAITING, placed: true };
-        expect(linkShown(LINK.text, placed)).toBe("placed");
-        expect(linkShown("", placed)).toBeNull();
-        expect(linkShown("", WAITING)).toBe("waiting");
-        expect(linkShown("", null)).toBeNull();
-        expect(linkShown("", { ...placed, text: "" })).toBe("placed");
+    const placed: LinkedDraft = { ...WAITING, placed: true };
+
+    it("shows a link placed or waiting, and none without one", () => {
+        expect(linkShown(placed)).toBe("placed");
+        expect(linkShown(WAITING)).toBe("waiting");
+        expect(linkShown(null)).toBeNull();
+    });
+
+    it("lets a placed link go once its box is emptied by hand, and only then", () => {
+        expect(linkEmptied(LINK.text, "", placed)).toBe(true);
+        expect(linkEmptied(LINK.text, " \n", placed)).toBe(true);
+        expect(linkEmptied(LINK.text, "Add a search", placed)).toBe(false);
+        // A box that was empty all along, as one opened by a link with no text, keeps its note.
+        expect(linkEmptied("", "", placed)).toBe(false);
+        // What waits beside the box stays, to be taken or dismissed.
+        expect(linkEmptied("typed", "", WAITING)).toBe(false);
+        expect(linkEmptied("typed", "", null)).toBe(false);
+    });
+
+    it("says what came from a link and that nothing was sent, by how it is held", () => {
+        expect(linkNoteSaid(placed, plain)).toBe(
+            "From a link: nothing was sent. Read it before you send it.",
+        );
+        expect(linkNoteSaid({ ...placed, text: "" }, plain)).toBe(
+            "Opened from a link: nothing was sent.",
+        );
+        expect(linkNoteSaid(WAITING, plain)).toBe(
+            "A link brought this, kept apart from what you typed. Nothing was sent.",
+        );
+        const picks = { ...WAITING, text: "", agent: "codex", model: "gpt-9" };
+        expect(linkNoteSaid(picks, plain)).toBe(
+            "A link asks for the agent “codex” and the model “gpt-9”. Nothing is picked until you use it, and nothing was sent.",
+        );
+    });
+
+    it("offers to use what a link with no text asks for", () => {
+        const picks = { agent: "codex", model: "gpt-9" };
+        expect(linkUseSaid(picks, plain)).toBe("Use its agent and model");
+        expect(linkUseSaid({ ...picks, model: null }, plain)).toBe("Use its agent");
+        expect(linkUseSaid({ ...picks, agent: null }, plain)).toBe("Use its model");
+    });
+
+    it("names the agent and model the link chose", () => {
+        expect(linkChoseSaid({ agent: "OpenCode", model: "gemini-3-pro" }, plain)).toEqual([
+            "The link chose the agent “OpenCode” and the model “gemini-3-pro”.",
+        ]);
+        expect(linkChoseSaid({ agent: null, model: "opus" }, plain)).toEqual([
+            "The link chose the model “opus”.",
+        ]);
+        expect(linkChoseSaid({ agent: null, model: null }, plain)).toEqual([]);
     });
 
     it("names what was left out and what is not chosen", () => {
@@ -144,6 +218,7 @@ describe("a link's agent and model", () => {
         expect(linkedMind(link, agents, "claude", null)).toEqual({
             agent: "opencode",
             model: "gemini-3-pro",
+            chose: { agent: "OpenCode", model: "gemini-3-pro" },
             notChosen: [],
         });
     });
@@ -152,6 +227,7 @@ describe("a link's agent and model", () => {
         expect(linkedMind({ agent: "nope", model: "opus" }, agents, "claude", null)).toEqual({
             agent: null,
             model: "opus",
+            chose: { agent: null, model: "opus" },
             notChosen: [{ kind: "agent", agent: "nope" }],
         });
     });
@@ -160,6 +236,7 @@ describe("a link's agent and model", () => {
         expect(linkedMind({ agent: null, model: "gpt-9" }, agents, "claude", null)).toEqual({
             agent: null,
             model: null,
+            chose: { agent: null, model: null },
             notChosen: [{ kind: "model", model: "gpt-9", agent: "Claude Code" }],
         });
     });
@@ -174,6 +251,7 @@ describe("a link's agent and model", () => {
         expect(linkedMind({ agent: null, model: null }, agents, "claude", null)).toEqual({
             agent: null,
             model: null,
+            chose: { agent: null, model: null },
             notChosen: [],
         });
     });
@@ -280,6 +358,70 @@ describe("a link to a place", () => {
         );
         expect(said.title).toBe("shop-142 has no open session");
         expect(said.go).toBe(plain.newSession);
+    });
+});
+
+describe("a link as it comes", () => {
+    const session = {
+        kind: "session",
+        session_id: 14,
+        project: "storefront",
+        task: "dark-mode",
+        closed: true,
+    } as const;
+    const opening: LinkOpened = { target: session, refused: null, ignored: [] };
+
+    it("opens at once while the user is not busy", () => {
+        expect(linkWhen(opening, true)).toBe("now");
+    });
+
+    it("is held while the user is busy, whatever it would open or ask", () => {
+        expect(linkWhen(opening, false)).toBe("hold");
+        const draft = { kind: "new_task", project: null, text: "x", agent: null, model: null };
+        expect(linkWhen({ ...opening, target: { ...draft, kind: "new_task" } }, false)).toBe(
+            "hold",
+        );
+        expect(
+            linkWhen({ ...opening, target: { kind: "repository", project: "shop" } }, false),
+        ).toBe("hold");
+    });
+
+    it("refused, is said at once, as it changes nothing on screen", () => {
+        expect(linkWhen({ target: null, refused: "no session 9", ignored: [] }, false)).toBe("now");
+    });
+
+    it("held, says what it names and that it waits", () => {
+        const waits = "Nothing changes until you show it.";
+        expect(linkHeldSaid(session, plain)).toBe(
+            `A link came in for session 14, in storefront / dark-mode. ${waits}`,
+        );
+        expect(linkHeldSaid({ kind: "repository", project: "shop" }, plain)).toBe(
+            `A link came in for shop. ${waits}`,
+        );
+        const task = { kind: "task", project: "shop", task: "fix", put_away: false } as const;
+        expect(linkHeldSaid(task, plain)).toBe(`A link came in for shop / fix. ${waits}`);
+        const draft = { kind: "new_task", project: "shop", text: "x", agent: null, model: null };
+        expect(linkHeldSaid({ ...draft, kind: "new_task" }, plain)).toBe(
+            `A link came in for a draft in ${plain.startTask}, in shop. ${waits}`,
+        );
+    });
+});
+
+/** The link dialog's source, as text. */
+const LINK_DIALOG = Object.values(
+    import.meta.glob<string>("./components/LinkDialog.tsx", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+    }),
+)[0];
+
+describe("the link dialog", () => {
+    it("has no main button, so the keyboard starts on Not now", () => {
+        // Without one, a dialog starts on its footer's first button: the way out (`DIALOG_STARTS`).
+        expect(LINK_DIALOG).toContain('dismiss="Not now"');
+        expect(LINK_DIALOG).not.toContain("button-primary");
+        expect(LINK_DIALOG).not.toContain("data-dialog-start");
     });
 });
 

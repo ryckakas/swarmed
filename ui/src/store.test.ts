@@ -37,6 +37,7 @@ import {
     heardWhileReading,
     menuChosen,
     type Reading,
+    showHeldLink,
     useStore,
     withEvent,
     withMessageToggled,
@@ -1433,9 +1434,40 @@ describe("links", () => {
             newTaskLinked: {},
             linkLanded: null,
             linkAsk: null,
+            linkHeld: null,
+            linkMoved: false,
             draftProject: null,
         }),
     );
+
+    /** The keyboard while the user types: never idle, and never taken from them. */
+    const busy = () => {
+        const release = vi.fn();
+        return { keyboard: { idle: () => false, release }, release };
+    };
+
+    /**
+     * The keyboard while nothing much has it, recording which box New task showed each time it
+     * was taken, so that a test can say it was taken before the screen changed.
+     */
+    const idle = () => {
+        const showing: (string | null)[] = [];
+        const release = () => showing.push(useStore.getState().draftProject);
+        return { keyboard: { idle: () => true, release }, showing };
+    };
+
+    /** A link to session 14, closed. */
+    const closedSession: LinkOpened = {
+        target: {
+            kind: "session",
+            session_id: 14,
+            project: "storefront",
+            task: "dark-mode",
+            closed: true,
+        },
+        refused: null,
+        ignored: [],
+    };
 
     /** What a `new` link onto `project`'s box resolves to, with `text` and `ignored`. */
     const newLink = (
@@ -1599,6 +1631,107 @@ describe("links", () => {
             "Could not open the link: no repository named shop",
         );
         expect(useStore.getState().draftProject).toBeNull();
+    });
+
+    it("wait while the user is busy: nothing on screen changes, and the newest is held", async () => {
+        const { keyboard, release } = busy();
+        const { api, called } = handing([newLink("first"), newLink("second")]);
+        await drainLinks(api, keyboard);
+        const state = useStore.getState();
+        expect(state.draftProject).toBeNull();
+        expect(state.newTaskDrafts).toEqual({});
+        expect(state.newTaskLinked).toEqual({});
+        expect(state.linkHeld?.target).toMatchObject({ kind: "new_task", text: "second" });
+        // The keyboard stays where the user has it, and nothing is asked of the core.
+        expect(release).not.toHaveBeenCalled();
+        expect(state.linkMoved).toBe(false);
+        expect(new Set(called)).toEqual(new Set(["linksWaiting", "overview"]));
+    });
+
+    it("to a closed session, held while the user is busy, ask nothing until shown", async () => {
+        const { api } = handing([closedSession]);
+        await drainLinks(api, busy().keyboard);
+        expect(useStore.getState().linkAsk).toBeNull();
+        expect(useStore.getState().linkHeld).toEqual(closedSession);
+        showHeldLink(api, idle().keyboard);
+        expect(useStore.getState().linkAsk?.step).toEqual({ kind: "reopen", sessionId: 14 });
+        expect(useStore.getState().linkHeld).toBeNull();
+    });
+
+    it("refused, are said even while the user is busy, and held not", async () => {
+        const { api } = handing([{ target: null, refused: "no session 9", ignored: [] }]);
+        useStore.setState({ problem: null });
+        await drainLinks(api, busy().keyboard);
+        expect(useStore.getState().problem).toBe("Could not open the link: no session 9");
+        expect(useStore.getState().linkHeld).toBeNull();
+    });
+
+    it("held, are shown exactly as they would have opened, or dismissed", async () => {
+        const { api } = handing([newLink("Add a search box")]);
+        await drainLinks(api, busy().keyboard);
+        const { keyboard, showing } = idle();
+        showHeldLink(api, keyboard);
+        const state = useStore.getState();
+        expect(state.draftProject).toBe("storefront");
+        expect(state.newTaskDrafts.storefront?.text).toBe("Add a search box");
+        expect(state.newTaskLinked.storefront?.placed).toBe(true);
+        expect(state.linkHeld).toBeNull();
+        // The keyboard was taken from what had it before New task came, and given to nothing.
+        expect(showing).toEqual([null]);
+        expect(state.linkMoved).toBe(true);
+
+        useStore.setState({ draftProject: null, newTaskDrafts: {}, newTaskLinked: {} });
+        await drainLinks(handing([newLink("another")]).api, busy().keyboard);
+        useStore.getState().dismissHeldLink();
+        expect(useStore.getState().linkHeld).toBeNull();
+        showHeldLink(api, keyboard);
+        expect(useStore.getState().draftProject).toBeNull();
+        expect(useStore.getState().newTaskDrafts).toEqual({});
+    });
+
+    it("that open take the keyboard from what has it first, and give it to nothing", async () => {
+        useStore.setState({ draftProject: "bonsai-lint" });
+        const { keyboard, showing } = idle();
+        await drainLinks(handing([newLink("for storefront")]).api, keyboard);
+        // Taken while New task still showed the other box, so no box keeps it under the text.
+        expect(showing).toEqual(["bonsai-lint"]);
+        expect(useStore.getState().draftProject).toBe("storefront");
+        expect(useStore.getState().linkMoved).toBe(true);
+        // The user's next key or press makes the screen theirs again.
+        useStore.getState().noteUserInput();
+        expect(useStore.getState().linkMoved).toBe(false);
+    });
+
+    it("that open let an older one held go", async () => {
+        await drainLinks(handing([newLink("older")]).api, busy().keyboard);
+        await drainLinks(handing([newLink("newer")]).api, idle().keyboard);
+        expect(useStore.getState().linkHeld).toBeNull();
+        expect(useStore.getState().newTaskDrafts.storefront?.text).toBe("newer");
+    });
+
+    it("placed in a box the user empties are let go, and their note does not come back", async () => {
+        await drainLinks(handing([newLink("Add a search box")]).api);
+        const { editNewTaskDraft } = useStore.getState();
+        editNewTaskDraft("storefront", { text: "Add a search" });
+        expect(useStore.getState().newTaskLinked.storefront?.placed).toBe(true);
+        editNewTaskDraft("storefront", { text: "" });
+        expect(useStore.getState().newTaskLinked.storefront).toBeUndefined();
+        editNewTaskDraft("storefront", { text: "my own words" });
+        expect(useStore.getState().newTaskLinked.storefront).toBeUndefined();
+    });
+
+    it("with no text but an agent wait beside typed text, until used", async () => {
+        useStore.getState().editNewTaskDraft("storefront", { text: "typed" });
+        await drainLinks(handing([newLink("")]).api);
+        const box = () => useStore.getState().newTaskDrafts.storefront?.text;
+        expect(box()).toBe("typed");
+        expect(useStore.getState().newTaskLinked.storefront).toMatchObject({
+            agent: "codex",
+            placed: false,
+        });
+        useStore.getState().takeLink("storefront", "use");
+        expect(box()).toBe("typed");
+        expect(useStore.getState().newTaskLinked.storefront?.placed).toBe(true);
     });
 
     it("are taken in the main window as it connects, and when one is waiting", async () => {

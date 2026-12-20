@@ -161,7 +161,7 @@ function Pane({ sessionId, count, first }: { sessionId: number; count: number; f
  * while it was in another pane or nowhere: so that what is typed goes where the border says,
  * never into another pane (`keyboardTo`). Not when the pane itself was pressed (`pressed`),
  * which may be the start of a selection, nor from anywhere else that has the keyboard, such as
- * the sidebar.
+ * the sidebar, nor when a link opened it (`linkMoved`): a link never gives the keyboard away.
  */
 function useKeyboardFollows(
     pane: RefObject<HTMLDivElement | null>,
@@ -173,7 +173,7 @@ function useKeyboardFollows(
         const here = pane.current;
         const byPress = pressed.current;
         pressed.current = false;
-        if (!(focused && here) || byPress) {
+        if (!(focused && here) || byPress || useStore.getState().linkMoved) {
             return;
         }
         const active = document.activeElement;

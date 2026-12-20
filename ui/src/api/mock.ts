@@ -216,13 +216,15 @@ import type {
 // terminal (`mockHelpers.ts`), `beside` starts a session with `beside` set, which the window
 // shows in a pane after the caller's without taking the focus (`mockBeside.ts`), `crash` has
 // the agent exit with an error, which Go on carries
-// on from, `link new`, `link typed`, `link closed`, `link put away`, `link no session` and
-// `link refused` each hand the app a `swarmed://` link a moment after the turn ends, as if it
-// were clicked outside Swarmed (`mockLinks.ts`): `link new` fills storefront's New task with a
-// draft that names a session, which makes no mention, choosing OpenCode and one of its models
-// and leaving out `mode`; `link typed` is another draft for that box, with a model Claude Code
-// does not offer, so onto what the box holds (type there first, or send `link new` before it)
-// it waits beside it, to replace, add below or dismiss; `link closed` asks to reopen the
+// on from, `link new`, `link typed`, `link picks`, `link closed`, `link put away`, `link no
+// session` and `link refused` each hand the app a `swarmed://` link a moment after the turn
+// ends, as if it were clicked outside Swarmed (`mockLinks.ts`); keep typing in the box and it
+// is held under a notice instead, to show or dismiss: `link new` fills storefront's New task
+// with a draft that names a session, which makes no mention, choosing OpenCode and one of its
+// models and leaving out `mode`; `link typed` is another draft for that box, with a model
+// Claude Code does not offer, so onto what the box holds (type there first, or send `link new`
+// before it) it waits beside it, to replace, add below or dismiss; `link picks` brings only
+// OpenCode and a model, which onto what the box holds wait to be used; `link closed` asks to reopen the
 // sample's closed session in `dark-mode`, `link put away` asks before opening `dark-mode`, put
 // away, and `link no session` before making a session in `shop-142`; `link refused` names a
 // repository the sample lacks, which is said, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames

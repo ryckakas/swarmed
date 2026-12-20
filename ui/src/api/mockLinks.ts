@@ -54,6 +54,22 @@ export const LINK_WORDS: Record<string, SampleLink> = {
             ignored: [],
         },
     },
+    // No draft, only an agent and a model: onto what the box holds, it waits beside it until
+    // its agent and model are used, so neither changes under typed words.
+    "link picks": {
+        url: "swarmed://new/storefront?agent=opencode&model=openrouter/google/gemini-3-pro",
+        opened: {
+            target: {
+                kind: "new_task",
+                project: "storefront",
+                text: "",
+                agent: "opencode",
+                model: "openrouter/google/gemini-3-pro",
+            },
+            refused: null,
+            ignored: [],
+        },
+    },
     // The session the sample's paused schedule goes into, closed.
     "link closed": {
         url: `swarmed://session/${SAMPLE_CLOSED_SESSION.id}`,

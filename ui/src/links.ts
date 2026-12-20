@@ -10,15 +10,20 @@
 // - `swarmed://new/REPO?q=TEXT` (`swarmed://new?q=TEXT` for a chat) fills New task's box for the
 //   user to read and send. Text already in the box is never replaced: the link's waits beside
 //   it, to replace it, add it below or dismiss (`linkArrived`, `linkTaken`). It may preselect
-//   the agent and the model, only where they are offered (`linkedMind`), and never supervision.
+//   the agent and the model, only where they are offered (`linkedMind`), and never supervision;
+//   beside typed text, even a link with no text waits before it picks anything.
 //
 // Nothing a link does sends, starts an agent, makes a task or session, or changes the tree
 // until the user presses a button. Its text is plain: a token that would make a mention, name a
 // pull request, an element or a paste is written so that it no longer is one (`untokened`).
+//
+// A link never gives the keyboard to anything: what it puts on screen waits to be clicked into.
+// One that comes while the user is busy changes nothing on screen: it is held, with a notice to
+// show it or dismiss it (`linkWhen`, `linkHeldSaid`).
 
-import type { AgentInfo, LinkTarget, Project } from "./api/types";
+import type { AgentInfo, LinkOpened, LinkTarget, Project } from "./api/types";
 import { CHATS, placeName } from "./chats";
-import { modelEntry, modelsFor } from "./models";
+import { modelEntry, modelName, modelsFor } from "./models";
 import { firstOpen, type GoStep } from "./palette";
 import { withMessage } from "./pulls";
 import type { Words } from "./wording";
@@ -43,8 +48,9 @@ export interface LinkedDraft {
     /** The parameters the core left out of it, by name. */
     ignored: string[];
     /**
-     * Whether its text went into the box, which held nothing else; otherwise it waits beside
-     * what was typed for the user to replace it, add it below, or dismiss.
+     * Whether its text went into the box, which held nothing else, and its agent and model may
+     * be picked; otherwise it waits beside what was typed for the user to replace it, add it
+     * below or dismiss, or, with no text, to use its agent and model or dismiss.
      */
     placed: boolean;
     /** Which link it was, counted as links come: a newer one counts higher. */
@@ -57,8 +63,11 @@ export interface Linked {
     linked: LinkedDraft | null;
 }
 
-/** What the user does with a link's text that waits beside what they typed. */
-export type LinkTake = "replace" | "below" | "dismiss";
+/**
+ * What the user does with a link that waits beside what they typed: put its text in place of
+ * that or below it, use only its agent and model, or dismiss it.
+ */
+export type LinkTake = "replace" | "below" | "use" | "dismiss";
 
 /** The box a `new` link fills: its repository's, or the chats'. */
 export function linkHome(link: NewLink): string {
@@ -81,19 +90,26 @@ export function untokened(text: string): string {
     return text.replace(TOKEN_LIKE, "($1)");
 }
 
+/** Whether a link asks for an agent or a model. */
+function picks(link: Pick<LinkedDraft, "agent" | "model">): boolean {
+    return link.agent !== null || link.model !== null;
+}
+
 /**
  * What New task's box holds once a `new` link comes, with `typed` in it. An empty box takes the
  * link's text, marked as placed; one with something typed keeps it, and the link waits beside
- * it, in the place of any that waited there before. A link with no text has nothing to wait
- * with: it is placed, and the box keeps what it holds.
+ * it, in the place of any that waited there before. A link with no text leaves the box as it
+ * is: beside typed text it waits too if it asks for an agent or a model, which would otherwise
+ * change under the user's own words; else it is placed, as there is nothing it could change.
  */
 export function linkArrived(typed: string, link: Omit<LinkedDraft, "placed">): Linked {
     const text = untokened(link.text);
     const held = { ...link, text };
+    const typedSomething = typed.trim() !== "";
     if (text.trim() === "") {
-        return { text: typed, linked: { ...held, placed: true } };
+        return { text: typed, linked: { ...held, placed: !(typedSomething && picks(held)) } };
     }
-    if (typed.trim() === "") {
+    if (!typedSomething) {
         return { text, linked: { ...held, placed: true } };
     }
     return { text: typed, linked: { ...held, placed: false } };
@@ -101,33 +117,74 @@ export function linkArrived(typed: string, link: Omit<LinkedDraft, "placed">): L
 
 /**
  * What New task's box holds once the user takes a link that waits beside `typed`: its text in
- * place of what was typed, or below it, either way placed; or dismissed, which leaves the box
- * as it is and the link gone.
+ * place of what was typed, or below it, or only its agent and model, each placed; or dismissed,
+ * which leaves the box as it is and the link gone. A link with no text never empties the box.
  */
 export function linkTaken(typed: string, linked: LinkedDraft, how: LinkTake): Linked {
-    switch (how) {
-        case "replace":
-            return { text: linked.text, linked: { ...linked, placed: true } };
-        case "below":
-            return { text: withMessage(typed, linked.text), linked: { ...linked, placed: true } };
-        case "dismiss":
-            return { text: typed, linked: null };
+    if (how === "dismiss") {
+        return { text: typed, linked: null };
     }
+    const placed = { ...linked, placed: true };
+    if (how === "use" || linked.text.trim() === "") {
+        return { text: typed, linked: placed };
+    }
+    const text = how === "replace" ? linked.text : withMessage(typed, linked.text);
+    return { text, linked: placed };
 }
 
-/**
- * How the note under the box shows a link held beside it: placed, waiting, or not at all, once
- * the box it was placed in has been emptied by hand.
- */
-export function linkShown(typed: string, linked: LinkedDraft | null): "placed" | "waiting" | null {
+/** How the note under the box shows a link held beside it: placed, waiting, or not at all. */
+export function linkShown(linked: LinkedDraft | null): "placed" | "waiting" | null {
     if (linked === null) {
         return null;
     }
-    if (!linked.placed) {
-        return "waiting";
+    return linked.placed ? "placed" : "waiting";
+}
+
+/**
+ * Whether a link placed in a box is let go as the user edits it from `before` to `after`: once
+ * they empty by hand a box that held something, the note from the link is done, and does not
+ * come back over what they type next.
+ */
+export function linkEmptied(before: string, after: string, linked: LinkedDraft | null): boolean {
+    return linked?.placed === true && before.trim() !== "" && after.trim() === "";
+}
+
+/** An agent and a model in a sentence, each quoted where given: `the agent “x” and the model “y”`. */
+function picksSaid(agent: string | null, model: string | null, words: Words): string {
+    const named = [
+        ...(agent === null ? [] : [`the ${words.terms.agent} “${agent}”`]),
+        ...(model === null ? [] : [`the ${words.terms.model} “${model}”`]),
+    ];
+    return named.join(" and ");
+}
+
+/**
+ * What the note under the box says first of a link held beside it. Placed: that the box's text
+ * came from a link, or with no text that New task was opened by one, and that nothing was sent.
+ * Waiting: that its text is kept apart from what was typed, or with no text, what it asks for
+ * and that nothing is picked until it is used.
+ */
+export function linkNoteSaid(linked: LinkedDraft, words: Words): string {
+    const blank = linked.text.trim() === "";
+    if (linked.placed) {
+        return blank
+            ? "Opened from a link: nothing was sent."
+            : "From a link: nothing was sent. Read it before you send it.";
     }
-    const emptied = typed.trim() === "" && linked.text.trim() !== "";
-    return emptied ? null : "placed";
+    if (!blank) {
+        return "A link brought this, kept apart from what you typed. Nothing was sent.";
+    }
+    const asked = picksSaid(linked.agent, linked.model, words);
+    return `A link asks for ${asked}. Nothing is picked until you use it, and nothing was sent.`;
+}
+
+/** The button that uses only a waiting link's agent and model, by what it asks for. */
+export function linkUseSaid(linked: Pick<LinkedDraft, "agent" | "model">, words: Words): string {
+    const { agent, model } = words.terms;
+    if (linked.agent !== null && linked.model !== null) {
+        return `Use its ${agent} and ${model}`;
+    }
+    return `Use its ${linked.agent === null ? model : agent}`;
 }
 
 /** What a link to a place does at once: open a session, or a repository's New task. */
@@ -251,12 +308,20 @@ export type NotChosen =
     | { kind: "agent"; agent: string }
     | { kind: "model"; model: string; agent: string };
 
+/** The agent and model a link chose, by the names they are shown by; `null` for none chosen. */
+export interface LinkChose {
+    agent: string | null;
+    model: string | null;
+}
+
 /** What a link's agent and model come to in New task: what is chosen, and what is not. */
 export interface LinkedMind {
     /** The agent to choose; `null` to leave the one chosen. */
     agent: string | null;
     /** The model to choose on that agent, by its value; `null` to leave it as it is. */
     model: string | null;
+    /** Those, by the names they are shown by, for the note. */
+    chose: LinkChose;
     notChosen: NotChosen[];
 }
 
@@ -277,16 +342,28 @@ export function linkedMind(
     const notChosen: NotChosen[] =
         link.agent !== null && listed === undefined ? [{ kind: "agent", agent: link.agent }] : [];
     const runs = agents.find((one) => one.id === (listed?.id ?? chosen));
+    const list = modelsFor(runs, account);
     let model: string | null = null;
     if (link.model !== null) {
-        const list = modelsFor(runs, account);
         const known = list.models.length > 0;
         model = known ? (modelEntry(list, link.model)?.value ?? null) : link.model;
         if (model === null) {
             notChosen.push({ kind: "model", model: link.model, agent: runs?.name ?? chosen });
         }
     }
-    return { agent: listed?.id ?? null, model, notChosen };
+    const chose = {
+        agent: listed?.name ?? null,
+        model: model === null ? null : modelName(list, model),
+    };
+    return { agent: listed?.id ?? null, model, chose, notChosen };
+}
+
+/** The line under the note of a link placed in the box that names what it chose; none for nothing. */
+export function linkChoseSaid(chose: LinkChose, words: Words): string[] {
+    if (chose.agent === null && chose.model === null) {
+        return [];
+    }
+    return [`The link chose ${picksSaid(chose.agent, chose.model, words)}.`];
 }
 
 /** One thing a link asked for that is not chosen, with why, in the style's words. */
@@ -314,6 +391,39 @@ export function linkLeftOut(ignored: string[], notChosen: NotChosen[], words: Wo
             ? []
             : [`Not chosen: ${listed(notChosen.map((one) => notChosenSaid(one, words)))}.`]),
     ];
+}
+
+/** What the window does with a link as it comes: open it now, or hold it for the user. */
+export type LinkWhen = "now" | "hold";
+
+/**
+ * Whether a link is opened as it comes or held, with the keyboard `idle` (`focusIsIdle`): one
+ * that would change what is shown, or ask about it, waits while the user is busy (something
+ * typed, the terminal or a control has the keyboard), so that it neither moves what they work
+ * on nor takes their next key; it is shown when they ask. One refused only says so, at once.
+ */
+export function linkWhen(opened: LinkOpened, idle: boolean): LinkWhen {
+    const changes = opened.target !== null && opened.refused === null;
+    return changes && !idle ? "hold" : "now";
+}
+
+/** What a link names, in the words of the notice that holds it. */
+function linkNamed(target: LinkTarget, words: Words): string {
+    switch (target.kind) {
+        case "new_task":
+            return `a draft in ${words.startTask}, in ${placeName(linkHome(target), words)}`;
+        case "repository":
+            return placeName(target.project, words);
+        case "task":
+            return `${placeName(target.project, words)} / ${target.task}`;
+        case "session":
+            return `${words.session} ${target.session_id}, in ${placeName(target.project, words)} / ${target.task}`;
+    }
+}
+
+/** What the notice of a link held while the user was busy says: what it names, and that it waits. */
+export function linkHeldSaid(target: LinkTarget, words: Words): string {
+    return `A link came in for ${linkNamed(target, words)}. Nothing changes until you show it.`;
 }
 
 /** A place in Swarmed a link can be copied for. */

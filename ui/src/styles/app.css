@@ -5464,6 +5464,38 @@ button.diff-author:focus-visible {
     white-space: pre-line;
 }
 
+/*
+ * A link held while the user was busy (`LinkHeld`): laid over the top of the centre, just under
+ * the window's problem if one shows, in room of its own of no height, so that it moves nothing
+ * the user works on. Its background is solid, as it lies over the session's header.
+ */
+.link-held-room {
+    flex: none;
+    position: relative;
+    z-index: 20;
+    height: 0;
+}
+
+.link-held {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--space-6);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-left: 2px solid var(--sky);
+    background: color-mix(in srgb, var(--sky) 12%, var(--raised));
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.link-held-buttons {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+}
+
 /* The account's usage notice: a warning, below the window's own problems. */
 .usage-notice {
     flex: none;

@@ -63,6 +63,7 @@ import {
     stopped,
 } from "./dictation";
 import { withElementToken } from "./elements";
+import { focusIsIdle } from "./focus";
 import { membersOf, removalTarget, throughGroupTask } from "./groups";
 import {
     type GuideHeld,
@@ -81,9 +82,11 @@ import {
     type LinkedDraft,
     type LinkTake,
     linkArrived,
+    linkEmptied,
     linkHome,
     linkStep,
     linkTaken,
+    linkWhen,
     type NewLink,
 } from "./links";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
@@ -357,6 +360,21 @@ interface State {
     linkAsk: LinkAsk | null;
     /** Asks about a link to a place, or withdraws the question with `null`. */
     askAboutLink(ask: LinkAsk | null): void;
+    /**
+     * The link that came while the user was busy, held unopened for them to show or dismiss
+     * (`LinkHeld`, `linkWhen`): the newest, in the place of any older one. `null` for none.
+     */
+    linkHeld: LinkOpened | null;
+    /** Lets the held link go, opening nothing. */
+    dismissHeldLink(): void;
+    /**
+     * Whether what is on screen was last changed by a link, with no key or pointer pressed
+     * since: then nothing that appears takes the keyboard by itself (New task's box, a pane's),
+     * and the user clicks into what the link brought. The window's next key or press clears it.
+     */
+    linkMoved: boolean;
+    /** Says a key or the pointer was pressed: what is on screen is the user's again. */
+    noteUserInput(): void;
     /**
      * The repository whose pull requests the centre shows, in place of a session: while set,
      * no session is selected. In memory only.
@@ -1869,6 +1887,21 @@ function linkFilled(state: State, link: NewLink, ignored: string[]): Partial<Sta
     };
 }
 
+/**
+ * What editing box `project`'s draft changes: the draft, and the link placed in it let go once
+ * the box is emptied by hand (`linkEmptied`), so that its note does not come back over what is
+ * typed next.
+ */
+function newTaskEdited(state: State, project: string, change: Partial<Draft>): Partial<State> {
+    const drafts = withDraft(state.newTaskDrafts, project, change);
+    const before = (state.newTaskDrafts[project] ?? NO_DRAFT).text;
+    const after = (drafts[project] ?? NO_DRAFT).text;
+    if (!linkEmptied(before, after, state.newTaskLinked[project] ?? null)) {
+        return { newTaskDrafts: drafts };
+    }
+    return { newTaskDrafts: drafts, newTaskLinked: withEntry(state.newTaskLinked, project, null) };
+}
+
 /** What taking the link beside box `home` changes (`linkTaken`); nothing with none there. */
 function linkTakenIn(state: State, home: string, how: LinkTake): Partial<State> {
     const linked = state.newTaskLinked[home];
@@ -2640,8 +2673,7 @@ export const useStore = create<State>((set, get) => ({
     toggleMessage: (place, key) =>
         set((state) => ({ openMessages: withMessageToggled(state.openMessages, place, key) })),
     newTaskDrafts: {},
-    editNewTaskDraft: (project, change) =>
-        set((state) => ({ newTaskDrafts: withDraft(state.newTaskDrafts, project, change) })),
+    editNewTaskDraft: (project, change) => set((state) => newTaskEdited(state, project, change)),
     newTaskIssues: {},
     linkIssue: (project, link) =>
         set((state) => ({ newTaskIssues: withIssue(state.newTaskIssues, project, link) })),
@@ -2665,6 +2697,10 @@ export const useStore = create<State>((set, get) => ({
     takeLink: (home, how) => set((state) => linkTakenIn(state, home, how)),
     linkAsk: null,
     askAboutLink: (ask) => set({ linkAsk: ask }),
+    linkHeld: null,
+    dismissHeldLink: () => set({ linkHeld: null }),
+    linkMoved: false,
+    noteUserInput: () => set({ linkMoved: false }),
     issuesOf: null,
     showIssues: (target) => set({ issuesOf: target }),
     memoriesOf: null,
@@ -3645,13 +3681,37 @@ function openNoticed(api: Api, sessionId: number) {
     }
 }
 
+/** The keyboard as a link meets it: whether the user is busy with it, and taking it away. */
+export interface LinkKeyboard {
+    /** Whether nothing has the keyboard but an empty text box, or nothing at all (`focusIsIdle`). */
+    idle(): boolean;
+    /** Takes the keyboard from whatever has it, so that no box keeps it under what a link brings. */
+    release(): void;
+}
+
+/** The window's keyboard; with no document, as in a test, always idle. */
+const WINDOW_KEYBOARD: LinkKeyboard = {
+    idle: () =>
+        typeof document === "undefined" || focusIsIdle(document.activeElement, document.body),
+    release: () => {
+        if (typeof document === "undefined") {
+            return;
+        }
+        const active = document.activeElement;
+        if (active instanceof HTMLElement) {
+            active.blur();
+        }
+    },
+};
+
 /**
  * Opens what the `swarmed://` links handed to the app name, the oldest first, in the main
  * window alone: the tree is read again first, as a link may name what this window has not
  * heard of yet. A link only opens and fills: one refused is said, a place asked about waits in
  * a dialog, and a draft waits in New task's box for the user to read and send (`links.ts`).
+ * While the user is busy, one that would change the screen is held instead (`linkWhen`).
  */
-export async function drainLinks(api: Api) {
+export async function drainLinks(api: Api, keyboard: LinkKeyboard = WINDOW_KEYBOARD) {
     await reporting(async () => {
         const waiting = await api.linksWaiting();
         if (waiting.length === 0) {
@@ -3659,13 +3719,30 @@ export async function drainLinks(api: Api) {
         }
         await useStore.getState().refresh(api);
         for (const opened of waiting) {
-            linkOpened(api, opened);
+            if (linkWhen(opened, keyboard.idle()) === "hold") {
+                useStore.setState({ linkHeld: opened });
+            } else {
+                linkOpened(api, opened, keyboard);
+            }
         }
     });
 }
 
-/** Opens what one link names, or says why it opens nothing. */
-function linkOpened(api: Api, opened: LinkOpened) {
+/** Opens the link held while the user was busy, exactly as it would have opened as it came. */
+export function showHeldLink(api: Api, keyboard: LinkKeyboard = WINDOW_KEYBOARD) {
+    const held = useStore.getState().linkHeld;
+    if (held !== null) {
+        useStore.setState({ linkHeld: null });
+        linkOpened(api, held, keyboard);
+    }
+}
+
+/**
+ * Opens what one link names, or says why it opens nothing. What has the keyboard lets it go
+ * first, and nothing that appears takes it (`linkMoved`): a link never gives the keyboard to
+ * anything. A link held before it goes, the newer having opened.
+ */
+function linkOpened(api: Api, opened: LinkOpened, keyboard: LinkKeyboard) {
     const { target, refused } = opened;
     const { report, projects, open, startNew } = useStore.getState();
     if (refused !== null) {
@@ -3675,6 +3752,8 @@ function linkOpened(api: Api, opened: LinkOpened) {
     if (target === null) {
         return;
     }
+    keyboard.release();
+    useStore.setState({ linkHeld: null, linkMoved: true });
     if (target.kind === "new_task") {
         useStore.setState((state) => linkFilled(state, target, opened.ignored));
         return;

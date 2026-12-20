@@ -44,7 +44,7 @@ import {
 import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
-import { linkedMind, type NotChosen } from "../links";
+import { linkedMind } from "../links";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { type PlaceKind, placeKind, withChosenPrompt } from "../newTask";
@@ -71,7 +71,7 @@ import { GameLauncher } from "./GameLauncher";
 import { ClockIcon, GroupIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
-import { LinkNotice } from "./LinkNotice";
+import { type LinkNoted, LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
@@ -115,6 +115,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
         unpick();
     }
     useLinkFollowed(chosen, unpick);
+    // Opened by a link, the box waits to be clicked into: a link never gives the keyboard to
+    // anything, or the user's next Enter would send what it brought (`linkMoved`).
+    const [byLink] = useState(() => useStore.getState().linkMoved);
     // The menu starts on the default from the settings and keeps what the user picks.
     const defaultSupervision = useStore((state) => state.settings?.default_supervision);
     const [pickedSupervision, setSupervision] = useState<Supervision | null>(null);
@@ -176,7 +179,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
     } = mindOf({ agents, agentId, model }, accounts, home, account);
     // How each other agent's task is set up: as the first, on the account it runs on.
     const how = { supervision, effort, role, agents, account: runsOn };
-    const notChosen = useLinkedMind(
+    const noted = useLinkedMind(
         { home, agents, agentId, account: runsOn },
         { agent: setAgentId, model: setModel },
     );
@@ -281,7 +284,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         sendLabel={says.send}
                         placeholder={says.placeholder}
                         disabled={creating !== null}
-                        autoFocus
+                        autoFocus={!byLink}
                         commands={commands}
                         mentionFrom={{ project: home }}
                         githubFrom={repository?.name}
@@ -364,7 +367,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         </span>
                     </ComposerBox>
                     <VoiceNotice target={{ newTask: home }} />
-                    <LinkNotice home={home} typed={prompt} notChosen={notChosen} />
+                    <LinkNotice home={home} noted={noted} />
                     <AgentNotice agentId={agentId} />
                     <ForkNote pull={pull} />
                     <p className="new-task-note" aria-live="polite">
@@ -502,19 +505,22 @@ interface MindPick {
     model(value: string): void;
 }
 
+/** What the note of a link says New task picked when nothing is picked. */
+const NOTHING_NOTED: LinkNoted = { chose: { agent: null, model: null }, notChosen: [] };
+
 /**
  * Chooses the agent and model a link placed in box `home` asks for (`linkedMind`), through
  * `pick`, once the agents are read, and once for each link while New task is shown: a pick
  * made after it stays. A new agent starts on its default model unless the link names one. A
  * link that waits beside what was typed chooses nothing until it is taken. Returns what the
- * link placed there asked for that is not chosen, for its note.
+ * link placed there chose and what it asked for that is not chosen, for its note.
  */
-function useLinkedMind(now: MindNow, pick: MindPick): NotChosen[] {
+function useLinkedMind(now: MindNow, pick: MindPick): LinkNoted {
     const linked = useStore((state) => state.newTaskLinked[now.home] ?? null);
-    const [chosenFor, setChosenFor] = useState<Record<number, NotChosen[]>>({});
+    const [chosenFor, setChosenFor] = useState<Record<number, LinkNoted>>({});
     if (linked?.placed && now.agents.length > 0 && chosenFor[linked.at] === undefined) {
         const mind = linkedMind(linked, now.agents, now.agentId, now.account);
-        setChosenFor({ ...chosenFor, [linked.at]: mind.notChosen });
+        setChosenFor({ ...chosenFor, [linked.at]: mind });
         if (mind.agent !== null) {
             pick.agent(mind.agent);
             pick.model("");
@@ -523,7 +529,7 @@ function useLinkedMind(now: MindNow, pick: MindPick): NotChosen[] {
             pick.model(mind.model);
         }
     }
-    return linked?.placed ? (chosenFor[linked.at] ?? []) : [];
+    return linked?.placed ? (chosenFor[linked.at] ?? NOTHING_NOTED) : NOTHING_NOTED;
 }
 
 /** The icon each kind of place is drawn with, as the sidebar draws it. */

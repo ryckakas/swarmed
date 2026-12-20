@@ -1,45 +1,56 @@
-import { linkLeftOut, linkShown, type NotChosen } from "../links";
+import {
+    type LinkedMind,
+    linkChoseSaid,
+    linkLeftOut,
+    linkNoteSaid,
+    linkShown,
+    linkUseSaid,
+} from "../links";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 
+/** What New task picked for the link placed in its box, and what it did not (`linkedMind`). */
+export type LinkNoted = Pick<LinkedMind, "chose" | "notChosen">;
+
 /**
  * The note under New task's box about a `swarmed://` link held beside it (`links.ts`). Placed,
- * it says the box's text came from a link and nothing was sent, with Dismiss, which only takes
- * the note away. Waiting beside what was typed, it shows the link's text as plain text, held to
- * a few lines that scroll, so the note keeps one size while shown, with Replace, Add below and
- * Dismiss. Either way it names what the link asked for that was left out or not chosen.
+ * it says the box's text came from a link and nothing was sent, names the agent and model the
+ * link chose and what it did not, with Dismiss, which only takes the note away. Waiting beside
+ * what was typed, it shows the link's text as plain text, held to a few lines that scroll, so
+ * the note keeps one size while shown, with Replace, Add below and Dismiss; a link with no text
+ * says what it asks for, with Use and Dismiss. Either way it names what was left out of it.
  */
-export function LinkNotice(props: { home: string; typed: string; notChosen: NotChosen[] }) {
-    const { home, typed } = props;
+export function LinkNotice(props: { home: string; noted: LinkNoted }) {
+    const { home, noted } = props;
     const linked = useStore((state) => state.newTaskLinked[home] ?? null);
     const takeLink = useStore((state) => state.takeLink);
     const words = useWords();
-    const shown = linkShown(typed, linked);
+    const shown = linkShown(linked);
     if (shown === null || linked === null) {
         return null;
     }
     const waiting = shown === "waiting";
-    // A link that waits has chosen nothing yet: what it would not choose is said once taken.
-    const leftOut = linkLeftOut(linked.ignored, waiting ? [] : props.notChosen, words);
-    let said = "From a link: nothing was sent. Read it before you send it.";
-    if (waiting) {
-        said = "A link brought this, kept apart from what you typed. Nothing was sent.";
-    } else if (linked.text.trim() === "") {
-        said = "Opened from a link: nothing was sent.";
-    }
+    const blank = linked.text.trim() === "";
+    // A link that waits has chosen nothing yet: what it chose, or would not, is said once taken.
+    const lines = waiting
+        ? linkLeftOut(linked.ignored, [], words)
+        : [
+              ...linkChoseSaid(noted.chose, words),
+              ...linkLeftOut(linked.ignored, noted.notChosen, words),
+          ];
     return (
         <div className="link-notice" role="status" data-shown={shown}>
             <div className="link-notice-words">
-                <p>{said}</p>
-                {waiting && <p className="link-notice-text">{linked.text}</p>}
-                {leftOut.map((line) => (
+                <p>{linkNoteSaid(linked, words)}</p>
+                {waiting && !blank && <p className="link-notice-text">{linked.text}</p>}
+                {lines.map((line) => (
                     <p key={line} className="link-notice-left">
                         {line}
                     </p>
                 ))}
             </div>
             <span className="link-notice-buttons">
-                {waiting && (
+                {waiting && !blank && (
                     <>
                         <button
                             type="button"
@@ -59,12 +70,20 @@ export function LinkNotice(props: { home: string; typed: string; notChosen: NotC
                         </button>
                     </>
                 )}
+                {waiting && blank && (
+                    <button
+                        type="button"
+                        className="button"
+                        title="Pick what the link asks for; the box keeps what you typed"
+                        onClick={() => takeLink(home, "use")}
+                    >
+                        {linkUseSaid(linked, words)}
+                    </button>
+                )}
                 <button
                     type="button"
                     className="button"
-                    title={
-                        waiting ? "Drop the link's text; the box keeps what you typed" : undefined
-                    }
+                    title={waiting ? "Drop the link; the box keeps what you typed" : undefined}
                     onClick={() => takeLink(home, "dismiss")}
                 >
                     Dismiss
