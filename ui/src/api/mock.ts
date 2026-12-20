@@ -60,7 +60,7 @@ import {
     sampleMemberCheckFailed,
 } from "./mockGroups";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
-import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
+import { MOCK_ATTACHMENTS, mockImagesApi, pasteSamplePicture } from "./mockImages";
 import { issuesApi } from "./mockIssues";
 import { memoriesApi } from "./mockMemories";
 import { mentionsApi, messageFor } from "./mockMentions";
@@ -95,7 +95,7 @@ import {
     type ScheduleHost,
     schedulesApi,
 } from "./mockSchedules";
-import { mockCheck } from "./mockScreenshot";
+import { MOCK_SCREENSHOT, mockCheck } from "./mockScreenshot";
 import {
     MockSecrets,
     SECRET_ASKED,
@@ -218,7 +218,8 @@ import type {
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
-// returns an image, `app` calls an MCP tool whose server attached an app to it
+// returns an image, `picture` pastes a picture of a page into the message box once its turn
+// ends, to draw on (`mockImages.ts`), `app` calls an MCP tool whose server attached an app to it
 // (`mockApps.ts`), `artifact` publishes a page as a claude.ai artifact (again: the same one,
 // at its link) and `artifact read` reads another, which the header offers to open
 // (`mockArtifacts.ts`), `browse` opens the task's browser with `show_browser` and acts in
@@ -311,6 +312,12 @@ import type {
 //   `public/logo.png` and `public/icons/check.svg` are drawn; and `.env`, which `.gitignore`
 //   names, takes comments that go without its lines' text. The editor icon on each row opens
 //   nothing in a browser.
+// - Draw on it, in the message box (`mockImages.ts`): `picture` pastes a picture of a page into
+//   the box. The box's "+" hands out `public/logo.png` of `fix-login-redirect`'s worktree with
+//   the other sample files: in that task's sessions it offers Draw on it, read after
+//   `FILE_READS_IN` so the room held meanwhile shows; in any other task it is outside the
+//   worktree and does not. A path outside the worktree, and an image agents do not read, are
+//   refused in the core's words.
 // - `rule-docs` has a pull request closed without merging, #90.
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
@@ -4179,6 +4186,7 @@ class MockAgent {
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
+            picture: () => this.pastePicture(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
@@ -4396,6 +4404,14 @@ class MockAgent {
             const { number, url } = pull;
             this.publish(sessionId, { type: "pull_changed", number, url, change }, null);
         }
+    }
+
+    /** Pastes the sample picture into the message box, to draw on (`picture`). */
+    private pastePicture(id: number, done: AgentEvent) {
+        const said = "Pasting a picture of a page into your message box, to draw on.";
+        this.later(id, { type: "text", text: said }, "working");
+        this.later(id, done, "idle");
+        setTimeout(() => pasteSamplePicture(MOCK_SCREENSHOT), PACE * 2);
     }
 
     private restyle(id: number, out: boolean, done: AgentEvent) {
@@ -5920,7 +5936,10 @@ export function createMockApi(): Api {
         { name: "CURSOR_API_KEY", provider: "Cursor", stored: false },
     ];
     const environments = environmentApi();
-    const images = mockImagesApi(agent.returned);
+    const images = mockImagesApi(agent.returned, (id) => {
+        const home = tasks().find((one) => one.sessions.some((session) => session.id === id));
+        return home?.worktree_path ?? null;
+    });
     let customLayout: CustomLayout = { base: "classic" };
     let terminalConfig: TerminalConfig = {};
     let settings: Settings = {
@@ -6092,10 +6111,12 @@ export function createMockApi(): Api {
             ...MORE_AGENTS,
         ],
         claudeModelsRefresh: (account) => agent.claudeModels.refresh(account),
-        // A browser gives no paths, so the sample hands out two that look real.
+        // A browser gives no paths, so the sample hands out some that look real: the last an
+        // image in `fix-login-redirect`'s worktree, which can be drawn on there.
         pickFiles: async () => [
             "/Users/you/Desktop/login-error.png",
             "/Users/you/code/storefront/README.md",
+            "/Users/you/swarmed/storefront/fix-login-redirect/public/logo.png",
         ],
         onFilesDropped: async () => () => undefined,
         pickFolder: async () => "/Users/you/code/new-repo",

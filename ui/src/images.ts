@@ -3,6 +3,8 @@
 // session's own (`attachments/<session>/` in the data directory) and it is attached by its
 // path like any file. Pure, so it can be tested; the core checks everything again.
 
+import type { Base, Shape } from "./drawing";
+
 /** The formats agents read, the only ones that can be pasted. */
 export type ImageFormat = "png" | "jpeg" | "gif" | "webp";
 
@@ -21,6 +23,11 @@ export interface PastedImage {
     format: ImageFormat;
     /** The image itself, in base64, as the core is handed it. */
     data: string;
+    /**
+     * For one drawn on in the message box (`drawing.ts`): the image it was drawn on and what was
+     * drawn, so that Draw on it opens them again. In memory only, as the rest of the draft is.
+     */
+    drawn?: { base: Base; shapes: Shape[] };
 }
 
 /** What a pasted image turned out to be: one to keep, or why it cannot be. */

@@ -13,9 +13,19 @@ import {
 import { api } from "../api";
 import type { SlashCommand, Template } from "../api/types";
 import type { DictationTarget } from "../dictation";
+import {
+    attachedDrawing,
+    type Drawing,
+    type DrawingSource,
+    drawingWorktree,
+    opened,
+    pastedDrawing,
+    readingFor,
+} from "../drawing";
 import { type Edit, editFor } from "../editing";
 import { boxShortcut, matchHotkey } from "../hotkeys";
 import type { PastedImage } from "../images";
+import { keptImage } from "../keptImages";
 import { signAt } from "../mentions";
 import { isLargePaste, tokenFor, withToken } from "../pastes";
 import { caretAfter, type Direction, recallDirection } from "../recall";
@@ -32,6 +42,7 @@ import { useStore } from "../store";
 import { takesSuggestion } from "../suggestion";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
+import { DrawDialog } from "./DrawDialog";
 import { FileChips } from "./FileChips";
 import { GitHubMenu, useGitHubMenu } from "./GitHubMenu";
 import { type MentionFrom, MentionMenu, useMentionMenu } from "./MentionMenu";
@@ -75,6 +86,12 @@ interface Props {
     onImages(images: PastedImage[]): void;
     /** The session the message goes to, whose pasted images show as images; none for a new task. */
     sessionId?: number;
+    /**
+     * A drawing open on one of the message's images, kept in the draft. Where it can be set,
+     * the box offers Draw on it on its images (`DrawDialog`).
+     */
+    drawing?: Drawing | undefined;
+    onDrawing?: (drawing: Drawing | undefined) => void;
     /** The message the agent suggests next: shown in the empty box, and taken with Tab. */
     suggestion?: string | null;
     /** What sits under the text, left of the button: pickers or labels. */
@@ -126,6 +143,7 @@ export function ComposerBox(props: Props) {
     const { mentions, github } = useMentionLists(value, at, props, changeTo);
     const attach = useAttaching(files, onFiles);
     const takeImages = usePastedImages(images, onImages);
+    const drawing = useDrawing(props);
     const voice = useVoiceInput(props.dictateInto, own, value);
     const sends = stoppingVoice(voice, canSend, props);
 
@@ -205,7 +223,10 @@ export function ComposerBox(props: Props) {
                 sessionId={props.sessionId}
                 images={images}
                 onRemoveImage={(image) => onImages(images.filter((other) => other !== image))}
+                onDraw={drawing.start}
+                worktree={drawing.worktree}
             />
+            {drawing.dialog}
             {/* Takes no room while it holds nothing (`:empty`). */}
             <div className="composer-chips">{props.above}</div>
             <textarea
@@ -253,6 +274,69 @@ export function ComposerBox(props: Props) {
             </div>
         </form>
     );
+}
+
+/** The worktree of session `sessionId`'s task, whose images can be drawn on; none for none. */
+/**
+ * The image of an attached file to draw on, as a `data:` address: one pasted into the session
+ * before, from its folder, or one of its task's worktree, which the core reads only from there.
+ */
+function readToDraw(sessionId: number | undefined, source: DrawingSource): Promise<string> {
+    const reading = readingFor(source, sessionId);
+    if (reading === null) {
+        return Promise.reject(new Error("there is no file here to read"));
+    }
+    const { session, file, kept } = reading;
+    return kept
+        ? keptImage(session, file, api.sessionImage)
+        : api.sessionWorktreeImage(session, file);
+}
+
+/**
+ * Which box a drawing is open in: a session's, or New task's in one home, each of which keeps
+ * a draft of its own. Another box's dialog never shows what this one read or drew.
+ */
+function boxOf({ dictateInto, sessionId }: Pick<Props, "dictateInto" | "sessionId">): string {
+    if (dictateInto && "newTask" in dictateInto) {
+        return `new task in ${dictateInto.newTask}`;
+    }
+    return `session ${sessionId ?? "none"}`;
+}
+
+/**
+ * Draw on it, where the box's owner keeps a drawing in the draft: what a chip's button does,
+ * which opens a drawing on its image, and the dialog while one is open. Attach puts the drawn
+ * version among the draft's images (`attachedDrawing`) and closes the drawing.
+ */
+function useDrawing(props: Props) {
+    const { drawing, onDrawing, sessionId, images, onImages } = props;
+    const worktree = useStore((state) => drawingWorktree(state.projects, sessionId));
+    if (onDrawing === undefined) {
+        return { start: undefined, worktree, dialog: null };
+    }
+    const start = (source: DrawingSource) => {
+        if ("file" in source) {
+            onDrawing(opened(source, null));
+            return;
+        }
+        const image = images.find((one) => one.key === source.pasted);
+        if (image) {
+            onDrawing(pastedDrawing(image));
+        }
+    };
+    const dialog = drawing && (
+        <DrawDialog
+            key={boxOf(props)}
+            drawing={drawing}
+            onDrawing={onDrawing}
+            read={(source) => readToDraw(sessionId, source)}
+            onAttach={(drawn) => {
+                onImages(attachedDrawing(images, drawing, drawn));
+                onDrawing(undefined);
+            }}
+        />
+    );
+    return { start, worktree, dialog };
 }
 
 /**

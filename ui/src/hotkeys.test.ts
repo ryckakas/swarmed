@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
     boxShortcut,
+    DRAWING_KEYS,
+    drawingHints,
+    drawingKey,
     HOTKEYS,
     type HotkeyId,
     keyCaps,
+    LOCAL_HOTKEYS,
     letsGoOf,
     listedHotkeys,
     matchHotkey,
@@ -174,5 +178,69 @@ describe("letsGoOf", () => {
 
     it("works in a session's own window, where its box is", () => {
         expect(worksInSessionWindow("dictate")).toBe(true);
+    });
+});
+
+describe("drawingKey", () => {
+    it("chooses each tool by its letter and each colour by its number", () => {
+        expect(drawingKey(press("a"), false)).toEqual({ tool: "arrow" });
+        expect(drawingKey(press("b"), false)).toEqual({ tool: "box" });
+        expect(drawingKey(press("x"), false)).toEqual({ tool: "blackout" });
+        expect(drawingKey(press("p"), false)).toEqual({ tool: "pen" });
+        expect(drawingKey(press("t"), false)).toEqual({ tool: "text" });
+        expect(drawingKey(press("1"), false)).toEqual({ colour: "clay" });
+        expect(drawingKey(press("2"), false)).toEqual({ colour: "pollen" });
+        expect(drawingKey(press("3"), false)).toEqual({ colour: "moss" });
+        expect(drawingKey(press("4"), false)).toEqual({ colour: "sky" });
+        expect(drawingKey(press("5"), false)).toEqual({ colour: "lilac" });
+        expect(drawingKey(press("z", ["cmd"]), false)).toBe("undo");
+        expect(drawingKey(press("Z", ["cmd"]), false)).toBe("undo");
+    });
+
+    it("counts the modifiers: a letter with one held, or ⌘Z with more, is no drawing key", () => {
+        expect(drawingKey(press("a", ["cmd"]), false)).toBeNull();
+        expect(drawingKey(press("A", ["shift"]), false)).toBeNull();
+        expect(drawingKey(press("1", ["alt"]), false)).toBeNull();
+        expect(drawingKey(press("z"), false)).toBeNull();
+        expect(drawingKey(press("z", ["cmd", "shift"]), false)).toBeNull();
+        expect(drawingKey(press("6"), false)).toBeNull();
+    });
+
+    it("does nothing while a text field has the keyboard, where the keys type", () => {
+        for (const { keys } of DRAWING_KEYS) {
+            const parts = keys.split("+");
+            const key = parts.pop() ?? "";
+            expect(drawingKey(press(key, parts), true)).toBeNull();
+            expect(drawingKey(press(key, parts), false)).not.toBeNull();
+        }
+    });
+
+    it("is in the shortcuts list, the colours on one row, and never in the window's table", () => {
+        const colour = (keys: string) => /^\d$/.test(keys);
+        for (const { keys, label } of DRAWING_KEYS.filter((key) => !colour(key.keys))) {
+            expect(LOCAL_HOTKEYS).toContainEqual({ keys, label });
+        }
+        for (const { keys } of DRAWING_KEYS) {
+            expect(HOTKEYS.some((hotkey) => hotkey.keys === keys)).toBe(false);
+        }
+        expect(LOCAL_HOTKEYS.filter((hotkey) => colour(hotkey.keys))).toEqual([]);
+        expect(LOCAL_HOTKEYS).toContainEqual({
+            keys: "1…5",
+            label: "Draw in clay, pollen, moss, sky or lilac, while drawing on an image",
+        });
+        const typing = LOCAL_HOTKEYS.filter((hotkey) => hotkey.label.includes("text typed onto"));
+        expect(typing.map((hotkey) => hotkey.keys)).toEqual(["enter", "escape"]);
+    });
+
+    it("hints the keys the table has, so a key changed there is hinted as it is", () => {
+        expect(drawingHints()).toEqual([
+            { keys: ["A", "B", "X", "P", "T"], does: "a tool" },
+            { keys: ["1…5"], does: "a colour" },
+            { keys: ["⌘Z"], does: "Undo" },
+        ]);
+        const tools = DRAWING_KEYS.filter(
+            (key) => typeof key.act === "object" && "tool" in key.act,
+        );
+        expect(drawingHints()[0]?.keys).toEqual(tools.map((key) => key.keys.toUpperCase()));
     });
 });

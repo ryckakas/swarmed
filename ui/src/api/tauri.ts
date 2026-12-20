@@ -408,6 +408,7 @@ export const tauriApi: Api = {
     sessionImagesKeep: (id, images) => invoke<string[]>("session_images_keep", { id, images }),
     sessionImage: (id, path) => invoke<string>("session_image", { id, path }),
     sessionImageOpen: (id, path) => invoke<void>("session_image_open", { id, path }),
+    sessionWorktreeImage: (id, path) => invoke<string>("session_worktree_image", { id, path }),
     attachmentsRoot: () => invoke<string>("attachments_root"),
     sessionExport: (id, format, parts, path) =>
         invoke<void>("session_export", { id, format, parts, path }),

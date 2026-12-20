@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Draw on an image before you send it.** An image pasted into the message box, or attached
+  from the task's worktree, has Draw on it: arrows, boxes, a pen and text in the palette's
+  colours, and a black box, with Undo. Attach puts the drawn version in place of a pasted image,
+  so a black box hides part of it from the agent, or beside an attached file, whose original
+  stays attached. Draw on it again opens what you drew, to change it before it goes.
+
 ## [0.4.36] - 2026-12-20
 
 ### Changed

@@ -38,7 +38,7 @@ pub(crate) const MAX_IMAGE_BYTES: usize = MAX_IMAGE_MB * 1024 * 1024;
 const NAME_START: &str = "pasted-";
 
 /// What is said of something pasted that is no image anybody could name.
-const UNKNOWN: &str = "what was pasted";
+pub(crate) const UNKNOWN: &str = "what was pasted";
 
 /// A format agents read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,10 +257,21 @@ pub(crate) fn read_back(folder: &Path, names: &[String]) -> Result<Vec<String>> 
     names.iter().map(each).collect()
 }
 
-/// The format and bytes of the image at `real`, refused when it is too large to be kept or no
-/// image agents read.
-fn image_at(real: &Path) -> Result<(Format, Vec<u8>)> {
-    if std::fs::metadata(real)?.len() > MAX_IMAGE_BYTES as u64 {
+/// The format and bytes of the image at `real`, refused when it is no plain file, too large to
+/// be kept or no image agents read.
+pub(crate) fn image_at(real: &Path) -> Result<(Format, Vec<u8>)> {
+    let found = std::fs::metadata(real)?;
+    // A special file says nothing by its size, and reading one, a FIFO say, may never end: it is
+    // not opened at all.
+    if !found.is_file() {
+        let what = if found.is_dir() {
+            "a folder"
+        } else {
+            "a special file"
+        };
+        return Err(Error::ImageNotRead(what.to_string()));
+    }
+    if found.len() > MAX_IMAGE_BYTES as u64 {
         return Err(Error::ImageTooLarge(MAX_IMAGE_MB));
     }
     let bytes = std::fs::read(real)?;

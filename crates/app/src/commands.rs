@@ -2000,6 +2000,17 @@ pub(crate) fn session_image(core: CoreState<'_>, id: i64, path: PathBuf) -> Comm
     Ok(core.session_image(id, &path)?)
 }
 
+/// An image attached to a message to a session, as a `data:` address to draw on it from: only
+/// one in the session's task worktree. Off the main thread: an image can be megabytes.
+#[tauri::command(async)]
+pub(crate) fn session_worktree_image(
+    core: CoreState<'_>,
+    id: i64,
+    path: PathBuf,
+) -> Command<String> {
+    Ok(core.session_worktree_image(id, &path)?)
+}
+
 /// Writes a session's conversation as a Markdown or HTML file to the path the save dialog
 /// chose: only a whole path ending as the format's files do. Off the main thread: it reads the
 /// whole conversation, and the images it carries.

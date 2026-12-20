@@ -489,6 +489,57 @@ fn the_ui_can_paste_an_image_into_a_message_and_show_it_again() {
 }
 
 #[test]
+fn the_ui_can_read_an_image_attached_from_the_worktree_to_draw_on_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = app.ok(
+        "task_new",
+        json!({ "project": "demo", "name": "one", "branch": null }),
+    );
+    let session = app.ok(
+        "session_new",
+        json!({ "project": "demo", "task": "one", "agent": null, "how": { "model": null, "supervision": "ask", "effort": null } }),
+    );
+    let id = &session["id"];
+    let worktree = Path::new(task["worktree_path"].as_str().expect("a path"));
+    let shot = worktree.join("shot.png");
+    std::fs::write(&shot, b"\x89PNG\r\n\x1a\n").expect("writes");
+
+    let shown = app.ok("session_worktree_image", json!({ "id": id, "path": shot }));
+    assert_eq!(shown, json!(format!("data:image/png;base64,{PNG}")));
+    // A file in the worktree that is no image is refused, saying which.
+    let readme = worktree.join("README.md");
+    let refused = app.invoke(
+        "session_worktree_image",
+        json!({ "id": id, "path": readme }),
+    );
+    assert_eq!(
+        refused,
+        Err(json!(
+            "`README.md` cannot be attached: agents read only PNG, JPEG, GIF and WebP images"
+        ))
+    );
+    // A pasted image is read by `session_image`, not here: it is not in the worktree.
+    let kept = app.ok("session_images_keep", json!({ "id": id, "images": [PNG] }));
+    let pasted = kept[0].as_str().expect("a path").to_string();
+    let outside = app.invoke(
+        "session_worktree_image",
+        json!({ "id": id, "path": pasted }),
+    );
+    assert_eq!(
+        outside,
+        Err(json!(format!(
+            "`{pasted}` is not a path inside the worktree"
+        )))
+    );
+    let up = app.invoke(
+        "session_worktree_image",
+        json!({ "id": id, "path": "../x" }),
+    );
+    assert_eq!(up, Err(json!("`../x` is not a path inside the worktree")));
+}
+
+#[test]
 fn the_ui_can_export_a_conversation_to_the_path_the_save_dialog_chose() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));

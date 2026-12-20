@@ -125,7 +125,9 @@
     .run-dot,
     .watch-started-icon,
     .context-meter-track,
-    .diff-author-dot
+    .diff-author-dot,
+    .draw-tool-icon,
+    .draw-swatch
 ) {
     zoom: var(--icon-zoom, 1);
 }
@@ -153,11 +155,17 @@
     .queue-send,
     .queue-remove,
     .file-chip button,
+    .chip-draw,
     .box-chip-remove,
     .model-remove,
     .switch
 ) {
     zoom: var(--button-zoom, 1);
+}
+
+/* Draw on it in place of a file's icon is the size of that icon, which no list zooms. */
+.file-chip .chip-draw-in-place {
+    zoom: 1;
 }
 
 /*

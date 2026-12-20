@@ -1,5 +1,6 @@
 import type { Api } from "./api/client";
 import type { SessionStatus } from "./api/types";
+import type { Drawing } from "./drawing";
 import type { PastedImage } from "./images";
 
 // How a message reaches a session, and what becomes of one that did not. Pure, so it can be
@@ -96,14 +97,23 @@ export interface Draft {
     text: string;
     files: string[];
     images: PastedImage[];
+    /**
+     * A drawing open on one of its images (`drawing.ts`), so that it is kept, put back and
+     * forgotten as the rest of the draft is.
+     */
+    drawing?: Drawing | undefined;
 }
 
-/** An empty message box; one object, so that reading it twice gives the same thing. */
-export const NO_DRAFT: Draft = { text: "", files: [], images: [] };
+/**
+ * An empty message box; one object, so that reading it twice gives the same thing. A change to
+ * `NO_DRAFT` empties a draft, an open drawing too.
+ */
+export const NO_DRAFT: Draft = { text: "", files: [], images: [], drawing: undefined };
 
 /** Whether a draft holds nothing at all. */
 export function isEmpty(draft: Draft): boolean {
-    return draft.text === "" && draft.files.length === 0 && draft.images.length === 0;
+    const { text, files, images, drawing } = draft;
+    return text === "" && files.length === 0 && images.length === 0 && drawing === undefined;
 }
 
 /** `drafts` with the one under `key` changed by `change`; one emptied is dropped. */

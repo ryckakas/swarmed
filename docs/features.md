@@ -189,7 +189,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   the conversation, saying who started it and the tokens before and after. See
   [The context window and compacting](coding-agents.md#the-context-window-and-compacting).
 - **Attach, paste and quote.** Pick or drop files, paste a screenshot, or quote part of a reply
-  and write what you make of it under it.
+  and write what you make of it under it. Draw on it, on a pasted image or an attached image in
+  the task's worktree, adds arrows, boxes, a pen, text or a black box before it goes. The drawn
+  version takes a pasted image's place, so a black box hides part of a pasted image from the
+  agent; beside an attached file it hides nothing, since the original stays attached. It is
+  kept as a pasted image is. Draw on it again reopens what you drew, to undo or add to.
 - **Voice input.** Say what to write instead of typing it: press the microphone beside Attach
   files in a session's message box or New task's, or hold ⌘⇧M there and let go to stop. The
   words go in at the caret as they are recognised, as text you can still change, and nothing is

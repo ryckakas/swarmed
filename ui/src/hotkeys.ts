@@ -1,6 +1,8 @@
 // The keyboard shortcuts: what they are, how a key press is matched to one, and how they are
 // written for people. Pure, so it can be tested; what each one does lives in `useHotkeys`.
 
+import { COLOURS, type Colour, TOOLS, type Tool } from "./drawing";
+
 export type HotkeyId =
     | "new-task"
     | "new-session"
@@ -285,6 +287,128 @@ export function listedHotkeys(): ListedHotkey[] {
     return others.toSpliced(first, 0, nine);
 }
 
+/** What a key does while drawing on an image: choose a tool or a colour, or undo. */
+export type DrawingAct = { tool: Tool } | { colour: Colour } | "undo";
+
+/** A key of drawing on an image, what it does, and how the shortcuts list says it. */
+interface DrawingKey {
+    keys: string;
+    act: DrawingAct;
+    label: string;
+}
+
+const DRAWING_NAMES: Record<Tool | Colour, string> = {
+    arrow: "Arrow",
+    box: "Box",
+    blackout: "Black out",
+    pen: "Pen",
+    text: "Text",
+    clay: "Clay",
+    pollen: "Pollen",
+    moss: "Moss",
+    sky: "Sky",
+    lilac: "Lilac",
+};
+
+/** A tool or a colour of drawing on an image by its name, as its button says it. */
+export function drawingName(what: Tool | Colour): string {
+    return DRAWING_NAMES[what];
+}
+
+/** The key of each tool, a letter of its name where one is free. */
+const TOOL_KEYS: Record<Tool, string> = {
+    arrow: "a",
+    box: "b",
+    blackout: "x",
+    pen: "p",
+    text: "t",
+};
+
+/** While drawing on an image, as the shortcuts list says it. */
+const WHILE_DRAWING = "while drawing on an image";
+
+/**
+ * The keys of drawing on an image (`DrawDialog.tsx`), handled in its dialog: a letter for each
+ * tool, 1 to 5 for the colours, and ⌘Z for Undo, which is the system's and so in no other table.
+ */
+export const DRAWING_KEYS: DrawingKey[] = [
+    ...TOOLS.map((tool) => ({
+        keys: TOOL_KEYS[tool],
+        act: { tool },
+        label: `${DRAWING_NAMES[tool]}, ${WHILE_DRAWING}`,
+    })),
+    ...COLOURS.map((colour, at) => ({
+        keys: `${at + 1}`,
+        act: { colour },
+        label: `Draw in ${DRAWING_NAMES[colour].toLowerCase()}, ${WHILE_DRAWING}`,
+    })),
+    { keys: "cmd+z", act: "undo", label: `Undo the last shape, ${WHILE_DRAWING}` },
+];
+
+/** What a drawing key chooses: a tool, a colour, or Undo. */
+function drawingKind(act: DrawingAct): "tool" | "colour" | "undo" {
+    if (act === "undo") {
+        return act;
+    }
+    return "tool" in act ? "tool" : "colour";
+}
+
+/** The keys of one kind, as the table writes them: "b", "1", "cmd+z". */
+function drawingKeysOf(kind: "tool" | "colour" | "undo"): string[] {
+    return DRAWING_KEYS.filter((key) => drawingKind(key.act) === kind).map((key) => key.keys);
+}
+
+/** The colours' keys as one, first to last: "1…5". */
+function colourKeys(): string {
+    const keys = drawingKeysOf("colour");
+    return keys.length > 1 ? `${keys[0]}…${keys.at(-1)}` : (keys[0] ?? "");
+}
+
+/** Keys each written in one piece, as a hint shows them: "B", "⌘Z". */
+function inOnePiece(keys: string[]): string[] {
+    return keys.map((key) => keyCaps(key).join(""));
+}
+
+/** The keys of drawing on an image as the shortcuts list has them, the colours on one row. */
+function drawingKeysListed(): { keys: string; label: string }[] {
+    const names = COLOURS.map((colour) => DRAWING_NAMES[colour].toLowerCase());
+    const colours = `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
+    const listed = (kind: "tool" | "undo") =>
+        DRAWING_KEYS.filter((key) => drawingKind(key.act) === kind).map(({ keys, label }) => ({
+            keys,
+            label,
+        }));
+    return [
+        ...listed("tool"),
+        { keys: colourKeys(), label: `Draw in ${colours}, ${WHILE_DRAWING}` },
+        ...listed("undo"),
+        { keys: "enter", label: `Keep the text typed onto the image, ${WHILE_DRAWING}` },
+        { keys: "escape", label: `Drop the text typed onto the image, ${WHILE_DRAWING}` },
+    ];
+}
+
+/**
+ * What a key press does while drawing on an image, if anything: with exactly the modifiers the
+ * key is written with, and nothing at all while a text field has the keyboard, where the key
+ * types, and ⌘Z undoes typing.
+ */
+export function drawingKey(press: KeyPress, typing: boolean): DrawingAct | null {
+    if (typing) {
+        return null;
+    }
+    const pressed = written(press);
+    return DRAWING_KEYS.find((key) => key.keys === pressed)?.act ?? null;
+}
+
+/** The keys of drawing on an image, on one line under it, as `DRAWING_KEYS` has them. */
+export function drawingHints(): KeyHint[] {
+    return [
+        { keys: inOnePiece(drawingKeysOf("tool")), does: "a tool" },
+        { keys: inOnePiece([colourKeys()]), does: "a colour" },
+        { keys: inOnePiece(drawingKeysOf("undo")), does: "Undo" },
+    ];
+}
+
 /** Shortcuts that are handled where they happen, listed so the map is complete. */
 export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     { keys: "enter", label: "Send the message" },
@@ -317,6 +441,7 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     { keys: "home", label: "First choice in a row of choices" },
     { keys: "end", label: "Last choice in a row of choices" },
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
+    ...drawingKeysListed(),
 ];
 
 /**
