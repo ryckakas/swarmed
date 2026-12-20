@@ -1,6 +1,9 @@
 //! A session starting a new task for work that needs a branch of its own: a separate change, a
 //! fix to another pull request, the next pull request of a stack. Without a tool for it, an
 //! agent asked for such work finds no way to make a task and switches its own worktree instead.
+//! A group's task's session starts one in its group: a worktree of each member on one new
+//! branch, each started from its own branch named `from` if asked, which a member without
+//! such a branch refuses for all, naming its repository.
 //!
 //! The task is made as the window's New task makes one ([`Core::task_start`]): the setup runs
 //! in this process and shows in the task's setup panel, and the prompt goes once it finished
@@ -19,6 +22,7 @@ use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::sessions::{SessionOptions, title_from};
 use crate::starting::Handed;
+use crate::store::Task;
 use crate::{Core, FirstSession, NewTaskOptions, TaskStarted, hooks};
 
 /// What a session asks for in a task it starts.
@@ -73,8 +77,9 @@ impl<'a> PeerTask<'a> {
 }
 
 impl Core {
-    /// Starts a new task in the repository of session `from`'s task, with a session on the
-    /// same agent and settings as `from`'s, whose prompt goes once the task is set up. The
+    /// Starts a new task in the repository of session `from`'s task, or in its group, with a
+    /// session on the same agent and settings as `from`'s, whose prompt goes once the task is
+    /// set up. The
     /// prompt is marked as `from`'s words, and tells the new session to report back to it.
     ///
     /// The new session works for `from`, but is not one `from` spawned: it is the first of a
@@ -88,7 +93,9 @@ impl Core {
     /// `may_start`'s: a role `from`'s may not start is refused, and so is a task asked for by
     /// a session with no role that another session's agent started, and one more while as
     /// many open sessions work for `from` as the settings allow (`room_for_another`). A chat
-    /// starts none, having no repository, and nor does a group's task yet. With `beside`,
+    /// starts none, having no repository. A group's task's session starts a task in the same
+    /// group, a worktree of each member on one new branch (`groups.rs`), each started from its
+    /// own branch named `from` if asked; an existing `branch` is refused there. With `beside`,
     /// front ends are asked to show its session beside `from` once the task is made
     /// (`put_beside`). Must be called from within a tokio runtime.
     pub async fn peer_start_task(
@@ -116,11 +123,6 @@ impl Core {
                 "a chat has no repository to start a task in; ask the user to start one",
             ));
         }
-        if project.group {
-            return Err(refused(
-                "a group's task does not take `start_task` yet; ask the user to start the task",
-            ));
-        }
         let options = NewTaskOptions {
             existing_branch: asked.branch,
             from: asked.from,
@@ -133,10 +135,15 @@ impl Core {
             tracker_issue: None,
             pull: None,
         };
+        let yours = if project.group {
+            "this folder's worktrees and their branches"
+        } else {
+            "this worktree and its branch"
+        };
         let note = format!(
-            "(Session {from} started this task for that work, which is yours: this worktree and \
-             its branch. When you are done, report what you did and found to it with the \
-             `send_message` tool, to session {from}.)"
+            "(Session {from} started this task for that work, which is yours: {yours}. When you \
+             are done, report what you did and found to it with the `send_message` tool, to \
+             session {from}.)"
         );
         let first = FirstSession {
             options: SessionOptions {
@@ -203,7 +210,6 @@ impl Core {
         }
         let asked = PeerTask::from_call(arguments);
         let started = self.peer_start_task(from, asked).await?;
-        let task = &started.task;
         let runs_on = self.started_said(&started.session, asked.model)?;
         let what = started
             .session
@@ -211,14 +217,41 @@ impl Core {
             .as_deref()
             .map_or_else(String::new, |role| format!(" (role: {role})"));
         Ok(format!(
-            "Started task `{}` on the branch `{}`, in {}, with session {}{what}, {runs_on}. Its \
-             setup runs first, and the prompt goes once it finished well; if the setup fails, \
-             the prompt waits for the user. That session reports back to you with a message \
-             when it is done.",
-            task.name,
-            task.branch,
-            task.worktree_path.display(),
+            "Started task `{}` {}, with session {}{what}, {runs_on}. Its setup runs first, and \
+             the prompt goes once it finished well; if the setup fails, the prompt waits for \
+             the user. That session reports back to you with a message when it is done.",
+            started.task.name,
+            self.where_started(&started.task)?,
             started.session.id
+        ))
+    }
+
+    /// Where task `task`, just started, works, for its starter: its branch and worktree, or
+    /// for a group's task its folder and each member's worktree and branch.
+    fn where_started(&self, task: &Task) -> Result<String> {
+        let members = self.group_task_members(task)?;
+        if members.is_empty() {
+            return Ok(format!(
+                "on the branch `{}`, in {}",
+                task.branch,
+                task.worktree_path.display()
+            ));
+        }
+        let each: Vec<String> = members
+            .iter()
+            .map(|member| {
+                format!(
+                    "`{}` in {}, on the branch `{}`",
+                    member.repository,
+                    member.task.worktree_path.display(),
+                    member.task.branch
+                )
+            })
+            .collect();
+        Ok(format!(
+            "in the folder {}, with a worktree of each repository: {}",
+            task.worktree_path.display(),
+            each.join("; ")
         ))
     }
 }

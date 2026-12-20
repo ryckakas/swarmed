@@ -35,7 +35,8 @@
 //! group's task is no chat: its sessions run in its folder, are told its members' worktrees
 //! and branches in place of a task's ([`instructions`]), and are a task's sessions for the
 //! variables they get. It has no repository, branch or configuration of its own, so it has no
-//! variables of a task's, and `start_task` is refused from it until it learns to take a group.
+//! variables of a task's. `start_task` from it starts a task in the same group, each member's
+//! branch started from its own branch named `from` if asked (`peers/tasks.rs`, `making.rs`).
 //! A member's own setup, run again alone, has the group's task's follow its members' once it
 //! ends (`setting_up.rs`).
 //!
@@ -54,7 +55,7 @@
 //! request and checks, each by that repository's own git and `gh` as its own task's are, and
 //! following the branch its worktree is on. A member's pull request links its siblings' in its
 //! description, and its news reaches the group's task's sessions, naming its repository
-//! (`pulls.rs`). `start_task` does not take a group yet.
+//! (`pulls.rs`).
 //!
 //! A group's task's session takes a checkpoint of every member at once, each in a store of the
 //! group's task's own for that member, and lists a turn's files after each member's folder
@@ -360,9 +361,10 @@ checks, a section for each, and that repository's own task, listed under it, doe
 open a pull request in one of these repositories, link the others' pull requests in its \
 description. News of their pull requests may come to you here, each naming its repository.
 
-Swarmed's `start_task` tool does not take a group yet: when something needs a branch of its own \
-(a separate change, a fix to another pull request, a fresh start from the base), ask the user to \
-start a task for it.",
+When something needs a branch of its own (a separate change, the next pull request of a \
+stack, a fresh start from the base), Swarmed's `start_task` tool starts a new task in this \
+group: a worktree of each repository, on one new branch. With `from`, each repository's new \
+branch starts from its own branch of that name.",
         listed.join("\n")
     )
 }
@@ -411,10 +413,11 @@ mod tests {
         assert!(told.contains(listed), "{told}");
         assert!(told.contains("not a git repository"), "{told}");
         assert!(told.contains("`git worktree add`"), "{told}");
-        assert!(
-            told.contains("`start_task` tool does not take a group"),
-            "{told}"
-        );
+        let start_task = "Swarmed's `start_task` tool starts a new task in this group: a \
+                          worktree of each repository, on one new branch. With `from`, each \
+                          repository's new branch starts from its own branch of that name.";
+        assert!(told.contains(start_task), "{told}");
+        assert!(!told.contains("does not take a group"), "{told}");
         // Its panel shows each repository, and it links and hears of their pull requests.
         let panel = "This task's panel in Swarmed shows each repository's changes, commits, \
                      pull request and checks, a section for each";

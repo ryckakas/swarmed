@@ -316,7 +316,8 @@ fn start_task_tool() -> Value {
     json!({
         "name": START_TASK,
         "title": "Start a new task on a branch of its own",
-        "description": "Starts a new task in this repository, as the user's New task does: a \
+        "description": "Starts a new task in this repository, as the user's New task does (from \
+            a group's task, in its group, a worktree of each repository): a \
             branch and worktree of its own, set up as the repository says, and a new agent \
             session on your agent and settings unless you choose its model and effort, which \
             gets your prompt once the setup is \
@@ -339,7 +340,8 @@ fn start_task_tool() -> Value {
                     such as a pull request's head branch."),
                 "from": text("A branch to start the new branch from instead of the \
                     repository's base, such as the head branch of the pull request this one \
-                    stacks on. It becomes the task's base."),
+                    stacks on. It becomes the task's base. In a group, each repository's own \
+                    branch of this name."),
                 "role": role_argument(),
                 "model": model_argument(),
                 "effort": effort_argument(),

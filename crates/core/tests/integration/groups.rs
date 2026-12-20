@@ -3,7 +3,7 @@
 //! group's task removed, put away and brought back with its members, kept by their pins, and
 //! shown once by the clean-up and storage; its members' pull requests linking each other,
 //! with their news reaching the group's task's sessions; and its sessions' checkpoints,
-//! rewinds and line authors across every member.
+//! rewinds, line authors and `start_task` across every member.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ use swarmed_core::{
     SessionEvent, SessionOptions, Settings, SetupStatus, SetupStop, SiblingLink, Task, TurnRef,
     VersionSide, hooks,
 };
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::Receiver;
 
 use crate::common::{self, core_with_project, fixture, next, turn};
@@ -404,13 +405,6 @@ async fn what_a_group_task_cannot_take_yet_is_refused_before_anything_is_made() 
                 ..NewTaskOptions::default()
             },
             "an existing branch",
-        ),
-        (
-            NewTaskOptions {
-                from: Some("main"),
-                ..NewTaskOptions::default()
-            },
-            "a branch to start from",
         ),
         (
             NewTaskOptions {
@@ -859,19 +853,6 @@ async fn a_group_session_works_in_its_folder_told_each_worktree_and_branch() {
         !env.iter().any(|(name, _)| name == "SWARMED_TASK"),
         "{env:?}"
     );
-
-    let asked = PeerTask {
-        name: "more",
-        prompt: "Do more.",
-        ..PeerTask::default()
-    };
-    let refused = core.peer_start_task(session.id, asked).await;
-    assert!(
-        matches!(refused, Err(Error::Peers(ref reason)) if reason.contains("group")),
-        "{refused:?}"
-    );
-    assert_eq!(core.tasks("web", false).expect("lists").len(), 1);
-    assert_eq!(core.tasks("shop", false).expect("lists").len(), 1);
 }
 
 const ASKED: RemoveOptions = RemoveOptions {
@@ -2220,6 +2201,136 @@ async fn a_members_line_authors_name_the_group_sessions_turns() {
     // Each session's turns name the other's at work beside them when they overlap: here none.
     let turns = core.session_turns(own.id).expect("lists");
     assert!(turns.iter().all(|turn| turn.beside.is_empty()));
+}
+
+/// Makes branch `branch` in the repository at `repo`, a commit ahead of `main` with
+/// `stack.txt`, leaving `main` checked out.
+fn branch_ahead(repo: &Path, branch: &str) {
+    common::git(repo, &["switch", "--quiet", "-c", branch]);
+    std::fs::write(repo.join("stack.txt"), format!("{branch}\n")).expect("test setup");
+    common::git(repo, &["add", "stack.txt"]);
+    common::git(repo, &["commit", "--quiet", "-m", branch]);
+    common::git(repo, &["switch", "--quiet", "main"]);
+}
+
+/// What the tool server of `core` answers session `from`'s `start_task` call with
+/// `arguments`.
+async fn start_task_asked(core: &Arc<Core>, from: i64, arguments: serde_json::Value) -> String {
+    let socket = core.serve_session_tools().expect("serves");
+    let request =
+        serde_json::json!({ "session": from, "tool": "start_task", "arguments": arguments });
+    let mut stream = tokio::net::UnixStream::connect(&socket)
+        .await
+        .expect("connects");
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .expect("writes");
+    let mut line = String::new();
+    tokio::io::BufReader::new(stream)
+        .read_line(&mut line)
+        .await
+        .expect("reads");
+    let answer: serde_json::Value = serde_json::from_str(&line).expect("json");
+    assert_eq!(answer["ok"], true, "{answer}");
+    answer["text"].as_str().expect("text").to_string()
+}
+
+#[tokio::test]
+async fn start_task_from_a_group_session_starts_a_task_in_the_group() {
+    let fx = fixture();
+    let mut core = core_with_project(&fx).await;
+    core.set_stays();
+    let core = Arc::new(core);
+    let (_, _, session) = group_session(&core, &fx).await;
+    let web = fx.repo.with_file_name("web");
+    let mut bus = core.subscribe();
+
+    // A task in the same group, a worktree of each member on one new branch.
+    let arguments = serde_json::json!({ "name": "more", "prompt": "Do more.", "title": "More" });
+    let answer = start_task_asked(&core, session.id, arguments).await;
+    let (_, more) = core.task("shop", "more").expect("made in the group");
+    let made = members_of(&core, &more);
+    assert_eq!(
+        made.iter()
+            .map(|m| m.repository.as_str())
+            .collect::<Vec<_>>(),
+        ["web", "demo"]
+    );
+    let folder = format!("in the folder {}", more.worktree_path.display());
+    assert!(answer.contains(&folder), "{answer}");
+    for member in &made {
+        assert!(member.task.worktree_path.starts_with(&more.worktree_path));
+        let listed = format!(
+            "`{}` in {}, on the branch `{}`",
+            member.repository,
+            member.task.worktree_path.display(),
+            member.task.branch
+        );
+        assert!(answer.contains(&listed), "{answer}");
+    }
+    // Its session is told the work is this folder's worktrees and their branches.
+    let started = core.sessions("shop", "more").expect("lists");
+    turn(&mut bus, started[0].id).await;
+    let told = said_by_user(&core.session_events(started[0].id).expect("reads"));
+    assert!(
+        told[0].contains("which is yours: this folder's worktrees and their branches"),
+        "{told:?}"
+    );
+
+    // With `from`, each member stacks on its own branch of that name.
+    branch_ahead(&web, "stack");
+    branch_ahead(&fx.repo, "stack");
+    let stacked = PeerTask {
+        name: "next",
+        prompt: "Do the next part.",
+        from: Some("stack"),
+        ..PeerTask::default()
+    };
+    let next = core
+        .peer_start_task(session.id, stacked)
+        .await
+        .expect("starts");
+    for member in members_of(&core, &next.task) {
+        assert_eq!(member.task.base_ref, "stack", "{}", member.repository);
+        let stack = read(&member.task.worktree_path, "stack.txt");
+        assert_eq!(stack.as_deref(), Some("stack\n"), "{}", member.repository);
+    }
+
+    // A member without that branch refuses the whole, naming its repository.
+    branch_ahead(&web, "only-web");
+    let lacking = PeerTask {
+        name: "lacking",
+        prompt: "Do it.",
+        from: Some("only-web"),
+        ..PeerTask::default()
+    };
+    let refused = core.peer_start_task(session.id, lacking).await;
+    let said = refused.as_ref().map_err(ToString::to_string).err();
+    assert!(
+        matches!(&refused, Err(Error::InMember { repository, error })
+            if repository == "demo" && matches!(**error, Error::NoBranchToStartFrom(_))),
+        "{refused:?}"
+    );
+    let said = said.expect("refused");
+    assert!(
+        said.starts_with("in `demo`: there is no branch only-web"),
+        "{said}"
+    );
+    // An existing branch stays refused for a group.
+    let existing = PeerTask {
+        name: "existing",
+        prompt: "Do it.",
+        branch: Some("stack"),
+        ..PeerTask::default()
+    };
+    let refused = core.peer_start_task(session.id, existing).await;
+    assert!(
+        matches!(refused, Err(Error::NotForGroup("an existing branch"))),
+        "{refused:?}"
+    );
+    assert_eq!(task_names(&core, "shop"), ["login", "more", "next"]);
+    assert_eq!(task_names(&core, "web"), ["login", "more", "next"]);
 }
 
 #[tokio::test]
