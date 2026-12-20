@@ -24,10 +24,42 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+
 # The menu bar's icon turns on Tauri's tray, whose Linux backend loads libappindicator through
 # libloading, under ISC, a permissive licence like MIT's. The tray is built on a Mac alone, so
 # it never ships; allowed for that one crate rather than for any.
-exceptions = [{ allow = ["ISC"], crate = "libloading" }]
+[[licenses.exceptions]]
+crate = "libloading"
+allow = ["ISC"]
+
+# ghostty-vt-sys's build script downloads libghostty-vt, on Linux through ureq with rustls. That
+# brings in rustls's cryptography and certificate checks, under ISC, and the root certificates it
+# trusts, under CDLA-Permissive-2.0, a permissive licence for data. They run in the build script
+# alone, on Linux alone, and are never linked into anything that ships; allowed for these crates
+# rather than for any.
+[[licenses.exceptions]]
+crate = "aws-lc-rs"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+crate = "aws-lc-sys"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+crate = "rustls-webpki"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+crate = "untrusted"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
 
 [bans]
 # A second copy of a crate costs compile time and binary size, so it has to be chosen.

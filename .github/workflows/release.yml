@@ -61,6 +61,19 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install --no-self-update
 
+      # Packaging builds each crate, and on Linux ghostty-vt-sys builds libghostty-vt from its
+      # source with Zig 0.17: Ghostty publishes no prebuilt one for Linux. The release archive is
+      # pinned by its hash, as CI's is.
+      - name: Install Zig
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=zig-x86_64-linux-0.17.1.tar.xz
+          curl -fsSLO "https://ziglang.org/download/0.17.1/$archive"
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $archive" \
+            | sha256sum --check
+          tar -xJf "$archive"
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+
       # Before anything is published: a crate that cannot be packaged or built from its package
       # stops the release here, not halfway through.
       - name: Package the crates

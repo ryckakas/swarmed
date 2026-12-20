@@ -837,17 +837,22 @@ async fn a_status_line_script_is_told_about_the_session_it_is_for() {
     ));
 }
 
-/// Waits until the session's terminal has printed `wanted`.
-async fn printed(output: &mut Receiver<TerminalOutput>, wanted: &str) {
+/// Waits until the session's terminal has printed `wanted`, and returns where the last piece
+/// heard ends.
+async fn printed(output: &mut Receiver<TerminalOutput>, wanted: &str) -> u64 {
     let mut seen = String::new();
+    let mut end = 0;
     let wait = async {
         while !seen.contains(wanted) {
-            seen.push_str(&output.recv().await.expect("the terminal is open").data);
+            let piece = output.recv().await.expect("the terminal is open");
+            end = piece.offset + piece.data.len() as u64;
+            seen.push_str(&piece.data);
         }
     };
     tokio::time::timeout(std::time::Duration::from_secs(20), wait)
         .await
         .expect("the terminal never printed what was typed");
+    end
 }
 
 /// Waits until what runs in a terminal has ended.
@@ -858,15 +863,21 @@ async fn ended(output: &mut Receiver<TerminalOutput>) {
         .expect("it never said it ended");
 }
 
-/// Waits until the terminal has printed nothing for half a second. A shell writes its prompt
-/// after a command's output, on a slow machine well after it, and a test that moves on at the
-/// output alone sees that prompt arrive as something new later.
-async fn settled(output: &mut Receiver<TerminalOutput>) {
+/// Waits until the terminal has printed nothing for half a second, and returns where the last
+/// piece heard ends, or `end` if none was. A shell writes its prompt after a command's output,
+/// on a slow machine well after it, and a test that moves on at the output alone sees that
+/// prompt arrive as something new later.
+async fn settled(output: &mut Receiver<TerminalOutput>, mut end: u64) -> u64 {
     let quiet = std::time::Duration::from_millis(500);
-    let wait = async { while let Ok(Ok(_)) = tokio::time::timeout(quiet, output.recv()).await {} };
+    let wait = async {
+        while let Ok(Ok(piece)) = tokio::time::timeout(quiet, output.recv()).await {
+            end = piece.offset + piece.data.len() as u64;
+        }
+    };
     tokio::time::timeout(std::time::Duration::from_secs(20), wait)
         .await
         .expect("the terminal never went quiet");
+    end
 }
 
 #[tokio::test]
@@ -882,12 +893,12 @@ async fn what_happens_in_the_terminal_travels_with_the_next_message() {
     // The sum shows the command ran: its text alone would also match what the terminal echoes.
     core.terminal_write(session.id, "echo term-$((40 + 2))\n")
         .expect("types");
-    printed(&mut output, "term-42").await;
-    settled(&mut output).await;
+    let heard = printed(&mut output, "term-42").await;
+    let heard = settled(&mut output, heard).await;
     let reopened = core.terminal_open(session.id, 100, 30).expect("reopens");
     assert!(reopened.replay.contains("term-42"));
-    // Nothing was cut from so short a replay, so it ends where its own text does.
-    assert_eq!(reopened.end, reopened.replay.len() as u64);
+    // A redraw of all it printed before it was taken: it ends where the last piece heard did.
+    assert_eq!(reopened.end, heard);
 
     core.session_send(session.id, "what happened?")
         .expect("sends");
@@ -957,8 +968,8 @@ async fn claude_code_opened_on_a_screen_runs_apart_from_the_shell_and_is_not_sha
     // to the agent without anything Claude Code showed.
     core.terminal_write(session.id, "echo shell-$((40 + 2))\n")
         .expect("the shell is still open");
-    printed(&mut shell, "shell-42").await;
-    settled(&mut shell).await;
+    let heard = printed(&mut shell, "shell-42").await;
+    settled(&mut shell, heard).await;
     core.session_send(session.id, "what happened?")
         .expect("sends");
     let events = turn(&mut bus, session.id).await;

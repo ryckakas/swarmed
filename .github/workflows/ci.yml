@@ -121,6 +121,19 @@ jobs:
       - name: Stand in for the built UI
         run: mkdir -p ui/dist && touch ui/dist/index.html
 
+      # Ghostty publishes no prebuilt libghostty-vt for Linux, so ghostty-vt-sys builds it from
+      # its source with Zig 0.17, in the build script Clippy and the docs run. The release
+      # archive is pinned by its hash, as actionlint's is. The same step is in the test job.
+      - name: Install Zig
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=zig-x86_64-linux-0.17.1.tar.xz
+          curl -fsSLO "https://ziglang.org/download/0.17.1/$archive"
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $archive" \
+            | sha256sum --check
+          tar -xJf "$archive"
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Check formatting
@@ -411,6 +424,20 @@ jobs:
       # only need the directory to exist.
       - name: Stand in for the built UI
         run: mkdir -p ui/dist && touch ui/dist/index.html
+
+      # Ghostty publishes no prebuilt libghostty-vt for Linux, so ghostty-vt-sys builds it from
+      # its source with Zig 0.17; on macOS it downloads the prebuilt library and needs none. The
+      # same step as the lint job's.
+      - name: Install Zig
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=zig-x86_64-linux-0.17.1.tar.xz
+          curl -fsSLO "https://ziglang.org/download/0.17.1/$archive"
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $archive" \
+            | sha256sum --check
+          tar -xJf "$archive"
+          echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 

@@ -107,7 +107,11 @@ looks inside code.
 
 ## Building from source
 
-Needs Rust (the version in `rust-version` in `Cargo.toml`) and Node with Corepack.
+Needs Rust (the version in `rust-version` in `Cargo.toml`) and Node with Corepack, and on Linux
+Zig 0.17 on the `PATH`. The core keeps terminals' screens in libghostty-vt, Ghostty's terminal
+library. Ghostty publishes no prebuilt one for Linux, so there it is built from its source. Either
+way the first build downloads it; to build offline, set `GHOSTTY_RELEASE_DIR` to a directory
+holding the release's files.
 
 ```sh
 corepack enable && pnpm install

@@ -3027,7 +3027,10 @@ export interface TerminalOutput {
 
 /** A terminal as it stands when it is opened. */
 export interface TerminalOpened {
-    /** What the terminal has printed so far, or the end of it, to redraw it from. */
+    /**
+     * Escape sequences that redraw the terminal as it stands, at the size it was opened at: its
+     * screen, its history and the modes its program set.
+     */
     replay: string;
     /** Where the replay ends: output with a lower `offset` is in it, any other came after. */
     end: number;

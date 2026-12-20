@@ -15,6 +15,25 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Building the `swarmed` command on Linux needs Zig 0.17.** Each terminal's screen is now kept
+  by libghostty-vt, Ghostty's terminal core, which `cargo install swarmed` builds from source on
+  Linux with Zig 0.17 on your `PATH`. On macOS it downloads Ghostty's prebuilt library instead.
+  Either way the first build needs the network.
+
+### Fixed
+
+- **A terminal you open again shows what it showed.** Swarmed now keeps each terminal's screen
+  as you see it, rather than the last 200 KB of what it printed, which a program that redraws in
+  place, such as Claude Code, soon filled with its redraws. Opened again, a terminal shows its
+  history, about as many lines as your `scrollback` setting asks for or 16 MB of them, whichever
+  comes first, and a full-screen program such as vim or htop as it was, its arrow keys and mouse
+  still working and what was behind it there again when it ends.
+- **The agent reads your terminal as it shows.** A progress bar or a frame a program redraws in
+  place reaches the agent once, as last drawn, rather than once for every redraw, and a screen
+  whose rows a program places, such as htop's, arrives as those rows rather than one line.
+
 ## [0.4.35] - 2026-12-20
 
 ### Added
