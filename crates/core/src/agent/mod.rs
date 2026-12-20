@@ -1445,10 +1445,11 @@ pub enum SiteAnswer {
     Refused,
     /// Nobody answered in time, and the navigation failed.
     NotAnswered,
-    /// The navigation went before an answer: a newer one in the tab, the tab closed, or the
-    /// browser stopped.
+    /// The navigation went before an answer: a newer one in the tab, the tab closed, the
+    /// browser stopped, or the Swarmed that held it quit.
     Gone,
-    /// No session's tools had acted in the tab, so there was nobody to ask.
+    /// The Swarmed that runs the session has no window to ask the user in, as when the
+    /// command line runs it, so the navigation failed at once.
     NobodyToAsk,
     /// The setting was turned off while it waited, and the navigation went on.
     SettingOff,
