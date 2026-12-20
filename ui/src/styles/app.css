@@ -3212,6 +3212,22 @@ button.diff-author:focus-visible {
     color: var(--text);
 }
 
+/*
+ * A task's Copy link (`LinkButton`) is offered as a note with nothing in it is; for a moment
+ * after a press it stays in view, its tick or cross in the colour of what came of it.
+ */
+.row-link[data-said] {
+    opacity: 1;
+}
+
+.row-link[data-said="copied"] {
+    color: var(--moss);
+}
+
+.row-link[data-said="refused"] {
+    color: var(--clay);
+}
+
 /* The pin on a row: out of the way until the row is pointed at, in view once it is pinned. */
 .row-pin {
     flex: none;
@@ -3639,7 +3655,8 @@ button.diff-author:focus-visible {
  * them its room first. In a narrow sidebar that is not enough beside a task's badges, or
  * beside a session's mark, continuation or parent: then these take no room even so, in this
  * order (#500):
- *   on a task with badges, its cloud below 19.5em, then a note with nothing in it below 16.5em;
+ *   on a task with badges, its cloud and its link below 19.5em, then a note with nothing in it
+ *   below 16.5em;
  *   on a session with one of those, its pin while not pinned and its snooze below 17.25em; with
  *   two, those and its highlight below 19.5em.
  * A pinned pin stays, as what it says: the session's title gives it its room, short of the
@@ -3664,24 +3681,7 @@ button.diff-author:focus-visible {
 }
 
 @container sidebar (max-width: 19.5em) {
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-cloud {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: var(--over-name);
-        z-index: 1;
-        margin-block: auto;
-    }
-
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-cloud:not(:focus-visible) {
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
-}
-
-@container sidebar (max-width: 16.5em) {
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-note:not([data-has="true"], .row-cloud) {
+    .task > .row-head:has(.issue-badge, .pull-badge) :is(.row-cloud, .row-link) {
         position: absolute;
         inset-block: 0;
         inset-inline-start: var(--over-name);
@@ -3691,7 +3691,28 @@ button.diff-author:focus-visible {
 
     .task
         > .row-head:has(.issue-badge, .pull-badge)
-        .row-note:not([data-has="true"], .row-cloud, :focus-visible) {
+        :is(.row-cloud, .row-link):not(:focus-visible) {
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+@container sidebar (max-width: 16.5em) {
+    .task
+        > .row-head:has(.issue-badge, .pull-badge)
+        .row-note:not([data-has="true"], .row-cloud, .row-link) {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: var(--over-name);
+        z-index: 1;
+        margin-block: auto;
+    }
+
+    .task
+        > .row-head:has(.issue-badge, .pull-badge)
+        .row-note:not([data-has="true"], .row-cloud, .row-link, :focus-visible) {
         width: 1px;
         height: 1px;
         overflow: hidden;
@@ -10562,6 +10583,22 @@ button.context-meter:hover {
 
 /* The microphone's room, kept unseen while whether it is offered is read as the window starts. */
 .voice-held {
+    visibility: hidden;
+}
+
+/*
+ * Copy link in a session's header (`CopyLinkButton`): every label stands in one cell, the one
+ * shown on top, so the button is as wide as the longest and keeps that width as it says Copied.
+ */
+.link-copy {
+    display: inline-grid;
+}
+
+.link-copy-face {
+    grid-area: 1 / 1;
+}
+
+.link-copy-face[data-on="false"] {
     visibility: hidden;
 }
 

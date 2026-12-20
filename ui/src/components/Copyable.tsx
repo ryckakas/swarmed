@@ -12,10 +12,11 @@ import { CopyIcon } from "./IconButton";
 /** How long the button says what came of a press, in milliseconds. */
 const SAID_FOR = 1500;
 
-/** What came of the last press, and how the button says it. */
-const SAID = { copied: "Copied", refused: "Could not copy" } as const;
+/** What came of the last press, and how a copy button says it. */
+export const SAID = { copied: "Copied", refused: "Could not copy" } as const;
 
-type Said = keyof typeof SAID;
+/** What came of the last press. */
+export type Said = keyof typeof SAID;
 
 interface Props {
     /** What a press puts on the clipboard. */
@@ -78,6 +79,29 @@ function write(text: string): Promise<void> {
 }
 
 /**
+ * Copying `text` on a press, as every copy button does (a link's too, `links.ts`): `copy`
+ * writes the clipboard and never reads it, and must be called in the press itself, since WebKit
+ * lets a page write the clipboard only then; `said` is what came of it, for a moment.
+ */
+export function useCopy(text: string): { said: Said | null; copy(): void } {
+    const [said, setSaid] = useState<Said | null>(null);
+    const timer = useRef<number | undefined>(undefined);
+    useEffect(() => () => window.clearTimeout(timer.current), []);
+    const say = (now: Said) => {
+        window.clearTimeout(timer.current);
+        setSaid(now);
+        timer.current = window.setTimeout(() => setSaid(null), SAID_FOR);
+    };
+    const copy = () => {
+        write(text).then(
+            () => say("copied"),
+            () => say("refused"),
+        );
+    };
+    return { said, copy };
+}
+
+/**
  * The button itself. It writes the clipboard when pressed and never reads it, then says for a
  * moment whether that worked. A press takes no focus and starts no selection, so it neither
  * lets go of words selected nor brings up the Quote button. Where it stands among other
@@ -90,21 +114,7 @@ export function CopyButton(props: {
     inline?: boolean;
 }) {
     const { text, label = "Copy", inline = false } = props;
-    const [said, setSaid] = useState<Said | null>(null);
-    const timer = useRef<number | undefined>(undefined);
-    useEffect(() => () => window.clearTimeout(timer.current), []);
-    const say = (now: Said) => {
-        window.clearTimeout(timer.current);
-        setSaid(now);
-        timer.current = window.setTimeout(() => setSaid(null), SAID_FOR);
-    };
-    // Written here, in the press itself: WebKit lets a page write the clipboard only then.
-    const copy = () => {
-        write(text).then(
-            () => say("copied"),
-            () => say("refused"),
-        );
-    };
+    const { said, copy } = useCopy(text);
     return (
         <div
             className={inline ? "copy-corner copy-inline" : "copy-corner"}

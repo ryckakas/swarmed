@@ -15,6 +15,7 @@ import { placeName } from "../chats";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { statusPartsSaid } from "../inBackground";
+import { linkTo } from "../links";
 import { modelName, modelsFor } from "../models";
 import { type Arrangement, arrangementOf, paneLayout } from "../panes";
 import { sessionKept } from "../pinned";
@@ -28,6 +29,7 @@ import { capitalized, type Words } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
 import { ContextMeter } from "./ContextMeter";
+import { type Said, useCopy } from "./Copyable";
 import { ExportButton } from "./ExportDialog";
 import { HelperView } from "./HelperView";
 import {
@@ -274,6 +276,7 @@ function SessionView({
                                 <ExportButton session={session} />
                             </>
                         )}
+                        <CopyLinkButton sessionId={session.id} />
                     </span>
                     {/* Last, at the row's end: what comes before it stays put as it arrives. */}
                     <ContextMeter session={session} events={events} />
@@ -303,6 +306,37 @@ function SessionView({
                 paneCount={count}
             />
         </article>
+    );
+}
+
+/** What Copy link says, by what came of the last press: one at a time, in one room. */
+const LINK_FACES: [face: Said | null, label: string][] = [
+    [null, "Copy link"],
+    ["copied", "Copied"],
+    ["refused", "Not copied"],
+];
+
+/**
+ * The control in a session's header that copies its `swarmed://` link (`linkTo`), drawn as
+ * Export beside it. The link is written here, in the press, which alone may write the
+ * clipboard; it says Copied for a moment, every label in one room the width of the longest, so
+ * that nothing after it moves.
+ */
+function CopyLinkButton({ sessionId }: { sessionId: number }) {
+    const { said, copy } = useCopy(linkTo({ kind: "session", sessionId }));
+    return (
+        <button
+            type="button"
+            className="picker picker-plain link-copy"
+            title="Copy link: a swarmed:// link that opens this session, from a note or a message"
+            onClick={copy}
+        >
+            {LINK_FACES.map(([face, label]) => (
+                <span key={label} className="link-copy-face" data-on={face === said}>
+                    {label}
+                </span>
+            ))}
+        </button>
     );
 }
 
