@@ -7,8 +7,9 @@
 //! The lists count only while Settings asks before agents open a new site
 //! (`browser_sites = "ask"`); keeping one meanwhile says so.
 //!
-//! Only the user changes the lists: a change is refused in a session's shell, where
-//! `SWARMED_SESSION` is set and an agent could make it. Listing still works there.
+//! Only the user changes the lists: a change is refused in an agent's shell, where an agent
+//! could make it: a session's, where `SWARMED_SESSION` is set, or a chat's, which gets no
+//! session variable but does get `SWARMED_BROWSER`. Listing still works there.
 
 use std::collections::{HashMap, HashSet};
 
@@ -148,22 +149,37 @@ fn keep(core: &Core, site: &SiteArgs, allowed: bool) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a change of the lists made in the shell of session `calling`, if it runs in one:
-/// an agent could make it there, and only the user chooses which sites agents may open.
-fn changed_by_user(calling: Option<&str>) -> Result<()> {
-    let Some(calling) = calling.map(str::trim).filter(|calling| !calling.is_empty()) else {
-        return Ok(());
+/// The address of the task's browser that every session's agent is given, a chat's too
+/// (`browser/agents.rs` in the core).
+const BROWSER_ENV: &str = "SWARMED_BROWSER";
+
+/// Refuses a change of the lists made in an agent's shell: that of session `session`, or one
+/// given the task's browser at `browser`, as a chat's agent is with no session variable. An
+/// agent could make it there, and only the user chooses which sites agents may open.
+fn changed_by_user(session: Option<&str>, browser: Option<&str>) -> Result<()> {
+    let shell = match (set(session), set(browser)) {
+        (Some(session), _) => format!("session {session}'s shell ({SESSION_ENV} is set)"),
+        (None, Some(_)) => format!("an agent's shell ({BROWSER_ENV} is set)"),
+        (None, None) => return Ok(()),
     };
     bail!(
-        "only the user changes which sites agents may open, and this runs in session \
-         {calling}'s shell ({SESSION_ENV} is set): change them in Settings, or in a terminal of \
-         your own"
+        "only the user changes which sites agents may open, and this runs in {shell}: change \
+         them in Settings, or in a terminal of your own"
     )
+}
+
+/// `value`, unless it is missing or blank.
+fn set(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|value| !value.is_empty())
 }
 
 pub(crate) fn run(core: &Core, args: SitesArgs) -> Result<()> {
     if args.command.is_some() {
-        changed_by_user(std::env::var(SESSION_ENV).ok().as_deref())?;
+        let variable = |name| std::env::var(name).ok();
+        changed_by_user(
+            variable(SESSION_ENV).as_deref(),
+            variable(BROWSER_ENV).as_deref(),
+        )?;
     }
     match args.command {
         None => list(core),
@@ -238,9 +254,9 @@ mod tests {
 
     #[test]
     fn a_change_is_refused_in_a_sessions_shell() {
-        assert!(changed_by_user(None).is_ok());
-        assert!(changed_by_user(Some(" ")).is_ok());
-        let said = changed_by_user(Some("42"))
+        assert!(changed_by_user(None, None).is_ok());
+        assert!(changed_by_user(Some(" "), Some("")).is_ok());
+        let said = changed_by_user(Some("42"), Some("http://127.0.0.1:9"))
             .expect_err("a session's shell")
             .to_string();
         assert!(
@@ -249,6 +265,21 @@ mod tests {
         );
         assert!(
             said.contains("session 42's shell (SWARMED_SESSION is set)"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_change_is_refused_in_a_chats_shell_which_names_no_session() {
+        let said = changed_by_user(None, Some("http://127.0.0.1:9"))
+            .expect_err("a chat's shell")
+            .to_string();
+        assert!(
+            said.starts_with("only the user changes which sites"),
+            "{said}"
+        );
+        assert!(
+            said.contains("an agent's shell (SWARMED_BROWSER is set)"),
             "{said}"
         );
     }
