@@ -741,6 +741,25 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE rewinds ADD COLUMN task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE;
 ",
+    // The sites agents may open in a task's browser, and those they may not (`browser/sites.rs`):
+    // a host, `*.` before it for its subdomains too, allowed or refused. Both ids NULL is
+    // everywhere, `project_id` alone a repository, `task_id` a task, with its repository's id
+    // beside it. One row per scope and host: the index takes NULL as a scope of its own. A
+    // repository's rows go with it; a removed task, only archived, has its rows deleted by its
+    // removal. `created_at` is in seconds since 1970. An older Swarmed reads past the table and
+    // never holds a navigation.
+    "
+    CREATE TABLE browser_sites (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        host       TEXT NOT NULL,
+        allowed    INTEGER NOT NULL,
+        project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        task_id    INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX browser_sites_one_each
+        ON browser_sites(host, COALESCE(project_id, 0), COALESCE(task_id, 0));
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

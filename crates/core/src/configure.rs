@@ -58,7 +58,12 @@
 //!   sent to its agent by itself, and how often (`fix_pull_requests`,
 //!   `fix_pull_requests_per_hour`, `pull_fixes.rs`), on text anyone with write access or a
 //!   GitHub App wrote. Nor voice input, whether it is offered or the language it listens for
-//!   (`voice_input`, `voice_language`, `dictation.rs`): no agent turns the microphone on. The
+//!   (`voice_input`, `voice_language`, `dictation.rs`): no agent turns the microphone on. Nor
+//!   which sites agents may open in a task's browser, not even as a proposal: whether a site
+//!   on no list is asked about (`browser_sites`), whether one on the local network is
+//!   (`browser_local_network`), and the lists of sites allowed and refused
+//!   (`browser/sites.rs`). Allowing a site widens what an agent may do, and an agent that read
+//!   a hostile page would ask for exactly that. The
 //!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.

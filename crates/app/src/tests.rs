@@ -1989,6 +1989,8 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["line_authors"] = json!(false);
     expected["switch_account_after_limit"] = json!(false);
     expected["notify_sound"] = json!("default");
+    expected["browser_sites"] = json!("open");
+    expected["browser_local_network"] = json!("ask");
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();

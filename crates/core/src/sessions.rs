@@ -84,7 +84,8 @@ pub enum SessionStatus {
     Idle,
     /// A turn is running.
     Working,
-    /// A permission request is waiting for a decision.
+    /// A permission request is waiting for a decision, or a site the task's browser held a
+    /// navigation to waits for the user's answer.
     Waiting,
     /// The agent process ended with an error.
     Errored,
@@ -136,6 +137,9 @@ impl SessionStatus {
             | AgentEvent::ConfigProposed { .. }
             | AgentEvent::ConfigAnswered { .. }
             | AgentEvent::ConfigChanged { .. }
+            // Waited on apart from the turn: `Open::after`.
+            | AgentEvent::SiteAsked { .. }
+            | AgentEvent::SiteAnswered { .. }
             | AgentEvent::SupervisionChanged { .. }
             | AgentEvent::ParentChanged { .. }
             | AgentEvent::RoleChanged { .. }
@@ -209,8 +213,95 @@ impl SessionStatus {
     }
 }
 
+/// What a session waits on besides its turn, from which its status follows with
+/// [`SessionStatus::after`]: its open permission requests, and its open site questions
+/// ([`AgentEvent::SiteAsked`]) with the status it would have without them.
+///
+/// A permission request belongs to its turn: the turn's end, the next message and the agent's
+/// end close it. A site question is the task's browser's, held until the user answers it, and
+/// only its [`AgentEvent::SiteAnswered`] closes it. While one is open the session waits, even
+/// after its turn has ended, unless it failed; once the last one closes, it is what it would
+/// have been without them.
+#[derive(Debug, Default)]
+pub(crate) struct Open {
+    requests: HashSet<String>,
+    sites: HashSet<String>,
+    /// The status the session would have without its site questions, while one is open.
+    beneath: Option<SessionStatus>,
+}
+
+impl Open {
+    /// The session's status after `event`, once what is open reflects it, or `None` if it
+    /// changes nothing. `row` is the status the session's row has, which a first site question
+    /// is asked over: read before `event` is recorded.
+    pub(crate) fn after(
+        &mut self,
+        event: &AgentEvent,
+        row: impl FnOnce() -> SessionStatus,
+    ) -> Option<SessionStatus> {
+        track(&mut self.requests, event);
+        let plain = SessionStatus::after(event, !self.requests.is_empty());
+        match event {
+            AgentEvent::SiteAsked { request_id, .. } => Some(self.site_asked(request_id, row)),
+            AgentEvent::SiteAnswered { request_id, .. } => self.site_answered(request_id, plain),
+            _ if self.sites.is_empty() => plain,
+            _ => {
+                let beneath = plain?;
+                self.beneath = Some(beneath);
+                Some(over_sites(beneath))
+            }
+        }
+    }
+
+    /// Opens site question `request_id`, over `row`'s status if it is the first.
+    fn site_asked(
+        &mut self,
+        request_id: &str,
+        row: impl FnOnce() -> SessionStatus,
+    ) -> SessionStatus {
+        let beneath = *self.beneath.get_or_insert_with(row);
+        self.sites.insert(request_id.to_string());
+        over_sites(beneath)
+    }
+
+    /// Closes site question `request_id`: the session is what it would be without it once
+    /// the last is closed. One that was not open changes nothing but what `plain` says.
+    fn site_answered(
+        &mut self,
+        request_id: &str,
+        plain: Option<SessionStatus>,
+    ) -> Option<SessionStatus> {
+        if !self.sites.remove(request_id) {
+            return plain;
+        }
+        if self.sites.is_empty() {
+            return self.beneath.take();
+        }
+        self.beneath.map(over_sites)
+    }
+
+    /// Whether permission request `request_id` waits for a decision.
+    fn requests(&self, request_id: &str) -> bool {
+        self.requests.contains(request_id)
+    }
+
+    /// Whether nothing is open, so that nothing need be kept.
+    pub(crate) fn none(&self) -> bool {
+        self.requests.is_empty() && self.sites.is_empty()
+    }
+}
+
+/// What a session that would be `beneath` is while a site question is open: waiting, unless it
+/// failed.
+fn over_sites(beneath: SessionStatus) -> SessionStatus {
+    match beneath {
+        SessionStatus::Errored => SessionStatus::Errored,
+        _ => SessionStatus::Waiting,
+    }
+}
+
 /// Applies an event to a session's open permission requests.
-pub(crate) fn track(open: &mut HashSet<String>, event: &AgentEvent) {
+fn track(open: &mut HashSet<String>, event: &AgentEvent) {
     match event {
         AgentEvent::PermissionRequest { request_id, .. } => {
             open.insert(request_id.clone());
@@ -2725,8 +2816,9 @@ pub(crate) struct Live {
     /// Every run that has not ended yet, by its number, with its session: the running ones,
     /// and the ones that were stopped and are on their way out.
     endings: Mutex<HashMap<u64, (i64, Ending)>>,
-    /// The permission requests of each session that nobody has decided yet.
-    open_requests: Mutex<HashMap<i64, HashSet<String>>>,
+    /// What each session waits on besides its turn: permission requests nobody has decided
+    /// yet, and site questions nobody has answered.
+    open_requests: Mutex<HashMap<i64, Open>>,
     /// Sessions whose agent is to be stopped when its turn ends, to start again with what it
     /// has now, and why.
     restarts: Mutex<HashMap<i64, Restart>>,
@@ -3081,20 +3173,24 @@ impl Live {
 
     fn is_open(&self, id: i64, request_id: &str) -> bool {
         let open = lock(&self.open_requests);
-        open.get(&id).is_some_and(|ids| ids.contains(request_id))
+        open.get(&id).is_some_and(|open| open.requests(request_id))
     }
 
-    /// The session's status after `event`, once its open permission requests reflect it.
-    fn status_after(&self, id: i64, event: &AgentEvent) -> Option<SessionStatus> {
+    /// The session's status after `event`, once what it waits on reflects it ([`Open`]).
+    /// `row` is the status its row has before `event`, for a site question asked.
+    fn status_after(
+        &self,
+        id: i64,
+        event: &AgentEvent,
+        row: Option<SessionStatus>,
+    ) -> Option<SessionStatus> {
         let mut open = lock(&self.open_requests);
-        let requests = open.entry(id).or_default();
-        track(requests, event);
-        let waiting = !requests.is_empty();
-        if waiting {
-            return SessionStatus::after(event, true);
+        let waits = open.entry(id).or_default();
+        let status = waits.after(event, || row.unwrap_or(SessionStatus::Idle));
+        if waits.none() {
+            open.remove(&id);
         }
-        open.remove(&id);
-        SessionStatus::after(event, false)
+        status
     }
 
     /// Tells every front end of something that belongs to no session, under session id 0.
@@ -3129,7 +3225,12 @@ impl Live {
         event: AgentEvent,
     ) -> Result<()> {
         let event = self.timed(session_id, event);
-        let status = self.status_after(session_id, &event);
+        // Read before the lock on what is open is taken, which is never held with the store's.
+        let row = matches!(event, AgentEvent::SiteAsked { .. })
+            .then(|| lock(store).session_by_id(session_id).ok())
+            .flatten()
+            .map(|session| session.status);
+        let status = self.status_after(session_id, &event, row);
         self.follow_background(session_id, &event);
         self.readings.follow(session_id, &event);
         let unread = self.unread_after(session_id, &event);
@@ -4093,11 +4194,174 @@ mod tests {
             answered("b"),
         ]
         .iter()
-        .map(|event| live.status_after(1, event))
+        .map(|event| live.status_after(1, event, None))
         .collect();
         let (waiting, working) = (Some(SessionStatus::Waiting), Some(SessionStatus::Working));
         assert_eq!(statuses, [waiting, waiting, waiting, waiting, working]);
         assert!(!live.is_open(1, "b"));
+    }
+
+    /// The statuses a session whose row says `row` goes through as `events` happen, and
+    /// whether anything is still kept of what it waits on after them.
+    fn statuses(row: SessionStatus, events: &[AgentEvent]) -> (Vec<Option<SessionStatus>>, bool) {
+        let live = Live::default();
+        let statuses = events
+            .iter()
+            .map(|event| live.status_after(1, event, Some(row)))
+            .collect();
+        (statuses, lock(&live.open_requests).is_empty())
+    }
+
+    /// Each case's name, the status the session's row says before its events, and what each
+    /// event leads to, checked with nothing kept once the last is answered.
+    type Cases = Vec<(
+        &'static str,
+        SessionStatus,
+        Vec<(AgentEvent, Option<SessionStatus>)>,
+    )>;
+
+    fn check(cases: Cases) {
+        for (case, row, steps) in cases {
+            let (events, expected): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+            let (went, nothing_kept) = statuses(row, &events);
+            assert_eq!(went, expected, "{case}");
+            assert!(nothing_kept, "{case}: nothing kept once answered");
+        }
+    }
+
+    fn site_asked(id: &str) -> AgentEvent {
+        AgentEvent::SiteAsked {
+            request_id: id.into(),
+            host: "example.com".into(),
+            url: "https://example.com/".into(),
+            tab: "T1".into(),
+            local: false,
+        }
+    }
+
+    fn site_answered(id: &str) -> AgentEvent {
+        AgentEvent::SiteAnswered {
+            request_id: id.into(),
+            answer: crate::agent::SiteAnswer::Once,
+        }
+    }
+
+    fn typed() -> AgentEvent {
+        let typed = event_from_json(r#"{"type":"user_message","text":"go"}"#);
+        assert!(matches!(typed, AgentEvent::UserMessage { .. }));
+        typed
+    }
+
+    fn turn_done() -> AgentEvent {
+        AgentEvent::TurnDone {
+            is_error: false,
+            result: None,
+            cost_usd: None,
+            duration_ms: None,
+            tokens: None,
+        }
+    }
+
+    #[test]
+    fn an_open_site_question_keeps_the_session_waiting_until_answered_whatever_its_turn_does() {
+        use SessionStatus::{Idle, Waiting, Working};
+        let (asked, answered) = (site_asked, site_answered);
+        let text = AgentEvent::Text { text: "on".into() };
+        check(vec![
+            (
+                "asked and answered during a turn",
+                Idle,
+                vec![
+                    (typed(), Some(Working)),
+                    (asked("s"), Some(Waiting)),
+                    (text, Some(Waiting)),
+                    (answered("s"), Some(Working)),
+                    (turn_done(), Some(Idle)),
+                ],
+            ),
+            (
+                "asked during a turn, answered after it ended",
+                Working,
+                vec![
+                    (asked("s"), Some(Waiting)),
+                    (turn_done(), Some(Waiting)),
+                    (answered("s"), Some(Idle)),
+                ],
+            ),
+            (
+                "asked while idle",
+                Idle,
+                vec![(asked("s"), Some(Waiting)), (answered("s"), Some(Idle))],
+            ),
+            (
+                "two asked, the next message sent meanwhile",
+                Idle,
+                vec![
+                    (asked("s"), Some(Waiting)),
+                    (asked("t"), Some(Waiting)),
+                    (typed(), Some(Waiting)),
+                    (answered("t"), Some(Waiting)),
+                    (answered("t"), None),
+                    (answered("s"), Some(Working)),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_site_question_is_closed_apart_from_a_permission_request_and_a_failure_stays() {
+        use SessionStatus::{Errored, Waiting, Working};
+        let (asked, answered) = (site_asked, site_answered);
+        let request = AgentEvent::PermissionRequest {
+            request_id: "p".into(),
+            tool_name: "Bash".into(),
+            input: Value::Null,
+            description: None,
+        };
+        let decided = AgentEvent::PermissionAnswered {
+            request_id: "p".into(),
+            allowed: true,
+        };
+        let failed = AgentEvent::Exited {
+            code: Some(1),
+            stderr: String::new(),
+        };
+        check(vec![
+            (
+                "a permission request open beside it, decided first",
+                Working,
+                vec![
+                    (request.clone(), Some(Waiting)),
+                    (asked("s"), Some(Waiting)),
+                    (decided.clone(), Some(Waiting)),
+                    (answered("s"), Some(Working)),
+                ],
+            ),
+            (
+                "a permission request open beside it, answered last",
+                Working,
+                vec![
+                    (asked("s"), Some(Waiting)),
+                    (request, Some(Waiting)),
+                    (answered("s"), Some(Waiting)),
+                    (decided, Some(Working)),
+                ],
+            ),
+            (
+                "the agent failed while it was asked",
+                Working,
+                vec![
+                    (asked("s"), Some(Waiting)),
+                    (failed, Some(Errored)),
+                    (answered("s"), Some(Errored)),
+                ],
+            ),
+            (
+                "asked while errored",
+                Errored,
+                vec![(asked("s"), Some(Errored)), (answered("s"), Some(Errored))],
+            ),
+        ]);
     }
 
     #[test]

@@ -81,6 +81,7 @@ mod pick;
 mod process;
 mod reopen;
 mod servers;
+pub(crate) mod sites;
 mod watch;
 mod ws;
 

@@ -22,6 +22,9 @@
 //! - **Claude Code's models.** The lists kept per account are read again with the tree's, and
 //!   one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an account
 //!   does, is published as [`AgentEvent::ConfigChanged`] of kind `models` (`claude_models.rs`).
+//! - **The browser's sites.** The lists of sites agents may open are read again with the
+//!   tree's, and a change, such as `swarmed sites allow`, is published as
+//!   [`AgentEvent::ConfigChanged`] of kind `browser_sites` (`browser/sites.rs`).
 //! - **Settings of a session whose agent runs here.** A model, effort or supervision another
 //!   process stored, as `swarmed session set` does, is passed on to the agent as a change made
 //!   here would be ([`Core::settings_told`]): that process can only store it.
@@ -45,10 +48,11 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, params};
 
 use crate::agent::{AgentEvent, Auth};
+use crate::browser::sites::SITES_CHANGED;
 use crate::error::{Error, Result};
 use crate::paths::Paths;
 use crate::sessions::{
-    Live, Session, SessionEvent, SessionStatus, event_from_json, leaves_something_to_read, track,
+    Live, Open, Session, SessionEvent, SessionStatus, event_from_json, leaves_something_to_read,
 };
 use crate::store::Store;
 use crate::{Core, lock};
@@ -186,6 +190,13 @@ impl Store {
         Ok(hasher.finish())
     }
 
+    /// A fingerprint of the browser's lists of sites (`browser/sites.rs`).
+    fn browser_sites_print(&self) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        self.hash_table("browser_sites", &mut hasher)?;
+        Ok(hasher.finish())
+    }
+
     /// A fingerprint of Claude Code's models kept per account (`claude_models.rs`): each
     /// account's list and the version it was read with, not when, so that reading the same
     /// list again changes nothing, while a list forgotten does.
@@ -300,6 +311,8 @@ struct Seen {
     watches: u64,
     /// Claude Code's models kept per account (`claude_models.rs`).
     models: u64,
+    /// The browser's lists of sites (`browser/sites.rs`).
+    sites: u64,
 }
 
 /// What changed between two looks.
@@ -309,7 +322,7 @@ struct Changes {
     agents: bool,
     /// The kinds of configuration that changed, as [`AgentEvent::ConfigChanged`] tells them:
     /// `file` for a file, `schedule` for the schedules, `watch` for the watches, `models` for
-    /// Claude Code's models.
+    /// Claude Code's models, `browser_sites` for the browser's sites.
     config: Vec<&'static str>,
 }
 
@@ -320,11 +333,13 @@ impl Changes {
         let schedules = last.schedules != now.schedules;
         let watches = last.watches != now.watches;
         let models = last.models != now.models;
+        let sites = last.sites != now.sites;
         let config = [
             ("file", files),
             ("schedule", schedules),
             ("watch", watches),
             (crate::claude_models::MODELS_CHANGED, models),
+            (SITES_CHANGED, sites),
         ];
         Self {
             tree: last.tree != now.tree || last.stacks != now.stacks,
@@ -342,8 +357,9 @@ impl Changes {
 pub(crate) struct Elsewhere {
     /// What was there at the last look; `None` before the first.
     seen: Mutex<Option<Seen>>,
-    /// The open permission requests of each session another process runs, as its events said.
-    open: Mutex<HashMap<i64, HashSet<String>>>,
+    /// What each session another process runs waits on besides its turn, as its events said:
+    /// permission requests and site questions ([`Open`]).
+    open: Mutex<HashMap<i64, Open>>,
     /// The sessions with messages queued here while another process ran their agent: they go
     /// once that run is over.
     pub(crate) waiting: Mutex<HashSet<i64>>,
@@ -356,12 +372,19 @@ impl Elsewhere {
     /// The status and unread state an event another process stored leads to, worked out as
     /// that process did. Whether the agent left work in the background is that process's to
     /// know: the last event of each session in a look takes both from the session's row.
-    fn after(&self, session: i64, event: &AgentEvent) -> (Option<SessionStatus>, Option<bool>) {
+    /// `row` is the status the session's row has, for a site question asked: as it is now,
+    /// after the look's events, which only an event that is not the session's last in the
+    /// look is published with.
+    fn after(
+        &self,
+        session: i64,
+        event: &AgentEvent,
+        row: Option<SessionStatus>,
+    ) -> (Option<SessionStatus>, Option<bool>) {
         let mut open = lock(&self.open);
-        let requests = open.entry(session).or_default();
-        track(requests, event);
-        let status = SessionStatus::after(event, !requests.is_empty());
-        if requests.is_empty() {
+        let waits = open.entry(session).or_default();
+        let status = waits.after(event, || row.unwrap_or(SessionStatus::Idle));
+        if waits.none() {
             open.remove(&session);
         }
         let unread = matches!(event, AgentEvent::UserMessage { .. }).then_some(false);
@@ -396,7 +419,8 @@ impl Core {
     /// order, with status and unread state, never one this core published itself;
     /// [`AgentEvent::TreeChanged`] when repositories, tasks or sessions changed or a stack was
     /// started or stopped; and [`AgentEvent::ConfigChanged`] when a configuration file changed
-    /// on disk, or the schedules, the watches or Claude Code's models did. A model, effort or supervision stored
+    /// on disk, or the schedules, the watches, Claude Code's models or the browser's sites did.
+    /// A model, effort or supervision stored
     /// elsewhere for a session whose agent runs here is passed on to that agent
     /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere are
     /// sent once that run is over.
@@ -498,7 +522,12 @@ impl Core {
         let read = |id: i64| self.session(id).ok().map(|row| Stands::of(&row));
         let mut row = |id: i64| *rows.entry(id).or_insert_with(|| read(id));
         for (at, (session_id, event)) in events.into_iter().enumerate() {
-            let (status, unread) = self.elsewhere.after(session_id, &event);
+            // Read before the lock on what is open is taken, which is never held with the
+            // store's.
+            let asked = matches!(event, AgentEvent::SiteAsked { .. });
+            let before = asked.then(|| row(session_id)).flatten();
+            let before = before.map(|stands| stands.status);
+            let (status, unread) = self.elsewhere.after(session_id, &event, before);
             let is_last = last.get(&session_id) == Some(&at);
             let stands = (is_last || leaves_something_to_read(&event))
                 .then(|| row(session_id))
@@ -525,13 +554,14 @@ impl Core {
         let version = self.store().data_version()?;
         let mut seen = lock(&self.elsewhere.seen);
         // The rows are read again only after another process committed.
-        let (tree, stylesheet, schedules, watches, models) = match seen.as_ref() {
+        let (tree, stylesheet, schedules, watches, models, sites) = match seen.as_ref() {
             Some(last) if last.version == version => (
                 last.tree,
                 last.stylesheet,
                 last.schedules,
                 last.watches,
                 last.models,
+                last.sites,
             ),
             _ => {
                 // One lock for all: two in one expression would wait on each other.
@@ -544,6 +574,7 @@ impl Core {
                     store.schedules_print()?,
                     store.watches_print()?,
                     store.claude_models_print()?,
+                    store.browser_sites_print()?,
                 )
             }
         };
@@ -561,6 +592,7 @@ impl Core {
             schedules,
             watches,
             models,
+            sites,
         };
         let agents = self.paths.agents_config();
         let changes = seen.as_ref().map_or_else(Changes::default, |last| {
@@ -839,6 +871,7 @@ mod tests {
             schedules: 5,
             watches: 7,
             models: 9,
+            sites: 11,
         };
         let before = seen(vec![file("agents.toml", 1), file("settings.toml", 1)]);
         let settings = seen(vec![file("agents.toml", 1), file("settings.toml", 2)]);
@@ -874,6 +907,12 @@ mod tests {
         };
         let changed = Changes::between(&before, &listed, path);
         assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
+        let sites = Seen {
+            sites: 12,
+            ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
+        };
+        let changed = Changes::between(&before, &sites, path);
+        assert!(changed.config == ["browser_sites"] && !changed.agents && !changed.tree);
     }
 
     #[test]
