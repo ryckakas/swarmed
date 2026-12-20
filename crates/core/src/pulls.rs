@@ -477,7 +477,8 @@ pub(crate) async fn ask_gh_within(
 }
 
 /// What `gh` printed when asked `args` in `dir` with `input` on its standard input, as
-/// [`ask_gh`]: for `gh api --input -`, whose body is then never on a command line.
+/// [`ask_gh`]: for `gh api --input -` and `gh pr edit --body-file -`, whose body is then never
+/// on a command line.
 pub(crate) async fn ask_gh_with_input(
     gh: &Path,
     dir: &Path,

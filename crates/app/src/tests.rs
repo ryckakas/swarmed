@@ -1440,6 +1440,12 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
     });
     let untitled = app.invoke("task_pull_create", create).expect_err("refused");
     assert_eq!(untitled, json!("a pull request needs a title"));
+    // Linking its siblings' pull requests is for a group's member alone.
+    let alone = app.invoke("task_pull_link_siblings", target);
+    assert_eq!(
+        alone.expect_err("in no group"),
+        json!("`one` is in no group, so it has no siblings to link")
+    );
 }
 
 #[test]

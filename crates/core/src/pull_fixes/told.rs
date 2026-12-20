@@ -11,8 +11,10 @@
 //!   GitHub. A conflict asks for the base to be merged in, not rebased onto: the branch is on
 //!   GitHub already. A failed step's log keeps its end, cut so that it fits the data tag whole
 //!   ([`LOG_CHARS`]). It ends as the failure the user sends does (`failure_message`): fix it in
-//!   this worktree, say what changed, push nothing, and reply to nothing on GitHub. What the
-//!   user sends asks for a conflict in the same words ([`conflict_told`]).
+//!   this worktree, or for a member of a group's task in a session of the group's task's, in
+//!   that repository's worktree by its folder (`groups/pulls.rs`), say what changed, push
+//!   nothing, and reply to nothing on GitHub. What the user sends asks for a conflict in the
+//!   same words ([`conflict_told`]).
 //! - **What is recorded** is Swarmed's own line, built from counts alone ([`recorded`]), such
 //!   as `Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and comments
 //!   on pull request #142`, so that search, forks, handoffs and rewinds, which read what was
@@ -22,6 +24,7 @@ use std::fmt::Write as _;
 
 use super::PullFix;
 use super::remarks::{Kind, Remark, Verdict};
+use crate::groups::FixIn;
 use crate::pulls::{Check, Pull};
 use crate::watches::{DATA_NOTE, MAX_VALUE_CHARS, data};
 
@@ -201,12 +204,13 @@ fn remarks_told(text: &mut String, pull: &Pull, remarks: &[Remark]) {
 }
 
 /// What the agent of the task whose pull request is `pull`, at commit `head`, is told of what
-/// `sending` holds.
-pub(crate) fn told(pull: &Pull, head: &str, sending: &Sending) -> String {
+/// `sending` holds, and asked to fix in the worktree `place` says.
+pub(crate) fn told(pull: &Pull, head: &str, sending: &Sending, place: &FixIn) -> String {
     let address = plain_url(&pull.url).map_or_else(String::new, |url| format!(" ({url})"));
     let mut text = format!(
-        "{DATA_NOTE}\n\nSwarmed sends you this by itself, as the user asked it to: news of this \
-         task's pull request, #{}{address}, on GitHub.\n",
+        "{DATA_NOTE}\n\nSwarmed sends you this by itself, as the user asked it to: news of {} \
+         pull request, #{}{address}, on GitHub.\n",
+        place.whose(),
         pull.number
     );
     if !sending.checks.is_empty() {
@@ -218,11 +222,14 @@ pub(crate) fn told(pull: &Pull, head: &str, sending: &Sending) -> String {
     if !sending.remarks.is_empty() {
         remarks_told(&mut text, pull, &sending.remarks);
     }
-    text.push_str(
-        "\nFind out what it takes, fix it in this worktree, and say what you changed; for a \
-         review or comment that needs no change, say why. Do not push, and do not reply on \
-         GitHub.",
-    );
+    // Writing to a `String` cannot fail.
+    write!(
+        text,
+        "\nFind out what it takes, fix it in {}, and say what you changed; for a review or \
+         comment that needs no change, say why. Do not push, and do not reply on GitHub.",
+        place.worktree()
+    )
+    .ok();
     text
 }
 
@@ -317,7 +324,7 @@ mod tests {
                 remark(on_line, &format!("bot{HOSTILE}"), "Rename it."),
             ],
         };
-        let text = told(&hostile_pull, "abc123", &sending);
+        let text = told(&hostile_pull, "abc123", &sending, &FixIn::Here);
         assert!(text.starts_with(DATA_NOTE), "{text}");
         // Ten texts of GitHub's, each in a tag of its own: Test's name, summary and log, Lint's
         // name, the base, two authors, a path and two bodies.
@@ -353,7 +360,7 @@ mod tests {
             remarks,
             ..Sending::default()
         };
-        let text = told(&pull(), "", &sending);
+        let text = told(&pull(), "", &sending, &FixIn::Here);
         assert_eq!(text.matches("- A comment by").count(), MAX_REMARKS);
         assert!(text.contains(&format!("{}…<", "a".repeat(REMARK_CHARS - 1))));
         assert!(
@@ -369,7 +376,7 @@ mod tests {
             checks: vec![(check("Test", None, None), None)],
             ..Sending::default()
         };
-        let text = told(&pull(), "not a commit!", &bare);
+        let text = told(&pull(), "not a commit!", &bare, &FixIn::Here);
         assert!(text.contains("--log-failed"), "{text}");
         assert!(text.contains("These checks failed:\n"), "{text}");
         assert_eq!(first_chars("short", 10), "short");
@@ -380,12 +387,37 @@ mod tests {
             checks: vec![(check("Test", None, None), Some(log))],
             ..Sending::default()
         };
-        let text = told(&pull(), "abc", &printed_much);
+        let text = told(&pull(), "abc", &printed_much, &FixIn::Here);
         assert!(
             text.contains("<github_data field=\"check.log\">\n…lll"),
             "{text}"
         );
         assert!(text.contains("lllEND\n</github_data>"), "the end is kept");
+    }
+
+    #[test]
+    fn a_members_news_names_its_repository_and_where_to_fix_it() {
+        let member = FixIn::Member {
+            repository: "api".to_string(),
+            folder: "api".to_string(),
+        };
+        let sending = Sending {
+            checks: vec![(check("Test", None, None), None)],
+            ..Sending::default()
+        };
+        let text = told(&pull(), "abc", &sending, &member);
+        assert!(
+            text.contains("news of the `api` repository's pull request, #142"),
+            "{text}"
+        );
+        assert!(
+            text.contains("fix it in the `api` repository's worktree, `api/`, and say"),
+            "{text}"
+        );
+        assert!(!text.contains("this worktree"), "{text}");
+        let here = told(&pull(), "abc", &sending, &FixIn::Here);
+        assert!(here.contains("news of this task's pull request"), "{here}");
+        assert!(here.contains("fix it in this worktree, and say"), "{here}");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Groups of repositories: added, listed and removed, and what each refuses; a group's task
-//! made, set up and worked in, with a task of each member side by side in its folder; and a
+//! made, set up and worked in, with a task of each member side by side in its folder; a
 //! group's task removed, put away and brought back with its members, kept by their pins, and
-//! shown once by the clean-up and storage.
+//! shown once by the clean-up and storage; and its members' pull requests linking each other,
+//! with their news reaching the group's task's sessions.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
 use swarmed_core::{
     AccountChoice, Action, Attached, CHATS, CleanupKind, Core, EnvironmentChoice, Error,
-    FirstSession, MemberTask, NewTaskOptions, PeerTask, RemoveOptions, SESSION_ENV, Session,
-    SessionOptions, Settings, SetupStatus, SetupStop, Task, hooks,
+    FirstSession, LinkOutcome, MemberTask, NewTaskOptions, PeerTask, PullChange, RemoveOptions,
+    SESSION_ENV, Session, SessionEvent, SessionOptions, Settings, SetupStatus, SetupStop,
+    SiblingLink, Task, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, turn};
@@ -1371,4 +1373,445 @@ async fn a_members_own_setup_has_the_group_task_follow_its_members() {
     let events = turn(&mut bus, session).await;
     assert_eq!(said_by_user(&events), ["fix the login"]);
     assert!(!core.session(session).expect("reads").waits_for_setup);
+}
+
+/// A `gh` that answers from files in a folder beside it named after the folder it runs in: a
+/// repository's own (`pr list`) or a member's worktree (`pr view`, `pr edit`), both named after
+/// the repository. It notes every call in `asked`, and what each `pr edit` was given on its
+/// standard input in `edited`.
+const GH: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+in="$(basename "$(pwd)")"
+at="$here/$in"
+echo "$in: $*" >> "$here/asked"
+case "$*" in
+  "pr list --state open --author @me"*)
+    if [ -f "$at/list.json" ]; then cat "$at/list.json"; else echo "[]"; fi ;;
+  "pr view "*" --json body")
+    if [ -f "$at/body.json" ]; then cat "$at/body.json"; else echo '{"body": ""}'; fi ;;
+  "pr edit "*" --body-file -")
+    if [ -f "$at/edit-fails" ]; then echo "GraphQL: Resource not accessible" >&2; exit 1; fi
+    cat > "$at/edited" ;;
+  "pr view "*)
+    if [ -f "$at/view.json" ]; then cat "$at/view.json"
+    else echo "no pull requests found for branch \"$3\"" >&2; exit 1; fi ;;
+  "pr checks "*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;;
+  "api user --jq .login") echo "me" ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+"#;
+
+/// The stand-in `gh`, answering for each repository from its own folder.
+struct Gh {
+    tools: PathBuf,
+}
+
+impl Gh {
+    fn new(data: &Path) -> Self {
+        let tools = data.join("tools");
+        std::fs::create_dir_all(&tools).expect("test setup");
+        common::executable(&tools.join("gh"), GH);
+        Self { tools }
+    }
+
+    /// Has it answer `file` in `repository`'s folder with `text`.
+    fn says(&self, repository: &str, file: &str, text: &str) {
+        let folder = self.tools.join(repository);
+        std::fs::create_dir_all(&folder).expect("test setup");
+        std::fs::write(folder.join(file), text).expect("test setup");
+    }
+
+    /// What the last `pr edit` in `repository`'s folder was given, taken away.
+    fn edited(&self, repository: &str) -> Option<String> {
+        let file = self.tools.join(repository).join("edited");
+        let edited = std::fs::read_to_string(&file).ok();
+        std::fs::remove_file(&file).ok();
+        edited
+    }
+
+    /// What it was asked since the last time, one call to a line, each after its folder.
+    fn asked(&self) -> Vec<String> {
+        let file = self.tools.join("asked");
+        let asked = std::fs::read_to_string(&file).unwrap_or_default();
+        std::fs::remove_file(&file).ok();
+        asked.lines().map(str::to_string).collect()
+    }
+}
+
+/// A core with the fixture's `demo` added that asks the stand-in `gh`, keeping house if
+/// `house`.
+fn core_asking(fx: &common::Fixture, gh: &Gh, house: bool) -> Core {
+    let backend = Arc::new(FakeBackend::default());
+    let mut core = Core::with_backend(fx.paths.clone(), backend).expect("test setup");
+    core.set_tool_dirs(vec![gh.tools.clone()]);
+    if house {
+        core.arrive().expect("arrives");
+    }
+    core
+}
+
+/// A third repository, `api`, beside `demo` and `web`, added to `core`.
+async fn with_api(core: &Core, fx: &common::Fixture) {
+    let api = fx.repo.with_file_name("api");
+    std::fs::create_dir(&api).expect("test setup");
+    common::git(&api, &["init", "--quiet", "-b", "main"]);
+    std::fs::write(api.join("main.go"), "package main\n").expect("test setup");
+    common::git(&api, &["add", "."]);
+    common::git(&api, &["commit", "--quiet", "-m", "init"]);
+    core.project_add(&api, None).await.expect("test setup");
+}
+
+/// The address of `repository`'s pull request `number`.
+fn pull_url(repository: &str, number: u64) -> String {
+    format!("https://github.com/o/{repository}/pull/{number}")
+}
+
+/// `repository`'s pull request `number` as `gh` prints it, on `branch`, as `state` says, with
+/// its one check `Test` as `conclusion` says (`""` for running).
+fn printed_pull(
+    (repository, number): (&str, u64),
+    branch: &str,
+    state: &str,
+    conclusion: &str,
+) -> String {
+    let status = if conclusion.is_empty() {
+        "IN_PROGRESS"
+    } else {
+        "COMPLETED"
+    };
+    let url = pull_url(repository, number);
+    format!(
+        r#"{{"number": {number}, "title": "feat: the login", "url": "{url}",
+            "state": "{state}", "isDraft": false, "reviewDecision": "", "mergeable": "MERGEABLE",
+            "headRefName": "{branch}", "headRefOid": "abc", "baseRefName": "main",
+            "updatedAt": "2026-12-20T10:00:00Z",
+            "statusCheckRollup": [{{"__typename": "CheckRun", "name": "Test", "workflowName": "CI",
+              "status": "{status}", "conclusion": "{conclusion}",
+              "detailsUrl": "https://github.com/o/{repository}/actions/runs/1/job/2"}}]}}"#
+    )
+}
+
+/// Group `shop` of `web`, `demo` and `api`, in that order, and its task `login`; the stand-in
+/// answers that none of the members has a pull request yet.
+async fn three_members(fx: &common::Fixture, core: &Core) -> Task {
+    with_web(core, fx).await;
+    with_api(core, fx).await;
+    let added = core.group_add("shop", &named(&["web", "demo", "api"]));
+    added.expect("adds the group");
+    group_task(core, "login").await.expect("makes the task")
+}
+
+/// Has `gh` give `repository`'s pull request `number` on `branch` as `state`, and has the core
+/// read it, as the panel does.
+async fn pull_read(
+    gh: &Gh,
+    core: &Core,
+    (repository, number): (&str, u64),
+    branch: &str,
+    state: &str,
+) {
+    let printed = printed_pull((repository, number), branch, state, "SUCCESS");
+    gh.says(repository, "view.json", &printed);
+    let read = core.task_pull(repository, "login").await.expect("reads");
+    assert_eq!(read.map(|pull| pull.number), Some(number), "{repository}");
+}
+
+const LINKS: &str = "Part of one change across repositories, with:";
+
+#[tokio::test]
+async fn a_members_draft_links_its_siblings_pull_requests() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = core_asking(&fx, &gh, false);
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    let task = three_members(&fx, &core).await;
+    let branch = members_of(&core, &task)[0].task.branch.clone();
+
+    // No sibling has a pull request: no block.
+    let draft = core.task_pull_draft("demo", "login").await.expect("drafts");
+    assert_eq!(draft.body, "");
+
+    // Its own is never linked; an open sibling's and a merged one's are, in the group's order.
+    pull_read(&gh, &core, ("demo", 3), &branch, "OPEN").await;
+    pull_read(&gh, &core, ("api", 12), &branch, "MERGED").await;
+    pull_read(&gh, &core, ("web", 7), &branch, "OPEN").await;
+    gh.asked();
+    let draft = core.task_pull_draft("demo", "login").await.expect("drafts");
+    let (web, api) = (pull_url("web", 7), pull_url("api", 12));
+    assert_eq!(draft.body, format!("{LINKS}\n- {web}\n- {api}"));
+    assert!(!draft.body.contains(&pull_url("demo", 3)), "{}", draft.body);
+    // Drafted from what was read: nothing is asked of `gh` for it.
+    assert_eq!(gh.asked(), Vec::<String>::new());
+
+    // A closed one is no part of the change any more.
+    pull_read(&gh, &core, ("web", 7), &branch, "CLOSED").await;
+    let draft = core.task_pull_draft("demo", "login").await.expect("drafts");
+    assert_eq!(draft.body, format!("{LINKS}\n- {api}"));
+
+    // A task of no group's drafts as it always did.
+    core.task_new("demo", "alone", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    let alone = core.task_pull_draft("demo", "alone").await.expect("drafts");
+    assert_eq!(alone.body, "");
+}
+
+#[tokio::test]
+async fn opening_a_members_pull_request_links_it_from_each_open_sibling() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = core_asking(&fx, &gh, false);
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    let task = three_members(&fx, &core).await;
+    let branch = members_of(&core, &task)[0].task.branch.clone();
+    let printed =
+        |repository, number, state| printed_pull((repository, number), &branch, state, "SUCCESS");
+    gh.says("demo", "view.json", &printed("demo", 3, "OPEN"));
+    gh.says("web", "view.json", &printed("web", 7, "OPEN"));
+    gh.says("web", "body.json", r#"{"body": "Why it changes."}"#);
+    gh.says("api", "view.json", &printed("api", 12, "MERGED"));
+
+    // The open sibling links it, by a line on its standard input; the merged one is left be.
+    let links = core
+        .task_pull_link_siblings("demo", "login")
+        .await
+        .expect("links");
+    let own = pull_url("demo", 3);
+    let linked = SiblingLink {
+        repository: "web".to_string(),
+        number: 7,
+        url: pull_url("web", 7),
+        outcome: LinkOutcome::Linked,
+        why: None,
+    };
+    assert_eq!(links, std::slice::from_ref(&linked));
+    let edited = gh.edited("web").expect("edited");
+    assert_eq!(edited, format!("Why it changes.\n\n{LINKS}\n- {own}"));
+    let asked = gh.asked();
+    let edit = format!("web: pr edit {} --body-file -", pull_url("web", 7));
+    assert!(asked.contains(&edit), "{asked:?}");
+    assert!(
+        !asked.iter().any(|a| a.starts_with("api: pr view https")),
+        "{asked:?}"
+    );
+    assert_eq!(gh.edited("api"), None);
+
+    // Linked already: left as it is. A failed edit is that sibling's, and fails nothing.
+    gh.says(
+        "web",
+        "body.json",
+        &serde_json::json!({ "body": edited }).to_string(),
+    );
+    gh.says("api", "view.json", &printed("api", 12, "OPEN"));
+    gh.says("api", "edit-fails", "");
+    let links = core
+        .task_pull_link_siblings("demo", "login")
+        .await
+        .expect("links");
+    let failed = SiblingLink {
+        repository: "api".to_string(),
+        number: 12,
+        url: pull_url("api", 12),
+        outcome: LinkOutcome::Failed,
+        why: Some("GraphQL: Resource not accessible".to_string()),
+    };
+    let already = SiblingLink {
+        outcome: LinkOutcome::Already,
+        ..linked
+    };
+    assert_eq!(links, [already, failed]);
+    assert_eq!(gh.edited("web"), None);
+    let json = serde_json::to_value(&links[1]).expect("serialises");
+    assert_eq!(json["outcome"], "failed");
+
+    // A task of no group's has none to link.
+    core.task_new("demo", "alone", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    let alone = core.task_pull_link_siblings("demo", "alone").await;
+    assert!(
+        matches!(alone, Err(Error::Pull(ref why)) if why.contains("in no group")),
+        "{alone:?}"
+    );
+}
+
+/// What changed on a pull request, as recorded in `session`.
+fn news_in(core: &Core, session: i64) -> Vec<PullChange> {
+    let events = core.session_events(session).expect("reads");
+    let change = |event: AgentEvent| match event {
+        AgentEvent::PullChanged { change, .. } => Some(change),
+        _ => None,
+    };
+    events.into_iter().filter_map(change).collect()
+}
+
+/// Writes to session `id`, starting its agent, and waits for its turn to end.
+async fn written_to(core: &Core, id: i64) {
+    let mut bus = core.subscribe();
+    core.session_start(id, Auth::default()).expect("starts");
+    core.session_send(id, "hello").expect("sends");
+    turn(&mut bus, id).await;
+}
+
+#[tokio::test]
+async fn a_members_pull_request_news_goes_to_the_session_written_to_last_of_it_and_its_group_task()
+{
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = core_asking(&fx, &gh, false);
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let branch = members_of(&core, &task)[0].task.branch.clone();
+    let options = SessionOptions::default();
+    let group = core.session_new("shop", "login", &options).expect("new").id;
+    let own = core.session_new("demo", "login", &options).expect("new").id;
+    written_to(&core, group).await;
+    let read_as = |conclusion| {
+        gh.says(
+            "demo",
+            "view.json",
+            &printed_pull(("demo", 3), &branch, "OPEN", conclusion),
+        );
+        core.task_pull("demo", "login")
+    };
+
+    // The group's task's session was written to last: the member's news goes there.
+    read_as("").await.expect("reads");
+    read_as("FAILURE").await.expect("reads");
+    let failed = PullChange::ChecksFailed {
+        checks: vec!["Test".to_string()],
+    };
+    assert_eq!(news_in(&core, group), std::slice::from_ref(&failed));
+    assert_eq!(news_in(&core, own), []);
+    // Its notice names the repository, beside the task.
+    let event = SessionEvent {
+        session_id: group,
+        status: None,
+        unread: None,
+        background: None,
+        active_at: None,
+        status_since: None,
+        event: AgentEvent::PullChanged {
+            number: 3,
+            url: pull_url("demo", 3),
+            change: failed.clone(),
+        },
+        elsewhere: false,
+    };
+    let notice = core.notice_for(&event).expect("asks").expect("a notice");
+    assert_eq!(notice.title, "Checks failed: login demo#3");
+
+    // The member's own, written to since, takes it.
+    written_to(&core, own).await;
+    read_as("SUCCESS").await.expect("reads");
+    assert_eq!(news_in(&core, own), [PullChange::ChecksPassed]);
+    assert_eq!(news_in(&core, group), std::slice::from_ref(&failed));
+    let in_own = SessionEvent {
+        session_id: own,
+        event: AgentEvent::PullChanged {
+            number: 3,
+            url: pull_url("demo", 3),
+            change: PullChange::ChecksPassed,
+        },
+        ..event
+    };
+    let notice = core.notice_for(&in_own).expect("asks").expect("a notice");
+    assert_eq!(notice.title, "Checks passed: login #3");
+
+    // Closed, it takes nothing more: the group's task's gets it again.
+    core.session_close(own, false).expect("closes");
+    read_as("FAILURE").await.expect("reads");
+    assert_eq!(news_in(&core, group), [failed.clone(), failed]);
+}
+
+/// The text an agent echoed of the message with a pull request's news that Swarmed sent it by
+/// itself, among a turn's `events`.
+fn told_in(events: &[AgentEvent]) -> Option<String> {
+    let fix = |event: &AgentEvent| {
+        matches!(
+            event,
+            AgentEvent::UserMessage {
+                pull_fix: Some(_),
+                ..
+            }
+        )
+    };
+    let at = events.iter().position(fix)?;
+    events[at..].iter().find_map(|event| match event {
+        AgentEvent::Text { text } => text.strip_prefix("echo: ").map(str::to_string),
+        _ => None,
+    })
+}
+
+/// What the agent of session `id` was told in the next turns, once one tells it news.
+async fn told_next(bus: &mut tokio::sync::broadcast::Receiver<SessionEvent>, id: i64) -> String {
+    for _ in 0..3 {
+        if let Some(told) = told_in(&turn(bus, id).await) {
+            return told;
+        }
+    }
+    panic!("no news was told to session {id}");
+}
+
+#[tokio::test]
+async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = core_asking(&fx, &gh, true);
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let branch = members_of(&core, &task)[0].task.branch.clone();
+    let settings = Settings {
+        fix_pull_requests: true,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+    let group = core
+        .session_new("shop", "login", &SessionOptions::default())
+        .expect("new")
+        .id;
+    written_to(&core, group).await;
+    let listed = |conclusion| {
+        let printed = printed_pull(("demo", 3), &branch, "OPEN", conclusion);
+        gh.says("demo", "list.json", &format!("[{printed}]"));
+    };
+
+    // The first look takes stock; the failure after it goes to the group's task's agent.
+    listed("");
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(news_in(&core, group), []);
+    listed("FAILURE");
+    drop(core);
+    let core = core_asking(&fx, &gh, true);
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    let told = told_next(&mut bus, group).await;
+    assert!(
+        told.contains("news of the `demo` repository's pull request, #3"),
+        "{told}"
+    );
+    assert!(
+        told.contains("fix it in the `demo` repository's worktree, `demo/`, and say"),
+        "{told}"
+    );
+    assert!(!told.contains("this worktree"), "{told}");
+
+    // What the user sends from the window says the same.
+    let printed = printed_pull(("demo", 3), &branch, "OPEN", "FAILURE");
+    gh.says("demo", "view.json", &printed);
+    let message = core
+        .task_pull_failure("demo", "login")
+        .await
+        .expect("a message");
+    assert!(
+        message.ends_with(
+            "fix the cause in the `demo` repository's worktree, `demo/`, and tell me what you \
+             changed. Do not push."
+        ),
+        "{message}"
+    );
 }

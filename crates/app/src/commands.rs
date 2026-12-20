@@ -32,10 +32,11 @@ use swarmed_core::{
     Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
     QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
     ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
-    SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, SignInStart, Skill,
-    SlashCommand, Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template,
-    TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges,
-    TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer, SideTurn,
+    SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile, TaskNaming,
+    TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn,
+    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide,
+    Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -1261,6 +1262,18 @@ pub(crate) async fn task_pull_create(
     Ok(core
         .task_pull_create(&project, &name, &draft, as_draft)
         .await?)
+}
+
+/// Links a group's member task's pull request from each of its siblings' open pull requests,
+/// by a line in each one's description, and says how each went: what the window asks after
+/// opening one, unless the user unticked it. Refused for a task in no group.
+#[tauri::command]
+pub(crate) async fn task_pull_link_siblings(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Vec<SiblingLink>> {
+    Ok(core.task_pull_link_siblings(&project, &name).await?)
 }
 
 /// The pull request of a task's branch with its checks, if it has one.
