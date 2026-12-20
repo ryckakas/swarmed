@@ -329,6 +329,35 @@ export function groupSaid(group: Pick<Project, "name" | "members">, words: Words
     return `The ${words.terms.group} ${group.name}: ${group.members.join(", ")}`;
 }
 
+/** Some of a group session's files, named by repository, and how many more are counted. */
+export interface NamedByRepository<T> {
+    lists: RepositoryFiles<T>[];
+    /** How many of the files are not named, counted after every list. */
+    more: number;
+}
+
+/**
+ * Up to `limit` of a group session's files, by repository (`filesByRepository`), chosen once
+ * grouped: the first repositories' in the group's order first, so that those left unnamed are
+ * the last ones', counted after every list and never under one.
+ */
+export function namedByRepository<T extends { path: string }>(
+    files: T[],
+    members: MemberTask[],
+    limit: number,
+): NamedByRepository<T> {
+    const lists: RepositoryFiles<T>[] = [];
+    let named = 0;
+    for (const list of filesByRepository(files, members)) {
+        const kept = list.files.slice(0, Math.max(0, limit - named));
+        if (kept.length > 0) {
+            lists.push({ repository: list.repository, files: kept });
+            named += kept.length;
+        }
+    }
+    return { lists, more: files.length - named };
+}
+
 /** The pull requests of the window, by task id, as the store keeps them (`pulls`). */
 export type PullsByTask = Record<number, Pull | null>;
 

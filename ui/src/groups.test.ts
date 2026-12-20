@@ -30,6 +30,7 @@ import {
     membersRemovedWith,
     memberTicked,
     memberWithPull,
+    namedByRepository,
     namesSaid,
     openSiblingPulls,
     pullNamed,
@@ -321,6 +322,27 @@ describe("a group session's turn", () => {
         ]);
         // Each keeps its path in the folder, which reads it.
         expect(lists[0]?.files[0]?.file).toBe(files[0]);
+    });
+
+    it("names the first repositories' files first, and counts the rest after every list", () => {
+        const { projects, task } = withGroup();
+        // Storefront comes first in this order but sorts after fsum by path, which has many files.
+        const members = membersOf(projects, task.id).toReversed();
+        const files = [
+            ...Array.from({ length: 30 }, (_, at) => ({ path: `fsum/src/${at}.rs` })),
+            ...Array.from({ length: 5 }, (_, at) => ({ path: `storefront/src/${at}.ts` })),
+        ];
+        const { lists, more } = namedByRepository(files, members, 8);
+        expect(lists.map(({ repository, files: named }) => [repository, named.length])).toEqual([
+            ["storefront", 5],
+            ["fsum", 3],
+        ]);
+        expect(more).toBe(27);
+        // Within the limit, every file is named and none is counted.
+        const few = namedByRepository(files.slice(27), members, 8);
+        expect(few.lists.map(({ files: named }) => named.length)).toEqual([5, 3]);
+        expect(few.more).toBe(0);
+        expect(namedByRepository([], members, 8)).toEqual({ lists: [], more: 0 });
     });
 
     it("leaves out a repository it changed nothing in, and a folder named alike", () => {

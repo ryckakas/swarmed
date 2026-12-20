@@ -3,10 +3,10 @@ import { rewindSession } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, FileChange, RewindCheck, SessionStatus } from "../api/types";
 import {
-    filesByRepository,
     groupTaskOfSession,
     type MemberTask,
     membersOf,
+    namedByRepository,
     type RepositoryFile,
 } from "../groups";
 import {
@@ -445,22 +445,25 @@ function FilesGoingBack({ check, members }: { check: RewindCheck; members: Membe
     if (check.files.length === 0) {
         return null;
     }
-    const named = check.files.slice(0, FILES_NAMED);
-    const more = check.files.length - named.length;
     if (members === null) {
+        const named = check.files.slice(0, FILES_NAMED);
+        const more = check.files.length - named.length;
         return <FileLines files={named.map((file) => ({ file, shown: file.path }))} more={more} />;
     }
-    const lists = filesByRepository(named, members);
+    // Chosen once grouped, so a repository is never left out for another's files.
+    const { lists, more } = namedByRepository(check.files, members, FILES_NAMED);
     return (
         <>
-            {lists.map(({ repository, files }, at) => (
+            {lists.map(({ repository, files }) => (
                 <div key={repository ?? ""} className="rewind-repository">
                     <span className="rewind-repository-name">
                         {repository ?? `Outside every ${words.terms.repository}`}
                     </span>
-                    <FileLines files={files} more={at === lists.length - 1 ? more : 0} />
+                    <FileLines files={files} more={0} />
                 </div>
             ))}
+            {/* After every list, as it counts the files of any of them. */}
+            {more > 0 && <p className="rewind-files-more">and {more} more</p>}
         </>
     );
 }
