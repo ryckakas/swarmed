@@ -42,9 +42,11 @@ impl Core {
     /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
     /// repolore's page goes too, which only that first one starts, and so do the actions it
     /// runs in the background (`action_runs.rs`), which only the one that started them holds,
-    /// and the dictation it runs (`dictation.rs`).
+    /// and the dictation it runs (`dictation.rs`). The agents' navigations it holds fail first,
+    /// which Chrome would let through once its connections go (`browser/hold.rs`).
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
+        self.browsers_hold_leave().await;
         // The microphone goes off with the window that asked for it.
         self.dictate_stop();
         self.repolore_page_leave();

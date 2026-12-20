@@ -455,6 +455,10 @@ impl Core {
             // What could not be read is said in the problem banner, which reads it again.
             self.reload_agents().ok();
         }
+        if changes.config.contains(&"file") {
+            // The settings may say otherwise of agents' navigations now.
+            self.browsers_hold_follow();
+        }
         for kind in changes.config {
             let kind = kind.to_string();
             self.live.publish_apart(AgentEvent::ConfigChanged { kind });

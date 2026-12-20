@@ -4,7 +4,7 @@
 //!   kept but not used. Asking, a top-level navigation the session's tools make to a site on no
 //!   list is held until the user answers a card in the session's conversation
 //!   ([`AgentEvent::SiteAsked`], [`AgentEvent::SiteAnswered`]): Allow once, For this task,
-//!   Always (this repository, or everywhere), Refuse. The hold itself is `browser.rs`'s.
+//!   Always (this repository, or everywhere), Refuse. The hold itself is `hold.rs`'s.
 //! - **Lists by host**, in the store's `browser_sites`: allowed or refused, everywhere, in a
 //!   repository or in a task. `example.com` is that host alone; `*.example.com` is it and every
 //!   name under it. Scheme and port count for nothing. One row per scope and host: keeping a
@@ -32,16 +32,6 @@
 //!   shortest form (an IPv6 one in brackets, as an address has it); a name in another script is
 //!   kept as typed, which Chrome's addresses, in punycode, do not match.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
-
-// The navigation hold in `browser.rs` uses the verdict and the addresses (#712), and comes
-// after: until then only the tests here do.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the navigation hold uses them, built after the lists"
-    )
-)]
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

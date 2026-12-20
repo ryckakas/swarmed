@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::address::{self, endpoint};
+use super::hold::HOLD_LIMIT;
 use super::servers::pointed;
 use super::{Browser, BrowserEvent, BrowserState, BrowserTab, input};
 use crate::agents::CLAUDE;
@@ -22,6 +23,7 @@ use crate::error::Result;
 use crate::mcp::McpServer;
 use crate::paths::ClaudeDirs;
 use crate::sessions::Session;
+use crate::settings::BrowserSites;
 use crate::store::Task;
 use crate::{Core, lock, mcp_pool};
 
@@ -40,8 +42,9 @@ pub(crate) struct AgentBrowser {
     pub(crate) pointed: Vec<String>,
 }
 
-/// What every agent is told of the task's browser, in Swarmed's guidance.
-pub(crate) fn instructions(browser: &AgentBrowser) -> String {
+/// What every agent is told of the task's browser, in Swarmed's guidance, and while `sites`
+/// asks, that a site the user has not allowed waits for them (`hold.rs`).
+pub(crate) fn instructions(browser: &AgentBrowser, sites: BrowserSites) -> String {
     let tools = if browser.pointed.is_empty() {
         "A browser tool or script of yours connects to it by that address.".to_string()
     } else {
@@ -56,6 +59,7 @@ pub(crate) fn instructions(browser: &AgentBrowser) -> String {
             if names.len() == 1 { "" } else { "s" }
         )
     };
+    let held = held(sites);
     format!(
         "# The task's browser
 
@@ -66,7 +70,21 @@ test a web page, use it; never launch a browser or open a window of your own. It
 `chromium.connectOverCDP(process.env.{BROWSER_ENV})` (Playwright) or `puppeteer.connect({{ \
 browserURL: process.env.{BROWSER_ENV} }})`. Open a tab of your own for your work rather than \
 acting in one that is already open, which the user or another session may be using. \
-`show_browser` opens the browser for the user, on an address if you give one."
+`show_browser` opens the browser for the user, on an address if you give one.{held}"
+    )
+}
+
+/// The line on sites the user has not allowed, while `sites` asks.
+fn held(sites: BrowserSites) -> String {
+    if sites == BrowserSites::Open {
+        return String::new();
+    }
+    let minutes = HOLD_LIMIT.as_secs() / 60;
+    format!(
+        " The user chooses which sites you may open in it: a navigation to a site they have not \
+allowed waits until they answer, up to {minutes} minutes, and fails with \
+`net::ERR_BLOCKED_BY_CLIENT` when they refused it or did not answer. Then tell the user which \
+site you needed, and do not try to reach it another way."
     )
 }
 
@@ -182,7 +200,10 @@ impl Core {
             let own = pane.tabs_of(from).pop();
             own.or_else(|| pane.tabs().into_iter().find(free))
         };
+        // The tab is the session's before it goes anywhere, so that where it goes is asked
+        // about in the session (`hold.rs`).
         let Some(tab) = reused else {
+            browser.opens(from);
             return open(browser, wanted.unwrap_or("about:blank"))
                 .await
                 .map(Some);
@@ -191,6 +212,7 @@ impl Core {
             let session = attached(browser, &tab.id)
                 .await
                 .ok_or("its tab is not ready yet")?;
+            browser.acted(&self.browsers, &tab.id, from);
             super::navigate(&browser.cdp, &session, wanted).await?;
         }
         Ok(Some(tab.id))
@@ -361,11 +383,30 @@ mod tests {
             endpoint: "http://127.0.0.1:1".into(),
             pointed: vec!["playwright".into(), "plugin:devtools:chrome".into()],
         };
-        let said = instructions(&browser);
+        let said = instructions(&browser, BrowserSites::Open);
         assert!(said.contains("on the `playwright` and `plugin:devtools:chrome` servers already"));
         assert!(said.contains("never launch a browser"), "{said}");
+        assert!(!said.contains("ERR_BLOCKED_BY_CLIENT"), "{said}");
         browser.pointed.clear();
-        let said = instructions(&browser);
+        let said = instructions(&browser, BrowserSites::Open);
         assert!(said.contains("connects to it by that address"), "{said}");
+    }
+
+    #[test]
+    fn while_sites_are_asked_about_the_guidance_says_what_waits_and_what_a_refusal_reads() {
+        let browser = AgentBrowser {
+            endpoint: "http://127.0.0.1:1".into(),
+            pointed: vec!["playwright".into()],
+        };
+        let said = instructions(&browser, BrowserSites::Ask);
+        assert!(
+            said.contains("waits until they answer, up to 5 minutes"),
+            "{said}"
+        );
+        assert!(said.contains("`net::ERR_BLOCKED_BY_CLIENT`"), "{said}");
+        assert!(
+            said.contains("do not try to reach it another way"),
+            "{said}"
+        );
     }
 }

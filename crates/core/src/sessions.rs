@@ -1722,7 +1722,7 @@ impl Core {
         // Not only with session tools: it tells Claude Code to use its `Artifact` tools.
         let helpers = self.helpers_guidance(agent, helper_of, settings.claude_artifacts);
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
-        let browser = browser.map(browser::instructions);
+        let browser = browser.map(|browser| browser::instructions(browser, settings.browser_sites));
         let parts = [
             rules.as_deref(),
             Some(branch.as_str()),
@@ -2090,6 +2090,7 @@ impl Core {
         // Before the store is held: each end is recorded through it.
         self.helpers_settle(&running)?;
         self.action_runs_settle()?;
+        self.sites_settle(&running)?;
         let settled = {
             let store = self.store();
             store.background_settle(&running)?;

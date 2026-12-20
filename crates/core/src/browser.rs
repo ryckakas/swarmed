@@ -29,6 +29,9 @@
 //! - **Agents act on it with their own browser tools** (#384), through an address of their
 //!   session's own that starts it on the first connection (`address.rs`, `agents.rs`). The pane
 //!   names the session that last acted in each tab, and follows the tab acted in.
+//! - **Agents' navigations may wait for the user** (#712). While the settings ask before agents
+//!   open a new site, a navigation of an agent's tab to a site on no list is held until the
+//!   user answers in the session's conversation (`hold.rs`, with the lists in `sites.rs`).
 //!
 //! What a real Chrome does with a navigation held by CDP's `Fetch` (#712), as tried in Chrome
 //! 160.0.8195.44 without a window:
@@ -74,6 +77,7 @@ mod address;
 mod agents;
 mod cdp;
 mod find;
+mod hold;
 mod input;
 mod pace;
 mod page;
@@ -355,6 +359,8 @@ struct Browser {
     /// Whether it runs with a window of its own, as it said when connected to: Chrome draws
     /// that, so the pane asks for no pictures and sets no size.
     windowed: bool,
+    /// The agents' navigations held until the user answers (`hold.rs`).
+    hold: Mutex<hold::Hold>,
 }
 
 /// Pictures asked of a tab: on which of Swarmed's sessions, at what size and JPEG quality.
@@ -397,6 +403,7 @@ impl Browser {
             picking: Mutex::default(),
             casting: tokio::sync::Mutex::default(),
             windowed,
+            hold: Mutex::new(hold::Hold::new(hold::stem(task))),
         }
     }
 
@@ -587,6 +594,7 @@ impl Browser {
     /// left shown while the tools go on acting in the same one.
     fn acted(self: &Arc<Self>, browsers: &Arc<Browsers>, tab: &str, session: i64) {
         self.touch();
+        self.hold_acted(tab, session);
         if lock(&self.pane).acted(tab, session) {
             browsers.publish(BrowserEvent::State(self.state()));
         }
@@ -685,8 +693,9 @@ async fn pump(browser: Arc<Browser>, mut events: mpsc::UnboundedReceiver<Event>,
     gone(&browser, &ends).await;
 }
 
-/// Takes in one event: the pane follows it, and what it changed is acted on.
+/// Takes in one event: the hold and the pane follow it, and what it changed is acted on.
 fn take_in(browser: &Arc<Browser>, browsers: &Arc<Browsers>, event: &Event) {
+    hold::heard(browser, browsers, event);
     let changes = lock(&browser.pane).apply(event);
     for change in changes {
         act(browser, browsers, change);
@@ -730,6 +739,8 @@ async fn attach(browser: Arc<Browser>, browsers: Arc<Browsers>, tab: String) {
         return;
     };
     lock(&browser.pane).attached(&tab, session);
+    // Before anything that waits on a page whose navigation is held.
+    browser.bypass(&tab);
     for domain in ["Page.enable", "Runtime.enable", "Log.enable"] {
         browser
             .cdp
@@ -767,6 +778,7 @@ async fn history(browser: &Browser, browsers: &Browsers, tab: &str) {
 /// The connection ended: the browser is forgotten if Chrome ended with it, and every front end
 /// is told.
 async fn gone(browser: &Arc<Browser>, ends: &Ends) {
+    hold::ended(browser, &ends.browsers);
     browser.pick_forget();
     let child = lock(&browser.child).take();
     let ended = process::ended_within(browser.pid, child, ENDING).await;
@@ -802,10 +814,12 @@ async fn windowed(cdp: &Cdp) -> bool {
     })
 }
 
-/// Goes to `typed`. Chrome's words when it cannot, such as `net::ERR_CONNECTION_REFUSED`.
+/// Goes to `typed`. Chrome's words when it cannot, such as `net::ERR_CONNECTION_REFUSED`. One
+/// still held when Chrome has not answered in time waits on, and is no error (`hold.rs`).
 async fn navigate(cdp: &Cdp, session: &str, typed: &str) -> std::result::Result<Value, String> {
     let url = json!({ "url": input::address_of(typed) });
-    let answer = cdp.call(Some(session), "Page.navigate", url).await?;
+    let answer = cdp.call_held(Some(session), "Page.navigate", url).await?;
+    let answer = answer.unwrap_or_default();
     match answer["errorText"].as_str() {
         Some(error) if !error.is_empty() => Err(error.to_string()),
         _ => Ok(answer),
@@ -823,8 +837,14 @@ async fn step(cdp: &Cdp, session: &str, by: i64) -> std::result::Result<Value, S
         .as_i64()
         .ok_or_else(|| "there is no page there".to_string())?;
     let to = json!({ "entryId": entry });
-    cdp.call(Some(session), "Page.navigateToHistoryEntry", to)
-        .await
+    let went = cdp.call_held(Some(session), "Page.navigateToHistoryEntry", to);
+    Ok(went.await?.unwrap_or_default())
+}
+
+/// Loads the tab's page again; held, as [`navigate`] is.
+async fn reload(cdp: &Cdp, session: &str) -> std::result::Result<Value, String> {
+    let again = cdp.call_held(Some(session), "Page.reload", json!({}));
+    Ok(again.await?.unwrap_or_default())
 }
 
 impl Core {
@@ -954,41 +974,61 @@ impl Core {
     /// Passes what the mouse did on the picture on to the tab shown. Sent in the order front
     /// ends call this, without waiting for Chrome.
     pub fn browser_mouse(&self, task_id: i64, input: &MouseInput) -> Result<()> {
-        self.to_shown(task_id, "Input.dispatchMouseEvent", input::mouse(input))
+        // A press or a release may follow a link; the pointer only passing over may not.
+        let pressed = matches!(input.kind, MouseKind::Down | MouseKind::Up);
+        let event = input::mouse(input);
+        self.to_shown(task_id, "Input.dispatchMouseEvent", event, pressed)
     }
 
     /// Passes a key on to the tab shown, as [`Core::browser_mouse`] does a click.
     pub fn browser_key(&self, task_id: i64, input: &KeyInput) -> Result<()> {
-        self.to_shown(task_id, "Input.dispatchKeyEvent", input::key(input))
+        let pressed = matches!(input.kind, KeyKind::Down);
+        self.to_shown(
+            task_id,
+            "Input.dispatchKeyEvent",
+            input::key(input),
+            pressed,
+        )
     }
 
     /// Types `text` into the tab shown, where its focus is: what the user pasted, or what an
     /// input method composed.
     pub fn browser_text(&self, task_id: i64, text: &str) -> Result<()> {
-        self.to_shown(task_id, "Input.insertText", json!({ "text": text }))
+        let typed = json!({ "text": text });
+        self.to_shown(task_id, "Input.insertText", typed, true)
     }
 
-    fn to_shown(&self, task_id: i64, method: &str, params: Value) -> Result<()> {
+    /// Sends the user's input on to the tab shown. Input that may navigate is `by_user`: the
+    /// tab's navigations then pass for a moment (`hold.rs`).
+    fn to_shown(&self, task_id: i64, method: &str, params: Value, by_user: bool) -> Result<()> {
         let browser = self.connected_browser(task_id)?;
-        let session = browser.shown().and_then(|tab| browser.session_of(&tab));
+        let shown = browser.shown();
+        let session = shown.as_deref().and_then(|tab| browser.session_of(tab));
         let session =
             session.ok_or_else(|| self.browser_error(task_id, "it shows no tab".to_string()))?;
         browser.touch();
+        if let Some(tab) = shown.filter(|_| by_user) {
+            browser.touched(&tab);
+        }
         browser.cdp.send(Some(&session), method, params);
         Ok(())
     }
 
-    /// Sends `tab` somewhere: to an address, back, forward, again, or stops it loading.
+    /// Sends `tab` somewhere: to an address, back, forward, again, or stops it loading. Where
+    /// the user sends it, it goes without waiting on their answer (`hold.rs`).
     pub async fn browser_go(&self, task_id: i64, tab: &str, go: &BrowserGo) -> Result<()> {
         let browser = self.connected_browser(task_id)?;
         browser.touch();
         let session = self.tab_session(&browser, tab)?;
+        if !matches!(go, BrowserGo::Stop) {
+            browser.touched(tab);
+        }
         let (cdp, on) = (&browser.cdp, Some(session.as_str()));
         let done = match go {
             BrowserGo::Address(typed) => navigate(cdp, &session, typed).await,
             BrowserGo::Back => step(cdp, &session, -1).await,
             BrowserGo::Forward => step(cdp, &session, 1).await,
-            BrowserGo::Reload => cdp.call(on, "Page.reload", json!({})).await,
+            BrowserGo::Reload => reload(cdp, &session).await,
             BrowserGo::Stop => cdp.call(on, "Page.stopLoading", json!({})).await,
         };
         done.map(drop)
@@ -1309,7 +1349,7 @@ impl Core {
     }
 
     /// Has a Chrome just connected to download into the task's folder, tell of its pages from
-    /// now on, and say which it has now.
+    /// now on, say which it has now, and hold agents' navigations if the setting asks.
     async fn set_up(&self, browser: &Arc<Browser>) -> std::result::Result<(), String> {
         let downloads = json!({
             "behavior": "allow",
@@ -1336,7 +1376,7 @@ impl Core {
             };
             take_in(browser, &self.browsers, &created);
         }
-        Ok(())
+        self.hold_set_up(browser).await
     }
 
     /// The address a new Chrome of the task opens on: its stack's, if that answers. A chat

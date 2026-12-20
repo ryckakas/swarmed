@@ -81,6 +81,19 @@ impl Cdp {
         method: &str,
         params: Value,
     ) -> Result<Value, String> {
+        let answer = self.call_held(session, method, params).await?;
+        answer.ok_or_else(|| format!("Chrome did not answer {method} in time"))
+    }
+
+    /// Sends a navigation as [`Cdp::call`] does, which may wait on what holds it: on the
+    /// user's answer (`hold.rs`), or on an agent's own `Fetch`. `None` when Chrome has not
+    /// answered in time, which is no error: it goes on waiting there.
+    pub(crate) async fn call_held(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Result<Option<Value>, String> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let message = message(id, session, method, params);
         let (answer, answered) = oneshot::channel();
@@ -90,11 +103,11 @@ impl Cdp {
             return Err(GONE.to_string());
         }
         match tokio::time::timeout(ANSWER_LIMIT, answered).await {
-            Ok(Ok(answer)) => answer,
+            Ok(Ok(answer)) => answer.map(Some),
             Ok(Err(_)) => Err(GONE.to_string()),
             Err(_) => {
                 lock(&self.waiting).remove(&id);
-                Err(format!("Chrome did not answer {method} in time"))
+                Ok(None)
             }
         }
     }
