@@ -7,6 +7,7 @@ import { PLAIN_TASK } from "../schedules";
 import { contextUsage } from "../statusline";
 import { compactedSaid, PLAN_TOOL, toItems } from "../transcript";
 import { wordsFor } from "../wording";
+import type { Api } from "./client";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
@@ -14,6 +15,7 @@ import { FILE_READS_IN } from "./mockFiles";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
+import { SITE_WAIT } from "./mockSites";
 import { VERSION_READS_IN } from "./mockVersions";
 import type {
     AccountChoice,
@@ -1522,6 +1524,180 @@ describe("the mock's browsers", () => {
         expect((await api.browserSetup()).name).toBeNull();
         const task = (await api.overview())[0]?.tasks[0];
         await expect(api.browserOpen(task?.id ?? 0)).rejects.toThrow("no Google Chrome");
+    });
+});
+
+describe("the mock's sites in the tasks' browsers", () => {
+    afterEach(() => vi.useRealTimers());
+    const session = 3;
+
+    /** Sends `text` to the sample session, and what it published from then on. */
+    const started = async (text: string, before?: (api: Api) => Promise<void>) => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await before?.(api);
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((published) => heard.push(published));
+        await api.sessionSend(session, text);
+        await vi.advanceTimersByTimeAsync(3000);
+        const task = (await api.overview())
+            .flatMap((project) => project.tasks)
+            .find((one) => one.sessions.some((known) => known.id === session));
+        if (!task) {
+            throw new Error("the sample session has a task");
+        }
+        return { api, heard, task };
+    };
+    const askedIn = (heard: SessionEvent[]) =>
+        heard.flatMap((published) =>
+            published.event.type === "site_asked" ? [{ ...published.event, ...published }] : [],
+        );
+    const answersIn = (heard: SessionEvent[]) =>
+        heard.flatMap(({ event }) => (event.type === "site_answered" ? [event.answer] : []));
+    const resultsIn = (heard: SessionEvent[]) =>
+        heard.flatMap(({ event }) => (event.type === "tool_result" ? [event] : []));
+
+    it("hold `site`'s navigation until it is answered, and keep it for the task", async () => {
+        const { api, heard, task } = await started("site");
+        const [asked] = askedIn(heard);
+        expect(asked).toMatchObject({
+            session_id: session,
+            status: "waiting",
+            host: "docs.example.com",
+            url: "https://docs.example.com/guide/install",
+            local: false,
+        });
+        expect((await sessionOf(api, session))?.status).toBe("waiting");
+        expect(heard.some(({ event }) => event.type === "turn_done")).toBe(false);
+        const requestId = asked?.request_id ?? "";
+        await expect(api.browserSiteAnswer(session + 1, requestId, "once")).rejects.toThrow(
+            "no longer asked about",
+        );
+
+        await api.browserSiteAnswer(session, requestId, "task");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(answersIn(heard)).toEqual(["task"]);
+        const changed = heard.find(({ event }) => event.type === "config_changed");
+        expect(changed).toMatchObject({
+            session_id: 0,
+            event: { type: "config_changed", kind: "browser_sites" },
+        });
+        const kept = (await api.browserSites()).filter((one) => one.host === "docs.example.com");
+        expect(kept).toMatchObject([{ allowed: true, project_id: null, task_id: task.id }]);
+        expect(resultsIn(heard).every((result) => !result.is_error)).toBe(true);
+        expect(heard.at(-1)).toMatchObject({ status: "idle", event: { type: "turn_done" } });
+        const tabs = (await api.browserState(task.id)).tabs;
+        const own = tabs.find((tab) => tab.acted_by === session);
+        expect(own?.url).toBe("https://docs.example.com/guide/install?from=readme");
+        await expect(api.browserSiteAnswer(session, requestId, "once")).rejects.toThrow(
+            "no longer asked about",
+        );
+
+        // Kept for the task, it opens there again without asking.
+        await api.sessionSend(session, "site");
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(askedIn(heard)).toHaveLength(1);
+    });
+
+    it("fail a refused site, keeping nothing, and tell the agent why", async () => {
+        const { api, heard } = await started("site");
+        const before = await api.browserSites();
+        await api.browserSiteAnswer(session, askedIn(heard)[0]?.request_id ?? "", "refuse");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(answersIn(heard)).toEqual(["refused"]);
+        const failed = resultsIn(heard).filter((result) => result.is_error);
+        expect(failed.map((result) => result.content)).toEqual([
+            expect.stringContaining("net::ERR_BLOCKED_BY_CLIENT: the user refused this site"),
+        ]);
+        expect(await api.browserSites()).toEqual(before);
+    });
+
+    it("keep a site allowed for the repository or everywhere on that list", async () => {
+        const { api, heard, task } = await started("site");
+        await api.browserSiteAnswer(session, askedIn(heard)[0]?.request_id ?? "", "repository");
+        const local = await started("site local");
+        const [asked] = askedIn(local.heard);
+        expect(asked).toMatchObject({ host: "192.168.1.20", local: true });
+        await local.api.browserSiteAnswer(session, asked?.request_id ?? "", "everywhere");
+        expect(
+            (await api.browserSites()).find((one) => one.host === "docs.example.com"),
+        ).toMatchObject({
+            project_id: task.project_id,
+            task_id: null,
+        });
+        expect(
+            (await local.api.browserSites()).find((one) => one.host === "192.168.1.20"),
+        ).toMatchObject({ project_id: null, task_id: null });
+    });
+
+    it("let the local network through without asking where that is chosen", async () => {
+        const { heard } = await started("site local", async (api) => {
+            const settings = await api.settings();
+            await api.setSettings({ ...settings, browser_local_network: "allow" });
+        });
+        expect(askedIn(heard)).toEqual([]);
+        expect(resultsIn(heard).every((result) => !result.is_error)).toBe(true);
+    });
+
+    it("leave a question gone with its tab, or its browser, and let it through once asking is off", async () => {
+        const closed = await started("site");
+        const tab = askedIn(closed.heard)[0]?.tab ?? "";
+        await closed.api.browserTabClose(closed.task.id, tab);
+        expect(answersIn(closed.heard)).toEqual(["gone"]);
+
+        const stopped = await started("site");
+        await stopped.api.browserStop(stopped.task.id);
+        expect(answersIn(stopped.heard)).toEqual(["gone"]);
+
+        const off = await started("site");
+        const settings = await off.api.settings();
+        await off.api.setSettings({ ...settings, browser_sites: "open" });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(answersIn(off.heard)).toEqual(["setting_off"]);
+        expect(resultsIn(off.heard).every((result) => !result.is_error)).toBe(true);
+    });
+
+    it("say a question nobody answered in time did not open", async () => {
+        const { heard } = await started("site");
+        await vi.advanceTimersByTimeAsync(SITE_WAIT);
+        expect(answersIn(heard)).toEqual(["not_answered"]);
+        expect(resultsIn(heard).some((result) => result.is_error)).toBe(true);
+    });
+
+    it("open anything without asking while asking is off", async () => {
+        const { heard } = await started("site", async (api) => {
+            const settings = await api.settings();
+            await api.setSettings({ ...settings, browser_sites: "open" });
+        });
+        expect(askedIn(heard)).toEqual([]);
+        expect(resultsIn(heard).every((result) => !result.is_error)).toBe(true);
+    });
+
+    it("add and remove sites on the lists, refusing a host that cannot be one", async () => {
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((published) => heard.push(published));
+        const sample = await api.browserSites();
+        expect(sample.map((one) => one.host)).toContain("github.com");
+        const storefront = (await api.overview()).find((one) => one.name === "storefront");
+        const added = await api.browserSiteAdd(
+            " Example.ORG ",
+            false,
+            storefront?.id ?? null,
+            null,
+        );
+        expect(added).toMatchObject({ host: "example.org", allowed: false, task_id: null });
+        expect(await api.browserSites()).toContainEqual(added);
+        await api.browserSiteRemove(added.id);
+        expect(await api.browserSites()).toEqual(sample);
+        expect(heard.filter(({ session_id }) => session_id === 0)).toHaveLength(2);
+        await expect(api.browserSiteAdd("https://x.example/a", true, null, null)).rejects.toThrow(
+            "write its host alone",
+        );
+        await expect(api.browserSiteAdd("not a host", true, null, null)).rejects.toThrow(
+            "cannot be a host",
+        );
+        await expect(api.browserSiteRemove(added.id)).rejects.toThrow("no site");
     });
 });
 

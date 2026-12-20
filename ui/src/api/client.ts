@@ -16,6 +16,7 @@ import type {
     BrowserEvent,
     BrowserGo,
     BrowserSetup,
+    BrowserSite,
     BrowserState,
     BuiltinMcpView,
     Changes,
@@ -96,6 +97,7 @@ import type {
     SideAnswer,
     SideTurn,
     SignInStart,
+    SiteChoice,
     Skill,
     SlashCommand,
     Snapshot,
@@ -1137,6 +1139,26 @@ export interface Api {
     sessionElements(id: number, numbers: number[]): Promise<PickedElement[]>;
     /** Calls `listener` for the pictures, tabs and console lines of every task's browser. */
     onBrowserEvent(listener: (event: BrowserEvent) => void): Promise<Unsubscribe>;
+    /** The sites allowed and refused in the tasks' browsers: everywhere, per repository, per task. */
+    browserSites(): Promise<BrowserSite[]>;
+    /**
+     * Puts `host` on a list, allowed or refused: everywhere with both ids `null`, in repository
+     * `projectId`'s tasks, or in task `taskId` alone. A host that cannot be one is refused, with
+     * why.
+     */
+    browserSiteAdd(
+        host: string,
+        allowed: boolean,
+        projectId: number | null,
+        taskId: number | null,
+    ): Promise<BrowserSite>;
+    /** Takes a site off its list. */
+    browserSiteRemove(id: number): Promise<void>;
+    /**
+     * Answers the site a navigation in session `sessionId`'s tab waits on. Refused when the
+     * question is no longer open, or another Swarmed runs the session.
+     */
+    browserSiteAnswer(sessionId: number, requestId: string, choice: SiteChoice): Promise<void>;
     /**
      * Opens Claude Code on the screen of `command`, named without its slash, in a terminal of
      * the session's own apart from its shell, or shows the one that runs on it. Nothing it

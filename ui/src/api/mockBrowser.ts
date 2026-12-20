@@ -5,6 +5,8 @@
 // with `refused` fails as Chrome does. A browser program in the settings with `missing` in it
 // is not found, so that the offer to install one shows. The mock agent acts in it as an
 // agent's browser tools would (`browse`): in a tab of its session's own, which the pane follows.
+// A navigation of its to a new site waits there on the user (`site`, `mockSites.ts`), and what
+// waited in a tab that closes or a browser that stops is gone.
 // Its parts can be picked as Chrome's inspect mode picks an element (`browserPick`): the one
 // under the pointer is outlined, and a click picks it, with a picture cut from the page.
 
@@ -38,6 +40,8 @@ export interface BrowserHost {
     publish(sessionId: number, event: AgentEvent): void;
     /** Keeps a picture for a session, as a `data:` address, where its images are read from. */
     keepImage(path: string, source: string): void;
+    /** A tab closed, or with `null` the whole browser stopped: what waited in it is gone. */
+    closed(task: number, tab: string | null): void;
 }
 
 interface Page {
@@ -304,6 +308,7 @@ export class MockBrowsers {
 
     stop(id: number) {
         this.browsers.delete(id);
+        this.host.closed(id, null);
         this.task(id).browser = false;
         this.host.publish(0, { type: "tree_changed" });
         this.told(id);
@@ -519,6 +524,7 @@ export class MockBrowsers {
         if (browser.shown === tab) {
             browser.shown = null;
         }
+        this.host.closed(id, tab);
         this.told(id);
     }
 
@@ -543,6 +549,22 @@ export class MockBrowsers {
         this.actedIn(id, session, page);
         this.emit({ kind: "show", task_id: id, session_id: session, tab: page.id });
         return page.id;
+    }
+
+    /** The tab session `session`'s browser tools last acted in, if the browser runs and has one. */
+    tabFor(id: number, session: number): string | null {
+        const pages = this.browsers.get(id)?.pages ?? [];
+        return pages.findLast((page) => page.actedBy === session)?.id ?? null;
+    }
+
+    /** A session's browser tools sent its tab to `url`, which the core let through. */
+    wentFor(id: number, session: number, url: string) {
+        const page = this.running(id).pages.findLast((one) => one.actedBy === session);
+        if (!page) {
+            throw new Error(`the browser of \`${this.task(id).name}\`: the session has no tab`);
+        }
+        this.goTo(id, page, url);
+        this.actedIn(id, session, page);
     }
 
     /** What a session's browser tools do in its tab: a click where it points, or text typed. */

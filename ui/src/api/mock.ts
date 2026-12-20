@@ -106,6 +106,7 @@ import {
 } from "./mockSecrets";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { sideApi } from "./mockSide";
+import { MockSites, sitesApi } from "./mockSites";
 import { mockLongReply, mockWake, type Streamed } from "./mockStream";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
 import { MAIN_ACCOUNT_NAME, MockSwitching, switchTitle } from "./mockSwitching";
@@ -223,7 +224,12 @@ import type {
 // (`mockApps.ts`), `artifact` publishes a page as a claude.ai artifact (again: the same one,
 // at its link) and `artifact read` reads another, which the header offers to open
 // (`mockArtifacts.ts`), `browse` opens the task's browser with `show_browser` and acts in
-// its own tab there, which the pane goes to, `/compact` (or Compact now in the context card,
+// its own tab there, which the pane goes to, `site` opens the task's shop there, then
+// docs.example.com, a site on no list, whose navigation waits with a card in the session until
+// it is answered, and `site local` a page on the local network the same way (`mockSites.ts`:
+// with "Ask before agents open a new site" on in the sample, though off by default in the
+// core; turning it off lets what waits through, closing the tab or stopping the browser leaves
+// it gone, and a site on a list goes or fails without asking), `/compact` (or Compact now in the context card,
 // with what to keep) works about two seconds, the meter moving, then marks the compaction in
 // the transcript and reports less in use, or in a fresh session answers that there are no
 // messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
@@ -400,6 +406,11 @@ import type {
 //   line, `alert` opens a dialog, `refused` fails, and a browser program with `missing` in it
 //   offers to install one. With `browser_display` set to window, a browser started from then
 //   on shows the window panel, and one already running offers to start again in a window.
+// - Sites agents may open in the tasks' browsers (`mockSites.ts`), in Settings → Sessions →
+//   Browser: github.com and *.npmjs.com allowed and ads.example.net refused everywhere,
+//   *.stripe.com allowed in storefront, auth.example.com in its `fix-login-redirect`, and docs.rs
+//   in bonsai-lint. A host that cannot be one, or an address, is refused under the add row in
+//   the core's words. Answering `site`'s card with For this task, or Always, adds to them.
 // - repolore, Swarmed's built-in MCP server (`mockBuiltinMcp.ts`), walks every state from
 //   Settings → MCP servers: not installed; Install, then off with a setup of the user's; a Copy
 //   refused once while a refresh runs, or a fresh start whose repositories are picked in its
@@ -3323,6 +3334,8 @@ class MockAgent {
     });
     /** The tasks' browsers, which `browse` acts in as an agent's browser tools would. */
     browsers: MockBrowsers | null = null;
+    /** The lists of sites, and the navigations held on one (`site`). */
+    sites: MockSites | null = null;
     /** What adding the sample group needs (`mockGroups.ts`), once the mock is put together. */
     groups: GroupHost | null = null;
     /** The repositories' secrets, by name (`mockSecrets.ts`). */
@@ -4183,6 +4196,9 @@ class MockAgent {
             artifact: () => this.useArtifact(id, "publish", done),
             "artifact read": () => this.useArtifact(id, "read", done),
             browse: () => this.browse(id, done),
+            site: () =>
+                this.visitSite(id, "https://docs.example.com/guide/install?from=readme", done),
+            "site local": () => this.visitSite(id, "http://192.168.1.20/admin", done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
@@ -4657,6 +4673,68 @@ class MockAgent {
             "Searching the shop for linen finds the linen shirt, and its page opens. I did it in the task's browser beside us.";
         this.later(id, { type: "text", text: said }, "working", 2 * steps.length + 1);
         this.later(id, done, "idle", 2 * steps.length + 2);
+    }
+
+    /**
+     * Opens a page in the task's browser as an agent with Playwright MCP does (`site`; `site
+     * local`: one on the local network): the task's own shop first, which is always allowed,
+     * then `url`, whose navigation the core holds while its site is on no list, the session
+     * waiting with a card until it is answered (`mockSites.ts`). The call returns once it goes
+     * or fails, and the agent says which.
+     */
+    private visitSite(id: number, url: string, done: AgentEvent) {
+        const task = (this.configure(id, {}) as Session).task_id;
+        const shop = "localhost:5173/products";
+        const opened = `browse-${this.nextId++}`;
+        const show: AgentEvent = {
+            type: "tool_use",
+            id: opened,
+            name: "mcp__swarmed__show_browser",
+            input: { url: shop },
+        };
+        this.later(id, show, "working");
+        setTimeout(() => {
+            this.acted(id, opened, () => {
+                const tab = this.browsers?.shownFor(task, id, shop) ?? "";
+                return `The task's browser is open beside the conversation, on http://${shop} (tab ${tab}).`;
+            });
+        }, PACE * 2);
+        const call = `browse-${this.nextId++}`;
+        const name = "mcp__playwright__browser_navigate";
+        this.later(id, { type: "tool_use", id: call, name, input: { url } }, "working", 3);
+        setTimeout(() => this.navigate(id, task, call, url, done), PACE * 4);
+    }
+
+    /** A navigation of the agent's in its tab, which goes, fails, or waits on its site. */
+    private navigate(id: number, task: number, call: string, url: string, done: AgentEvent) {
+        const tab = this.browsers?.tabFor(task, id);
+        if (!(this.sites && tab)) {
+            this.acted(id, call, () => {
+                throw new Error("the task's browser is not running");
+            });
+            this.later(id, done, "idle");
+            return;
+        }
+        this.sites.visit({
+            sessionId: id,
+            taskId: task,
+            tab,
+            url,
+            done: (allowed, why) => {
+                this.acted(id, call, () => {
+                    if (!allowed) {
+                        throw new Error(`net::ERR_BLOCKED_BY_CLIENT: ${why}`);
+                    }
+                    this.browsers?.wentFor(task, id, url);
+                    return `Navigated to ${url}`;
+                });
+                const said = allowed
+                    ? "The guide is open in the task's browser: installing takes one command."
+                    : "That site did not open, so I'll go on without it.";
+                this.later(id, { type: "text", text: said }, "working");
+                this.later(id, done, "idle", 2);
+            },
+        });
     }
 
     /** What a browser tool did, as its call's result: what it says, or why it could not. */
@@ -5990,6 +6068,9 @@ export function createMockApi(): Api {
         browser_program: "",
         browser_idle_minutes: 30,
         browser_display: "pane",
+        // On in the sample, though off by default in the core, so that `site` asks.
+        browser_sites: "ask",
+        browser_local_network: "ask",
         voice_input: true,
         voice_language: "",
     };
@@ -5998,7 +6079,15 @@ export function createMockApi(): Api {
         settings: () => settings,
         publish: (id: number, event: AgentEvent) => agent.publish(id, event, null),
         keepImage: (path: string, source: string) => agent.returned.set(path, source),
+        closed: (task: number, tab: string | null) => sites.gone(task, tab),
     };
+    const sites = new MockSites({
+        projects: () => agent.projects,
+        settings: () => settings,
+        publish: (id, event, status) => agent.publish(id, event, status),
+        announce: (event) => agent.announce(event),
+    });
+    agent.sites = sites;
     const browsers = new MockBrowsers(browserHost);
     agent.browsers = browsers;
     /** The message session `id` is sent for `text` with what is attached, as the core composes it. */
@@ -6161,6 +6250,7 @@ export function createMockApi(): Api {
             fork: (id, after) => sampleFork(agent, tasks(), id, null, undefined, after),
         }),
         ...browserApi(browsers, browserHost),
+        ...sitesApi(sites),
         ...putAway,
         // A member task goes away and comes back only with its group's task (`mockGroups.ts`).
         ...groupsPutAway(() => agent.projects, putAway),
@@ -6237,6 +6327,7 @@ export function createMockApi(): Api {
         ...updateApi(),
         ...dictationApi(() => settings),
         setSettings: async (changed) => {
+            sites.settingsChanging(settings, changed);
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
             agent.switchAccountAfterLimit = changed.switch_account_after_limit;
