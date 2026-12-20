@@ -341,7 +341,7 @@ describe("pullWorkMessage", () => {
                 "",
                 "src/cart.ts, on the whole file",
                 "",
-                "I reviewed the changes in this worktree. My comments, each under the line it is about:",
+                "My comments on this worktree's code, each under the line it is about:",
                 "",
                 "src/cart.ts:11\n> const sum = items.reduce(add, 0);\nName `add` better",
                 "",

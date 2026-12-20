@@ -1394,6 +1394,17 @@ export type FileVersion =
      */
     | { kind: "other"; what: string; bytes: number; opens: boolean };
 
+/** One file of a task's worktree as it is, read to be shown in the window. */
+export interface TaskFile {
+    /** Its contents: text cut as a diff is, an image, or what it is in words. */
+    version: FileVersion;
+    /**
+     * Whether git ignores it, such as `.env`, or cannot say: a comment on one of its lines goes
+     * to the agent without the line's text.
+     */
+    ignored: boolean;
+}
+
 /**
  * One turn of a session whose checkpoints are kept: a message sent to its agent, and what came
  * of it. The core keeps the latest 50 of each session.

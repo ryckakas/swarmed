@@ -1,7 +1,7 @@
-// The user's comments on a task's diff, gathered before they are sent to an agent as one
-// message. Pure, so it can be tested.
+// The user's comments on a task's diff and files, gathered before they are sent to an agent as
+// one message. Pure, so it can be tested.
 
-/** One comment on one line of a diff. */
+/** One comment on one line of a diff, or of a file as it is. */
 export interface ReviewComment {
     path: string;
     /** The line's number: in the new file, or in the old one for a line that was removed. */
@@ -12,6 +12,11 @@ export interface ReviewComment {
     code: string;
     /** What the user has to say about it. */
     text: string;
+    /**
+     * A line of a file git ignores, such as `.env`, which may hold a secret: its `code` is kept
+     * to place the comment, and never sent.
+     */
+    unquoted?: boolean;
 }
 
 /**
@@ -48,13 +53,18 @@ export function reviewMessage(comments: ReviewComment[]): string {
     if (comments.length === 0) {
         return "";
     }
-    const blocks = ordered(comments).map((comment) => {
-        const where = `${comment.path}:${comment.line}${comment.side === "old" ? " (a line you removed)" : ""}`;
-        return `${where}\n> ${comment.code.trim()}\n${comment.text.trim()}`;
-    });
     return [
-        "I reviewed the changes in this worktree. My comments, each under the line it is about:",
-        ...blocks,
+        "My comments on this worktree's code, each under the line it is about:",
+        ...ordered(comments).map(commentBlock),
         "Address each one, then tell me what you changed.",
     ].join("\n\n");
+}
+
+/** One comment as the message says it: where, the line itself unless it is left out, then it. */
+function commentBlock(comment: ReviewComment): string {
+    const where = `${comment.path}:${comment.line}${comment.side === "old" ? " (a line you removed)" : ""}`;
+    if (comment.unquoted) {
+        return `${where} (its text left out: git ignores this file)\n${comment.text.trim()}`;
+    }
+    return `${where}\n> ${comment.code.trim()}\n${comment.text.trim()}`;
 }

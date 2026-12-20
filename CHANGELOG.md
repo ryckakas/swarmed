@@ -17,6 +17,14 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Read a task's files in the window, and comment on any line.** Pressing a file in the Files
+  tab shows it in the task panel, its lines numbered and its code coloured as code blocks are; a
+  long file is cut as a diff is, an image is drawn, and anything else is said in words. The icon
+  at the end of a file's row still opens it in your editor. A line's number comments on it, as on
+  a changed line in Changes, and those comments go to the agent with the diff's in one message;
+  a comment on a file git ignores, such as `.env`, goes without the line's text. The file is
+  read again when the task's agents change files, and on Refresh. `swarmed task file
+  <repository> <task> <path>` prints one.
 - **Who wrote each line.** **Who wrote it**, a switch in the Changes tab's head, marks each line
   the whole task's diff adds with the turn that wrote it, in its session's colour, in several
   when sessions were at work at the same time, and plain for a line written between turns, by

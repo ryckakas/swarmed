@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type {
     FileChange,
@@ -15,7 +14,7 @@ import type {
 import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
 import { type AuthorMarks, authorMarks } from "../lineAuthors";
-import { type ReviewComment, reviewMessage } from "../review";
+import type { ReviewComment } from "../review";
 import { useStore } from "../store";
 import {
     choiceOf,
@@ -41,6 +40,7 @@ import { FilePreview } from "./FilePreview";
 import { EditorIcon } from "./IconButton";
 import { ImageCompare } from "./ImageCompare";
 import { Picker } from "./Picker";
+import { ReviewBar } from "./ReviewBar";
 import { Segmented } from "./Segmented";
 import { Switch } from "./Switch";
 
@@ -347,39 +347,6 @@ interface Target {
     authors: boolean;
     /** Shows one turn's changes, of the session on screen or another, which it opens. */
     onGoToTurn(turn: TurnChoice): void;
-}
-
-/** The comments made so far, with the way to send them to the session on screen. */
-function ReviewBar({ taskId }: { taskId: number }) {
-    const words = useWords();
-    const comments = useStore((state) => state.reviews[taskId]);
-    const clearReview = useStore((state) => state.clearReview);
-    const sessionId = useStore((state) => state.selectedSessionId);
-    const report = useStore((state) => state.report);
-    if (!comments || comments.length === 0) {
-        return null;
-    }
-    const send = () => {
-        if (sessionId === null) {
-            return;
-        }
-        sendOrQueue(sessionId, reviewMessage(comments))
-            .then(() => clearReview(taskId))
-            .catch(report);
-    };
-    return (
-        <div className="review-bar">
-            <span>
-                {comments.length} {comments.length === 1 ? "comment" : "comments"}
-            </span>
-            <button type="button" className="changes-refresh" onClick={() => clearReview(taskId)}>
-                Discard
-            </button>
-            <button type="button" className="button" title={words.sendToSessionHint} onClick={send}>
-                {words.sendToSession}
-            </button>
-        </div>
-    );
 }
 
 interface FileRowProps {

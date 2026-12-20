@@ -59,6 +59,19 @@ describe("reviewMessage", () => {
         expect(message.endsWith("tell me what you changed.")).toBe(true);
     });
 
+    it("leaves out the text of a line of a file git ignores", () => {
+        const message = reviewMessage([
+            comment(".env", 2, "Point it at staging.", {
+                code: "DATABASE_URL=postgres://db.local",
+                unquoted: true,
+            }),
+        ]);
+        expect(message).toContain(
+            ".env:2 (its text left out: git ignores this file)\nPoint it at staging.",
+        );
+        expect(message).not.toContain("postgres");
+    });
+
     it("is nothing without comments", () => {
         expect(reviewMessage([])).toBe("");
     });

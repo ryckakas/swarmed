@@ -217,6 +217,15 @@ const TASK_VERSIONS: ReadonlyMap<string, Sides> = new Map([
     ["public/logo.png", LOGO],
 ]);
 
+/**
+ * A versioned file of the task as it is in the worktree now, read in the Files tab
+ * (`mockFiles.ts`); nothing for one the task deleted or never changed.
+ */
+export function worktreeVersion(path: string): FileVersion | undefined {
+    const now = TASK_VERSIONS.get(path)?.new;
+    return now?.kind === "absent" ? undefined : now;
+}
+
 /** The versioned files of each sample turn, by session and message. */
 const TURN_VERSIONS: ReadonlyMap<string, ReadonlyMap<string, Sides>> = new Map([
     ["1/1", new Map([["public/logo.png", LOGO]])],

@@ -214,7 +214,7 @@ function AuthorDot({ mark }: { mark: AuthorMark }) {
 }
 
 /** Where a comment is written. Saving it empty takes the comment away. */
-function CommentBox({ said, onSave }: { said: string; onSave(text: string): void }) {
+export function CommentBox({ said, onSave }: { said: string; onSave(text: string): void }) {
     const [text, setText] = useState(said);
     return (
         <form
