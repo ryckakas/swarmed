@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -344,6 +345,10 @@ pub(crate) fn diff(
 ) -> Result<String> {
     let git = Git::reading(worktree, store)?;
     git.text(&[
+        // A blank line of context keeps its space, whatever the user's git says: front ends
+        // count a diff's lines by their first character.
+        "-c",
+        "diff.suppressBlankEmpty=false",
         "diff",
         "--no-renames",
         "--no-ext-diff",
@@ -377,6 +382,126 @@ pub(crate) fn blob(worktree: &Path, store: &Path, object: &str) -> Result<Vec<u8
 /// memory: a file to open may be of any size.
 pub(crate) fn blob_into(worktree: &Path, store: &Path, object: &str, file: File) -> Result<()> {
     Git::reading(worktree, store)?.write_into(&["cat-file", "blob", object], file)
+}
+
+/// Git reading one file through many checkpoints, for one reading of them that may run it
+/// many times, all within one [`LIMIT`]: the store's objects and the repository's, as
+/// [`Git::reading`] reads them, with what [`settings`] tells git for a checkpoint. Only the file
+/// as it is now is written, into the store ([`Reading::file_now`]).
+pub(crate) struct Reading<'a>(Git<'a>);
+
+impl<'a> Reading<'a> {
+    pub(crate) fn begin(worktree: &'a Path, store: &'a Path) -> Result<Self> {
+        let mut git = Git::reading(worktree, store)?;
+        git.config = settings(worktree, store, git.deadline)?;
+        Ok(Self(git))
+    }
+
+    /// The id the file at `path` would have in a tree [`take`] took now, written into the
+    /// store, without taking the rest of the worktree: a file hashed as `git add` hashes it,
+    /// with the repository's attributes (line ends) and no filter, and a link by where it
+    /// points, as git keeps one. `None` where that tree would hold no file there: nothing, a
+    /// folder (a submodule's too), something beyond a link, a file git ignores and does not
+    /// track, or an untracked one over [`MAX_UNTRACKED_BYTES`]. A path with a line end in it is
+    /// nowhere, as in [`Reading::files_at`].
+    pub(crate) fn file_now(&self, path: &str) -> Result<Option<String>> {
+        let worktree = self.0.worktree;
+        let found = std::fs::symlink_metadata(worktree.join(path));
+        let (Ok(found), false) = (found, path.contains('\n')) else {
+            return Ok(None);
+        };
+        let Some(tracked) = self.listed(path)? else {
+            return Ok(None);
+        };
+        open_store(self.0.store, self.0.deadline)?;
+        if found.file_type().is_symlink() {
+            return self.link_hashed(&worktree.join(path)).map(Some);
+        }
+        if !found.is_file() || (!tracked && found.len() > MAX_UNTRACKED_BYTES) {
+            return Ok(None);
+        }
+        let as_path = format!("--path={path}");
+        let hashed = self.0.line(&["hash-object", "-w", &as_path, "--", path])?;
+        Ok(Some(hashed))
+    }
+
+    /// Whether `path` is tracked, as `git add -A` sees it: `Some(true)` if it is, `Some(false)`
+    /// if it is not and is not ignored, and `None` if git would not add it at all.
+    fn listed(&self, path: &str) -> Result<Option<bool>> {
+        let args = [
+            "ls-files",
+            "-z",
+            "-t",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ];
+        let listed = self.0.text(&[&args[..], &["--", path]].concat())?;
+        Ok(tracked_in(&listed, path))
+    }
+
+    /// The id of the link at `link`, written into the store: git keeps a link as the path it
+    /// points at, byte for byte.
+    fn link_hashed(&self, link: &Path) -> Result<String> {
+        let target = std::fs::read_link(link)?;
+        let command = self
+            .0
+            .command(&["hash-object", "-w", "--stdin", "--no-filters"]);
+        let bytes = target.as_os_str().as_bytes().to_vec();
+        let output = run(command, Some(bytes), self.0.deadline)?;
+        Ok(succeeded("hash-object", &output)?.trim().to_string())
+    }
+
+    /// The file each of `trees` holds at `path`, by its object's id: `None` where a tree holds
+    /// nothing there, or no file (a folder, a submodule). One git for them all. A path with a
+    /// line end in it is not looked up, and is nowhere.
+    pub(crate) fn files_at(&self, trees: &[&str], path: &str) -> Result<Vec<Option<String>>> {
+        if path.contains('\n') {
+            return Ok(vec![None; trees.len()]);
+        }
+        let asked: String = trees
+            .iter()
+            .flat_map(|tree| [tree, ":", path, "\n"])
+            .collect();
+        let check = "--batch-check=%(objectname) %(objecttype)";
+        let command = self.0.command(&["cat-file", check]);
+        let output = run(command, Some(asked.into_bytes()), self.0.deadline)?;
+        let printed = succeeded("cat-file --batch-check", &output)?;
+        let mut answers = printed.lines().map(file_of);
+        Ok(trees.iter().map(|_| answers.next().flatten()).collect())
+    }
+
+    /// How file `to` differs from file `from`, both by their objects' ids, as a unified diff
+    /// with no lines around each change, and none of them joined: only the lines that differ
+    /// are in a hunk. The user's external diff, colours and text conversions are not used.
+    pub(crate) fn file_diff(&self, from: &str, to: &str) -> Result<String> {
+        self.0.text(&[
+            "diff",
+            "-U0",
+            "--inter-hunk-context=0",
+            "--no-ext-diff",
+            "--no-color",
+            "--no-textconv",
+            from,
+            to,
+        ])
+    }
+}
+
+/// Whether `path` is tracked, from `listed`, git's `ls-files -z -t --cached --others` of it: a
+/// tag and a path per entry, `?` for one git does not track. `None` if `path` is not listed.
+fn tracked_in(listed: &str, path: &str) -> Option<bool> {
+    nul_separated(listed)
+        .filter_map(|entry| entry.split_once(' '))
+        .find(|(_, listed)| *listed == path)
+        .map(|(tag, _)| tag != "?")
+}
+
+/// The id of the file one line of `cat-file --batch-check=%(objectname) %(objecttype)` names,
+/// or `None` for anything else: something missing, or an object of another kind.
+fn file_of(line: &str) -> Option<String> {
+    let (object, kind) = line.rsplit_once(' ')?;
+    (kind == "blob").then(|| object.to_string())
 }
 
 /// Deletes the objects of `store` that none of the trees in `keep` needs and that are older
@@ -853,6 +978,115 @@ mod tests {
             alternate(Path::new("/my:repo/\"x\"/objects")),
             "\"/my:repo/\\\"x\\\"/objects\""
         );
+    }
+
+    #[test]
+    fn only_a_file_is_read_from_what_cat_file_says() {
+        let oid = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+        assert_eq!(file_of(&format!("{oid} blob")), Some(oid.to_string()));
+        assert_eq!(file_of(&format!("{oid} tree")), None);
+        assert_eq!(file_of("4b825dc:notes with spaces.txt missing"), None);
+        assert_eq!(file_of(""), None);
+    }
+
+    #[test]
+    fn a_path_is_tracked_if_listed_without_a_question_mark() {
+        let listed = "H src/a.rs\0? new file.txt\0H src/a.rs.bak\0";
+        assert_eq!(tracked_in(listed, "src/a.rs"), Some(true));
+        assert_eq!(tracked_in(listed, "new file.txt"), Some(false));
+        assert_eq!(tracked_in(listed, "src"), None);
+        assert_eq!(tracked_in("", "src/a.rs"), None);
+    }
+
+    /// Runs git in `dir`, as a user would, for a test's repository.
+    fn git_in(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .status()
+            .expect("test setup");
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// A repository with a commit, and files changed in every way a checkpoint takes them.
+    fn changed_repository(root: &Path) -> PathBuf {
+        let repo = root.join("repo");
+        let write = |path: &str, text: &[u8]| std::fs::write(repo.join(path), text);
+        std::fs::create_dir(&repo).expect("test setup");
+        git_in(&repo, &["init", "--quiet", "-b", "main"]);
+        write(".gitattributes", b"crlf.txt text\n").expect("test setup");
+        write("tracked.txt", b"one\n").expect("test setup");
+        write("big.bin", b"small\n").expect("test setup");
+        git_in(&repo, &["add", "."]);
+        git_in(&repo, &["commit", "--quiet", "-m", "init"]);
+        write("tracked.txt", b"one\ntwo\n").expect("test setup");
+        write("new.txt", b"new\n").expect("test setup");
+        write("crlf.txt", b"a\r\nb\r\n").expect("test setup");
+        write(".gitignore", b"ignored.txt\n").expect("test setup");
+        write("ignored.txt", b"ignored\n").expect("test setup");
+        std::os::unix::fs::symlink("tracked.txt", repo.join("link")).expect("test setup");
+        std::fs::create_dir(repo.join("folder")).expect("test setup");
+        write("folder/inside.txt", b"inside\n").expect("test setup");
+        // Over the size kept of an untracked file: one tracked, one not.
+        let grow = |path: &str| {
+            let file = File::options()
+                .create(true)
+                .append(true)
+                .open(repo.join(path));
+            file.and_then(|file| file.set_len(MAX_UNTRACKED_BYTES + 1))
+        };
+        grow("big.bin").expect("test setup");
+        grow("huge.bin").expect("test setup");
+        repo
+    }
+
+    #[test]
+    fn a_file_as_it_is_now_has_the_id_a_checkpoint_taken_now_gives_it() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let root = dir.path().canonicalize().expect("test setup");
+        let repo = changed_repository(&root);
+        let store = root.join("store");
+        let taken = take(&repo, &store).expect("takes");
+        let reading = Reading::begin(&repo, &store).expect("begins");
+
+        let kept = |path: &str| {
+            let files = reading.files_at(&[&taken.tree], path).expect("lists");
+            files.into_iter().next().flatten()
+        };
+        let now = |path: &str| reading.file_now(path).expect("hashes");
+        let files = [
+            "tracked.txt",
+            "new.txt",
+            "crlf.txt",
+            "link",
+            "big.bin",
+            ".gitignore",
+        ];
+        for path in files {
+            assert!(kept(path).is_some(), "{path} is in the tree");
+            assert_eq!(now(path), kept(path), "{path}");
+        }
+        let nowhere = [
+            "folder",
+            "ignored.txt",
+            "huge.bin",
+            "absent.txt",
+            "link/x",
+            "a\nb",
+        ];
+        for path in nowhere {
+            assert_eq!((now(path), kept(path)), (None, None), "{path}");
+        }
+        // Written into the store, line ends as the attribute says, and a link by where it
+        // points.
+        let read = |path: &str| blob(&repo, &store, &now(path).expect("a file")).expect("reads");
+        assert_eq!(read("crlf.txt"), b"a\nb\n");
+        assert_eq!(read("link"), b"tracked.txt");
     }
 
     #[test]

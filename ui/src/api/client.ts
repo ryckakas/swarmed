@@ -52,6 +52,7 @@ import type {
     IssueSource,
     JiraSite,
     KeyInput,
+    LineAuthors,
     MarkColour,
     McpServerInput,
     McpServerView,
@@ -654,6 +655,11 @@ export interface Api {
     taskChanges(project: string, name: string): Promise<FileChange[]>;
     /** One changed file's diff. */
     taskDiff(project: string, name: string, path: string): Promise<FileDiff>;
+    /**
+     * Who wrote each line the task's diff adds to one file: a turn of one of its sessions, or
+     * several at work at once, outside any turn, or earlier than the checkpoints kept.
+     */
+    taskLineAuthors(project: string, name: string, path: string): Promise<LineAuthors>;
     /** The turns of a session whose checkpoints are kept, oldest first. */
     sessionTurns(id: number): Promise<Turn[]>;
     /** What one turn of a session changed, by the number of the message that began it. */

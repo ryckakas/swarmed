@@ -149,6 +149,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   edits made by shell commands included. A changed image is compared side by side, by swipe or
   as an onion skin, and a changed page or Markdown file is previewed beside its diff. See
   [What a turn changed](configuration.md#what-a-turn-changed).
+- **Who wrote each line.** With **Who wrote it** on, the whole task's diff marks each line it
+  adds with the session and turn that wrote it, in that session's colour, or as written between
+  turns, by you or a hook. Point at a mark for the session and the turn's first words, press it
+  to see that turn. `swarmed task changes … --who` prints the same. See
+  [What a turn changed](configuration.md#what-a-turn-changed).
 - **Take a turn back.** A session goes back to before one of your messages, its files too if
   you choose, and the message waits in the box to be changed and sent again. See
   [Taking a session back](coding-agents.md#taking-a-session-back-to-before-a-message).

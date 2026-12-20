@@ -314,7 +314,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::project_review_send, commands::project_review_reply,
         commands::project_review_viewed, commands::project_review_work,
         commands::project_review_guide, commands::project_review_guide_write,
-        commands::task_changes, commands::task_diff, commands::task_change_version,
+        commands::task_changes, commands::task_diff, commands::task_line_authors, commands::task_change_version,
         commands::task_change_open, commands::session_turns, commands::session_turn_changes,
         commands::session_turn_diff, commands::session_turn_version, commands::session_turn_open,
         commands::session_rewind_check, commands::session_rewind, commands::session_files_put_back,

@@ -5,6 +5,7 @@ import type {
     FileChange,
     FileDiff,
     FileVersion,
+    LineAuthors,
     Project,
     SkippedFile,
     Task,
@@ -13,6 +14,7 @@ import type {
 } from "../api/types";
 import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
+import { type AuthorMarks, authorMarks } from "../lineAuthors";
 import { type ReviewComment, reviewMessage } from "../review";
 import { useStore } from "../store";
 import {
@@ -40,6 +42,7 @@ import { EditorIcon } from "./IconButton";
 import { ImageCompare } from "./ImageCompare";
 import { Picker } from "./Picker";
 import { Segmented } from "./Segmented";
+import { Switch } from "./Switch";
 
 interface Props {
     project: Project;
@@ -66,12 +69,19 @@ export function Changes({ project, task }: Props) {
     const read = useChanges(source, version);
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
     const changes = typeof read === "object" && read !== null ? read.files : read;
-    const files = Array.isArray(changes) ? changes : [];
     const toggle = (path: string) => setOpen((current) => toggled(current, path));
     const report = useStore((state) => state.report);
     const openFile = (path: string) =>
         void api.taskOpenFile(project.name, task.name, path).catch(report);
     const words = useWords();
+    const linesBy = useStore((state) => state.settings?.line_authors ?? false);
+    const target: Target = {
+        source,
+        taskId: task.id,
+        version,
+        authors: linesBy && source.kind === "task",
+        onGoToTurn: useGoToTurn(sessionId, setChoice),
+    };
 
     return (
         <section className="changes" aria-label={words.changes}>
@@ -85,34 +95,12 @@ export function Changes({ project, task }: Props) {
                     />
                 </div>
             )}
-            <div className="changes-head">
-                {Array.isArray(changes) && <Totals changes={changes} />}
-                {files.length > 0 && (
-                    <>
-                        <button
-                            type="button"
-                            className="changes-refresh"
-                            onClick={() => setOpen(new Set(files.map((file) => file.path)))}
-                        >
-                            {words.expandAll}
-                        </button>
-                        <button
-                            type="button"
-                            className="changes-refresh"
-                            onClick={() => setOpen(new Set())}
-                        >
-                            {words.collapseAll}
-                        </button>
-                    </>
-                )}
-                <button
-                    type="button"
-                    className="changes-refresh"
-                    onClick={() => setManual((count) => count + 1)}
-                >
-                    Refresh
-                </button>
-            </div>
+            <Head
+                changes={changes}
+                onOpen={(paths) => setOpen(new Set(paths))}
+                onRefresh={() => setManual((count) => count + 1)}
+                whole={source.kind === "task"}
+            />
             <ReviewBar taskId={task.id} />
             {/* Scrolls sideways as one, its bar at the pane's foot: no diff has a bar of its own. */}
             <div className="changes-scroll changes-diffs">
@@ -137,12 +125,90 @@ export function Changes({ project, task }: Props) {
                                 open={open.has(change.path)}
                                 onToggle={() => toggle(change.path)}
                                 onOpenFile={() => openFile(change.path)}
-                                target={{ source, taskId: task.id, version }}
+                                target={target}
                             />
                         ))}
                 </div>
             </div>
         </section>
+    );
+}
+
+/**
+ * Shows one turn's changes, of the session on screen or of another, which is opened first: the
+ * choice waits for its turns to be read, then shows them.
+ */
+function useGoToTurn(
+    sessionId: number | null,
+    setChoice: (choice: TurnChoice) => void,
+): (turn: TurnChoice) => void {
+    const openSession = useStore((state) => state.open);
+    const report = useStore((state) => state.report);
+    return (turn) => {
+        if (turn.session !== sessionId) {
+            openSession(api, turn.session).catch(report);
+        }
+        setChoice(turn);
+    };
+}
+
+interface HeadProps {
+    /** The files changed, `null` while read, or why they could not be. */
+    changes: FileChange[] | string | null;
+    /** Opens the diffs of these files, and folds every other. */
+    onOpen(paths: string[]): void;
+    onRefresh(): void;
+    /** Whether the whole task's changes are shown, whose diffs can say who wrote each line. */
+    whole: boolean;
+}
+
+/** The totals of the changes shown, and what can be done to all of them at once. */
+function Head({ changes, onOpen, onRefresh, whole }: HeadProps) {
+    const words = useWords();
+    const files = Array.isArray(changes) ? changes : [];
+    return (
+        <div className="changes-head">
+            {Array.isArray(changes) && <Totals changes={changes} />}
+            {files.length > 0 && (
+                <>
+                    <button
+                        type="button"
+                        className="changes-refresh"
+                        onClick={() => onOpen(files.map((file) => file.path))}
+                    >
+                        {words.expandAll}
+                    </button>
+                    <button type="button" className="changes-refresh" onClick={() => onOpen([])}>
+                        {words.collapseAll}
+                    </button>
+                </>
+            )}
+            <button type="button" className="changes-refresh" onClick={onRefresh}>
+                Refresh
+            </button>
+            <WhoWroteIt shown={whole} />
+        </div>
+    );
+}
+
+/**
+ * The switch that marks who wrote each line the whole task's diff adds, kept in the settings
+ * (`line_authors`) so it stays as the user left it. One turn's own diff needs no marks: there it
+ * is not `shown`, but keeps its room, so the head is as tall for a turn as for the whole task.
+ */
+function WhoWroteIt({ shown }: { shown: boolean }) {
+    const words = useWords();
+    const on = useStore((state) => state.settings?.line_authors ?? false);
+    const changeSettings = useStore((state) => state.changeSettings);
+    return (
+        <span className="changes-who" data-hidden={!shown || undefined} inert={!shown}>
+            <span aria-hidden="true">{words.whoWroteIt}</span>
+            <Switch
+                label={words.whoWroteIt}
+                checked={on}
+                onChange={(line_authors) => void changeSettings(api, { line_authors })}
+            />
+        </span>
     );
 }
 
@@ -277,6 +343,10 @@ interface Target {
     source: Source;
     taskId: number;
     version: number;
+    /** Whether the diffs say who wrote each line they add: the whole task's, with the switch on. */
+    authors: boolean;
+    /** Shows one turn's changes, of the session on screen or another, which it opens. */
+    onGoToTurn(turn: TurnChoice): void;
 }
 
 /** The comments made so far, with the way to send them to the session on screen. */
@@ -488,30 +558,92 @@ function versionsOf(target: Target, path: string): Versions {
     };
 }
 
-function Diff({ path, target }: { path: string; target: Target }) {
-    const { source, taskId, version } = target;
+/** Who wrote a diff's added lines, as read: what the core said, or why it could not say. */
+type AuthorsRead = LineAuthors | { failed: string };
+
+/** A file's diff and who wrote its added lines, as last read together for one source. */
+interface Shown {
+    /** The source and the path they were read for. */
+    of: string;
+    diff: FileDiff | string;
+    /** Left out until read, and while not asked for. */
+    authors?: AuthorsRead;
+}
+
+/**
+ * `path`'s diff as `source` changed it, and who wrote its added lines when `wanted`: `null`
+ * while first reading, a message in place of either that failed. The diff first read is shown
+ * at once, its gutter held while who wrote it is read. Read again for a new version, the two are
+ * taken together, so marks never stand beside the lines of another version.
+ */
+function useDiff(source: Source, path: string, version: number, wanted: boolean): Shown | null {
+    const [shown, setShown] = useState<Shown | null>(null);
     const key = sourceKey(source);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the source; a new version means read again
+    useEffect(() => {
+        let current = true;
+        const of = `${key}:${path}`;
+        const diff = readDiff(source, path).catch((error: unknown) => String(error));
+        const authors =
+            wanted && source.kind === "task"
+                ? readAuthors(source.project, source.task, path)
+                : Promise.resolve(undefined);
+        diff.then(
+            (read) => current && setShown((was) => (was?.of === of ? was : { of, diff: read })),
+        );
+        Promise.all([diff, authors]).then(
+            ([read, by]) =>
+                current &&
+                setShown(by === undefined ? { of, diff: read } : { of, diff: read, authors: by }),
+        );
+        return () => {
+            current = false;
+        };
+    }, [key, path, version, wanted]);
+    return shown;
+}
+
+function readAuthors(project: string, task: string, path: string): Promise<AuthorsRead> {
+    return api
+        .taskLineAuthors(project, task, path)
+        .catch((error: unknown) => ({ failed: String(error) }));
+}
+
+/** No marks: who wrote the lines could not be read. The gutter still holds its room. */
+const NO_MARKS: AuthorMarks = new Map();
+
+/** What the gutter of a diff shows: nothing asked, still reading, or the marks of what was read. */
+function useMarks(read: AuthorsRead | "reading" | undefined): AuthorMarks | "reading" | undefined {
+    const words = useWords();
+    const sessionId = useStore((state) => state.selectedSessionId);
+    return useMemo(() => {
+        if (read === undefined || read === "reading") {
+            return read;
+        }
+        if ("failed" in read) {
+            return NO_MARKS;
+        }
+        return authorMarks(read, sessionId, words.lineAuthors);
+    }, [read, sessionId, words]);
+}
+
+function Diff({ path, target }: { path: string; target: Target }) {
+    const { source, taskId, version, authors: wanted, onGoToTurn } = target;
     const all = useStore((state) => state.reviews[taskId]);
     const comments = useMemo(
         () => all?.filter((comment) => comment.path === path) ?? NO_COMMENTS,
         [all, path],
     );
     const comment = useStore((state) => state.comment);
-    const [diff, setDiff] = useState<FileDiff | string | null>(null);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the source; a new version means read again
-    useEffect(() => {
-        let current = true;
-        readDiff(source, path)
-            .then((read) => current && setDiff(read))
-            .catch((error: unknown) => current && setDiff(String(error)));
-        return () => {
-            current = false;
-        };
-    }, [key, path, version]);
+    const shown = useDiff(source, path, version, wanted);
+    const read = wanted ? (shown?.authors ?? "reading") : undefined;
+    const marks = useMarks(read);
+    const words = useWords();
 
-    if (diff === null) {
+    if (shown === null) {
         return <p className="changes-note">Reading the diff…</p>;
     }
+    const { diff } = shown;
     if (typeof diff === "string") {
         return <p className="changes-note changes-error">{diff}</p>;
     }
@@ -522,9 +654,16 @@ function Diff({ path, target }: { path: string; target: Target }) {
                 path={path}
                 comments={comments.length > 0 ? comments : NO_COMMENTS}
                 onComment={(made) => comment(taskId, made)}
+                authors={marks}
+                onGoToTurn={onGoToTurn}
             />
             {diff.truncated && (
                 <p className="changes-note">The diff is longer; the rest is not shown.</p>
+            )}
+            {typeof read === "object" && "failed" in read && (
+                <p className="changes-note changes-error">
+                    {words.lineAuthors.failed(read.failed)}
+                </p>
             )}
         </>
     );

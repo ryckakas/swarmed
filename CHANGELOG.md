@@ -17,6 +17,13 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Who wrote each line.** **Who wrote it**, a switch in the Changes tab's head, marks each line
+  the whole task's diff adds with the turn that wrote it, in its session's colour, in several
+  when sessions were at work at the same time, and plain for a line written between turns, by
+  you, a hook or a `git pull`. Pointing at a mark names the session and the turn's first words,
+  and pressing it shows that turn. It is read from the checkpoints already kept, so it reaches
+  back as far as they do: the latest 50 turns of each session. `swarmed task changes
+  <repository> <task> <path> --who` prints the diff with each added line's turn beside it.
 - **Changed images compared, changed pages previewed.** In Changes, a changed image is shown as
   images, its diff one press away: side by side, by swipe, with a divider you drag or move with
   the arrow keys, or as an onion skin, with a slider for the new one's opacity. Each version's

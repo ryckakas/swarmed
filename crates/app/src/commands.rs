@@ -26,7 +26,7 @@ use swarmed_core::{
     CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant,
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
     FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail,
-    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, McpServerInput,
+    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, McpServerInput,
     McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
     MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement,
     Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
@@ -1578,6 +1578,18 @@ pub(crate) async fn task_diff(
     path: String,
 ) -> Command<FileDiff> {
     Ok(core.task_diff(&project, &name, &path).await?)
+}
+
+/// Who wrote each line a task's diff of one file adds: a turn of one of its sessions, outside
+/// any turn, or earlier than the checkpoints kept.
+#[tauri::command]
+pub(crate) async fn task_line_authors(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    path: String,
+) -> Command<LineAuthors> {
+    Ok(core.task_line_authors(&project, &name, &path).await?)
 }
 
 /// A file a task changed, as it was where its branch started or as it is in its worktree.

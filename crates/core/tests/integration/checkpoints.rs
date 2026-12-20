@@ -6,12 +6,13 @@ use std::path::Path;
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    CHATS, ChangeKind, Core, Error, FileChange, FileVersion, MAX_UNTRACKED_BYTES, NewTaskOptions,
-    RemoveOptions, Session, SessionOptions, Task, VersionSide, hooks,
+    AuthorRun, CHATS, ChangeKind, Core, Error, FileChange, FileVersion, LineAuthor,
+    MAX_UNTRACKED_BYTES, NewTaskOptions, RemoveOptions, Session, SessionOptions, Task, TurnRef,
+    VersionSide, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
-use crate::common::{core_with_project, fixture, next, turn};
+use crate::common::{core_with_project, fixture, git, next, turn};
 
 async fn task(core: &Core) -> Task {
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
@@ -159,8 +160,231 @@ async fn each_turn_is_kept_outside_the_repository_and_read_on_its_own() {
         let opened = core.session_turn_open(session.id, 1, path, VersionSide::New);
         assert!(opened.await.is_err(), "{path}");
     }
+    // Who wrote each line, read from the checkpoints and the worktree now.
+    let second = by_turns(&[(session.id, 1)]);
+    let by_hand = core.task_line_authors("demo", "one", "hand.txt");
+    assert_eq!(
+        by_hand.await.expect("reads").runs,
+        [run(1, 1, LineAuthor::Outside)]
+    );
+    let notes = core.task_line_authors("demo", "one", "notes.txt");
+    assert_eq!(notes.await.expect("reads").runs, [run(1, 1, second)]);
     // Reading them changed nothing of the repository's either.
     assert_eq!(files_under(&fx.repo.join(".git")), repository);
+}
+
+fn run(from: u32, to: u32, by: LineAuthor) -> AuthorRun {
+    AuthorRun { from, to, by }
+}
+
+/// Written during the turns of these sessions that these messages began.
+fn by_turns(turns: &[(i64, usize)]) -> LineAuthor {
+    let turns = turns
+        .iter()
+        .map(|&(session, message)| TurnRef { session, message })
+        .collect();
+    LineAuthor::Turns { turns }
+}
+
+#[tokio::test]
+async fn each_added_line_is_given_to_the_turn_that_wrote_it_or_to_no_turn() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let task = task(&core).await;
+    let mut bus = core.subscribe();
+    let first = started(&core, "demo", "one");
+    let second = started(&core, "demo", "one");
+    let notes = task.worktree_path.join("notes.txt");
+    let repository = files_under(&fx.repo.join(".git"));
+
+    // There before any turn: earlier than every checkpoint.
+    std::fs::write(&notes, "early\n").expect("writes");
+    say(
+        &core,
+        &mut bus,
+        first.id,
+        "write: notes.txt = early\na1\na2",
+    )
+    .await;
+    // By hand between the turns: in none of them.
+    std::fs::write(&notes, "early\na1\na2\nhand\n").expect("writes");
+    let b1 = "write: notes.txt = early\na1\nb1\na2\nhand";
+    say(&core, &mut bus, second.id, b1).await;
+    // The second session's turn inside the first one's: a checkpoint cannot tell them apart.
+    core.session_send(first.id, "slow").expect("sends");
+    let q1 = "write: notes.txt = early\na1\nb1\na2\nhand\nq1";
+    say(&core, &mut bus, second.id, q1).await;
+    core.session_interrupt(first.id).expect("stops");
+    turn_end(&mut bus, first.id).await;
+
+    let authors = core
+        .task_line_authors("demo", "one", "notes.txt")
+        .await
+        .expect("reads");
+    assert_eq!(
+        authors.runs,
+        [
+            run(1, 1, LineAuthor::Earlier),
+            run(2, 2, by_turns(&[(first.id, 0)])),
+            run(3, 3, by_turns(&[(second.id, 0)])),
+            run(4, 4, by_turns(&[(first.id, 0)])),
+            run(5, 5, LineAuthor::Outside),
+            run(6, 6, by_turns(&[(first.id, 1), (second.id, 1)])),
+        ]
+    );
+    // Each turn named once, in the order they began, with its session's place and title.
+    let words = |id| core.session_turns(id).expect("lists");
+    let (first_words, second_words) = (words(first.id), words(second.id));
+    let title = |id| core.session(id).expect("exists").title;
+    let named: Vec<(i64, usize, String, usize, &str)> = authors
+        .turns
+        .iter()
+        .map(|turn| {
+            let words = turn.words.as_str();
+            (
+                turn.session,
+                turn.place,
+                turn.title.clone(),
+                turn.message,
+                words,
+            )
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (
+                first.id,
+                0,
+                title(first.id),
+                0,
+                first_words[0].words.as_str()
+            ),
+            (
+                second.id,
+                1,
+                title(second.id),
+                0,
+                second_words[0].words.as_str()
+            ),
+            (first.id, 0, title(first.id), 1, "slow"),
+            (
+                second.id,
+                1,
+                title(second.id),
+                1,
+                second_words[1].words.as_str()
+            ),
+        ]
+    );
+
+    // Each of these as git itself compares them.
+    deleted_respaced_and_put_back(&core, &mut bus, (first.id, second.id), b1).await;
+
+    // A file no turn touched, and a path out of the worktree.
+    std::fs::write(task.worktree_path.join("later.txt"), "x\n").expect("writes");
+    let later = core.task_line_authors("demo", "one", "later.txt");
+    let later = later.await.expect("reads");
+    assert_eq!(later.runs, [run(1, 1, LineAuthor::Outside)]);
+    assert_eq!(later.turns, vec![]);
+    assert!(matches!(
+        core.task_line_authors("demo", "one", "../outside").await,
+        Err(Error::PathOutsideWorktree(_))
+    ));
+    assert_eq!(files_under(&fx.repo.join(".git")), repository);
+}
+
+/// Three more turns of sessions `first` and `second`, on from the state of `notes.txt` that
+/// [`each_added_line_is_given_to_the_turn_that_wrote_it_or_to_no_turn`] leaves; `b1` is the
+/// message whose turn first wrote what the last of them writes back. A line deleted above lines
+/// already written: they keep their authors, the line just above the gap too.
+async fn deleted_respaced_and_put_back(
+    core: &Core,
+    bus: &mut Receiver<swarmed_core::SessionEvent>,
+    (first, second): (i64, i64),
+    b1: &str,
+) {
+    let notes_authors = || core.task_line_authors("demo", "one", "notes.txt");
+    let without_b1 = "write: notes.txt = early\na1\na2\nhand\nq1";
+    say(core, bus, first, without_b1).await;
+    assert_eq!(
+        notes_authors().await.expect("reads").runs,
+        [
+            run(1, 1, LineAuthor::Earlier),
+            run(2, 3, by_turns(&[(first, 0)])),
+            run(4, 4, LineAuthor::Outside),
+            run(5, 5, by_turns(&[(first, 1), (second, 1)])),
+        ]
+    );
+    // A line changed by a space alone is the later turn's.
+    let indented = "write: notes.txt = early\na1\n a2\nhand\nq1";
+    say(core, bus, second, indented).await;
+    assert_eq!(
+        notes_authors().await.expect("reads").runs,
+        [
+            run(1, 1, LineAuthor::Earlier),
+            run(2, 2, by_turns(&[(first, 0)])),
+            run(3, 3, by_turns(&[(second, 2)])),
+            run(4, 4, LineAuthor::Outside),
+            run(5, 5, by_turns(&[(first, 1), (second, 1)])),
+        ]
+    );
+    // The file written back byte for byte as the second session's first turn left it: every
+    // line goes back to whoever first wrote it, the deleted b1 too.
+    say(core, bus, first, b1).await;
+    assert_eq!(
+        notes_authors().await.expect("reads").runs,
+        [
+            run(1, 1, LineAuthor::Earlier),
+            run(2, 2, by_turns(&[(first, 0)])),
+            run(3, 3, by_turns(&[(second, 0)])),
+            run(4, 4, by_turns(&[(first, 0)])),
+            run(5, 5, LineAuthor::Outside),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_blank_line_of_context_keeps_its_space_whatever_git_is_told() {
+    let fx = fixture();
+    // A blank line where the branch starts, and git told to print such a line empty.
+    std::fs::write(fx.repo.join("notes.txt"), "a\n\nb\n").expect("writes");
+    git(&fx.repo, &["add", "notes.txt"]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "notes"]);
+    git(&fx.repo, &["config", "diff.suppressBlankEmpty", "true"]);
+    let core = core_with_project(&fx).await;
+    task(&core).await;
+    let mut bus = core.subscribe();
+    let session = started(&core, "demo", "one");
+    say(&core, &mut bus, session.id, "write: notes.txt = a\n\nc").await;
+
+    let context = "\n a\n \n-b\n+c";
+    let whole = core.task_diff("demo", "one", "notes.txt").await;
+    let whole = whole.expect("reads").text;
+    assert!(whole.contains(context), "{whole:?}");
+    let one_turn = core.session_turn_diff(session.id, 0, "notes.txt").await;
+    let one_turn = one_turn.expect("reads").text;
+    assert!(one_turn.contains(context), "{one_turn:?}");
+    let authors = core.task_line_authors("demo", "one", "notes.txt").await;
+    let by = by_turns(&[(session.id, 0)]);
+    assert_eq!(authors.expect("reads").runs, [run(3, 3, by)]);
+}
+
+#[tokio::test]
+async fn a_task_with_no_checkpoints_has_every_line_from_earlier() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let task = task(&core).await;
+    std::fs::write(task.worktree_path.join("notes.txt"), "a\nb\n").expect("writes");
+
+    let authors = core
+        .task_line_authors("demo", "one", "notes.txt")
+        .await
+        .expect("reads");
+    assert_eq!(authors.runs, [run(1, 2, LineAuthor::Earlier)]);
+    assert_eq!(authors.turns, vec![]);
+    // Nothing was taken: the task has no store.
+    assert!(!fx.paths.checkpoints(task.id).exists());
 }
 
 #[tokio::test]

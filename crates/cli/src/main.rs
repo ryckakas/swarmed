@@ -48,7 +48,7 @@ use swarmed_core::{
     AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
     EnvironmentChoice, FileVersion, Found, FoundKind, Group, IssueRef, MarkColour, McpServerView,
     ModelInfo, NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus, Task,
-    VersionSide,
+    VersionSide, annotated,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -590,6 +590,11 @@ enum TaskCommand {
         path: Option<String>,
         #[command(flatten)]
         version: VersionFlags,
+        /// Print the diff with who wrote each line it adds beside it: `#12 t3` for the turn of
+        /// session 12 that message 3 began, `outside` for outside any turn, nothing for a line
+        /// from before the oldest checkpoint kept.
+        #[arg(long, requires = "path", conflicts_with_all = ["old", "new"])]
+        who: bool,
     },
     /// Open the task's worktree in your editor, or its running stack in the browser.
     Open {
@@ -661,18 +666,23 @@ pub(crate) fn write_version(path: &str, side: VersionSide, version: &FileVersion
     }
 }
 
-/// Lists the files a task has changed, or prints one file's diff, or writes one version of it
-/// out.
+/// Lists the files a task has changed, or prints one file's diff, with who wrote each added
+/// line if `who`, or writes one version of it out.
 async fn changes(
     core: &Core,
     (project, name): (&str, &str),
     path: Option<String>,
-    side: Option<VersionSide>,
+    (side, who): (Option<VersionSide>, bool),
 ) -> Result<()> {
     match (path, side) {
         (Some(path), Some(side)) => {
             let version = core.task_change_version(project, name, &path, side).await?;
             write_version(&path, side, &version);
+        }
+        (Some(path), None) if who => {
+            let diff = core.task_diff(project, name, &path).await?;
+            let authors = core.task_line_authors(project, name, &path).await?;
+            say(&annotated(&diff.text, &authors));
         }
         (Some(path), None) => say(&core.task_diff(project, name, &path).await?.text),
         (None, _) => {
@@ -1882,7 +1892,8 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             name,
             path,
             version,
-        } => changes(core, (&project, &name), path, version.side()).await?,
+            who,
+        } => changes(core, (&project, &name), path, (version.side(), who)).await?,
         TaskCommand::Open {
             project,
             name,
@@ -2000,6 +2011,27 @@ mod tests {
             "task", "changes", "demo", "one", "logo.png", "--old", "--new",
         ];
         assert!(parsed(&both).is_none());
+    }
+
+    #[test]
+    fn who_wrote_each_line_is_asked_of_one_files_diff_alone() {
+        let who = |words: &[&str]| match parsed(words) {
+            Some(Command::Task(TaskCommand::Changes { path, who, .. })) => (path, who),
+            other => panic!("not a task's changes: {other:?}"),
+        };
+        let notes = Some("notes.txt".to_string());
+        let asked = who(&["task", "changes", "demo", "one", "notes.txt", "--who"]);
+        assert_eq!(asked, (notes.clone(), true));
+        assert_eq!(
+            who(&["task", "changes", "demo", "one", "notes.txt"]),
+            (notes, false)
+        );
+        // Of one file's diff: not of the list, and not of a version written out.
+        assert!(parsed(&["task", "changes", "demo", "one", "--who"]).is_none());
+        for version in ["--old", "--new"] {
+            let words = ["task", "changes", "demo", "one", "a.txt", "--who", version];
+            assert!(parsed(&words).is_none(), "{version}");
+        }
     }
 
     #[test]

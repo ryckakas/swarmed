@@ -124,7 +124,8 @@
     .schedule-dot,
     .run-dot,
     .watch-started-icon,
-    .context-meter-track
+    .context-meter-track,
+    .diff-author-dot
 ) {
     zoom: var(--icon-zoom, 1);
 }

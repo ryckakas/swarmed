@@ -166,7 +166,10 @@ pub use shellenv::learn_shell_path;
 pub use apps::{AppCsp, AppPolicy, AppShown, MAX_APP_MB, app_policy};
 pub use changes::{ChangeKind, FileChange, FileDiff};
 pub use chats::CHATS;
-pub use checkpoints::{KEPT_TURNS, MAX_UNTRACKED_BYTES, SkippedFile, Turn, TurnChanges};
+pub use checkpoints::{
+    AuthorRun, AuthorTurn, KEPT_TURNS, LineAuthor, LineAuthors, MAX_UNTRACKED_BYTES, SkippedFile,
+    Turn, TurnChanges, TurnRef, annotated,
+};
 pub use cleanup::{Cleaned, Cleanup, CleanupItem, CleanupKind, CleanupRun, NotCleaned};
 pub use cloud::{CloudOrigin, CloudProvider, CloudTask, MAX_DELEGATED};
 pub use commands::{CommandKind, SlashCommand};

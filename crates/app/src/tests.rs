@@ -1715,6 +1715,22 @@ fn the_ui_can_set_a_branch_prefix_and_see_the_branch_it_gives() {
     assert_eq!(app.ok("task_new", task)["branch"], "jd/one");
 }
 
+/// What `task_line_authors` says of `notes.txt`, which only the turn of session `id` that its
+/// first message began wrote.
+fn line_authors_are_that_turn(app: &App, id: &Value) {
+    let file = json!({ "project": "demo", "name": "one", "path": "notes.txt" });
+    let authors = app.ok("task_line_authors", file);
+    let turn = json!({ "session": id, "message": 0 });
+    let by = json!({ "kind": "turns", "turns": [turn] });
+    assert_eq!(authors["runs"], json!([{ "from": 1, "to": 1, "by": by }]));
+    let named = &authors["turns"][0];
+    assert_eq!(named["session"], *id);
+    assert_eq!(named["place"], 0);
+    assert_eq!(named["message"], 0);
+    assert_eq!(named["words"], "write: notes.txt = one");
+    assert!(named["title"].is_string(), "{authors}");
+}
+
 #[test]
 fn the_ui_can_list_a_sessions_turns_and_read_what_one_changed() {
     let app = app();
@@ -1756,6 +1772,9 @@ fn the_ui_can_list_a_sessions_turns_and_read_what_one_changed() {
             .is_some_and(|text| text.ends_with("+one\n")),
         "{diff}"
     );
+
+    // Who wrote each line the whole task's diff adds: that turn.
+    line_authors_are_that_turn(&app, id);
 
     // The file as the turn found it and left it; only an image or a PDF is ever opened.
     let side = |side: &str| json!({ "id": id, "message": 0, "path": "notes.txt", "side": side });
@@ -1898,6 +1917,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "snooze_morning_hour": 9, "snooze_evening_hour": 18,
     });
     expected["menu_bar_icon"] = json!(false);
+    expected["line_authors"] = json!(false);
     expected["switch_account_after_limit"] = json!(false);
     expected["notify_sound"] = json!("default");
     assert_eq!(app.ok("settings", json!({})), expected);

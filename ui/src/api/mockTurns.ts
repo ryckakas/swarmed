@@ -1,12 +1,23 @@
 import type { Api } from "./client";
-import { turnOpen, turnVersion } from "./mockVersions";
-import type { FileChange, FileDiff, SkippedFile, Turn } from "./types";
+import { turnOpen, turnVersion, VERSION_DIFFS } from "./mockVersions";
+import type {
+    AuthorRun,
+    AuthorTurn,
+    FileChange,
+    FileDiff,
+    LineAuthors,
+    SkippedFile,
+    Turn,
+} from "./types";
 
 // The sample sessions' turns, to see the Changes tab's turn picker in a browser. The first
 // session of `fix-login-redirect` has three turns: two ended, one with the second session at
 // work beside it, and the latest still under way. The second session's only turn is under
 // way. The session of `invoice-export` left out a CSV too large to keep. The first session's
 // turn 1 changed the logo, whose versions are read as the task's are (`mockVersions.ts`).
+// Who wrote the lines of `fix-login-redirect`'s sample diff (`SAMPLE_DIFF` in `mock.ts`) is
+// read after `AUTHORS_READ_IN`: two lines by the first session's first turn, three by the
+// second session, one while both were at work, one outside any turn, and the rest earlier.
 
 const MINUTE = 60_000;
 const NOW = Date.now();
@@ -84,6 +95,64 @@ const SAMPLE_TURNS: Record<number, SampleTurn[]> = {
     ],
 };
 
+/** How long who wrote a file's lines takes to read, so that the gutter is seen holding its room. */
+const AUTHORS_READ_IN = 900;
+
+/** The sample sessions' titles, as the tree has them (`mock.ts`). */
+const SESSION_TITLES: Record<number, string> = {
+    1: "Fix the redirect loop after login",
+    2: "Write a regression test for the loop",
+};
+
+/** A turn of a sample session, as a file's authors name it. */
+function authorTurn(session: number, place: number, message: number): AuthorTurn {
+    return {
+        session,
+        place,
+        title: SESSION_TITLES[session] ?? "",
+        message,
+        words: SAMPLE_TURNS[session]?.find((turn) => turn.message === message)?.words ?? "",
+    };
+}
+
+/**
+ * Who wrote the lines `SAMPLE_DIFF` adds, by their numbers in the file now: 14 and 15, 19 to 26.
+ * The second session's turn and the first's second ran at once, so a line of theirs names both.
+ */
+const SAMPLE_RUNS: AuthorRun[] = [
+    { from: 14, to: 15, by: { kind: "turns", turns: [{ session: 1, message: 0 }] } },
+    { from: 19, to: 21, by: { kind: "turns", turns: [{ session: 2, message: 0 }] } },
+    {
+        from: 22,
+        to: 22,
+        by: {
+            kind: "turns",
+            turns: [
+                { session: 1, message: 1 },
+                { session: 2, message: 0 },
+            ],
+        },
+    },
+    { from: 23, to: 23, by: { kind: "outside" } },
+    { from: 24, to: 26, by: { kind: "earlier" } },
+];
+
+/**
+ * Who wrote the lines a sample task's diff adds to `path`: those of `SAMPLE_DIFF` in
+ * `fix-login-redirect`, after `AUTHORS_READ_IN`. Anything else is said to be older than the
+ * checkpoints kept, which leaves it unmarked.
+ */
+async function sampleLineAuthors(name: string, path: string): Promise<LineAuthors> {
+    await new Promise((resolve) => setTimeout(resolve, AUTHORS_READ_IN));
+    if (name !== "fix-login-redirect" || VERSION_DIFFS.has(path)) {
+        return { turns: [], runs: [] };
+    }
+    return {
+        turns: [authorTurn(1, 0, 0), authorTurn(2, 1, 0), authorTurn(1, 0, 1)],
+        runs: SAMPLE_RUNS,
+    };
+}
+
 /** The diff the sample shows for a file of a turn: built from its counts, as git would. */
 function sampleDiff(file: FileChange): string {
     const header = `diff --git a/${file.path} b/${file.path}\n`;
@@ -132,7 +201,7 @@ function turnOf(id: number, message: number): SampleTurn {
     return turn;
 }
 
-/** The sample sessions' turns, as the core lists and reads them. */
+/** The sample sessions' turns, as the core lists and reads them, and who wrote what. */
 export function turnsApi(): Pick<
     Api,
     | "sessionTurns"
@@ -140,8 +209,10 @@ export function turnsApi(): Pick<
     | "sessionTurnDiff"
     | "sessionTurnVersion"
     | "sessionTurnOpen"
+    | "taskLineAuthors"
 > {
     return {
+        taskLineAuthors: (_project, name, path) => sampleLineAuthors(name, path),
         sessionTurns: async (id) =>
             (SAMPLE_TURNS[id] ?? []).map(({ files: _files, skipped: _skipped, ...turn }) => turn),
         sessionTurnChanges: async (id, message) => {
