@@ -15,8 +15,27 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.35] - 2026-12-20
+
 ### Added
 
+- **One task across several repositories: groups.** A group names two or more repositories you
+  added, such as an API and its web app: **New group…** beside Add repository in the sidebar, or
+  `swarmed group add store api web`. A task in it is a task in each repository at once, on one
+  branch, their worktrees side by side in one folder, `~/swarmed/<group>/<task>/<repository>/`,
+  where the group task's sessions work. Its agent is told each repository's worktree and
+  branch, and keeps each repository's work in its own. Each repository's task is an ordinary one,
+  listed under it with its own panel for changes, commit, push and the pull request, and set up
+  side by side with the others in its own environment, with its own ports; its hooks can use any
+  member's port as `{{member.api.port.http}}`. The group task is set up once every member is,
+  and **Run setup again** sets up those that failed. Removing or putting away the group task does
+  the same to every member, with each one's checks, and a pin on any of them keeps them all;
+  removing a group leaves its repositories and their own tasks as they are. A group task cannot
+  yet take an existing branch, a pull request or an issue, and New task in the window offers no
+  branch to start it from, but `swarmed task new <group> <task> --from <branch>` and an agent's
+  `start_task` start each repository's new branch from its own branch of that name. An older
+  Swarmed on the same data lists a group as a repository it cannot use; the member tasks stay
+  ordinary tasks it can use.
 - **A group task's pull requests together.** A group task's panel has a section for each
   repository, with its commit, push and pull request and that pull request's checks, by that
   repository's own git and `gh`; its Changes tab picks a repository by name, and the group task's
@@ -61,22 +80,6 @@ notice adds its line under Unreleased.
   task and for one turn. `swarmed task changes <repository> <task> <path> --old` or `--new`, and
   `swarmed session turn-diff <id> <message> <path> --old` or `--new`, write a file out as it was
   or as it is.
-- **One task across several repositories: groups.** A group names two or more repositories you
-  added, such as an API and its web app: **New group…** beside Add repository in the sidebar, or
-  `swarmed group add store api web`. A task in it is a task in each repository at once, on one
-  branch, their worktrees side by side in one folder, `~/swarmed/<group>/<task>/<repository>/`,
-  where the group task's sessions work. Its agent is told each repository's worktree and
-  branch, and keeps each repository's work in its own. Each repository's task is an ordinary one,
-  listed under it with its own panel for changes, commit, push and the pull request, and set up
-  side by side with the others in its own environment, with its own ports; its hooks can use any
-  member's port as `{{member.api.port.http}}`. The group task is set up once every member is,
-  and **Run setup again** sets up those that failed. Removing or putting away the group task does
-  the same to every member, with each one's checks, and a pin on any of them keeps them all;
-  removing a group leaves its repositories and their own tasks as they are. A group task cannot
-  yet start from an existing branch, a pull request or an issue, and one panel for every
-  member's changes and pull requests, checkpoints across them and `start_task` for a group come
-  later. An older Swarmed on the same data lists a group as a repository it cannot use; the
-  member tasks stay ordinary tasks it can use.
 
 ### Fixed
 
@@ -2163,7 +2166,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.34...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.35...HEAD
+[0.4.35]: https://github.com/ryckakas/swarmed/compare/v0.4.34...v0.4.35
 [0.4.34]: https://github.com/ryckakas/swarmed/compare/v0.4.33...v0.4.34
 [0.4.33]: https://github.com/ryckakas/swarmed/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/ryckakas/swarmed/compare/v0.4.31...v0.4.32
