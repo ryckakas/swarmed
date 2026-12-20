@@ -56,7 +56,14 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   (failed checks, a review, a merge) goes to the session you wrote to last among the member
   task's and the group task's, naming its repository (`login api#12`); with Send failures and
   reviews on, the agent there gets them by itself, told which repository's worktree to fix them
-  in. See [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
+  in. When something needs a branch of its own, its `start_task` starts a new task in the same
+  group, stacked on each repository's own branch of a name if it asks. See
+  [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
+- **Turns and rewinds across them.** A group task's session keeps a checkpoint of every
+  repository's worktree with each turn: one turn's changes list every repository's files, by
+  repository, and **Edit from here** takes the files back in all of them together, or in none,
+  naming the repository that refuses. **Who wrote it** in a member task's diff names the group
+  task's sessions' turns too.
 - **Removed and put away together.** Removing or putting away a group task does the same to
   every member, with each member's checks, and a pin on any of them keeps them all. A member task
   is never removed or put away alone. Removing a group removes its tasks; the repositories and

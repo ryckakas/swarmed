@@ -27,6 +27,14 @@ notice adds its line under Unreleased.
   naming the repository (`login api#12`), and with Send failures and reviews on, that agent is
   told which repository's worktree to fix it in. `swarmed task pull <group> <task>` prints every
   member's pull request.
+- **A group task's turns, rewinds and new tasks across every repository.** A group task's
+  session keeps a checkpoint of every repository's worktree with each turn: one turn's changes
+  list every repository's files, by repository, and **Edit from here** takes the files back in
+  all of them together, or in none, naming the repository that refuses; **Put the files back**
+  restores them all. **Who wrote it** in a member task's diff names the group task's sessions'
+  turns too. An agent's `start_task` in a group task's session starts a new task in the same
+  group, and with `from`, each repository's new branch starts from its own branch of that name,
+  as `swarmed task new <group> <task> --from <branch>` does.
 - **Read a task's files in the window, and comment on any line.** Pressing a file in the Files
   tab shows it in the task panel, its lines numbered and its code coloured as code blocks are; a
   long file is cut as a diff is, an image is drawn, and anything else is said in words. The icon

@@ -409,8 +409,11 @@ the repository you pick. A member's pull request links its siblings' in its desc
 news reaches the group task's sessions: see
 [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
 
-A group task cannot take an existing branch, a branch or commit to start from, a pull request,
-a GitHub, Linear or Jira issue, or an environment or account by name yet. Each member takes its repository's default environment
+A group task cannot take an existing branch, a commit to start at, a pull request, a GitHub,
+Linear or Jira issue, or an environment or account by name yet. New task offers no branch to
+start from for a group, but `swarmed task new store login --from jd/base` and an agent's
+`start_task` start each repository's new branch from that repository's own branch of that name,
+and refuse the whole, naming the repository, when one has none. Each member takes its repository's default environment
 and account; the group task's own sessions run on your main account, as a chat's do. It cannot be
 started later with **Send later…**, and no schedule or watch starts one.
 
@@ -447,11 +450,13 @@ store`, removes its tasks as removing a repository removes the repository's, the
 repositories it names and their own tasks stay. A repository a group names cannot be removed
 until the group is.
 
+**Checkpoints and taking a turn back.** A group task's sessions keep a checkpoint of every
+member's worktree with each turn, and take the files back in every member together, or in none:
+see [What a turn changed](#what-a-turn-changed) and
+[Taking a session back](coding-agents.md#taking-a-session-back-to-before-a-message).
+
 An older Swarmed on the same data directory lists a group as a repository it cannot use. To it,
 the member tasks are the ordinary tasks they are, and it can use them.
-
-Later steps bring one panel with every member's changes and pull requests together, checkpoints
-and taking a turn back across every member, and `start_task` for a group.
 
 ## Pull requests
 
@@ -914,10 +919,16 @@ or left it. Text comes as text, an image byte for byte, to send to a file
   added line's turn beside it, `#12 t3` for the turn of session 12 that message 3 began. One
   turn's own diff has no marks: there the Changes tab names the sessions that were at work at
   the same time.
+- **In a group:** a [group task's](#groups-of-repositories) session keeps a checkpoint of every
+  repository's worktree, all taken at once, each in `checkpoints/<group task id>/<member task
+  id>/`: if one cannot be taken, the turn keeps none. One turn lists the files of every
+  repository, by repository, each after its folder (`api/src/login.rs`), and
+  `swarmed session turn-diff` takes such a path. **Who wrote it** in a member task's diff names
+  the turns of the group task's sessions as well as its own task's. Removing the group task
+  deletes them.
 - **Not counted:** a message told to the agent in the middle of its turn joins that turn, and a
   turn under way, or one whose agent went without ending it, is counted up to now. Chats have
-  no repository, and no checkpoints; a [group task's](#groups-of-repositories) sessions have
-  none yet.
+  no repository, and no checkpoints.
 
 The same checkpoints are what **Edit from here** takes a session's files back to; see
 [Taking a session back](coding-agents.md#taking-a-session-back-to-before-a-message).
