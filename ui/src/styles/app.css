@@ -2081,6 +2081,11 @@ code {
     min-height: 0;
 }
 
+/* The list of files, kept while a file is read in its place (`Files.tsx`). */
+.changes[hidden] {
+    display: none;
+}
+
 /* The choice between the whole task and one turn of the session on screen. */
 .changes-pick {
     flex: none;
@@ -2207,6 +2212,30 @@ code {
 
 .file-row-dir {
     font-weight: 600;
+}
+
+/*
+ * A line of the list (`.change-line`): the button that unfolds a folder or shows a file, then the
+ * icon that opens the file in the editor, which a folder's line keeps the room of, so every name
+ * is cut at the same edge. The icon shows only under the pointer, laid in its own room.
+ */
+.file-line .file-row {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    padding-right: var(--space-1);
+}
+
+/* A file read in the panel (`FileView`): back to the list, its path cut at the front, the editor. */
+.file-view-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding-left: var(--space-2);
+}
+
+.file-view-path {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
 }
 
 .changes-scroll {
@@ -2619,6 +2648,52 @@ button.diff-author:focus-visible {
 /* In a dialog, on the panel colour itself, a step down. */
 .dialog :is(.diff-hunk, .diff-note) {
     background: var(--dusk);
+}
+
+/*
+ * A file's code: the diff's lines without their sign, the numbers' column as wide as the last
+ * number (`--digits`), and its comments past it.
+ */
+.file-code {
+    --numbers: calc(var(--digits, 3) * 1ch + 1.5ch);
+    /* As wide as the pane at least, as a diff is beside its files' lines. */
+    min-width: 100cqi;
+}
+
+.diff.file-code .diff-number {
+    width: var(--numbers);
+}
+
+.file-code .diff-text {
+    padding: 0 var(--space-4) 0 1ch;
+}
+
+.diff.file-code :is(.diff-comment, .diff-comment-box) {
+    width: calc(100cqi - var(--numbers) - var(--space-4));
+    margin-left: var(--numbers);
+}
+
+/* An image of the worktree, at its own size or the pane's width, on a checkerboard for clear. */
+.changes-wide .file-image {
+    position: sticky;
+    left: 0;
+    width: 100cqi;
+    padding: var(--space-2) var(--space-4) 0;
+}
+
+.file-image img {
+    --checker: var(--space-2);
+    display: block;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background:
+        repeating-conic-gradient(var(--raised) 0 25%, var(--panel) 0 50%) 0 0 /
+        calc(var(--checker) * 2) calc(var(--checker) * 2);
+}
+
+.file-image .changes-note {
+    padding: var(--space-1) 0;
 }
 
 /*

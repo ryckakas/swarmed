@@ -1835,7 +1835,7 @@ describe("a repository's pull requests in the centre", () => {
 });
 
 describe("what a task's panel holds", () => {
-    beforeEach(() => useStore.setState({ stackChanges: {}, commitDrafts: {} }));
+    beforeEach(() => useStore.setState({ stackChanges: {}, commitDrafts: {}, fileShown: {} }));
 
     it("is each task's own: a stack stopping and a commit message stay with their task", () => {
         const store = useStore.getState();
@@ -1853,14 +1853,28 @@ describe("what a task's panel holds", () => {
         expect(useStore.getState().commitDrafts).toEqual({ 1: "Fix the redirect loop" });
     });
 
+    it("keeps the file each task's Files tab shows, until its list is shown again", () => {
+        const store = useStore.getState();
+        store.showFile(1, "src/auth/login.ts");
+        store.showFile(2, ".env");
+        expect(useStore.getState().fileShown).toEqual({ 1: "src/auth/login.ts", 2: ".env" });
+
+        // Back to the list: nothing of that task's is kept.
+        store.showFile(2, null);
+        expect(useStore.getState().fileShown).toEqual({ 1: "src/auth/login.ts" });
+    });
+
     it("goes with a removed task", () => {
         const store = useStore.getState();
+        store.showFile(1, "src/auth/login.ts");
+        store.showFile(2, "README.md");
         store.noteStackChange(1, "starting");
         store.editCommitDraft(1, "Fix the redirect loop");
         store.editCommitDraft(2, "Export the VAT column");
         store.forgetTasks([1]);
         expect(useStore.getState().stackChanges).toEqual({});
         expect(useStore.getState().commitDrafts).toEqual({ 2: "Export the VAT column" });
+        expect(useStore.getState().fileShown).toEqual({ 2: "README.md" });
     });
 });
 

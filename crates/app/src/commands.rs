@@ -33,9 +33,9 @@ use swarmed_core::{
     QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
     ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
     SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, SignInStart, Skill,
-    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
-    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
-    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    SlashCommand, Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges,
+    TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -584,6 +584,17 @@ pub(crate) fn task_files(
     dir: String,
 ) -> Command<FileListing> {
     Ok(core.task_files(&project, &name, &dir)?)
+}
+
+/// One file of a task's worktree, read whole to show, with whether git ignores it.
+#[tauri::command]
+pub(crate) async fn task_file(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    path: String,
+) -> Command<TaskFile> {
+    Ok(core.task_file(&project, &name, &path).await?)
 }
 
 /// Opens a file of a task's worktree in the user's editor.

@@ -284,9 +284,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   are read through their official MCP servers, read only, after you sign Swarmed in once in your
   browser; the sign-in stays in the macOS Keychain and is never handed to an agent. See
   [Issues](configuration.md#issues).
-- **The task panel.** The task's diff, comments on lines sent back to the agent, its files, a
-  commit whose message the agent writes, push, and a pull request whose title and description
-  are written for you, with its checks by workflow, a build matrix as tiles.
+- **The task panel.** The task's diff and its files, a file read in the panel with its lines
+  numbered and its code coloured, comments on any of their lines sent back to the agent as one
+  message (on a file git ignores, such as `.env`, without the line's text), a commit whose
+  message the agent writes, push, and a pull request whose title and description are written for
+  you, with its checks by workflow, a build matrix as tiles.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
   as a line in the conversation and a notification, and a failure or a conflict with the base
   goes to the agent with one press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and

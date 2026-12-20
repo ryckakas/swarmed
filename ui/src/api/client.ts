@@ -100,6 +100,7 @@ import type {
     Snapshot,
     Stylesheet,
     Task,
+    TaskFile,
     TaskNaming,
     TaskStart,
     TaskStarted,
@@ -708,6 +709,11 @@ export interface Api {
     taskOpenEditor(project: string, name: string): Promise<void>;
     /** What the folder `dir` of a task's worktree holds; the worktree itself for an empty `dir`. */
     taskFiles(project: string, name: string, dir: string): Promise<FileListing>;
+    /**
+     * One file of a task's worktree, to show in the window: refused for a path that leads out of
+     * the worktree, by its wording or once links are followed.
+     */
+    taskFile(project: string, name: string, path: string): Promise<TaskFile>;
     /** Opens a file of a task's worktree in the user's editor. */
     taskOpenFile(project: string, name: string, path: string): Promise<void>;
     /** Opens the task's worktree in the terminal application the user chose. */

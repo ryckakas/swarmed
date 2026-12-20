@@ -418,6 +418,14 @@ interface State {
     commitDrafts: Record<number, string>;
     editCommitDraft(taskId: number, message: string): void;
     /**
+     * The file each task's Files tab shows in place of its list, by the task's id: kept here, as
+     * the tab is drawn only while chosen, so going to Changes and back finds the file still
+     * shown, the comments on it beside the diff's. Only in memory.
+     */
+    fileShown: Record<number, string>;
+    /** Shows a file of task `taskId` in its Files tab; `null` shows the list again. */
+    showFile(taskId: number, path: string | null): void;
+    /**
      * The sub-agents each session's agent has started and not yet seen done, as far as this
      * window has heard; which are at work is `working` in `subagents.ts`.
      */
@@ -1425,6 +1433,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         stackChanges: without(state.stackChanges, taskIds),
         setups: without(state.setups, taskIds),
         commitDrafts: without(state.commitDrafts, taskIds),
+        fileShown: without(state.fileShown, taskIds),
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
         pullNews: without(state.pullNews, taskIds),
@@ -2605,6 +2614,9 @@ export const useStore = create<State>((set, get) => ({
     commitDrafts: {},
     editCommitDraft: (taskId, message) =>
         set((state) => ({ commitDrafts: withCommitDraft(state.commitDrafts, taskId, message) })),
+    fileShown: {},
+    showFile: (taskId, path) =>
+        set((state) => ({ fileShown: withEntry(state.fileShown, taskId, path) })),
     turnBegan: {},
     turnTokens: {},
     backgroundHeard: 0,

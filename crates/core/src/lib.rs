@@ -186,7 +186,7 @@ pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};
 pub use error::{Error, Result};
 pub use export::{ExportFormat, ExportParts};
-pub use files::{FileEntry, FileListing};
+pub use files::{FileEntry, FileListing, TaskFile};
 pub use find::{Found, FoundKind};
 pub use following::{
     FIRST_BACKOFF, MAX_BACKOFF, OPEN, PullChange, QUIET, QUIET_AFTER, RUNNING, follow_pulls,

@@ -1483,7 +1483,8 @@ fn the_ui_can_ask_to_merge_a_tasks_pull_request_and_for_a_review() {
     assert_eq!(app.ok("task_pull_resume", target), json!(null));
 }
 
-/// A task's files are listed folder by folder, and nothing above its worktree is.
+/// A task's files are listed folder by folder and read one by one, and nothing above its
+/// worktree is.
 fn files_are_listed_within_the_worktree(app: &App) {
     let top = app.ok(
         "task_files",
@@ -1495,6 +1496,12 @@ fn files_are_listed_within_the_worktree(app: &App) {
     assert!(app.invoke("task_files", above).is_err());
     let missing = json!({ "project": "demo", "name": "one", "path": "no/such.file" });
     assert!(app.invoke("task_open_file", missing).is_err());
+    let file = |path: &str| json!({ "project": "demo", "name": "one", "path": path });
+    let readme = app.ok("task_file", file("README.md"));
+    assert_eq!(readme["version"]["kind"], "text", "{readme}");
+    assert_eq!(readme["ignored"], false, "{readme}");
+    let above = app.invoke("task_file", file("../x"));
+    assert!(above.is_err(), "{above:?}");
 }
 
 #[test]

@@ -42,6 +42,7 @@ import {
     resetToWaitFor,
 } from "./mockContinuation";
 import { dictationApi } from "./mockDictation";
+import { openSampleFile, sampleFile, sampleFiles } from "./mockFiles";
 import { SAMPLE_BRANCHES, sampleFind } from "./mockFind";
 import { githubApi } from "./mockGithub";
 import {
@@ -152,7 +153,6 @@ import type {
     ExportFormat,
     FileChange,
     FileDiff,
-    FileListing,
     HookOutput,
     MarkColour,
     McpServerView,
@@ -291,6 +291,15 @@ import type {
 //   holds its gutter for `AUTHORS_READ_IN`, then marks lines by the first session, by the
 //   second, one while both were at work (striped), and one outside any turn; the rest are
 //   earlier and unmarked. Pressing a mark of the second session opens it on that turn.
+// - A task's Files (`mockFiles.ts`): pressing a file shows it in the panel after
+//   `FILE_READS_IN`, its skeleton first. `src/auth/login.ts` holds the sample diff's lines
+//   where the diff has them, so a comment made on one in Changes shows in the file too, and
+//   the other way round; its lines 31 to 37 are one block comment. `docs/changelog.md` is longer
+//   than the core reads, so it comes cut short, and plain, being too long to colour, with
+//   thousands of lines; `public/.nojekyll` is empty; `docs/scan.tiff` is said in words;
+//   `public/logo.png` and `public/icons/check.svg` are drawn; and `.env`, which `.gitignore`
+//   names, takes comments that go without its lines' text. The editor icon on each row opens
+//   nothing in a browser.
 // - `rule-docs` has a pull request closed without merging, #90.
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
@@ -3062,49 +3071,6 @@ const SWATCHES = [30, 90]
     )
     .join("\r\n");
 const GREETING = `${SWATCHES}\r\nDocs at https://example.com/docs\r\n`;
-
-/** A small worktree to walk through: each folder by its path, with folders ending in a slash. */
-const SAMPLE_TREE: Record<string, string[]> = {
-    "": [
-        ".github/",
-        "docs/",
-        "public/",
-        "src/",
-        "test/",
-        ".gitignore",
-        "README.md",
-        "package.json",
-    ],
-    ".github": ["workflows/"],
-    ".github/workflows": ["ci.yml", "e2e.yml"],
-    docs: ["scan.tiff"],
-    public: ["icons/", "index.html", "logo.png"],
-    "public/icons": ["check.svg"],
-    src: ["auth/", "main.ts"],
-    "src/auth": ["login.ts", "safe-next.ts"],
-    test: ["auth/"],
-    "test/auth": ["login.test.ts"],
-};
-
-/**
- * Opens a sample file, as the core does: one the sample worktree does not hold is refused in
- * the core's words.
- */
-function openSampleFile(path: string) {
-    const slash = path.lastIndexOf("/");
-    const [dir, name] = slash < 0 ? ["", path] : [path.slice(0, slash), path.slice(slash + 1)];
-    if (!SAMPLE_TREE[dir]?.includes(name)) {
-        throw new Error(`\`${path}\` is not a path inside the worktree`);
-    }
-}
-
-function sampleFiles(dir: string): FileListing {
-    const names = SAMPLE_TREE[dir] ?? [];
-    return {
-        entries: names.map((name) => ({ name: name.replace(/\/$/, ""), dir: name.endsWith("/") })),
-        more: 0,
-    };
-}
 
 /** A pretend shell: it echoes what is typed and answers every command the same way. */
 class MockTerminal {
@@ -6169,6 +6135,7 @@ export function createMockApi(): Api {
         taskOpenEditor: async () => undefined,
         taskOpenTerminal: async () => undefined,
         taskFiles: async (_project, _name, dir) => sampleFiles(dir),
+        taskFile: (_project, _name, path) => sampleFile(path),
         taskOpenFile: async (_project, _name, path) => openSampleFile(path),
         taskOpenUrl: async () => undefined,
         openLink: async (url) => {

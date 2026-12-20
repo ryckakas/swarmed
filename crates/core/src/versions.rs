@@ -1,13 +1,15 @@
 //! A changed file as it was and as it is, for the Changes tab to compare an image three ways and
-//! to preview a page or a Markdown file: the one place Swarmed shows a file's contents itself
-//! (`files.rs`).
+//! to preview a page or a Markdown file; and any file of a worktree as it is, for the Files tab
+//! to show (`files.rs`).
 //!
 //! A task's file is read as it was at the task's starting point (`changes.rs`), from the
 //! repository's objects with `git ls-tree` and `git cat-file`, and as it is in its worktree,
 //! through `files::inside`, so that a folder on the way that leads out of the worktree is
 //! refused. A turn's is read at either end from its checkpoints (`checkpoints/trees.rs`), in
-//! Swarmed's own store and never the repository's, as the turn's diff is. A link is said to be
-//! one, on every side, as git sees it, and never followed.
+//! Swarmed's own store and never the repository's, as the turn's diff is. A changed link is said
+//! to be one, on every side, as git sees it, and never followed; the Files tab follows one that
+//! stays inside the worktree, as opening it in the editor does, and hands `real_file` where it
+//! leads.
 //!
 //! What a version is, its bytes tell, never its name. An image agents read (PNG, JPEG, GIF and
 //! WebP, told as `pasted.rs` tells them) or an SVG comes as a `data:` address, the one kind of
@@ -296,7 +298,15 @@ fn in_worktree(worktree: &Path, path: &str) -> Result<FileVersion> {
     if found.is_symlink() {
         return Ok(other("a link", found.len(), false));
     }
-    let real = files::inside(worktree, path)?;
+    real_file(&files::inside(worktree, path)?, path)
+}
+
+/// The file at `real`, whose links are all followed already (`files::inside`), as a version
+/// shows it: a folder, a submodule, a special file and one too large to read said by what they
+/// are, anything else told by its bytes. `path` is its path in the worktree, whose name says
+/// whether it opens.
+pub(crate) fn real_file(real: &Path, path: &str) -> Result<FileVersion> {
+    let found = std::fs::metadata(real)?;
     if found.is_dir() {
         let what = if real.join(".git").exists() {
             "a submodule"
@@ -312,7 +322,7 @@ fn in_worktree(worktree: &Path, path: &str) -> Result<FileVersion> {
     if found.len() > MAX_IMAGE_BYTES as u64 {
         return Ok(too_large(found.len(), opens));
     }
-    Ok(classified(std::fs::read(&real)?, opens))
+    Ok(classified(std::fs::read(real)?, opens))
 }
 
 /// What the commit `commit` holds at `path` in the repository of `worktree`.
