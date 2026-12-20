@@ -39,7 +39,9 @@ advisory is published with credit to you, unless you'd rather not be named.
   their paths and never copied. An image pasted into a message has no path, so it is written
   into `attachments/<session>/` in the data directory, readable by you alone, and its path is
   attached. It is deleted when the session is deleted or its task removed; closing a session
-  keeps it. Nothing pasted is written into a repository or a worktree.
+  keeps it. Nothing pasted is written into a repository or a worktree. An image you draw on in
+  the message box is attached as a pasted image, kept the same way. To draw on an attached
+  image, the window reads it only from the task's worktree; one anywhere else is not read.
 - **An image a tool returns is shown to you and nobody else.** A screenshot can show anything a
   page showed, a password included. Images a session's tools return are kept beside its pasted
   images, readable by you alone, deleted with them, and never logged, handed to another

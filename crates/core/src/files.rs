@@ -13,6 +13,16 @@
 //! With a file comes whether git ignores it: a comment on one of its lines goes to the agent
 //! without the line's text, so that what git keeps out of the repository, such as a `.env`'s
 //! secrets, does not go along. What git cannot say counts as ignored.
+//!
+//! An image attached to a message is read whole too, for the message box to draw on it
+//! (`Core::session_worktree_image`), but only one in the task's worktree: a path from a front
+//! end is refused unless it stays inside the worktree. An image anywhere else, say on the
+//! Desktop, can still be attached, since attaching is naming its path, but is not read for
+//! drawing: the user pastes it instead (the user's choice). A message names a file by its whole
+//! path, so that path is first made relative to the worktree, as the worktree is written or as
+//! it really lies (a temporary folder on a Mac is reached through `/private`), then held to
+//! the worktree as any other path is (`inside`), links followed. Only the formats a pasted
+//! image may have are read, at most as large (`pasted.rs`): the drawn version is pasted.
 
 use std::ffi::OsStr;
 use std::io::ErrorKind;
@@ -23,7 +33,7 @@ use serde::Serialize;
 use crate::changes::stays_inside;
 use crate::error::{Error, Result};
 use crate::versions::{self, FileVersion};
-use crate::{Core, git, open};
+use crate::{Core, git, open, pasted};
 
 /// The most entries of one folder that are listed. A folder with more says how many are left
 /// out: nobody reads further down such a list, and the editor shows all of it.
@@ -115,6 +125,42 @@ fn read_in(worktree: &Path, path: &str) -> Result<(Option<PathBuf>, FileVersion)
     }
 }
 
+/// The whole `path` of a file in `worktree`, relative to it and in words, as [`inside`] takes
+/// it. The worktree's own path is taken as it is written and as it really lies, since a path a
+/// front end hands over may be either. Refused if `path` is relative, is the worktree itself,
+/// or lies under neither.
+fn within(worktree: &Path, path: &Path) -> Result<String> {
+    let outside = || Error::PathOutsideWorktree(path.display().to_string());
+    if !path.is_absolute() {
+        return Err(outside());
+    }
+    let real = worktree.canonicalize().ok();
+    let relative = path
+        .strip_prefix(worktree)
+        .ok()
+        .or_else(|| path.strip_prefix(real.as_deref()?).ok())
+        .and_then(Path::to_str)
+        .filter(|relative| !relative.is_empty())
+        .ok_or_else(outside)?;
+    Ok(relative.to_string())
+}
+
+/// The image at the whole `path` in `worktree` as a `data:` address, refused unless it lies in
+/// the worktree, by its wording and once links are followed, and is an image a pasted one may
+/// be (`pasted.rs`). Something that is no image anybody could name is said by its path, not as
+/// something pasted.
+fn worktree_image(worktree: &Path, path: &Path) -> Result<String> {
+    let relative = within(worktree, path)?;
+    let real = inside(worktree, &relative)?;
+    let (format, bytes) = pasted::image_at(&real).map_err(|error| match error {
+        Error::ImageNotRead(what) if what == pasted::UNKNOWN => {
+            Error::ImageNotRead(format!("`{relative}`"))
+        }
+        error => error,
+    })?;
+    Ok(pasted::data_address(format.mime(), &bytes))
+}
+
 /// Whether nothing is at `at`, as git would see it: a link that leads nowhere is something.
 fn nothing_at(at: &Path) -> bool {
     std::fs::symlink_metadata(at)
@@ -191,6 +237,18 @@ impl Core {
         inside(&task.worktree_path, path)?;
         let file = task.worktree_path.join(path);
         open::file_in_editor(&self.settings()?.editor, &task.worktree_path, &file)
+    }
+
+    /// An image attached to a message to session `id`, by its whole `path`, as a `data:` address
+    /// the message box can draw on it from.
+    ///
+    /// Only an image in the session's task worktree is read, links followed: a relative path,
+    /// one that lies elsewhere or leads out by `..` or a link, is
+    /// [`Error::PathOutsideWorktree`]. It has to be a PNG, JPEG, GIF or WebP image of at most
+    /// [`MAX_IMAGE_MB`](crate::MAX_IMAGE_MB) megabytes, as a pasted image does, or it is
+    /// [`Error::ImageNotRead`] or [`Error::ImageTooLarge`].
+    pub fn session_worktree_image(&self, id: i64, path: &Path) -> Result<String> {
+        worktree_image(&self.worktree_of(id)?, path)
     }
 }
 
@@ -358,5 +416,83 @@ mod tests {
         };
         assert!(truncated && text.len() <= MAX_DIFF_BYTES && text.ends_with(line));
         assert_eq!(bytes, long.len() as u64);
+    }
+
+    /// The first bytes of a PNG, which is all an image is told by.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    /// [`PNG`] as a `data:` address.
+    const PNG_ADDRESS: &str = "data:image/png;base64,iVBORw0KGgo=";
+
+    #[cfg(unix)]
+    #[test]
+    fn an_attached_image_is_read_for_drawing_only_in_the_worktree() {
+        // The worktree, and beside it a file and a folder whose name starts as its own does.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let worktree = dir.path().join("worktree");
+        std::fs::create_dir_all(worktree.join("shots")).expect("dir");
+        std::fs::create_dir(dir.path().join("worktree-b")).expect("dir");
+        std::fs::write(worktree.join("shots/a.png"), PNG).expect("writes");
+        std::fs::write(dir.path().join("secret.png"), PNG).expect("writes");
+        std::fs::write(dir.path().join("worktree-b/a.png"), PNG).expect("writes");
+        let link = |to: &Path, name: &str| {
+            std::os::unix::fs::symlink(to, worktree.join(name)).expect("links");
+        };
+        link(&worktree.join("shots/a.png"), "also.png");
+        link(&dir.path().join("secret.png"), "out.png");
+
+        // By the worktree's path as written, as it really lies (a temporary folder on a Mac is
+        // reached through `/private`), and through a link within it.
+        let resolved = worktree.canonicalize().expect("there");
+        let found = [
+            worktree.join("shots/a.png"),
+            resolved.join("shots/a.png"),
+            worktree.join("also.png"),
+        ];
+        for path in found {
+            let address = worktree_image(&worktree, &path);
+            assert_eq!(address.expect("reads"), PNG_ADDRESS, "{}", path.display());
+        }
+        let refused = [
+            dir.path().join("secret.png"),
+            dir.path().join("worktree-b/a.png"),
+            worktree.join("../secret.png"),
+            worktree.join("out.png"),
+            worktree.join("shots/missing.png"),
+            PathBuf::from("shots/a.png"),
+            worktree.clone(),
+        ];
+        for path in refused {
+            let read = worktree_image(&worktree, &path);
+            let out = matches!(read, Err(Error::PathOutsideWorktree(_)));
+            assert!(out, "{}: {read:?}", path.display());
+        }
+    }
+
+    #[test]
+    fn an_attached_image_is_read_only_as_a_pasted_one_could_be() {
+        let worktree = tempfile::tempdir().expect("temp dir");
+        let at = |name: &str| worktree.path().join(name);
+        std::fs::write(at("photo.jpg"), b"\xff\xd8\xff\xe0").expect("writes");
+        std::fs::write(at("notes.png"), "not an image\n").expect("writes");
+        std::fs::write(at("scan.png"), b"II*\0rest").expect("writes");
+        // Only its size is looked at: a file that says it is larger, with nothing written.
+        let large = std::fs::File::create(at("large.png")).expect("creates");
+        let limit = pasted::MAX_IMAGE_BYTES as u64;
+        large.set_len(limit + 1).expect("sized");
+        let read = |name: &str| worktree_image(worktree.path(), &at(name));
+
+        let jpeg = read("photo.jpg").expect("reads");
+        assert_eq!(jpeg, "data:image/jpeg;base64,/9j/4A==");
+        let refused = |name: &str| match read(name) {
+            Err(Error::ImageNotRead(what)) => what,
+            other => panic!("{name} not refused: {other:?}"),
+        };
+        // What is no image is said by its path, not as something pasted.
+        assert_eq!(refused("notes.png"), "`notes.png`");
+        assert_eq!(refused("scan.png"), "a TIFF image");
+        let large = read("large.png");
+        let refused = matches!(large, Err(Error::ImageTooLarge(crate::MAX_IMAGE_MB)));
+        assert!(refused, "{large:?}");
     }
 }
