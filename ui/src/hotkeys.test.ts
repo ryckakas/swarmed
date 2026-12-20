@@ -215,11 +215,32 @@ describe("drawingKey", () => {
         }
     });
 
-    it("is in the shortcuts list, and never in the window's table, ⌘Z being the system's", () => {
-        for (const { keys, label } of DRAWING_KEYS) {
+    it("is in the shortcuts list, the colours on one row, and never in the window's table", () => {
+        const colour = (keys: string) => /^\d$/.test(keys);
+        for (const { keys, label } of DRAWING_KEYS.filter((key) => !colour(key.keys))) {
             expect(LOCAL_HOTKEYS).toContainEqual({ keys, label });
+        }
+        for (const { keys } of DRAWING_KEYS) {
             expect(HOTKEYS.some((hotkey) => hotkey.keys === keys)).toBe(false);
         }
-        expect(drawingHints().at(-1)).toEqual({ keys: ["⌘Z"], does: "Undo" });
+        expect(LOCAL_HOTKEYS.filter((hotkey) => colour(hotkey.keys))).toEqual([]);
+        expect(LOCAL_HOTKEYS).toContainEqual({
+            keys: "1…5",
+            label: "Draw in clay, pollen, moss, sky or lilac, while drawing on an image",
+        });
+        const typing = LOCAL_HOTKEYS.filter((hotkey) => hotkey.label.includes("text typed onto"));
+        expect(typing.map((hotkey) => hotkey.keys)).toEqual(["enter", "escape"]);
+    });
+
+    it("hints the keys the table has, so a key changed there is hinted as it is", () => {
+        expect(drawingHints()).toEqual([
+            { keys: ["A", "B", "X", "P", "T"], does: "a tool" },
+            { keys: ["1…5"], does: "a colour" },
+            { keys: ["⌘Z"], does: "Undo" },
+        ]);
+        const tools = DRAWING_KEYS.filter(
+            (key) => typeof key.act === "object" && "tool" in key.act,
+        );
+        expect(drawingHints()[0]?.keys).toEqual(tools.map((key) => key.keys.toUpperCase()));
     });
 });

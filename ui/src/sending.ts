@@ -104,8 +104,11 @@ export interface Draft {
     drawing?: Drawing | undefined;
 }
 
-/** An empty message box; one object, so that reading it twice gives the same thing. */
-export const NO_DRAFT: Draft = { text: "", files: [], images: [] };
+/**
+ * An empty message box; one object, so that reading it twice gives the same thing. A change to
+ * `NO_DRAFT` empties a draft, an open drawing too.
+ */
+export const NO_DRAFT: Draft = { text: "", files: [], images: [], drawing: undefined };
 
 /** Whether a draft holds nothing at all. */
 export function isEmpty(draft: Draft): boolean {

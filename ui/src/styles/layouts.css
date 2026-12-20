@@ -163,6 +163,11 @@
     zoom: var(--button-zoom, 1);
 }
 
+/* Draw on it in place of a file's icon is the size of that icon, which no list zooms. */
+.file-chip .chip-draw-in-place {
+    zoom: 1;
+}
+
 /*
  * Starting a session is always in full, not faint until pointed at. What else a row offers
  * still waits for the pointer: shown all the time, it would leave the names, which matter more,

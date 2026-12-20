@@ -1226,7 +1226,9 @@ describe("the mock's pasted images", () => {
             "not a path inside the worktree",
         );
         expect(await read(`${worktree}/public/icons/check.svg`)).toContain("agents read only");
-        expect(await read(`${worktree}/README.md`)).toContain("agents read only");
+        expect(await read(`${worktree}/README.md`)).toBe(
+            "Error: `README.md` cannot be attached: agents read only PNG, JPEG, GIF and WebP images",
+        );
     });
 });
 

@@ -11450,12 +11450,20 @@ button.context-meter:hover {
     background: var(--lilac);
 }
 
+/* One height, whatever is shown: the image takes what the line under it leaves. */
+.draw-room {
+    display: flex;
+    flex-direction: column;
+    height: min(62vh, 720px);
+}
+
 .draw-stage {
     position: relative;
     display: flex;
+    flex: 1 1 0;
     align-items: center;
     justify-content: center;
-    height: min(62vh, 720px);
+    min-height: 0;
     container-type: size;
 }
 
@@ -11467,10 +11475,33 @@ button.context-meter:hover {
 }
 
 /* As large as the stage allows at the image's own shape, a small image too, to draw on. */
-.draw-canvas {
+.draw-frame {
+    position: relative;
     width: min(100cqw, 100cqh * var(--ratio, 1));
-    height: auto;
+    aspect-ratio: var(--ratio, 1);
+}
+
+.draw-frame[hidden] {
+    display: none;
+}
+
+/* The image, and over it in the same box a clear canvas with only the shapes to paint. */
+.draw-base,
+.draw-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
     border-radius: 4px;
+}
+
+.draw-base {
+    pointer-events: none;
+    user-select: none;
+}
+
+.draw-canvas {
     cursor: crosshair;
     touch-action: none;
 }
@@ -11484,14 +11515,23 @@ button.context-meter:hover {
     cursor: text;
 }
 
-.draw-canvas[hidden] {
-    display: none;
+/* That the original of an attached file stays attached, under its image: there from the start. */
+.draw-note {
+    margin: var(--space-2) 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-align: center;
 }
 
-/* Text being typed onto the image, where it will be drawn, in its colour and face. */
+/*
+ * Text being typed onto the image, where it will be drawn, in its colour and face: one em
+ * tall, as it is drawn from its top, so it does not move once kept; no wider than the room to
+ * the stage's right edge (`DrawDialog.tsx`).
+ */
 .draw-text {
     position: absolute;
-    min-width: 12ch;
+    width: 16ch;
+    height: 1em;
     margin: 0;
     padding: 0;
     border: 0;

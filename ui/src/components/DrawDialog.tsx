@@ -9,16 +9,20 @@ import {
     useRef,
     useState,
 } from "react";
+import { dialogStart } from "../dialogs";
 import {
+    type Base,
     baseOf,
     begun,
     COLOURS,
     type Colour,
     type Drawing,
     type DrawingSource,
+    encodedDrawing,
     extended,
     finished,
     imagePoint,
+    originalNote,
     type Paints,
     type Point,
     paint,
@@ -30,7 +34,7 @@ import {
     withShape,
 } from "../drawing";
 import { type DrawingAct, drawingHints, drawingKey, drawingName } from "../hotkeys";
-import { checkImage, imageSource, toBase64 } from "../images";
+import { imageSource } from "../images";
 import { Dialog } from "./Dialog";
 import { KeyLine } from "./KeyLine";
 import { Segmented } from "./Segmented";
@@ -43,37 +47,47 @@ interface Props {
     onDrawing(drawing: Drawing | undefined): void;
     /** Reads the attached file a drawing is on, as a `data:` address. */
     read(source: DrawingSource): Promise<string>;
-    /** Attaches the drawn version, a PNG in base64, to the draft in place of the drawing. */
-    onAttach(png: string): void;
+    /** Attaches the drawn version, a PNG or a JPEG, to the draft in place of the drawing. */
+    onAttach(image: Base): void;
 }
 
 /**
  * Draw on it: an image from the message box with arrows, boxes, black out, a pen and text
- * drawn over it, in colours by the names each palette draws, then attached to the draft as a
- * PNG. Shapes are drawn with the pointer; tools, colours, Undo, Attach and Close work by
- * keyboard too (`drawingKey`). Until an attached file is read, a skeleton holds the canvas's
- * room, so nothing moves once it is there.
+ * drawn over it, in colours by the names each palette draws, then attached to the draft
+ * (`encodedDrawing`). Shapes are drawn with the pointer; tools, colours, Undo, Attach and Close
+ * work by keyboard too (`drawingKey`). Until an attached file is read, a skeleton holds the
+ * image's room, so nothing moves once it is there; one that cannot be read leaves the room
+ * still and empty, with Close the only way on. For an attached file a line under the image
+ * says the original stays attached (`originalNote`): black out hides only a pasted image.
  */
 export function DrawDialog({ drawing, onDrawing, read, onAttach }: Props) {
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const image = useBase(drawing, onDrawing, read, setProblem);
+    // Drawing on is trying again: what went wrong attaching is said no more.
+    const change = (next: Drawing) => {
+        setProblem(null);
+        onDrawing(next);
+    };
+    const base = useBase(drawing, onDrawing, read);
+    const { image } = base;
     const stage = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
-    const pointer = usePointer(drawing, onDrawing, canvas);
-    const typing = useTyping(drawing, onDrawing, canvas, stage);
-    const shown = pointer.now ? [...drawing.shapes, pointer.now] : drawing.shapes;
-    usePainted(canvas, image, shown);
-    const { act, onKeyDown } = useActs(drawing, onDrawing, canvas);
+    const pointer = usePointer(drawing, change, canvas);
+    const typing = useTyping(drawing, change, canvas, stage);
+    usePainted(canvas, image, pointer.now ? [...drawing.shapes, pointer.now] : drawing.shapes);
+    const { act, onKeyDown } = useActs(drawing, change, canvas);
     const attach = () => {
         if (image === null || drawing.base === null) {
             return;
         }
+        setProblem(null);
         setBusy(true);
-        drawnPng(image, drawing.shapes)
+        drawnImage(image, drawing.shapes)
             .then(onAttach, (error: unknown) => setProblem(said(error)))
             .finally(() => setBusy(false));
     };
+    const failed = image === null && base.problem !== null;
+    useKeyboardKept(stage, failed);
     return (
         <Dialog
             title="Draw on it"
@@ -81,39 +95,74 @@ export function DrawDialog({ drawing, onDrawing, read, onAttach }: Props) {
             className="draw-dialog"
             onClose={() => onDrawing(undefined)}
             onKeyDown={onKeyDown}
-            problem={problem}
+            problem={base.problem ?? problem}
             busy={busy}
             headActions={<DrawingChoices drawing={drawing} onAct={act} />}
             aside={<KeyLine hints={drawingHints()} />}
             actions={
                 // Never disabled, so the keyboard starts on it, as on any dialog's main button;
-                // it does nothing until the image is there.
-                <button type="button" className="button button-primary" onClick={attach}>
-                    Attach
-                </button>
+                // it does nothing until the image is there. Left out once it never will be.
+                failed ? undefined : (
+                    <button type="button" className="button button-primary" onClick={attach}>
+                        Attach
+                    </button>
+                )
             }
         >
-            <div className="draw-stage" ref={stage} data-tool={drawing.tool}>
-                {image === null && <Skeleton className="draw-skeleton" />}
-                {/* It takes the keyboard when pressed, so the dialog's keys go on working. */}
-                <canvas
-                    ref={canvas}
-                    className="draw-canvas"
-                    hidden={image === null}
-                    style={{ "--ratio": ratioOf(image) } as CSSProperties}
-                    tabIndex={0}
-                    aria-label="The image, to draw on with the pointer"
-                    onPointerDown={(event) =>
-                        drawing.tool === "text" ? typing.place(event) : pointer.down(event)
-                    }
-                    onPointerMove={pointer.move}
-                    onPointerUp={pointer.up}
-                    onPointerCancel={pointer.cancel}
-                />
-                {typing.field}
+            <div className="draw-room">
+                <div className="draw-stage" ref={stage} data-tool={drawing.tool}>
+                    {image === null && !failed && <Skeleton className="draw-skeleton" />}
+                    {/* The image lies under the canvas, which has only the shapes to paint. */}
+                    <div
+                        className="draw-frame"
+                        hidden={image === null}
+                        style={{ "--ratio": ratioOf(image) } as CSSProperties}
+                    >
+                        {image && (
+                            <img className="draw-base" src={image.src} alt="" draggable={false} />
+                        )}
+                        {/* It takes the keyboard when pressed, so the dialog's keys go on working. */}
+                        <canvas
+                            ref={canvas}
+                            className="draw-canvas"
+                            tabIndex={0}
+                            aria-label="The image, to draw on with the pointer"
+                            onPointerDown={(event) =>
+                                drawing.tool === "text" ? typing.place(event) : pointer.down(event)
+                            }
+                            onPointerMove={pointer.move}
+                            onPointerUp={pointer.up}
+                            onPointerCancel={pointer.cancel}
+                        />
+                    </div>
+                    {typing.field}
+                </div>
+                <OriginalNote source={drawing.source} />
             </div>
         </Dialog>
     );
+}
+
+/**
+ * A quiet line under an attached file's image: the original stays attached, so black out hides
+ * nothing of it from the agent. Under the image, where it has the room the head's choices take.
+ */
+function OriginalNote({ source }: { source: DrawingSource }) {
+    const note = originalNote(source);
+    return note ? <p className="draw-note">{note}</p> : null;
+}
+
+/**
+ * Once an image cannot be read, Attach goes and Close is the main button: the keyboard, which
+ * started on Attach, goes to it, so it stays in the dialog (`dialogStart`).
+ */
+function useKeyboardKept(stage: RefObject<HTMLDivElement | null>, failed: boolean) {
+    useEffect(() => {
+        const dialog = stage.current?.closest("dialog");
+        if (failed && dialog && !dialog.contains(document.activeElement)) {
+            dialogStart((selector) => dialog.querySelector<HTMLElement>(selector))?.focus();
+        }
+    }, [stage, failed]);
 }
 
 /** What the tools, the colours and Undo do, by pointer and by the dialog's keys. */
@@ -204,15 +253,26 @@ function ToolIcon({ tool }: { tool: Tool }) {
 
 /**
  * The image the drawing is on, once it is loaded to draw: read first, for an attached file,
- * into the drawing as it stands by then. What cannot be read is said as the dialog's problem.
+ * into the drawing as it stands by then. What cannot be read is the dialog's problem for good.
  */
 function useBase(
     drawing: Drawing,
     onDrawing: (drawing: Drawing) => void,
     read: (source: DrawingSource) => Promise<string>,
+) {
+    const [problem, setProblem] = useState<string | null>(null);
+    useRead(drawing, onDrawing, read, setProblem);
+    const image = useLoaded(drawing.base, setProblem);
+    return { image, problem };
+}
+
+/** Reads the attached file a drawing is on, once, into the drawing as it stands by then. */
+function useRead(
+    drawing: Drawing,
+    onDrawing: (drawing: Drawing) => void,
+    read: (source: DrawingSource) => Promise<string>,
     setProblem: (problem: string) => void,
-): HTMLImageElement | null {
-    const [image, setImage] = useState<HTMLImageElement | null>(null);
+) {
     // The drawing as it stands, for a read that ends after the render that started it.
     const latest = useRef({ drawing, onDrawing });
     latest.current = { drawing, onDrawing };
@@ -244,6 +304,14 @@ function useBase(
             current = false;
         };
     }, [unread]);
+}
+
+/**
+ * `base` loaded to draw on, once it is; given only for the base it was loaded from, never an
+ * image drawn on before, as another box's.
+ */
+function useLoaded(base: Base | null, setProblem: (problem: string) => void) {
+    const [loaded, setLoaded] = useState<{ data: string; image: HTMLImageElement } | null>(null);
     const data = base?.data;
     // biome-ignore lint/correctness/useExhaustiveDependencies: loaded again only for another image
     useEffect(() => {
@@ -251,15 +319,15 @@ function useBase(
             return;
         }
         let current = true;
-        const loaded = new Image();
-        loaded.onload = () => current && setImage(loaded);
-        loaded.onerror = () => current && setProblem("This image could not be read");
-        loaded.src = imageSource(base);
+        const image = new Image();
+        image.onload = () => current && setLoaded({ data: base.data, image });
+        image.onerror = () => current && setProblem("This image could not be read");
+        image.src = imageSource(base);
         return () => {
             current = false;
         };
     }, [data]);
-    return image;
+    return loaded !== null && loaded.data === data ? loaded.image : null;
 }
 
 /** How wide the image is for its height, which the canvas is shown at. */
@@ -267,7 +335,10 @@ function ratioOf(image: HTMLImageElement | null): number {
     return image && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : 1;
 }
 
-/** Paints the image and `shapes` on the canvas, at the image's own size, as they change. */
+/**
+ * Paints `shapes` on the canvas, at the image's own size, as they change: only the shapes, on
+ * a clear canvas laid over the image, so that a large image is not painted again at each move.
+ */
 function usePainted(
     canvas: RefObject<HTMLCanvasElement | null>,
     image: HTMLImageElement | null,
@@ -283,7 +354,7 @@ function usePainted(
             element.width = image.naturalWidth;
             element.height = image.naturalHeight;
         }
-        paint(context, image, shapes, paintsNow());
+        paint(context, null, shapes, paintsNow());
     }, [canvas, image, shapes]);
 }
 
@@ -306,6 +377,13 @@ function usePointer(
     canvas: RefObject<HTMLCanvasElement | null>,
 ) {
     const [now, setNow] = useState<Shape | null>(null);
+    // The shape as it stands: two moves before a render each add their point, and a let go
+    // straight after a move keeps it.
+    const latest = useRef<Shape | null>(null);
+    const drawn = (shape: Shape | null) => {
+        latest.current = shape;
+        setNow(shape);
+    };
     const at = (event: PointerEvent<HTMLCanvasElement>) =>
         canvas.current ? pointOn(event, canvas.current) : null;
     return {
@@ -317,21 +395,23 @@ function usePointer(
                 return;
             }
             event.currentTarget.setPointerCapture(event.pointerId);
-            setNow(begun(tool, colour, point));
+            drawn(begun(tool, colour, point));
         },
         move: (event: PointerEvent<HTMLCanvasElement>) => {
             const point = at(event);
-            if (now !== null && point !== null) {
-                setNow(extended(now, point));
+            const shape = latest.current;
+            if (shape !== null && point !== null) {
+                drawn(extended(shape, point));
             }
         },
         up: () => {
-            if (now !== null) {
-                onDrawing({ ...drawing, shapes: withShape(drawing.shapes, finished(now)) });
-                setNow(null);
+            const shape = latest.current;
+            if (shape !== null) {
+                onDrawing({ ...drawing, shapes: withShape(drawing.shapes, finished(shape)) });
+                drawn(null);
             }
         },
-        cancel: () => setNow(null),
+        cancel: () => drawn(null),
     };
 }
 
@@ -340,6 +420,8 @@ interface Typed {
     at: Point;
     left: number;
     top: number;
+    /** How wide the field may be, to the stage's right edge, so it stays inside it. */
+    room: number;
     /** How tall the text is shown, so that it looks as it will once drawn. */
     size: number;
     text: string;
@@ -386,7 +468,8 @@ function useTyping(
         const size = textSize({ width: element.width, height: element.height }) * shown;
         const left = event.clientX - room.left;
         const top = event.clientY - room.top;
-        setTyped({ at: pointOn(event, element), left, top, size, text: "" });
+        const at = pointOn(event, element);
+        setTyped({ at, left, top, room: room.width - left, size, text: "" });
     };
     const field = typed && (
         <input
@@ -396,7 +479,12 @@ function useTyping(
             autoFocus
             value={typed.text}
             data-colour={drawing.colour}
-            style={{ left: typed.left, top: typed.top, fontSize: typed.size }}
+            style={{
+                left: typed.left,
+                top: typed.top,
+                maxWidth: typed.room,
+                fontSize: typed.size,
+            }}
             onChange={(event) => setTyped({ ...typed, text: event.target.value })}
             onBlur={() => done(true)}
             onKeyDown={(event) => {
@@ -433,28 +521,48 @@ function paintsNow(): Paints {
 }
 
 /**
- * The drawn version as a PNG in base64: the image and its shapes painted at the image's full
- * size on a canvas of its own, then checked as a paste is. One too large is refused, saying why.
+ * The drawn version to attach: the image and its shapes painted at the image's full size on a
+ * canvas of its own, then made into a PNG, or a JPEG where that is too large (`encodedDrawing`).
  */
-async function drawnPng(image: HTMLImageElement, shapes: Shape[]): Promise<string> {
+function drawnImage(image: HTMLImageElement, shapes: Shape[]): Promise<Base> {
     const element = document.createElement("canvas");
     element.width = image.naturalWidth;
     element.height = image.naturalHeight;
     const context = element.getContext("2d");
     if (context === null) {
-        throw new Error("The drawing could not be painted");
+        return Promise.reject(new Error("The drawing could not be painted"));
     }
     paint(context, image, shapes, paintsNow());
-    const blob = await new Promise<Blob | null>((done) => element.toBlob(done, "image/png"));
+    return encodedDrawing((type, quality) =>
+        encoded(type === "image/jpeg" ? onWhite(element) : element, type, quality),
+    );
+}
+
+/** The bytes of what `element` holds, as an image file of `type`. */
+async function encoded(
+    element: HTMLCanvasElement,
+    type: string,
+    quality: number | undefined,
+): Promise<Uint8Array> {
+    const blob = await new Promise<Blob | null>((done) => element.toBlob(done, type, quality));
     if (blob === null) {
-        throw new Error("The drawing could not be made into a PNG");
+        throw new Error("The drawing could not be made into an image");
     }
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const checked = checkImage(bytes);
-    if ("refused" in checked) {
-        throw new Error(checked.refused);
+    return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** `element` laid on white, for a JPEG, which shows nothing through: what was clear stays light. */
+function onWhite(element: HTMLCanvasElement): HTMLCanvasElement {
+    const white = document.createElement("canvas");
+    white.width = element.width;
+    white.height = element.height;
+    const context = white.getContext("2d");
+    if (context !== null) {
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, white.width, white.height);
+        context.drawImage(element, 0, 0);
     }
-    return toBase64(bytes);
+    return white;
 }
 
 /** What went wrong, in the core's words, as a sentence. */

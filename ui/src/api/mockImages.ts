@@ -23,10 +23,11 @@ async function worktreeImage(worktree: string | null, path: string): Promise<str
     if (root === null || !path.startsWith(root)) {
         throw new Error(`\`${path}\` is not a path inside the worktree`);
     }
-    const { version } = await sampleFile(path.slice(root.length));
+    const relative = path.slice(root.length);
+    const { version } = await sampleFile(relative);
     if (version.kind !== "image" || !DRAWN_ON.test(version.address)) {
         throw new Error(
-            `${path} cannot be drawn on: agents read only PNG, JPEG, GIF and WebP images`,
+            `\`${relative}\` cannot be attached: agents read only PNG, JPEG, GIF and WebP images`,
         );
     }
     return version.address;

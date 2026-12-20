@@ -5,7 +5,17 @@
 // the image's own pixels, so they land where they were drawn at any size the image is shown at.
 // Everything here is pure and tested but `paint`, the one place shapes become pixels.
 
-import { type ImageFormat, isPastedImage, type PastedImage, withImages } from "./images";
+import type { Project } from "./api/types";
+import {
+    checkImage,
+    type ImageFormat,
+    isPastedImage,
+    MAX_IMAGE_MB,
+    type PastedImage,
+    toBase64,
+    withImages,
+} from "./images";
+import { findSession, findSessionHome } from "./tree";
 
 /** What draws: an arrow, a box, a box filled black, a free line, or a line of text. */
 export type Tool = "arrow" | "box" | "blackout" | "pen" | "text";
@@ -220,21 +230,22 @@ export function arrowHead(from: Point, to: Point, length: number): [Point, Point
 }
 
 /**
- * The draft's images once a drawing is attached as `png` (in base64). A pasted image is
- * replaced where it stands, keeping its base and shapes to open again; with no shapes left it
- * is its plain base again. For an attached file, the drawn version goes beside it as a new
- * pasted image, and the file stays; with nothing drawn, nothing is added.
+ * The draft's images once a drawing is attached as `image`, the drawn version in the format it
+ * was made in (`encodedDrawing`). A pasted image is replaced where it stands, keeping its base
+ * and shapes to open again; with no shapes left it is its plain base again. For an attached
+ * file, the drawn version goes beside it as a new pasted image, and the file stays; with
+ * nothing drawn, nothing is added.
  */
 export function attachedDrawing(
     images: PastedImage[],
     drawing: Drawing,
-    png: string,
+    image: Base,
 ): PastedImage[] {
     const { source, base, shapes } = drawing;
     if (base === null) {
         return images;
     }
-    const drawn: Omit<PastedImage, "key"> = { format: "png", data: png, drawn: { base, shapes } };
+    const drawn: Omit<PastedImage, "key"> = { ...image, drawn: { base, shapes } };
     if ("file" in source) {
         return shapes.length === 0 ? images : withImages(images, [drawn]);
     }
@@ -259,6 +270,18 @@ function arrowLine(from: Point, to: Point, stroke: number): Point[] {
     return [from, to, left, to, right];
 }
 
+/**
+ * How far below the top of a line of text `height` tall its baseline is, as a field one line
+ * tall shows it while it is typed (`.draw-text`): centred on its height by the face's own
+ * ascent and descent. Drawn there, the text does not move once it is kept.
+ */
+export function typedBaseline(
+    height: number,
+    face: Pick<TextMetrics, "fontBoundingBoxAscent" | "fontBoundingBoxDescent">,
+): number {
+    return (height + face.fontBoundingBoxAscent - face.fontBoundingBoxDescent) / 2;
+}
+
 /** Draws one shape, in the image's pixels. */
 function paintShape(context: CanvasRenderingContext2D, shape: Shape, paints: Paints, size: Size) {
     const stroke = strokeWidth(size);
@@ -273,8 +296,10 @@ function paintShape(context: CanvasRenderingContext2D, shape: Shape, paints: Pai
     context.fillStyle = colour;
     context.beginPath();
     if (shape.tool === "text") {
-        context.font = `600 ${textSize(size)}px ${paints.font}`;
-        context.fillText(shape.text, shape.at.x, shape.at.y);
+        const height = textSize(size);
+        context.font = `600 ${height}px ${paints.font}`;
+        const line = context.measureText(shape.text);
+        context.fillText(shape.text, shape.at.x, shape.at.y + typedBaseline(height, line));
         return;
     }
     if (shape.tool === "box") {
@@ -295,22 +320,92 @@ function paintShape(context: CanvasRenderingContext2D, shape: Shape, paints: Pai
 
 /**
  * Paints `image` and the `shapes` drawn on it over the whole of `context`'s canvas, which is
- * the image's own size: on screen, shown smaller, and once more at full size to attach.
+ * the image's own size. On screen the image lies under the canvas and is `null` here, so that
+ * a shape being drawn paints only the shapes, never the whole image again at every move; it is
+ * painted with them once, at full size, to attach.
  */
 export function paint(
     context: CanvasRenderingContext2D,
-    image: CanvasImageSource,
+    image: CanvasImageSource | null,
     shapes: readonly Shape[],
     paints: Paints,
 ) {
     const size = { width: context.canvas.width, height: context.canvas.height };
     context.clearRect(0, 0, size.width, size.height);
-    context.drawImage(image, 0, 0, size.width, size.height);
+    if (image !== null) {
+        context.drawImage(image, 0, 0, size.width, size.height);
+    }
     context.lineWidth = strokeWidth(size);
     context.lineCap = "round";
     context.lineJoin = "round";
-    context.textBaseline = "top";
+    context.textBaseline = "alphabetic";
     for (const shape of shapes) {
         paintShape(context, shape, paints, size);
     }
+}
+
+/** Makes the painted drawing into an image file's bytes, as a canvas's `toBlob` does. */
+export type Encode = (type: "image/png" | "image/jpeg", quality?: number) => Promise<Uint8Array>;
+
+/** How well a drawing too large as a PNG is kept as a JPEG. */
+export const JPEG_QUALITY = 0.92;
+
+/**
+ * The drawn version to attach, in the format its bytes are in (`checkImage`): a PNG, which keeps
+ * every line sharp, or a JPEG where the PNG is too large to attach, as a large photo's is once
+ * drawn on. One too large even as a JPEG is refused, saying so.
+ */
+export async function encodedDrawing(encode: Encode): Promise<Base> {
+    for (const [type, quality] of [
+        ["image/png", undefined],
+        ["image/jpeg", JPEG_QUALITY],
+    ] as const) {
+        const bytes = await encode(type, quality);
+        const checked = checkImage(bytes);
+        if ("format" in checked) {
+            return { format: checked.format, data: toBase64(bytes) };
+        }
+    }
+    throw new Error(
+        `This image is too large once drawn on: even as a JPEG it is more than ${MAX_IMAGE_MB} MB, the most an image can be to attach`,
+    );
+}
+
+/**
+ * The quiet line under the image in Draw on it, for an attached file: what is drawn goes beside it,
+ * so black out hides nothing of the original from the agent. Nothing for a pasted image, which
+ * the drawn version takes the place of.
+ */
+export function originalNote(source: DrawingSource): string | undefined {
+    if ("pasted" in source) {
+        return undefined;
+    }
+    return source.kept
+        ? "The original stays attached, and the agent already has it from an earlier message"
+        : "The original stays attached, and the agent can read it in the worktree";
+}
+
+/** Where the image of an attached file to draw on is read from, for the session it is in. */
+export interface Reading {
+    session: number;
+    file: string;
+    /** An image pasted into the session before, from its folder; else one of its worktree. */
+    kept: boolean;
+}
+
+/** What to read to draw on `source` in session `sessionId`; `null` where nothing is read. */
+export function readingFor(source: DrawingSource, sessionId: number | undefined): Reading | null {
+    if (!("file" in source) || sessionId === undefined) {
+        return null;
+    }
+    return { session: sessionId, file: source.file, kept: source.kept };
+}
+
+/**
+ * The worktree of the task session `sessionId` is in, whose images it may draw on
+ * (`drawableFile`); `null` for none, as in New task's box.
+ */
+export function drawingWorktree(projects: Project[], sessionId: number | undefined) {
+    const session = sessionId === undefined ? undefined : findSession(projects, sessionId);
+    return (session && findSessionHome(projects, session)?.task.worktree_path) ?? null;
 }

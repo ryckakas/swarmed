@@ -11,14 +11,16 @@ import {
     useState,
 } from "react";
 import { api } from "../api";
-import type { Project, SlashCommand, Template } from "../api/types";
+import type { SlashCommand, Template } from "../api/types";
 import type { DictationTarget } from "../dictation";
 import {
     attachedDrawing,
     type Drawing,
     type DrawingSource,
+    drawingWorktree,
     opened,
     pastedDrawing,
+    readingFor,
 } from "../drawing";
 import { type Edit, editFor } from "../editing";
 import { boxShortcut, matchHotkey } from "../hotkeys";
@@ -38,7 +40,6 @@ import {
 } from "../slash";
 import { useStore } from "../store";
 import { takesSuggestion } from "../suggestion";
-import { findSession, findSessionHome } from "../tree";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
 import { DrawDialog } from "./DrawDialog";
@@ -276,23 +277,30 @@ export function ComposerBox(props: Props) {
 }
 
 /** The worktree of session `sessionId`'s task, whose images can be drawn on; none for none. */
-function worktreeOf(projects: Project[], sessionId: number | undefined): string | null {
-    const session = sessionId === undefined ? undefined : findSession(projects, sessionId);
-    return (session && findSessionHome(projects, session)?.task.worktree_path) ?? null;
-}
-
 /**
  * The image of an attached file to draw on, as a `data:` address: one pasted into the session
  * before, from its folder, or one of its task's worktree, which the core reads only from there.
  */
 function readToDraw(sessionId: number | undefined, source: DrawingSource): Promise<string> {
-    if (!("file" in source) || sessionId === undefined) {
+    const reading = readingFor(source, sessionId);
+    if (reading === null) {
         return Promise.reject(new Error("there is no file here to read"));
     }
-    if (source.kept) {
-        return keptImage(sessionId, source.file, api.sessionImage);
+    const { session, file, kept } = reading;
+    return kept
+        ? keptImage(session, file, api.sessionImage)
+        : api.sessionWorktreeImage(session, file);
+}
+
+/**
+ * Which box a drawing is open in: a session's, or New task's in one home, each of which keeps
+ * a draft of its own. Another box's dialog never shows what this one read or drew.
+ */
+function boxOf({ dictateInto, sessionId }: Pick<Props, "dictateInto" | "sessionId">): string {
+    if (dictateInto && "newTask" in dictateInto) {
+        return `new task in ${dictateInto.newTask}`;
     }
-    return api.sessionWorktreeImage(sessionId, source.file);
+    return `session ${sessionId ?? "none"}`;
 }
 
 /**
@@ -302,7 +310,7 @@ function readToDraw(sessionId: number | undefined, source: DrawingSource): Promi
  */
 function useDrawing(props: Props) {
     const { drawing, onDrawing, sessionId, images, onImages } = props;
-    const worktree = useStore((state) => worktreeOf(state.projects, sessionId));
+    const worktree = useStore((state) => drawingWorktree(state.projects, sessionId));
     if (onDrawing === undefined) {
         return { start: undefined, worktree, dialog: null };
     }
@@ -318,13 +326,12 @@ function useDrawing(props: Props) {
     };
     const dialog = drawing && (
         <DrawDialog
-            // Another session's drawing is its own, never what this one read or drew last.
-            key={sessionId ?? "new"}
+            key={boxOf(props)}
             drawing={drawing}
             onDrawing={onDrawing}
             read={(source) => readToDraw(sessionId, source)}
-            onAttach={(png) => {
-                onImages(attachedDrawing(images, drawing, png));
+            onAttach={(drawn) => {
+                onImages(attachedDrawing(images, drawing, drawn));
                 onDrawing(undefined);
             }}
         />

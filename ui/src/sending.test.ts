@@ -190,4 +190,10 @@ describe("filesWith", () => {
         expect(isEmpty({ ...NO_DRAFT, drawing })).toBe(false);
         expect(withDraft(drafts, 1, { drawing: undefined })).toEqual({});
     });
+
+    it("empties a draft with an open drawing when changed to NO_DRAFT, as sending does", () => {
+        const drawing = opened({ pasted: 1 }, { format: "png", data: image.data });
+        const drafts = withDraft<number>({}, 1, { text: "look", images: [image], drawing });
+        expect(withDraft(drafts, 1, NO_DRAFT)).toEqual({});
+    });
 });
