@@ -22,6 +22,7 @@ mod schedule;
 mod session;
 mod setup;
 mod side;
+mod sites;
 mod snooze;
 mod terminal;
 mod times;
@@ -179,6 +180,10 @@ enum Command {
     /// issue or a new pull request. Only the app looks, while it runs, with your own `gh`.
     #[command(subcommand)]
     Watch(WatchCommand),
+    /// List the sites agents may open in a task's browser and those they may not, or allow,
+    /// refuse or remove one: everywhere, in a repository or in a task. They count while
+    /// Settings asks before agents open a new site.
+    Sites(sites::SitesArgs),
     /// Show or replace your custom layout: sizes, spacing, fonts and colours of your own; turn
     /// your own stylesheet on or off.
     #[command(subcommand)]
@@ -852,6 +857,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Prompt(command) => prompt::run(core, command),
         Command::Schedule(command) => schedule::run(core, command),
         Command::Watch(command) => watch::run(core, command),
+        Command::Sites(args) => sites::run(core, args),
         Command::Layout(command) => layout::run(core, &command),
         Command::Terminal(command) => terminal::run(core, &command),
         Command::Search { query } => search(core, &query),
