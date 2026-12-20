@@ -77,10 +77,18 @@ export function checksSummary(pull: Pick<Pull, "checks">): string {
     return countsSaid(checksCounted(pull.checks));
 }
 
-/** What pointing at the pull request's badge says, in the style's words. */
-export function pullTooltip(pull: Pull, words: Words = wordsFor("plain")): string {
+/**
+ * What pointing at the pull request's badge says, in the style's words; on a group task's row,
+ * which member's it is, by its repository (`storefront#421`).
+ */
+export function pullTooltip(
+    pull: Pull,
+    words: Words = wordsFor("plain"),
+    repository: string | null = null,
+): string {
     const name = capitalized(words.terms.pullRequest);
-    return `${name} #${pull.number}, ${pullState(pull)}: ${checksSummary(pull)}. Click to open.`;
+    const number = `${repository ?? ""}#${pull.number}`;
+    return `${name} ${number}, ${pullState(pull)}: ${checksSummary(pull)}. Click to open.`;
 }
 
 /** The checks that failed. */
@@ -200,7 +208,7 @@ export function sendingSaid(pull: Pull, words: Words): { title: string; reading:
  * Whether a news line that `change` happened to pull request `number` offers to put what holds it
  * back into the message box, with the task's pull request now `pull`: a line that checks failed,
  * while checks of it still fail, or that it conflicts, while it still does. Only the latest line
- * of each kind asks (`latestFailure`, `latestConflict`).
+ * of each kind about each pull request asks (`latestFailures`, `latestConflicts`).
  */
 export function offersSending(change: PullChange, number: number, pull: Pull | null): boolean {
     if (pull?.number !== number) {
@@ -248,14 +256,16 @@ function namesSaid(names: string[]): string {
 /**
  * What changed on a pull request, as one line of the transcript: which checks, or who. Never
  * what a review or comment says, which the core does not keep. Sending its news by itself
- * paused, resumed, or not delivered (`pullFixes.ts`), is said here too.
+ * paused, resumed, or not delivered (`pullFixes.ts`), is said here too. In a group task's
+ * session, `repository` names the member it is of: "pull request storefront#421".
  */
 export function pullChangeSaid(
     number: number,
     change: PullChange,
     words: Words = wordsFor("plain"),
+    repository: string | null = null,
 ): string {
-    const pull = `${words.terms.pullRequest} #${number}`;
+    const pull = `${words.terms.pullRequest} ${repository ?? ""}#${number}`;
     switch (change.kind) {
         case "checks_failed":
             return `${change.checks.length === 1 ? "A check" : "Checks"} failed on ${pull}: ${change.checks.join(", ")}`;

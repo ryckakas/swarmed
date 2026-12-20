@@ -46,9 +46,9 @@ use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
     AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, FileVersion, Found, FoundKind, Group, IssueRef, MarkColour, McpServerView,
-    ModelInfo, NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus, Task,
-    VersionSide, annotated,
+    EnvironmentChoice, FileVersion, Found, FoundKind, Group, IssueRef, LinkOutcome, MarkColour,
+    McpServerView, ModelInfo, NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus,
+    SiblingLink, Task, VersionSide, annotated,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -569,7 +569,8 @@ enum TaskCommand {
         branch: Option<String>,
     },
     /// Open a pull request for the task's branch. Without a title, the task's commits give
-    /// the title and the description.
+    /// the title and the description, which for a member of a group's task links its siblings'
+    /// pull requests; once it is open, each sibling's open one links it in its description too.
     Pr {
         project: String,
         name: String,
@@ -580,6 +581,10 @@ enum TaskCommand {
         /// Open it as a draft.
         #[arg(long)]
         draft: bool,
+        /// For a member of a group's task, leave its siblings' pull requests' descriptions as
+        /// they are.
+        #[arg(long)]
+        no_link_siblings: bool,
     },
     /// List the files the task has changed, or print one file's diff, or write one version of
     /// it out.
@@ -1196,20 +1201,52 @@ async fn commit(core: &Core, project: &str, name: &str, message: &str) -> Result
     Ok(())
 }
 
-/// Opens a task's pull request, from its commits unless a title or a body is given.
+/// Opens a task's pull request, from its commits unless a title or a body is given; for a
+/// member of a group's task, then links it from its siblings' open ones, unless `link` is off.
 async fn open_pull(
     core: &Core,
     (project, name): (&str, &str),
-    title: Option<String>,
-    body: Option<String>,
-    draft: bool,
+    (title, body): (Option<String>, Option<String>),
+    (draft, link): (bool, bool),
 ) -> Result<()> {
     let mut text = core.task_pull_draft(project, name).await?;
     text.title = title.unwrap_or(text.title);
     text.body = body.unwrap_or(text.body);
     let opened = core.task_pull_create(project, name, &text, draft).await?;
     say(&format!("opened #{} {}", opened.number, opened.url));
+    let (_, task) = core.task(project, name)?;
+    if link && task.group_task.is_some() {
+        link_siblings(core, project, name).await;
+    }
     Ok(())
+}
+
+/// Links a member's pull request, just opened, from its siblings' open ones, and says how each
+/// went. What fails here fails nothing: the pull request is open.
+async fn link_siblings(core: &Core, project: &str, name: &str) {
+    match core.task_pull_link_siblings(project, name).await {
+        Ok(links) => {
+            for link in &links {
+                say(&printable(&link_line(link)));
+            }
+        }
+        Err(error) => aside(&format!(
+            "its siblings' pull requests were not linked: {error}"
+        )),
+    }
+}
+
+/// How linking from one sibling went, in one line. `gh`'s words come from GitHub.
+fn link_line(link: &SiblingLink) -> String {
+    let pull = format!("{}#{}", link.repository, link.number);
+    match (link.outcome, &link.why) {
+        (LinkOutcome::Linked, _) => format!("linked from {pull}"),
+        (LinkOutcome::Already, _) => format!("{pull} links it already"),
+        (LinkOutcome::Failed, why) => {
+            let why = why.as_deref().unwrap_or("`gh` did not say why");
+            format!("not linked from {pull}: {why}")
+        }
+    }
 }
 
 /// Prints what the task's agents left running, one to a line.
@@ -1904,7 +1941,11 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             title,
             body,
             draft,
-        } => open_pull(core, (&project, &name), title, body, draft).await?,
+            no_link_siblings,
+        } => {
+            let how = (draft, !no_link_siblings);
+            open_pull(core, (&project, &name), (title, body), how).await?;
+        }
         TaskCommand::Changes {
             project,
             name,
@@ -2096,6 +2137,53 @@ mod tests {
             group(&["group", "rm", "shop", "--force"]),
             GroupCommand::Rm { name, force: true } if name == "shop"
         ));
+    }
+
+    #[test]
+    fn opening_a_pull_request_links_its_siblings_unless_told_not_to() {
+        let pr = |words: &[&str]| match parsed(words) {
+            Some(Command::Task(TaskCommand::Pr {
+                draft,
+                no_link_siblings,
+                ..
+            })) => (draft, no_link_siblings),
+            other => panic!("not a pull request opened: {other:?}"),
+        };
+        assert_eq!(pr(&["task", "pr", "api", "login"]), (false, false));
+        assert_eq!(
+            pr(&[
+                "task",
+                "pr",
+                "api",
+                "login",
+                "--draft",
+                "--no-link-siblings"
+            ]),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn how_linking_from_each_sibling_went_is_one_line() {
+        let link = |outcome, why: Option<&str>| SiblingLink {
+            repository: "web".to_string(),
+            number: 7,
+            url: "https://github.com/o/web/pull/7".to_string(),
+            outcome,
+            why: why.map(str::to_string),
+        };
+        assert_eq!(
+            link_line(&link(LinkOutcome::Linked, None)),
+            "linked from web#7"
+        );
+        assert_eq!(
+            link_line(&link(LinkOutcome::Already, None)),
+            "web#7 links it already"
+        );
+        assert_eq!(
+            link_line(&link(LinkOutcome::Failed, Some("HTTP 403"))),
+            "not linked from web#7: HTTP 403"
+        );
     }
 
     #[test]

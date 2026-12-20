@@ -4,6 +4,20 @@
 import type { Unpublished } from "./api/types";
 import { type Words, wordsFor } from "./wording";
 
+/**
+ * What is known of what has not left a worktree: nothing yet, while it is first read; what was
+ * read; or that it could not be read, in the core's words. Only the first is drawn as loading.
+ */
+export type UnpublishedReading =
+    | { kind: "unread" }
+    | { kind: "read"; state: Unpublished }
+    | { kind: "unreadable"; why: string };
+
+/** The line said where what is left to publish stands, when the worktree could not be read. */
+export function unreadableSaid(why: string, words: Words = wordsFor("plain")): string {
+    return `What is left to publish in this ${words.terms.worktree} could not be read: ${why}`;
+}
+
 /** The next thing to do with a task's work; `done` when nothing is left. */
 export type PublishStep = "commit" | "push" | "pull" | "done";
 

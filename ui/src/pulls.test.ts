@@ -185,6 +185,11 @@ describe("pullState and pullTooltip", () => {
             "Pull request #12, open: 1 of 1 check passed. Click to open.",
         );
     });
+    it("names the member's repository on a group task's row", () => {
+        expect(pullTooltip(pull([]), wordsFor("plain"), "storefront")).toBe(
+            "Pull request storefront#12, open: no checks. Click to open.",
+        );
+    });
 });
 
 describe("pullsOf", () => {
@@ -214,6 +219,16 @@ describe("pullChangeSaid", () => {
             "alice asked for changes on pull request #12",
         );
         expect(pullChangeSaid(12, { kind: "merged" })).toBe("Pull request #12 was merged");
+    });
+
+    it("names the member's repository in a group task's session", () => {
+        const failed = { kind: "checks_failed" as const, checks: ["Unit tests"] };
+        expect(pullChangeSaid(421, failed, wordsFor("plain"), "storefront")).toBe(
+            "A check failed on pull request storefront#421: Unit tests",
+        );
+        expect(pullChangeSaid(18, { kind: "merged" }, wordsFor("plain"), "fsum")).toBe(
+            "Pull request fsum#18 was merged",
+        );
     });
 
     it("says when its news stopped going to the agent unasked, and went again", () => {

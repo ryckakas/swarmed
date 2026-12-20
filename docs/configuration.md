@@ -402,8 +402,12 @@ member tasks are made all or none: a worktree that cannot be made takes the othe
 with it. The name is taken in every member at once, so a task called `login` in one of them gives
 `login-2` in all. A member task is listed under its repository, marked with the group task it is
 part of, and has its own panel: its changes, commit, push and pull request work there as for any
-task, by your own git and `gh`. The group task's panel lists its repositories, each with its
-branch, worktree and setup, and opens each member's task.
+task, by your own git and `gh`. The group task's panel has a section for each repository, with
+its branch, worktree and setup, its commit, push and pull request with its checks, as the
+member's own panel has them, and opens each member's task; its Changes tab shows the changes of
+the repository you pick. A member's pull request links its siblings' in its description, and its
+news reaches the group task's sessions: see
+[A group task's sessions](coding-agents.md#a-group-tasks-sessions).
 
 A group task cannot take an existing branch, a branch or commit to start from, a pull request,
 a GitHub, Linear or Jira issue, or an environment or account by name yet. Each member takes its repository's default environment

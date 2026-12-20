@@ -34,8 +34,10 @@
 //!   not replayed; the card's **Send to this session** still sends a current failure or
 //!   conflict.
 //! - **Through the queue, never into a turn,** into the session news goes to
-//!   (`session_for_news`), as a schedule's prompt goes (`schedules/sending.rs`): last in its
-//!   queue, starting an idle agent, waiting for a busy one or one another Swarmed runs. With no
+//!   (`session_for_news`; for a member of a group's task, a session of its group's task's may
+//!   be it, and is told which repository's worktree to fix it in: `groups/pulls.rs`), as a
+//!   schedule's prompt goes (`schedules/sending.rs`): last in its queue, starting an idle
+//!   agent, waiting for a busy one or one another Swarmed runs. With no
 //!   open session nothing is sent, nothing is counted, and nothing is sent later for it. A
 //!   send that fails (its session closed since, its agent not starting) is not tried again
 //!   and not counted, and is said once in that session ([`PullChange::FixNotSent`]). It wakes
@@ -61,6 +63,7 @@ use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::error::Result;
 use crate::following::{MAX_LOGS, Seen, failed_log};
+use crate::groups::FixIn;
 use crate::pulls::{Check, PullState};
 use crate::sessions::Origin;
 use crate::store::Task;
@@ -226,6 +229,8 @@ impl Core {
         session: i64,
         sending: &Sending,
     ) -> Result<()> {
+        // Worked out before anything is kept: what fails here sends nothing and counts nothing.
+        let place = self.fix_in(task, Some(session))?;
         let written = serde_json::to_string(&new)?;
         if !self
             .store()
@@ -233,7 +238,7 @@ impl Core {
         {
             return Ok(());
         }
-        let Err(error) = self.fix_deliver(session, seen, sending) else {
+        let Err(error) = self.fix_deliver(session, seen, sending, &place) else {
             return Ok(());
         };
         let mut uncounted = new;
@@ -303,9 +308,9 @@ impl Core {
         }
     }
 
-    /// Sends `sending` into session `id` through its queue: the agent is told it, and Swarmed's
-    /// own line is recorded.
-    fn fix_deliver(&self, id: i64, seen: &Seen, sending: &Sending) -> Result<()> {
+    /// Sends `sending` into session `id` through its queue: the agent is told it, asked to fix
+    /// it in the worktree `place` says, and Swarmed's own line is recorded.
+    fn fix_deliver(&self, id: i64, seen: &Seen, sending: &Sending, place: &FixIn) -> Result<()> {
         let fix = PullFix {
             number: seen.pull.number,
             url: seen.pull.url.clone(),
@@ -315,7 +320,7 @@ impl Core {
         };
         let recorded = told::recorded(&fix);
         let origin = Origin {
-            filled: Some(told::told(&seen.pull, &seen.head, sending)),
+            filled: Some(told::told(&seen.pull, &seen.head, sending, place)),
             pull_fix: Some(fix),
             ..Origin::default()
         };

@@ -50,10 +50,17 @@
 //! group's task once, measured without its members' worktrees, which are listed under their
 //! repositories (`usage.rs`).
 //!
+//! The group's task's panel has a section for each member: its changes, commit, push, pull
+//! request and checks, each by that repository's own git and `gh` as its own task's are, and
+//! following the branch its worktree is on. A member's pull request links its siblings' in its
+//! description, and its news reaches the group's task's sessions, naming its repository
+//! (`pulls.rs`). Checkpoints, rewinds and `start_task` do not take a group yet.
+//!
 //! [`Paths::group_member`]: crate::Paths::group_member
 //! [`REMOVED`]: crate::tasks::REMOVED
 
 mod making;
+mod pulls;
 mod removing;
 mod setting_up;
 
@@ -61,6 +68,8 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
+pub(crate) use pulls::FixIn;
+pub use pulls::{LinkOutcome, SiblingLink};
 pub(crate) use setting_up::GroupSetup;
 
 use crate::Core;
@@ -269,6 +278,16 @@ impl Core {
     }
 }
 
+/// The folder of member task `task`'s worktree in its group's task's folder: its repository's
+/// name, as `making.rs` names it.
+pub(crate) fn folder_of(task: &Task, repository: &str) -> String {
+    let folder = task.worktree_path.file_name();
+    folder.map_or_else(
+        || repository.to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// What the agent of a group's task's session is told in place of the guidance about a task's
 /// branch and worktree (`publish::worktree_instructions`): it works in a folder that holds a
 /// worktree of each of `members`, each named with its repository and branch, and keeps each
@@ -277,14 +296,11 @@ pub(crate) fn instructions(members: &[MemberTask]) -> String {
     let listed: Vec<String> = members
         .iter()
         .map(|member| {
-            let folder = member.task.worktree_path.file_name();
-            let folder = folder.map_or_else(
-                || member.repository.clone(),
-                |name| name.to_string_lossy().into_owned(),
-            );
             format!(
-                "- `{folder}/`: a worktree of the repository `{}`, on the branch `{}`",
-                member.repository, member.task.branch
+                "- `{}/`: a worktree of the repository `{}`, on the branch `{}`",
+                folder_of(&member.task, &member.repository),
+                member.repository,
+                member.task.branch
             )
         })
         .collect();
@@ -312,8 +328,10 @@ To look at another branch or a pull request, read it where it is, in the worktre
 repository: `git fetch` it, then `git show <ref>:<path>`, `git diff`, `git log` or \
 `gh pr diff`.
 
-Swarmed shows each repository's changes, commits and pull request in its own task, listed \
-under that repository.
+This task's panel in Swarmed shows each repository's changes, commits, pull request and \
+checks, a section for each, and that repository's own task, listed under it, does too. When you \
+open a pull request in one of these repositories, link the others' pull requests in its \
+description. News of their pull requests may come to you here, each naming its repository.
 
 Swarmed's `start_task` tool does not take a group yet: when something needs a branch of its own \
 (a separate change, a fix to another pull request, a fresh start from the base), ask the user to \
@@ -370,6 +388,16 @@ mod tests {
             told.contains("`start_task` tool does not take a group"),
             "{told}"
         );
+        // Its panel shows each repository, and it links and hears of their pull requests.
+        let panel = "This task's panel in Swarmed shows each repository's changes, commits, \
+                     pull request and checks, a section for each";
+        assert!(told.contains(panel), "{told}");
+        assert!(
+            told.contains("link the others' pull requests in its description"),
+            "{told}"
+        );
+        assert!(told.contains("each naming its repository"), "{told}");
+        assert!(!told.contains("listed under that repository"), "{told}");
         assert!(!told.contains('\u{2014}'), "no em dash: {told}");
     }
 }

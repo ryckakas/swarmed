@@ -433,14 +433,15 @@ impl Core {
     /// A title and description to start the task's pull request from: its commits. For a
     /// task started for an issue, the description closes or names it (`Closes #12`,
     /// `Fixes ENG-123`, `Jira: TEAM-12`), and a Jira issue's key is in the title
-    /// (`issues/closing.rs`).
+    /// (`issues/closing.rs`). A member of a group's task's ends linking its siblings' pull
+    /// requests as kept (`groups/pulls.rs`).
     pub async fn task_pull_draft(&self, project: &str, name: &str) -> Result<PullDraft> {
         let (_, task) = self.repo_task(project, name)?;
         let range = format!("{}..HEAD", task.base_ref);
         let log = ["log", "--reverse", "--format=%s%x1f%b%x1e", &range];
         let log = git::git(&task.worktree_path, &log).await?;
         let draft = draft_from(&commits_in(&log), &task.name);
-        Ok(for_issue(&draft, &task))
+        self.siblings_linked(&task, for_issue(&draft, &task))
     }
 
     /// A title and a description for the task's pull request, written from its commits and
@@ -450,7 +451,8 @@ impl Core {
     /// model that titles sessions, on the task's account (`accounts.rs`). A repository's own
     /// pull request template is filled in. For
     /// a task started for an issue, the writer is told so, and the description closes or names
-    /// it, as [`Core::task_pull_draft`]'s does.
+    /// it, as [`Core::task_pull_draft`]'s does; a member's links its siblings' pull requests,
+    /// as that one's does too.
     pub async fn task_pull_message(
         &self,
         project: &str,
@@ -488,7 +490,7 @@ impl Core {
         let draft = draft
             .ok_or_else(|| refused("no pull request text came back: is the agent signed in?"))?;
         // Kept even where the writer left it out: the task's issue closes with its merge.
-        Ok(for_issue(&draft, &task))
+        self.siblings_linked(&task, for_issue(&draft, &task))
     }
 
     /// Opens a pull request for the branch a task's worktree is on into the task's base, with

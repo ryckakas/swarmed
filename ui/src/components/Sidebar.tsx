@@ -87,7 +87,7 @@ import { Incubating } from "./Incubating";
 import { showTaskIssue } from "./IssuePart";
 import { NewGroupDialog } from "./NewGroupDialog";
 import { ProviderMark } from "./ProviderMark";
-import { PullBadge } from "./PullRequest";
+import { MemberPullBadges, PullBadge } from "./PullRequest";
 import { RoleChip } from "./Role";
 import { StatusMark, SubAgentMark } from "./StatusMark";
 import { useRowDrag } from "./useRowDrag";
@@ -559,6 +559,7 @@ function DoneTaskGroup({ project, task, kind }: { project: string; task: Task; k
                             <MemberBadge task={task} />
                             <IssueBadge project={project} task={task} />
                             <PullBadge project={project} task={task} />
+                            {kind === "group" && <MemberPullBadges task={task} />}
                         </>
                     }
                 >
@@ -661,7 +662,8 @@ function TaskGroup({
  * What a task's row shows by itself, the least lasting first: a note that holds something, which
  * a narrow sidebar leaves to the pointer beside the badges (#500), so that the badges stay put
  * when it comes; the browser's badge while it runs; then, on a member task, the group task it
- * belongs to; then the issue and the pull request, which only a repository's task has.
+ * belongs to; then the issue and the pull request, which only a repository's task has; on a
+ * group's task, each member's pull request, by its repository.
  */
 function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const repository = kind === "repository";
@@ -672,6 +674,7 @@ function TaskShown({ project, task, kind }: { project: string; task: Task; kind:
             <MemberBadge task={task} />
             {repository && <IssueBadge project={project} task={task} />}
             {repository && <PullBadge project={project} task={task} />}
+            {kind === "group" && <MemberPullBadges task={task} />}
         </>
     );
 }

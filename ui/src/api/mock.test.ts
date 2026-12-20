@@ -2188,14 +2188,14 @@ describe("the mock's pull request news sent by itself", () => {
             type: "pull_changed",
             change: { kind: "conflicts" },
         });
-        const both = await api.taskPullFailure("bonsai-lint", "issue-57");
+        const both = await api.taskPullFailure("bonsai-lint", "issue-57", null);
         expect(both).toContain("These checks failed on pull request #96");
         expect(both).toContain('its base, <github_data field="pull.base">main</github_data>.');
         expect(both).toMatch(/how you resolved the conflicts\. Do not push\.$/);
-        const alone = await api.taskPullFailure("storefront", "shop-142");
+        const alone = await api.taskPullFailure("storefront", "shop-142", null);
         expect(alone).toContain("On pull request #415");
         expect(alone).not.toContain("These checks failed");
-        await expect(api.taskPullFailure("bonsai-lint", "rule-docs")).rejects.toThrow(
+        await expect(api.taskPullFailure("bonsai-lint", "rule-docs", null)).rejects.toThrow(
             "no check of #90 failed, and it does not conflict",
         );
     });

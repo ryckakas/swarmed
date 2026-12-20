@@ -5,15 +5,18 @@ import {
     doneSaid,
     doneShownFor,
     doneTasks,
+    offersGroupPutAway,
     offersPutAway,
     openTasks,
     putAwayBesidePull,
     putAwayDoes,
     putAwayInsteadSaid,
+    putAwayOfferSaid,
     removedIds,
     removedSaid,
     removeWarning,
 } from "./putAway";
+import { wordsFor } from "./wording";
 
 const DAY = 86_400;
 const NOW = 1_800_000_000;
@@ -60,6 +63,38 @@ describe("offersPutAway", () => {
     it("offers nothing for an open pull request, or none", () => {
         expect(offersPutAway(task("one"), { state: "open" } as Pull)).toBe(false);
         expect(offersPutAway(task("one"), null)).toBe(false);
+    });
+});
+
+describe("offersGroupPutAway and putAwayOfferSaid", () => {
+    const open = { state: "open" } as Pull;
+    const words = wordsFor("plain");
+
+    it("offers a group task once every member's pull request merged, until it is put away", () => {
+        expect(offersGroupPutAway(task("checkout"), [merged, merged])).toBe(true);
+        expect(offersGroupPutAway(task("checkout", { at: NOW, why: "hand" }), [merged])).toBe(
+            false,
+        );
+        expect(putAwayOfferSaid(task("checkout"), null, [merged, merged], words)).toBe(
+            "Every pull request merged. Put this task away?",
+        );
+    });
+
+    it("offers nothing while a member's is open or missing, or with no members", () => {
+        expect(offersGroupPutAway(task("checkout"), [merged, open])).toBe(false);
+        expect(offersGroupPutAway(task("checkout"), [merged, null])).toBe(false);
+        expect(offersGroupPutAway(task("checkout"), [])).toBe(false);
+        expect(putAwayOfferSaid(task("checkout"), null, [merged, null], words)).toBeNull();
+    });
+
+    it("says a task's own merged pull request as before", () => {
+        expect(putAwayOfferSaid(task("one"), merged, [], words)).toBe(
+            "Its pull request merged. Put this task away?",
+        );
+        expect(putAwayOfferSaid(task("one"), merged, [], wordsFor("colony"))).toBe(
+            "Its offering merged. Put this brood away?",
+        );
+        expect(putAwayOfferSaid(task("one"), open, [], words)).toBeNull();
     });
 });
 

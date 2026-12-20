@@ -378,8 +378,20 @@ struct Lives {
     task: Option<String>,
     /// "repository / task", or a chat's name alone; empty if neither is there.
     place: String,
-    /// Whether its repository is muted (`muting.rs`). Never for a chat.
+    /// Whether its repository is muted (`muting.rs`). Never for a chat. The session's home
+    /// decides: in a group's task's session, news of a member's pull request is told unless the
+    /// group is muted, whether or not the member's repository is.
     muted: bool,
+    /// For news of a pull request in a group's task's session, the repository it is of
+    /// (`groups/pulls.rs`); none in any other session, where it is the task's own.
+    pull_repository: Option<String>,
+}
+
+/// What a notice calls a task's pull request numbered `number`: `login #12`, or with the
+/// repository it is of, in a group's task's session, `login api#12`.
+fn pull_words(task: &str, repository: Option<&str>, number: u64) -> String {
+    let repository = repository.unwrap_or_default();
+    format!("{task} {repository}#{number}")
 }
 
 /// The title and body of a notice of `session`, which `event` happened to, said `heading` with
@@ -391,9 +403,12 @@ fn session_words(
     heading: &str,
     detail: &str,
 ) -> (String, String) {
-    // A pull request is the task's, whichever session it is recorded in.
+    // A pull request is the task's, whichever session it is recorded in; in a group's task's,
+    // one of its members'.
     let pull = match (&event.event, &lives.task) {
-        (AgentEvent::PullChanged { number, .. }, Some(task)) => Some(format!("{task} #{number}")),
+        (AgentEvent::PullChanged { number, .. }, Some(task)) => {
+            Some(pull_words(task, lives.pull_repository.as_deref(), *number))
+        }
         _ => None,
     };
     let name = match &pull {
@@ -558,9 +573,12 @@ impl Core {
         let Some(level) = level_of(&settings, kind) else {
             return Ok(None);
         };
-        let lives = self.lives(&session)?;
+        let mut lives = self.lives(&session)?;
         if lives.muted {
             return Ok(None);
+        }
+        if let AgentEvent::PullChanged { url, .. } = &event.event {
+            lives.pull_repository = self.pull_repository_of(&session, url)?;
         }
         let Some(loudness) = loudness_at(level, &settings.notify_sound) else {
             return Ok(None);
@@ -573,6 +591,25 @@ impl Core {
             title,
             body,
         }))
+    }
+
+    /// The repository news of pull request `url` in session `id` names, as its notice does: in
+    /// a group's task's session, the member's whose pull request it is; none in any other,
+    /// whose news is of its own task's pull request.
+    pub fn pull_repository_in(&self, id: i64, url: &str) -> Result<Option<String>> {
+        let session = self.session(id)?;
+        self.pull_repository_of(&session, url)
+    }
+
+    /// The repository pull request `url` is of, for news of it in `session`: one of its group's
+    /// task's members, for a group's task's session; none for any other.
+    fn pull_repository_of(&self, session: &Session, url: &str) -> Result<Option<String>> {
+        // Let go of the store before asking more of it.
+        let task = self.store().task_by_id(session.task_id)?;
+        match task {
+            Some(task) => self.news_repository(&task, url),
+            None => Ok(None),
+        }
     }
 
     /// Where `session` lives, for a notice of it: its task and repository, if they are there.
@@ -592,6 +629,7 @@ impl Core {
             task: task.map(|task| task.name),
             place,
             muted: muted(project.as_ref()),
+            pull_repository: None,
         })
     }
 }
@@ -732,6 +770,12 @@ mod tests {
 
     fn event_of(event: AgentEvent) -> SessionEvent {
         self::event(None, event)
+    }
+
+    #[test]
+    fn a_pull_request_in_a_group_tasks_session_names_its_repository() {
+        assert_eq!(pull_words("login", None, 142), "login #142");
+        assert_eq!(pull_words("login", Some("api"), 12), "login api#12");
     }
 
     const LOUD: Loudness = Loudness::Quiet;

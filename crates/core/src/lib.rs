@@ -196,7 +196,7 @@ pub use github_mentions::{
     FRESH_EVERY, GITHUB_LISTED, GitHubItem, GitHubItems, GitHubKind, GitHubState,
     MENTIONED_ON_GITHUB, with_github,
 };
-pub use groups::{Group, MemberTask};
+pub use groups::{Group, LinkOutcome, MemberTask, SiblingLink};
 pub use guides::{
     Guide, GuidePlace, GuideStop, GuideWriter, LineRange, MechanicalGroup, MechanicalKind,
 };

@@ -3,10 +3,11 @@
 // in a group (a group task) is a folder with sessions, as a chat is; each member repository gets
 // an ordinary task, its member task, whose worktree is in that folder and whose `group_task` is
 // the group task's id. Member tasks are listed under their own repositories, and the core
-// refuses to remove, put away or bring back one alone: that goes through its group task. Pure,
-// so it can be tested.
+// refuses to remove, put away or bring back one alone: that goes through its group task. A group
+// task's panel shows each member's changes, commits and pull request, a card each, and its
+// session hears of the members' pull requests, naming the repository. Pure, so it can be tested.
 
-import type { Project, RemoveTarget, Task } from "./api/types";
+import type { Project, Pull, RemoveTarget, SiblingLink, Task } from "./api/types";
 import { setupState } from "./setup";
 import type { Words } from "./wording";
 
@@ -131,7 +132,7 @@ export function throughGroupTask(
     return { project: target.project, task: target.task ?? task };
 }
 
-/** What a group task's Repositories section shows of one member. */
+/** What a group task's panel shows of one member, at the top of its card. */
 export interface MemberRow {
     repository: string;
     task: string;
@@ -167,7 +168,7 @@ export function memberSetupSaid(task: Pick<Task, "setup" | "setting_up" | "setup
     }
 }
 
-/** The rows of group task `taskId`'s Repositories section, one per member, in the group's order. */
+/** What group task `taskId`'s panel shows of each member, in the group's order. */
 export function memberRows(projects: Project[], taskId: number): MemberRow[] {
     return membersOf(projects, taskId).map((member) => {
         const { repository, task } = member;
@@ -247,4 +248,133 @@ export function namesSaid(names: string[]): string {
 /** What a group's row says under the pointer: what it is and which repositories it names. */
 export function groupSaid(group: Pick<Project, "name" | "members">, words: Words): string {
     return `The ${words.terms.group} ${group.name}: ${group.members.join(", ")}`;
+}
+
+/** The pull requests of the window, by task id, as the store keeps them (`pulls`). */
+export type PullsByTask = Record<number, Pull | null>;
+
+/** The pull request of each member of group task `taskId`, as last read, in the group's order. */
+export function memberPulls(
+    projects: Project[],
+    pulls: PullsByTask,
+    taskId: number,
+): (Pull | null)[] {
+    return membersOf(projects, taskId).map(({ task }) => pulls[task.id] ?? null);
+}
+
+/** A pull request as a group names it, by its repository: "storefront#421". */
+export function pullNamed(repository: string, number: number): string {
+    return `${repository}#${number}`;
+}
+
+/** A sibling of a member task, with its pull request. */
+export interface SiblingPull {
+    repository: string;
+    task: Task;
+    pull: Pull;
+}
+
+/**
+ * The open pull requests of member task `task`'s siblings, as last read, in the group's order:
+ * those a new one of its own is linked from. None for a task that is no member.
+ */
+export function openSiblingPulls(
+    projects: Project[],
+    pulls: PullsByTask,
+    task: Pick<Task, "id" | "group_task">,
+): SiblingPull[] {
+    if (task.group_task === null) {
+        return [];
+    }
+    return membersOf(projects, task.group_task).flatMap(({ repository, task: sibling }) => {
+        const pull = pulls[sibling.id] ?? null;
+        return sibling.id !== task.id && pull?.state === "open"
+            ? [{ repository: repository.name, task: sibling, pull }]
+            : [];
+    });
+}
+
+/** The box that links a new pull request from its siblings': "Link it from api#12 and web#7 too". */
+export function linkSiblingsSaid(siblings: SiblingPull[]): string {
+    const named = siblings.map(({ repository, pull }) => pullNamed(repository, pull.number));
+    return `Link it from ${namesSaid(named)} too`;
+}
+
+/**
+ * What is said once a new pull request could not be linked from some of its siblings', each
+ * with `gh`'s words; `null` when none failed.
+ */
+export function linkFailuresSaid(links: SiblingLink[], words: Words): string | null {
+    const failed = links.filter((link) => link.outcome === "failed");
+    if (failed.length === 0) {
+        return null;
+    }
+    const each = failed.map((link) => {
+        const named = pullNamed(link.repository, link.number);
+        return link.why ? `${named} (${link.why})` : named;
+    });
+    return `The ${words.terms.pullRequest} is open, but it could not be linked from ${namesSaid(each)}.`;
+}
+
+/**
+ * What is said once a new pull request opened, but linking it from its siblings' was refused as
+ * a whole, with the core's words.
+ */
+export function linkRefusedSaid(why: string, words: Words): string {
+    return `The ${words.terms.pullRequest} is open, but it could not be linked from its siblings: ${why}`;
+}
+
+/**
+ * The member of group task `taskId` whose pull request, as last read, is at `url`: the one a line
+ * of the group task's session about that pull request is of. `null` if none is.
+ */
+export function memberWithPull(
+    projects: Project[],
+    pulls: PullsByTask,
+    taskId: number,
+    url: string,
+): MemberTask | null {
+    return membersOf(projects, taskId).find(({ task }) => pulls[task.id]?.url === url) ?? null;
+}
+
+/** Whose pull request a line of a session's news is of, as last read. */
+export interface PullNewsOf {
+    /** The repository and the task whose pull request it is: a member's, in a group task's session. */
+    project: string;
+    task: Task;
+    /** In a group task's session, the member's repository, which names the pull request; else `null`. */
+    repository: string | null;
+    pull: Pull | null;
+}
+
+/**
+ * The repository a pull request's address names: `storefront` of
+ * `https://github.com/example/storefront/pull/421`. `null` for an address of no such shape.
+ */
+export function repositoryOfPull(url: string): string | null {
+    return /^https?:\/\/[^/]+\/[^/]+\/([^/]+)\/pull\/\d+/.exec(url)?.[1] ?? null;
+}
+
+/**
+ * Whose pull request the line about the one at `url` in a session of task `home` is of: in a
+ * group task's session, the member's whose pull request is at that address; else the task's own.
+ * In a group task's session, news of a pull request no member keeps is still named by the
+ * repository its address names, as the core's notice names it.
+ */
+export function pullNewsOf(
+    projects: Project[],
+    pulls: PullsByTask,
+    home: { project: Project; task: Task },
+    url: string,
+): PullNewsOf {
+    const { group } = home.project;
+    const member = group ? memberWithPull(projects, pulls, home.task.id, url) : null;
+    if (member) {
+        const { repository, task } = member;
+        const pull = pulls[task.id] ?? null;
+        return { project: repository.name, task, repository: repository.name, pull };
+    }
+    const { project, task } = home;
+    const repository = group ? repositoryOfPull(url) : null;
+    return { project: project.name, task, repository, pull: pulls[task.id] ?? null };
 }

@@ -17,6 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **A group task's pull requests together.** A group task's panel has a section for each
+  repository, with its commit, push and pull request and that pull request's checks, by that
+  repository's own git and `gh`; its Changes tab picks a repository by name, and the group task's
+  row shows each repository's pull request badge. A member's pull request is drafted linking its
+  siblings' pull requests, and opening one adds its link to each sibling's open one too, unless
+  you untick it (`swarmed task pr --no-link-siblings`). News of each repository's pull request
+  reaches the session you wrote to last of the member's and the group task's, its notification
+  naming the repository (`login api#12`), and with Send failures and reviews on, that agent is
+  told which repository's worktree to fix it in. `swarmed task pull <group> <task>` prints every
+  member's pull request.
 - **Read a task's files in the window, and comment on any line.** Pressing a file in the Files
   tab shows it in the task panel, its lines numbered and its code coloured as code blocks are; a
   long file is cut as a diff is, an image is drawn, and anything else is said in words. The icon

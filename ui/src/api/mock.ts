@@ -52,7 +52,11 @@ import {
     groupsPutAway,
     groupsRemoval,
     groupTaskMake,
+    MEMBER_CHECK_FAILS_AFTER,
+    MemberPublishing,
+    membersPublishing,
     sampleGroupAdd,
+    sampleMemberCheckFailed,
 } from "./mockGroups";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
@@ -232,7 +236,10 @@ import type {
 // those repositories (`mockGroups.ts`): its fsum member holds uncommitted work, so removing it is
 // refused until forced; a member task cannot be removed, put away or brought back alone; and a
 // task started in a group sets each member up as its repository does, fsum's killed the first
-// time, which leaves the group's task failed, naming fsum. `/btw <question>` in any
+// time, which leaves the group's task failed, naming fsum. Its panel has a card for each
+// member: storefront's branch is pushed with a pull request open, #421, whose running check
+// fails 20 seconds after the group is added, said in the group task's session; fsum's has no
+// pull request, and opening one links it from #421. `/btw <question>` in any
 // session's box, or ⌘;, asks on the side (`mockSide.ts`): the scripted agent answers after a
 // second and a half with what was asked and the session's last message, a question with `fail`
 // in it is refused, and Keep as a fork makes a fork that ends with the side chat. In plan mode
@@ -2946,9 +2953,10 @@ function sampleChecksFailed(pull: Pull, failed: Check[]): string[] {
 /**
  * What the core puts into the message box for what holds a task's pull request back, as
  * `failure_message` words it: its failed checks with a sample log, then a conflict with its base
- * while it is open. Refused when neither.
+ * while it is open, to fix in `place`, the worktree the agent it is meant for reaches it in.
+ * Refused when neither.
  */
-function sampleFailure(pull: Pull): string {
+function sampleFailure(pull: Pull, place = "this worktree"): string {
     const failed = pull.checks.filter((check) => check.outcome === "failed");
     const conflicts = pull.conflicts && pull.state === "open";
     if (failed.length === 0 && !conflicts) {
@@ -2960,10 +2968,10 @@ function sampleFailure(pull: Pull): string {
             : [`On pull request #${pull.number} (${pull.url}):`];
     const ending =
         failed.length === 0
-            ? "Merge it in this worktree, and tell me what you changed and how you resolved the conflicts."
+            ? `Merge it in ${place}, and tell me what you changed and how you resolved the conflicts.`
             : conflicts
-              ? "Find out why the checks fail, fix the cause and merge the base in this worktree, and tell me what you changed and how you resolved the conflicts."
-              : "Find out why they fail, fix the cause in this worktree, and tell me what you changed.";
+              ? `Find out why the checks fail, fix the cause and merge the base in ${place}, and tell me what you changed and how you resolved the conflicts.`
+              : `Find out why they fail, fix the cause in ${place}, and tell me what you changed.`;
     return [
         ...(conflicts ? [SAMPLE_DATA_NOTE, ""] : []),
         ...checks,
@@ -3336,9 +3344,21 @@ class MockAgent {
         }
     }
 
-    /** A task's pull request as the core last read it. */
-    pullOf(name: string): Pull | null {
-        return this.tasks().find((task) => task.name === name)?.pull ?? null;
+    /**
+     * A task's pull request as the core last read it, of the task called `name` in `project`, or
+     * in any repository: a group's members share their task's name.
+     */
+    pullOf(name: string, project?: string): Pull | null {
+        return this.taskNamed(name, project)?.pull ?? null;
+    }
+
+    /** The task called `name`, of `project` if one is named. */
+    private taskNamed(name: string, project?: string): Task | undefined {
+        const tasks =
+            project === undefined
+                ? this.tasks()
+                : (this.projects.find((one) => one.name === project)?.tasks ?? []);
+        return tasks.find((task) => task.name === name);
     }
 
     /** The pull request a sample task opens: the one the sample data has open already. */
@@ -3350,18 +3370,31 @@ class MockAgent {
         return pull;
     }
 
-    /** What the core puts into the message box for a task's failed checks. */
-    pullFailure(name: string): string {
-        const pull = this.pullOf(name);
-        if (pull === null) {
+    /**
+     * What the core puts into the message box for a task's failed checks, for the agent of
+     * `session`: a member's, fixed in its own worktree from one of its own sessions, and from
+     * the group task's in the member's repository's folder, named.
+     */
+    pullFailure(name: string, project?: string, session: number | null = null): string {
+        const task = this.taskNamed(name, project);
+        const pull = task?.pull ?? null;
+        if (!task || pull === null) {
             throw new Error(`\`${name}\` has no pull request`);
         }
-        return sampleFailure(pull);
+        const own = session === null || task.sessions.some((one) => one.id === session);
+        const repository = this.projects.find((one) => one.id === task.project_id)?.name;
+        if (own || task.group_task === null || repository === undefined) {
+            return sampleFailure(pull);
+        }
+        return sampleFailure(
+            pull,
+            `the \`${repository}\` repository's worktree, \`${repository}/\``,
+        );
     }
 
     /** What a task's failed checks reported, read a moment after it is asked, as from GitHub. */
-    async pullCheckSummaries(name: string): Promise<Check[]> {
-        const pull = this.pullOf(name);
+    async pullCheckSummaries(name: string, project?: string): Promise<Check[]> {
+        const pull = this.pullOf(name, project);
         if (pull === null) {
             throw new Error(`\`${name}\` has no pull request`);
         }
@@ -4342,7 +4375,23 @@ class MockAgent {
                 addSampleGroup(this.groups);
             }
             this.announce({ type: "tree_changed" });
+            setTimeout(() => this.memberCheckFails(), MEMBER_CHECK_FAILS_AFTER);
         }, PACE * 2);
+    }
+
+    /**
+     * The sample group's storefront member's running check fails, as the core's follower would
+     * find it: the reading goes to every window, and what changed is recorded in the group
+     * task's session, which names the repository.
+     */
+    private memberCheckFails() {
+        const news = sampleMemberCheckFailed(this.projects);
+        if (news) {
+            const { taskId, pull, sessionId, change } = news;
+            this.tell(0, { type: "pull_read", task_id: taskId, pull }, null);
+            const { number, url } = pull;
+            this.publish(sessionId, { type: "pull_changed", number, url, change }, null);
+        }
     }
 
     private restyle(id: number, out: boolean, done: AgentEvent) {
@@ -5936,6 +5985,7 @@ export function createMockApi(): Api {
     };
     const groupHost = sampleGroupHost(agent, () => settings.branch_prefix);
     agent.groups = groupHost;
+    const memberPublishing = new MemberPublishing(() => agent.projects);
     const taskSetup = taskSetupApi(setups, {
         projects: () => agent.projects,
         make: async (projectName, name, branch, choice, accountChoice) => {
@@ -6099,37 +6149,41 @@ export function createMockApi(): Api {
         ...stackApi(() => agent.projects),
         ...cloudApi(() => agent.projects),
         ...taskSetup,
-        taskUnpublished: (_project, name) => {
-            const own = tasks().find((task) => task.name === name)?.branch;
-            return sampleUnpublished(name, own ?? `you/${name}`);
-        },
+        // A group's members publish each in its own repository (`mockGroups.ts`).
+        ...membersPublishing(memberPublishing, {
+            taskUnpublished: (_project, name) => {
+                const own = tasks().find((task) => task.name === name)?.branch;
+                return sampleUnpublished(name, own ?? `you/${name}`);
+            },
+            taskPullMessage: async () => {
+                await new Promise((done) => setTimeout(done, 900));
+                return {
+                    title: "fix: stop the redirect loop after login",
+                    body: "**Logging in no longer loops back to the login page.**\n\n## Problem\n\n`next` could point at `/login` itself.\n\n## Change\n\n- Reject a `next` that leads back to the login page.\n- Fall back to the dashboard.",
+                };
+            },
+            taskCommit: async () => undefined,
+            taskPush: async () => undefined,
+            taskPullDraft: async () => SAMPLE_DRAFT,
+            taskPullCreate: async () => agent.pullOpened(),
+            taskChanges: sampleChanges,
+            taskDiff: sampleDiff,
+        }),
         taskCommitMessage: async () => {
             await new Promise((done) => setTimeout(done, 900));
             return "feat: show how long each turn took\n\nThe transcript only said that a turn had ended.";
         },
-        taskPullMessage: async () => {
-            await new Promise((done) => setTimeout(done, 900));
-            return {
-                title: "fix: stop the redirect loop after login",
-                body: "**Logging in no longer loops back to the login page.**\n\n## Problem\n\n`next` could point at `/login` itself.\n\n## Change\n\n- Reject a `next` that leads back to the login page.\n- Fall back to the dashboard.",
-            };
-        },
-        taskCommit: async () => undefined,
-        taskPush: async () => undefined,
         taskSwitch: async (_project, name, branch) => {
             switchedTo.set(name, branch);
         },
-        taskPullDraft: async () => SAMPLE_DRAFT,
-        taskPullCreate: async () => agent.pullOpened(),
-        taskPull: async (_project, name) => agent.pullOf(name),
-        taskPullFailure: async (_project, name) => agent.pullFailure(name),
-        taskPullCheckSummaries: (_project, name) => agent.pullCheckSummaries(name),
+        taskPull: async (project, name) => agent.pullOf(name, project),
+        taskPullFailure: async (project, name, session) =>
+            agent.pullFailure(name, project, session),
+        taskPullCheckSummaries: (project, name) => agent.pullCheckSummaries(name, project),
         taskPullOpen: async () => undefined,
         taskPullFixes: async (_project, name) => agent.pullFixes.stands(name, secondsNow()),
         taskPullResume: async (_project, name) => agent.pullResume(name),
         ...mergeApi(agent),
-        taskChanges: sampleChanges,
-        taskDiff: sampleDiff,
         ...taskVersionsApi(),
         ...turnsApi(),
         taskOpenEditor: async () => undefined,
