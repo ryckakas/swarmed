@@ -1016,6 +1016,10 @@ fn the_ui_can_deny_interrupt_and_remove() {
     app.ok("session_interrupt", json!({ "id": id }));
     let stopped = |e: &Value| e["type"] == "turn_done" && e["is_error"] == true;
     wait_for(&app, id, "the interrupted turn's end", stopped);
+    // The settings changed during the turn, so its end stops the agent to start it again with
+    // them, just after the end is told: asked before it has gone, the usage would be asked of
+    // an agent on its way out.
+    agent_gone(&app, id);
     assert_eq!(app.ok("status_line", json!({ "id": id })), json!(null));
     usage_asked(&app, id);
     remote_control(&app, id);
