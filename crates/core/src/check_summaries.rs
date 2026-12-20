@@ -130,7 +130,7 @@ fn check_run_id(url: &str) -> Option<&str> {
 
 /// Whether `c` turns the direction text is drawn in, which can make a line read otherwise than
 /// it is written.
-fn turns_direction(c: char) -> bool {
+pub(crate) fn turns_direction(c: char) -> bool {
     matches!(
         c,
         '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'

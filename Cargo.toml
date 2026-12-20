@@ -84,6 +84,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = "1.54.1"
 toml = "1.2.1"
+url = "2.5.9"
 
 # The same lint policy as bonsai-lint. Group lints carry a lower priority so the individual
 # entries below can override them.

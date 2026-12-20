@@ -62,6 +62,7 @@ mod issues;
 mod layouts;
 mod leftovers;
 mod lenient;
+mod links;
 mod marks;
 pub mod mcp;
 mod mcp_codex;
@@ -211,6 +212,9 @@ pub use issues::{
 pub use layouts::{
     Colour, Colours, CustomLayout, LayoutBase, LevelColours, SidebarLevel, SidebarLevels,
     StatusColours, StatusLine, TextSizes, layout_schema,
+};
+pub use links::{
+    Link, LinkOpened, LinkTarget, MAX_LINK_BYTES, MAX_LINK_TEXT_CHARS, ParsedLink, parse_link,
 };
 pub use marks::{MAX_MARK_LABEL_CHARS, Mark, MarkColour};
 pub use mcp_own::{McpServerInput, McpServerView};

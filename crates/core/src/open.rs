@@ -205,6 +205,8 @@ mod tests {
             "file:///etc/passwd",
             "-a Calculator",
             "vscode://x",
+            // A link into Swarmed is the system's to hand to the app, never a conversation's.
+            "swarmed://session/1",
             "",
             "javascript:1",
         ] {
