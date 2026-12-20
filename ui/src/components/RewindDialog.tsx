@@ -21,6 +21,7 @@ import {
     toolsSaid,
     turnsCounted,
     turnsGoing,
+    worktreesSaid,
 } from "../rewind";
 import { type Rewinding, useStore } from "../store";
 import { findSession } from "../tree";
@@ -382,10 +383,11 @@ function RewindChoices(props: {
 }) {
     const { check, members, files, onFiles } = props;
     const words = useWords();
-    const { push, pullRequest, worktree } = words.terms;
+    const { push, pullRequest } = words.terms;
     const filesOut = check.files_refused;
     const group = members !== null;
     const commits = commitsSaid(check.commits_since, words.terms, group);
+    const where = worktreesSaid(words.terms, group);
     return (
         <>
             <fieldset className="rewind-ways">
@@ -412,8 +414,8 @@ function RewindChoices(props: {
                         onChange={() => onFiles(true)}
                     />
                     <span>
-                        <strong>Conversation and files</strong>: the {worktree} goes back to how it
-                        was before this message, and the files can be put back afterwards.
+                        <strong>Conversation and files</strong>: {where.goesBack} goes back to how
+                        it was before this message, and the files can be put back afterwards.
                     </span>
                 </label>
             </fieldset>
@@ -426,7 +428,7 @@ function RewindChoices(props: {
                 <p className="aside rewind-files-out">The files cannot go back: {filesOut}.</p>
             )}
             <p className="aside rewind-aside">
-                {commits ?? commitsStaySaid(words.terms, group)} Nothing outside the {worktree}{" "}
+                {commits ?? commitsStaySaid(words.terms, group)} Nothing outside {where.outside}{" "}
                 comes back: {withArticle(push)}, {withArticle(pullRequest)}, a database, a package
                 installed elsewhere. Files git ignores are left as they are.
             </p>

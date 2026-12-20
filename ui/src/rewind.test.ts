@@ -19,8 +19,10 @@ import {
     turnsCounted,
     turnsGoing,
     withEdited,
+    worktreesSaid,
 } from "./rewind";
 import { NO_DRAFT } from "./sending";
+import { wordsFor } from "./wording";
 
 const user = (text: string): AgentEvent => ({ type: "user_message", text });
 const rewound = (to: number): AgentEvent => ({ type: "rewound", to });
@@ -110,6 +112,23 @@ describe("taking a session back", () => {
         expect(commitsStaySaid(plain, true)).toBe(
             "Any commit stays on its repository's branch: only the files go back.",
         );
+    });
+
+    it("names the worktree the files go back in, or each repository's for a group task", () => {
+        const plain = wordsFor("plain").terms;
+        expect(worktreesSaid(plain, false)).toEqual({
+            goesBack: "the worktree",
+            outside: "the worktree",
+        });
+        expect(worktreesSaid(plain, true)).toEqual({
+            goesBack: "each repository's worktree",
+            outside: "the repositories' worktrees",
+        });
+        const colony = wordsFor("colony").terms;
+        expect(worktreesSaid(colony, true)).toEqual({
+            goesBack: "each colony's cell",
+            outside: "the colonies' cells",
+        });
     });
 });
 

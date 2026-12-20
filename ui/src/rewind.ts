@@ -162,6 +162,37 @@ export function commitsStaySaid(terms: CommitTerms, group: boolean): string {
         : `Any ${terms.commit} stays on the ${terms.branch}: only the files go back.`;
 }
 
+/** How a repository and a worktree are called, in the style's words. */
+export interface WorktreeTerms {
+    repository: string;
+    repositories: string;
+    worktree: string;
+    worktrees: string;
+}
+
+/** Where a rewind takes files back, as the rewind dialog names it. */
+export interface WorktreesSaid {
+    /** What goes back to how it was: "the worktree", "each repository's worktree". */
+    goesBack: string;
+    /** What nothing outside of comes back: "the worktree", "the repositories' worktrees". */
+    outside: string;
+}
+
+/**
+ * Where a rewind takes files back, in the style's words (`terms`): the worktree, or for a group
+ * task's session (`group`) every member's, each repository's own.
+ */
+export function worktreesSaid(terms: WorktreeTerms, group: boolean): WorktreesSaid {
+    if (!group) {
+        const one = `the ${terms.worktree}`;
+        return { goesBack: one, outside: one };
+    }
+    return {
+        goesBack: `each ${terms.repository}'s ${terms.worktree}`,
+        outside: `the ${terms.repositories}' ${terms.worktrees}`,
+    };
+}
+
 /** A turn that taking the session back would drop, as "What goes" lists it. */
 export interface TurnGoing {
     /** The number of the message that began it, counting from 0 every message sent. */
