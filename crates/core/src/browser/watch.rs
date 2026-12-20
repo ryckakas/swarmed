@@ -2,7 +2,8 @@
 //!
 //! Pure: what the tools send and what Chrome answers go in, and the tab acted in comes out.
 //! A command names a tab by the session the tool attached to it with, which Chrome says when
-//! it attaches (`Target.attachedToTarget`) or answers an attach. What counts as acting is what
+//! it attaches (`Target.attachedToTarget`) or answers an attach. On a page's own WebSocket
+//! (`/devtools/page/<id>`), a command names no session and acts in that page. What counts as acting is what
 //! moves or shows the page: going somewhere, input, a picture taken, a tab brought forward or
 //! opened. Reading the page does not, or the pane would jump to every tab a tool looks at as
 //! it connects.
@@ -43,6 +44,14 @@ enum Asked {
 }
 
 impl Watch {
+    /// What one connection to page `page`'s own WebSocket did: a command there names no session
+    /// and acts in that page.
+    pub(crate) fn of_page(page: &str) -> Self {
+        let mut watch = Self::default();
+        watch.pages.insert(String::new(), page.to_string());
+        watch
+    }
+
     /// A message the tool sent: the tab it acts in, if it acts in one.
     pub(crate) fn sent(&mut self, message: &Value) -> Option<String> {
         let method = message.get("method")?.as_str()?;
@@ -195,6 +204,20 @@ mod tests {
         let forward =
             json!({ "id": 6, "method": "Target.activateTarget", "params": { "targetId": "T4" } });
         assert_eq!(watch.sent(&forward), Some("T4".into()));
+    }
+
+    #[test]
+    fn on_a_pages_own_websocket_a_command_without_a_session_acts_in_that_page() {
+        let mut watch = Watch::of_page("T5");
+        let go = json!({ "id": 1, "method": "Page.navigate",
+            "params": { "url": "https://example.com/" } });
+        assert_eq!(watch.sent(&go), Some("T5".into()));
+        let key = json!({ "id": 2, "method": "Input.dispatchKeyEvent" });
+        assert_eq!(watch.sent(&key), Some("T5".into()));
+        let read = json!({ "id": 3, "method": "Runtime.evaluate" });
+        assert_eq!(watch.sent(&read), None);
+        // On the browser's WebSocket, a command without a session acts in no tab.
+        assert_eq!(Watch::default().sent(&go), None);
     }
 
     #[test]

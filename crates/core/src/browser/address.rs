@@ -129,11 +129,12 @@ async fn pass_on(home: Weak<Core>, mut client: TcpStream, task: i64, session: i6
         return;
     };
     chrome.set_nodelay(true).ok();
+    let watch = page_of(&head).map_or_else(Watch::default, |page| Watch::of_page(&page));
     let ends = Ends {
         browser,
         browsers,
         session,
-        watch: Mutex::default(),
+        watch: Mutex::new(watch),
     };
     let upgrade = is_upgrade(&head);
     let mut early = Unframer::default();
@@ -200,6 +201,15 @@ pub(crate) fn refused(head: &[u8]) -> Option<&'static str> {
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
     let here = ["127.0.0.1", "localhost"].contains(&name);
     (!here).then_some("the task's browser answers only for 127.0.0.1")
+}
+
+/// The page a request asks for the WebSocket of (`/devtools/page/<id>`), if it does.
+fn page_of(head: &[u8]) -> Option<String> {
+    let head = String::from_utf8_lossy(head);
+    let path = head.split(' ').nth(1)?;
+    let page = path.strip_prefix("/devtools/page/")?;
+    let page = page.split(['?', '#']).next().unwrap_or_default();
+    (!page.is_empty()).then(|| page.to_string())
 }
 
 /// Whether a request asks Chrome for a new tab (`/json/new`).
@@ -388,6 +398,21 @@ mod tests {
             "GET /json/version HTTP/1.1",
             "Host: 127.0.0.1:1"
         ])));
+    }
+
+    #[test]
+    fn a_pages_own_websocket_names_its_page() {
+        let page = |line: &str| page_of(&head(&[line, "Upgrade: websocket"]));
+        assert_eq!(
+            page("GET /devtools/page/E5802EA9 HTTP/1.1"),
+            Some("E5802EA9".into())
+        );
+        assert_eq!(
+            page("GET /devtools/page/E5802EA9?x=1 HTTP/1.1"),
+            Some("E5802EA9".into())
+        );
+        assert_eq!(page("GET /devtools/browser/abc HTTP/1.1"), None);
+        assert_eq!(page("GET /devtools/page/ HTTP/1.1"), None);
     }
 
     #[test]

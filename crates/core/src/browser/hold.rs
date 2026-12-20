@@ -9,22 +9,29 @@
 //!   tried in Chrome 160 (`browser.rs`); and it sees a request after every tab's own `Fetch`,
 //!   at the address it really goes to. Nothing is auto-attached.
 //! - **Who is held.** Only a top-level navigation (its `frameId` is its tab's target id) in a tab
-//!   one of this Swarmed's sessions acted in (`watch.rs`), opened (`Target.createTarget` or
-//!   `/json/new` through its address, or `show_browser`), or that a page of such a tab opened
-//!   (`openerId`). A frame loads as part of its page. A tab only the user used is never held,
-//!   and a tab another Swarmed's sessions act in is that one's to hold: each continues at once
-//!   what it does not hold. A navigation within [`USER_WINDOW`] of the user's own click, key,
-//!   text or address in the pane passes, and lets the tab stay on that site as Allow once
-//!   does; a window of Chrome's own gives Swarmed no such input.
+//!   one of this Swarmed's sessions acted in (`watch.rs`, on the browser's WebSocket or the
+//!   page's own), opened (`Target.createTarget` or `/json/new` through its address, or
+//!   `show_browser`), or that a page of such a tab opened (`openerId`). A frame loads as part
+//!   of its page. A tab only the user used is never held, and a tab another Swarmed's sessions
+//!   act in is that one's to hold: each continues at once what it does not hold. A navigation
+//!   within [`USER_WINDOW`] of the user's own click, key, text or address in the pane passes,
+//!   and lets the tab stay on that site as Allow once does; so does the first navigation of a
+//!   tab opened from it in that moment. A window of Chrome's own gives Swarmed no such input.
 //! - **The verdict** (`sites.rs`) lets it go on, refuses it (`Fetch.failRequest` with
 //!   `BlockedByClient`, which the agent's tool reads as `net::ERR_BLOCKED_BY_CLIENT`), or asks:
 //!   the navigation stays paused and the session that last acted in the tab is asked
 //!   ([`AgentEvent::SiteAsked`]), for up to [`HOLD_LIMIT`], after which it fails as not
-//!   answered. Chrome itself never lets a paused request go. Every redirect hop pauses again,
-//!   as a request of its own, and is judged again. A navigation of the same tab to the same
-//!   site while it is asked joins the question; to another site, the question goes, since the
-//!   newer navigation took the place of the one held. Allow once lets the tab stay on that site
-//!   until it goes to another.
+//!   answered. Chrome itself never lets a paused request go. A task that cannot be read asks,
+//!   never more open than the lists. Every redirect hop pauses again, as a request of its own,
+//!   and is judged again. A navigation of the same tab to the same site while it is asked
+//!   joins the question; to another site, the question goes, since the newer navigation took
+//!   the place of the one held. Allow once lets the tab stay on that site until it goes to
+//!   another, allowed by the lists or by an answer; a site refused on a list is refused there
+//!   all the same.
+//! - **An answer** takes its question before keeping anything, so one that comes too late
+//!   keeps nothing; one whose site cannot be kept opens the question again. A question no
+//!   browser here holds that the stored events still have open is closed as gone when the
+//!   user answers it, so that its card never waits for good.
 //! - **Service workers off in agents' tabs.** A navigation a service worker answers never
 //!   pauses, so while the setting asks, Swarmed's own session on an agent's tab bypasses them
 //!   (`Network.setBypassServiceWorker`, which needs `Network` on), and the user's tabs keep
@@ -37,8 +44,9 @@
 //!   newer navigation of the tab takes its place, or Chrome no longer knows its request; or the
 //!   setting turned off, and then it goes on. Chrome lets a paused request go when the
 //!   connection that holds it ends (it fails open), so a Swarmed that leaves fails what it
-//!   holds first. One that crashed lets its navigations through, and its questions are closed
-//!   as gone when its sessions are settled.
+//!   holds first, waits for Chrome no longer than [`LEAVE_WAIT`] in all, and asks nothing
+//!   more. One that crashed lets its navigations through, and its questions are closed as gone
+//!   when its sessions are settled, or when the user answers them.
 //! - **Not a sandbox.** It guards against an agent wandering or being led off by a page, not
 //!   one set on getting around it: an agent's own `Fetch` can answer a navigation itself, and
 //!   a tab its tools only read and ran scripts in is no agent's tab.
@@ -64,6 +72,9 @@ pub(crate) const HOLD_LIMIT: Duration = Duration::from_mins(5);
 
 /// How long after the user's own input in a tab its navigations pass.
 pub(crate) const USER_WINDOW: Duration = Duration::from_secs(3);
+
+/// How long a Swarmed that leaves waits for Chrome to have taken in what it failed.
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
 
 /// How long a tab a session's tools asked for is waited for, to be that session's.
 const OPEN_WAIT: Duration = Duration::from_secs(10);
@@ -155,6 +166,9 @@ pub(crate) struct Hold {
     /// What every question's id starts with: this hold's own.
     stem: String,
     asked: u64,
+    /// Whether every question was taken because the connection ends or Swarmed leaves: nothing
+    /// is asked from then on.
+    left: bool,
 }
 
 impl Hold {
@@ -170,6 +184,7 @@ impl Hold {
             bypassed: HashSet::new(),
             stem,
             asked: 0,
+            left: false,
         }
     }
 
@@ -180,16 +195,22 @@ impl Hold {
 
     /// Chrome told of target `info`: a page is a tab, which is a session's if a page of that
     /// session's opened it, or, opened by no page, if the session's tools asked for a tab just
-    /// before. Returns that session.
+    /// before. Returns that session. A tab opened from one the user just gave input is the
+    /// user's doing too: its first navigation passes as the user's.
     pub(crate) fn created(&mut self, info: &Value, now: Instant) -> Option<i64> {
         let id = text(info, "targetId");
         if text(info, "type") != "page" || id.is_empty() || self.tabs.contains_key(id) {
             return None;
         }
-        let actor = match info.get("openerId").and_then(Value::as_str) {
+        let opener = info.get("openerId").and_then(Value::as_str);
+        let actor = match opener {
             Some(opener) => self.tabs.get(opener).copied().flatten(),
             None => self.opened(now),
         };
+        let by_user = opener.and_then(|opener| self.touched.get(opener)).copied();
+        if let Some(at) = by_user.filter(|at| now.saturating_duration_since(*at) < USER_WINDOW) {
+            self.touched.insert(id.to_string(), at);
+        }
         self.tabs.insert(id.to_string(), actor);
         actor
     }
@@ -289,21 +310,21 @@ impl Hold {
 
     /// What becomes of an agent's tab's navigation the user did not make.
     fn judged(&mut self, held: Held, can_ask: bool, verdict: impl FnOnce(&str) -> Verdict) -> Act {
-        let host = held.address.as_ref().map(|address| address.host.as_str());
-        if host.is_some() && self.once.get(&held.tab).map(String::as_str) == host {
-            return Act::Continue(held.request);
-        }
         // Any question still open for the tab is for this site by now.
         if let Some(question) = self.questions.iter_mut().find(|one| one.tab == held.tab) {
             question.requests.push(held.request);
             return Act::Joined;
         }
+        let host = held.address.as_ref().map(|address| address.host.as_str());
+        let stays = host.is_some() && self.once.get(&held.tab).map(String::as_str) == host;
         match verdict(&held.url) {
+            // A site refused on a list is refused even where it was allowed once.
+            Verdict::Refuse => Act::Fail(held.request),
+            _ if stays => Act::Continue(held.request),
             Verdict::Allow => {
                 self.went(&held.tab, host);
                 Act::Continue(held.request)
             }
-            Verdict::Refuse => Act::Fail(held.request),
             Verdict::Ask { local } => self.ask(held, local, can_ask),
         }
     }
@@ -316,9 +337,10 @@ impl Hold {
         }
     }
 
-    /// Opens a question for `held`, or says nobody can answer one.
+    /// Opens a question for `held`, or says nobody can answer one. Once the hold has left, it
+    /// fails at once.
     fn ask(&mut self, held: Held, local: bool, can_ask: bool) -> Act {
-        let Some(address) = held.address else {
+        let Some(address) = held.address.filter(|_| !self.left) else {
             return Act::Fail(held.request);
         };
         self.asked += 1;
@@ -352,22 +374,43 @@ impl Hold {
             .collect()
     }
 
-    /// The user answered question `id` of session `session`: it closes, and is returned. Allowed
-    /// `once`, its tab may stay on its site.
-    pub(crate) fn answered(&mut self, id: &str, session: i64, once: bool) -> Option<Question> {
+    /// The user answered question `id` of session `session`: it is taken, and returned, while
+    /// what the answer does is done ([`Hold::chosen`], or [`Hold::restore`] when it cannot be).
+    pub(crate) fn answered(&mut self, id: &str, session: i64) -> Option<Question> {
         self.question(id, session)?;
-        let question = self.take(|question| question.id == id).pop()?;
-        if once {
-            self.once
-                .insert(question.tab.clone(), question.host.clone());
-        }
-        Some(question)
+        self.take(|question| question.id == id).pop()
     }
 
-    /// Takes the open questions `allows` lets go on now.
+    /// The user's `choice` on `question` was done. Allowed once, its tab may stay on its site;
+    /// allowed on a list, the tab goes there, and a stay allowed once on another site ends.
+    pub(crate) fn chosen(&mut self, question: &Question, choice: SiteChoice) {
+        match choice {
+            SiteChoice::Once => self.stays(question),
+            SiteChoice::Refuse => {}
+            _ => self.went(&question.tab, Some(&question.host)),
+        }
+    }
+
+    /// The tab of `question` may stay on its site.
+    fn stays(&mut self, question: &Question) {
+        let (tab, host) = (question.tab.clone(), question.host.clone());
+        self.once.insert(tab, host);
+    }
+
+    /// Opens `question` again, whose answer could not be done: it waits for another.
+    pub(crate) fn restore(&mut self, question: Question) {
+        self.questions.push(question);
+    }
+
+    /// Takes the open questions `allows` lets go on now: their tabs go to their sites, which
+    /// ends a stay allowed once on another.
     pub(crate) fn released(&mut self, mut allows: impl FnMut(&Question) -> bool) -> Vec<Question> {
         let allowed = self.questions.extract_if(.., |question| allows(question));
-        allowed.collect()
+        let released: Vec<Question> = allowed.collect();
+        for question in &released {
+            self.went(&question.tab, Some(&question.host));
+        }
+        released
     }
 
     /// Takes question `id`, whose time is up, if it is still open.
@@ -375,9 +418,11 @@ impl Hold {
         self.take(|question| question.id == id).pop()
     }
 
-    /// Takes every open question: the connection ends, or Swarmed leaves. `Fetch` goes with it.
+    /// Takes every open question: the connection ends, or Swarmed leaves. `Fetch` goes with it,
+    /// and nothing is asked from then on.
     pub(crate) fn all(&mut self) -> Vec<Question> {
         self.on = false;
+        self.left = true;
         self.bypassed.clear();
         std::mem::take(&mut self.questions)
     }
@@ -464,12 +509,16 @@ fn paused(browser: &Arc<Browser>, browsers: &Arc<Browsers>, params: &Value) {
     let can_ask = core
         .as_ref()
         .is_some_and(|core| core.live.shows_notices.load(Ordering::Relaxed));
-    let task = core
-        .as_ref()
-        .and_then(|core| core.store().task_by_id(browser.task).ok().flatten());
-    let verdict = |url: &str| match (&core, &task) {
-        (Some(core), Some(task)) => core.browser_site_verdict(task, url),
-        _ => Verdict::Allow,
+    // Read only when a navigation is judged, not for every document of every tab.
+    let verdict = |url: &str| {
+        let Some(core) = &core else {
+            return Verdict::Allow;
+        };
+        // A task that cannot be read asks: never more open than the lists.
+        let task = core.store().task_by_id(browser.task).ok().flatten();
+        task.map_or(Verdict::Ask { local: false }, |task| {
+            core.browser_site_verdict(&task, url)
+        })
     };
     let Taken { act, gone } = lock(&browser.hold).paused(params, Instant::now(), can_ask, verdict);
     closed(browsers, &gone, SiteAnswer::Gone);
@@ -610,6 +659,15 @@ fn refuse(cdp: &Cdp, request: &str) {
     cdp.send(None, "Fetch.failRequest", failed);
 }
 
+/// Waits until each of `browsers` has taken in what was sent it: Chrome answers in order, so an
+/// answer to a command sent after them means it has.
+async fn taken_in(browsers: &[Arc<Browser>]) {
+    for browser in browsers {
+        let asked = browser.cdp.call(None, "Browser.getVersion", json!({}));
+        asked.await.ok();
+    }
+}
+
 /// Lets `question`'s requests go on, or fails them, as `go` says, and waits for Chrome: whether
 /// it still held any of them.
 async fn release(cdp: &Cdp, question: &Question, go: bool) -> bool {
@@ -746,13 +804,29 @@ impl Core {
     }
 
     /// Fails every navigation this Swarmed holds, and closes its question as gone, before the
-    /// connections go: Chrome would let them through.
+    /// connections go: Chrome would let them through. The fails are sent without waiting on
+    /// each, then Chrome is given [`LEAVE_WAIT`] in all to have taken them in, so that a Chrome
+    /// that hangs does not hold up quitting.
     pub(crate) async fn browsers_hold_leave(&self) {
-        for browser in self.browsers_connected() {
-            let questions = lock(&browser.hold).all();
-            self.released_saying(&browser, &questions, false, SiteAnswer::Gone)
-                .await;
+        let failed: Vec<Arc<Browser>> = self
+            .browsers_connected()
+            .into_iter()
+            .filter(|browser| self.hold_left(browser))
+            .collect();
+        tokio::time::timeout(LEAVE_WAIT, taken_in(&failed))
+            .await
+            .ok();
+    }
+
+    /// Takes every question of `browser`, fails its navigations without waiting, and closes it
+    /// as gone; whether there was any.
+    fn hold_left(&self, browser: &Browser) -> bool {
+        let questions = lock(&browser.hold).all();
+        for question in &questions {
+            refuse_all(&browser.cdp, question);
+            answered(self, question, SiteAnswer::Gone);
         }
+        !questions.is_empty()
     }
 
     /// Lets `questions`' requests go on, or fails them, as `go` says, and closes each question
@@ -776,6 +850,12 @@ impl Core {
     /// allow now goes on too, its question answered the same. Each question closed says so in
     /// its own session.
     ///
+    /// The question is taken before anything is kept, so that an answer that comes too late
+    /// keeps nothing; one whose site cannot be kept is opened again, to be answered again. A
+    /// question no browser here holds and the stored events still have open is closed as gone,
+    /// so that its card does not wait for good: one a Swarmed that crashed left, or whose
+    /// answer could not be written.
+    ///
     /// # Errors
     ///
     /// `Error::RunsElsewhere` when another Swarmed runs the session, which holds its questions;
@@ -787,19 +867,22 @@ impl Core {
         request_id: &str,
         choice: SiteChoice,
     ) -> Result<()> {
-        let found = self.question_held(session_id, request_id);
-        let (browser, question) = found.ok_or_else(|| self.site_question_closed(session_id))?;
-        let task = self.browser_task(browser.task)?;
-        self.browser_site_keep(&task, &question.host, choice)?;
-        let once = choice == SiteChoice::Once;
-        let taken = lock(&browser.hold).answered(request_id, session_id, once);
+        let Some(browser) = self.question_held(session_id, request_id) else {
+            return Err(self.site_question_left(session_id, request_id));
+        };
+        let taken = lock(&browser.hold).answered(request_id, session_id);
         let question = taken.ok_or_else(|| self.site_question_closed(session_id))?;
-        let held = release(&browser.cdp, &question, choice != SiteChoice::Refuse).await;
-        let answer = answer_of(choice);
         let kept = matches!(
             choice,
             SiteChoice::Task | SiteChoice::Repository | SiteChoice::Everywhere
         );
+        if kept && let Err(error) = self.site_kept(&browser, &question, choice) {
+            lock(&browser.hold).restore(question);
+            return Err(error);
+        }
+        lock(&browser.hold).chosen(&question, choice);
+        let held = release(&browser.cdp, &question, choice != SiteChoice::Refuse).await;
+        let answer = answer_of(choice);
         // Nothing kept, a navigation that went is gone whatever was answered.
         answered(
             self,
@@ -816,14 +899,19 @@ impl Core {
         Ok(())
     }
 
-    /// The browser that holds question `request_id` of session `session_id`, and the question.
-    fn question_held(&self, session_id: i64, request_id: &str) -> Option<(Arc<Browser>, Question)> {
-        self.browsers_connected().into_iter().find_map(|browser| {
-            let question = lock(&browser.hold)
-                .question(request_id, session_id)
-                .cloned()?;
-            Some((browser, question))
-        })
+    /// The browser that holds question `request_id` of session `session_id`.
+    fn question_held(&self, session_id: i64, request_id: &str) -> Option<Arc<Browser>> {
+        let holds = |browser: &Arc<Browser>| {
+            let hold = lock(&browser.hold);
+            hold.question(request_id, session_id).is_some()
+        };
+        self.browsers_connected().into_iter().find(holds)
+    }
+
+    /// Keeps `question`'s site as `choice` says, on the list of its browser's task.
+    fn site_kept(&self, browser: &Browser, question: &Question, choice: SiteChoice) -> Result<()> {
+        let task = self.browser_task(browser.task)?;
+        self.browser_site_keep(&task, &question.host, choice)
     }
 
     /// Lets go on every navigation this Swarmed holds that the lists allow now, and answers its
@@ -844,6 +932,33 @@ impl Core {
         let allows =
             |question: &Question| self.browser_site_verdict(&task, &question.url) == Verdict::Allow;
         lock(&browser.hold).released(allows)
+    }
+
+    /// Why question `request_id` of session `session_id`, which no browser here holds, is not
+    /// answered, as [`Core::site_question_closed`] says. Unless another Swarmed runs the session
+    /// and holds it, one the stored events still have open is closed as gone first.
+    fn site_question_left(&self, session_id: i64, request_id: &str) -> Error {
+        if !self.runs_elsewhere(session_id) {
+            self.site_closed_gone(session_id, request_id);
+        }
+        self.site_question_closed(session_id)
+    }
+
+    /// Records question `request_id` of session `session_id` as gone, if the stored events
+    /// still have it open.
+    fn site_closed_gone(&self, session_id: i64, request_id: &str) {
+        let open = self.store().sites_unanswered().unwrap_or_default();
+        let left = open
+            .iter()
+            .any(|(session, id)| *session == session_id && id == request_id);
+        if !left {
+            return;
+        }
+        let gone = AgentEvent::SiteAnswered {
+            request_id: request_id.to_string(),
+            answer: SiteAnswer::Gone,
+        };
+        self.live.note(&self.store, session_id, gone).ok();
     }
 
     /// Why a site question is not answered here: another Swarmed runs its session, or it is no
@@ -1116,9 +1231,10 @@ mod tests {
             act(&mut hold, "r1", TAB, "https://new.test/"),
             Act::Ask(_)
         ));
-        let answered = hold.answered("q1", 7, true).expect("open");
+        let answered = hold.answered("q1", 7).expect("open");
+        hold.chosen(&answered, SiteChoice::Once);
         assert_eq!(answered.requests, ["r1"]);
-        assert_eq!(hold.answered("q1", 7, true), None, "answered once");
+        assert_eq!(hold.answered("q1", 7), None, "answered once");
         // A redirect on the same site, then a click on it: a request of its own each time.
         let hop = json!({ "requestId": "interception-job-1.1", "frameId": TAB,
             "redirectedRequestId": "interception-job-1.0", "resourceType": "Document",
@@ -1129,13 +1245,6 @@ mod tests {
             act(&mut hold, "r3", TAB, "http://new.test:8080/page"),
             Act::Continue("r3".into())
         );
-        // Another tab is not covered.
-        hold.created(&page("T2", None), Instant::now());
-        hold.acted("T2", 7);
-        assert!(matches!(
-            act(&mut hold, "r4", "T2", "https://new.test/"),
-            Act::Ask(_)
-        ));
         // Gone to another site, allowed by the lists, the stay ends.
         assert_eq!(
             act(&mut hold, "r5", TAB, "https://allowed.test/"),
@@ -1145,6 +1254,70 @@ mod tests {
             act(&mut hold, "r6", TAB, "https://new.test/"),
             Act::Ask(_)
         ));
+        // Allowed once again, then let go to another site for the task: the stay ends there.
+        let again = hold.answered("q2", 7).expect("open");
+        hold.chosen(&again, SiteChoice::Once);
+        assert!(matches!(
+            act(&mut hold, "r7", TAB, "https://other.test/"),
+            Act::Ask(_)
+        ));
+        let other = hold.answered("q3", 7).expect("open");
+        hold.chosen(&other, SiteChoice::Task);
+        assert!(matches!(
+            act(&mut hold, "r8", TAB, "https://new.test/"),
+            Act::Ask(_)
+        ));
+    }
+
+    #[test]
+    fn a_stay_allowed_once_covers_its_tab_alone() {
+        let mut hold = agents_tab();
+        assert!(matches!(
+            act(&mut hold, "r1", TAB, "https://new.test/"),
+            Act::Ask(_)
+        ));
+        let once = hold.answered("q1", 7).expect("open");
+        hold.chosen(&once, SiteChoice::Once);
+        hold.created(&page("T2", None), Instant::now());
+        hold.acted("T2", 7);
+        assert!(matches!(
+            act(&mut hold, "r2", "T2", "https://new.test/"),
+            Act::Ask(_)
+        ));
+    }
+
+    #[test]
+    fn a_stay_allowed_once_gives_way_to_a_refusal_and_to_its_tab_let_go_elsewhere() {
+        let mut hold = agents_tab();
+        assert!(matches!(
+            act(&mut hold, "r1", TAB, "https://new.test/"),
+            Act::Ask(_)
+        ));
+        let once = hold.answered("q1", 7).expect("open");
+        hold.chosen(&once, SiteChoice::Once);
+        // Refused on a list since, the site is refused in the tab all the same.
+        let refused = |_: &str| Verdict::Refuse;
+        let then = hold.paused(
+            &paused_at("r2", TAB, "https://new.test/b"),
+            Instant::now(),
+            true,
+            refused,
+        );
+        assert_eq!(then.act, Act::Fail("r2".into()));
+        // Asked about another site, then let go there by a list: the stay ends.
+        assert!(matches!(
+            act(&mut hold, "r3", TAB, "https://other.test/"),
+            Act::Ask(_)
+        ));
+        assert_eq!(hold.released(|_| true).len(), 1);
+        assert!(matches!(
+            act(&mut hold, "r4", TAB, "https://new.test/"),
+            Act::Ask(_)
+        ));
+        // An answer that could not be done opens its question again.
+        let taken = hold.answered("q3", 7).expect("open");
+        hold.restore(taken);
+        assert_eq!(hold.asking(), ["q3"]);
     }
 
     #[test]
@@ -1194,6 +1367,15 @@ mod tests {
             1,
             "what was asked went with the user's navigation"
         );
+        // A tab the user opened from it then: its first navigation is the user's too.
+        assert_eq!(hold.created(&page("P9", Some(TAB)), soon), Some(7));
+        let opened = hold.paused(
+            &paused_at("r5", "P9", "https://linked.test/"),
+            soon,
+            true,
+            lists,
+        );
+        assert_eq!(opened.act, Act::Continue("r5".into()));
         // The agent goes on on the site the user went to; later another site is asked.
         let later = start + USER_WINDOW + Duration::from_secs(1);
         let on = hold.paused(
@@ -1268,7 +1450,8 @@ mod tests {
             act(&mut hold, "r3", "T3", "https://new.test/"),
             Act::Continue(_)
         ));
-        let answered = hold.answered("q1", 7, false).expect("open");
+        let answered = hold.answered("q1", 7).expect("open");
+        hold.chosen(&answered, SiteChoice::Task);
         assert_eq!(answered.host, "new.test");
         let released = hold.released(|question| question.host == "new.test");
         assert_eq!(
@@ -1327,6 +1510,11 @@ mod tests {
         ));
         assert_eq!(hold.all().len(), 1, "the connection ended");
         assert!(!hold.is_on());
+        // Left, what would be asked about fails at once.
+        assert_eq!(
+            act(&mut hold, "r6", TAB, "https://new.test/"),
+            Act::Fail("r6".into())
+        );
     }
 
     #[test]
@@ -1340,6 +1528,86 @@ mod tests {
         assert!(!hold.bypassing("U1"), "the user's tab keeps them");
         assert_eq!(hold.unbypassed(), [TAB.to_string()]);
         assert!(hold.bypassing(TAB), "given back, bypassed again");
+    }
+
+    /// A core with repository `p`, its task `t` and a session of it, in `dir`.
+    fn core_with_session(dir: &std::path::Path) -> (Core, i64) {
+        let paths = crate::Paths {
+            data_dir: dir.join("data"),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
+            cursor_mcp: dir.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let backend = Arc::new(crate::agent::FakeBackend::default());
+        let core = Core::with_backend(paths, backend).expect("opens");
+        let task = {
+            let store = core.store();
+            let project = store.project_insert("p", dir).expect("inserts");
+            let task = crate::store::NewTask {
+                project_id: project.id,
+                name: "t",
+                branch: "b",
+                base_ref: "main",
+                worktree_path: dir,
+                slot: 1,
+                environment: None,
+                branch_made: true,
+                issue: None,
+                tracker_issue: None,
+                fetched_head: None,
+                account: None,
+                group_task: None,
+            };
+            store.task_insert(&task).expect("inserts")
+        };
+        let options = crate::SessionOptions::default();
+        let session = core.session_insert(task.id, &options).expect("inserts");
+        (core, session.id)
+    }
+
+    /// The site answers recorded in `session`, by question.
+    fn site_answers(core: &Core, session: i64) -> Vec<(String, SiteAnswer)> {
+        let events = core.session_events(session).expect("reads");
+        let answers = events.into_iter().filter_map(|event| match event {
+            AgentEvent::SiteAnswered { request_id, answer } => Some((request_id, answer)),
+            _ => None,
+        });
+        answers.collect()
+    }
+
+    #[tokio::test]
+    async fn a_question_no_browser_holds_is_closed_as_gone_when_answered() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, session) = core_with_session(dir.path());
+        let question = Question {
+            id: "site-1-2-3-1".into(),
+            session,
+            tab: TAB.into(),
+            host: "new.test".into(),
+            url: "https://new.test/".into(),
+            local: false,
+            requests: vec!["r1".into()],
+        };
+        // Asked by a Swarmed that crashed since, or whose answer could not be written.
+        assert!(said(&core, session, site_asked(&question)));
+        let late = core.browser_site_answer(session, &question.id, SiteChoice::Once);
+        let said_why = match late.await {
+            Err(Error::Browser { reason, .. }) => reason,
+            other => panic!("not refused: {other:?}"),
+        };
+        assert!(said_why.contains("no longer waits"), "{said_why}");
+        assert_eq!(
+            site_answers(&core, session),
+            [(question.id.clone(), SiteAnswer::Gone)]
+        );
+        // Closed once: answered again, nothing more is said.
+        let again = core.browser_site_answer(session, &question.id, SiteChoice::Task);
+        assert!(again.await.is_err());
+        assert_eq!(site_answers(&core, session).len(), 1);
     }
 
     #[test]
