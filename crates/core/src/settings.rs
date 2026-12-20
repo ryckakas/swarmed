@@ -121,6 +121,11 @@ pub struct Settings {
     pub claude_artifacts: bool,
     /// How the agents' tool calls show in a conversation.
     pub tool_calls: ToolCalls,
+    /// Whether the Changes tab marks each line the whole task's diff adds with who wrote it: a
+    /// turn of one of its sessions, or outside any turn (`checkpoints/authors.rs`). Off unless
+    /// chosen: the marks take room beside every diff. Not reachable through `configure`, as the
+    /// branch prefix: it is switched where it is used, in the Changes tab.
+    pub line_authors: bool,
     /// Whether a conversation draws a line where each turn that showed something ends. A turn
     /// that failed or was stopped keeps its line either way.
     pub turn_end_lines: bool,
@@ -429,6 +434,7 @@ impl Default for Settings {
             html_views: true,
             claude_artifacts: true,
             tool_calls: ToolCalls::Folded,
+            line_authors: false,
             turn_end_lines: true,
             menu_bar_icon: false,
             math: MathShown::Standard,
@@ -1052,6 +1058,7 @@ mod tests {
             html_views: false,
             claude_artifacts: false,
             tool_calls: ToolCalls::Hidden,
+            line_authors: true,
             turn_end_lines: false,
             menu_bar_icon: true,
             math: MathShown::WithSingleDollars,
@@ -1187,6 +1194,18 @@ mod tests {
         assert!(Settings::load(&path).expect("loads").turn_end_lines);
         std::fs::write(&path, "turn_end_lines = false").expect("writes");
         assert!(!Settings::load(&path).expect("loads").turn_end_lines);
+    }
+
+    #[test]
+    fn who_wrote_each_line_is_marked_only_once_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        assert!(!Settings::load(&path).expect("defaults").line_authors);
+        // A file written before the setting existed.
+        std::fs::write(&path, "theme = \"dark\"").expect("writes");
+        assert!(!Settings::load(&path).expect("loads").line_authors);
+        std::fs::write(&path, "line_authors = true").expect("writes");
+        assert!(Settings::load(&path).expect("loads").line_authors);
     }
 
     #[test]

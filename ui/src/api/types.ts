@@ -1411,6 +1411,55 @@ export interface Turn {
     beside: string[];
 }
 
+/**
+ * Who wrote the lines the task's diff adds to one file, as the task's checkpoints tell it
+ * (`task_line_authors`): the turns named, and the added lines in runs of one author.
+ */
+export interface LineAuthors {
+    /** The turns the runs name, each once, in the order they began. */
+    turns: AuthorTurn[];
+    /** The lines the task's diff adds, in runs of one author, by their numbers in the file now. */
+    runs: AuthorRun[];
+}
+
+/** A turn that wrote some of a file's added lines. */
+export interface AuthorTurn {
+    session: number;
+    /**
+     * The session's place among all the task's sessions, oldest first, from 0: what a colour is
+     * picked by, so one session has one colour in every file.
+     */
+    place: number;
+    /** The session's title now. */
+    title: string;
+    /** The message that began the turn, as `Turn.message` counts. */
+    message: number;
+    /** The turn's first words, as `Turn.words`. */
+    words: string;
+}
+
+/** Added lines one after another with one author: from `from` to `to`, both 1-based and in. */
+export interface AuthorRun {
+    from: number;
+    to: number;
+    by: LineAuthor;
+}
+
+/** One turn, by its session and the message that began it. */
+export interface TurnRef {
+    session: number;
+    message: number;
+}
+
+/** Who wrote a line. */
+export type LineAuthor =
+    /** Written during these turns; more than one when several sessions were at work at once. */
+    | { kind: "turns"; turns: TurnRef[] }
+    /** Between turns: the user's editor or terminal, a hook, a `git pull`. */
+    | { kind: "outside" }
+    /** Before the oldest checkpoint kept, or before the task had any. */
+    | { kind: "earlier" };
+
 /** A file git does not track that was too large to keep in a checkpoint. */
 export interface SkippedFile {
     path: string;
@@ -1782,6 +1831,11 @@ export interface Settings {
      * user's login.
      */
     branch_prefix: string;
+    /**
+     * Whether the Changes tab marks each line the whole task's diff adds with who wrote it. Off
+     * unless turned on. Agents cannot change it.
+     */
+    line_authors: boolean;
     /** Whether a task whose pull request merged is put away by itself, some days after. */
     put_away_merged: boolean;
     /** How many days after the merge, from 0 to 365. */

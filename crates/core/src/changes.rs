@@ -83,7 +83,15 @@ impl Core {
             new_file_diff(path, &worktree.join(path))
         } else {
             let base = starting_point(worktree, &task.base_ref).await;
-            git::git(worktree, &["diff", "--no-renames", &base, "--", path]).await?
+            // A blank line of context keeps its space, whatever the user's git says: front ends
+            // count a diff's lines by their first character.
+            let args = [
+                "-c",
+                "diff.suppressBlankEmpty=false",
+                "diff",
+                "--no-renames",
+            ];
+            git::git(worktree, &[&args[..], &[&base, "--", path]].concat()).await?
         };
         Ok(cut(text))
     }

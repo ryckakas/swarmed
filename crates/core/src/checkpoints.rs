@@ -8,7 +8,11 @@
 //! the repository. Each session keeps the latest [`KEPT_TURNS`] turns; the objects only older
 //! ones needed are pruned on a thread of their own. A chat has no repository and no
 //! checkpoints.
+//!
+//! Who wrote each line a task's diff adds, a turn of one of its sessions or the time between
+//! turns, is read from the same checkpoints ([`authors`]): nothing more is recorded for it.
 
+mod authors;
 mod trees;
 
 pub(crate) use trees::{Left, Stopped, blob, blob_into, commits_since, entry, restore};
@@ -28,13 +32,14 @@ use crate::store::Store;
 use crate::versions::VersionSide;
 use crate::{Core, Paths, lock};
 
+pub use authors::{AuthorRun, AuthorTurn, LineAuthor, LineAuthors, TurnRef, annotated};
 pub use trees::{MAX_UNTRACKED_BYTES, SkippedFile};
 
 /// How many turns of each session keep their checkpoints: the latest ones.
 pub const KEPT_TURNS: usize = 50;
 
 /// Which end of a turn a checkpoint was taken at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Side {
     /// Before the message that began the turn went to the agent.
     Before,

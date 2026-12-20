@@ -14,6 +14,23 @@ import { DEFAULT_STYLE } from "./appearance";
 /** What a session is doing, as the marks tell it: its status, or idle with an unseen answer. */
 export type StatusKind = SessionStatus | "unread";
 
+/**
+ * What the marks of who wrote a changed line say (`lineAuthors.ts`), and the note when that
+ * could not be read.
+ */
+export interface LineAuthorWords {
+    /** A turn: its session's title, its number counted from 1, and its first words, if any. */
+    turn: (title: string, number: number, words: string) => string;
+    /** A session with no title, by its number. */
+    untitled: (session: number) => string;
+    /** Turns of several sessions at work at once, each already said. */
+    several: (turns: string[]) => string;
+    /** A line written between turns. */
+    outside: string;
+    /** Why the marks could not be read. */
+    failed: (reason: string) => string;
+}
+
 /** What a handful of things are called. */
 export interface Words {
     /** The small label over the tree of repositories; nothing in the plain style. */
@@ -262,6 +279,9 @@ export interface Words {
     /** The changes tab: while they are read, and when there are none. */
     readingChanges: string;
     noChanges: (base: string) => string;
+    /** The switch over the changes that marks who wrote each added line, and what marks say. */
+    whoWroteIt: string;
+    lineAuthors: LineAuthorWords;
     /** Its button that hands the review comments to the session, and what that does. */
     sendToSession: string;
     sendToSessionHint: string;
@@ -507,6 +527,14 @@ const PLAIN: Words = {
     ownSetup: "Repository's own setup",
     readingChanges: "Reading the changes…",
     noChanges: (base) => `Nothing has changed since this branch left ${base}.`,
+    whoWroteIt: "Who wrote it",
+    lineAuthors: {
+        turn: (title, number, words) => `${title}, turn ${number}: ${words || "(no words)"}`,
+        untitled: (session) => `Session ${session}`,
+        several: (turns) => `While several sessions were at work: ${turns.join("; ")}`,
+        outside: "Outside any turn: your editor or terminal, a hook, a git pull",
+        failed: (reason) => `Who wrote these lines could not be read: ${reason}`,
+    },
     sendToSession: "Send to this session",
     sendToSessionHint: "Sends the comments to the session on screen, as one message",
     notChanged: "not changed",
@@ -693,6 +721,14 @@ const SWARM: Words = {
     ownSetup: "Colony's own pool",
     readingChanges: "Reading the mutations…",
     noChanges: (base) => `No mutations since this branch left ${base}.`,
+    whoWroteIt: "Who mutated it",
+    lineAuthors: {
+        turn: (title, number, words) => `${title}, molt ${number}: ${words || "(no words)"}`,
+        untitled: (session) => `Spawn ${session}`,
+        several: (turns) => `While several spawns were at work: ${turns.join("; ")}`,
+        outside: "Outside any molt: your editor or terminal, a hook, a git pull",
+        failed: (reason) => `Who mutated these lines could not be read: ${reason}`,
+    },
     sendToSession: "Send to this spawn",
     sendToSessionHint: "Sends the comments to the spawn on screen, as one message",
     notChanged: "no mutations",

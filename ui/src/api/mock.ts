@@ -287,6 +287,10 @@ import type {
 //   of its first session changed the logo too, compared the same way. A path with `..` is
 //   refused in the core's words, and opening refuses what the core refuses: a name that is no
 //   image's or PDF's, and a link.
+//   With Who wrote it on in its head (`mockTurns.ts`), the whole task's `src/auth/login.ts`
+//   holds its gutter for `AUTHORS_READ_IN`, then marks lines by the first session, by the
+//   second, one while both were at work (striped), and one outside any turn; the rest are
+//   earlier and unmarked. Pressing a mark of the second session opens it on that turn.
 // - `rule-docs` has a pull request closed without merging, #90.
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
@@ -5935,6 +5939,7 @@ export function createMockApi(): Api {
         status_command: "",
         updates: "automatic",
         branch_prefix: "",
+        line_authors: false,
         put_away_merged: false,
         put_away_merged_days: 1,
         put_away_idle: false,

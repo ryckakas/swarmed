@@ -45,6 +45,7 @@ import type {
     IssueList,
     IssueSource,
     JiraSite,
+    LineAuthors,
     McpServerView,
     Memories,
     MergeReport,
@@ -317,6 +318,8 @@ export const tauriApi: Api = {
         invoke<Pull | null>("task_pull_ask_review", { project, name, login }),
     taskChanges: (project, name) => invoke<FileChange[]>("task_changes", { project, name }),
     taskDiff: (project, name, path) => invoke<FileDiff>("task_diff", { project, name, path }),
+    taskLineAuthors: (project, name, path) =>
+        invoke<LineAuthors>("task_line_authors", { project, name, path }),
     sessionTurns: (id) => invoke<Turn[]>("session_turns", { id }),
     sessionTurnChanges: (id, message) =>
         invoke<TurnChanges>("session_turn_changes", { id, message }),

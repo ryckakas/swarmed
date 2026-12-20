@@ -894,9 +894,22 @@ or left it. Text comes as text, an image byte for byte, to send to a file
   as Git LFS's, are not run for a checkpoint, and neither are hooks.
 - **How long:** the latest 50 turns of each session. Removing the task deletes its checkpoints.
   Settings' Storage and activity counts them.
-- **Who wrote it:** a checkpoint cannot tell. A file another session of the task, or you,
-  changed during a turn is in that turn too; the Changes tab names the sessions that were at
-  work at the same time.
+- **Who wrote it:** **Who wrote it**, a switch in the Changes tab's head, off unless you turn it
+  on (`line_authors`), marks each line the whole task's diff adds in a column beside its number:
+  in its session's colour for the turn that wrote it, and plain for a line written outside any
+  turn, by you, a hook or a `git pull`. A checkpoint cannot tell apart sessions of the task at
+  work at the same time, so a line written while several were is marked in each one's colour.
+  Pointing at a mark names the session and the turn's first words; pressing it shows that turn.
+  A line already there at the task's first checkpoint, or at the oldest one kept of a session
+  that may have let older turns go (the latest 50 above), has no mark, and a deleted session's
+  lines count as written outside any turn, or by the sessions at work beside it. A line a later
+  turn changed, even by a space alone, is that turn's, and a file put back as it was, as a
+  rewind does, gives its lines back to whoever first wrote them. Only added lines are marked.
+  Reading them keeps the file as it is now in the checkpoints, and nothing more of the
+  worktree. `swarmed task changes <repository> <task> <path> --who` prints the diff with each
+  added line's turn beside it, `#12 t3` for the turn of session 12 that message 3 began. One
+  turn's own diff has no marks: there the Changes tab names the sessions that were at work at
+  the same time.
 - **Not counted:** a message told to the agent in the middle of its turn joins that turn, and a
   turn under way, or one whose agent went without ending it, is counted up to now. Chats have
   no repository, and no checkpoints; a [group task's](#groups-of-repositories) sessions have
@@ -1257,6 +1270,7 @@ kept, and shown by its value.
 | `voice_language` | empty | the language voice input listens for, as an id such as `en-US`; empty for the system's. Settings offers the languages with a model on this Mac; one without is refused, never sent to a server. Agents cannot change it |
 | `claude_artifacts` | `true` | Claude Code sessions start with Claude Code's `Artifact` tools on, which read, comment on and publish claude.ai artifacts by their link; see [claude.ai artifacts](coding-agents.md#claudeai-artifacts). A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed was started from wins over it. Applies to sessions started from then on. Agents cannot change it |
 | `tool_calls` | `folded` | how agents' tool calls show in a conversation: `all`, each on its own line; `folded`, the calls that follow each other in one line that counts them and names the last, with what the agent thought between them; `hidden`, none, with a larger animation while the agent works. Permission requests, questions, plans and views always show |
+| `line_authors` | `false` | whether the Changes tab marks each line the whole task's diff adds with the turn that wrote it, or as written outside any turn; see [What a turn changed](#what-a-turn-changed). Shown in the Changes tab's head as Who wrote it. Agents cannot change it |
 | `turn_end_lines` | `true` | whether a conversation draws a line where each turn ends, with how long it took, the tokens it used and what was spent so far. A turn with nothing in it that spent nothing more has none either way, and a turn that failed or was stopped keeps its line even when this is `false`. What the agent loaded is said once, at the top, whatever this is |
 | `menu_bar_icon` | `false` | on macOS, an icon in the menu bar with the Dock's count beside it, whose menu lists what waits for you (Needs you, Failed, Unread) and what runs, each session by its title, repository and task, with how long it has waited, for anyone who sees the screen. Choosing a session opens the window on it. Its beads circle the sac while anything runs, briskly while an agent works and slowly while only commands run in the background, and are gone when nothing runs. Only the Swarmed that keeps house shows it, so two on one data directory show one icon. `swarmed inbox` prints the same list. Shown under Appearance as Menu bar icon. Agents can change it at once |
 | `math` | `standard` | which formulas in agents' replies are drawn as math, by KaTeX, bundled with the app: `off`, none, shown as written; `standard`, `$$…$$`, `\(…\)`, `\[…\]` and fenced `math` blocks, while a single `$` stays a dollar sign, so prices and shell variables (`$5 and $10`, `$HOME`) stay text; `with_single_dollars`, those and `$…$` where it reads as math: no space after the first `$` or before the second, and no digit after it. A formula that stands alone in its paragraph in `$$` or `\[…\]` is drawn on its own line. Code is never drawn as math, and your own messages show as you typed them. A formula KaTeX cannot read shows as written, in the code style, and copying a formula gives its TeX |

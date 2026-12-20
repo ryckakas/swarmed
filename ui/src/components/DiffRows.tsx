@@ -1,6 +1,9 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { type DiffLine, parseDiff, placeOf, placesOf } from "../diff";
+import type { AuthorMark, AuthorMarks } from "../lineAuthors";
 import { commentKey, madeOn, type ReviewComment } from "../review";
+import type { TurnChoice } from "../turnChanges";
+import { Skeleton } from "./Skeleton";
 
 const SIGN = { added: "+", removed: "−", context: " " } as const;
 
@@ -17,12 +20,21 @@ interface DiffLinesProps {
     onComment(comment: ReviewComment): void;
     /** What is drawn under a line, by its key (`commentKey`), such as the threads on it. */
     under?: ReadonlyMap<string, ReactNode>;
+    /**
+     * Who wrote each added line, marked in a gutter of its own before the numbers (`authorMarks`);
+     * `"reading"` holds the gutter's room while they are read, so nothing moves when they come.
+     * Left out, there is no gutter.
+     */
+    authors?: AuthorMarks | "reading" | undefined;
+    /** Goes to the turn a mark names, when it is pressed. */
+    onGoToTurn?(turn: TurnChoice): void;
 }
 
 /**
  * One file's diff, line by line, each line's number the way to comment on it, its comment
  * under it, and whatever else belongs under it. Shared by a task's changes and a pull request
- * under review: what is commented comes in and goes out through the props.
+ * under review: what is commented comes in and goes out through the props. A task's changes
+ * may also say who wrote each added line, beside its number.
  */
 export const DiffLines = memo(function DiffLines({
     text,
@@ -30,6 +42,8 @@ export const DiffLines = memo(function DiffLines({
     comments,
     onComment,
     under = NOTHING_UNDER,
+    authors,
+    onGoToTurn,
 }: DiffLinesProps) {
     const lines = useMemo(() => parseDiff(text), [text]);
     // The line whose comment is being written, by its key.
@@ -39,7 +53,8 @@ export const DiffLines = memo(function DiffLines({
         [comments],
     );
     return (
-        <div className="diff">
+        // Comments under the lines are indented past the gutter while there is one.
+        <div className="diff" data-authors={authors !== undefined || undefined}>
             <div className="diff-lines">
                 {lines.map((line, index) => {
                     const place = placeOf(line);
@@ -59,6 +74,8 @@ export const DiffLines = memo(function DiffLines({
                                 }
                             }}
                             under={underLine(under, path, line)}
+                            author={authorOf(authors, line)}
+                            onGoToTurn={onGoToTurn}
                         />
                     );
                 })}
@@ -80,6 +97,22 @@ function underLine(under: ReadonlyMap<string, ReactNode>, path: string, line: Di
     return nodes.some((node) => node !== undefined) ? nodes : undefined;
 }
 
+/**
+ * What a line's gutter holds: `undefined` with no gutter, `null` for nothing in it (a line not
+ * added, or written earlier than the checkpoints kept), `"reading"` for a skeleton, or its mark.
+ */
+type Gutter = AuthorMark | "reading" | null | undefined;
+
+function authorOf(authors: AuthorMarks | "reading" | undefined, line: DiffLine): Gutter {
+    if (authors === undefined) {
+        return undefined;
+    }
+    if (line.kind !== "added") {
+        return null;
+    }
+    return authors === "reading" ? "reading" : (authors.get(line.newLine) ?? null);
+}
+
 interface DiffRowProps {
     line: DiffLine;
     comment: ReviewComment | undefined;
@@ -87,9 +120,12 @@ interface DiffRowProps {
     onWrite(): void;
     onSave(text: string): void;
     under: ReactNode;
+    author: Gutter;
+    onGoToTurn: ((turn: TurnChoice) => void) | undefined;
 }
 
-function DiffRow({ line, comment, writing, onWrite, onSave, under }: DiffRowProps) {
+function DiffRow(props: DiffRowProps) {
+    const { line, comment, writing, onWrite, onSave, under, author, onGoToTurn } = props;
     if (line.kind === "hunk" || line.kind === "note") {
         return <div className={`diff-line diff-${line.kind}`}>{line.text || "⋯"}</div>;
     }
@@ -97,6 +133,7 @@ function DiffRow({ line, comment, writing, onWrite, onSave, under }: DiffRowProp
     return (
         <>
             <div className={`diff-line diff-${line.kind}`} data-commented={comment !== undefined}>
+                {author !== undefined && <AuthorCell author={author} onGoToTurn={onGoToTurn} />}
                 <button
                     type="button"
                     className="diff-number"
@@ -117,6 +154,62 @@ function DiffRow({ line, comment, writing, onWrite, onSave, under }: DiffRowProp
                 </button>
             )}
         </>
+    );
+}
+
+/**
+ * A line's cell in the gutter that says who wrote it, always as wide, so the diff stays where it
+ * is whatever it holds: a skeleton while read, a mark that goes to its turn when pressed, a plain
+ * one for outside any turn, or nothing. Pointing at a mark says it, over the diff.
+ */
+function AuthorCell({
+    author,
+    onGoToTurn,
+}: {
+    author: Exclude<Gutter, undefined>;
+    onGoToTurn: ((turn: TurnChoice) => void) | undefined;
+}) {
+    if (author === null) {
+        return <span className="diff-author" />;
+    }
+    if (author === "reading") {
+        return (
+            <span className="diff-author">
+                <Skeleton className="diff-author-dot skeleton-dot" />
+            </span>
+        );
+    }
+    const { goTo, label } = author;
+    const dot = <AuthorDot mark={author} />;
+    if (goTo === null || onGoToTurn === undefined) {
+        return (
+            <span className="diff-author" role="img" aria-label={label} title={label}>
+                {dot}
+            </span>
+        );
+    }
+    return (
+        <button
+            type="button"
+            className="diff-author"
+            title={label}
+            aria-label={label}
+            onClick={() => onGoToTurn(goTo)}
+        >
+            {dot}
+        </button>
+    );
+}
+
+/** A mark's dot: a stripe of each session's colour, or a plain ring outside any turn. */
+function AuthorDot({ mark }: { mark: AuthorMark }) {
+    return (
+        <span className="diff-author-dot" data-kind={mark.kind} aria-hidden="true">
+            {mark.colours.map((colour, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a mark's stripes never reorder, and a colour may come twice
+                <span key={index} className={`diff-author-stripe mark-${colour}`} />
+            ))}
+        </span>
     );
 }
 

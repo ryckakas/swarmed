@@ -2130,6 +2130,23 @@ code {
     color: var(--text);
 }
 
+/*
+ * The switch that marks who wrote each added line, its words beside it. Hidden while one turn is
+ * shown, it keeps its room, so the head stays as tall and nothing below it moves.
+ */
+.changes-who {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.changes-who[data-hidden] {
+    visibility: hidden;
+}
+
 /* The files of a worktree: one line each, folders unfolding in place. */
 .file-root {
     min-width: 0;
@@ -2470,6 +2487,47 @@ code {
 }
 
 /*
+ * Who wrote an added line (`AuthorCell` in `DiffRows.tsx`), in a gutter of its own before the
+ * numbers. Always as wide, a skeleton holding its room while who wrote it is read, so the diff
+ * does not move when the marks come. Pointing at a mark changes its colour only.
+ */
+.diff-author {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5ch;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    user-select: none;
+}
+
+button.diff-author:hover,
+button.diff-author:focus-visible {
+    background: color-mix(in srgb, var(--sky) 24%, transparent);
+}
+
+/* A mark: a stripe of each session's colour side by side, or a plain ring outside any turn. */
+.diff-author .diff-author-dot {
+    display: flex;
+    width: 8px;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+.diff-author-stripe {
+    flex: 1;
+    background: var(--mark);
+}
+
+.diff-author .diff-author-dot[data-kind="outside"] {
+    box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+/*
  * A comment under its line, and the box it is written in. They wrap; code does not. They stay
  * in view as the code scrolls sideways, as wide as the column the diff is in (its container).
  */
@@ -2482,6 +2540,12 @@ code {
     margin: 2px 0 4px 4.5ch;
     font-family: var(--font-ui);
     white-space: normal;
+}
+
+/* Past the gutter that says who wrote each line too, while there is one (`.diff-author`). */
+.diff[data-authors] :is(.diff-comment, .diff-comment-box) {
+    width: calc(100cqi - 7ch - var(--space-4));
+    margin-left: 7ch;
 }
 
 .diff-comment {
