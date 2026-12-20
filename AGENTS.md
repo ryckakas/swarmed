@@ -43,6 +43,8 @@ scripts/build-release.sh                            # what a release ships: RELE
 - **`ui/dist` first.** The app crate embeds it at compile time: before `cargo clippy` or
   `cargo test` on the workspace, run `pnpm build` once, or `mkdir -p ui/dist && touch
   ui/dist/index.html`.
+- **Zig 0.17 on Linux.** The core's libghostty-vt is built from source there; macOS links
+  Ghostty's prebuilt one. Either way the first build downloads it (`docs/architecture.md`).
 - **CI runs exactly these** (`.github/workflows/ci.yml`): match them locally before pushing. The
   lint runs on Linux and the tests on macOS and Linux, so code must compile on both. Only GitHub's
   runners: the repository is public, and a self-hosted one would run a stranger's pull request.

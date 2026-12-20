@@ -363,7 +363,10 @@ impl Core {
         let at = (worktree.as_path(), size(FIRST_SIZE.0, FIRST_SIZE.1));
         let held: Held = launch.held;
         let command = as_the_users(command, spec.auth.config_dir());
-        let started = self.claude_terminals.start(id, at, (command, held));
+        let history = self.terminal_history();
+        let started = self
+            .claude_terminals
+            .start(id, at, (command, held), history);
         let (run, ended) = match started {
             Ok(started) => started,
             Err(error) => {

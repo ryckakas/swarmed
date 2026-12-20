@@ -133,6 +133,8 @@ type Range = (u32, u32);
 const FONT_SIZE: Range = (8, 32);
 const LINE_HEIGHT: Range = (100, 200);
 const SCROLLBACK: Range = (100, 100_000);
+/// How many lines a terminal keeps to scroll back through when its configuration sets none.
+pub(crate) const DEFAULT_SCROLLBACK: u32 = 10_000;
 const MINIMUM_CONTRAST: Range = (10, 210);
 /// The largest file read as a terminal's configuration, in bytes.
 const MAX_BYTES: usize = 20_000;
@@ -274,7 +276,10 @@ pub fn terminal_schema() -> Value {
             "line_height": number(LINE_HEIGHT, "The height of a line, in percent. Default 100."),
             "cursor": { "enum": ["block", "bar", "underline"], "description": "Default block." },
             "cursor_blink": switch("Default true."),
-            "scrollback": number(SCROLLBACK, "Lines kept to scroll back through. Default 10000."),
+            "scrollback": number(
+                SCROLLBACK,
+                &format!("Lines kept to scroll back through. Default {DEFAULT_SCROLLBACK}."),
+            ),
             "bold_is_bright": switch("Draw bold text in the bright form of its colour. Default true."),
             "option_is_meta": switch("Option is Meta instead of typing a keyboard's own characters. Default false."),
             "copy_on_select": switch("Selecting text copies it. Default false."),
@@ -303,6 +308,16 @@ impl Core {
     /// something unusable; the front end then stays with what it has.
     pub fn terminal_config(&self) -> Result<TerminalConfig> {
         load(&self.paths.terminal_config())
+    }
+
+    /// How many lines a terminal started now keeps to scroll back through: the configuration's
+    /// `scrollback`, or the default when it sets none or cannot be read.
+    pub(crate) fn terminal_history(&self) -> usize {
+        let set = self
+            .terminal_config()
+            .ok()
+            .and_then(|config| config.scrollback);
+        usize::try_from(set.unwrap_or(DEFAULT_SCROLLBACK)).unwrap_or(usize::MAX)
     }
 
     /// Checks `text` as a terminal's configuration and keeps it. Nothing is kept if anything

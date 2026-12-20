@@ -31,6 +31,14 @@ objc2-foundation = "0.3.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent"] }
 objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationCenter"] }
 clap = { version = "4.6.8", features = ["derive"] }
+# Each terminal's screen, kept by a headless terminal emulator (`terminal/screen.rs`): Ghostty's
+# libghostty-vt through a safe binding. Pinned exactly: a young crate of one maintainer whose
+# build script downloads the library, so every move to another version is a deliberate change
+# whose source was read. On macOS it fetches the prebuilt libghostty-vt 1.0.1 and checks it by
+# SHA-256; on Linux it builds it from source with Zig 0.17. The first build needs the network,
+# or `GHOSTTY_RELEASE_DIR` pointing at the downloaded files. Its `kitty-graphics` feature, which
+# adds no dependency, only so that a screen can be told to keep none of kitty's images.
+ghostty-vt = { version = "=0.9.0", default-features = false, features = ["kitty-graphics"] }
 # Local times: the command line reads the times and durations a snooze or a schedule is given
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
 jiff = "1.0.3"
