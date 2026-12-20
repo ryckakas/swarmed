@@ -1,7 +1,14 @@
 import { type CSSProperties, memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { api } from "../api";
 import type { FileVersion, Project, Task, TaskFile } from "../api/types";
-import { type CodeLine, type CodePart, codeLines, commentsByLine, languageOf } from "../codeLines";
+import {
+    type CodeLine,
+    type CodePart,
+    codeLines,
+    commentsByLine,
+    languageOf,
+    lineComment,
+} from "../codeLines";
 import { splitPath } from "../diff";
 import { opensInEditor } from "../files";
 import type { ReviewComment } from "../review";
@@ -29,9 +36,9 @@ interface Props {
  * One file of a task's worktree, read in the panel. Read-only: its lines numbered and coloured,
  * each number the way to comment on its line, as in a diff; the comments join the diff's and go
  * to the agent in the same one message (`ReviewBar`). A line of a file git ignores is commented
- * on without its text going along. An image is drawn, and anything else said in words. Read
- * again when one of the task's agents changes files and on Refresh, what is shown staying until
- * the new read comes.
+ * on without its text going along. An image is drawn, and anything else said in words, a file
+ * gone from the worktree too. Read again when one of the task's agents changes files and on
+ * Refresh, what is shown staying until the new read comes.
  */
 export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
     // Goes up when one of the task's agents finishes a tool call, which is when files change.
@@ -41,6 +48,8 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
         api.taskFile(project.name, task.name, path),
     );
     const { folder, name } = splitPath(path);
+    // A file gone from the worktree has nothing to open; its button keeps its room.
+    const gone = typeof read === "object" && read !== null && read.version.kind === "absent";
     return (
         <section className="changes" aria-label={path}>
             <div className="changes-head file-view-head">
@@ -54,7 +63,7 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
                         {name}
                     </bdi>
                 </span>
-                <IconButton label={opensInEditor(path)} onClick={onOpenFile}>
+                <IconButton label={opensInEditor(path)} onClick={onOpenFile} disabled={gone}>
                     <EditorIcon />
                 </IconButton>
                 <button
@@ -111,7 +120,7 @@ function FileBody(props: { read: TaskFile | string | null; path: string; taskId:
 /** What is said of a file the window does not draw. */
 function notShown(version: Exclude<FileVersion, { kind: "text" | "image" }>): string {
     return version.kind === "absent"
-        ? "The file is no longer there."
+        ? "The file is no longer in the worktree."
         : `Not shown here: ${versionSaid(version, null)}.`;
 }
 
@@ -169,9 +178,7 @@ function TextFile({ path, text, truncated, ignored, taskId }: TextProps) {
     const onSave = useCallback(
         (number: number, said: string) => {
             setWriting(null);
-            const code = lines[number - 1]?.text ?? "";
-            const made = { path, line: number, side: "new" as const, code, text: said };
-            comment(taskId, ignored ? { ...made, unquoted: true } : made);
+            comment(taskId, lineComment(path, number, lines, said, ignored));
         },
         [lines, path, ignored, taskId, comment],
     );

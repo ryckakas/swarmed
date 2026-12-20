@@ -131,3 +131,21 @@ export function commentsByLine(
     }
     return placed;
 }
+
+/**
+ * The comment `said` on line `number` of the file at `path` as it is now, whose lines are
+ * `lines`. It holds the line's text, to place it and for the agent to find it after the numbers
+ * moved; for a file git ignores, such as `.env`, that text is kept only to place it and never
+ * sent (`unquoted`).
+ */
+export function lineComment(
+    path: string,
+    number: number,
+    lines: readonly CodeLine[],
+    said: string,
+    ignored: boolean,
+): ReviewComment {
+    const code = lines[number - 1]?.text ?? "";
+    const made: ReviewComment = { path, line: number, side: "new", code, text: said };
+    return ignored ? { ...made, unquoted: true } : made;
+}

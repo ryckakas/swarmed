@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { codeLines, commentsByLine, languageOf, MAX_COLOURED } from "./codeLines";
-import type { ReviewComment } from "./review";
+import { codeLines, commentsByLine, languageOf, lineComment, MAX_COLOURED } from "./codeLines";
+import { type ReviewComment, reviewMessage } from "./review";
 
 describe("languageOf", () => {
     it("tells the language by the extension, in any case", () => {
@@ -106,5 +106,30 @@ describe("commentsByLine", () => {
             comment(1, "one", { side: "old" }),
         ];
         expect(commentsByLine(others, "src/a.ts", lines).size).toBe(0);
+    });
+});
+
+describe("lineComment", () => {
+    const lines = codeLines("PORT=3000\nDATABASE_URL=postgres://db.local\n", null);
+
+    it("holds the line it is on, as it reads now", () => {
+        const made = lineComment("config/app.env", 2, lines, "Use the test database.", false);
+        expect(made).toEqual({
+            path: "config/app.env",
+            line: 2,
+            side: "new",
+            code: "DATABASE_URL=postgres://db.local",
+            text: "Use the test database.",
+        });
+        expect(reviewMessage([made])).toContain("> DATABASE_URL=postgres://db.local");
+    });
+
+    it("never sends a line of a file git ignores", () => {
+        const made = lineComment(".env", 2, lines, "Use the test database.", true);
+        // Still placed on its line in the window.
+        expect(commentsByLine([made], ".env", lines).get(2)).toBe(made);
+        const message = reviewMessage([made]);
+        expect(message).toContain(".env:2 (its text left out: git ignores this file)");
+        expect(message).not.toContain("postgres");
     });
 });

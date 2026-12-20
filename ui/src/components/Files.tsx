@@ -12,14 +12,16 @@ import { EditorIcon } from "./IconButton";
  * panel (`FileView`), and the icon at the end of its row opens it in the user's editor. A
  * folder is read when it is first unfolded, and all that are shown again on Refresh. While a
  * file is shown the list stays, hidden, so the way back finds its folds and its scroll as they
- * were.
+ * were. Which file is shown is kept by the store, so it outlasts a visit to another tab.
  */
 export function Files({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
     const report = useStore((state) => state.report);
     const [listings, setListings] = useState<Record<string, FileListing | undefined>>({});
     const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-    const [shown, setShown] = useState<string | null>(null);
+    // In the store, so going to another tab of the panel and back finds the file still shown.
+    const shown = useStore((state) => state.fileShown[task.id] ?? null);
+    const showFile = useStore((state) => state.showFile);
     const read = useCallback(
         (dir: string) =>
             api
@@ -34,7 +36,7 @@ export function Files({ project, task }: { project: Project; task: Task }) {
         void api.taskOpenFile(project.name, task.name, path).catch(report);
     const press = (row: FileRow) => {
         if (!row.dir) {
-            return setShown(row.path);
+            return showFile(task.id, row.path);
         }
         setUnfolded(toggled(unfolded, row.path));
         if (!row.open) {
@@ -82,7 +84,7 @@ export function Files({ project, task }: { project: Project; task: Task }) {
                     project={project}
                     task={task}
                     path={shown}
-                    onBack={() => setShown(null)}
+                    onBack={() => showFile(task.id, null)}
                     onOpenFile={() => openFile(shown)}
                 />
             )}
