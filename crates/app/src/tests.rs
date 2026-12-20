@@ -4840,6 +4840,43 @@ fn the_ui_can_open_a_tasks_browser_show_and_drive_a_tab_and_stop_it() {
     assert!(gone.is_err(), "nothing runs to type into");
 }
 
+#[test]
+fn sites_are_listed_kept_and_removed_and_an_answer_to_no_question_is_refused() {
+    let app = app();
+    assert_eq!(app.ok("browser_sites", json!({})), json!([]));
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let project = app.ok("overview", json!({}))[0]["id"].clone();
+    let site = |host: &str, allowed: bool, project: &Value| json!({ "host": host, "allowed": allowed, "projectId": project, "taskId": null });
+    let kept = app.ok("browser_site_add", site("Docs.rs", true, &Value::Null));
+    assert_eq!(kept["host"], "docs.rs");
+    let in_repository = app.ok("browser_site_add", site("*.evil.example", false, &project));
+    assert_eq!(
+        (&in_repository["project_id"], &in_repository["allowed"]),
+        (&project, &json!(false))
+    );
+    let listed = app.ok("browser_sites", json!({}));
+    assert_eq!(listed.as_array().map(Vec::len), Some(2), "{listed}");
+    let refused = app.invoke("browser_site_add", site("bücher.de", true, &Value::Null));
+    let said = refused.expect_err("not as Chrome sends it");
+    assert!(
+        said.as_str().is_some_and(|said| said.contains("punycode")),
+        "{said}"
+    );
+    app.ok("browser_site_remove", json!({ "id": kept["id"] }));
+    let again = app.invoke("browser_site_remove", json!({ "id": kept["id"] }));
+    assert!(again.is_err(), "removed already");
+    // No browser holds that question: the card is told it no longer waits.
+    let answer = json!({ "sessionId": 999, "requestId": "site-1-2-3-1", "choice": "once" });
+    let said = app
+        .invoke("browser_site_answer", answer)
+        .expect_err("no such question");
+    assert!(
+        said.as_str()
+            .is_some_and(|said| said.contains("no longer waits")),
+        "{said}"
+    );
+}
+
 /// What `window` hears as `dictation` events, each as the JSON the window is sent.
 fn dictation_heard(window: &WebviewWindow<MockRuntime>) -> std::sync::mpsc::Receiver<Value> {
     let (sender, heard) = std::sync::mpsc::channel();
