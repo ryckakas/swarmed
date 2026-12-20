@@ -2836,6 +2836,10 @@ pub(crate) struct Live {
     /// Sessions whose agent is to be stopped when its turn ends, to start again with what it
     /// has now, and why.
     restarts: Mutex<HashMap<i64, Restart>>,
+    /// Sessions whose last turn ended without letting their queue go: it failed, and the user
+    /// had not stopped it. What waits is the user's to send, also once a site question that
+    /// outlasted the turn closes ([`sites_settled`]).
+    left_to_user: Mutex<HashSet<i64>>,
     /// The messages waiting for each session's turn to end.
     pub(crate) queues: Queues,
     /// The process of each session's agent, as of when it was last started.
@@ -2910,6 +2914,7 @@ impl Default for Live {
             endings: Mutex::default(),
             open_requests: Mutex::default(),
             restarts: Mutex::default(),
+            left_to_user: Mutex::default(),
             queues: Queues::default(),
             pids: Mutex::default(),
             stacks: Mutex::default(),
@@ -3975,7 +3980,15 @@ fn end_turn(shared: &Shared, id: i64, finished: bool) {
     let mut pressing = live.queues.pressing();
     let pressed = pressing.remove(&id);
     let busy = live.agent_busy(store, id);
-    let sends = (finished || pressed) && !busy;
+    let lets_go = finished || pressed;
+    let mut left = lock(&live.left_to_user);
+    if lets_go {
+        left.remove(&id);
+    } else {
+        left.insert(id);
+    }
+    drop(left);
+    let sends = lets_go && !busy;
     // Restarting now would end the turn of a message that went since.
     let restarts = (!busy).then(|| lock(&live.restarts).remove(&id)).flatten();
     if let Some(why) = restarts {
@@ -3990,7 +4003,8 @@ fn end_turn(shared: &Shared, id: i64, finished: bool) {
 /// agent, however it closed: what the question alone held back goes, as at a turn's end. A
 /// message the user queued while the session showed it waiting on them is sent, and an agent
 /// whose settings changed meanwhile is started again first. Not while a turn is under way,
-/// whose own end sees to both.
+/// whose own end sees to both; and as after a turn's end, nothing is sent after a turn that
+/// failed ([`Live::left_to_user`]), though an owed restart is done.
 fn sites_settled(shared: &Shared, id: i64) {
     let live = &shared.live;
     // Held as at a turn's end: what is sent from the queue goes once.
@@ -3998,11 +4012,14 @@ fn sites_settled(shared: &Shared, id: i64) {
     if live.agent_busy(&shared.store, id) {
         return;
     }
+    let sends = !lock(&live.left_to_user).contains(&id);
     let restarts = lock(&live.restarts).remove(&id);
     if let Some(why) = restarts {
-        restart(shared, id, true, why);
+        restart(shared, id, sends, why);
     }
-    queue::send_next_by_itself(&shared.outbox(), id).ok();
+    if sends {
+        queue::send_next_by_itself(&shared.outbox(), id).ok();
+    }
 }
 
 /// Stops the agent of a session whose settings or variables changed during the turn that is

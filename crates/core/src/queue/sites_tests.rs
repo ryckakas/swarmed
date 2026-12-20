@@ -1,7 +1,7 @@
 //! A site question open after a turn holds back no message (#712): what waits in the queue
-//! goes once the last question closes, a peer's message goes at once, and sending a message
-//! now stops no turn. Against the scripted agent, with the questions noted as the task's
-//! browser notes them (`browser/hold.rs`).
+//! goes once the last question closes, unless the turn failed, a peer's message goes at once,
+//! and sending a message now stops no turn. Against the scripted agent, with the questions
+//! noted as the task's browser notes them (`browser/hold.rs`).
 
 use std::path::Path;
 use std::process::Command;
@@ -145,6 +145,35 @@ async fn a_message_queued_while_a_site_question_outlasts_its_turn_goes_once_it_i
     heard(&mut bus, id, |event| sent(event, "after the card")).await;
     heard(&mut bus, id, turn_over).await;
     assert_eq!(core.session_queue(id).expect("reads"), Vec::new());
+    assert_eq!(status(&core, id), SessionStatus::Idle);
+}
+
+#[tokio::test]
+async fn a_message_queued_after_a_failed_turn_stays_the_users_once_the_site_is_answered() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let core = core_with_task(dir.path()).await;
+    let mut bus = core.subscribe();
+    let id = started(&core);
+    core.live
+        .note(&core.store, id, site_asked("s"))
+        .expect("notes");
+    core.session_send(id, "fail").expect("sends");
+    let ended = heard(&mut bus, id, turn_over).await;
+    assert!(matches!(
+        ended.event,
+        AgentEvent::TurnDone { is_error: true, .. }
+    ));
+    core.session_enqueue(id, "after the failure")
+        .expect("queues");
+
+    core.live
+        .note(&core.store, id, site_answered("s"))
+        .expect("notes");
+    // Time enough for the run to send it, as it does after a turn that ended well.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let waiting = core.session_queue(id).expect("reads");
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].text, "after the failure");
     assert_eq!(status(&core, id), SessionStatus::Idle);
 }
 

@@ -1264,19 +1264,19 @@ Agents' browser tools open any site until you turn on **Ask before agents open a
   on that site as Allow once does, and so does the first page of a tab you open from it in that
   moment. Chrome in a window of its own (`browser_display = "window"`) tells Swarmed nothing of
   what you do there, so a navigation you make in an agent's tab waits like the agent's.
-- **The card** appears in the conversation of the session that last acted in the tab, with the
-  site, the address without its query, and whether the site is on your local network; the
-  session needs you until it is answered. That holds back no message: one waiting for the agent
-  goes when its turn ends, as ever, one queued while the card is open after the turn goes once
-  the card closes, and one from another session goes at once. **Allow once** lets the
-  navigation go on and the tab stay on that site until it goes to another, and keeps nothing; a
-  site refused on a list is refused in that tab all the same. **For this task** allows the
-  site in the task's list, and **Always** in the repository's or in everywhere's. **Refuse**
-  fails the navigation and keeps nothing either, so the next visit asks again: to refuse a site
-  for good, add it to a list as refused. An answer that puts the site on a list lets go on every
-  other navigation this Swarmed holds that the lists now allow. A page that redirects is judged
-  again at each hop, so it may ask once for each site it passes through. Once answered, or not,
-  the card says in a line what came of it.
+- **The card** appears in the conversation of the session that last acted in the tab, with the site,
+  the address without its query, and whether the site is on your local network; the session needs
+  you until it is answered. That holds back no message: one waiting for the agent goes when its turn
+  ends, as ever, one queued while the card is open after the turn goes once the card closes, unless
+  that turn failed, which leaves the queue to you as ever, and one from another session goes at
+  once. **Allow once** lets the navigation go on and the tab stay on that site until it goes to
+  another, and keeps nothing; a site refused on a list is refused in that tab all the same. **For
+  this task** allows the site in the task's list, and **Always** in the repository's or in
+  everywhere's. **Refuse** fails the navigation and keeps nothing either, so the next visit asks
+  again: to refuse a site for good, add it to a list as refused. An answer that puts the site on a
+  list lets go on every other navigation this Swarmed holds that the lists now allow. A page that
+  redirects is judged again at each hop, so it may ask once for each site it passes through. Once
+  answered, or not, the card says in a line what came of it.
 - **The lists** are everywhere's, each repository's and each task's, kept in `swarmed.db`, not
   in `settings.toml`. Allowed and refused sites, under the switch, lists them, removes a site,
   and adds one, allowed or refused, everywhere or in a repository; `swarmed sites` does the
