@@ -1997,6 +1997,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["android_sdk"] = json!("");
     expected["max_devices"] = json!(2);
     expected["device_idle_minutes"] = json!(30);
+    expected["android_quick_boot"] = json!(false);
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
