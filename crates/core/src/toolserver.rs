@@ -475,11 +475,16 @@ fn configure_tool() -> Value {
             notifications: how each kind of notice notifies the user, as `levels` by kind \
             (sound, quiet or off), the `sound`, and `muted` for this repository; list shows \
             the kinds and sounds. \
-            Rules, environments, schedules, watches, secrets, an issue source, notifications, a \
-            command for an action and a script for the status line are not made at once: they \
-            are proposed to the user, \
-            who accepts or declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
-            changed this way. List before you change something you have not seen.",
+            devices: which iOS Simulator and Android virtual device each task's own device is \
+            made from: `ios_device_type` and `ios_runtime` by identifier (as `xcrun simctl \
+            list devicetypes runtimes` gives them), `android_avd` by name; an empty text picks \
+            none, or for the runtime the newest; list shows the picks and the AVDs there are. \
+            Rules, environments, schedules, watches, secrets, an issue source, notifications, \
+            the devices tasks get, a command for an action and a script for the status line \
+            are not made at once: they are proposed to the user, who accepts or declines them \
+            in the conversation. API keys, MCP servers, sign-ins, permissions, notes, how many \
+            devices run, how long they stay unused, Android's quick boot and the Android SDK \
+            cannot be changed this way. List before you change something you have not seen.",
         "inputSchema": {
             "type": "object",
             "properties": configure_properties(),
@@ -497,7 +502,7 @@ fn configure_properties() -> Value {
             "enum": [
                 "prompt", "action", "rule", "status_line", "appearance", "layout",
                 "terminal", "environment", "schedule", "watch", "secret", "issues",
-                "notifications",
+                "notifications", "devices",
             ],
         },
         "op": { "type": "string", "enum": ["list", "save", "remove"] },
@@ -561,6 +566,9 @@ fn configure_properties() -> Value {
         },
         "sound": text("The sound notices play: default, none, or one listed."),
         "muted": { "type": "boolean", "description": "Whether this repository's notices are muted." },
+        "ios_device_type": text("The device type each task's simulator is made as; empty for none."),
+        "ios_runtime": text("The iOS runtime each task's simulator runs; empty for the newest."),
+        "android_avd": text("The Android virtual device each task's emulator is copied from; empty for none."),
     })
 }
 
