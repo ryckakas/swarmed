@@ -6183,6 +6183,7 @@ export function createMockApi(): Api {
         ios_runtime: "",
         android_avd: "Pixel_9_API_36",
         android_sdk: "",
+        android_quick_boot: false,
         // One more than the two that run in the sample, so one start goes and the next is refused.
         max_devices: 3,
         device_idle_minutes: 30,

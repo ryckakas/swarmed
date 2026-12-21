@@ -14,6 +14,7 @@ import { useWords } from "../useWords";
 import { Picker } from "./Picker";
 import { Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
+import { Switch } from "./Switch";
 
 /** What the devices are picked from: `null` while read, or why they could not be (`failed`). */
 interface Read {
@@ -45,7 +46,8 @@ function useDeviceChoices(sdk: string): Read {
 
 /**
  * A task's own iOS Simulator and Android emulator (`devices.rs`): what each is made as, picked
- * from what this Mac has, then the Android SDK that runs them, how many may run at once and when
+ * from what this Mac has, whether the emulator starts from a snapshot, then the Android SDK that
+ * runs them, how many may run at once and when
  * an unused one stops. The pickers keep their room while what they offer is read; a platform
  * that offers nothing says why in their place.
  */
@@ -79,6 +81,7 @@ export function DeviceSettings({ settings }: { settings: Settings }) {
                     <AvdPicker settings={settings} read={read} />
                 </Offered>
             </Row>
+            <QuickBootRow settings={settings} />
             <SdkRow settings={settings} found={read.choices?.android?.sdk ?? null} />
             <AtOnceRow settings={settings} />
             <IdleRow settings={settings} />
@@ -150,6 +153,33 @@ function AvdPicker({ settings, read }: { settings: Settings; read: Read }) {
             options={choiceOptions(avds, settings.android_avd, "None")}
             className="device-picker"
         />
+    );
+}
+
+/**
+ * Whether a task's emulator starts from its snapshot (quick boot), off unless turned on: a
+ * quicker start traded for disk and for what a crash loses, so each side is said beside it.
+ */
+function QuickBootRow({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const { task } = words.terms;
+    return (
+        <ChangesRow
+            label="Android quick boot"
+            said={`A ${task}'s emulator starts from the snapshot it saved as it last stopped, instead of booting afresh.`}
+            changes={[
+                `On: it starts in a few seconds, but each ${task}'s keeps a snapshot of about 4 GB more on disk, and after a crash everything written on it since it last stopped cleanly is lost.`,
+                "Off: it boots afresh in about 15 seconds, keeps everything installed on it even after a crash, and needs no snapshot.",
+            ]}
+            after="Turned off, a snapshot saved while it was on is deleted at the next start. Agents cannot change this."
+        >
+            <Switch
+                label={`Start a ${task}'s Android emulator from its snapshot`}
+                checked={settings.android_quick_boot}
+                onChange={(android_quick_boot) => void change(api, { android_quick_boot })}
+            />
+        </ChangesRow>
     );
 }
 
@@ -257,7 +287,7 @@ function AtOnceRow({ settings }: { settings: Settings }) {
             label="Devices at once"
             said={`How many devices may run at once, every ${task}'s simulator and emulator counted together, whoever started them.`}
             changes={[
-                "A booted device takes a few gigabytes of memory, so each one more can slow this Mac down.",
+                "Each device takes several gigabytes of memory while it runs, an Android emulator 6 to 7 GB, so each one more can slow this Mac down.",
                 `A start past it, by you or by ${agents}, is refused with why: no device is stopped to make room. Stop one, or allow more here.`,
                 "Lowering it stops none that runs: it counts at the next start.",
             ]}

@@ -1952,6 +1952,13 @@ export interface Settings {
      */
     android_sdk: string;
     /**
+     * Whether a task's emulator starts from the snapshot it saved as it last stopped (quick
+     * boot), or boots afresh each time; off unless turned on. On, a start takes seconds, but each
+     * task's device keeps a snapshot of about 4 GB more, and a crash loses what was written since
+     * it last stopped cleanly. Agents cannot change it.
+     */
+    android_quick_boot: boolean;
+    /**
      * How many devices may run at once, from 1 to 8 (`DEVICE_LIMITS`), two unless changed: a
      * booted one takes gigabytes of memory. Past it a start is refused. Agents cannot change it.
      */
