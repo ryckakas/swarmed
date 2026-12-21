@@ -1,94 +1,213 @@
 #!/usr/bin/env python3
-"""A stand-in Android emulator for the device tests, installed as `<sdk>/emulator/emulator`.
+"""A stand-in Android emulator for the device tests, installed as `<sdk>/emulator/emulator`. It
+behaves as emulator 37.3 was seen to (#716):
 
-`-list-avds` lists the AVDs in `ANDROID_AVD_HOME`, after a line of its own as the emulator
-prints. `-avd <name> -port <port>` runs the AVD `<name>.ini` in `ANDROID_AVD_HOME` names,
-refusing one there is not: it listens on the port and the one after it as the emulator does,
-writes what it was started with into `<sdk>/fake-state/started`, one JSON line each, and what
-`adb` reads of it into `<sdk>/fake-state/emulator-<port>`. It counts as booted a moment after.
+- `-list-avds` lists the AVDs in `ANDROID_AVD_HOME` by name, one a line, and nothing else.
+- `-avd <name> -port <port>` runs the AVD `<name>.ini` there names, refusing one there is not.
+  What it was started with goes into `<sdk>/fake-state/started`, one JSON line each.
+  - Its console listens on the port, and adb's port is the next one. If either is taken, or
+    listed in `<sdk>/fake-state/taken-ports` (as if taken between Swarmed's look and the
+    start), it binds neither, says nothing and runs on unseen, as the emulator does: only its
+    process can end it.
+  - Its console answers what `adb emu` sends it (`fake_adb.py`): `avd path` with its AVD's
+    folder then `OK`, `kill` with `OK: killing emulator, bye bye` then `OK`, closing a moment
+    later.
+  - What adb reads of it goes into `<sdk>/fake-state/emulator-<port>`: it is offline at
+    first, then boots, and its storage takes writes a moment after that.
+  - The first one starts the `netsimd` all of them share, as the emulator does, in its own
+    process group; that one ends by itself once no emulator is left (`--netsimd`).
+  - Without `-no-snapshot` it loads the quick-boot snapshot in its AVD's folder
+    (`snapshots/default_boot`), saying so in `started`, and saves one as it closes.
+- A SIGTERM closes it as `kill` does.
 
-It ends when told to (by `adb emu kill`, which takes that file away, or a signal), and in any
-case once its SDK's folder is gone or after two minutes: a test that fails leaves no stand-in
-running. A file `<sdk>/fake-emulator-fails` has it end at once, saying why.
+It ends in any case once its SDK's folder is gone or after two minutes: a test that fails
+leaves no stand-in running. A file `<sdk>/fake-emulator-fails` has it end at once, saying why.
 """
 
 import json
 import os
 import signal
 import socket
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parent.parent
 STATE = SDK / "fake-state"
 LIFETIME = 120
+# How long it takes to close once asked; and from its start, until adb sees it online, until
+# it has booted, and until its storage takes writes.
+CLOSING = 0.5
+ONLINE = 0.1
+BOOTED = 0.3
+STORAGE = 0.6
+
+
+def values(ini):
+    lines = ini.read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
 
 
 def avds(home):
-    print("INFO    | Storing crashdata in: /tmp/android-x/emu-crash-36.db")
     for ini in sorted(home.glob("*.ini")):
         print(ini.stem)
 
 
-def config_of(ini):
-    values = dict(line.split("=", 1) for line in ini.read_text().splitlines() if "=" in line)
-    return Path(values.get("path", "")) / "config.ini"
+def taken():
+    listed = STATE / "taken-ports"
+    if not listed.exists():
+        return set()
+    return {int(port) for port in listed.read_text().split()}
 
 
-def listen(port):
+def bind(port):
+    """Both ports, or neither if either is taken."""
+    if port in taken() or port + 1 in taken():
+        return None
     held = []
     for one in (port, port + 1):
+        sock = socket.socket()
+        # As qemu does: what an earlier one's connections left waiting does not keep it off
+        # the port; one that listens there does.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            sock = socket.socket()
             sock.bind(("127.0.0.1", one))
-            sock.listen()
-            held.append(sock)
         except OSError:
-            pass
+            sock.close()
+            for other in held:
+                other.close()
+            return None
+        sock.listen()
+        held.append(sock)
     return held
+
+
+def command_of(conn):
+    said = b""
+    while not said.endswith(b"\n"):
+        chunk = conn.recv(1024)
+        if not chunk:
+            break
+        said += chunk
+    return said.decode().strip()
+
+
+def serve(console, folder, closing):
+    while True:
+        try:
+            conn, _ = console.accept()
+        except OSError:
+            return
+        with conn:
+            command = command_of(conn)
+            if command == "avd path":
+                conn.sendall(f"{folder}\r\nOK\r\n".encode())
+            elif command == "kill":
+                conn.sendall(b"OK: killing emulator, bye bye\r\nOK\r\n")
+                closing.set()
+            else:
+                conn.sendall(b"KO: unknown command\r\n")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def share_netsimd():
+    """Starts the one netsimd, as the first emulator does, in this one's process group."""
+    written = STATE / "netsimd"
+    if written.exists() and alive(int(written.read_text())):
+        return
+    started = subprocess.Popen(
+        [sys.executable, __file__, "--netsimd"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    written.write_text(str(started.pid))
+
+
+def netsimd():
+    until = time.time() + LIFETIME
+    alone_since = None
+    while SDK.exists() and time.time() < until:
+        if any(STATE.glob("emulator-*")):
+            alone_since = None
+        elif alone_since is None:
+            alone_since = time.time()
+        elif time.time() - alone_since > 1:
+            return
+        time.sleep(0.1)
+
+
+def run(avd, port, home, args):
+    ini = home / f"{avd}.ini"
+    if not ini.exists():
+        print(f"PANIC: Unknown AVD name [{avd}], use -list-avds to see valid list.")
+        sys.exit(1)
+    folder = Path(values(ini).get("path", ""))
+    if not (folder / "config.ini").exists():
+        print(f"PANIC: Missing config.ini for AVD [{avd}]")
+        sys.exit(1)
+    if (SDK / "fake-emulator-fails").exists():
+        print("ERROR   | Not enough space to create userdata partition.")
+        sys.exit(1)
+    snapshot = folder / "snapshots" / "default_boot"
+    quick = "-no-snapshot" not in args
+    STATE.mkdir(exist_ok=True)
+    started = {
+        "avd": avd,
+        "port": port,
+        "args": args,
+        "avd_home": str(home),
+        "android_home": os.environ.get("ANDROID_HOME"),
+        "pid": os.getpid(),
+        "snapshot_loaded": quick and snapshot.exists(),
+    }
+    with open(STATE / "started", "a") as log:
+        log.write(json.dumps(started) + "\n")
+    closing = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: closing.set())
+    held = bind(port)
+    serial = STATE / f"emulator-{port}"
+    if held is not None:
+        threading.Thread(target=serve, args=(held[0], folder, closing), daemon=True).start()
+        now = time.time()
+        times = {"online_at": now + ONLINE, "booted_at": now + BOOTED, "storage_at": now + STORAGE}
+        serial.write_text(json.dumps({"pid": os.getpid(), "avd": avd, **times}))
+        share_netsimd()
+    until = time.time() + LIFETIME
+    while SDK.exists() and not closing.is_set() and time.time() < until:
+        time.sleep(0.05)
+    if closing.is_set():
+        time.sleep(CLOSING)
+        if quick and held is not None:
+            snapshot.mkdir(parents=True, exist_ok=True)
+            (snapshot / "ram.bin").write_text("saved")
+    if held is not None:
+        serial.unlink(missing_ok=True)
+        for sock in held:
+            sock.close()
 
 
 def main():
     args = sys.argv[1:]
+    if args == ["--netsimd"]:
+        netsimd()
+        return
     home = Path(os.environ.get("ANDROID_AVD_HOME", ""))
     if args == ["-list-avds"]:
         avds(home)
         return
     avd = args[args.index("-avd") + 1]
     port = int(args[args.index("-port") + 1])
-    ini = home / f"{avd}.ini"
-    if not ini.exists():
-        print(f"PANIC: Unknown AVD name [{avd}], use -list-avds to see valid list.")
-        sys.exit(1)
-    if not config_of(ini).exists():
-        print(f"PANIC: Missing config.ini for AVD [{avd}]")
-        sys.exit(1)
-    if (SDK / "fake-emulator-fails").exists():
-        print("ERROR   | Not enough space to create userdata partition.")
-        sys.exit(1)
-    STATE.mkdir(exist_ok=True)
-    started = {
-        "avd": avd,
-        "port": port,
-        "avd_home": str(home),
-        "android_home": os.environ.get("ANDROID_HOME"),
-        "pid": os.getpid(),
-    }
-    with open(STATE / "started", "a") as log:
-        log.write(json.dumps(started) + "\n")
-    held = listen(port)
-    serial = STATE / f"emulator-{port}"
-    serial.write_text(json.dumps({"pid": os.getpid(), "avd": avd, "booted_at": time.time() + 0.3}))
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    until = time.time() + LIFETIME
-    try:
-        while SDK.exists() and serial.exists() and time.time() < until:
-            time.sleep(0.1)
-    finally:
-        serial.unlink(missing_ok=True)
-        for sock in held:
-            sock.close()
+    run(avd, port, home, args)
 
 
 main()

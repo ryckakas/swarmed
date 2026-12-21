@@ -219,6 +219,17 @@ pub struct Settings {
     /// find it (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then where Android Studio puts it). Not
     /// reachable through `configure`: it names programs Swarmed runs, as `browser_program`.
     pub android_sdk: String,
+    /// Whether a task's emulator starts from the snapshot it saved as it last closed (quick
+    /// boot), or boots afresh each time (`devices/android.rs`). Off, the default: a start
+    /// takes 11 to 15 seconds, what the task installed and wrote survives even a crash or a
+    /// killed emulator, and a task's device takes about 1.4 GB of disk. On: a start takes 3 to
+    /// 4 seconds, each task's device keeps a snapshot of about 4 GB more (about 5.3 GB in
+    /// all), and after a crash or a kill everything written since it last closed cleanly is
+    /// lost, since loading the snapshot puts its disk back as it was then. A start with it off
+    /// deletes the snapshot the task's device saved while it was on, so that it is never
+    /// loaded later over what was written since. Not reachable through `configure`, as
+    /// `max_devices`: it trades the user's disk, and what a crash loses.
+    pub android_quick_boot: bool,
     /// How many tasks' devices may run at once, within [`DEVICE_LIMITS`]: a booted device takes
     /// gigabytes of memory. Past it a device is not started, and the user is told why. One out
     /// of range in the file is read as the default, [`DEVICES_AT_ONCE`], and said. Not
@@ -522,6 +533,7 @@ impl Default for Settings {
             ios_runtime: String::new(),
             android_avd: String::new(),
             android_sdk: String::new(),
+            android_quick_boot: false,
             max_devices: DEVICES_AT_ONCE,
             device_idle_minutes: 30,
             snooze_morning_hour: 9,
@@ -1183,6 +1195,7 @@ mod tests {
             ios_runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-0".to_string(),
             android_avd: "Pixel_9_API_36".to_string(),
             android_sdk: "/opt/android-sdk".to_string(),
+            android_quick_boot: true,
             max_devices: 4,
             device_idle_minutes: 45,
             snooze_morning_hour: 7,
@@ -1778,6 +1791,32 @@ mod tests {
         let settings = Settings::load(&path).expect("loads");
         assert_eq!(settings.device_idle_minutes, MAX_IDLE_MINUTES);
         assert_eq!(settings.android_avd, "Pixel");
+    }
+
+    #[test]
+    fn an_emulator_boots_afresh_unless_quick_boot_is_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert!(
+            !defaults.android_quick_boot,
+            "a cold boot keeps what a crash would lose"
+        );
+        std::fs::write(&path, "android_quick_boot = true\n").expect("writes");
+        assert!(Settings::load(&path).expect("loads").android_quick_boot);
+        // A value it cannot be costs only its key.
+        std::fs::write(&path, "android_quick_boot = \"yes\"\nmax_devices = 3\n").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            (settings.android_quick_boot, settings.max_devices),
+            (false, 3)
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|said| said.contains("android_quick_boot")),
+            "{problems:?}"
+        );
     }
 
     #[test]

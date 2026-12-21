@@ -25,15 +25,22 @@
 //! - **Android** (`android.rs`): each task runs an AVD of its own, `swarmed_<task id>`, in
 //!   `devices/<task>/android/avd/`: the picked AVD's `.ini` and `config.ini` copied, not its
 //!   data, so its system image stays shared and what one task installs never meets another's.
-//!   The emulator runs as `emulator -avd swarmed_<id> -port <port>` with `ANDROID_AVD_HOME` on
-//!   that folder, in a process group of its own, its output in `android/emulator.log`. Its
-//!   serial is `emulator-<port>`. The port is the task's (`android/port`): the lowest even one
-//!   of 5554 to 5682 that no other task's names and nothing listens on, moved to another when
-//!   something else took it. It counts as ready when `adb -s <serial> shell getprop
-//!   sys.boot_completed` prints `1`, and is stopped with `adb -s <serial> emu kill`, then by
-//!   ending its group. The SDK is the `android_sdk` setting, else `ANDROID_HOME` or
-//!   `ANDROID_SDK_ROOT`, else where Android Studio puts it. Its window cannot be brought
-//!   forward without `unsafe` code or the Accessibility permission, so only the simulator's is.
+//!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -no-metrics`, with
+//!   `-no-snapshot` unless `android_quick_boot` is on, and `ANDROID_AVD_HOME` on that folder;
+//!   its output goes to `android/emulator.log`. Its serial is `emulator-<port>`. The port is
+//!   the task's (`android/port`): the lowest even one of 5554 to 5682 that no other task's
+//!   names and nothing listens on, moved to another when something else took it, before the
+//!   start or as it starts (one whose ports are taken runs unseen, and is ended). It counts as
+//!   ready when `adb -s <serial> shell getprop sys.boot_completed` prints `1` and `/sdcard`
+//!   takes a write. It is stopped with `adb -s <serial> emu kill` once its console says it is
+//!   the task's, then by signals to its process alone: never to its group, where the first
+//!   emulator keeps the one `netsimd` that carries every emulator's Wi-Fi. The SDK is the
+//!   `android_sdk` setting, else `ANDROID_HOME` or `ANDROID_SDK_ROOT`, else where Android
+//!   Studio puts it. Its window cannot be brought forward without `unsafe` code or the
+//!   Accessibility permission, so only the simulator's is. A running emulator takes 6 to 7 GB
+//!   of memory. A task's AVD takes about 1.4 GB of disk, about 5.3 GB with a quick-boot
+//!   snapshot. The emulator also writes `~/.android/modem-nv-ram-<port>` for each console port:
+//!   it belongs to the port, not the task, and whichever emulator next takes the port reads it.
 //! - **A new device means new variables.** Made, or made again, or moved to another port, a
 //!   device has another id than the task's sessions were started with: those running here are
 //!   started again between turns (`Core::restart_with_new_environment`), as a new secret does.
@@ -94,8 +101,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// How long a device is given to boot.
 const BOOT_LIMIT: Duration = Duration::from_secs(300);
 
-/// How long a start waits for another Swarmed that is starting the same task's device.
-const START_WAIT: Duration = Duration::from_secs(360);
+/// How long a start waits for another Swarmed that is starting the same task's device: as long
+/// as that one may take, booting, and trying the emulator's ports.
+const START_WAIT: Duration = Duration::from_secs(420);
 
 /// How long a start waits for another that counts the devices that run.
 const COUNT_WAIT: Duration = Duration::from_secs(30);

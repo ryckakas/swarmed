@@ -8,13 +8,21 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use swarmed_core::{
-    CHATS, Core, DeviceMark, DevicePlatform, Error, NewTaskOptions, RemoveOptions, Settings, hooks,
+    CHATS, Core, DeviceMark, DevicePlatform, DeviceState, Error, NewTaskOptions, RemoveOptions,
+    Settings, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture};
 
 const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
-const PICKED_AVD: &str = "Pixel_9";
+const PICKED_AVD: &str = "Pixel_9_API_37.2";
+/// The picked AVD's `config.ini` as `avdmanager` writes it: no absolute path, and placeholders
+/// the emulator fills from the `.ini`'s name.
+const PICKED_CONFIG: &str = "PlayStore.enabled=false\nabi.type=arm64-v8a\navd.id=<build>\n\
+                             avd.ini.encoding=UTF-8\navd.name=<build>\n\
+                             disk.dataPartition.path=<temp>\nhw.ramSize=4096\n\
+                             image.sysdir.1=system-images/android-37.2/google_apis/arm64-v8a/\n\
+                             target=android-37.2\n";
 const IOS: DevicePlatform = DevicePlatform::Ios;
 const ANDROID: DevicePlatform = DevicePlatform::Android;
 
@@ -24,14 +32,14 @@ struct Kit {
     tools: PathBuf,
     /// The Android SDK, with the emulator and `adb`.
     sdk: PathBuf,
-    /// The user's own AVDs, `Pixel_9` among them.
+    /// The user's own AVDs, [`PICKED_AVD`] among them.
     avds: PathBuf,
 }
 
 /// Ends every stand-in emulator of the fixture still running when dropped, by what each writes
-/// down while it runs (`fake-state/emulator-<port>`): one is in a process group of its own, and
-/// a test that fails before it stops it must leave none running. (Each also ends by itself once
-/// its SDK's folder is gone.)
+/// down while it runs (`fake-state/emulator-<port>`), and their `netsimd`: a test that fails
+/// before it stops them must leave none running. (Each also ends by itself once its SDK's
+/// folder is gone, as one that runs unseen and writes nothing does.)
 struct EndsEmulators(PathBuf);
 
 impl Drop for EndsEmulators {
@@ -39,21 +47,47 @@ impl Drop for EndsEmulators {
         let Ok(states) = std::fs::read_dir(&self.0) else {
             return;
         };
-        let pid = |entry: std::fs::DirEntry| -> Option<u32> {
-            let name = entry.file_name();
-            name.to_string_lossy().strip_prefix("emulator-")?;
-            let written = std::fs::read_to_string(entry.path()).ok()?;
-            let said: serde_json::Value = serde_json::from_str(&written).ok()?;
-            u32::try_from(said["pid"].as_u64()?).ok()
-        };
-        for leader in states.flatten().filter_map(pid) {
+        for one in states.flatten().filter_map(|entry| pid_in(&entry)) {
             let killed = std::process::Command::new("kill")
-                .args(["-KILL", "--", &format!("-{leader}")])
+                .args(["-KILL", "--", &one])
                 .stderr(std::process::Stdio::null())
                 .status();
             killed.ok();
         }
     }
+}
+
+/// The process a stand-in's state file names: an emulator's, or their `netsimd`'s.
+fn pid_in(entry: &std::fs::DirEntry) -> Option<String> {
+    let name = entry.file_name();
+    let written = std::fs::read_to_string(entry.path()).ok()?;
+    if name == "netsimd" {
+        return Some(written.trim().to_string());
+    }
+    name.to_string_lossy().strip_prefix("emulator-")?;
+    let said: serde_json::Value = serde_json::from_str(&written).ok()?;
+    Some(said["pid"].as_u64()?.to_string())
+}
+
+/// One emulator start at a time across the tests of this binary, which every test that starts
+/// one takes ([`open`]). Each fixture has data of its own, so nothing in the core keeps two of
+/// them from picking the same free port at once, as nothing would two Swarmeds on two data
+/// directories: the emulator that loses runs unseen, and is started again on another port,
+/// which a test counting starts does not expect.
+static EMULATOR_STARTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Lets this test start an emulator, once no other test is starting one.
+pub(crate) async fn one_emulator_start() -> tokio::sync::MutexGuard<'static, ()> {
+    EMULATOR_STARTS.lock().await
+}
+
+/// Opens the task's device; an emulator once no other test is starting one.
+async fn open(core: &Core, task: i64, platform: DevicePlatform) -> Result<DeviceState, Error> {
+    let _one_at_a_time = match platform {
+        DevicePlatform::Android => Some(one_emulator_start().await),
+        DevicePlatform::Ios => None,
+    };
+    core.device_open(task, platform).await
 }
 
 fn kit(fx: &common::Fixture) -> Kit {
@@ -65,7 +99,7 @@ fn kit(fx: &common::Fixture) -> Kit {
         &tools,
         &sdk.join("emulator"),
         &sdk.join("platform-tools"),
-        &avds.join("Pixel_9.avd"),
+        &avds.join(format!("{PICKED_AVD}.avd")),
     ] {
         std::fs::create_dir_all(folder).expect("test setup");
     }
@@ -81,15 +115,14 @@ fn kit(fx: &common::Fixture) -> Kit {
     common::executable(&sdk.join("emulator/emulator"), emulator);
     let adb = include_str!("../fixtures/fake_adb.py");
     common::executable(&sdk.join("platform-tools/adb"), adb);
-    let folder = avds.join("Pixel_9.avd");
+    // As `avdmanager` writes it: `path` absolute, `path.rel` relative to `~/.android`.
+    let folder = avds.join(format!("{PICKED_AVD}.avd"));
     let ini = format!(
-        "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/Pixel_9.avd\ntarget=android-36\n",
+        "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/{PICKED_AVD}.avd\ntarget=android-37.2\n",
         folder.display()
     );
-    std::fs::write(avds.join("Pixel_9.ini"), ini).expect("test setup");
-    let config = "AvdId=Pixel_9\navd.ini.displayname=Pixel 9\nhw.ramSize=4096\n\
-                  image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n";
-    std::fs::write(folder.join("config.ini"), config).expect("test setup");
+    std::fs::write(avds.join(format!("{PICKED_AVD}.ini")), ini).expect("test setup");
+    std::fs::write(folder.join("config.ini"), PICKED_CONFIG).expect("test setup");
     Kit { tools, sdk, avds }
 }
 
@@ -179,6 +212,34 @@ fn emulator_pid(fx: &common::Fixture, task: i64) -> u32 {
     let written = std::fs::read_to_string(record(fx, task, ANDROID)).expect("written down");
     let first = written.lines().next().expect("a line");
     first.parse().expect("a number")
+}
+
+/// The port of the emulator whose serial is `serial`.
+fn port_of(serial: &str) -> u16 {
+    let port = serial.strip_prefix("emulator-").expect("emulator-<port>");
+    port.parse().expect("a port")
+}
+
+/// What the stand-in emulators were started with, one value each.
+fn started(kit: &Kit) -> Vec<serde_json::Value> {
+    lines_of(&kit.sdk.join("fake-state/started"))
+}
+
+fn adb_calls(kit: &Kit) -> Vec<serde_json::Value> {
+    lines_of(&kit.sdk.join("fake-state/adb-calls"))
+}
+
+fn told_to_close(serial: &str) -> serde_json::Value {
+    serde_json::json!(["-s", serial, "emu", "kill"])
+}
+
+/// The process group of `pid`.
+fn group_of(pid: u32) -> Option<u32> {
+    let asked = std::process::Command::new("ps")
+        .args(["-o", "pgid=", "-p", &pid.to_string()])
+        .output()
+        .expect("ps runs");
+    String::from_utf8_lossy(&asked.stdout).trim().parse().ok()
 }
 
 fn alive(pid: u32) -> bool {
@@ -300,29 +361,57 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     let core = core_on(&fx, &kit).await;
     let task = task_called(&core, "one").await;
 
-    let state = core.device_open(task, ANDROID).await.expect("opens");
+    let state = open(&core, task, ANDROID).await.expect("opens");
     assert!(state.made && state.running && state.ready, "{state:?}");
     let serial = state.id.clone().expect("a serial");
-    let port: u16 = serial
-        .strip_prefix("emulator-")
-        .and_then(|port| port.parse().ok())
-        .expect("emulator-<port>");
+    let port = port_of(&serial);
     assert!((5554..=5682).contains(&port) && port.is_multiple_of(2));
     let own = fx.paths.device(task).join("android/avd");
     let id = format!("swarmed_{task}");
     let ini = std::fs::read_to_string(own.join(format!("{id}.ini"))).expect("made");
     let folder = own.join(format!("{id}.avd"));
-    assert!(ini.contains(&format!("path={}", folder.display())), "{ini}");
+    assert!(
+        ini.contains(&format!("path={}\n", folder.display())),
+        "{ini}"
+    );
+    assert!(ini.contains(&format!("path.rel=avd/{id}.avd\n")), "{ini}");
     let config = std::fs::read_to_string(folder.join("config.ini")).expect("copied");
-    assert!(config.contains(&format!("AvdId={id}\n")), "{config}");
-    assert!(config.contains("hw.ramSize=4096"), "{config}");
-    let started = lines_of(&kit.sdk.join("fake-state/started"));
+    assert_eq!(config, PICKED_CONFIG, "copied as it is");
+    let started = started(&kit);
     assert_eq!(started.len(), 1);
     assert_eq!(started[0]["avd"], id.as_str());
     assert_eq!(started[0]["avd_home"], own.to_string_lossy().as_ref());
     assert_eq!(
         started[0]["android_home"],
         kit.sdk.to_string_lossy().as_ref()
+    );
+    let args = serde_json::json!([
+        "-avd",
+        id,
+        "-port",
+        port.to_string(),
+        "-no-metrics",
+        "-no-snapshot"
+    ]);
+    assert_eq!(
+        started[0]["args"], args,
+        "afresh: quick boot is off unless chosen"
+    );
+    let adb = adb_calls(&kit);
+    let asked = serde_json::json!(["-s", serial, "emu", "avd", "path"]);
+    assert!(
+        adb.contains(&asked),
+        "taken as its own once it said so: {adb:?}"
+    );
+    let wrote = |call: &serde_json::Value| {
+        call[2] == "shell"
+            && call[3]
+                .as_str()
+                .is_some_and(|said| said.contains("/sdcard"))
+    };
+    assert!(
+        adb.iter().any(wrote),
+        "ready once its storage took a write: {adb:?}"
     );
     let booted = DeviceMark {
         platform: ANDROID,
@@ -335,7 +424,7 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
 
     let next = another_core(&fx, &kit);
     assert_eq!(next.device_state(task, ANDROID).expect("reads"), state);
-    let again = next.device_open(task, ANDROID).await.expect("opens");
+    let again = open(&next, task, ANDROID).await.expect("opens");
     assert_eq!(again.id, state.id);
     assert_eq!(lines_of(&kit.sdk.join("fake-state/started")).len(), 1);
 
@@ -343,11 +432,8 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     next.device_stop(task, ANDROID).await.expect("stops");
     assert!(gone(process).await);
     assert!(!record(&fx, task, ANDROID).exists());
-    let adb = lines_of(&kit.sdk.join("fake-state/adb-calls"));
-    assert!(
-        adb.contains(&serde_json::json!(["-s", serial, "emu", "kill"])),
-        "{adb:?}"
-    );
+    let adb = adb_calls(&kit);
+    assert!(adb.contains(&told_to_close(&serial)), "{adb:?}");
     assert!(!core.device_state(task, ANDROID).expect("reads").running);
 }
 
@@ -369,7 +455,7 @@ async fn two_tasks_never_share_a_simulator_or_an_emulator() {
 
     let mut ids = Vec::new();
     for (task, platform) in [(one, IOS), (two, IOS), (one, ANDROID), (two, ANDROID)] {
-        let state = core.device_open(task, platform).await.expect("opens");
+        let state = open(&core, task, platform).await.expect("opens");
         ids.push(state.id.expect("an id"));
     }
     assert_ne!(ids[0], ids[1], "two simulators");
@@ -393,10 +479,7 @@ async fn past_the_devices_the_settings_allow_a_start_is_refused_with_why() {
     let task = task_called(&core, "one").await;
     core.device_open(task, IOS).await.expect("opens");
 
-    let refused = core
-        .device_open(task, ANDROID)
-        .await
-        .expect_err("one at once");
+    let refused = open(&core, task, ANDROID).await.expect_err("one at once");
     let reason = reason_of(refused);
     assert!(reason.contains("the settings allow 1 at once"), "{reason}");
     assert!(!record(&fx, task, ANDROID).exists());
@@ -406,7 +489,7 @@ async fn past_the_devices_the_settings_allow_a_start_is_refused_with_why() {
     );
 
     core.device_stop(task, IOS).await.expect("stops");
-    core.device_open(task, ANDROID).await.expect("room again");
+    open(&core, task, ANDROID).await.expect("room again");
     core.device_stop(task, ANDROID).await.expect("stops");
 }
 
@@ -426,17 +509,172 @@ async fn a_port_something_else_took_is_moved_to_a_free_one_which_is_kept() {
     std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
     std::fs::write(&file, format!("{port}\n")).expect("test setup");
 
-    let moved = core.device_open(task, ANDROID).await.expect("opens");
+    let moved = open(&core, task, ANDROID).await.expect("opens");
     let serial = moved.id.expect("a serial");
     assert_ne!(serial, format!("emulator-{port}"));
     let kept = std::fs::read_to_string(&file).expect("kept");
     assert_eq!(format!("emulator-{}", kept.trim()), serial);
+    // No other test may take the port while it is free.
+    let one_at_a_time = one_emulator_start().await;
     core.device_stop(task, ANDROID).await.expect("stops");
 
     let again = core.device_open(task, ANDROID).await.expect("opens");
+    drop(one_at_a_time);
     assert_eq!(again.id, Some(serial), "a free port it has stays its own");
     core.device_stop(task, ANDROID).await.expect("stops");
     drop(taken);
+}
+
+#[tokio::test]
+async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_ended_and_others_tried()
+ {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    // The task's port is free as Swarmed looks, and taken as the emulator starts: it binds
+    // neither of its ports then, says nothing, and adb never sees it.
+    let port = (5554..=5682)
+        .rev()
+        .step_by(2)
+        .find(|port| {
+            [*port, port + 1]
+                .into_iter()
+                .all(|one| std::net::TcpListener::bind(("127.0.0.1", one)).is_ok())
+        })
+        .expect("a free pair");
+    let file = fx.paths.device(task).join("android/port");
+    std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
+    std::fs::write(&file, format!("{port}\n")).expect("test setup");
+    std::fs::create_dir_all(kit.sdk.join("fake-state")).expect("test setup");
+    std::fs::write(kit.sdk.join("fake-state/taken-ports"), format!("{port}\n"))
+        .expect("test setup");
+
+    let state = open(&core, task, ANDROID).await.expect("opens");
+    assert!(state.ready, "{state:?}");
+    let serial = state.id.expect("a serial");
+    assert_ne!(port_of(&serial), port);
+    let kept = std::fs::read_to_string(&file).expect("kept");
+    assert_eq!(kept.trim().parse::<u16>().ok(), Some(port_of(&serial)));
+    let started = started(&kit);
+    assert_eq!(started.len(), 2, "{started:?}");
+    assert_eq!(started[0]["port"], port);
+    let unseen = started[0]["pid"].as_u64().expect("a pid");
+    let unseen = u32::try_from(unseen).expect("a pid");
+    assert!(gone(unseen).await, "ended by its process");
+    let adb = adb_calls(&kit);
+    let unseen_serial = format!("emulator-{port}");
+    assert!(!adb.contains(&told_to_close(&unseen_serial)), "{adb:?}");
+    core.device_stop(task, ANDROID).await.expect("stops");
+}
+
+#[tokio::test]
+async fn stopping_an_emulator_ends_its_process_alone_and_tells_only_the_tasks_own_to_close() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let settings = Settings {
+        max_devices: 4,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+    let (one, two) = (
+        task_called(&core, "one").await,
+        task_called(&core, "two").await,
+    );
+    open(&core, one, ANDROID).await.expect("opens");
+    let second = open(&core, two, ANDROID).await.expect("opens").id;
+    let second = second.expect("a serial");
+    let (first_pid, second_pid) = (emulator_pid(&fx, one), emulator_pid(&fx, two));
+    let netsimd = std::fs::read_to_string(kit.sdk.join("fake-state/netsimd")).expect("started");
+    let netsimd: u32 = netsimd.trim().parse().expect("a pid");
+    assert_eq!(
+        group_of(netsimd),
+        Some(first_pid),
+        "the first emulator's group holds the netsimd every one shares"
+    );
+
+    // The first's record names the second's port, as if the second had taken it over: what
+    // answers there is not the first task's to close.
+    let path = record(&fx, one, ANDROID);
+    let written = std::fs::read_to_string(&path).expect("written down");
+    let lines: Vec<&str> = written.lines().collect();
+    let moved = format!(
+        "{}\n{}\n{}\n{}\n",
+        lines[0],
+        lines[1],
+        port_of(&second),
+        lines[3]
+    );
+    std::fs::write(&path, moved).expect("test setup");
+    core.device_stop(one, ANDROID).await.expect("stops");
+    assert!(gone(first_pid).await, "ended by its process");
+    assert!(alive(second_pid), "the second was not told to close");
+    assert!(!adb_calls(&kit).contains(&told_to_close(&second)));
+    assert!(
+        alive(netsimd),
+        "nor was the first's group ended, with everyone's Wi-Fi"
+    );
+
+    core.device_stop(two, ANDROID).await.expect("stops");
+    assert!(gone(second_pid).await);
+    assert!(adb_calls(&kit).contains(&told_to_close(&second)));
+}
+
+#[tokio::test]
+async fn quick_boot_is_the_settings_choice_and_a_cold_start_leaves_no_snapshot_to_load() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    let quick = Settings {
+        android_quick_boot: true,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&quick).expect("saves");
+    let snapshot = fx.paths.device(task).join(format!(
+        "android/avd/swarmed_{task}.avd/snapshots/default_boot"
+    ));
+    for _ in 0..2 {
+        open(&core, task, ANDROID).await.expect("opens");
+        core.device_stop(task, ANDROID).await.expect("stops");
+        assert!(snapshot.exists(), "saved as it closed");
+    }
+
+    let cold = Settings {
+        android_quick_boot: false,
+        ..quick
+    };
+    core.set_settings(&cold).expect("saves");
+    open(&core, task, ANDROID).await.expect("opens");
+    assert!(
+        !snapshot.exists(),
+        "deleted before a cold start, never to be loaded over what it writes since"
+    );
+    core.device_stop(task, ANDROID).await.expect("stops");
+    assert!(!snapshot.exists(), "and none saved");
+
+    let started = started(&kit);
+    let loaded: Vec<bool> = started
+        .iter()
+        .map(|one| one["snapshot_loaded"] == true)
+        .collect();
+    assert_eq!(loaded, [false, true, false]);
+    let has = |one: &serde_json::Value, arg: &str| {
+        let args = one["args"].as_array().expect("its arguments");
+        args.iter().any(|given| given == arg)
+    };
+    let afresh: Vec<bool> = started.iter().map(|one| has(one, "-no-snapshot")).collect();
+    assert_eq!(afresh, [false, false, true]);
+    for one in &started {
+        assert!(
+            has(one, "-no-metrics") && !has(one, "-no-snapshot-save"),
+            "{one}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -455,7 +693,7 @@ async fn a_device_that_would_not_start_says_why_and_leaves_nothing_running() {
         ios.contains("Unable to boot"),
         "the tool's own words: {ios}"
     );
-    let android = reason_of(core.device_open(task, ANDROID).await.expect_err("fails"));
+    let android = reason_of(open(&core, task, ANDROID).await.expect_err("fails"));
     assert!(android.contains("ended before it booted"), "{android}");
     assert!(
         android.contains("Not enough space"),
@@ -478,7 +716,7 @@ async fn putting_the_task_away_stops_its_devices_and_keeps_them() {
     let task = task_called(&core, "one").await;
     let udid = core.device_open(task, IOS).await.expect("opens").id;
     let udid = udid.expect("a UDID");
-    core.device_open(task, ANDROID).await.expect("opens");
+    open(&core, task, ANDROID).await.expect("opens");
     let process = emulator_pid(&fx, task);
 
     core.task_done("demo", "one", false, &hooks::discard)
@@ -499,7 +737,7 @@ async fn removing_the_task_stops_its_devices_and_deletes_them() {
     let task = task_called(&core, "one").await;
     let udid = core.device_open(task, IOS).await.expect("opens").id;
     let udid = udid.expect("a UDID");
-    core.device_open(task, ANDROID).await.expect("opens");
+    open(&core, task, ANDROID).await.expect("opens");
     let process = emulator_pid(&fx, task);
 
     let options = RemoveOptions {
@@ -529,7 +767,7 @@ async fn quitting_the_first_swarmed_stops_every_device_and_another_only_its_own(
     let other = another_core(&fx, &kit);
     let udid = other.device_open(task, IOS).await.expect("opens").id;
     let udid = udid.expect("a UDID");
-    house.device_open(task, ANDROID).await.expect("opens");
+    open(&house, task, ANDROID).await.expect("opens");
     let process = emulator_pid(&fx, task);
 
     other.leave().await;
@@ -604,7 +842,7 @@ async fn the_house_forgets_a_simulator_shut_by_hand_and_stops_one_whose_task_is_
     let task = task_called(&core, "one").await;
     let udid = core.device_open(task, IOS).await.expect("opens").id;
     simctl(&kit, &["shutdown", &udid.expect("a UDID")]);
-    core.device_open(task, ANDROID).await.expect("opens");
+    open(&core, task, ANDROID).await.expect("opens");
     let process = emulator_pid(&fx, task);
 
     core.devices_look().await.expect("looks");

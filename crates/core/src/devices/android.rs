@@ -1,12 +1,36 @@
 //! A task's Android emulator: the SDK it comes from, the virtual device of the task's own, its
-//! port, and its process.
+//! port, and its process. What is said here was seen of emulator 37.3 and adb 1.0.41 (#716).
 //!
-//! An Android virtual device (AVD) is two files: `<name>.ini` in the AVD home, whose `path`
-//! names its folder, and that folder's `config.ini`, which names its system image relative to
-//! the SDK (`image.sysdir.1`) and its hardware. The task's is those two copied and renamed;
-//! the emulator makes the rest of its folder (its data, its snapshots) as it first boots. A
-//! line of the picked AVD's `config.ini` that names a file in the picked AVD's own folder,
-//! such as an SD card's image, is left out: the task's would write into the picked one's.
+//! - **The task's AVD** is the picked one's two files. `<name>.ini`, in the AVD home, names
+//!   its folder in `path`; `path.rel`, relative to `~/.android`, is read only where that folder
+//!   is missing. That folder's `config.ini` names the system image relative to the SDK, and
+//!   holds placeholders the emulator fills from the `.ini`'s name (`avd.id=<build>`). The
+//!   task's `.ini` is the picked one's with its own folder, and a `path.rel` that names no
+//!   other AVD's. Its `config.ini` is the picked one's as it is, but for its id and shown name
+//!   where it has them (Android Studio writes them, `avdmanager` does not), and without any
+//!   line naming a file in the picked one's folder, such as an SD card's image, which the
+//!   task's would write into. The emulator makes the rest of the folder (its data, its
+//!   snapshots) as it first boots.
+//! - **Started** with `-no-metrics`, which a future emulator will otherwise ask about and wait
+//!   for, and with `-no-snapshot` unless the `android_quick_boot` setting is on (what that
+//!   changes is said there). Before a start without, the snapshot a quick-booted one saved is
+//!   deleted: loaded at a later quick boot, it would put the disk back as it was then. Never
+//!   `-no-snapshot-save`, whose writes the next loading of a snapshot throws away.
+//! - **Its own, or none.** An emulator whose console port or the next one is taken does not
+//!   fail: it boots, binds neither, says nothing, and `adb` never sees it. So one started is
+//!   the task's only once its console names the task's AVD folder (`adb emu avd path`), which
+//!   a good start does within a second. One that does not within [`CLAIM_LIMIT`] is ended,
+//!   and started on the next free pair, [`TRIES`] times at most.
+//! - **Ready** once `getprop sys.boot_completed` says `1` (before it, `adb` says the device is
+//!   not found, then offline, then nothing), and once `/sdcard` takes a write, which on a cold
+//!   boot it refuses for a few seconds more; that is waited for only briefly.
+//! - **Stopped** only once its console says it is the task's, as another on its port is not
+//!   the task's to close: with `adb emu kill`, which answers at once, the emulator ending 1 to
+//!   9 seconds later. Then, or for one that is not the task's at once, a SIGTERM, which it takes
+//!   as the same request, then a SIGKILL: to its process alone, never to its group. The first
+//!   emulator to run starts the one `netsimd` that carries every emulator's Wi-Fi, in its own
+//!   process group, where it stays after that emulator ends: ending the group took the Wi-Fi
+//!   of every other emulator. `netsimd` ends by itself once no emulator is left.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -18,13 +42,14 @@ use std::time::{Duration, Instant};
 
 use super::records::{self, Running, Stage};
 use super::{BOOT_LIMIT, DevicePlatform, NOT_PICKED, refused};
-use crate::Core;
 use crate::browser::process;
 use crate::error::{Error, Result};
 use crate::settings::Settings;
 use crate::store::Task;
+use crate::{Core, stacks};
 
-/// The ports an emulator's console may take; `adb`'s is the next one up.
+/// The ports an emulator's console may take; `adb`'s is the next one up. Past the 5584 the
+/// emulator's help gives, 5682 and 5684 were seen to work.
 pub(super) const PORTS: RangeInclusive<u16> = 5554..=5682;
 
 /// How long one `adb` command is given.
@@ -33,12 +58,24 @@ const ADB_LIMIT: Duration = Duration::from_secs(10);
 /// How long `emulator -list-avds` is given.
 const LIST_LIMIT: Duration = Duration::from_secs(30);
 
-/// How often a booting emulator is asked whether it has.
+/// How often a starting emulator is asked how far it is.
 const POLL: Duration = Duration::from_millis(500);
 
-/// How long an emulator asked to close is given to, saving its state, before its processes are
-/// ended.
+/// How long an emulator asked to close is given to, saving its state, before it is ended.
 const CLOSE_GRACE: Duration = Duration::from_secs(20);
+
+/// How long a started emulator's console is given to say it is the task's: a good start
+/// listens within a second.
+const CLAIM_LIMIT: Duration = Duration::from_secs(10);
+
+/// How many pairs of ports one start tries.
+const TRIES: usize = 3;
+
+/// How long a booted emulator's `/sdcard` is waited for to take a write.
+const STORAGE_WAIT: Duration = Duration::from_secs(20);
+
+/// A write to `/sdcard` that leaves nothing behind.
+const STORAGE_PROBE: &str = "touch /sdcard/Download/.swarmed && rm /sdcard/Download/.swarmed";
 
 /// The name of the task's own AVD.
 pub(super) fn avd_id(task: i64) -> String {
@@ -111,13 +148,15 @@ impl Sdk {
             .collect())
     }
 
-    /// Starts the emulator on the AVD `id` in `avd_home`, on `port`, its output in `output`.
+    /// Starts the emulator on the AVD `id` in `avd_home`, on `port`, its output in `output`;
+    /// from its snapshot if `quick_boot`.
     fn start(
         &self,
         id: &str,
         port: u16,
         avd_home: &Path,
         output: &Path,
+        quick_boot: bool,
     ) -> std::result::Result<Child, String> {
         if let Some(folder) = output.parent() {
             std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
@@ -127,7 +166,7 @@ impl Sdk {
         // With the standard library, not Tokio: the emulator is to outlive whatever runtime
         // asked for it, as a command line that prints the serial and ends.
         Command::new(&self.emulator)
-            .args(["-avd", id, "-port", &port.to_string()])
+            .args(start_args(id, port, quick_boot))
             .env("ANDROID_AVD_HOME", avd_home)
             .env("ANDROID_HOME", &self.root)
             .env("ANDROID_SDK_ROOT", &self.root)
@@ -135,7 +174,8 @@ impl Sdk {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
-            // A group of its own, so that the emulator's helpers can be ended with it.
+            // A group of its own, so that what a terminal sends the command line that asked
+            // for it never reaches it. Never ended as a group: see the module's doc.
             .process_group(0)
             .spawn()
             .map_err(|error| format!("the emulator could not be started: {error}"))
@@ -146,6 +186,20 @@ impl Sdk {
         let mut command = tokio::process::Command::new(&self.adb);
         command.args(["-s", serial]).args(args);
         self.run(command, ADB_LIMIT).await
+    }
+
+    /// What the console of the emulator `serial` says of its AVD's folder; `None` where
+    /// nothing answers on its port.
+    async fn avd_path(&self, serial: &str) -> Option<String> {
+        self.adb(serial, &["emu", "avd", "path"]).await.ok()
+    }
+
+    /// Asks the emulator `serial` to close, if its console says it is the one whose AVD is in
+    /// `folder`. Says whether it was asked.
+    async fn close_if_of(&self, serial: &str, folder: &Path) -> bool {
+        let said = self.avd_path(serial).await;
+        let own = said.is_some_and(|said| names_folder(&said, folder));
+        own && self.adb(serial, &["emu", "kill"]).await.is_ok()
     }
 
     async fn run(
@@ -189,13 +243,157 @@ async fn booted(sdk: &Sdk, serial: &str, child: &mut Child) -> std::result::Resu
     }
 }
 
-/// The port the task's emulator takes: the one in `file`, unless another task holds it
-/// (`held`) or something else listens on it, else the lowest free one, written there. Says
-/// whether it is another than it had.
-fn port_for(file: &Path, held: &[u16]) -> std::result::Result<(u16, bool), String> {
+/// Waits, briefly, for the shared storage of the emulator `serial` to take a write: on a cold
+/// boot `/sdcard` refuses one for a few seconds after the emulator says it booted, and what an
+/// agent pushed first would fail. One that never does counts as ready all the same once
+/// [`STORAGE_WAIT`] is up.
+async fn storage_ready(sdk: &Sdk, serial: &str) {
+    let until = Instant::now() + STORAGE_WAIT;
+    while sdk.adb(serial, &["shell", STORAGE_PROBE]).await.is_err() && Instant::now() < until {
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// What a started emulator's console says of it.
+enum Claim {
+    /// It names the task's AVD.
+    Own,
+    /// It names another, or nothing answered in time: its ports were taken, and it runs
+    /// unseen, or another runs there.
+    NotOwn,
+    /// The emulator ended by itself, as said.
+    Ended(String),
+}
+
+/// Waits for the console of the emulator `child`, started on `port`, to say whether it is the
+/// one whose AVD is in `folder`.
+async fn claim(sdk: &Sdk, port: u16, folder: &Path, child: &mut Child) -> Claim {
+    let (serial, until) = (records::serial(port), Instant::now() + CLAIM_LIMIT);
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Claim::Ended(format!("it ended before it booted ({status})"));
+        }
+        if let Some(said) = sdk.avd_path(&serial).await {
+            return claim_of(&said, folder);
+        }
+        if Instant::now() >= until {
+            return Claim::NotOwn;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+fn claim_of(said: &str, folder: &Path) -> Claim {
+    if names_folder(said, folder) {
+        Claim::Own
+    } else {
+        Claim::NotOwn
+    }
+}
+
+/// Whether what an emulator's console said names `folder` on a line of its own.
+fn names_folder(said: &str, folder: &Path) -> bool {
+    let ours = folder.canonicalize().ok();
+    said.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .any(|line| {
+            let named = Path::new(line);
+            named == folder || (ours.is_some() && named.canonicalize().ok() == ours)
+        })
+}
+
+/// Ends the emulator `pid`, and only that process, never its group (see the module's doc):
+/// waits `grace` for one asked to close, then sends a SIGTERM, which it takes as the same
+/// request, then a SIGKILL. Says whether it is gone.
+async fn end_emulator(pid: u32, child: Option<Child>, grace: Duration) -> bool {
+    let Some(mut child) = process::ended_within(pid, child, grace).await else {
+        return true;
+    };
+    let left = stacks::end_leftovers(vec![pid]).await;
+    if let Some(child) = &mut child {
+        child.try_wait().ok();
+    }
+    left.is_empty()
+}
+
+fn would_not_end(pid: u32) -> String {
+    format!("its emulator (process {pid}) would not end, and is left running")
+}
+
+/// Starts the task's emulator until one is the task's own, on at most [`TRIES`] pairs of
+/// ports: the one its port file names, if nothing else has it, then the next free ones. Each
+/// start is counted as the first is, so that two never take one port.
+async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Child, u16)> {
+    let mut tried: Vec<u16> = Vec::new();
+    loop {
+        let spawned = || core.emulator_spawn(task, start, &tried);
+        let (child, port) = core.counted(task, DevicePlatform::Android, spawned).await?;
+        core.devices_changed();
+        if let Some(child) = core.emulator_claimed(task, start, child, port).await? {
+            return Ok((child, port));
+        }
+        tried.push(port);
+        if tried.len() >= TRIES {
+            let reason = format!(
+                "it was started on the ports {tried:?} and never answered as the task's on any: \
+                 something else may hold them"
+            );
+            return Err(refused(task, DevicePlatform::Android, reason));
+        }
+    }
+}
+
+/// What a start of the task's emulator goes by.
+struct Start<'a> {
+    sdk: &'a Sdk,
+    /// The task's AVD home.
+    avds: PathBuf,
+    /// The task's AVD's folder, which its console names.
+    folder: PathBuf,
+    /// Whether it starts from its snapshot (`android_quick_boot`).
+    quick_boot: bool,
+}
+
+/// What the emulator is started with: the AVD `id` on `port`, never asking about metrics, and
+/// without snapshots unless `quick_boot`.
+fn start_args(id: &str, port: u16, quick_boot: bool) -> Vec<String> {
+    let mut args = vec![
+        "-avd".to_string(),
+        id.to_string(),
+        "-port".to_string(),
+        port.to_string(),
+        "-no-metrics".to_string(),
+    ];
+    if !quick_boot {
+        args.push("-no-snapshot".to_string());
+    }
+    args
+}
+
+/// The folder of the task's AVD, in its AVD home `avds`.
+fn avd_folder(avds: &Path, task: i64) -> PathBuf {
+    avds.join(format!("{}.avd", avd_id(task)))
+}
+
+/// Deletes the quick-boot snapshot the AVD in `folder` saved, if it has one.
+fn forget_snapshot(folder: &Path) -> std::result::Result<(), String> {
+    match std::fs::remove_dir_all(folder.join("snapshots").join("default_boot")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(format!(
+            "the snapshot it saved to boot quickly could not be deleted, and would be loaded \
+             over what it holds since: {error}"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The port the task's emulator takes: the one in `file`, unless another task holds it, or it
+/// was tried (`held`), or something else listens on it; else the lowest free one, written
+/// there.
+fn port_for(file: &Path, held: &[u16]) -> std::result::Result<u16, String> {
     let kept = records::read_port(file).filter(|port| !held.contains(port) && port_free(*port));
     if let Some(port) = kept {
-        return Ok((port, false));
+        return Ok(port);
     }
     let port = free_port(held).ok_or_else(|| {
         format!(
@@ -205,7 +403,7 @@ fn port_for(file: &Path, held: &[u16]) -> std::result::Result<(u16, bool), Strin
         )
     })?;
     records::write_id(file, &port.to_string()).map_err(|error| error.to_string())?;
-    Ok((port, true))
+    Ok(port)
 }
 
 /// Where the SDK is looked for, in order: the folder the settings name alone, if they name one
@@ -309,36 +507,39 @@ pub(super) fn copy_avd(
     std::fs::write(to_home.join(format!("{id}.ini")), ini_for(&ini, &own, id)).map_err(written)
 }
 
-/// The `.ini` of the AVD `id` in `folder`, from the picked one's: the same target, its own
-/// folder.
+/// The `.ini` of the AVD `id` in `folder`, from the picked one's: the same, but for its own
+/// folder in `path`, and a `path.rel` that names no other AVD's.
 fn ini_for(picked: &str, folder: &Path, id: &str) -> String {
-    let mut lines: Vec<String> = picked
-        .lines()
-        .filter(|line| !matches!(line.split_once('='), Some((key, _)) if key.trim().starts_with("path")))
-        .map(String::from)
-        .collect();
-    lines.push(format!("path={}", folder.display()));
-    lines.push(format!("path.rel=avd/{id}.avd"));
+    let path = format!("path={}", folder.display());
+    let own = |line: &str| match line.split_once('=').map(|(key, _)| key.trim()) {
+        Some("path") => path.clone(),
+        Some("path.rel") => format!("path.rel=avd/{id}.avd"),
+        _ => line.to_string(),
+    };
+    let mut lines: Vec<String> = picked.lines().map(own).collect();
+    if !lines.contains(&path) {
+        lines.push(path);
+    }
     lines.join("\n") + "\n"
 }
 
 /// The `config.ini` of the AVD `id`, from the picked one's, whose folder is `picked_folder`:
-/// its own id and name, and nothing that points into the picked one's folder.
+/// the same, but for its own id and shown name where it has them, and without any line that
+/// names a file in the picked one's folder.
 fn config_for(picked: &str, picked_folder: &Path, id: &str, display: &str) -> String {
     let theirs = picked_folder.to_string_lossy();
-    let mut lines: Vec<String> = picked
-        .lines()
-        .filter(|line| {
-            let Some((key, value)) = line.split_once('=') else {
-                return true;
-            };
-            let key = key.trim();
-            key != "AvdId" && key != "avd.ini.displayname" && !value.contains(theirs.as_ref())
-        })
-        .map(String::from)
-        .collect();
-    lines.push(format!("AvdId={id}"));
-    lines.push(format!("avd.ini.displayname={display}"));
+    let own = |line: &str| -> Option<String> {
+        let Some((key, value)) = line.split_once('=') else {
+            return Some(line.to_string());
+        };
+        match key.trim() {
+            "AvdId" => Some(format!("AvdId={id}")),
+            "avd.ini.displayname" => Some(format!("avd.ini.displayname={display}")),
+            _ if value.contains(theirs.as_ref()) => None,
+            _ => Some(line.to_string()),
+        }
+    };
+    let lines: Vec<String> = picked.lines().filter_map(own).collect();
     lines.join("\n") + "\n"
 }
 
@@ -358,7 +559,9 @@ fn port_free(port: u16) -> bool {
 }
 
 impl Core {
-    /// Starts the task's emulator, making its AVD first if it has none.
+    /// Starts the task's emulator, making its AVD first if it has none. Its sessions running
+    /// here are started again if its port moved, even if it then would not start: their
+    /// variables name the port.
     pub(super) async fn emulator_up(&self, task: &Task) -> Result<()> {
         let platform = DevicePlatform::Android;
         if records::running(&self.paths.data_dir, task.id, platform).is_some() {
@@ -374,12 +577,23 @@ impl Core {
         if !made(&avds, &avd_id(task.id)) {
             self.emulator_made(task, &settings, &avds).map_err(refuse)?;
         }
-        let spawned = || self.emulator_spawn(task, &sdk, &avds);
-        let (child, port, moved) = self.counted(task, platform, spawned).await?;
-        self.devices_changed();
-        if moved {
+        let folder = avd_folder(&avds, task.id);
+        if !settings.android_quick_boot {
+            forget_snapshot(&folder).map_err(refuse)?;
+        }
+        let start = Start {
+            sdk: &sdk,
+            avds,
+            folder,
+            quick_boot: settings.android_quick_boot,
+        };
+        let port_file = records::port_file(&self.paths, task.id);
+        let before = records::read_port(&port_file);
+        let started = started_own(self, task, &start).await;
+        if records::read_port(&port_file) != before {
             self.restart_task_sessions(task.id);
         }
+        let (child, port) = started?;
         self.emulator_wait(task, &sdk, child, port).await
     }
 
@@ -396,24 +610,78 @@ impl Core {
         copy_avd(&from, &settings.android_avd, avds, &id, &display)
     }
 
-    /// Starts the task's emulator on its port, or on a free one if it has none or something
-    /// else took it, and writes it down. Says whether its port moved.
-    fn emulator_spawn(&self, task: &Task, sdk: &Sdk, avds: &Path) -> Result<(Child, u16, bool)> {
+    /// Starts the task's emulator on its port, or on a free one if it has none, or something
+    /// else took it, or it was `tried`; and writes it down.
+    fn emulator_spawn(
+        &self,
+        task: &Task,
+        start: &Start<'_>,
+        tried: &[u16],
+    ) -> Result<(Child, u16)> {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
         let file = records::port_file(&self.paths, task.id);
-        let held = records::ports_held(&self.paths, task.id);
-        let (port, moved) = port_for(&file, &held).map_err(refuse)?;
+        let mut held = records::ports_held(&self.paths, task.id);
+        held.extend_from_slice(tried);
+        let port = port_for(&file, &held).map_err(refuse)?;
         let output = records::emulator_output(&self.paths, task.id);
-        let child = sdk
-            .start(&avd_id(task.id), port, avds, &output)
+        let id = avd_id(task.id);
+        let child = start
+            .sdk
+            .start(&id, port, &start.avds, &output, start.quick_boot)
             .map_err(refuse)?;
         let record = records::record(&self.paths.data_dir, task.id, DevicePlatform::Android);
         records::keep_emulator(&record, child.id(), port, Stage::Booting);
-        Ok((child, port, moved))
+        Ok((child, port))
     }
 
-    /// Waits for the task's emulator to boot. One that does not is ended and forgotten, with
-    /// what it printed said.
+    /// The emulator `child`, started on `port`, if its console says it is the task's; else
+    /// `None`, once it is ended by its process, for another pair of ports to be tried. One
+    /// that ended by itself is forgotten, and why said.
+    async fn emulator_claimed(
+        &self,
+        task: &Task,
+        start: &Start<'_>,
+        mut child: Child,
+        port: u16,
+    ) -> Result<Option<Child>> {
+        let pid = child.id();
+        match claim(start.sdk, port, &start.folder, &mut child).await {
+            Claim::Own => Ok(Some(child)),
+            Claim::NotOwn => self.emulator_unseen(task, pid, child).await.map(|()| None),
+            Claim::Ended(reason) => Err(self.emulator_failed(task, pid, true, &reason)),
+        }
+    }
+
+    /// Ends an emulator of the task's that runs unseen, by its process, and forgets it.
+    async fn emulator_unseen(&self, task: &Task, pid: u32, child: Child) -> Result<()> {
+        let platform = DevicePlatform::Android;
+        if !end_emulator(pid, Some(child), Duration::ZERO).await {
+            return Err(refused(task, platform, would_not_end(pid)));
+        }
+        process::forget(
+            &records::record(&self.paths.data_dir, task.id, platform),
+            pid,
+        );
+        Ok(())
+    }
+
+    /// Why the task's emulator `pid` would not start, with what it printed; forgotten if it is
+    /// `gone`.
+    fn emulator_failed(&self, task: &Task, pid: u32, gone: bool, reason: &str) -> Error {
+        let platform = DevicePlatform::Android;
+        if gone {
+            process::forget(
+                &records::record(&self.paths.data_dir, task.id, platform),
+                pid,
+            );
+        }
+        self.devices_changed();
+        let said = process::said(&records::emulator_output(&self.paths, task.id));
+        refused(task, platform, format!("{reason}{said}"))
+    }
+
+    /// Waits for the task's emulator to boot, and briefly for its storage. One that does not
+    /// boot is ended and forgotten, with what it printed said.
     async fn emulator_wait(
         &self,
         task: &Task,
@@ -422,22 +690,21 @@ impl Core {
         port: u16,
     ) -> Result<()> {
         let platform = DevicePlatform::Android;
-        let record = records::record(&self.paths.data_dir, task.id, platform);
-        let pid = child.id();
-        if let Err(reason) = booted(sdk, &records::serial(port), &mut child).await {
-            let gone = process::end(pid, Some(child), false).await;
-            gone.then(|| process::forget(&record, pid));
-            self.devices_changed();
-            let said = process::said(&records::emulator_output(&self.paths, task.id));
-            return Err(refused(task, platform, format!("{reason}{said}")));
+        let (pid, serial) = (child.id(), records::serial(port));
+        if let Err(reason) = booted(sdk, &serial, &mut child).await {
+            let gone = end_emulator(pid, Some(child), Duration::ZERO).await;
+            return Err(self.emulator_failed(task, pid, gone, &reason));
         }
+        storage_ready(sdk, &serial).await;
+        let record = records::record(&self.paths.data_dir, task.id, platform);
         records::mark_ready(&record, &pid.to_string());
         self.devices.started(task.id, platform, Some(child));
         self.devices_changed();
         Ok(())
     }
 
-    /// Asks the emulator to close, then ends its processes. Says why not if they would not end.
+    /// Asks the emulator to close if its console says it is the task's, then ends its process
+    /// alone. Says why not if it would not end.
     pub(super) async fn emulator_stop(
         &self,
         one: &Running,
@@ -445,19 +712,18 @@ impl Core {
     ) -> Option<String> {
         let pid = one.pid?;
         let chosen = self.settings().map(|settings| settings.android_sdk);
-        if let Ok(sdk) = Sdk::find(&chosen.unwrap_or_default()) {
-            sdk.adb(&one.id, &["emu", "kill"]).await.ok();
-        }
-        let left = process::ended_within(pid, child, CLOSE_GRACE).await;
-        let gone = match left {
-            None => true,
-            Some(child) => process::end(pid, child, false).await,
+        let folder = avd_folder(&records::avd_home(&self.paths, one.task), one.task);
+        let asked = match Sdk::find(&chosen.unwrap_or_default()) {
+            Ok(sdk) => sdk.close_if_of(&one.id, &folder).await,
+            Err(_) => false,
         };
+        let grace = if asked { CLOSE_GRACE } else { Duration::ZERO };
+        let gone = end_emulator(pid, child, grace).await;
         let record = records::record(&self.paths.data_dir, one.task, DevicePlatform::Android);
         if gone {
             process::forget(&record, pid);
         }
-        (!gone).then(|| format!("its emulator (process {pid}) would not end, and is left running"))
+        (!gone).then(|| would_not_end(pid))
     }
 
     /// The user's own AVDs by name, as the folder the emulator lists them from holds them:
@@ -521,36 +787,89 @@ mod tests {
     }
 
     #[test]
-    fn a_tasks_avd_is_the_picked_ones_two_files_with_its_own_name_and_folder() {
-        let picked_folder = Path::new("/Users/a/.android/avd/Pixel_9.avd");
-        let config = "AvdId=Pixel_9\nhw.ramSize=4096\nimage.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\navd.ini.displayname=Pixel 9\nsdcard.path=/Users/a/.android/avd/Pixel_9.avd/sdcard.img\n";
-        let own = config_for(config, picked_folder, "swarmed_7", "demo/one (Swarmed)");
-        assert_eq!(value(&own, "AvdId"), Some("swarmed_7"));
+    fn a_tasks_avd_is_the_picked_ones_two_files_with_its_own_folder() {
+        // As `avdmanager` writes them: no absolute path in `config.ini`, and placeholders the
+        // emulator fills from the `.ini`'s name.
+        let picked_folder = Path::new("/Users/a/.android/avd/Pixel_9_API_37.2.avd");
+        let config = "PlayStore.enabled=false\nabi.type=arm64-v8a\navd.id=<build>\n\
+                      avd.ini.encoding=UTF-8\navd.name=<build>\n\
+                      disk.dataPartition.path=<temp>\nhw.ramSize=4096\n\
+                      image.sysdir.1=system-images/android-37.2/google_apis/arm64-v8a/\n\
+                      target=android-37.2\n";
+        let display = "demo/one (Swarmed)";
         assert_eq!(
-            value(&own, "avd.ini.displayname"),
-            Some("demo/one (Swarmed)")
+            config_for(config, picked_folder, "swarmed_7", display),
+            config,
+            "the same, byte for byte"
         );
-        assert_eq!(value(&own, "hw.ramSize"), Some("4096"));
+        // As Android Studio writes them: its own id and name, and perhaps a card of its own.
+        let studio = "AvdId=Pixel_9\nhw.ramSize=4096\navd.ini.displayname=Pixel 9\n\
+                      sdcard.path=/Users/a/.android/avd/Pixel_9_API_37.2.avd/sdcard.img\n";
+        let own = config_for(studio, picked_folder, "swarmed_7", display);
         assert_eq!(
-            value(&own, "image.sysdir.1"),
-            Some("system-images/android-36/google_apis/arm64-v8a/")
-        );
-        assert_eq!(
-            value(&own, "sdcard.path"),
-            None,
-            "the picked one's own card"
+            own,
+            "AvdId=swarmed_7\nhw.ramSize=4096\navd.ini.displayname=demo/one (Swarmed)\n"
         );
 
-        let ini = "avd.ini.encoding=UTF-8\npath=/Users/a/.android/avd/Pixel_9.avd\npath.rel=avd/Pixel_9.avd\ntarget=android-36\n";
+        let ini = "avd.ini.encoding=UTF-8\npath=/Users/a/.android/avd/Pixel_9_API_37.2.avd\n\
+                   path.rel=avd/Pixel_9_API_37.2.avd\ntarget=android-37.2\n";
         let folder = Path::new("/data/devices/7/android/avd/swarmed_7.avd");
-        let own = ini_for(ini, folder, "swarmed_7");
         assert_eq!(
-            value(&own, "path"),
-            Some("/data/devices/7/android/avd/swarmed_7.avd")
+            ini_for(ini, folder, "swarmed_7"),
+            "avd.ini.encoding=UTF-8\npath=/data/devices/7/android/avd/swarmed_7.avd\n\
+             path.rel=avd/swarmed_7.avd\ntarget=android-37.2\n"
         );
-        assert_eq!(value(&own, "path.rel"), Some("avd/swarmed_7.avd"));
-        assert_eq!(value(&own, "target"), Some("android-36"));
-        assert_eq!(own.matches("path=").count(), 1);
+    }
+
+    #[test]
+    fn an_emulator_never_asks_about_metrics_and_boots_afresh_unless_quick_boot_is_on() {
+        let cold = start_args("swarmed_7", 5556, false);
+        assert_eq!(
+            cold,
+            [
+                "-avd",
+                "swarmed_7",
+                "-port",
+                "5556",
+                "-no-metrics",
+                "-no-snapshot"
+            ]
+        );
+        let quick = start_args("swarmed_7", 5556, true);
+        assert_eq!(quick, ["-avd", "swarmed_7", "-port", "5556", "-no-metrics"]);
+        for args in [cold, quick] {
+            assert!(!args.iter().any(|arg| arg == "-no-snapshot-save"));
+        }
+    }
+
+    #[test]
+    fn an_emulator_is_the_tasks_only_if_its_console_names_the_tasks_folder() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let own = folder.path().join("swarmed_7.avd");
+        std::fs::create_dir_all(&own).expect("makes");
+        let said = format!("{}\nOK\n", own.display());
+        assert!(matches!(claim_of(&said, &own), Claim::Own));
+        // Written another way to the same folder.
+        let roundabout = format!("{}/../swarmed_7.avd/\r\nOK\r\n", own.display());
+        assert!(names_folder(&roundabout, &own));
+        let another = folder.path().join("swarmed_8.avd");
+        let said = format!("{}\nOK\n", another.display());
+        assert!(matches!(claim_of(&said, &own), Claim::NotOwn));
+        assert!(!names_folder("KO: unknown command\n", &own));
+    }
+
+    #[test]
+    fn a_cold_start_deletes_the_snapshot_a_quick_one_saved_and_nothing_else() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let saved = folder.path().join("snapshots/default_boot");
+        std::fs::create_dir_all(&saved).expect("makes");
+        std::fs::write(saved.join("ram.bin"), "ram").expect("writes");
+        let data = folder.path().join("userdata-qemu.img.qcow2");
+        std::fs::write(&data, "data").expect("writes");
+        forget_snapshot(folder.path()).expect("deletes");
+        assert!(!saved.exists());
+        assert!(data.exists(), "what the task wrote stays");
+        forget_snapshot(folder.path()).expect("none is fine");
     }
 
     #[test]
