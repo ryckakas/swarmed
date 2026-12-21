@@ -232,11 +232,15 @@ impl Sdk {
 
 /// Waits until the emulator `serial` of `sdk`, which is `child`, has booted; why not if it ends
 /// first or takes too long.
-async fn booted(sdk: &Sdk, serial: &str, child: &mut Child) -> std::result::Result<(), String> {
+async fn booted(
+    sdk: &Sdk,
+    serial: &str,
+    mut ended: impl FnMut() -> Option<String>,
+) -> std::result::Result<(), String> {
     let until = Instant::now() + BOOT_LIMIT;
     loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Err(format!("it ended before it booted ({status})"));
+        if let Some(how) = ended() {
+            return Err(format!("it ended before it booted{how}"));
         }
         let asked = sdk.adb(serial, &["shell", "getprop", "sys.boot_completed"]);
         if asked.await.is_ok_and(|said| said.trim() == "1") {
@@ -426,8 +430,9 @@ fn port_for(file: &Path, held: &[u16], from: usize) -> std::result::Result<u16, 
 }
 
 /// Where the SDK is looked for, in order: the folder the settings name alone, if they name one
-/// (`~/` as the home folder); else those the environment's `ANDROID_HOME` and
-/// `ANDROID_SDK_ROOT` name, then Android Studio's.
+/// (`~/` as the home folder); else those `ANDROID_HOME` and `ANDROID_SDK_ROOT` name in the
+/// environment Swarmed was started with, which has none of the shell's variables for an app
+/// opened from the Finder (`shellenv` learns only `PATH`); then Android Studio's.
 fn places(
     chosen: &str,
     var: impl Fn(&str) -> Option<OsString>,
@@ -596,8 +601,12 @@ impl Core {
     /// variables name the port.
     pub(super) async fn emulator_up(&self, task: &Task) -> Result<()> {
         let platform = DevicePlatform::Android;
-        if records::running(&self.paths.data_dir, task.id, platform).is_some() {
-            return Ok(());
+        if let Some(one) = records::running(&self.paths.data_dir, task.id, platform) {
+            return match (one.stage, one.pid) {
+                // The start that wrote it went before it booted: this one holds the lock.
+                (Stage::Booting, Some(pid)) => self.emulator_left_booting(task, pid, &one.id).await,
+                _ => Ok(()),
+            };
         }
         let refuse = |reason: String| refused(task, platform, reason);
         let settings = self.settings()?;
@@ -729,14 +738,40 @@ impl Core {
     ) -> Result<()> {
         let platform = DevicePlatform::Android;
         let (pid, serial) = (child.id(), records::serial(port));
-        if let Err(reason) = booted(sdk, &serial, &mut child).await {
+        let ended = || {
+            let status = child.try_wait().ok().flatten();
+            status.map(|status| format!(" ({status})"))
+        };
+        if let Err(reason) = booted(sdk, &serial, ended).await {
             let gone = end_emulator(pid, Some(child), Duration::ZERO).await;
             return Err(self.emulator_failed(task, pid, gone, &reason));
         }
         storage_ready(sdk, &serial).await;
         let record = records::record(&self.paths.data_dir, task.id, platform);
         records::mark_ready(&record, &pid.to_string());
-        self.devices.started(task.id, platform, Some(child));
+        self.devices
+            .started(&self.paths.data_dir, task.id, platform, Some(child));
+        self.devices_changed();
+        Ok(())
+    }
+
+    /// Waits for the task's emulator `pid`, `serial`, to boot, and briefly for its storage, as
+    /// [`Core::emulator_wait`] does, for one a start left booting as it went (a Swarmed that
+    /// quit or ended as it waited): with its process alone, not a child of this one. One that
+    /// does not boot is ended by its process and forgotten, with why said; never left booting.
+    async fn emulator_left_booting(&self, task: &Task, pid: u32, serial: &str) -> Result<()> {
+        let platform = DevicePlatform::Android;
+        let settings = self.settings()?;
+        let sdk =
+            Sdk::find(&settings.android_sdk).map_err(|reason| refused(task, platform, reason))?;
+        let record = records::record(&self.paths.data_dir, task.id, platform);
+        let ended = || (process::kept(&record) != Some(pid)).then(String::new);
+        if let Err(reason) = booted(&sdk, serial, ended).await {
+            let gone = end_emulator(pid, None, Duration::ZERO).await;
+            return Err(self.emulator_failed(task, pid, gone, &reason));
+        }
+        storage_ready(&sdk, serial).await;
+        records::mark_ready(&record, &pid.to_string());
         self.devices_changed();
         Ok(())
     }

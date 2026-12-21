@@ -792,7 +792,8 @@ impl Core {
     /// is ended in the worktree, which would find the hook there and kill it, and before the
     /// stack, which it would start once done; then the stack, the browser and the devices. Its
     /// profile and its devices stay until the task is gone: a removal that fails after this
-    /// must not have cost what was signed in to, or installed. Returns what did not go as it should, to be said.
+    /// must not have cost what was signed in to, or installed. Returns what did not go as it
+    /// should, to be said.
     async fn stop_for_removal(
         &self,
         project: &Project,

@@ -3,7 +3,13 @@
 //! What `simctl` lists is read as JSON (`simctl list -j`): `devicetypes` and `runtimes` are
 //! lists with an `identifier` and a `name` each, `devices` lists the simulators by runtime,
 //! each with its `udid` and `state` (`Shutdown`, `Booting`, `Booted`, `Shutting Down`).
-//! Anything else in it is read past.
+//! Anything else in it is read past. `simctl list` takes one section, or none for all of them:
+//! a word after the section is a search term (`simctl list -j devicetypes runtimes` lists the
+//! device types named like "runtimes", none), so the choices are read from one `simctl list -j`.
+//!
+//! A start for an agent opens the window too, behind what the user is doing (`open -g`): the
+//! simulator boots without one (`bootstatus -b`), and agents and the user are told it runs in
+//! a window the user sees.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -59,8 +65,7 @@ impl Simctl {
 
     /// The device types and runtimes a simulator can be made of.
     pub(super) async fn choices(&self) -> std::result::Result<IosChoices, String> {
-        let asked = ["list", "-j", "devicetypes", "runtimes"];
-        let listed = self.run(&asked, COMMAND_LIMIT).await?;
+        let listed = self.run(&["list", "-j"], COMMAND_LIMIT).await?;
         choices_in(&listed)
     }
 
@@ -75,11 +80,9 @@ impl Simctl {
         let mut asked = vec!["create", name, device_type];
         asked.extend(runtime);
         let printed = self.run(&asked, COMMAND_LIMIT).await?;
-        let udid = printed.trim();
-        if udid.is_empty() || udid.contains(char::is_whitespace) {
-            return Err(format!("simctl made no simulator it named: {udid}"));
-        }
-        Ok(udid.to_string())
+        udid_in(&printed)
+            .map(str::to_string)
+            .ok_or_else(|| format!("simctl made no simulator it named: {}", printed.trim()))
     }
 
     /// Boots the simulator, and waits until it has.
@@ -135,23 +138,50 @@ async fn run(mut command: Command, limit: Duration) -> std::result::Result<Strin
     })
 }
 
+/// The UDID `simctl create` printed: its last line that says anything, if that is a UDID.
+fn udid_in(printed: &str) -> Option<&str> {
+    let last = printed
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())?;
+    is_udid(last).then_some(last)
+}
+
+/// Whether `said` is a UDID as `simctl` writes one: five groups of 8, 4, 4, 4 and 12 hex digits.
+fn is_udid(said: &str) -> bool {
+    let groups: Vec<&str> = said.split('-').collect();
+    let lengths: Vec<usize> = groups.iter().map(|group| group.len()).collect();
+    lengths == [8, 4, 4, 4, 12] && said.chars().all(|c| c == '-' || c.is_ascii_hexdigit())
+}
+
 /// Whether a simulator in `state` runs: booted, or booting.
 pub(super) fn up(state: Option<&String>) -> bool {
     state.is_some_and(|state| state == "Booted" || state == "Booting")
 }
 
-/// Opens the simulator's window, or brings it forward: in Device Hub, by its id, or in
-/// `Simulator.app` where no app takes Device Hub's addresses (before Xcode 27).
-async fn open_window(tool_dirs: &[PathBuf], udid: &str) -> std::result::Result<(), String> {
+/// Opens the simulator's window, brought forward if `raise`, else behind what the user is
+/// doing (`open -g`): in Device Hub, by its id, or in `Simulator.app` where no app takes
+/// Device Hub's addresses (before Xcode 27). `Simulator.app` reads `-CurrentDeviceUDID` only
+/// as it is launched: one that runs already only comes forward, with a window for each
+/// simulator booted.
+async fn open_window(
+    tool_dirs: &[PathBuf],
+    udid: &str,
+    raise: bool,
+) -> std::result::Result<(), String> {
     let open = find_program("open", tool_dirs)
         .ok_or_else(|| "it runs, but no `open` was found to show its window".to_string())?;
+    let behind = if raise { None } else { Some("-g") };
     let mut hub = Command::new(&open);
-    hub.arg(format!("devices://device/open?id={udid}"));
+    hub.args(behind)
+        .arg(format!("devices://device/open?id={udid}"));
     if run(hub, OPEN_LIMIT).await.is_ok() {
         return Ok(());
     }
     let mut simulator = Command::new(&open);
-    simulator.args(["-a", "Simulator", "--args", "-CurrentDeviceUDID", udid]);
+    simulator
+        .args(behind)
+        .args(["-a", "Simulator", "--args", "-CurrentDeviceUDID", udid]);
     let opened = run(simulator, OPEN_LIMIT).await;
     opened
         .map(drop)
@@ -205,8 +235,8 @@ fn states_in(json: &str) -> std::result::Result<HashMap<String, String>, String>
     Ok(devices.map(|device| (device.udid, device.state)).collect())
 }
 
-/// What a simulator can be made of, from `simctl list -j devicetypes runtimes`: iPhones and
-/// iPads, and the iOS runtimes that are there whole, newest first.
+/// What a simulator can be made of, from `simctl list -j`: iPhones and iPads, and the iOS
+/// runtimes that are there whole, newest first.
 fn choices_in(json: &str) -> std::result::Result<IosChoices, String> {
     let listed = listed(json)?;
     let phone_or_pad = |kind: &Listing| match kind.product_family.as_str() {
@@ -249,7 +279,7 @@ fn version_of(written: &str) -> Vec<u32> {
 
 impl Core {
     /// Starts the task's simulator, making it first if it has none or the one it had is gone,
-    /// and opens its window if `raise`.
+    /// and opens its window: brought forward if `raise`, else behind what the user is doing.
     pub(super) async fn simulator_up(&self, task: &Task, raise: bool) -> Result<()> {
         let refuse = |reason: String| refused(task, DevicePlatform::Ios, reason);
         let settings = self.settings()?;
@@ -271,10 +301,9 @@ impl Core {
         } else {
             self.simulator_boot(task, &simctl, &udid, &record).await?;
         }
-        if raise {
-            open_window(&self.tool_dirs, &udid).await.map_err(refuse)?;
-        }
-        Ok(())
+        open_window(&self.tool_dirs, &udid, raise)
+            .await
+            .map_err(refuse)
     }
 
     /// Makes the task's simulator, of the device type and runtime the settings pick, and
@@ -307,7 +336,10 @@ impl Core {
         self.devices_changed();
     }
 
-    /// Boots the task's simulator, once there is room for one more device.
+    /// Boots the task's simulator, once there is room for one more device. One stopped while it
+    /// booted (its record forgotten, by this Swarmed or another) is shut down again once
+    /// `bootstatus -b` has booted it all the same, and the start refused: none runs that
+    /// nothing is written of.
     async fn simulator_boot(
         &self,
         task: &Task,
@@ -333,8 +365,15 @@ impl Core {
                 format!("it would not boot: {reason}"),
             ));
         }
+        let still = records::running(&self.paths.data_dir, task.id, platform);
+        if still.is_none_or(|one| one.id != udid) {
+            simctl.shutdown(udid).await.ok();
+            let reason = "it was stopped while it started".to_string();
+            return Err(refused(task, platform, reason));
+        }
         records::mark_ready(record, udid);
-        self.devices.started(task.id, platform, None);
+        self.devices
+            .started(&self.paths.data_dir, task.id, platform, None);
         self.devices_changed();
         Ok(())
     }
@@ -362,7 +401,8 @@ impl Core {
     }
 
     /// Deletes the simulator `udid`, if there is one and it is still there. Says why not if it
-    /// could not be.
+    /// could not be, or `simctl` could not say whether it is there: the folder that names it is
+    /// then kept, for the clean-up to list.
     pub(super) async fn simulator_delete(&self, udid: Option<&str>) -> Option<String> {
         let udid = udid?;
         let Some(simctl) = Simctl::find(&self.tool_dirs) else {
@@ -371,7 +411,14 @@ impl Core {
                 missing()
             ));
         };
-        let states = simctl.devices().await.ok()?;
+        let states = match simctl.devices().await {
+            Ok(states) => states,
+            Err(reason) => {
+                return Some(format!(
+                    "its simulator {udid} could not be deleted: {reason}"
+                ));
+            }
+        };
         if !states.contains_key(udid) {
             return None;
         }
@@ -422,6 +469,20 @@ mod tests {
             choices.runtimes[0].id,
             "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
         );
+    }
+
+    #[test]
+    fn the_udid_made_is_the_last_line_simctl_printed_if_that_is_a_udid() {
+        let udid = "1A2B3C4D-0000-4E5F-8A9B-0123456789AB";
+        assert_eq!(udid_in(&format!("{udid}\n")), Some(udid));
+        assert_eq!(
+            udid_in(&format!("Creating the device...\n  {udid}  \n\n")),
+            Some(udid)
+        );
+        assert_eq!(udid_in(&format!("{udid}\nsomething after\n")), None);
+        assert_eq!(udid_in("1A2B3C4D-0000-4E5F-8A9B-0123456789AZ"), None);
+        assert_eq!(udid_in("1A2B3C4D00004E5F8A9B0123456789AB"), None);
+        assert_eq!(udid_in(" \n\n"), None);
     }
 
     #[test]

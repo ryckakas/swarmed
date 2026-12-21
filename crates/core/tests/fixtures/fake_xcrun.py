@@ -8,14 +8,19 @@ ones. Each call is written into `xcrun-calls` beside it, one JSON list each.
 
 It answers:
 
-- `simctl list -j [devices] [devicetypes] [runtimes]`, as `simctl` writes it;
+- `simctl list [-j] [devices|devicetypes|runtimes|pairs] [<search term>|available]`, as
+  `simctl` reads it: one section or all, and a word after it, or a first word that names no
+  section, a search term (case ignored) over the names listed, so that a second section named
+  lists nothing of the first;
 - `simctl create <name> <device type> [<runtime>]`, printing the new UDID; without a runtime,
   on the newest iOS;
 - `simctl bootstatus <udid> -b`, booting it, and `simctl shutdown <udid>` and
   `simctl delete <udid>`, refusing as `simctl` does where it would.
 
 A file `no-simctl` beside it has it answer as `xcrun` does on a Mac without Xcode, and
-`boot-fails` has every boot fail.
+`boot-fails` has every boot fail, `list-fails` every `simctl list`, and `slow-boot` has a boot
+wait the seconds it holds before it starts, with the simulator still shut down and other calls
+answered meanwhile.
 """
 
 import fcntl
@@ -75,9 +80,36 @@ def find(state, udid):
     return None, None
 
 
-def listed(state, parts):
-    parts = parts or ["devicetypes", "runtimes", "devices"]
-    print(json.dumps({part: state[part] for part in parts}, indent=2))
+SECTIONS = ["devices", "devicetypes", "runtimes", "pairs"]
+USAGE = "Usage: simctl list [-j | --json] [-v] [devices|devicetypes|runtimes|pairs] [<search term>|available]"
+
+
+def matches(item, term):
+    if term == "available":
+        return item.get("isAvailable", True)
+    return any(term.lower() in str(item.get(key, "")).lower() for key in ("name", "udid"))
+
+
+def section_of(state, section, term):
+    value = state.get(section, {} if section in ("devices", "pairs") else [])
+    if term is None:
+        return value
+    if section == "devices":
+        return {runtime: [one for one in devices if matches(one, term)] for runtime, devices in value.items()}
+    if section == "pairs":
+        return {}
+    return [one for one in value if matches(one, term)]
+
+
+def listed(state, words):
+    words = [word for word in words if word not in ("-j", "--json", "-v")]
+    sections = SECTIONS
+    if words and words[0] in SECTIONS:
+        sections, words = [words[0]], words[1:]
+    if len(words) > 1:
+        fail(USAGE, 64)
+    term = words[0] if words else None
+    print(json.dumps({section: section_of(state, section, term) for section in sections}, indent=2))
 
 
 def create(state, args):
@@ -135,11 +167,15 @@ def main():
     if not args or args[0] != "simctl" or len(args) < 2:
         fail("xcrun: error: no such tool", 72)
     command, rest = args[1], args[2:]
+    if command == "list" and (HERE / "list-fails").exists():
+        fail("An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=60)", 60)
+    if command == "bootstatus" and (HERE / "slow-boot").exists():
+        time.sleep(float((HERE / "slow-boot").read_text()))
     with open(LOCK, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         state = json.loads(STATE.read_text()) if STATE.exists() else FIRST
         if command == "list":
-            listed(state, [part for part in rest if part != "-j"])
+            listed(state, rest)
             return
         handlers = {"create": create, "bootstatus": bootstatus, "shutdown": shutdown, "delete": delete}
         if command not in handlers:

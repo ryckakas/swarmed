@@ -18,7 +18,8 @@
 //!   with `simctl bootstatus <udid> -b`, which waits; stopped with `simctl shutdown`, and
 //!   deleted with `simctl delete` as its task goes. Its window is opened, and brought forward,
 //!   with `open "devices://device/open?id=<udid>"` (Device Hub, Xcode 27), or where no app
-//!   takes that address with `open -a Simulator --args -CurrentDeviceUDID <udid>`. Its data
+//!   takes that address with `open -a Simulator --args -CurrentDeviceUDID <udid>`; for an
+//!   agent, it is opened all the same, behind what the user is doing (`open -g`). Its data
 //!   is in `~/Library/Developer/CoreSimulator/Devices/<udid>`. A simulator whose UDID is gone
 //!   (deleted by hand) is made again. Without an `xcrun` that answers, as on Linux, iOS is
 //!   refused with why.
@@ -35,8 +36,9 @@
 //!   takes a write. It is stopped with `adb -s <serial> emu kill` once its console says it is
 //!   the task's, then by signals to its process alone: never to its group, where the first
 //!   emulator keeps the one `netsimd` that carries every emulator's Wi-Fi. The SDK is the
-//!   `android_sdk` setting, else `ANDROID_HOME` or `ANDROID_SDK_ROOT`, else where Android
-//!   Studio puts it. Its window cannot be brought forward without `unsafe` code or the
+//!   `android_sdk` setting, else `ANDROID_HOME` or `ANDROID_SDK_ROOT` of the environment
+//!   Swarmed was started with (an app opened from the Finder has none of the shell's), else
+//!   where Android Studio puts it. Its window cannot be brought forward without `unsafe` code or the
 //!   Accessibility permission, so only the simulator's is. A running emulator takes 6 to 7 GB
 //!   of memory. A task's AVD takes about 1.4 GB of disk, about 5.3 GB with a quick-boot
 //!   snapshot. The emulator also writes `~/.android/modem-nv-ram-<port>` for each console port:
@@ -56,7 +58,8 @@
 //!   `run/devices/start.lock`, where the emulator's port is picked too: a booted device takes
 //!   gigabytes of memory. Past it a start is refused with why, never by stopping another.
 //! - **Stopped** when its task is put away or removed (and deleted with its folder then), when
-//!   Swarmed quits (the first Swarmed to arrive stops every one, any other those it started),
+//!   Swarmed quits (the first Swarmed to arrive stops every one, any other those it started
+//!   that are still what it started: not one stopped since and started again by another),
 //!   and after sitting unused for `device_idle_minutes`: none of the task's sessions recorded
 //!   anything, and nobody started it or brought it forward (which touch its record), for that
 //!   long. The first Swarmed looks every 30 seconds ([`follow_devices`]), forgets what is
@@ -73,10 +76,10 @@ mod servers;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -186,14 +189,23 @@ pub(crate) struct DeviceIds {
 /// One start at a time per task and platform, in this process.
 type Gates = HashMap<(i64, DevicePlatform), Arc<tokio::sync::Mutex<()>>>;
 
+/// A device this process started, which it stops as it quits.
+#[derive(Debug)]
+struct Ours {
+    /// The emulator's process, to end and reap.
+    child: Option<Child>,
+    /// When its record was written first: a start since, by any Swarmed, writes another.
+    record_made: Option<SystemTime>,
+}
+
 /// What this process knows of the tasks' devices beyond their records.
 #[derive(Debug, Default)]
 pub(crate) struct Devices {
     /// One start at a time per task and platform, in this process.
     gates: Mutex<Gates>,
-    /// The devices this process started, which it stops as it quits; with the emulator's
-    /// process, to end and reap it.
-    started: Mutex<HashMap<(i64, DevicePlatform), Option<Child>>>,
+    /// The devices this process started, which it stops as it quits, as long as they are what
+    /// it started.
+    started: Mutex<HashMap<(i64, DevicePlatform), Ours>>,
     /// Where the user's own Android virtual devices are, when not where the emulator keeps
     /// them (tests).
     avd_home: Option<PathBuf>,
@@ -204,21 +216,31 @@ impl Devices {
         Arc::clone(lock(&self.gates).entry((task, platform)).or_default())
     }
 
-    fn started(&self, task: i64, platform: DevicePlatform, child: Option<Child>) {
-        lock(&self.started).insert((task, platform), child);
+    /// Notes that this process started the task's device, whose record in `data_dir` is
+    /// written.
+    fn started(&self, data_dir: &Path, task: i64, platform: DevicePlatform, child: Option<Child>) {
+        let record_made = records::made_at(&records::record(data_dir, task, platform));
+        let ours = Ours { child, record_made };
+        lock(&self.started).insert((task, platform), ours);
     }
 
     /// Forgets that this process started the device, handing its process back if it has one.
     fn take(&self, task: i64, platform: DevicePlatform) -> Option<Child> {
-        lock(&self.started).remove(&(task, platform)).flatten()
+        let ours = lock(&self.started).remove(&(task, platform));
+        ours.and_then(|ours| ours.child)
     }
 
-    /// Forgets the emulators this process started that have ended, reaping them.
-    fn reap(&self) {
-        lock(&self.started).retain(|_, child| {
-            child
-                .as_mut()
-                .is_none_or(|child| matches!(child.try_wait(), Ok(None)))
+    /// Forgets the devices this process started that are no longer what it started: an
+    /// emulator whose process ended, reaped; and any device whose record in `data_dir` is gone
+    /// or written anew, stopped by whoever, and perhaps started again since by another
+    /// Swarmed, whose it is then.
+    fn reap(&self, data_dir: &Path) {
+        lock(&self.started).retain(|&(task, platform), ours| {
+            let record = records::record(data_dir, task, platform);
+            let runs = |child: &mut Child| matches!(child.try_wait(), Ok(None));
+            ours.child.as_mut().is_none_or(runs)
+                && record.exists()
+                && records::made_at(&record) == ours.record_made
         });
     }
 }
@@ -271,8 +293,10 @@ impl Core {
         }
     }
 
-    /// Stops the devices this process started, and no others.
+    /// Stops the devices this process started, and no others: not one stopped since, by
+    /// whoever, nor one another Swarmed started again in its place.
     pub async fn devices_stop_started(&self) {
+        self.devices.reap(&self.paths.data_dir);
         let started: Vec<(i64, DevicePlatform)> =
             lock(&self.devices.started).keys().copied().collect();
         for (task, platform) in started {
@@ -284,10 +308,11 @@ impl Core {
     /// longer running is forgotten, one whose task is gone is stopped, and one that sat unused
     /// longer than the settings allow is stopped. One being started or stopped is left.
     pub async fn devices_look(&self) -> Result<()> {
+        // Every Swarmed forgets what it started that was stopped elsewhere.
+        self.devices.reap(&self.paths.data_dir);
         if lock(&self.house).is_none() {
             return Ok(());
         }
-        self.devices.reap();
         let minutes = self.settings()?.device_idle_minutes;
         let running = self.live_devices().await;
         let due: Vec<bool> = running
@@ -445,6 +470,7 @@ impl Core {
             return true;
         }
         records::forget(&records::record(data, one.task, one.platform), &one.id);
+        self.devices.take(one.task, one.platform);
         false
     }
 

@@ -219,8 +219,10 @@ pub struct Settings {
     /// `configure`, as `ios_device_type`.
     pub android_avd: String,
     /// The folder of the Android SDK whose emulator and `adb` run the tasks' devices; empty to
-    /// find it (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then where Android Studio puts it). Not
-    /// reachable through `configure`: it names programs Swarmed runs, as `browser_program`.
+    /// find it: `ANDROID_HOME` or `ANDROID_SDK_ROOT` of the environment Swarmed was started
+    /// with (an app opened from the Finder has none of the shell's variables), then where
+    /// Android Studio puts it. Not reachable through `configure`: it names programs Swarmed
+    /// runs, as `browser_program`.
     pub android_sdk: String,
     /// Whether a task's emulator starts from the snapshot it saved as it last closed (quick
     /// boot), or boots afresh each time (`devices/android.rs`). Off, the default: a start

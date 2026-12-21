@@ -194,6 +194,12 @@ pub(super) fn forget(path: &Path, id: &str) {
     }
 }
 
+/// When the record at `path` was written first, where the file system keeps that: writing it
+/// again in place keeps it, forgetting it and writing another does not.
+pub(super) fn made_at(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.created().ok()
+}
+
 /// Says the device of the record at `path` was used now: started or brought forward.
 pub(super) fn touch(path: &Path) {
     if let Ok(file) = File::options().write(true).open(path) {
