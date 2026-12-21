@@ -5,6 +5,7 @@ mod action;
 mod browser;
 mod builtin;
 mod cleanup;
+mod device;
 mod events;
 mod group;
 mod inbox;
@@ -632,6 +633,11 @@ enum TaskCommand {
     /// endpoint answers, for tools that drive a browser. It runs on after this command ends,
     /// until it is stopped, its task is put away or removed, or the app stops it unused.
     Browser(browser::BrowserArgs),
+    /// Start the task's own iOS Simulator or Android emulator, made on first use, in a window
+    /// of its own, and print its id: the simulator's UDID or the emulator's serial. It runs on
+    /// after this command ends, until it is stopped, its task is put away or removed, or the
+    /// app stops it unused.
+    Device(device::DeviceArgs),
 }
 
 /// Which version of a changed file to write out in place of its diff.
@@ -1978,6 +1984,7 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
         } => core.task_open_url(&project, &name)?,
         TaskCommand::Open { project, name, .. } => core.task_open_editor(&project, &name)?,
         TaskCommand::Browser(args) => browser::run(core, &args).await?,
+        TaskCommand::Device(args) => device::run(core, &args).await?,
     }
     Ok(())
 }
@@ -2142,6 +2149,17 @@ mod tests {
             let words = ["task", "changes", "demo", "one", "a.txt", "--who", version];
             assert!(parsed(&words).is_none(), "{version}");
         }
+    }
+
+    #[test]
+    fn a_tasks_device_is_a_task_command() {
+        let device = |words: &[&str]| {
+            let words = [["task", "device", "demo", "one"].as_slice(), words].concat();
+            matches!(parsed(&words), Some(Command::Task(TaskCommand::Device(_))))
+        };
+        assert!(device(&["--ios"]));
+        assert!(device(&["--android", "--stop"]));
+        assert!(!device(&[]), "one of the two is named");
     }
 
     #[test]

@@ -24,19 +24,19 @@ use swarmed_core::{
     Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
     BrowserSite, BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind,
     CleanupRun, CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout,
-    Descendant, Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff,
-    FileListing, FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue,
-    IssueDetail, IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors,
-    LinkOpened, McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules,
-    MergeWhen, ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older,
-    OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
-    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
-    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
-    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink,
-    SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task,
-    TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker,
-    TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    Descendant, DeviceChoices, DevicePlatform, DeviceState, Environment, EnvironmentChoice,
+    ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FileVersion, FirstSession, Found,
+    GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, IssueRef,
+    IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput, McpServerView,
+    Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList, MouseInput, NewSchedule,
+    NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview,
+    Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
+    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand,
+    Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig,
+    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
+    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -2893,6 +2893,44 @@ pub(crate) fn session_elements(
     numbers: Vec<u64>,
 ) -> Command<Vec<PickedElement>> {
     Ok(core.session_elements(id, &numbers)?)
+}
+
+/// The devices the settings can pick for the tasks, and why a platform offers none. Off the
+/// main thread: it asks `simctl` and the Android emulator.
+#[tauri::command]
+pub(crate) async fn device_choices(core: CoreState<'_>) -> Command<DeviceChoices> {
+    Ok(core.device_choices().await?)
+}
+
+/// How a task's device stands, as written down, without starting it.
+#[tauri::command(async)]
+pub(crate) fn device_state(
+    core: CoreState<'_>,
+    task_id: i64,
+    platform: DevicePlatform,
+) -> Command<DeviceState> {
+    Ok(core.device_state(task_id, platform)?)
+}
+
+/// Opens a task's device: makes it on first use, boots it and opens its window, or brings the
+/// simulator's forward if it runs already.
+#[tauri::command]
+pub(crate) async fn device_open(
+    core: CoreState<'_>,
+    task_id: i64,
+    platform: DevicePlatform,
+) -> Command<DeviceState> {
+    Ok(core.device_open(task_id, platform).await?)
+}
+
+/// Stops a task's device. It stays the task's, with what was installed on it.
+#[tauri::command]
+pub(crate) async fn device_stop(
+    core: CoreState<'_>,
+    task_id: i64,
+    platform: DevicePlatform,
+) -> Command<()> {
+    Ok(core.device_stop(task_id, platform).await?)
 }
 
 /// The event a dictation run's events go to the window that started it as.
