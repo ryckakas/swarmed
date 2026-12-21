@@ -1109,6 +1109,37 @@ export interface Found {
     closed: boolean;
 }
 
+/**
+ * What a `swarmed://` link opens, as the core resolved it (`links.rs`): a repository's New
+ * task, a task, a session, or New task with a draft filled in. Each says what the window needs
+ * to ask before it opens anything: a put-away task, a closed session.
+ */
+export type LinkTarget =
+    | { kind: "repository"; project: string }
+    | { kind: "task"; project: string; task: string; put_away: boolean }
+    | { kind: "session"; session_id: number; project: string; task: string; closed: boolean }
+    | {
+          kind: "new_task";
+          /** `null` for a chat. */
+          project: string | null;
+          /** The draft, as plain text the core cleaned: never sent by the link. */
+          text: string;
+          /** The agent to preselect, by its id; one not set up is left out by the core. */
+          agent: string | null;
+          /** The model to preselect, by its value. */
+          model: string | null;
+      };
+
+/** A link handed to the app, resolved: what it opens, or why it opens nothing. */
+export interface LinkOpened {
+    /** `null` when it was refused. */
+    target: LinkTarget | null;
+    /** Why it opens nothing, in words; `null` when it opens something. */
+    refused: string | null;
+    /** The names of the parameters it had that were left out, such as `mode`. */
+    ignored: string[];
+}
+
 /** What of a task's work has not left its worktree yet. */
 export interface Unpublished {
     /** How many files are changed, added or removed and not committed. */

@@ -1,14 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Merged into the bundle's Info.plist, and embedded in a development build. macOS shows these
-     when it first asks for the microphone and for speech recognition (`dictation.rs`). It asks
-     for the recogniser's program, swarmed-dictation, which the app starts from Contents/MacOS:
-     on the app's behalf, with the app's name and these reasons. -->
+<!-- Merged into the bundle's Info.plist, and embedded in a development build. macOS shows the
+     two reasons when it first asks for the microphone and for speech recognition
+     (`dictation.rs`). It asks for the recogniser's program, swarmed-dictation, which the app
+     starts from Contents/MacOS: on the app's behalf, with the app's name and these reasons.
+     CFBundleURLTypes registers the `swarmed://` scheme for the installed app, which macOS then
+     hands such links to (`links.rs`). -->
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Swarmed listens only while you dictate into a message box. The audio stays on this Mac and is never recorded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Swarmed turns what you dictate into text on this Mac, for you to read and edit before you send it. The audio never leaves this Mac.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.kauneckas.swarmed.link</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>swarmed</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

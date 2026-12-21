@@ -31,6 +31,7 @@ import {
 import { writtenHotkey } from "../hotkeys";
 import { inboxCount } from "../inbox";
 import { refSaid, taskIssueRef, taskIssueWords } from "../issues";
+import { linkTo } from "../links";
 import { muteLabel } from "../notifyLevels";
 import {
     gripTitle,
@@ -66,6 +67,7 @@ import { useNow } from "../useNow";
 import { useWords } from "../useWords";
 import { onScreen } from "../windows";
 import { capitalized, type Words, withArticle, wordsFor } from "../wording";
+import { SAID, useCopy } from "./Copyable";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
 import {
@@ -630,6 +632,7 @@ function TaskGroup({
                             {kind === "repository" && (
                                 <CloudButton project={project} task={task.name} />
                             )}
+                            {kind !== "chat" && <LinkButton project={project} task={task.name} />}
                             {!task.has_note && (
                                 <NoteButton project={project} task={task.name} has={false} />
                             )}
@@ -883,6 +886,43 @@ function CloudButton({ project, task }: { project: string; task: string | null }
                 <CloudIcon />
             </ButtonIcon>
         </button>
+    );
+}
+
+/**
+ * Copies a task's `swarmed://` link (`linkTo`), among what its row offers. The link is written
+ * here, in the press, which alone may write the clipboard; for a moment the icon is a tick, or
+ * a cross if it was refused, in the same room, and its name says what came of it. A chat's task
+ * has none: the chats are no repository a link can name.
+ */
+function LinkButton({ project, task }: { project: string; task: string }) {
+    const { said, copy } = useCopy(linkTo({ kind: "task", project, task }));
+    const label = said === null ? `Copy link to ${task}` : SAID[said];
+    return (
+        <button
+            type="button"
+            className="row-note row-link"
+            data-said={said ?? undefined}
+            aria-label={label}
+            title={said === null ? `${label}: a swarmed:// link that opens it` : label}
+            onClick={copy}
+        >
+            <ButtonIcon>
+                {said === "copied" && <path d="M3.5 8.5l3 3 6-7" />}
+                {said === "refused" && <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />}
+                {said === null && <LinkIcon />}
+            </ButtonIcon>
+        </button>
+    );
+}
+
+/** Two links of a chain, as a link is drawn. */
+function LinkIcon() {
+    return (
+        <>
+            <path d="M6.7 8.7a3.3 3.3 0 0 0 5 .4l2-2a3.3 3.3 0 0 0-4.7-4.7L7.9 3.5" />
+            <path d="M9.3 7.3a3.3 3.3 0 0 0-5-.4l-2 2a3.3 3.3 0 0 0 4.7 4.7l1.1-1.1" />
+        </>
     );
 }
 

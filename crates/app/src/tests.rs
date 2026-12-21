@@ -2257,6 +2257,61 @@ fn a_link_that_is_not_a_web_link_is_not_opened() {
     );
 }
 
+/// A `swarmed://` link the system hands the app waits for the main window, which is told and
+/// reads it once, resolved by the core; a link of any other scheme is not kept, and the oldest
+/// go past the most that wait.
+#[test]
+fn links_handed_to_the_app_wait_for_the_window_until_it_reads_them() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    assert_eq!(app.ok("links_waiting", json!({})), json!([]));
+    let (sender, told) = std::sync::mpsc::channel();
+    app.window.listen(crate::links::LINK_WAITING, move |_| {
+        sender.send(()).ok();
+    });
+
+    let handed = [
+        "swarmed://open/demo",
+        "https://example.com/",
+        "swarmed://open/shop?mode=bypassPermissions",
+    ];
+    crate::links::opened(app.window.app_handle(), handed);
+    told.recv_timeout(Duration::from_secs(5))
+        .expect("the window is told");
+    assert_eq!(
+        app.ok("links_waiting", json!({})),
+        json!([
+            {
+                "target": { "kind": "repository", "project": "demo" },
+                "refused": null,
+                "ignored": [],
+            },
+            { "target": null, "refused": "no repository named shop", "ignored": ["mode"] },
+        ])
+    );
+    assert_eq!(app.ok("links_waiting", json!({})), json!([]), "read once");
+
+    // Nothing kept, nothing told.
+    crate::links::opened(
+        app.window.app_handle(),
+        ["mailto:a@example.com".to_string()],
+    );
+    assert!(told.recv_timeout(Duration::from_millis(100)).is_err());
+
+    let many = (1..=20).map(|id| format!("swarmed://session/{id}"));
+    crate::links::opened(app.window.app_handle(), many);
+    let waiting = app.ok("links_waiting", json!({}));
+    let refused: Vec<&str> = waiting
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|opened| opened["refused"].as_str())
+        .collect();
+    assert_eq!(refused.len(), crate::links::MAX_WAITING);
+    assert_eq!(refused.first(), Some(&"no session 5"), "the oldest went");
+    assert_eq!(refused.last(), Some(&"no session 20"));
+}
+
 #[test]
 fn the_ui_can_remove_a_repository_with_its_tasks() {
     let app = app();

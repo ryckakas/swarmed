@@ -345,6 +345,7 @@ on the role's defaults from the settings, if it has any
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |
 | `find` | find a repository, task or session by its name or title, a branch its worktree was on, a pull request's number or title, or an issue's number: one line each, put-away tasks and closed sessions marked after the open ones |
+| `link` | read a `swarmed://` link and say what it opens here now, or write one to a repository, a task or a session, or one that fills New task or a new chat with text: [Links](#links) |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `notify` | list how each kind of notice tells you, one line each: `notifications` on or off, each kind (`needs_you`, `finished`, `failed`, …) with `sound`, `quiet` or `off`, the `sound`, and the `muted` repositories if any; set one kind (`notify finished quiet`, `needs-you` or `needs_you` alike), the sound (`--sound Glass`, `default` or `none`), or list the sounds there are (`--sounds`). See [Notifications](configuration.md#notifications) |
 | `inbox` | print what waits for you (Needs you, Failed, Unread) and what runs, across every repository and the chats, as the menu bar's icon lists them: one line each, the session's id first, then its title, repository and task, and how long it has waited, or what runs in the background; snoozed sessions are left out until they wake, unless they work |
@@ -359,3 +360,40 @@ from standard input, so it stays out of the shell's history. `key set` reads one
 `pbpaste | swarmed key set STRIPE_TEST_KEY --project shop`; neither a key nor a secret is ever
 printed. Off macOS, where there is no keychain, `key set` keeps nothing past the command, an API
 key and a repository's secret alike.
+
+## Links
+
+A `swarmed://` link opens the app on a repository, a task or a session, or fills New task with
+text for whoever opens it to read and send. A link never sends, starts or changes anything by
+itself, and picks no supervision. What the window does with one, and Copy link, are in
+[Links into Swarmed](features.md#links-into-swarmed).
+
+| Link | Opens |
+| --- | --- |
+| `swarmed://open/REPOSITORY` | the repository's New task |
+| `swarmed://open/REPOSITORY/TASK` | the task |
+| `swarmed://session/ID` | the session, by its id in this data directory |
+| `swarmed://new/REPOSITORY?q=TEXT` | New task in the repository, TEXT filled in |
+| `swarmed://new?q=TEXT` | a new chat, TEXT filled in |
+
+A `new` link may add `agent=ID` and `model=MODEL` to preselect them. Any other parameter, `mode`
+among them, is named and ignored, and so is an agent that is not one here, or an agent or model
+that is not a plain name, such as one that starts with `-`. The text is plain: control and
+invisible characters other than line ends and tabs are dropped, such as zero-width characters
+and tags, and text over 20,000 characters is refused. A task put away or a session closed opens
+as such, for you to bring it back or reopen it.
+
+`swarmed link URL` says what the link opens here now, then the parameters it ignores, and fails
+with the reason if it opens nothing. The link's text is printed after `  | `, without what would
+make the terminal do something. `link session ID`, `link open REPOSITORY [TASK]`, `link new
+REPOSITORY TEXT` and `link chat TEXT`, with `--agent` and `--model` on the last two, print the
+link, encoded, as the app reads it back; an `--agent` or `--model` it would ignore is refused. A
+link that would open nothing here now is still printed, with the reason on stderr, since it may
+be meant for another machine.
+
+```sh
+swarmed link session 12                               # swarmed://session/12
+swarmed link new shop "Fix the login form" --agent codex
+# swarmed://new/shop?q=Fix+the+login+form&agent=codex
+swarmed link "swarmed://new/shop?q=hi&mode=bypass"    # fills New task in shop; ignored: mode
+```

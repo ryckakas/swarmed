@@ -143,8 +143,11 @@ function giveBack(had: Element | null) {
     }
 }
 
-/** Goes where a row of Go to says, as the sidebar would. What went wrong is said. */
-function goTo(step: GoStep) {
+/**
+ * Goes where a row of Go to says, as the sidebar would; a link asked about goes the same way
+ * (`LinkDialog`). What went wrong is said.
+ */
+export function goTo(step: GoStep) {
     const { open, refresh, report, bringBack, startNew } = useStore.getState();
     switch (step.kind) {
         case "open":

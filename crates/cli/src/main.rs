@@ -11,6 +11,7 @@ mod inbox;
 mod issue;
 mod layout;
 mod limits;
+mod link;
 mod merge;
 mod notify;
 mod pr;
@@ -216,6 +217,10 @@ enum Command {
         #[arg(required = true)]
         words: Vec<String>,
     },
+    /// Read a `swarmed://` link and say what it opens, or write one: to a repository, a task
+    /// or a session, or one that fills New task with text for whoever opens it to read and
+    /// send. A link never sends or starts anything by itself.
+    Link(link::LinkArgs),
     /// Print the rules every agent is given, whatever the agent or model, or replace them.
     Rules {
         /// Replace the rules with what is read from standard input. Nothing but blank space
@@ -862,6 +867,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Terminal(command) => terminal::run(core, &command),
         Command::Search { query } => search(core, &query),
         Command::Find { words } => find(core, &words.join(" ")),
+        Command::Link(args) => link::run(core, args),
         Command::Events => events::run(core).await,
         Command::Inbox => inbox::run(core),
         Command::Notify(args) => notify::run(core, args),

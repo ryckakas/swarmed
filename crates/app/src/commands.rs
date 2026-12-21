@@ -27,19 +27,20 @@ use swarmed_core::{
     Descendant, Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff,
     FileListing, FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue,
     IssueDetail, IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors,
-    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
-    ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions,
-    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
-    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
-    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
-    Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer,
-    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile,
-    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
-    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
-    VersionSide, Viewport, Watch, hooks,
+    LinkOpened, McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules,
+    MergeWhen, ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older,
+    OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
+    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
+    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
+    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink,
+    SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task,
+    TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker,
+    TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
+use crate::links::WaitingLinks;
 use crate::update::{self, UpdateState, Updates};
 use crate::windows::{self, SessionWindows};
 use crate::{inbox, notify};
@@ -1167,6 +1168,20 @@ pub(crate) fn task_open_url(core: CoreState<'_>, project: String, name: String) 
 #[tauri::command]
 pub(crate) fn open_link(url: String) -> Command<()> {
     Ok(swarmed_core::open_link(&url)?)
+}
+
+/// The `swarmed://` links the system handed the app since the window last asked, oldest first,
+/// each as what it opens or why it opens nothing; none wait after (`links.rs`).
+#[tauri::command]
+pub(crate) fn links_waiting(
+    core: CoreState<'_>,
+    waiting: State<'_, WaitingLinks>,
+) -> Vec<LinkOpened> {
+    waiting
+        .take()
+        .iter()
+        .map(|url| core.link_open(url))
+        .collect()
 }
 
 /// What of a task's work is not committed, and what is not pushed.

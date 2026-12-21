@@ -3212,6 +3212,22 @@ button.diff-author:focus-visible {
     color: var(--text);
 }
 
+/*
+ * A task's Copy link (`LinkButton`) is offered as a note with nothing in it is; for a moment
+ * after a press it stays in view, its tick or cross in the colour of what came of it.
+ */
+.row-link[data-said] {
+    opacity: 1;
+}
+
+.row-link[data-said="copied"] {
+    color: var(--moss);
+}
+
+.row-link[data-said="refused"] {
+    color: var(--clay);
+}
+
 /* The pin on a row: out of the way until the row is pointed at, in view once it is pinned. */
 .row-pin {
     flex: none;
@@ -3639,7 +3655,8 @@ button.diff-author:focus-visible {
  * them its room first. In a narrow sidebar that is not enough beside a task's badges, or
  * beside a session's mark, continuation or parent: then these take no room even so, in this
  * order (#500):
- *   on a task with badges, its cloud below 19.5em, then a note with nothing in it below 16.5em;
+ *   on a task with badges, its cloud and its link below 19.5em, then a note with nothing in it
+ *   below 16.5em;
  *   on a session with one of those, its pin while not pinned and its snooze below 17.25em; with
  *   two, those and its highlight below 19.5em.
  * A pinned pin stays, as what it says: the session's title gives it its room, short of the
@@ -3664,24 +3681,7 @@ button.diff-author:focus-visible {
 }
 
 @container sidebar (max-width: 19.5em) {
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-cloud {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-start: var(--over-name);
-        z-index: 1;
-        margin-block: auto;
-    }
-
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-cloud:not(:focus-visible) {
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
-}
-
-@container sidebar (max-width: 16.5em) {
-    .task > .row-head:has(.issue-badge, .pull-badge) .row-note:not([data-has="true"], .row-cloud) {
+    .task > .row-head:has(.issue-badge, .pull-badge) :is(.row-cloud, .row-link) {
         position: absolute;
         inset-block: 0;
         inset-inline-start: var(--over-name);
@@ -3691,7 +3691,28 @@ button.diff-author:focus-visible {
 
     .task
         > .row-head:has(.issue-badge, .pull-badge)
-        .row-note:not([data-has="true"], .row-cloud, :focus-visible) {
+        :is(.row-cloud, .row-link):not(:focus-visible) {
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+@container sidebar (max-width: 16.5em) {
+    .task
+        > .row-head:has(.issue-badge, .pull-badge)
+        .row-note:not([data-has="true"], .row-cloud, .row-link) {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: var(--over-name);
+        z-index: 1;
+        margin-block: auto;
+    }
+
+    .task
+        > .row-head:has(.issue-badge, .pull-badge)
+        .row-note:not([data-has="true"], .row-cloud, .row-link, :focus-visible) {
         width: 1px;
         height: 1px;
         overflow: hidden;
@@ -5441,6 +5462,38 @@ button.diff-author:focus-visible {
 /* Several things said at once, such as two tasks removed in one look, each on its own line. */
 .problem > span {
     white-space: pre-line;
+}
+
+/*
+ * A link held while the user was busy (`LinkHeld`): laid over the top of the centre, just under
+ * the window's problem if one shows, in room of its own of no height, so that it moves nothing
+ * the user works on. Its background is solid, as it lies over the session's header.
+ */
+.link-held-room {
+    flex: none;
+    position: relative;
+    z-index: 20;
+    height: 0;
+}
+
+.link-held {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--space-6);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-left: 2px solid var(--sky);
+    background: color-mix(in srgb, var(--sky) 12%, var(--raised));
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.link-held-buttons {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
 }
 
 /* The account's usage notice: a warning, below the window's own problems. */
@@ -10563,6 +10616,66 @@ button.context-meter:hover {
 /* The microphone's room, kept unseen while whether it is offered is read as the window starts. */
 .voice-held {
     visibility: hidden;
+}
+
+/*
+ * Copy link in a session's header (`CopyLinkButton`): every label stands in one cell, the one
+ * shown on top, so the button is as wide as the longest and keeps that width as it says Copied.
+ */
+.link-copy {
+    display: inline-grid;
+}
+
+.link-copy-face {
+    grid-area: 1 / 1;
+}
+
+.link-copy-face[data-on="false"] {
+    visibility: hidden;
+}
+
+/*
+ * The note under New task's box about a link beside it (`LinkNotice`), laid out as voice input's
+ * is: its words, then its buttons. A link's text that waits is held to a few lines that scroll,
+ * so the note keeps one size while shown however long the text is.
+ */
+.link-notice {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding: 0 var(--space-3);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.link-notice-words {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.link-notice-words p {
+    margin: 0;
+}
+
+.link-notice-text {
+    max-height: calc(4lh + 2 * var(--space-1));
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.link-notice-buttons {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
 }
 
 /* What a run of voice input could not do, and how to allow it, under the box it was for. */

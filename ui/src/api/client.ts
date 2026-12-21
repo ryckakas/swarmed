@@ -54,6 +54,7 @@ import type {
     JiraSite,
     KeyInput,
     LineAuthors,
+    LinkOpened,
     MarkColour,
     McpServerInput,
     McpServerView,
@@ -1271,6 +1272,14 @@ export interface Api {
     onSessionEvent(listener: (event: SessionEvent) => void): Promise<Unsubscribe>;
     /** Calls `listener` with the session a notification was about, when the user clicks it. */
     onNoticeOpened(listener: (sessionId: number) => void): Promise<Unsubscribe>;
+    /**
+     * The `swarmed://` links handed to the app since this was last asked, oldest first, each
+     * resolved by the core; asking takes them, so each is answered once. A link that started
+     * the app waits here for the window.
+     */
+    linksWaiting(): Promise<LinkOpened[]>;
+    /** Calls `listener` when a link is waiting (`linksWaiting`), in the main window alone. */
+    onLinkWaiting(listener: () => void): Promise<Unsubscribe>;
     /** Calls `listener` when events were dropped and anything on screen should be reloaded. */
     onEventsLagged(listener: () => void): Promise<Unsubscribe>;
     /** Calls `listener` with the id of one of Swarmed's own items in the menu bar, when chosen. */
