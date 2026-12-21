@@ -36,6 +36,7 @@ In the data directory:
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
 | `schedules/<schedule id>/` | images pasted for a schedule into a new task, kept until its run starts the task, readable by you alone; deleted with the schedule |
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
+| `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes and what it printed; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
 | `run/` | stacks' logs and what Swarmed is running |
 
@@ -170,21 +171,22 @@ Each hook runs with `sh -c` in the task's worktree, and an empty one is skipped.
 
 Tasks put away, and what removals leave behind, can be deleted in Settings, under Storage and
 activity, in **Clean up**: [tasks put away](#finished-tasks), which are removed as the forced
-**Remove…** with the branch removes them; worktrees of removed tasks that were not deleted yet,
-or could not be; the branches Swarmed made for removed tasks and kept; stale worktrees, which
-are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
-folder is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short
-can leave; the browsers of tasks that are gone, each with its cache, or the cache alone
-that earlier versions left on macOS; and the images pasted for schedules that are gone, which
+**Remove…** with the branch removes them; worktrees of removed tasks that were not deleted yet, or
+could not be; the branches Swarmed made for removed tasks and kept; stale worktrees, which are
+folders beside your tasks' worktrees that no task owns and git's records of worktrees whose folder
+is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short can leave;
+the browsers of tasks that are gone, each with its cache, or the cache alone that earlier versions
+left on macOS; the [devices](#the-tasks-devices) of tasks that are gone, each simulator with its
+data and each Android virtual device; and the images pasted for schedules that are gone, which
 deleting a repository leaves behind. **On disk**, beside it, lists the worktrees under
-**Worktrees**, the largest of tasks at work first, then those of tasks put away together in a
-line apart, with how much they take: like the cost of each model under **By model**, that list
-is folded when the settings open, its line showing how many there are and their total.
-Each kind's button lists exactly what it deletes and asks first. A branch with commits on
-neither its base nor a remote, or a folder or a task put away with changes never committed, is
-listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
-no branch on a remote, no branch Swarmed did not make and no repository's own checkout is ever
-listed. `swarmed cleanup` does the same from the command line.
+**Worktrees**, the largest of tasks at work first, then those of tasks put away together in a line
+apart, with how much they take: like the cost of each model under **By model**, that list is folded
+when the settings open, its line showing how many there are and their total. Each kind's button
+lists exactly what it deletes and asks first. A branch with commits on neither its base nor a
+remote, or a folder or a task put away with changes never committed, is listed apart and deleted
+only if you tick it on its own. Nothing of a task that is not put away, no branch on a remote, no
+branch Swarmed did not make and no repository's own checkout is ever listed. `swarmed cleanup` does
+the same from the command line.
 
 A folder beside your tasks' worktrees that is no git worktree, with no `.git` in it, counts
 as safe to delete and is ticked: that place is Swarmed's, and what is left there is usually
@@ -259,9 +261,12 @@ own repository's configuration in its own environment and its own slot. They are
 as the `-` of `my-api`, as `_`. A task in no group has none of them.
 
 The task's agents get `env` and the same `SWARMED_*` variables, so a skill can tell that it runs
-in a task's own worktree, and `SWARMED_BROWSER`, the address of the task's browser. They also get
+in a task's own worktree, `SWARMED_BROWSER`, the address of the task's browser, and once the
+task's [devices](#the-tasks-devices) are made, `SWARMED_IOS_DEVICE`, its simulator's UDID, and
+`ANDROID_SERIAL`, its emulator's serial, which `adb` follows by itself. They also get
 the repository's [secrets](#repository-secrets), each as a variable of its name, which take the
-place of an `env` value of the same name; hooks and the stack do not get them. Claude Code gets
+place of an `env` value of the same name; hooks and the stack do not get them. The devices'
+two take the place of either, so that nothing names another device. Claude Code gets
 no variable whose name starts with `ANTHROPIC_` or `CLAUDE`.
 
 ## Ports
@@ -940,21 +945,22 @@ each took is kept beside it.
 ## Finished tasks
 
 A task you are done with can be put away, without removing it: **Put away** in its panel, **Put
-away instead** when you remove it, or `swarmed task done <repository> <task>`. Its agents and
-its stack are stopped and it is listed in a folded **Done** group at the end of its repository.
-Nothing is deleted: the worktree, the branch, your notes and every conversation stay, and its
-sessions stay open unless `put_away_closes_sessions` says otherwise. Remote Control is turned
-off for them, and a session set to go on when a usage limit resets no longer does.
+away instead** when you remove it, or `swarmed task done <repository> <task>`. Its agents, its
+stack, its browser and its [devices](#the-tasks-devices) are stopped and it is listed in a folded
+**Done** group at the end of its repository. Nothing is deleted: the worktree, the branch, your
+notes and every conversation stay, and its sessions stay open unless `put_away_closes_sessions`
+says otherwise. Remote Control is turned off for them, and a session set to go on when a usage
+limit resets no longer does.
 
-Once a task's pull request merged, its panel, the line in its conversation that says so and
-the merge dialog offer to put it away; none of them does it unasked. **Bring back** (the arrow
-on its row, or `swarmed task undone`) lists it with the others again, and so does anything
-that works on it: reopening one of its sessions, starting one of its agents (sending a message
-does), or starting its stack. Removing a done task is **Remove…** as for any other, with its
-rules. **Clean up** in Settings lists every done task with its size and removes them all at
-once, each as the forced **Remove…** with the branch does: one with uncommitted changes is
-listed apart and goes only if you tick it, and one that work goes on in, as the rules below
-count it, is not listed. With `put_away_remove_days` set, a task put away that many days is
+Once a task's pull request merged, its panel, the line in its conversation that says so and the
+merge dialog offer to put it away; none of them does it unasked. **Bring back** (the arrow on its
+row, or `swarmed task undone`) lists it with the others again, and so does anything that works on
+it: reopening one of its sessions, starting one of its agents (sending a message does), starting
+its stack or one of its devices. Removing a done task is **Remove…** as for any other, with its
+rules. **Clean up** in Settings lists every done task with its size and removes them all at once,
+each as the forced **Remove…** with the branch does: one with uncommitted changes is listed apart
+and goes only if you tick it, and one that work goes on in, as the rules below count it, is not
+listed. With `put_away_remove_days` set, a task put away that many days is
 removed by itself (below).
 
 Nothing is put away or removed by itself unless you turn a rule on, each with its own number of
@@ -1316,6 +1322,63 @@ Agents' browser tools open any site until you turn on **Ask before agents open a
 - **`configure` cannot reach** the setting, the local network's choice or the lists, not even
   as a proposal.
 
+## The task's devices
+
+Each task can have an iOS Simulator and an Android emulator of its own, for building and testing
+a mobile app, each in a window of its own. Pick once, in Settings → Sessions → Devices, what
+they are made as: a device type and an iOS for the simulator, an Android virtual device for the
+emulator. A platform with nothing picked gives tasks none. A chat has no device; a group's task
+does. The phone in a session's header lists each platform picked with how its device stands,
+and starts it, brings the simulator's window forward or stops it. While a task's device runs,
+the sidebar marks it, moving while it boots; pressing the simulator's mark brings its window
+forward.
+
+- **Made on first use**, from the header, by an agent
+  ([The task's devices](coding-agents.md#the-tasks-devices)), or by `swarmed task device
+  <repository> <task> --ios` (or `--android`), which waits for it to boot and prints its id: the
+  simulator's UDID, or the emulator's serial. A device stays what it was made as when the pick
+  changes since: what was installed on it is the task's. Starting one brings back a task that
+  was put away.
+- **iOS**, through Xcode's `xcrun simctl`: a simulator in Xcode's own device set, where Device
+  Hub and Safari's Web Inspector look for one, named `<repository>/<task> (Swarmed)`. Its window
+  opens in Device Hub (`devices://device/open?id=<UDID>`), or in the Simulator app where no app
+  takes that address. Its data is where Xcode keeps every simulator's,
+  `~/Library/Developer/CoreSimulator/Devices/<UDID>`. One deleted by hand is made again.
+  Without Xcode, iOS is refused with why.
+- **Android**: each task runs an Android virtual device of its own, `swarmed_<task id>`, in
+  `devices/<task id>/android/avd/`, made from the configuration of the one picked, not from its
+  data: the system image stays shared, and what one task installs never meets another's. It
+  takes about 1.4 GB of disk. The emulator's serial is `emulator-<port>`, on an even console
+  port from 5554 to 5682 kept for the task, with the one after it for `adb`; a port something
+  else holds is passed over, before the start or as it starts. A start waits until Android has
+  booted and its storage takes a write. Its window is the emulator's own, which Swarmed cannot
+  bring forward. It is stopped through its console, then by signals to its own process alone, never
+  to its process group, where the first emulator started keeps the one `netsimd` that carries
+  every emulator's Wi-Fi. The SDK is `android_sdk`, else `ANDROID_HOME` or `ANDROID_SDK_ROOT`
+  from your shell, else where Android Studio puts it.
+- **Quick boot** (`android_quick_boot`) is off unless you turn it on. Off, an emulator boots
+  afresh in about 15 seconds, and what the task installed and wrote survives even a crash or a
+  killed emulator. On, it starts in a few seconds from the snapshot it saved as it last closed,
+  which takes about 4 GB more per task (about 5.3 GB in all); after a crash or a kill,
+  everything written since it last closed cleanly is lost, since loading the snapshot puts its
+  disk back as it was then. Turned off, the next start deletes the snapshot, so that it is
+  never loaded later over what was written since. Each emulator also writes
+  `~/.android/modem-nv-ram-<port>`, which belongs to the port, not the task.
+- **At most `max_devices` at once**, two unless you change it: a booted device takes gigabytes
+  of memory, an Android emulator 6 to 7 GB. Past it a start is refused with why, and none that
+  runs is stopped for it.
+- **Stopped** when its task is put away or removed (and deleted, with a removed one), when
+  Swarmed quits, and once it sat unused for `device_idle_minutes`: none of the task's sessions did
+  anything, and nobody started it or brought it forward, for that long. `swarmed task device
+  … --stop` stops it at once. One the command line started runs on after the command ends,
+  until one of those happens. Stopping erases nothing: what was installed stays.
+- **A new device means new variables.** A device made, made again, or moved to another port
+  has another id than the task's sessions were started with: those running are started again
+  between turns, with the new id in their [variables](#variables).
+- **Storage and activity** counts each task's devices, the simulator's data included, and
+  **Clean up** lists the devices of tasks that are gone, stopping one that still runs before
+  deleting it.
+
 ## Settings
 
 Set in the app's Settings, kept in `settings.toml`. Its tabs are grouped by how the app looks,
@@ -1365,6 +1428,13 @@ kept, and shown by its value.
 | `browser_display` | `pane` | where a task's browser is shown: `pane`, drawn beside the conversation, or `window`, a Chrome window of its own. See [The task's browser](#the-tasks-browser) |
 | `browser_sites` | `open` | whether agents' browser tools open any site (`open`) or a site on no list waits for your answer in their conversation (`ask`); see [Sites agents may open](#sites-agents-may-open). Shown under Sessions as Ask before agents open a new site. Agents cannot change it, nor the lists of sites |
 | `browser_local_network` | `ask` | with `browser_sites = "ask"`, whether a site on your local network is asked about like any other (`ask`) or opens without asking (`allow`); see [Sites agents may open](#sites-agents-may-open). Shown under Sessions as Sites on your local network. Agents cannot change it |
+| `ios_device_type` | empty | the kind of iOS Simulator a task's own is made as, by its device type's identifier, such as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`; empty for no iOS device. A task's simulator stays what it was made as. See [The task's devices](#the-tasks-devices). Shown under Sessions as iOS Simulator. Agents can only propose a change |
+| `ios_runtime` | empty | the iOS a task's simulator is made on, by its runtime's identifier (`com.apple.CoreSimulator.SimRuntime.iOS-…`); empty for the newest installed. Shown beside `ios_device_type`. Agents can only propose a change |
+| `android_avd` | empty | the Android virtual device a task's own is made from, by the name `emulator -list-avds` gives it: its configuration is copied, not its data; empty for no Android device. Shown under Sessions as Android emulator. Agents can only propose a change |
+| `android_quick_boot` | `false` | whether a task's emulator starts in a few seconds from the snapshot it saved as it last closed, about 4 GB more per task, losing after a crash what was written since it last closed cleanly; `false` boots it afresh in about 15 seconds and loses nothing. See [The task's devices](#the-tasks-devices). Shown under Sessions as Android quick boot. Agents cannot change it |
+| `android_sdk` | empty | the Android SDK's folder, whose `emulator` and `adb` run the tasks' emulators; empty for `ANDROID_HOME` or `ANDROID_SDK_ROOT` from your shell, else where Android Studio puts it. Shown under Sessions as Android SDK. Agents cannot change it |
+| `max_devices` | `2` | how many tasks' devices may run at once, from 1 to 8: past it a start is refused with why. Lowering it stops none that runs. Shown under Sessions as Devices at once. Agents cannot change it. A number out of range is read as `2` and named as a problem |
+| `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
 | `continue_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on by itself when the limit resets, for every refused turn, without being asked each time: it is sent "Continue where you stopped." then. Without it, the limit's line in the conversation offers it each time |
 | `switch_account_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on at once on another of your [accounts](coding-agents.md#accounts), the first by name, `main` among them, not known to be at a limit: a new session appears beside it in the sidebar, is handed the conversation and sent "Continue where you stopped.", the first is left as it is, and the rest of the work is paid by that account's subscription. A session that worked for another hands its place on to the new one. With `continue_after_limit` on too, this comes first, and the first session still goes on at its reset if the new one's first turn fails; with no account free, the session waits for its reset. Shown under Storage and activity as Switch account after a limit. Agents cannot change it. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session) |
 | `limit_warnings` | `frequent` | which levels of the account's usage the notice at the top of the window says, in Claude Code sessions: `frequent`, every level (50%, 75% and 90% of a window used, a limit reached with extra usage paying, a limit that stops requests); `rare`, from 90% used; `none`, only requests stopped. Dismissed, the notice stays away until a higher level, until its window resets, or until a window first reported since, such as one model's weekly limit, reaches a level. The conversation says only a turn a limit stopped, and the usage coins show the same whatever it is |

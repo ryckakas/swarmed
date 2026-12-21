@@ -1131,6 +1131,45 @@ What a page says is data: browser tools hand page text to the agent as they alwa
 Swarmed adds nothing to it and logs none of it. A login you made in the task's browser can be
 used by the task's agents; that is what lets them check pages behind it.
 
+## The task's devices
+
+Agents build and test a mobile app with the tools they already know: `xcodebuild`,
+`xcrun simctl`, `adb`, and simulator servers such as XcodeBuildMCP. Each of those takes
+whichever simulator is booted, or refuses to choose when several emulators run, so two tasks
+building one app would install over each other. In Swarmed each task has a device of its own
+for each platform you picked ([The task's devices](configuration.md#the-tasks-devices)), and
+its agents are told to use it and no other. Swarmed adds no device tool of its own.
+
+- **Variables.** Once the task's device is made, each session's agent is started with
+  `SWARMED_IOS_DEVICE`, the simulator's UDID, and `ANDROID_SERIAL`, the emulator's serial,
+  which `adb` follows by itself. They take the place of a variable of the same name from the
+  environment or a secret. A device made, made again or moved to another port after a session
+  started has the session started again between turns, with the new id.
+- **Every agent is told**, for each platform with a device picked, which device is the task's,
+  or that `show_browser` makes it, and how to name it: `xcodebuild … -destination id=<UDID>`,
+  `xcrun simctl <command> <UDID>`, `adb -s <serial>`, and the device a simulator or emulator
+  tool takes; never to use `booted` with `simctl`, which takes whichever simulator is booted;
+  and never to boot, create, erase or delete another simulator or emulator, which may be
+  another task's or yours. Nothing is said where nothing is picked. Like the rest of the
+  guidance, it is read as the agent starts.
+- **XcodeBuildMCP is pointed at the simulator**, recognised by what it runs (`xcodebuildmcp`,
+  or `mobilebuildmcp` since its rename to MobileBuildMCP in 2.7.1): it is given
+  `XCODEBUILDMCP_SIMULATOR_ID` and `MOBILEBUILDMCP_SIMULATOR_ID`, the simulator its calls use
+  where they name none. The servers pointed are those the browser's are, in the table above:
+  Claude Code is handed a pointed copy of its own under the same name. One whose variables
+  already choose a simulator, by id or by name, and one reached over HTTP, are left as they
+  are.
+- **Other simulator servers get only the guidance.** ios-simulator-mcp takes the booted
+  simulator wherever a call names none, and reads no variable that could choose another, so
+  agents are told to pass the UDID as its `udid`. mobile-mcp and appium-mcp choose a device at
+  each call: agents are told to name the task's.
+- **`show_browser` with `device`**, `"ios"` or `"android"`, starts the task's device, made on
+  first use, without bringing its window forward: an agent's tools never take the focus from
+  what you are doing. It answers with the device's id and how to build for it and act on it.
+  A device it made has its id in the variables from the agent's next turn: the session is
+  started again once its turn is over. It is refused, with why, for a platform with no device
+  picked, in a chat, and while `max_devices` run already.
+
 ## MCP servers: one pool
 
 When a session starts, Swarmed reads the MCP servers set up for Claude Code, Codex, OpenCode,
@@ -1434,7 +1473,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | Tool | What it does |
 | --- | --- |
 | `show_html` | shows HTML in the conversation, in a sandboxed frame. Called again with the `id` it showed a view under, it updates that view in place: new HTML replaces it, and data alone is handed to the view's script, which redraws without reloading |
-| `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools) |
+| `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools). With `device`, it starts the task's own iOS Simulator or Android emulator instead and answers with its id; see [The task's devices](#the-tasks-devices) |
 | `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. It also returns what that session wrote to the agent that still waits in the agent's queue, up to five messages, which then count as received. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen. With `beside`, the new session shows beside the starter's on your screen, when that one is on screen and there is room, without taking the keyboard |
@@ -1490,13 +1529,17 @@ the status line's script, and listing the
 [schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach,
 where its repository's [issues come from](configuration.md#where-issues-come-from)
 (kind `issues`), and how [notices notify you](configuration.md#notifications) and whether its
-repository is muted (kind `notifications`). Adding a rule, saving an environment, an action that runs a command (in the
+repository is muted (kind `notifications`), and the [devices](configuration.md#the-tasks-devices)
+tasks get, with the Android virtual devices there are (kind `devices`).
+Adding a rule, saving an environment, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
 line script, hiding tool calls, adding or removing a schedule or a watch, keeping or removing
 a repository's secret, setting where its repository's issues come from (a Linear team, a
 Jira project or JQL filter, or GitHub again with `remove`), or changing how each kind of notice
-notifies you, the sound, or muting its own repository (one proposal for any of them) it can only
-propose: the change is shown in the conversation and made when you accept it. What notifies
+notifies you, the sound, or muting its own repository (one proposal for any of them), or
+choosing the devices tasks get (the iOS Simulator's device type and iOS, the Android virtual
+device, or none for a platform) it can only propose: the change is shown in the conversation and
+made when you accept it. What notifies
 decides what you hear of agents' work, so an agent that read something hostile cannot quieten
 the requests it is about to make; the switch that turns every notice off is out of its reach. A source of issues chooses which of your
 sign-ins Swarmed reads the repository's issues with, so the proposal shows the source it has and
@@ -1513,7 +1556,9 @@ tells an agent the names of an environment's variables and of a repository's sec
 values. Nor can it change
 how many sessions may work for one, nor the [role defaults](#a-roles-model-effort-and-mode):
 an agent must not raise its own ceiling, nor choose what every session of a role costs or may
-do. Nor
+do. Nor how many devices run at once or how long an unused one is left running, which it must
+not raise either, the Android SDK, which names programs Swarmed runs, or Android's quick boot,
+which trades your disk against what a crash loses. Nor
 [your own stylesheet](configuration.md#your-own-stylesheet), not even as a proposal: CSS can hide
 anything in the window. An agent that asks is told where `style.css` is, so it can write it for
 you, and the window shows you the change and applies it once you press Apply.
