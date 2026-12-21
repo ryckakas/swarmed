@@ -9,6 +9,11 @@ behaves as emulator 37.3 was seen to (#716):
     listed in `<sdk>/fake-state/taken-ports` (as if taken between Swarmed's look and the
     start), it binds neither, says nothing and runs on unseen, as the emulator does: only its
     process can end it.
+  - While `<sdk>/fake-state/beaten-starts` holds a number above 0, each start takes one off
+    it and is beaten to its ports by another emulator, as one starting at the same moment on
+    other data would: that other one (`--another <port>`, its process in
+    `fake-state/another-<port>`) holds them and answers `avd path` with another AVD's folder,
+    and this one runs on unseen.
   - Its console answers what `adb emu` sends it (`fake_adb.py`): `avd path` with its AVD's
     folder then `OK`, `kill` with `OK: killing emulator, bye bye` then `OK`, closing a moment
     later.
@@ -24,6 +29,7 @@ It ends in any case once its SDK's folder is gone or after two minutes: a test t
 leaves no stand-in running. A file `<sdk>/fake-emulator-fails` has it end at once, saying why.
 """
 
+import fcntl
 import json
 import os
 import signal
@@ -111,6 +117,45 @@ def serve(console, folder, closing):
                 conn.sendall(b"KO: unknown command\r\n")
 
 
+def beaten():
+    """Whether this start is one another emulator wins, as `beaten-starts` counts them."""
+    counted = STATE / "beaten-starts"
+    if not counted.exists():
+        return False
+    with open(counted, "r+") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        left = int(file.read().strip() or 0)
+        if left <= 0:
+            return False
+        file.seek(0)
+        file.truncate()
+        file.write(str(left - 1))
+    return True
+
+
+def start_another(port):
+    """Another emulator, of other data, on `port`, which it holds until its SDK is gone."""
+    other = subprocess.Popen(
+        [sys.executable, __file__, "--another", str(port)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    (STATE / f"another-{port}").write_text(str(other.pid))
+
+
+def another(port):
+    held = bind(port)
+    if held is None:
+        return
+    folder = Path("/elsewhere/.android/avd/another.avd")
+    threading.Thread(target=serve, args=(held[0], folder, threading.Event()), daemon=True).start()
+    until = time.time() + LIFETIME
+    while SDK.exists() and time.time() < until:
+        time.sleep(0.1)
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -174,7 +219,11 @@ def run(avd, port, home, args):
         log.write(json.dumps(started) + "\n")
     closing = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: closing.set())
-    held = bind(port)
+    if beaten():
+        start_another(port)
+        held = None
+    else:
+        held = bind(port)
     serial = STATE / f"emulator-{port}"
     if held is not None:
         threading.Thread(target=serve, args=(held[0], folder, closing), daemon=True).start()
@@ -200,6 +249,9 @@ def main():
     args = sys.argv[1:]
     if args == ["--netsimd"]:
         netsimd()
+        return
+    if args[:1] == ["--another"]:
+        another(int(args[1]))
         return
     home = Path(os.environ.get("ANDROID_AVD_HOME", ""))
     if args == ["-list-avds"]:

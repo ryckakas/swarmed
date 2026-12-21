@@ -19,9 +19,13 @@
 //! - **Its own, or none.** An emulator whose console port or the next one is taken does not
 //!   fail: it boots, binds neither, says nothing, and `adb` never sees it. So one started is
 //!   the task's only once its console names the task's AVD folder (`adb emu avd path`), which
-//!   a good start does within a second. One that does not within [`CLAIM_LIMIT`] is ended,
-//!   and started on another free pair, looked for from a place in the range picked at random
-//!   so as not to meet again what took the last: [`TRIES`] times at most.
+//!   a good start does within a second. One that does not is ended by its process and started
+//!   on another free pair, looked for from a place in the range picked at random so as not to
+//!   meet again what took the last. Where another emulator answers, it took the pair as this
+//!   one started: that costs a moment, and the start goes on through every free pair. Where
+//!   nothing answers within [`CLAIM_LIMIT`], something that is no emulator holds the pair, or
+//!   the emulator cannot listen: that costs the wait, and [`UNHEARD_TRIES`] such pairs end the
+//!   start.
 //! - **Ready** once `getprop sys.boot_completed` says `1` (before it, `adb` says the device is
 //!   not found, then offline, then nothing), and once `/sdcard` takes a write, which on a cold
 //!   boot it refuses for a few seconds more; that is waited for only briefly.
@@ -70,8 +74,8 @@ const CLOSE_GRACE: Duration = Duration::from_secs(20);
 /// listens within a second.
 const CLAIM_LIMIT: Duration = Duration::from_secs(10);
 
-/// How many pairs of ports one start tries.
-const TRIES: usize = 3;
+/// How many pairs of ports where nothing answered a start tries before it gives up.
+const UNHEARD_TRIES: usize = 3;
 
 /// How long a booted emulator's `/sdcard` is waited for to take a write.
 const STORAGE_WAIT: Duration = Duration::from_secs(20);
@@ -260,9 +264,11 @@ async fn storage_ready(sdk: &Sdk, serial: &str) {
 enum Claim {
     /// It names the task's AVD.
     Own,
-    /// It names another, or nothing answered in time: its ports were taken, and it runs
-    /// unseen, or another runs there.
-    NotOwn,
+    /// It names another's: another emulator took the ports as this one started, and this one
+    /// runs unseen.
+    Another,
+    /// Nothing answered in time: something else holds the ports, or it cannot listen.
+    Unheard,
     /// The emulator ended by itself, as said.
     Ended(String),
 }
@@ -279,7 +285,7 @@ async fn claim(sdk: &Sdk, port: u16, folder: &Path, child: &mut Child) -> Claim 
             return claim_of(&said, folder);
         }
         if Instant::now() >= until {
-            return Claim::NotOwn;
+            return Claim::Unheard;
         }
         tokio::time::sleep(POLL).await;
     }
@@ -289,7 +295,7 @@ fn claim_of(said: &str, folder: &Path) -> Claim {
     if names_folder(said, folder) {
         Claim::Own
     } else {
-        Claim::NotOwn
+        Claim::Another
     }
 }
 
@@ -323,23 +329,33 @@ fn would_not_end(pid: u32) -> String {
     format!("its emulator (process {pid}) would not end, and is left running")
 }
 
-/// Starts the task's emulator until one is the task's own, on at most [`TRIES`] pairs of
-/// ports: the one its port file names, if nothing else has it, then the next free ones. Each
-/// start is counted as the first is, so that two never take one port.
+/// What became of one start of the task's emulator.
+enum Started {
+    /// It is the task's.
+    Own(Child),
+    /// It was ended, as it was not: `heard` if another emulator answered on its ports.
+    Lost { heard: bool },
+}
+
+/// Starts the task's emulator until one is the task's own: on the pair its port file names, if
+/// nothing else has it, then on other free ones, while there are any, and until nothing
+/// answered on [`UNHEARD_TRIES`] of them. Each start is counted as the first is, so that two
+/// never take one port.
 async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Child, u16)> {
-    let mut tried: Vec<u16> = Vec::new();
+    let (mut tried, mut unheard) = (Vec::new(), 0);
     loop {
         let spawned = || core.emulator_spawn(task, start, &tried);
         let (child, port) = core.counted(task, DevicePlatform::Android, spawned).await?;
         core.devices_changed();
-        if let Some(child) = core.emulator_claimed(task, start, child, port).await? {
-            return Ok((child, port));
+        match core.emulator_claimed(task, start, child, port).await? {
+            Started::Own(child) => return Ok((child, port)),
+            Started::Lost { heard } => unheard += usize::from(!heard),
         }
         tried.push(port);
-        if tried.len() >= TRIES {
+        if unheard >= UNHEARD_TRIES {
             let reason = format!(
-                "it was started on the ports {tried:?} and never answered as the task's on any: \
-                 something else may hold them"
+                "it was started on the ports {tried:?} and never answered as the task's: \
+                 something else may hold them, or keep it from listening"
             );
             return Err(refused(task, DevicePlatform::Android, reason));
         }
@@ -651,19 +667,24 @@ impl Core {
     }
 
     /// The emulator `child`, started on `port`, if its console says it is the task's; else
-    /// `None`, once it is ended by its process, for another pair of ports to be tried. One
-    /// that ended by itself is forgotten, and why said.
+    /// it is ended by its process, for another pair of ports to be tried. One that ended by
+    /// itself is forgotten, and why said.
     async fn emulator_claimed(
         &self,
         task: &Task,
         start: &Start<'_>,
         mut child: Child,
         port: u16,
-    ) -> Result<Option<Child>> {
+    ) -> Result<Started> {
         let pid = child.id();
+        let lost = |heard| move |()| Started::Lost { heard };
         match claim(start.sdk, port, &start.folder, &mut child).await {
-            Claim::Own => Ok(Some(child)),
-            Claim::NotOwn => self.emulator_unseen(task, pid, child).await.map(|()| None),
+            Claim::Own => Ok(Started::Own(child)),
+            Claim::Another => self.emulator_unseen(task, pid, child).await.map(lost(true)),
+            Claim::Unheard => self
+                .emulator_unseen(task, pid, child)
+                .await
+                .map(lost(false)),
             Claim::Ended(reason) => Err(self.emulator_failed(task, pid, true, &reason)),
         }
     }
@@ -870,7 +891,7 @@ mod tests {
         assert!(names_folder(&roundabout, &own));
         let another = folder.path().join("swarmed_8.avd");
         let said = format!("{}\nOK\n", another.display());
-        assert!(matches!(claim_of(&said, &own), Claim::NotOwn));
+        assert!(matches!(claim_of(&said, &own), Claim::Another));
         assert!(!names_folder("KO: unknown command\n", &own));
     }
 

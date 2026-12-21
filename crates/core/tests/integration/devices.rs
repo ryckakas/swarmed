@@ -37,7 +37,8 @@ struct Kit {
 }
 
 /// Ends every stand-in emulator of the fixture still running when dropped, by what each writes
-/// down while it runs (`fake-state/emulator-<port>`), and their `netsimd`: a test that fails
+/// down while it runs (`fake-state/emulator-<port>`), their `netsimd`, and the others that beat
+/// one to its ports (`fake-state/another-<port>`): a test that fails
 /// before it stops them must leave none running. (Each also ends by itself once its SDK's
 /// folder is gone, as one that runs unseen and writes nothing does.)
 struct EndsEmulators(PathBuf);
@@ -61,7 +62,7 @@ impl Drop for EndsEmulators {
 fn pid_in(entry: &std::fs::DirEntry) -> Option<String> {
     let name = entry.file_name();
     let written = std::fs::read_to_string(entry.path()).ok()?;
-    if name == "netsimd" {
+    if name == "netsimd" || name.to_string_lossy().starts_with("another-") {
         return Some(written.trim().to_string());
     }
     name.to_string_lossy().strip_prefix("emulator-")?;
@@ -566,6 +567,42 @@ async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_end
     let adb = adb_calls(&kit);
     let unseen_serial = format!("emulator-{port}");
     assert!(!adb.contains(&told_to_close(&unseen_serial)), "{adb:?}");
+    core.device_stop(task, ANDROID).await.expect("stops");
+}
+
+#[tokio::test]
+async fn an_emulator_goes_on_through_free_ports_while_other_emulators_take_them_as_it_starts() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    // Five starts in a row lose their ports to another emulator starting at the same moment,
+    // which answers there as another AVD's: more than the pairs where nothing answers may be.
+    std::fs::create_dir_all(kit.sdk.join("fake-state")).expect("test setup");
+    std::fs::write(kit.sdk.join("fake-state/beaten-starts"), "5").expect("test setup");
+
+    let state = open(&core, task, ANDROID).await.expect("opens");
+    assert!(state.ready, "{state:?}");
+    let serial = state.id.expect("a serial");
+    let started = started(&kit);
+    assert_eq!(started.len(), 6, "{started:?}");
+    let ports: std::collections::BTreeSet<u64> = started
+        .iter()
+        .map(|one| one["port"].as_u64().expect("a port"))
+        .collect();
+    assert_eq!(ports.len(), 6, "a pair of its own each time: {started:?}");
+    assert_eq!(started[5]["port"], port_of(&serial));
+    let adb = adb_calls(&kit);
+    for lost in &started[..5] {
+        let pid = u32::try_from(lost["pid"].as_u64().expect("a pid")).expect("a pid");
+        assert!(gone(pid).await, "ended by its process");
+        let theirs = format!("emulator-{}", lost["port"]);
+        assert!(
+            !adb.contains(&told_to_close(&theirs)),
+            "the other is not ours to close"
+        );
+    }
     core.device_stop(task, ANDROID).await.expect("stops");
 }
 
