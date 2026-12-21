@@ -23,12 +23,11 @@
 //!   user is doing. It answers with the device's id and how to use it, and refuses with the
 //!   core's reason (nothing picked, a chat, past `max_devices`).
 
-use std::path::Path;
-
 use serde_json::Value;
 
 use super::servers;
 use super::{DeviceIds, DevicePlatform, DeviceState};
+use crate::Core;
 use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::mcp::McpServer;
@@ -36,7 +35,6 @@ use crate::paths::ClaudeDirs;
 use crate::sessions::Session;
 use crate::settings::Settings;
 use crate::store::Task;
-use crate::{Core, mcp_pool};
 
 /// The variable an agent and its processes find the task's simulator's UDID in.
 pub(crate) const IOS_ENV: &str = "SWARMED_IOS_DEVICE";
@@ -239,10 +237,7 @@ impl Core {
         udid: &str,
         servers: &mut Vec<McpServer>,
     ) {
-        let project = self.device_project(task).ok();
-        let repo = project.as_ref().and_then(|project| project.repo().ok());
-        let repo = repo.map_or_else(|| task.worktree_path.clone(), Path::to_path_buf);
-        let own = mcp_pool::claude_code_own_servers(claude, &repo, &task.worktree_path);
+        let own = self.claude_code_own_servers(claude, task);
         let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
         let own: Vec<McpServer> = own
             .into_iter()

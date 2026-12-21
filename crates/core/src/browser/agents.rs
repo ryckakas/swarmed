@@ -144,8 +144,13 @@ impl Core {
     /// Claude Code's own servers for a session in `task`, by the names it gives them: those it
     /// starts without asking (the user's, approved ones of the repository's) and its plugins',
     /// read from its files in `claude`, those of the Claude Code the session starts
-    /// (`accounts.rs`).
-    fn claude_code_own_servers(&self, claude: &ClaudeDirs, task: &Task) -> Vec<McpServer> {
+    /// (`accounts.rs`). The task's devices hand theirs over from these too
+    /// (`devices/agents.rs`).
+    pub(crate) fn claude_code_own_servers(
+        &self,
+        claude: &ClaudeDirs,
+        task: &Task,
+    ) -> Vec<McpServer> {
         let repo = self
             .store()
             .project_by_id(task.project_id)
