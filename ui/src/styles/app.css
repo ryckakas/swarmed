@@ -17799,6 +17799,16 @@ span.device-badge:hover {
 }
 
 /* A platform's pickers, each as wide as its skeleton while what they offer is read. */
+/* A platform's pickers, their skeletons and the reason it offers none all take one width, so the
+   hint beside them keeps its lines whichever shows (`DeviceSettings.tsx`). */
+.device-pickers,
+.settings-hint.device-missing {
+    flex: none;
+    width: 32ch;
+    max-width: 100%;
+    font-size: var(--text-xs);
+}
+
 .device-pickers {
     display: inline-flex;
     flex-wrap: wrap;
@@ -17817,7 +17827,13 @@ span.device-badge:hover {
     border-radius: 999px;
 }
 
+/* A platform's reason in its pickers' place holds at least the skeletons' room: one picker's
+   height for Android, two and the gap between them for iOS, which stack in that width. */
 .settings-hint.device-missing {
-    max-width: 32ch;
+    min-height: calc(1lh + 8px);
     margin: 0;
+}
+
+.settings-hint.device-missing[data-platform="ios"] {
+    min-height: calc(2lh + 16px + var(--space-1));
 }

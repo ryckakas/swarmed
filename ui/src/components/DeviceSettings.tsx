@@ -11,6 +11,7 @@ import {
 } from "../devices";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { capitalized } from "../wording";
 import { Picker } from "./Picker";
 import { Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
@@ -104,7 +105,12 @@ function Offered({
 }) {
     const missing = platformMissing(platform, read.choices, read.failed);
     if (missing !== null) {
-        return <p className="settings-hint device-missing">{missing}</p>;
+        // At least as tall as the skeletons it replaces (`data-platform`), so nothing moves.
+        return (
+            <p className="settings-hint device-missing" data-platform={platform}>
+                {missing}
+            </p>
+        );
     }
     if (read.choices === null) {
         // iOS picks a device type and a runtime; Android a virtual device.
@@ -163,7 +169,7 @@ function AvdPicker({ settings, read }: { settings: Settings; read: Read }) {
 function QuickBootRow({ settings }: { settings: Settings }) {
     const words = useWords();
     const change = useStore((state) => state.changeSettings);
-    const { task } = words.terms;
+    const { task, agents } = words.terms;
     return (
         <ChangesRow
             label="Android quick boot"
@@ -172,7 +178,7 @@ function QuickBootRow({ settings }: { settings: Settings }) {
                 `On: it starts in a few seconds, but each ${task}'s keeps a snapshot of about 4 GB more on disk, and after a crash everything written on it since it last stopped cleanly is lost.`,
                 "Off: it boots afresh in about 15 seconds, keeps everything installed on it even after a crash, and needs no snapshot.",
             ]}
-            after="Turned off, a snapshot saved while it was on is deleted at the next start. Agents cannot change this."
+            after={`Turned off, a snapshot saved while it was on is deleted at the next start. ${capitalized(agents)} cannot change this.`}
         >
             <Switch
                 label={`Start a ${task}'s Android emulator from its snapshot`}
@@ -185,6 +191,7 @@ function QuickBootRow({ settings }: { settings: Settings }) {
 
 /** The Android SDK's folder, typed as the browser's program is; the one found shows unset. */
 function SdkRow({ settings, found }: { settings: Settings; found: string | null }) {
+    const words = useWords();
     const change = useStore((state) => state.changeSettings);
     const [sdk, setSdk] = useState(settings.android_sdk);
     const keep = () => {
@@ -195,7 +202,7 @@ function SdkRow({ settings, found }: { settings: Settings; found: string | null 
     return (
         <Row
             label="Android SDK"
-            hint="The folder whose emulator and adb run the emulators. Empty: ANDROID_HOME or ANDROID_SDK_ROOT from your shell, else where Android Studio puts it. Agents cannot change this: it names programs Swarmed runs."
+            hint={`The folder whose emulator and adb run the emulators. Empty: ANDROID_HOME or ANDROID_SDK_ROOT if Swarmed was started with them, which an app opened from the Finder is not, else where Android Studio puts it. ${capitalized(words.terms.agents)} cannot change this: it names programs Swarmed runs.`}
         >
             <input
                 className="key-input mono android-sdk"
@@ -291,7 +298,7 @@ function AtOnceRow({ settings }: { settings: Settings }) {
                 `A start past it, by you or by ${agents}, is refused with why: no device is stopped to make room. Stop one, or allow more here.`,
                 "Lowering it stops none that runs: it counts at the next start.",
             ]}
-            after={`From ${DEVICE_LIMITS.min} to ${DEVICE_LIMITS.max}. Agents cannot change this.`}
+            after={`From ${DEVICE_LIMITS.min} to ${DEVICE_LIMITS.max}. ${capitalized(agents)} cannot change this.`}
         >
             <CountInput
                 label="How many devices may run at once"
@@ -321,7 +328,7 @@ function IdleRow({ settings }: { settings: Settings }) {
                 "What was installed on it stays: stopping erases nothing.",
                 `0 never stops one for this: it runs until its ${task} is put away or Swarmed quits.`,
             ]}
-            after="Agents cannot change this."
+            after={`${capitalized(agents)} cannot change this.`}
         >
             <CountInput
                 label="Stop a device unused for this many minutes"
