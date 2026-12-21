@@ -72,7 +72,10 @@
 //!   `devices.rs`): they cap what runs, and so what agents use of the machine, as
 //!   `max_workers` caps how many agents run, and an agent must not raise its own ceiling. Nor
 //!   where the Android SDK is (`android_sdk`): it names the programs Swarmed runs for the
-//!   emulator, as `browser_program` names the browser, which is out of reach too. The
+//!   emulator, as `browser_program` names the browser, which is out of reach too. Nor whether
+//!   a task's emulator keeps a quick-boot snapshot (`android_quick_boot`): it decides what
+//!   Swarmed keeps on disk, some 4 GB a task, and whether a crash loses what a task wrote
+//!   since its emulator last stopped cleanly, which is the user's call. The
 //!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.
@@ -977,8 +980,8 @@ impl Core {
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, schedule, watch, secret, issues, notifications, \
                  devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
-                 many devices run at once, how long they are left unused, the Android SDK, how \
-                 many sessions may work for one, the roles' models, efforts and modes and the \
+                 many devices run at once, how long they are left unused, the Android SDK and \
+                 its quick boot, how many sessions may work for one, the roles' models, efforts and modes and the \
                  user's own stylesheet cannot be changed by an agent.",
             )),
         }?;

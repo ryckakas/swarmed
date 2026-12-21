@@ -15,8 +15,9 @@
 //! Nothing is removed: an empty text picks none, or for the runtime the newest.
 //!
 //! How many devices may run at once (`max_devices`), how long one may sit unused
-//! (`device_idle_minutes`) and where the Android SDK is (`android_sdk`) are not reachable, and a
-//! call that names them is refused: see `configure.rs`.
+//! (`device_idle_minutes`), where the Android SDK is (`android_sdk`) and whether an emulator
+//! keeps a quick-boot snapshot (`android_quick_boot`) are not reachable, and a call that names
+//! them is refused: see `configure.rs`.
 
 use serde_json::Value;
 
@@ -33,7 +34,12 @@ const SAVE_HELP: &str = "save with any of `ios_device_type` (a device type's ide
     the user";
 
 /// The settings of the devices that an agent cannot reach, not even as a proposal.
-const OUT_OF_REACH: [&str; 3] = ["max_devices", "device_idle_minutes", "android_sdk"];
+const OUT_OF_REACH: [&str; 4] = [
+    "max_devices",
+    "device_idle_minutes",
+    "android_sdk",
+    "android_quick_boot",
+];
 
 /// What a device type's identifier begins with.
 const DEVICE_TYPE: &str = "com.apple.CoreSimulator.SimDeviceType.";
@@ -243,8 +249,8 @@ impl Core {
         if let Some(key) = OUT_OF_REACH.into_iter().find(|key| asked.has(key)) {
             return Err(refused(format!(
                 "`{key}` cannot be changed by an agent: how many devices run at once, how long \
-                 an unused one is left running and where the Android SDK is are the user's to \
-                 set, in Settings"
+                 an unused one is left running, where the Android SDK is and whether an \
+                 emulator keeps a quick-boot snapshot are the user's to set, in Settings"
             )));
         }
         let given = picks_asked(asked)?;

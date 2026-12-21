@@ -2484,10 +2484,26 @@ async fn the_devices_tasks_get_are_only_proposed_and_what_caps_them_is_out_of_re
     .await;
     assert!(!ok && said.contains("not removed"), "{said}");
 
-    // How many run, how long one is left unused and the SDK are out of reach, even beside a pick.
-    for key in ["max_devices", "device_idle_minutes", "android_sdk"] {
-        let asked = serde_json::json!({ "android_avd": "", key: 8 });
-        let (ok, said) = configure(&socket, session.id, devices("save", asked)).await;
+    assert_eq!(picked(), chosen);
+}
+
+#[tokio::test]
+async fn how_many_devices_run_how_long_and_on_what_is_out_of_an_agents_reach() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    // How many run, how long one is left unused, the SDK and its quick boot, even beside a pick.
+    let out_of_reach = [
+        "max_devices",
+        "device_idle_minutes",
+        "android_sdk",
+        "android_quick_boot",
+    ];
+    for key in out_of_reach {
+        let asked =
+            serde_json::json!({ "kind": "devices", "op": "save", "android_avd": "", key: 8 });
+        let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(
             said.contains(&format!("`{key}` cannot be changed by an agent")),
@@ -2508,5 +2524,4 @@ async fn the_devices_tasks_get_are_only_proposed_and_what_caps_them_is_out_of_re
             defaults.android_sdk
         )
     );
-    assert_eq!(picked(), chosen);
 }
