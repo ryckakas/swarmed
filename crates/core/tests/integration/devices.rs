@@ -208,6 +208,15 @@ fn record(fx: &common::Fixture, task: i64, platform: DevicePlatform) -> PathBuf 
     fx.paths.data_dir.join("run/devices").join(name)
 }
 
+/// The lock a start of the task's device on `platform` holds.
+fn start_lock(fx: &common::Fixture, task: i64, platform: DevicePlatform) -> PathBuf {
+    let name = match platform {
+        DevicePlatform::Ios => format!("{task}-ios.lock"),
+        DevicePlatform::Android => format!("{task}-android.lock"),
+    };
+    fx.paths.data_dir.join("run/devices").join(name)
+}
+
 /// The emulator's process, as its record names it.
 fn emulator_pid(fx: &common::Fixture, task: i64) -> u32 {
     let written = std::fs::read_to_string(record(fx, task, ANDROID)).expect("written down");
@@ -791,6 +800,34 @@ async fn removing_the_task_stops_its_devices_and_deletes_them() {
     assert!(!fx.paths.device(task).exists());
     assert!(!record(&fx, task, IOS).exists());
     assert!(!record(&fx, task, ANDROID).exists());
+    for platform in [IOS, ANDROID] {
+        assert!(!start_lock(&fx, task, platform).exists(), "{platform}");
+    }
+}
+
+#[tokio::test]
+async fn removing_a_task_keeps_the_lock_a_start_of_its_device_holds_at_that_moment() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    core.device_open(task, IOS).await.expect("opens");
+    assert!(start_lock(&fx, task, IOS).exists());
+    // Another Swarmed starting the task's emulator at that moment.
+    let path = start_lock(&fx, task, ANDROID);
+    let starting = File::create(&path).expect("test setup");
+    starting.lock().expect("takes it");
+
+    let options = RemoveOptions {
+        force: true,
+        delete_branch: false,
+    };
+    core.task_remove("demo", "one", options, &hooks::discard)
+        .await
+        .expect("removes");
+    assert!(!start_lock(&fx, task, IOS).exists());
+    assert!(path.exists(), "left to the start that holds it");
+    starting.unlock().expect("lets go");
 }
 
 #[tokio::test]

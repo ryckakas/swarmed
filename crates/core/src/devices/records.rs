@@ -77,6 +77,18 @@ pub(super) fn start_lock(data_dir: &Path, task: i64, platform: DevicePlatform) -
     records(data_dir).join(format!("{task}-{}.lock", platform.key()))
 }
 
+/// Deletes the locks the task's devices are started under, for a task that goes, as its
+/// setup's is (`forget_setup_files`): not one held at the moment, by this process or another,
+/// whose start still runs and goes on under it.
+pub(super) fn forget_start_locks(data_dir: &Path, task: i64) {
+    for platform in DevicePlatform::ALL {
+        let lock = start_lock(data_dir, task, platform);
+        if !crate::elsewhere::held_elsewhere(&lock) {
+            std::fs::remove_file(lock).ok();
+        }
+    }
+}
+
 /// The lock held while the devices that run are counted, and an emulator's port is picked.
 pub(super) fn count_lock(data_dir: &Path) -> PathBuf {
     records(data_dir).join("start.lock")

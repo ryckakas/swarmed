@@ -50,7 +50,8 @@
 //!   ended without stopping a device finds it again that way. What a sidebar shows is read from
 //!   these alone, never from `simctl` ([`DeviceMark`]), and every change of them is told
 //!   ([`AgentEvent::TreeChanged`]). One start of a task's device at a time, across Swarmeds:
-//!   under `run/devices/<task>-<platform>.lock`, as a browser's.
+//!   under `run/devices/<task>-<platform>.lock`, as a browser's, deleted as the task goes
+//!   unless a start holds it at that moment.
 //! - **At most `max_devices` run at once**, counted from the records under
 //!   `run/devices/start.lock`, where the emulator's port is picked too: a booted device takes
 //!   gigabytes of memory. Past it a start is refused with why, never by stopping another.
@@ -314,6 +315,7 @@ impl Core {
     /// clean-up to list. Returns what did not work, to be said.
     pub(crate) async fn device_forget(&self, task: i64) -> Vec<String> {
         let mut notes = self.stop_devices(task).await;
+        records::forget_start_locks(&self.paths.data_dir, task);
         let udid = records::read_id(&records::udid_file(&self.paths, task));
         if let Some(note) = self.simulator_delete(udid.as_deref()).await {
             notes.push(note);
