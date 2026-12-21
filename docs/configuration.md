@@ -1349,14 +1349,19 @@ forward.
   `devices/<task id>/android/avd/`, made from the configuration of the one picked, not from its
   data: the system image stays shared, and what one task installs never meets another's. It
   takes about 1.4 GB of disk, and is readable by you alone, as a browser's profile is: its data
-  holds what the app under test stored, a login among it. The emulator's serial is `emulator-<port>`, on an even console
-  port from 5554 to 5682 kept for the task, with the one after it for `adb`; a port something
-  else holds is passed over, before the start or as it starts. A start waits until Android has
-  booted and its storage takes a write. Its window is the emulator's own, which Swarmed cannot
-  bring forward. It is stopped through its console, then by signals to its own process alone, never
-  to its process group, where the first emulator started keeps the one `netsimd` that carries
-  every emulator's Wi-Fi. The SDK is `android_sdk`, else `ANDROID_HOME` or `ANDROID_SDK_ROOT`
-  from your shell, else where Android Studio puts it.
+  holds what the app under test stored, a login among it. The emulator's serial is
+  `emulator-<port>`, on an even console port from 5554 to 5682 kept for the task, with the one
+  after it for `adb`; a port something else holds is passed over, before the start or as it
+  starts. A start waits until Android has booted and its storage takes a write. Its window is
+  the emulator's own, which Swarmed cannot bring forward. It is stopped through its console,
+  then by signals to its own process alone, never to its process group, where the first
+  emulator started keeps the one `netsimd` that carries every emulator's Wi-Fi.
+- **Where the SDK is**: the folder `android_sdk` names, else `ANDROID_HOME` or
+  `ANDROID_SDK_ROOT` in the environment Swarmed was started with, else where Android Studio puts
+  it (`~/Library/Android/sdk`). The AVDs offered to pick from are read the same way, from
+  `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Swarmed takes
+  only `PATH` from your shell: the app opened from the Finder or the Dock has none of your
+  shell's other variables, so with the SDK anywhere else, set **Android SDK** in Settings.
 - **Quick boot** (`android_quick_boot`) is off unless you turn it on. Off, an emulator boots
   afresh in about 15 seconds, and what the task installed and wrote survives even a crash or a
   killed emulator. On, it starts in a few seconds from the snapshot it saved as it last closed,
@@ -1433,7 +1438,7 @@ kept, and shown by its value.
 | `ios_runtime` | empty | the iOS a task's simulator is made on, by its runtime's identifier (`com.apple.CoreSimulator.SimRuntime.iOS-…`); empty for the newest installed. Shown beside `ios_device_type`. Agents can only propose a change |
 | `android_avd` | empty | the Android virtual device a task's own is made from, by the name `emulator -list-avds` gives it: its configuration is copied, not its data; empty for no Android device. Shown under Sessions as Android emulator. Agents can only propose a change |
 | `android_quick_boot` | `false` | whether a task's emulator starts in a few seconds from the snapshot it saved as it last closed, about 4 GB more per task, losing after a crash what was written since it last closed cleanly; `false` boots it afresh in about 15 seconds and loses nothing. See [The task's devices](#the-tasks-devices). Shown under Sessions as Android quick boot. Agents cannot change it |
-| `android_sdk` | empty | the Android SDK's folder, whose `emulator` and `adb` run the tasks' emulators; empty for `ANDROID_HOME` or `ANDROID_SDK_ROOT` from your shell, else where Android Studio puts it. Shown under Sessions as Android SDK. Agents cannot change it |
+| `android_sdk` | empty | the Android SDK's folder, whose `emulator` and `adb` run the tasks' emulators; empty for `ANDROID_HOME` or `ANDROID_SDK_ROOT` in the environment Swarmed was started with, which for the app opened from the Finder or the Dock holds none of your shell's variables, else where Android Studio puts it. Shown under Sessions as Android SDK. Agents cannot change it |
 | `max_devices` | `2` | how many tasks' devices may run at once, from 1 to 8: past it a start is refused with why. Lowering it stops none that runs. Shown under Sessions as Devices at once. Agents cannot change it. A number out of range is read as `2` and named as a problem |
 | `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
 | `continue_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on by itself when the limit resets, for every refused turn, without being asked each time: it is sent "Continue where you stopped." then. Without it, the limit's line in the conversation offers it each time |

@@ -237,8 +237,9 @@ impl Core {
         };
         Ok(format!(
             "Each task's own device is made from these on first use. Picked now:\n{}\n{avds} \
-             The device types and iOS runtimes are those `xcrun simctl list devicetypes \
-             runtimes` lists, by identifier. To change them, {SAVE_HELP}.",
+             The device types are those `xcrun simctl list devicetypes` lists and the iOS \
+             runtimes those `xcrun simctl list runtimes` lists, by identifier. To change them, \
+             {SAVE_HELP}.",
             picked.join("\n")
         ))
     }

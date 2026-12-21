@@ -981,8 +981,8 @@ impl Core {
                  terminal, environment, schedule, watch, secret, issues, notifications, \
                  devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
                  many devices run at once, how long they are left unused, the Android SDK and \
-                 its quick boot, how many sessions may work for one, the roles' models, efforts and modes and the \
-                 user's own stylesheet cannot be changed by an agent.",
+                 its quick boot, how many sessions may work for one, the roles' models, \
+                 efforts and modes and the user's own stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.
