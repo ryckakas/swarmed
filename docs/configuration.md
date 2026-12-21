@@ -36,7 +36,7 @@ In the data directory:
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
 | `schedules/<schedule id>/` | images pasted for a schedule into a new task, kept until its run starts the task, readable by you alone; deleted with the schedule |
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
-| `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes and what it printed; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
+| `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
 | `run/` | stacks' logs and what Swarmed is running |
 
@@ -1348,7 +1348,8 @@ forward.
 - **Android**: each task runs an Android virtual device of its own, `swarmed_<task id>`, in
   `devices/<task id>/android/avd/`, made from the configuration of the one picked, not from its
   data: the system image stays shared, and what one task installs never meets another's. It
-  takes about 1.4 GB of disk. The emulator's serial is `emulator-<port>`, on an even console
+  takes about 1.4 GB of disk, and is readable by you alone, as a browser's profile is: its data
+  holds what the app under test stored, a login among it. The emulator's serial is `emulator-<port>`, on an even console
   port from 5554 to 5682 kept for the task, with the one after it for `adb`; a port something
   else holds is passed over, before the start or as it starts. A start waits until Android has
   booted and its storage takes a write. Its window is the emulator's own, which Swarmed cannot
