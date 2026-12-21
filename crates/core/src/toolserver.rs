@@ -34,10 +34,12 @@ pub const SERVER_NAME: &str = "swarmed";
 /// The tool that shows HTML to the user in the conversation. Its input has the HTML as `html`,
 /// and an `id` for a view to keep up to date.
 pub const SHOW_HTML: &str = "show_html";
-/// The tool that opens the task's browser beside the conversation.
+/// The tool that opens the task's browser beside the conversation, or with `device` starts the
+/// task's iOS Simulator or Android emulator (`devices/agents.rs`).
 ///
-/// Answered by the core, as the session tools are, but not at once: the browser may have to start
-/// first. Never on Claude Code's allow list: it navigates with the task's logins.
+/// Answered by the core, as the session tools are, but not at once: the browser or the device
+/// may have to start first. Never on Claude Code's allow list: it navigates with the task's
+/// logins.
 pub const SHOW_BROWSER: &str = "show_browser";
 /// The tool that hands work to a cloud agent. Answered by the core, as the session tools are,
 /// but not at once: the provider is asked first.
@@ -352,7 +354,7 @@ fn start_task_tool() -> Value {
     })
 }
 
-/// The tool that opens the task's browser for the user.
+/// The tool that opens the task's browser for the user, or starts one of the task's devices.
 fn show_browser_tool() -> Value {
     json!({
         "name": SHOW_BROWSER,
@@ -365,7 +367,9 @@ fn show_browser_tool() -> Value {
             Use it instead of launching a browser or opening a window of your own. It only \
             shows: clicking, typing, reading the page and screenshots are for browser tools \
             connected to its address (Playwright MCP, Chrome DevTools MCP), or for a script \
-            that connects to it; the address is in SWARMED_BROWSER.",
+            that connects to it; the address is in SWARMED_BROWSER. With `device`, it starts \
+            the task's own iOS Simulator or Android emulator instead, in a window of its own, \
+            and answers with its id: build and test on that one, never on whichever is booted.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -373,6 +377,12 @@ fn show_browser_tool() -> Value {
                     "type": "string",
                     "description": "Where to go, such as http://localhost:3000/cart; the task's \
                         running app if left out.",
+                },
+                "device": {
+                    "type": "string",
+                    "enum": ["ios", "android"],
+                    "description": "The task's device to start instead of the browser, made \
+                        on first use; `url` is then ignored.",
                 },
             },
         },
@@ -986,6 +996,9 @@ mod tests {
         assert_eq!(said[0]["result"]["serverInfo"]["name"], SERVER_NAME);
         assert_eq!(said[1]["result"]["tools"][0]["name"], SHOW_HTML);
         assert_eq!(said[1]["result"]["tools"][1]["name"], SHOW_BROWSER);
+        // One tool for the browser and the task's devices alike.
+        let device = &said[1]["result"]["tools"][1]["inputSchema"]["properties"]["device"];
+        assert_eq!(device["enum"], json!(["ios", "android"]));
         // Nothing is required: an update may bring `data` alone, for a view's `id`.
         let schema = &said[1]["result"]["tools"][0]["inputSchema"];
         assert_eq!(schema.get("required"), None);

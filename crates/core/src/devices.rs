@@ -55,10 +55,12 @@
 //!   written of a device no longer running, and stops those of tasks that are gone.
 //! - **Chats get no device**: they build no app. A group's task does.
 
+pub(crate) mod agents;
 mod android;
 mod choices;
 mod ios;
 mod records;
+mod servers;
 
 use std::collections::HashMap;
 use std::fmt;

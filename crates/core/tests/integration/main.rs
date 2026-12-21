@@ -17,6 +17,7 @@ mod accounts;
 mod acp;
 mod action_runs;
 mod agent_browser;
+mod agent_devices;
 mod agent_setup;
 mod apps;
 mod beside;
