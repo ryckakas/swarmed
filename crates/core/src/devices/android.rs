@@ -165,7 +165,7 @@ impl Sdk {
         quick_boot: bool,
     ) -> std::result::Result<Child, String> {
         if let Some(folder) = output.parent() {
-            std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            crate::pasted::private_folder(folder).map_err(|error| error.to_string())?;
         }
         let out = File::create(output).map_err(|error| error.to_string())?;
         let err = out.try_clone().map_err(|error| error.to_string())?;
@@ -516,7 +516,8 @@ pub(super) fn copy_avd(
     let config = std::fs::read_to_string(folder.join("config.ini")).map_err(not_found)?;
     let own = to_home.join(format!("{id}.avd"));
     let written = |error: std::io::Error| format!("its virtual device could not be made: {error}");
-    std::fs::create_dir_all(&own).map_err(written)?;
+    crate::pasted::private_folder(&own)
+        .map_err(|error| format!("its virtual device could not be made: {error}"))?;
     std::fs::write(
         own.join("config.ini"),
         config_for(&config, &folder, id, display),

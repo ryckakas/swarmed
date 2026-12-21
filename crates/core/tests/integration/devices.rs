@@ -4,6 +4,7 @@
 //! with their task, on quitting and when unused.
 
 use std::fs::File;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -445,6 +446,43 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     let adb = adb_calls(&kit);
     assert!(adb.contains(&told_to_close(&serial)), "{adb:?}");
     assert!(!core.device_state(task, ANDROID).expect("reads").running);
+}
+
+#[tokio::test]
+async fn a_tasks_devices_folder_and_every_folder_made_in_it_are_the_users_alone() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+
+    open(&core, task, IOS).await.expect("opens");
+    open(&core, task, ANDROID).await.expect("opens");
+    let own = fx.paths.device(task);
+    let avd = own.join(format!("android/avd/swarmed_{task}.avd"));
+    let folders = [
+        fx.paths.devices_root(),
+        own.clone(),
+        own.join("ios"),
+        own.join("android"),
+        own.join("android/avd"),
+        avd,
+    ];
+    for folder in folders {
+        let mode = std::fs::metadata(&folder)
+            .expect("made")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o777,
+            0o700,
+            "{} is the user's alone: the AVD's data holds what the app under test stored",
+            folder.display()
+        );
+    }
+    for platform in [IOS, ANDROID] {
+        core.device_stop(task, platform).await.expect("stops");
+    }
 }
 
 #[tokio::test]

@@ -2,7 +2,9 @@
 //!
 //! - **Which device is the task's** stays in its folder, `devices/<task>/`: `ios/udid` names
 //!   its simulator, `android/port` the port its emulator takes, and `android/avd/` holds its
-//!   Android virtual device.
+//!   Android virtual device. Every folder of it is made for the user alone
+//!   ([`private_folder`]), as a browser's is: the AVD's data holds whatever the app under test
+//!   stored, a login among it.
 //! - **Which one runs** is written under `run/devices/`, as a stack is: `<task>-ios` holds the
 //!   simulator's UDID and how far it booted, `<task>-android.pid` the emulator's process, when
 //!   it started, its port and how far it booted. The record's time of change is when the
@@ -19,6 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::DevicePlatform;
 use crate::Paths;
 use crate::browser::{holds, process};
+use crate::pasted::private_folder;
 
 /// How far a running device is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,12 +241,14 @@ pub(super) fn read_port(path: &Path) -> Option<u16> {
     read_id(path)?.parse().ok()
 }
 
-/// Writes one of the files naming a task's device.
-pub(super) fn write_id(path: &Path, id: &str) -> std::io::Result<()> {
+/// Writes one of the files naming a task's device, in a folder of the user's alone, as every
+/// folder of the task's devices is.
+pub(super) fn write_id(path: &Path, id: &str) -> crate::error::Result<()> {
     if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
+        private_folder(folder)?;
     }
-    std::fs::write(path, format!("{id}\n"))
+    std::fs::write(path, format!("{id}\n"))?;
+    Ok(())
 }
 
 /// The ports other tasks' emulators are given, which no other takes.
