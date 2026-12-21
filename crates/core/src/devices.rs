@@ -1,0 +1,607 @@
+//! An iOS Simulator and an Android emulator for each task, in windows of their own (#716).
+//!
+//! An agent building a mobile app has no device of its task's own otherwise: its tools reach
+//! for whatever is booted, two tasks building one app install over each other, `simctl …
+//! booted` takes any simulator, and `adb` refuses to choose when several emulators run. So
+//! each task gets one of each, started, written down and stopped as its Chrome is
+//! (`browser.rs`, `browser/process.rs`).
+//!
+//! - **Picked once, made per task.** The settings name a device type and runtime for iOS
+//!   (`ios_device_type`, `ios_runtime`) and an Android virtual device (`android_avd`); a
+//!   platform with nothing picked has no device. A task's device is made on first use (the
+//!   command line, the window, or an agent's `show_browser`) and stays what it was made as
+//!   when the pick changes since: what was installed on it is the task's.
+//! - **iOS** (`ios.rs`, through `xcrun simctl`): a simulator of the default device set, named
+//!   after the task (`<repository>/<task> (Swarmed)`), made with `simctl create`, which prints
+//!   its UDID, kept in `devices/<task>/ios/udid`. The default set and not one of Swarmed's own
+//!   (`--set`): Device Hub and Safari's Web Inspector are reported to show only that one. Booted
+//!   with `simctl bootstatus <udid> -b`, which waits; stopped with `simctl shutdown`, and
+//!   deleted with `simctl delete` as its task goes. Its window is opened, and brought forward,
+//!   with `open "devices://device/open?id=<udid>"` (Device Hub, Xcode 27), or where no app
+//!   takes that address with `open -a Simulator --args -CurrentDeviceUDID <udid>`. Its data
+//!   is in `~/Library/Developer/CoreSimulator/Devices/<udid>`. A simulator whose UDID is gone
+//!   (deleted by hand) is made again. Without an `xcrun` that answers, as on Linux, iOS is
+//!   refused with why.
+//! - **Android** (`android.rs`): each task runs an AVD of its own, `swarmed_<task id>`, in
+//!   `devices/<task>/android/avd/`: the picked AVD's `.ini` and `config.ini` copied, not its
+//!   data, so its system image stays shared and what one task installs never meets another's.
+//!   The emulator runs as `emulator -avd swarmed_<id> -port <port>` with `ANDROID_AVD_HOME` on
+//!   that folder, in a process group of its own, its output in `android/emulator.log`. Its
+//!   serial is `emulator-<port>`. The port is the task's (`android/port`): the lowest even one
+//!   of 5554 to 5682 that no other task's names and nothing listens on, moved to another when
+//!   something else took it. It counts as ready when `adb -s <serial> shell getprop
+//!   sys.boot_completed` prints `1`, and is stopped with `adb -s <serial> emu kill`, then by
+//!   ending its group. The SDK is the `android_sdk` setting, else `ANDROID_HOME` or
+//!   `ANDROID_SDK_ROOT`, else where Android Studio puts it. Its window cannot be brought
+//!   forward without `unsafe` code or the Accessibility permission, so only the simulator's is.
+//! - **A new device means new variables.** Made, or made again, or moved to another port, a
+//!   device has another id than the task's sessions were started with: those running here are
+//!   started again between turns (`Core::restart_with_new_environment`), as a new secret does.
+//! - **Written down as a stack is** (`records.rs`), under `run/devices/`: `<task>-ios` holds
+//!   the UDID and whether it is `booting` or `ready`; `<task>-android.pid` the emulator's
+//!   process, when it started (`process::keep`), its port, and the same word. A Swarmed that
+//!   ended without stopping a device finds it again that way. What a sidebar shows is read from
+//!   these alone, never from `simctl` ([`DeviceMark`]), and every change of them is told
+//!   ([`AgentEvent::TreeChanged`]). One start of a task's device at a time, across Swarmeds:
+//!   under `run/devices/<task>-<platform>.lock`, as a browser's.
+//! - **At most `max_devices` run at once**, counted from the records under
+//!   `run/devices/start.lock`, where the emulator's port is picked too: a booted device takes
+//!   gigabytes of memory. Past it a start is refused with why, never by stopping another.
+//! - **Stopped** when its task is put away or removed (and deleted with its folder then), when
+//!   Swarmed quits (the first Swarmed to arrive stops every one, any other those it started),
+//!   and after sitting unused for `device_idle_minutes`: none of the task's sessions recorded
+//!   anything, and nobody started it or brought it forward (which touch its record), for that
+//!   long. The first Swarmed looks every 30 seconds ([`follow_devices`]), forgets what is
+//!   written of a device no longer running, and stops those of tasks that are gone.
+//! - **Chats get no device**: they build no app. A group's task does.
+
+mod android;
+mod choices;
+mod ios;
+mod records;
+
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::RangeInclusive;
+use std::path::PathBuf;
+use std::process::Child;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+pub use choices::{AndroidChoices, DeviceChoice, DeviceChoices, IosChoices};
+
+use crate::account_usage::seconds_now;
+use crate::agent::AgentEvent;
+use crate::browser::lock_within;
+use crate::error::{Error, Result};
+use crate::store::Task;
+use crate::{Core, lock};
+use records::{Running, Stage};
+
+/// How many tasks' devices may run at once, as the settings take it (`max_devices`).
+pub const DEVICE_LIMITS: RangeInclusive<usize> = 1..=8;
+
+/// How many tasks' devices may run at once unless the settings say otherwise.
+pub const DEVICES_AT_ONCE: usize = 2;
+
+/// How often [`follow_devices`] looks after the devices.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// How long a device is given to boot.
+const BOOT_LIMIT: Duration = Duration::from_secs(300);
+
+/// How long a start waits for another Swarmed that is starting the same task's device.
+const START_WAIT: Duration = Duration::from_secs(360);
+
+/// How long a start waits for another that counts the devices that run.
+const COUNT_WAIT: Duration = Duration::from_secs(30);
+
+/// What is said when a platform has no device picked.
+const NOT_PICKED: &str = "no device is picked for it: pick one in Settings";
+
+/// One of the two kinds of device a task can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevicePlatform {
+    /// An iOS Simulator.
+    Ios,
+    /// An Android emulator.
+    Android,
+}
+
+impl DevicePlatform {
+    /// Both, iOS first.
+    pub(crate) const ALL: [Self; 2] = [Self::Ios, Self::Android];
+
+    /// How it is written in the names of its files.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Ios => "ios",
+            Self::Android => "android",
+        }
+    }
+}
+
+impl fmt::Display for DevicePlatform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Ios => "iOS",
+            Self::Android => "Android",
+        })
+    }
+}
+
+/// How a task's device stands, as written down: nothing here asks the simulator or the
+/// emulator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceState {
+    /// The task it belongs to.
+    pub task_id: i64,
+    /// Which of the task's devices it is.
+    pub platform: DevicePlatform,
+    /// Whether the task's device has been made: a simulator of its own, or an AVD.
+    pub made: bool,
+    /// Whether it runs, booted or booting, here or in another Swarmed.
+    pub running: bool,
+    /// Whether it has booted.
+    pub ready: bool,
+    /// The simulator's UDID, or the emulator's serial (`emulator-<port>`), once made.
+    pub id: Option<String>,
+    /// Its name, once made.
+    pub name: Option<String>,
+}
+
+/// A running device, as the sidebar marks it: running work is never hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DeviceMark {
+    /// Which of the task's devices runs.
+    pub platform: DevicePlatform,
+    /// Whether it has booted; it boots while not.
+    pub ready: bool,
+}
+
+/// The ids of a task's devices already made, for its sessions' variables: `None` for a
+/// platform whose device is not made.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DeviceIds {
+    /// The simulator's UDID.
+    pub(crate) ios: Option<String>,
+    /// The emulator's serial, `emulator-<port>`.
+    pub(crate) android: Option<String>,
+}
+
+/// One start at a time per task and platform, in this process.
+type Gates = HashMap<(i64, DevicePlatform), Arc<tokio::sync::Mutex<()>>>;
+
+/// What this process knows of the tasks' devices beyond their records.
+#[derive(Debug, Default)]
+pub(crate) struct Devices {
+    /// One start at a time per task and platform, in this process.
+    gates: Mutex<Gates>,
+    /// The devices this process started, which it stops as it quits; with the emulator's
+    /// process, to end and reap it.
+    started: Mutex<HashMap<(i64, DevicePlatform), Option<Child>>>,
+    /// Where the user's own Android virtual devices are, when not where the emulator keeps
+    /// them (tests).
+    avd_home: Option<PathBuf>,
+}
+
+impl Devices {
+    fn gate(&self, task: i64, platform: DevicePlatform) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(lock(&self.gates).entry((task, platform)).or_default())
+    }
+
+    fn started(&self, task: i64, platform: DevicePlatform, child: Option<Child>) {
+        lock(&self.started).insert((task, platform), child);
+    }
+
+    /// Forgets that this process started the device, handing its process back if it has one.
+    fn take(&self, task: i64, platform: DevicePlatform) -> Option<Child> {
+        lock(&self.started).remove(&(task, platform)).flatten()
+    }
+
+    /// Forgets the emulators this process started that have ended, reaping them.
+    fn reap(&self) {
+        lock(&self.started).retain(|_, child| {
+            child
+                .as_mut()
+                .is_none_or(|child| matches!(child.try_wait(), Ok(None)))
+        });
+    }
+}
+
+impl Core {
+    /// Looks for the user's own Android virtual devices in `dir`, instead of where the emulator
+    /// keeps them (`ANDROID_AVD_HOME`, else `~/.android/avd`).
+    pub fn set_android_avd_home(&mut self, dir: PathBuf) {
+        self.devices.avd_home = Some(dir);
+    }
+
+    /// How the task's device stands, as written down, without starting or asking it.
+    pub fn device_state(&self, task_id: i64, platform: DevicePlatform) -> Result<DeviceState> {
+        let task = self.device_task(task_id, platform)?;
+        Ok(self.device_state_of(&task, platform))
+    }
+
+    /// Opens the task's device for the user: makes it on first use, boots it, and opens its
+    /// window, or brings the simulator's forward if it runs already. Refused for a chat, for a
+    /// platform with no device picked, and past `max_devices`.
+    pub async fn device_open(&self, task_id: i64, platform: DevicePlatform) -> Result<DeviceState> {
+        self.device_up(task_id, platform, true).await
+    }
+
+    /// Starts the task's device for an agent, as [`Core::device_open`] does, without bringing
+    /// a window forward: an agent's tools never take the focus from what the user is doing.
+    #[allow(
+        dead_code,
+        reason = "the contract for `show_browser`'s device, which the agents' part calls"
+    )]
+    pub(crate) async fn device_for_agent(
+        &self,
+        task_id: i64,
+        platform: DevicePlatform,
+    ) -> Result<DeviceState> {
+        self.device_up(task_id, platform, false).await
+    }
+
+    /// Stops the task's device, wherever it was started. What it is and holds stays.
+    pub async fn device_stop(&self, task_id: i64, platform: DevicePlatform) -> Result<()> {
+        let task = self.device_task(task_id, platform)?;
+        match self.stop_device(task.id, platform).await {
+            Some(note) => Err(refused(&task, platform, note)),
+            None => Ok(()),
+        }
+    }
+
+    /// Stops every task's devices, for when the first Swarmed to arrive quits: every one
+    /// written down, by any Swarmed.
+    pub async fn devices_stop_all(&self) {
+        let running = records::all_running(&self.paths.data_dir);
+        for one in running {
+            self.stop_device(one.task, one.platform).await;
+        }
+    }
+
+    /// Stops the devices this process started, and no others.
+    pub async fn devices_stop_started(&self) {
+        let started: Vec<(i64, DevicePlatform)> =
+            lock(&self.devices.started).keys().copied().collect();
+        for (task, platform) in started {
+            self.stop_device(task, platform).await;
+        }
+    }
+
+    /// Looks after the devices, for the Swarmed that keeps house: what is written of one no
+    /// longer running is forgotten, one whose task is gone is stopped, and one that sat unused
+    /// longer than the settings allow is stopped. One being started or stopped is left.
+    pub async fn devices_look(&self) -> Result<()> {
+        if lock(&self.house).is_none() {
+            return Ok(());
+        }
+        self.devices.reap();
+        let minutes = self.settings()?.device_idle_minutes;
+        let running = self.live_devices().await;
+        let due: Vec<bool> = running
+            .iter()
+            .map(|one| self.device_due(one, minutes))
+            .collect::<Result<_>>()?;
+        for (one, _) in running.iter().zip(due).filter(|(_, due)| *due) {
+            self.stop_device(one.task, one.platform).await;
+        }
+        Ok(())
+    }
+
+    /// Stops both of the task's devices, as it is put away or removed. Returns what did not
+    /// work, to be said.
+    pub(crate) async fn stop_devices(&self, task: i64) -> Vec<String> {
+        let mut notes = Vec::new();
+        for platform in DevicePlatform::ALL {
+            notes.extend(self.stop_device(task, platform).await);
+        }
+        notes
+    }
+
+    /// Stops the task's devices and deletes them, its simulator and its folder, for a task that
+    /// goes. A simulator that could not be deleted keeps the folder that names it, for the
+    /// clean-up to list. Returns what did not work, to be said.
+    pub(crate) async fn device_forget(&self, task: i64) -> Vec<String> {
+        let mut notes = self.stop_devices(task).await;
+        let udid = records::read_id(&records::udid_file(&self.paths, task));
+        if let Some(note) = self.simulator_delete(udid.as_deref()).await {
+            notes.push(note);
+            return notes;
+        }
+        match std::fs::remove_dir_all(self.paths.device(task)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                notes.push(format!("its devices' folder could not be deleted: {error}"));
+            }
+            _ => {}
+        }
+        notes
+    }
+
+    /// The task's running devices, as written down, for the sidebar.
+    pub(crate) fn device_marks(&self, task: i64) -> Vec<DeviceMark> {
+        DevicePlatform::ALL
+            .into_iter()
+            .filter_map(|platform| records::running(&self.paths.data_dir, task, platform))
+            .map(|one| DeviceMark {
+                platform: one.platform,
+                ready: one.stage == Stage::Ready,
+            })
+            .collect()
+    }
+
+    /// The ids of the task's devices already made, from what is written in its folder.
+    #[allow(
+        dead_code,
+        reason = "the contract for the sessions' variables, which the agents' part reads"
+    )]
+    pub(crate) fn device_ids(&self, task: i64) -> DeviceIds {
+        DeviceIds {
+            ios: self.made_id(task, DevicePlatform::Ios),
+            android: self.made_id(task, DevicePlatform::Android),
+        }
+    }
+
+    /// Starts the task's device, making it first if it is not, and opens its window if
+    /// `raise`.
+    async fn device_up(
+        &self,
+        task_id: i64,
+        platform: DevicePlatform,
+        raise: bool,
+    ) -> Result<DeviceState> {
+        let task = self.device_task(task_id, platform)?;
+        if self.device_project(&task)?.chats {
+            return Err(refused(&task, platform, "a chat has no device".to_string()));
+        }
+        let gate = self.devices.gate(task.id, platform);
+        let _one_at_a_time = gate.lock().await;
+        let held = records::start_lock(&self.paths.data_dir, task.id, platform);
+        let _starting = lock_within(&held, START_WAIT).await?.ok_or_else(|| {
+            let reason = "another Swarmed is still starting it".to_string();
+            refused(&task, platform, reason)
+        })?;
+        match platform {
+            DevicePlatform::Ios => self.simulator_up(&task, raise).await?,
+            DevicePlatform::Android => self.emulator_up(&task).await?,
+        }
+        records::touch(&records::record(&self.paths.data_dir, task.id, platform));
+        // A task that was put away is worked on again.
+        self.bring_back(task.id)?;
+        Ok(self.device_state_of(&task, platform))
+    }
+
+    /// Takes the count of the devices that run, and does `then` if one more may: under one
+    /// lock across Swarmeds, so that two starts never both take the last place, nor one port.
+    async fn counted<T>(
+        &self,
+        task: &Task,
+        platform: DevicePlatform,
+        then: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let held = records::count_lock(&self.paths.data_dir);
+        let _counting = lock_within(&held, COUNT_WAIT).await?.ok_or_else(|| {
+            let reason = "another Swarmed is still starting a device".to_string();
+            refused(task, platform, reason)
+        })?;
+        let most = self.settings()?.max_devices;
+        let others = self
+            .live_devices()
+            .await
+            .iter()
+            .filter(|one| (one.task, one.platform) != (task.id, platform))
+            .count();
+        if others >= most {
+            let reason = format!(
+                "the settings allow {most} at once, and as many run already: stop one, or allow \
+                 more in Settings"
+            );
+            return Err(refused(task, platform, reason));
+        }
+        then()
+    }
+
+    /// The devices written down as running, of every task, without what is written of a
+    /// simulator that no longer runs, which is forgotten unless it is being started or
+    /// stopped. Every simulator is asked of at once, and only if one is written down.
+    async fn live_devices(&self) -> Vec<Running> {
+        let data = &self.paths.data_dir;
+        let mut running = records::all_running(data);
+        if !running
+            .iter()
+            .any(|one| one.platform == DevicePlatform::Ios)
+        {
+            return running;
+        }
+        let Some(simctl) = ios::Simctl::find(&self.tool_dirs) else {
+            return running;
+        };
+        let Ok(states) = simctl.devices().await else {
+            return running;
+        };
+        let before = running.len();
+        running.retain(|one| self.simulator_stands(one, &states));
+        if running.len() != before {
+            self.devices_changed();
+        }
+        running
+    }
+
+    /// Whether what is written of a running device still holds, as `states` has the
+    /// simulators: an emulator's was looked at as it was read. What is written of a simulator
+    /// that no longer runs is forgotten, unless it is being started.
+    fn simulator_stands(&self, one: &Running, states: &HashMap<String, String>) -> bool {
+        let data = &self.paths.data_dir;
+        let up = one.platform != DevicePlatform::Ios || ios::up(states.get(&one.id));
+        if up || records::busy(data, one.task, one.platform) {
+            return true;
+        }
+        records::forget(&records::record(data, one.task, one.platform), &one.id);
+        false
+    }
+
+    /// Whether a running device is to be stopped now: its task is gone, or it sat unused for
+    /// `minutes`, which never happens at 0. Never one being started.
+    fn device_due(&self, one: &Running, minutes: u32) -> Result<bool> {
+        if records::busy(&self.paths.data_dir, one.task, one.platform) {
+            return Ok(false);
+        }
+        let task = self.store().task_by_id(one.task)?;
+        if task.is_none_or(|task| task.archived) {
+            return Ok(true);
+        }
+        let (_, active) = self.store().task_activity(one.task)?;
+        let record = records::record(&self.paths.data_dir, one.task, one.platform);
+        let touched = records::touched(&record).unwrap_or_default();
+        Ok(unused(active.max(touched), seconds_now(), minutes))
+    }
+
+    /// Stops the task's device on `platform`, wherever it was started. Says why not if it
+    /// would not stop.
+    async fn stop_device(&self, task: i64, platform: DevicePlatform) -> Option<String> {
+        let one = records::running(&self.paths.data_dir, task, platform)?;
+        let child = self.devices.take(task, platform);
+        let note = match platform {
+            DevicePlatform::Ios => self.simulator_stop(&one).await,
+            DevicePlatform::Android => self.emulator_stop(&one, child).await,
+        };
+        self.devices_changed();
+        note
+    }
+
+    /// How the task's device stands, from what is written down.
+    fn device_state_of(&self, task: &Task, platform: DevicePlatform) -> DeviceState {
+        let running = records::running(&self.paths.data_dir, task.id, platform);
+        let made = self.made_id(task.id, platform);
+        let name = made.is_some().then(|| self.device_name(task));
+        DeviceState {
+            task_id: task.id,
+            platform,
+            made: made.is_some(),
+            running: running.is_some(),
+            ready: running
+                .as_ref()
+                .is_some_and(|one| one.stage == Stage::Ready),
+            id: running.map(|one| one.id).or(made),
+            name,
+        }
+    }
+
+    /// The id of the task's device on `platform`, if it is made: the simulator's UDID, or the
+    /// serial its port gives the emulator of its AVD.
+    fn made_id(&self, task: i64, platform: DevicePlatform) -> Option<String> {
+        match platform {
+            DevicePlatform::Ios => records::read_id(&records::udid_file(&self.paths, task)),
+            DevicePlatform::Android => self.emulator_made_id(task),
+        }
+    }
+
+    /// The serial of the task's emulator, if its AVD is made and its port given.
+    fn emulator_made_id(&self, task: i64) -> Option<String> {
+        let avds = records::avd_home(&self.paths, task);
+        let made = android::made(&avds, &android::avd_id(task));
+        let port = records::read_port(&records::port_file(&self.paths, task))?;
+        made.then(|| records::serial(port))
+    }
+
+    /// The name a task's device is made under, which says whose it is wherever it is listed.
+    fn device_name(&self, task: &Task) -> String {
+        let project = self.store().project_by_id(task.project_id);
+        match project {
+            Ok(Some(project)) => format!("{}/{} (Swarmed)", project.name, task.name),
+            _ => format!("{} (Swarmed)", task.name),
+        }
+    }
+
+    /// A task that is not removed, by its id.
+    fn device_task(&self, task_id: i64, platform: DevicePlatform) -> Result<Task> {
+        let task = self.store().task_by_id(task_id)?;
+        task.filter(|task| !task.archived)
+            .ok_or_else(|| Error::Device {
+                task: format!("task {task_id}"),
+                platform,
+                reason: "there is no such task".to_string(),
+            })
+    }
+
+    fn device_project(&self, task: &Task) -> Result<crate::store::Project> {
+        let project = self.store().project_by_id(task.project_id)?;
+        project.ok_or_else(|| Error::ProjectNotFound(format!("project {}", task.project_id)))
+    }
+
+    /// Restarts the task's sessions that run here between turns, with variables naming its
+    /// devices as they are now.
+    fn restart_task_sessions(&self, task: i64) {
+        let ids = self.store().session_ids(task).unwrap_or_default();
+        for id in ids {
+            self.restart_with_new_environment(id);
+        }
+    }
+
+    /// Tells every front end that a device started, booted or stopped.
+    fn devices_changed(&self) {
+        self.live.publish_apart(AgentEvent::TreeChanged);
+    }
+}
+
+/// Why the task's device on `platform` could not do what was asked.
+fn refused(task: &Task, platform: DevicePlatform, reason: String) -> Error {
+    Error::Device {
+        task: task.name.clone(),
+        platform,
+        reason,
+    }
+}
+
+/// Whether a device last used at `last` has sat unused for `minutes` by `now`, all in seconds
+/// since 1970 but the minutes. Never at 0 minutes, which is how the settings say never.
+fn unused(last: i64, now: i64, minutes: u32) -> bool {
+    minutes > 0 && now - last >= i64::from(minutes) * 60
+}
+
+/// Looks after the devices for as long as the core is there: only the first Swarmed to arrive
+/// on the data does ([`Core::devices_look`]).
+pub async fn follow_devices(core: Weak<Core>) {
+    let mut looks = tokio::time::interval(LOOK_EVERY);
+    looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        looks.tick().await;
+        let Some(core) = core.upgrade() else {
+            return;
+        };
+        // A look that failed is made again at the next.
+        core.devices_look().await.ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_is_unused_once_its_minutes_are_up_and_never_at_zero() {
+        let now = 10_000;
+        assert!(unused(now - 600, now, 10));
+        assert!(!unused(now - 599, now, 10));
+        assert!(!unused(0, now, 0), "0 is never");
+    }
+
+    #[test]
+    fn platforms_are_written_as_the_front_ends_read_them() {
+        let written = serde_json::to_string(&DevicePlatform::ALL).expect("serialises");
+        assert_eq!(written, r#"["ios","android"]"#);
+        assert_eq!(DevicePlatform::Ios.to_string(), "iOS");
+        let mark = DeviceMark {
+            platform: DevicePlatform::Android,
+            ready: false,
+        };
+        assert_eq!(
+            serde_json::to_value(mark).expect("serialises"),
+            serde_json::json!({ "platform": "android", "ready": false })
+        );
+    }
+}

@@ -132,8 +132,9 @@ async fn given_up(child: Child, record: &Path) {
     }
 }
 
-/// The end of what Chrome printed, to follow why it would not start.
-fn said(output: &Path) -> String {
+/// The end of what Chrome printed, to follow why it would not start; a task's emulator's too
+/// (`devices.rs`).
+pub(crate) fn said(output: &Path) -> String {
     let printed = std::fs::read_to_string(output).unwrap_or_default();
     let printed = printed.trim();
     if printed.is_empty() {
@@ -169,20 +170,32 @@ pub(crate) fn endpoint_of(written: &str) -> Option<(u16, String)> {
 /// Writes down which process the task's Chrome is, and when it started: a process id is
 /// handed out again sooner or later, and the next holder of it is no Chrome of the task's.
 pub(crate) fn keep(record: &Path, pid: u32) {
+    keep_noting(record, pid, &[]);
+}
+
+/// The same, with `notes` on the lines after the first two, as a task's emulator has its port
+/// and how far it booted (`devices.rs`). Only the first two are read by [`kept`].
+pub(crate) fn keep_noting(record: &Path, pid: u32, notes: &[&str]) {
     let Some(started) = stacks::started_at(pid) else {
         return;
     };
     if let Some(folder) = record.parent() {
         std::fs::create_dir_all(folder).ok();
     }
-    std::fs::write(record, format!("{pid}\n{started}\n")).ok();
+    let mut written = format!("{pid}\n{started}\n");
+    for note in notes {
+        written.push_str(note);
+        written.push('\n');
+    }
+    std::fs::write(record, written).ok();
 }
 
 /// The process written down in `record`, if it is still that process. What was written is
 /// forgotten otherwise.
 pub(crate) fn kept(record: &Path) -> Option<u32> {
     let written = std::fs::read_to_string(record).ok()?;
-    let (pid, started) = written.trim().split_once('\n')?;
+    let mut lines = written.lines();
+    let (pid, started) = (lines.next()?, lines.next()?);
     let pid: u32 = pid.trim().parse().ok()?;
     if stacks::started_at(pid).as_deref() == Some(started.trim()) {
         return Some(pid);

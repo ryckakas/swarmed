@@ -31,6 +31,7 @@ mod cloud;
 mod commands;
 mod compacting;
 mod continuation;
+mod devices;
 mod elsewhere;
 mod export;
 mod find;

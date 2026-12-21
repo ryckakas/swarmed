@@ -37,6 +37,7 @@ mod config;
 mod configure;
 mod continuation;
 mod costs;
+mod devices;
 mod dictation;
 mod effort;
 mod elsewhere;
@@ -181,6 +182,10 @@ pub use compacting::{
 pub use config::{Hooks, ProjectConfig};
 pub use continuation::{CONTINUE_MESSAGE, follow_resets};
 pub use costs::{CostCoverage, Costs, Coverage, DayCost, TaskCost};
+pub use devices::{
+    AndroidChoices, DEVICE_LIMITS, DEVICES_AT_ONCE, DeviceChoice, DeviceChoices, DeviceMark,
+    DevicePlatform, DeviceState, IosChoices, follow_devices,
+};
 pub use dictation::{
     DICTATION_PROGRAM, DictationEvent, DictationPermission, DictationSink, child as dictation_child,
 };
@@ -339,6 +344,8 @@ pub struct Core {
     merging: merging::Merging,
     /// The tasks' browsers this process is connected to (`browser.rs`).
     browsers: Arc<browser::Browsers>,
+    /// The tasks' devices this process started, and their starts under way (`devices.rs`).
+    devices: devices::Devices,
     /// Whether this run leaves the user's stylesheet out, whatever the settings say
     /// (`stylesheet.rs`).
     stylesheet_left_out: std::sync::atomic::AtomicBool,
@@ -406,6 +413,7 @@ impl Core {
             following: following::Following::default(),
             merging: merging::Merging::default(),
             browsers: Arc::default(),
+            devices: devices::Devices::default(),
             stylesheet_left_out: std::sync::atomic::AtomicBool::new(false),
             repolore_page: Mutex::default(),
             cleaning: Mutex::default(),

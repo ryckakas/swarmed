@@ -6,3 +6,5 @@ extend-exclude = [".plans/", "pnpm-lock.yaml"]
 [default.extend-words]
 # A misspelt config key, there on purpose: a test checks that unknown keys are rejected.
 patern = "patern"
+# Apple's name for a simulator's or a device's id: `simctl` prints and takes it (`devices.rs`).
+udid = "udid"

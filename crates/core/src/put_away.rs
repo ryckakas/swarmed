@@ -273,7 +273,7 @@ impl Store {
 
     /// When a task was last brought back, and the latest of that, when it was made and when
     /// one of its sessions last recorded anything, closed ones included.
-    fn task_activity(&self, task: i64) -> Result<(Option<i64>, i64)> {
+    pub(crate) fn task_activity(&self, task: i64) -> Result<(Option<i64>, i64)> {
         // Each session's latest event is its last by id, which its index finds at once.
         let sql = "SELECT t.back_at, MAX(\
                      CAST(strftime('%s', t.created_at) AS INTEGER), \
@@ -438,8 +438,8 @@ impl Core {
     }
 
     /// Stops what runs for `task` of `repository` as it is put away: its stack, if it has a
-    /// repository to have one, and its browser. Returns what went wrong, a member's after its
-    /// repository's name.
+    /// repository to have one, its browser and its devices. Returns what went wrong, a
+    /// member's after its repository's name.
     async fn stopped_for_put_away(
         &self,
         repository: &Project,
@@ -453,6 +453,7 @@ impl Core {
             notes.extend(self.stop_stack(repository, &config, task, sink).await);
         }
         notes.extend(self.stop_browser(task.id).await);
+        notes.extend(self.stop_devices(task.id).await);
         if task.group_task.is_none() {
             return notes;
         }
