@@ -14,6 +14,7 @@ import { AgentsSettings } from "./AgentsSettings";
 import { ApiKeys } from "./ApiKeys";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { BrowserSettings } from "./BrowserSettings";
+import { DeviceSettings } from "./DeviceSettings";
 import { Dialog } from "./Dialog";
 import { JsonEditor } from "./JsonEditor";
 import { McpSettings } from "./McpSettings";
@@ -102,6 +103,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
                     <FinishedTasks settings={settings} />
                     <PullRequestNews settings={settings} />
                     <BrowserSettings settings={settings} />
+                    <DeviceSettings settings={settings} />
                 </>
             );
         case "rules":

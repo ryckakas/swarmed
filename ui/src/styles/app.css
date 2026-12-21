@@ -5018,11 +5018,13 @@ button.diff-author:focus-visible {
  * lying unseen over it, as `.icon-picker` has, which takes the keyboard in the button's place.
  */
 .artifacts-button,
+.device-button,
 .pane-arrange {
     position: relative;
 }
 
 .artifacts-button:has(select:focus-visible),
+.device-button:has(select:focus-visible),
 .pane-arrange:has(select:focus-visible) {
     background: var(--raised);
     color: var(--text);
@@ -10562,6 +10564,7 @@ button.context-meter:hover {
 
 .icon-picker select,
 .artifacts-button select,
+.device-button select,
 .pane-arrange select {
     position: absolute;
     inset: 0;
@@ -14797,7 +14800,8 @@ kbd {
 }
 
 /* What asking before agents open a new site changes, listed under its name. */
-.settings .browser-sites-changes {
+.settings .browser-sites-changes,
+.settings .device-changes {
     margin: var(--space-1) 0;
     padding-left: var(--space-4);
 }
@@ -17654,8 +17658,10 @@ kbd {
     display: inline-grid;
 }
 
-/* Its browser runs: a dot in the blue of work going on, which pulses while it does. */
-.browser-button[data-running="true"]::after {
+/* Its browser, or one of its devices, runs: a dot in the blue of work going on, which pulses
+   while it does. */
+.browser-button[data-running="true"]::after,
+.device-button[data-running="true"]::after {
     content: "";
     position: absolute;
     top: 3px;
@@ -17669,7 +17675,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .browser-button[data-running="true"]::after {
+    .browser-button[data-running="true"]::after,
+    .device-button[data-running="true"]::after {
         animation: none;
     }
 }
@@ -17718,4 +17725,99 @@ kbd {
 
 .browser-program {
     width: min(28ch, 100%);
+}
+
+/*
+ * A task's device that runs (`DeviceBadge`), drawn moving as what is left running is: while it
+ * boots, a bar on its screen fills again and again; once it has booted, its screen glows and
+ * dims, slowly and quietly. Where motion is reduced, the bar stands half full and the screen lit,
+ * still told apart.
+ */
+.device-badge .device-screen {
+    fill: currentcolor;
+    stroke: none;
+    animation: device-glow 3s ease-in-out infinite alternate;
+}
+
+@keyframes device-glow {
+    from {
+        opacity: 0.15;
+    }
+
+    to {
+        opacity: 0.6;
+    }
+}
+
+.device-badge .device-boot-track {
+    opacity: 0.3;
+}
+
+.device-badge .device-boot {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: device-boot 1.4s ease-in-out infinite;
+}
+
+@keyframes device-boot {
+    from {
+        stroke-dashoffset: 1;
+    }
+
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+/* An Android phone's three buttons, each a dot. */
+.device-badge .device-buttons {
+    stroke-linecap: round;
+}
+
+/* The emulator's mark presses nothing (its window is its own): the pointer changes nothing. */
+span.device-badge:hover {
+    background: none;
+    color: var(--faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .device-badge .device-screen {
+        opacity: 0.4;
+        animation: none;
+    }
+
+    .device-badge .device-boot {
+        stroke-dashoffset: 0.5;
+        animation: none;
+    }
+}
+
+/* A folder's path: room for one beside a long hint, which gives way first. */
+.android-sdk {
+    flex: 0 1 28ch;
+    min-width: 18ch;
+}
+
+/* A platform's pickers, each as wide as its skeleton while what they offer is read. */
+.device-pickers {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+}
+
+.device-picker,
+.device-skeleton-picker {
+    width: 20ch;
+    font-size: var(--text-xs);
+}
+
+.device-skeleton-picker {
+    height: calc(1lh + 8px);
+    border-radius: 999px;
+}
+
+.settings-hint.device-missing {
+    max-width: 32ch;
+    margin: 0;
 }

@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
+import type { DevicePlatform } from "../api/types";
 
 interface Props {
     /** What the button does. Read by screen readers and shown when the pointer rests on it. */
@@ -295,6 +296,50 @@ export function TurningGlobeIcon() {
             <path d="M2 8h12" />
             <ellipse className="globe-meridian" cx="8" cy="8" rx="6" ry="6" />
             <ellipse className="globe-meridian" cx="8" cy="8" rx="6" ry="6" />
+        </>
+    );
+}
+
+/** A phone: a task's own devices, its iOS Simulator and its Android emulator. */
+export function PhoneIcon() {
+    return (
+        <>
+            <rect x="4.5" y="1.5" width="7" height="13" rx="1.75" />
+            <path d="M7 12.25h2" />
+        </>
+    );
+}
+
+/**
+ * A task's device that runs, by its platform: an iPhone's rounder corners and the island at its
+ * top, or an Android phone's squarer ones and its three buttons along the bottom. On its screen,
+ * a bar that fills again and again while it boots (`device-boot`), then a screen that glows
+ * slowly while it runs (`device-screen`): work going on, drawn moving, either way.
+ */
+export function RunningDeviceIcon({
+    platform,
+    ready,
+}: {
+    platform: DevicePlatform;
+    ready: boolean;
+}) {
+    const ios = platform === "ios";
+    return (
+        <>
+            <rect x="4.25" y="1.25" width="7.5" height="13.5" rx={ios ? 2.25 : 0.9} />
+            {ios ? (
+                <path d="M7 3.25h2" />
+            ) : (
+                <path className="device-buttons" d="M6 12.9h0M8 12.9h0M10 12.9h0" />
+            )}
+            {ready ? (
+                <rect className="device-screen" x="5.75" y="5" width="4.5" height="6" rx="0.5" />
+            ) : (
+                <>
+                    <path className="device-boot-track" d="M6.25 8h3.5" />
+                    <path className="device-boot" d="M6.25 8h3.5" pathLength={1} />
+                </>
+            )}
         </>
     );
 }

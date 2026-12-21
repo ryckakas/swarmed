@@ -31,6 +31,9 @@ import type {
     Costs,
     CustomLayout,
     Descendant,
+    DeviceChoices,
+    DevicePlatform,
+    DeviceState,
     DictationEvent,
     Environment,
     EnvironmentChoice,
@@ -1140,6 +1143,21 @@ export interface Api {
     sessionElements(id: number, numbers: number[]): Promise<PickedElement[]>;
     /** Calls `listener` for the pictures, tabs and console lines of every task's browser. */
     onBrowserEvent(listener: (event: BrowserEvent) => void): Promise<Unsubscribe>;
+    /**
+     * What the settings can pick each platform's device from, asked of `simctl` and the
+     * Android emulator; for a platform where that cannot be asked, why not, in words.
+     */
+    deviceChoices(): Promise<DeviceChoices>;
+    /** How a task's device stands, as written down, without starting it. */
+    deviceState(taskId: number, platform: DevicePlatform): Promise<DeviceState>;
+    /**
+     * Opens a task's device: makes it on first use, boots it and opens its window, or brings
+     * the simulator's forward if it runs already; resolves once it has booted. Refused for a
+     * chat, for a platform with no device picked, and past `max_devices`, with why.
+     */
+    deviceOpen(taskId: number, platform: DevicePlatform): Promise<DeviceState>;
+    /** Stops a task's device. It stays the task's, with what was installed on it. */
+    deviceStop(taskId: number, platform: DevicePlatform): Promise<void>;
     /** The sites allowed and refused in the tasks' browsers: everywhere, per repository, per task. */
     browserSites(): Promise<BrowserSite[]>;
     /**

@@ -30,6 +30,7 @@ import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
 import { ContextMeter } from "./ContextMeter";
 import { type Said, useCopy } from "./Copyable";
+import { DeviceButton } from "./DeviceButton";
 import { ExportButton } from "./ExportDialog";
 import { HelperView } from "./HelperView";
 import {
@@ -379,6 +380,8 @@ function SessionActions({
                 />
             )}
             {!ownWindow && <BrowserButton task={home.task.id} running={home.task.browser} />}
+            {/* Its devices are in windows of their own, so a session's own window offers them too. */}
+            <DeviceButton task={home.task} chat={home.project.chats} />
             {!(panelOpen || ownWindow) && (
                 <IconButton label={`Show the ${words.terms.task} panel`} onClick={togglePanel}>
                     <PanelIcon />

@@ -11,6 +11,7 @@ import type { Api } from "./client";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
+import { BOOTS_IN, CHOICES_READ_IN, SAMPLE_BOOTED_AFTER } from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
@@ -1525,6 +1526,136 @@ describe("the mock's browsers", () => {
         const task = (await api.overview())[0]?.tasks[0];
         await expect(api.browserOpen(task?.id ?? 0)).rejects.toThrow("no Google Chrome");
     });
+});
+
+describe("the mock's devices", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const tasksOf = async (api: Api) => (await api.overview()).flatMap((project) => project.tasks);
+    const named = async (api: Api, name: string) => {
+        const found = (await tasksOf(api)).find((task) => task.name === name);
+        if (!found) {
+            throw new Error(`the sample data has ${name}`);
+        }
+        return found;
+    };
+
+    it("run one booted and one booting in the sample, the booting one booted a minute on", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const redirect = await named(api, "fix-login-redirect");
+        expect(redirect.devices).toEqual([{ platform: "ios", ready: true }]);
+        const ios = await api.deviceState(redirect.id, "ios");
+        expect(ios).toMatchObject({ made: true, running: true, ready: true });
+        expect(ios.name).toBe("storefront/fix-login-redirect (Swarmed)");
+        expect((await named(api, "shop-142")).devices).toEqual([
+            { platform: "android", ready: false },
+        ]);
+        await vi.advanceTimersByTimeAsync(SAMPLE_BOOTED_AFTER);
+        expect((await named(api, "shop-142")).devices).toEqual([
+            { platform: "android", ready: true },
+        ]);
+    });
+
+    it("start one booting, said by the tree, resolve once it has booted, and stop it", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const told: SessionEvent[] = [];
+        await api.onSessionEvent((event) => told.push(event));
+        const idle = await named(api, "rule-engine");
+        expect((await api.deviceState(idle.id, "android")).made).toBe(false);
+
+        const opened = api.deviceOpen(idle.id, "android");
+        await vi.advanceTimersByTimeAsync(0);
+        expect((await named(api, "rule-engine")).devices).toEqual([
+            { platform: "android", ready: false },
+        ]);
+        expect(told.at(-1)).toMatchObject({ session_id: 0, event: { type: "tree_changed" } });
+        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        expect(await opened).toMatchObject({ running: true, ready: true, id: "emulator-5554" });
+        expect((await named(api, "rule-engine")).devices).toEqual([
+            { platform: "android", ready: true },
+        ]);
+
+        await api.deviceStop(idle.id, "android");
+        const stopped = await api.deviceState(idle.id, "android");
+        expect(stopped).toMatchObject({ made: true, running: false, id: "emulator-5554" });
+        expect((await named(api, "rule-engine")).devices).toEqual([]);
+    });
+
+    it("refuse a start past the settings' count, for a platform not picked, and in a chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const one = await named(api, "rule-engine");
+        const opened = api.deviceOpen(one.id, "ios");
+        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        await opened;
+        const other = await named(api, "rust-support");
+        await expect(api.deviceOpen(other.id, "ios")).rejects.toThrow(
+            "the iOS device of `rust-support`: the settings allow 3 at once, and as many run already: stop one, or allow more in Settings",
+        );
+
+        await api.deviceStop(one.id, "ios");
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, ios_device_type: "" });
+        await expect(api.deviceOpen(other.id, "ios")).rejects.toThrow(
+            "no device is picked for it: pick one in Settings",
+        );
+        const chat = (await api.overview()).find((project) => project.chats)?.tasks[0];
+        await expect(api.deviceOpen(chat?.id ?? 0, "android")).rejects.toThrow(
+            "a chat has no device",
+        );
+    });
+
+    it("offer what to pick after a moment, or why a platform offers nothing", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const asked = api.deviceChoices();
+        await vi.advanceTimersByTimeAsync(CHOICES_READ_IN);
+        const choices = await asked;
+        expect(choices.ios?.device_types.map((one) => one.name)).toContain("iPhone 17 Pro");
+        expect(choices.android?.avds).toContain("Pixel_9_API_36");
+        expect(choices.ios_missing).toBeNull();
+
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, android_sdk: "/opt/missing-sdk" });
+        const missing = api.deviceChoices();
+        await vi.advanceTimersByTimeAsync(CHOICES_READ_IN);
+        expect(await missing).toMatchObject({
+            android: null,
+            android_missing: expect.stringContaining("no Android emulator is in /opt/missing-sdk"),
+            ios_missing: null,
+        });
+        const shop = await named(api, "rule-engine");
+        await expect(api.deviceOpen(shop.id, "android")).rejects.toThrow("no Android emulator");
+
+        await api.setSettings({ ...settings, android_sdk: "/bare" });
+        const bare = api.deviceChoices();
+        await vi.advanceTimersByTimeAsync(CHOICES_READ_IN);
+        expect(await bare).toMatchObject({
+            ios: null,
+            ios_missing: "Xcode was not found: the iOS Simulator comes with it",
+            android: null,
+        });
+    });
+
+    it("are started by the agent on `device`, whose call answers with the simulator's id", async () => {
+        const api = createMockApi();
+        const session = 3;
+        const said: SessionEvent["event"][] = [];
+        await api.onSessionEvent((published) => said.push(published.event));
+        await api.sessionSend(session, "device");
+        await expect
+            .poll(() => said.some((event) => event.type === "turn_done"), {
+                timeout: BOOTS_IN + 5000,
+            })
+            .toBe(true);
+        const result = said.find((event) => event.type === "tool_result");
+        expect(result?.type === "tool_result" && result.is_error).toBe(false);
+        expect(result?.type === "tool_result" && result.content).toContain(
+            "xcodebuild -destination id=",
+        );
+    }, 15_000);
 });
 
 describe("the mock's sites in the tasks' browsers", () => {
