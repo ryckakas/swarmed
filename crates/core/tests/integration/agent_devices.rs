@@ -203,7 +203,10 @@ async fn a_session_has_the_ids_of_its_tasks_devices_made_in_place_of_any_of_thei
 
     let task = task_id(&core);
     core.device_open(task, IOS).await.expect("opens");
-    core.device_open(task, ANDROID).await.expect("opens");
+    {
+        let _one = crate::devices::one_emulator_start().await;
+        core.device_open(task, ANDROID).await.expect("opens");
+    }
     let session = started(&core);
     let udid = id_of(&core, IOS);
     let serial = id_of(&core, ANDROID);
@@ -382,7 +385,10 @@ async fn show_browser_with_a_device_starts_it_without_a_window_and_says_how_to_u
     let also = format!("Its UDID: {udid}, also in $SWARMED_IOS_DEVICE.");
     assert!(answer.contains(&also), "{answer}");
 
-    let (ok, answer) = tool(&socket, session, json!({ "device": "android" })).await;
+    let (ok, answer) = {
+        let _one = crate::devices::one_emulator_start().await;
+        tool(&socket, session, json!({ "device": "android" })).await
+    };
     assert!(ok, "{answer}");
     let serial = id_of(&core, ANDROID);
     assert!(
