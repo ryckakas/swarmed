@@ -244,10 +244,6 @@ impl Core {
 
     /// Starts the task's device for an agent, as [`Core::device_open`] does, without bringing
     /// a window forward: an agent's tools never take the focus from what the user is doing.
-    #[allow(
-        dead_code,
-        reason = "the contract for `show_browser`'s device, which the agents' part calls"
-    )]
     pub(crate) async fn device_for_agent(
         &self,
         task_id: i64,
@@ -345,10 +341,6 @@ impl Core {
     }
 
     /// The ids of the task's devices already made, from what is written in its folder.
-    #[allow(
-        dead_code,
-        reason = "the contract for the sessions' variables, which the agents' part reads"
-    )]
     pub(crate) fn device_ids(&self, task: i64) -> DeviceIds {
         DeviceIds {
             ios: self.made_id(task, DevicePlatform::Ios),

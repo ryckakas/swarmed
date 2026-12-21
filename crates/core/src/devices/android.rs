@@ -20,7 +20,8 @@
 //!   fail: it boots, binds neither, says nothing, and `adb` never sees it. So one started is
 //!   the task's only once its console names the task's AVD folder (`adb emu avd path`), which
 //!   a good start does within a second. One that does not within [`CLAIM_LIMIT`] is ended,
-//!   and started on the next free pair, [`TRIES`] times at most.
+//!   and started on another free pair, looked for from a place in the range picked at random
+//!   so as not to meet again what took the last: [`TRIES`] times at most.
 //! - **Ready** once `getprop sys.boot_completed` says `1` (before it, `adb` says the device is
 //!   not found, then offline, then nothing), and once `/sdcard` takes a write, which on a cold
 //!   boot it refuses for a few seconds more; that is waited for only briefly.
@@ -34,6 +35,7 @@
 
 use std::ffi::OsString;
 use std::fs::File;
+use std::hash::BuildHasher;
 use std::ops::RangeInclusive;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -388,14 +390,15 @@ fn forget_snapshot(folder: &Path) -> std::result::Result<(), String> {
 }
 
 /// The port the task's emulator takes: the one in `file`, unless another task holds it, or it
-/// was tried (`held`), or something else listens on it; else the lowest free one, written
-/// there.
-fn port_for(file: &Path, held: &[u16]) -> std::result::Result<u16, String> {
+/// was tried (`held`), or something else listens on it; else a free one, written there. That is
+/// the lowest from the `from`th pair of [`PORTS`] on, round the range: the first for a first
+/// try, a scattered one for another ([`scattered`]).
+fn port_for(file: &Path, held: &[u16], from: usize) -> std::result::Result<u16, String> {
     let kept = records::read_port(file).filter(|port| !held.contains(port) && port_free(*port));
     if let Some(port) = kept {
         return Ok(port);
     }
-    let port = free_port(held).ok_or_else(|| {
+    let port = free_port_from(held, from).ok_or_else(|| {
         format!(
             "every port an emulator can take ({} to {}) is in use",
             PORTS.start(),
@@ -543,12 +546,24 @@ fn config_for(picked: &str, picked_folder: &Path, id: &str, display: &str) -> St
     lines.join("\n") + "\n"
 }
 
-/// The lowest port of [`PORTS`] that is not `held` and that nothing listens on, with the one
-/// after it.
-fn free_port(held: &[u16]) -> Option<u16> {
-    PORTS
-        .step_by(2)
+/// The first even port of [`PORTS`] from its `from`th on, round the range, that is not `held`
+/// and that nothing listens on, with the one after it.
+fn free_port_from(held: &[u16], from: usize) -> Option<u16> {
+    let pairs: Vec<u16> = PORTS.step_by(2).collect();
+    let (earlier, onward) = pairs.split_at(from % pairs.len());
+    onward
+        .iter()
+        .chain(earlier)
+        .copied()
         .find(|port| !held.contains(port) && port_free(*port))
+}
+
+/// A place in [`PORTS`] picked at random, for a start tried again: one that lost its port to
+/// another starting at the same moment (another Swarmed on other data, which no lock of these
+/// keeps apart) would otherwise go for the same next one as that other's next start.
+fn scattered() -> usize {
+    let random = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
+    usize::try_from(random % u64::from(*PORTS.end())).unwrap_or_default()
 }
 
 /// Whether nothing listens on `port`, nor on the one after it, which `adb` takes.
@@ -622,7 +637,8 @@ impl Core {
         let file = records::port_file(&self.paths, task.id);
         let mut held = records::ports_held(&self.paths, task.id);
         held.extend_from_slice(tried);
-        let port = port_for(&file, &held).map_err(refuse)?;
+        let from = if tried.is_empty() { 0 } else { scattered() };
+        let port = port_for(&file, &held, from).map_err(refuse)?;
         let output = records::emulator_output(&self.paths, task.id);
         let id = avd_id(task.id);
         let child = start
@@ -884,12 +900,27 @@ mod tests {
     #[test]
     fn a_port_is_even_free_and_held_by_no_other_task() {
         let held: Vec<u16> = PORTS.step_by(2).take(3).collect();
-        let port = free_port(&held).expect("a port is free");
+        let port = free_port_from(&held, 0).expect("a port is free");
         assert!(port.is_multiple_of(2) && PORTS.contains(&port));
         assert!(!held.contains(&port));
         let taken = std::net::TcpListener::bind(("127.0.0.1", port)).expect("binds");
         assert!(!port_free(port), "something listens on it");
-        assert_ne!(free_port(&held), Some(port));
+        assert_ne!(free_port_from(&held, 0), Some(port));
         drop(taken);
+    }
+
+    #[test]
+    fn a_port_tried_again_is_looked_for_from_a_scattered_place_round_the_range() {
+        let pairs: Vec<u16> = PORTS.step_by(2).collect();
+        let free = free_port_from(&[], 0).expect("a port is free");
+        let at = pairs
+            .iter()
+            .position(|port| *port == free)
+            .expect("one of them");
+        let others: Vec<u16> = pairs.iter().copied().filter(|port| *port != free).collect();
+        // From just past the only one not held, the look goes round to it.
+        assert_eq!(free_port_from(&others, at + 1), Some(free));
+        assert_eq!(free_port_from(&others, at + 1 + pairs.len()), Some(free));
+        assert!((0..20).all(|_| scattered() < usize::from(*PORTS.end())));
     }
 }
