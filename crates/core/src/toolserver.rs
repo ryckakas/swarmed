@@ -477,8 +477,9 @@ fn configure_tool() -> Value {
             the kinds and sounds. \
             devices: which iOS Simulator and Android virtual device each task's own device is \
             made from: `ios_device_type` and `ios_runtime` by identifier (as `xcrun simctl \
-            list devicetypes runtimes` gives them), `android_avd` by name; an empty text picks \
-            none, or for the runtime the newest; list shows the picks and the AVDs there are. \
+            list devicetypes` and `xcrun simctl list runtimes` give them), `android_avd` by \
+            name; an empty text picks none, or for the runtime the newest; list shows the picks \
+            and the AVDs there are. \
             Rules, environments, schedules, watches, secrets, an issue source, notifications, \
             the devices tasks get, a command for an action and a script for the status line \
             are not made at once: they are proposed to the user, who accepts or declines them \

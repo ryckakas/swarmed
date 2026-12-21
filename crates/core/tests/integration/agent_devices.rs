@@ -356,8 +356,8 @@ async fn show_browser_with_a_device_starts_it_without_a_window_and_says_how_to_u
     let udid = id_of(&core, IOS);
     assert!(
         answer.starts_with(
-            "The task's iOS Simulator, demo/one (Swarmed), runs in a window of its own that the \
-             user sees; it is not brought forward for you."
+            "The task's iOS Simulator, demo/one (Swarmed), runs in a window of its own on the \
+             user's screen; it is not brought forward for you."
         ),
         "{answer}"
     );
@@ -372,11 +372,16 @@ async fn show_browser_with_a_device_starts_it_without_a_window_and_says_how_to_u
         "{answer}"
     );
     assert!(answer.contains("Never `booted`"), "{answer}");
-    // No window was opened or brought forward, and `url` started no browser.
-    assert!(
-        !kit.tools.join("open-calls").exists(),
-        "a window was opened"
-    );
+    // A window opened for an agent stays behind what the user is doing (`open -g`), and `url`
+    // started no browser.
+    let opened = std::fs::read_to_string(kit.tools.join("open-calls")).unwrap_or_default();
+    for call in opened.lines() {
+        let args: Vec<String> = serde_json::from_str(call).expect("JSON");
+        assert!(
+            args.contains(&"-g".to_string()),
+            "brought forward: {args:?}"
+        );
+    }
     assert!(!core.browser_state(task_id(&core)).expect("reads").running);
 
     // Asked again, the same simulator, which the session's variables have by then.

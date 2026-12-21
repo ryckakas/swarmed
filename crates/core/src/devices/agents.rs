@@ -79,7 +79,7 @@ pub(crate) fn instructions(devices: &AgentDevices) -> Option<String> {
         "# The task's devices
 
 This task has a device of its own for each mobile platform the user picked, in a window of its \
-own that the user sees while it runs. Build, install and test on it, and on no other: never \
+own on the user's screen while it runs. Build, install and test on it, and on no other: never \
 boot, create, erase or delete another simulator or emulator, which may be another task's or the \
 user's.
 
@@ -260,9 +260,10 @@ impl Core {
     }
 }
 
-/// What `show_browser` with `device` answers: which device runs, where the user sees it, its
-/// id and where else it is, and how to build for it and act on it. `made_now` says the id is
-/// new to the session, whose variables then have it only once it starts again.
+/// What `show_browser` with `device` answers: which device runs, that its window is not brought
+/// forward for the agent (it may open behind what the user is doing), its id and where else it
+/// is, and how to build for it and act on it. `made_now` says the id is new to the session,
+/// whose variables then have it only once it starts again.
 fn told(state: &DeviceState, made_now: bool) -> String {
     let id = state.id.as_deref().unwrap_or_default();
     let (kind, word, variable) = match state.platform {
@@ -301,7 +302,7 @@ fn told(state: &DeviceState, made_now: bool) -> String {
         ),
     };
     format!(
-        "The task's {kind}{name} runs in a window of its own that the user sees; it is not \
+        "The task's {kind}{name} runs in a window of its own on the user's screen; it is not \
          brought forward for you.{booting}\n\nIts {word}: {id}, {also}.\n\n{how}"
     )
 }
@@ -451,8 +452,8 @@ mod tests {
         let said = told(&state, false);
         assert!(
             said.starts_with(
-                "The task's iOS Simulator, demo/one (Swarmed), runs in a window of its own that \
-                 the user sees; it is not brought forward for you.\n\n"
+                "The task's iOS Simulator, demo/one (Swarmed), runs in a window of its own on \
+                 the user's screen; it is not brought forward for you.\n\n"
             ),
             "{said}"
         );
