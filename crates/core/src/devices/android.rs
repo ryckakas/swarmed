@@ -460,6 +460,30 @@ impl Core {
         (!gone).then(|| format!("its emulator (process {pid}) would not end, and is left running"))
     }
 
+    /// The user's own AVDs by name, as the folder the emulator lists them from holds them:
+    /// read there, without running the emulator, for a pick to be checked at once. Why not,
+    /// where that folder is not found or cannot be read.
+    pub(crate) fn avds_kept(&self) -> std::result::Result<Vec<String>, String> {
+        let home = self.devices.avd_home.clone().or_else(user_avd_home);
+        let home = home.ok_or("the folder of Android's virtual devices was not found")?;
+        let entries = std::fs::read_dir(&home).map_err(|error| {
+            format!(
+                "no Android virtual devices were found in {}: {error}",
+                home.display()
+            )
+        })?;
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name();
+                let name = name.to_str()?.strip_suffix(".ini")?;
+                plain_name(name).then(|| name.to_string())
+            })
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
     /// The AVDs the user can pick, with the SDK they run on, or why there are none.
     pub(super) async fn android_choices(
         &self,

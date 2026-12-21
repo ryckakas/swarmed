@@ -50,6 +50,11 @@ pub struct Usage {
     /// The tasks' browsers, in bytes: their profiles, what their pages downloaded, and their
     /// caches, also where Chrome keeps those apart (`Paths::browser_caches_root`).
     pub browsers_bytes: u64,
+    /// The tasks' devices, in bytes: each task's folder (its Android virtual device, with what
+    /// its emulator keeps and wrote, and which simulator is its own), and the data of each
+    /// task's simulator, which the default device set keeps outside it
+    /// (`~/Library/Developer/CoreSimulator/Devices/<udid>`, `devices.rs`).
+    pub devices_bytes: u64,
     /// The built-in repolore's home, in bytes: its configuration, index and model.
     pub repolore_bytes: u64,
     /// Every task's worktree that is not removed, put away or not, largest first.
@@ -270,6 +275,7 @@ impl Core {
         let images = [self.paths.attachments_root(), self.paths.schedules_root()];
         let mut browsers = vec![self.paths.browsers_root()];
         browsers.extend(self.paths.browser_caches_root());
+        let devices = self.paths.devices_folders();
         let repolore = self.paths.repolore_home();
         let kept = async {
             tokio::join!(
@@ -277,6 +283,7 @@ impl Core {
                 total_bytes(&images),
                 folder_bytes(&checkpoints),
                 total_bytes(&browsers),
+                total_bytes(&devices),
                 folder_bytes(&repolore)
             )
         };
@@ -286,7 +293,8 @@ impl Core {
             self.removed_bytes(),
             processes()
         );
-        let (notes_bytes, images_bytes, checkpoints_bytes, browsers_bytes, repolore_bytes) = kept;
+        let (notes_bytes, images_bytes, checkpoints_bytes, browsers_bytes, devices_bytes, repolore) =
+            kept;
         Ok(Usage {
             database_bytes,
             events,
@@ -294,7 +302,8 @@ impl Core {
             images_bytes,
             checkpoints_bytes: checkpoints_bytes.unwrap_or(0),
             browsers_bytes,
-            repolore_bytes: repolore_bytes.unwrap_or(0),
+            devices_bytes,
+            repolore_bytes: repolore.unwrap_or(0),
             worktrees: worktrees?,
             removed_bytes,
             running: tree_usage(&processes, std::process::id()),

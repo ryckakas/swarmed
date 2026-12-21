@@ -1,16 +1,16 @@
 //! Cleaning up tasks put away, what removed tasks left, and the snapshots, against real git
-//! repositories.
+//! repositories; and the devices of tasks that are gone, against the stand-in `xcrun simctl`.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
-    CleanupItem, CleanupKind, CleanupRun, Core, Error, NewTaskOptions, RemoveOptions,
-    SessionOptions, Task, hooks,
+    CleanupItem, CleanupKind, CleanupRun, Core, DevicePlatform, Error, NewTaskOptions,
+    RemoveOptions, SessionOptions, Settings, Task, hooks,
 };
 
-use crate::common::{core_with_project, fixture, git, write_config};
+use crate::common::{self, core_with_project, fixture, git, write_config};
 
 async fn new_task(core: &Core, name: &str) -> Task {
     core.task_new("demo", name, NewTaskOptions::default(), &hooks::discard)
@@ -764,4 +764,194 @@ async fn a_task_put_away_that_work_goes_on_in_is_not_listed_nor_removed() {
     assert_eq!(cleaned.kept.len(), 1, "{cleaned:?}");
     assert_eq!(cleaned.kept[0].key, "demo:busy");
     assert!(busy.worktree_path.exists());
+}
+
+/// A folder of stand-ins for `xcrun` and `open`, beside the fixture's data, as the device tests
+/// have them (`fixtures/fake_xcrun.py`), for `core` to find them in.
+fn stand_ins(fx: &common::Fixture, core: &mut Core) -> PathBuf {
+    let tools = fx.paths.data_dir.with_file_name("tools");
+    std::fs::create_dir_all(&tools).expect("test setup");
+    let xcrun = include_str!("../fixtures/fake_xcrun.py");
+    common::executable(&tools.join("xcrun"), xcrun);
+    let open = include_str!("../fixtures/fake_open.py");
+    common::executable(&tools.join("open"), open);
+    core.set_tool_dirs(vec![tools.clone()]);
+    tools
+}
+
+/// Runs the stand-in `simctl` with `args`, and says what it printed.
+fn simctl(tools: &Path, args: &[&str]) -> String {
+    let ran = std::process::Command::new(tools.join("xcrun"))
+        .arg("simctl")
+        .args(args)
+        .output()
+        .expect("runs");
+    assert!(ran.status.success(), "simctl {args:?}");
+    String::from_utf8_lossy(&ran.stdout).trim().to_string()
+}
+
+/// Whether the stand-in `simctl` has the simulator `udid`.
+fn simulator_there(tools: &Path, udid: &str) -> bool {
+    simctl(tools, &["list", "-j", "devices"]).contains(udid)
+}
+
+/// What the stand-in `xcrun` was asked, one JSON list a call.
+fn xcrun_calls(tools: &Path) -> Vec<serde_json::Value> {
+    let calls = std::fs::read_to_string(tools.join("xcrun-calls")).unwrap_or_default();
+    let call = |line: &str| serde_json::from_str(line).expect("JSON");
+    calls.lines().map(call).collect()
+}
+
+/// Where the default device set keeps the data of the simulator `udid`, in the fixture's home,
+/// with `bytes` written into it, as a simulator's apps and files are.
+fn simulator_data(fx: &common::Fixture, udid: &str, bytes: usize) -> PathBuf {
+    let home = fx.paths.claude_config.parent().expect("has a parent");
+    let data = home
+        .join("Library/Developer/CoreSimulator/Devices")
+        .join(udid);
+    std::fs::create_dir_all(data.join("data")).expect("test setup");
+    std::fs::write(data.join("data/app"), vec![0_u8; bytes]).expect("test setup");
+    data
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().expect("has a parent")).expect("test setup");
+    std::fs::write(path, text).expect("test setup");
+}
+
+#[tokio::test]
+async fn devices_of_tasks_that_are_gone_are_listed_with_their_simulator_stopped_and_deleted() {
+    let fx = fixture();
+    let mut core = core_with_project(&fx).await;
+    let tools = stand_ins(&fx, &mut core);
+    let current = new_task(&core, "current").await;
+    let gone = new_task(&core, "gone").await;
+    remove(&core, "gone").await;
+    // As a removal cut short, or one by a Swarmed that knew nothing of devices, leaves them: the
+    // gone task's simulator, booted and written down as running, and its Android virtual device.
+    let made = [
+        "create",
+        "demo/gone (Swarmed)",
+        "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+    ];
+    let udid = simctl(&tools, &made);
+    simctl(&tools, &["bootstatus", &udid, "-b"]);
+    let folder = fx.paths.device(gone.id);
+    write(&folder.join("ios/udid"), &format!("{udid}\n"));
+    let avd = format!("android/avd/swarmed_{}.ini", gone.id);
+    write(&folder.join(avd), "avd.ini.encoding=UTF-8\n");
+    let running = fx
+        .paths
+        .data_dir
+        .join(format!("run/devices/{}-ios", gone.id));
+    write(&running, &format!("{udid}\nready\n"));
+    simulator_data(&fx, &udid, 300_000);
+    // A current task's devices, and what is left of a task nothing knows of.
+    let made = [
+        "create",
+        "demo/current (Swarmed)",
+        "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+    ];
+    let kept = simctl(&tools, &made);
+    write(&fx.paths.device(current.id).join("ios/udid"), &kept);
+    let unknown = fx.paths.device(9_999);
+    write(&unknown.join("android/emulator.log"), "booted\n");
+
+    let usage = core.usage().await.expect("measures");
+    assert!(usage.devices_bytes >= 300_000, "{}", usage.devices_bytes);
+
+    let listed = core
+        .cleanup_items(CleanupKind::Devices)
+        .await
+        .expect("lists");
+    let mut tasks: Vec<Option<&str>> = listed.iter().map(|item| item.task.as_deref()).collect();
+    tasks.sort_unstable();
+    assert_eq!(tasks, [None, Some("gone")]);
+    let of_gone = listed
+        .iter()
+        .find(|item| item.task.as_deref() == Some("gone"));
+    let of_gone = of_gone.expect("listed");
+    assert_eq!(of_gone.project, "demo");
+    assert_eq!(of_gone.name, folder.to_string_lossy());
+    let reason = &of_gone.reason;
+    assert!(
+        reason.contains("iOS Simulator") && reason.contains("Android virtual device"),
+        "{reason}"
+    );
+    assert!(reason.contains(&udid), "{reason}");
+    assert!(
+        of_gone.bytes.is_some_and(|bytes| bytes >= 300_000),
+        "{of_gone:?}"
+    );
+    assert!(listed.iter().all(|item| !item.at_risk));
+
+    let cleaned = core
+        .cleanup_clean(CleanupKind::Devices, None, None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted.len(), 2, "{cleaned:?}");
+    assert!(!folder.exists() && !unknown.exists());
+    assert!(!running.exists());
+    // Shut down first, then deleted, as a removal deletes it.
+    let calls = xcrun_calls(&tools);
+    let call = |what: &str| {
+        let asked = serde_json::json!(["simctl", what, udid]);
+        calls.iter().position(|call| *call == asked)
+    };
+    let (shutdown, delete) = (call("shutdown"), call("delete"));
+    assert!(shutdown.is_some() && shutdown < delete, "{calls:?}");
+    assert!(!simulator_there(&tools, &udid));
+    // A current task's devices are never listed, and stay.
+    assert!(fx.paths.device(current.id).exists());
+    assert!(simulator_there(&tools, &kept));
+    let listed = core
+        .cleanup_items(CleanupKind::Devices)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
+}
+
+#[tokio::test]
+async fn a_task_put_away_counts_its_devices_and_goes_with_them() {
+    let fx = fixture();
+    let mut core = core_with_project(&fx).await;
+    let tools = stand_ins(&fx, &mut core);
+    let settings = Settings {
+        ios_device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro".to_string(),
+        ..Settings::default()
+    };
+    core.set_settings(&settings).expect("test setup");
+    let done = new_task(&core, "done").await;
+    let state = core
+        .device_open(done.id, DevicePlatform::Ios)
+        .await
+        .expect("opens");
+    let udid = state.id.expect("made");
+    simulator_data(&fx, &udid, 300_000);
+    put_away(&core, "done").await;
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert!(
+        listed[0].bytes.is_some_and(|bytes| bytes >= 300_000),
+        "its simulator's data counts in its size: {listed:?}"
+    );
+
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, None, None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, ["demo:done"], "{cleaned:?}");
+    assert!(!fx.paths.device(done.id).exists());
+    let asked = serde_json::json!(["simctl", "delete", udid]);
+    assert!(xcrun_calls(&tools).contains(&asked));
+    assert!(!simulator_there(&tools, &udid));
+    let listed = core
+        .cleanup_items(CleanupKind::Devices)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
 }

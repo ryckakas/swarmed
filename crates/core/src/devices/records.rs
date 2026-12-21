@@ -7,6 +7,10 @@
 //!   simulator's UDID and how far it booted, `<task>-android.pid` the emulator's process, when
 //!   it started, its port and how far it booted. The record's time of change is when the
 //!   device was last started or brought forward, which the idle rule counts as use.
+//! - **What they take up on disk** is the task's folder and its simulator's data, which the
+//!   default device set keeps in `~/Library/Developer/CoreSimulator/Devices/<udid>`
+//!   ([`Paths::devices_kept`]): the storage counts both, and the clean-up lists both as one
+//!   for a task that is gone.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -248,6 +252,76 @@ pub(super) fn serial(port: u16) -> String {
     format!("emulator-{port}")
 }
 
+/// Where the simulators of the default device set keep their data, each in a folder named by
+/// its UDID: in the user's home as Swarmed knows it (`Paths::user_home`), which a test sets.
+fn simulators_root(paths: &Paths) -> PathBuf {
+    paths
+        .user_home()
+        .join("Library")
+        .join("Developer")
+        .join("CoreSimulator")
+        .join("Devices")
+}
+
+/// Whether `udid` is written as a UDID is, letters, digits and dashes, and so names one folder
+/// and no other place.
+fn plain_udid(udid: &str) -> bool {
+    !udid.is_empty()
+        && udid
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
+}
+
+/// What of a task's devices is on disk, for what they take up and the clean-up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DevicesKept {
+    /// The task's own folder, `devices/<task>/`, which may be gone.
+    pub(crate) folder: PathBuf,
+    /// Its simulator's folder in the default device set, if its UDID is written down; which
+    /// may be gone too.
+    pub(crate) simulator: Option<PathBuf>,
+    /// Whether its Android virtual device is made.
+    pub(crate) avd: bool,
+}
+
+impl DevicesKept {
+    /// Every folder of it, whose sizes add up to what it takes: the task's own, then its
+    /// simulator's.
+    pub(crate) fn folders(&self) -> Vec<PathBuf> {
+        std::iter::once(self.folder.clone())
+            .chain(self.simulator.clone())
+            .collect()
+    }
+}
+
+impl Paths {
+    /// What of the devices of the task with id `task` is on disk: its folder, its simulator's
+    /// data where the default device set keeps it, and whether its AVD is made.
+    pub(crate) fn devices_kept(&self, task: i64) -> DevicesKept {
+        let udid = read_id(&udid_file(self, task)).filter(|udid| plain_udid(udid));
+        let avd = super::android::made(&avd_home(self, task), &super::android::avd_id(task));
+        DevicesKept {
+            folder: self.device(task),
+            simulator: udid.map(|udid| simulators_root(self).join(udid)),
+            avd,
+        }
+    }
+
+    /// Every folder the tasks' devices take: `devices/`, and the simulator's data of each task
+    /// whose UDID is written down there.
+    pub(crate) fn devices_folders(&self) -> Vec<PathBuf> {
+        let tasks = std::fs::read_dir(self.devices_root()).into_iter().flatten();
+        let ids = tasks.flatten().filter_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()?.parse::<i64>().ok()
+        });
+        let simulators = ids.filter_map(|task| self.devices_kept(task).simulator);
+        std::iter::once(self.devices_root())
+            .chain(simulators)
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +366,49 @@ mod tests {
         assert!(path.exists(), "another simulator's record stays");
         forget(&path, "AAAA");
         assert_eq!(running(data, 3, DevicePlatform::Ios), None);
+    }
+
+    fn paths_in(root: &Path) -> Paths {
+        Paths {
+            data_dir: root.join("data"),
+            worktrees_root: root.join("worktrees"),
+            claude_config: root.join("claude.json"),
+            codex_config: root.join("codex.toml"),
+            opencode_config_dir: root.join("opencode"),
+            grok_config: root.join("grok/config.toml"),
+            cursor_mcp: root.join("cursor/mcp.json"),
+            chrome_caches: None,
+        }
+    }
+
+    #[test]
+    fn a_tasks_devices_are_its_folder_and_its_simulators_data_named_by_a_plain_udid() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let paths = paths_in(folder.path());
+        let simulators = folder
+            .path()
+            .join("Library/Developer/CoreSimulator/Devices");
+        let none = paths.devices_kept(3);
+        assert_eq!((none.simulator, none.avd), (None, false));
+        assert_eq!(none.folder, folder.path().join("data/devices/3"));
+        write_id(&udid_file(&paths, 3), "AAAA-1111").expect("writes");
+        std::fs::create_dir_all(avd_home(&paths, 3)).expect("makes");
+        std::fs::write(avd_home(&paths, 3).join("swarmed_3.ini"), "").expect("writes");
+        let kept = paths.devices_kept(3);
+        assert_eq!(kept.simulator, Some(simulators.join("AAAA-1111")));
+        assert!(kept.avd);
+        assert_eq!(
+            kept.folders(),
+            [paths.device(3), simulators.join("AAAA-1111")]
+        );
+        // What would name another place than one folder of the set is never taken for a UDID.
+        write_id(&udid_file(&paths, 4), "../../..").expect("writes");
+        assert_eq!(paths.devices_kept(4).simulator, None);
+        std::fs::create_dir_all(paths.devices_root().join("notes")).expect("makes");
+        assert_eq!(
+            paths.devices_folders(),
+            [paths.devices_root(), simulators.join("AAAA-1111")]
+        );
     }
 
     #[test]

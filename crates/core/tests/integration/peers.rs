@@ -2399,3 +2399,114 @@ async fn the_tool_server_reaches_the_core_over_its_socket() {
         ask(serde_json::json!({ "session": first.id, "tool": "nope", "arguments": {} })).await;
     assert_eq!(unknown["ok"], false);
 }
+
+#[tokio::test]
+async fn the_devices_tasks_get_are_only_proposed_and_what_caps_them_is_out_of_reach() {
+    const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
+    let fx = fixture();
+    let mut core = core_with_task(&fx).await;
+    // The user's own Android virtual devices, as the emulator lists them from their folder.
+    let avds = fx.paths.data_dir.with_file_name("avd");
+    std::fs::create_dir_all(avds.join("Pixel_9.avd")).expect("test setup");
+    std::fs::write(avds.join("Pixel_9.ini"), "path.rel=avd/Pixel_9.avd\n").expect("test setup");
+    core.set_android_avd_home(avds);
+    let core = Arc::new(core);
+    let mut bus = core.subscribe();
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    let devices = |op: &str, picks: serde_json::Value| {
+        let mut asked = picks.as_object().cloned().unwrap_or_default();
+        asked.insert("kind".to_string(), "devices".into());
+        asked.insert("op".to_string(), op.into());
+        serde_json::Value::Object(asked)
+    };
+    let picked = || {
+        let settings = core.settings().expect("reads");
+        (
+            settings.ios_device_type,
+            settings.ios_runtime,
+            settings.android_avd,
+        )
+    };
+    let none = (String::new(), String::new(), String::new());
+
+    let (ok, listed) = configure(&socket, session.id, devices("list", serde_json::json!({}))).await;
+    assert!(ok, "{listed}");
+    for said in [
+        "ios_device_type (iOS device type): none",
+        "ios_runtime (iOS runtime): the newest installed",
+        "The Android virtual devices here: Pixel_9.",
+    ] {
+        assert!(listed.contains(said), "{said} in {listed}");
+    }
+
+    // Picked only once the user accepts it, as they are shown it.
+    let both = serde_json::json!({ "ios_device_type": IPHONE, "android_avd": " Pixel_9 " });
+    let (ok, said) = configure(&socket, session.id, devices("save", both.clone())).await;
+    assert!(ok, "{said}");
+    assert!(said.contains("NOT in effect"), "{said}");
+    let (request, title, detail) = proposed(&mut bus).await;
+    assert_eq!(title, "Change the devices tasks get?");
+    let shown =
+        format!("iOS device type: none → {IPHONE}\nAndroid virtual device: none → Pixel_9\n");
+    assert!(detail.starts_with(&shown), "{detail}");
+    assert_eq!(picked(), none);
+    core.config_answer(&request, false).expect("declines");
+    assert_eq!(picked(), none);
+    configure(&socket, session.id, devices("save", both.clone())).await;
+    let (request, ..) = proposed(&mut bus).await;
+    core.config_answer(&request, true).expect("accepts");
+    let chosen = (IPHONE.to_string(), String::new(), "Pixel_9".to_string());
+    assert_eq!(picked(), chosen);
+    // Asked again, there is nothing left to change, and nothing is proposed.
+    let (ok, said) = configure(&socket, session.id, devices("save", both)).await;
+    assert!(ok && said.contains("already"), "{said}");
+
+    // What cannot be made is refused before the user is asked.
+    let refusals = [
+        (serde_json::json!({ "android_avd": "Pixel_8" }), "Pixel_9"),
+        (
+            serde_json::json!({ "ios_device_type": "iPhone 17 Pro" }),
+            "identifier",
+        ),
+        (serde_json::json!({ "ios_runtime": 27 }), "is a text"),
+        (serde_json::json!({}), "nothing to change"),
+    ];
+    for (picks, why) in refusals {
+        let (ok, said) = configure(&socket, session.id, devices("save", picks)).await;
+        assert!(!ok && said.contains(why), "{why} in {said}");
+    }
+    let (ok, said) = configure(
+        &socket,
+        session.id,
+        devices("remove", serde_json::json!({})),
+    )
+    .await;
+    assert!(!ok && said.contains("not removed"), "{said}");
+
+    // How many run, how long one is left unused and the SDK are out of reach, even beside a pick.
+    for key in ["max_devices", "device_idle_minutes", "android_sdk"] {
+        let asked = serde_json::json!({ "android_avd": "", key: 8 });
+        let (ok, said) = configure(&socket, session.id, devices("save", asked)).await;
+        assert!(!ok, "{said}");
+        assert!(
+            said.contains(&format!("`{key}` cannot be changed by an agent")),
+            "{said}"
+        );
+    }
+    let settings = core.settings().expect("reads");
+    let defaults = Settings::default();
+    assert_eq!(
+        (
+            settings.max_devices,
+            settings.device_idle_minutes,
+            settings.android_sdk
+        ),
+        (
+            defaults.max_devices,
+            defaults.device_idle_minutes,
+            defaults.android_sdk
+        )
+    );
+    assert_eq!(picked(), chosen);
+}

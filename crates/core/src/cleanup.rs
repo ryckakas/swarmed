@@ -1,10 +1,11 @@
 //! Clean-up: tasks put away, what removed tasks left behind, and the snapshots, listed and
 //! deleted on request.
 //!
-//! Eight kinds of thing are listed:
+//! Nine kinds of thing are listed:
 //! - tasks put away (`put_away.rs`), which are removed as the user's forced Remove… with the
 //!   branch removes them, and as `Settings::put_away_remove_days` does some days later: their
-//!   worktree, browser and checkpoints go, and their branch where nothing on it would be lost.
+//!   worktree, browser, devices and checkpoints go, and their branch where nothing on it would
+//!   be lost.
 //!   One that work goes on in, as that setting counts it, or that a pin keeps (`pinned.rs`), is
 //!   not listed;
 //! - removed tasks' worktrees that are not deleted yet, in each project's [`REMOVED`] folder;
@@ -15,6 +16,11 @@
 //! - the checkpoints of tasks that are gone, which their removal did not delete;
 //! - the browsers of tasks that are gone: each one item, its profile's folder and its cache
 //!   where Chrome keeps that apart (`Paths::browser_folders`), found by either;
+//! - the devices of tasks that are gone (`devices.rs`): each one item, the task's folder with
+//!   its Android virtual device, measured with its simulator's data in the default device set
+//!   (`Paths::devices_kept`), found by its folder, which names the simulator. Deleting it stops
+//!   them, deletes the simulator with `simctl delete`, then the folder, as a removal does; a
+//!   removal whose `simctl delete` failed kept the folder for this;
 //! - the images pasted for schedules that are gone (`Paths::schedule_images`): removing a
 //!   schedule deletes its folder, but deleting its repository deletes the row alone.
 //!
@@ -79,6 +85,9 @@ pub enum CleanupKind {
     Checkpoints,
     /// The browsers of tasks that are gone: their Chrome's profile and cache (`browser.rs`).
     Browsers,
+    /// The devices of tasks that are gone: their simulator and their Android virtual device
+    /// (`devices.rs`).
+    Devices,
     /// The images pasted for schedules that are gone, kept for a new task they were to start
     /// (`schedules.rs`).
     ScheduleImages,
@@ -86,7 +95,7 @@ pub enum CleanupKind {
 
 impl CleanupKind {
     /// Every kind, in the order they are shown.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::PutAway,
         Self::Removed,
         Self::Branches,
@@ -94,6 +103,7 @@ impl CleanupKind {
         Self::Snapshots,
         Self::Checkpoints,
         Self::Browsers,
+        Self::Devices,
         Self::ScheduleImages,
     ];
 }
@@ -151,6 +161,8 @@ pub struct Cleanup {
     pub checkpoints: Vec<CleanupItem>,
     /// Browsers of tasks that are gone.
     pub browsers: Vec<CleanupItem>,
+    /// Devices of tasks that are gone.
+    pub devices: Vec<CleanupItem>,
     /// Images pasted for schedules that are gone.
     pub schedule_images: Vec<CleanupItem>,
 }
@@ -289,16 +301,22 @@ impl Core {
     /// What can be cleaned up, every kind of it. Measures folders, a few at a time, and asks
     /// git, so with many large worktrees this can take minutes.
     pub async fn cleanup(&self) -> Result<Cleanup> {
-        let (put_away, removed, branches, stale, snapshots, checkpoints, browsers, images) = tokio::join!(
-            self.cleanup_items(CleanupKind::PutAway),
-            self.cleanup_items(CleanupKind::Removed),
-            self.cleanup_items(CleanupKind::Branches),
-            self.cleanup_items(CleanupKind::Stale),
-            self.cleanup_items(CleanupKind::Snapshots),
-            self.cleanup_items(CleanupKind::Checkpoints),
-            self.cleanup_items(CleanupKind::Browsers),
-            self.cleanup_items(CleanupKind::ScheduleImages),
+        // Each kind's listing on the heap: side by side in one future, they would make it too
+        // large for the stack of whatever awaits it.
+        let items = |kind| Box::pin(self.cleanup_items(kind));
+        let listed = tokio::join!(
+            items(CleanupKind::PutAway),
+            items(CleanupKind::Removed),
+            items(CleanupKind::Branches),
+            items(CleanupKind::Stale),
+            items(CleanupKind::Snapshots),
+            items(CleanupKind::Checkpoints),
+            items(CleanupKind::Browsers),
+            items(CleanupKind::Devices),
+            items(CleanupKind::ScheduleImages),
         );
+        let (put_away, removed, branches, stale, snapshots, checkpoints, browsers, devices, images) =
+            listed;
         Ok(Cleanup {
             put_away: put_away?,
             removed: removed?,
@@ -307,6 +325,7 @@ impl Core {
             snapshots: snapshots?,
             checkpoints: checkpoints?,
             browsers: browsers?,
+            devices: devices?,
             schedule_images: images?,
         })
     }
@@ -391,6 +410,7 @@ impl Core {
             CleanupKind::Snapshots => self.snapshot_items(),
             CleanupKind::Checkpoints => self.checkpoint_items(),
             CleanupKind::Browsers => self.browser_items(),
+            CleanupKind::Devices => self.device_items(),
             CleanupKind::ScheduleImages => self.schedule_image_items(),
         }
     }
@@ -410,6 +430,7 @@ impl Core {
             CleanupKind::Snapshots => self.forget_snapshot(item),
             CleanupKind::Checkpoints => self.delete_checkpoints(item).await,
             CleanupKind::Browsers => self.delete_browser(item).await,
+            CleanupKind::Devices => self.delete_devices(item).await,
             CleanupKind::ScheduleImages => self.delete_schedule_images(item).await,
         };
         done.map(|()| vec![])
@@ -417,7 +438,8 @@ impl Core {
 
     /// Every task put away in a repository that no work goes on in, as the setting that
     /// removes them counts work, each with what its removal would lose and the folders that go
-    /// with it: its worktree, its browser and its checkpoints. Chats are never put away. A
+    /// with it: its worktree, its browser, its devices and its checkpoints. Chats are never put
+    /// away. A
     /// group's task is one item, its members' with it: its folder holds their worktrees, and
     /// what any of them would lose is its.
     async fn put_away_items(&self) -> Result<Vec<Measured>> {
@@ -448,6 +470,7 @@ impl Core {
         for id in kin {
             folders.push(self.paths.checkpoints(id));
             folders.extend(self.paths.browser_folders(id));
+            folders.extend(self.paths.devices_kept(id).folders());
         }
         Ok((project.name, task, folders, fate))
     }
@@ -838,6 +861,70 @@ impl Core {
             delete_folder(&folder).await?;
         }
         Ok(())
+    }
+
+    /// The devices of every task that is removed or unknown, found by the id their folder is
+    /// named by. A removal deletes its task's; one whose simulator could not be deleted keeps
+    /// the folder that names it, and one cut short leaves them all.
+    fn device_items(&self) -> Result<Vec<Measured>> {
+        let Ok(folders) = std::fs::read_dir(self.paths.devices_root()) else {
+            return Ok(vec![]);
+        };
+        let tasks: BTreeSet<i64> = folders
+            .flatten()
+            .filter_map(|one| task_id_of(&one.path()))
+            .collect();
+        let mut items = vec![];
+        for task in tasks {
+            items.extend(self.device_item_of(task)?);
+        }
+        Ok(items)
+    }
+
+    /// The devices of the task with id `id` as one item, if its task is removed or unknown:
+    /// named by its folder, and measured with its simulator's data in the default device set.
+    fn device_item_of(&self, id: i64) -> Result<Option<Measured>> {
+        let task = self.store().task_by_id(id)?;
+        if task.as_ref().is_some_and(|task| !task.archived) {
+            return Ok(None);
+        }
+        let kept = self.paths.devices_kept(id);
+        let project = task
+            .as_ref()
+            .and_then(|task| self.store().project_by_id(task.project_id).ok().flatten());
+        let simulator = kept.simulator.as_deref().filter(|data| is_there(data));
+        let item = CleanupItem {
+            key: kept.folder.to_string_lossy().into_owned(),
+            project: project.map_or_default(|project| project.name),
+            name: kept.folder.to_string_lossy().into_owned(),
+            task: task.map(|task| task.name),
+            reason: devices_reason(simulator, kept.avd),
+            bytes: None,
+            since: changed_at(&kept.folder),
+            at_risk: false,
+            unmeasured: false,
+            path: Some(kept.folder.clone()),
+            record: false,
+            task_id: None,
+        };
+        Ok(Some((item, kept.folders())))
+    }
+
+    /// Deletes a listed task's devices as its removal does, each stopped first if it still
+    /// runs: its simulator with `simctl delete`, then its folder. Kept, with why, when one
+    /// would not stop, or its simulator or its folder could not be deleted.
+    async fn delete_devices(&self, item: &CleanupItem) -> std::result::Result<(), String> {
+        let task = task_id_of(item_path(item)?).ok_or("it is no task's devices")?;
+        let running = self.stop_devices(task).await;
+        if !running.is_empty() {
+            return Err(running.join("; "));
+        }
+        let left = self.device_forget(task).await;
+        if left.is_empty() {
+            Ok(())
+        } else {
+            Err(left.join("; "))
+        }
     }
 
     /// Forgets a listed snapshot, as the environments dialog does: refused while one is being
@@ -1468,6 +1555,33 @@ fn browser_reason(folders: &[PathBuf], profile: &Path) -> String {
     }
 }
 
+/// Why the devices of a task that is gone are listed, by what of them is left: its
+/// simulator's data, at `simulator` when it is there, and its Android virtual device, if
+/// `avd`.
+fn devices_reason(simulator: Option<&Path>, avd: bool) -> String {
+    const GONE: &str = "its task is gone";
+    match (simulator, avd) {
+        (Some(simulator), true) => format!(
+            "{GONE}; its iOS Simulator and its Android virtual device go with it, with what was \
+             installed on them; the simulator's data is in {}",
+            simulator.display()
+        ),
+        (Some(simulator), false) => format!(
+            "{GONE}; its iOS Simulator goes with it, with what was installed on it; its data \
+             is in {}",
+            simulator.display()
+        ),
+        (None, true) => {
+            format!(
+                "{GONE}; its Android virtual device goes with it, with what was installed on it"
+            )
+        }
+        (None, false) => {
+            format!("{GONE}, and so are its devices; this is what was written of them")
+        }
+    }
+}
+
 /// The task, or the schedule, a folder named by its id belongs to.
 fn task_id_of(path: &Path) -> Option<i64> {
     path.file_name()?.to_str()?.parse().ok()
@@ -1659,6 +1773,25 @@ mod tests {
         assert_eq!(local_name("heads/main"), "main");
         assert_eq!(local_name("main"), "main");
         assert_eq!(local_name("origin/main"), "origin/main");
+    }
+
+    #[test]
+    fn gone_devices_say_what_of_them_is_left() {
+        let data = PathBuf::from("/home/Library/Developer/CoreSimulator/Devices/AAAA");
+        let both = devices_reason(Some(&data), true);
+        assert!(
+            both.contains("Android") && both.contains("iOS Simulator") && both.contains("/AAAA"),
+            "{both}"
+        );
+        let simulator = devices_reason(Some(&data), false);
+        assert!(
+            !simulator.contains("Android") && simulator.contains("/AAAA"),
+            "{simulator}"
+        );
+        let avd = devices_reason(None, true);
+        assert!(avd.contains("Android") && !avd.contains("iOS"), "{avd}");
+        let none = devices_reason(None, false);
+        assert!(none.contains("written"), "{none}");
     }
 
     #[test]
