@@ -207,13 +207,16 @@ pub struct Settings {
     pub browser_local_network: LocalNetwork,
     /// The kind of iOS Simulator a task's own is made as, by its device type's identifier, such
     /// as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`; empty for no iOS device
-    /// (`devices.rs`). A task's simulator stays what it was made as.
+    /// (`devices.rs`). A task's simulator stays what it was made as. Proposed through
+    /// `configure`, never made at once (`configure/devices.rs`): it decides what boots on the
+    /// user's machine, and what every agent of a task is given.
     pub ios_device_type: String,
     /// The iOS runtime a task's simulator is made on, by its identifier; empty for the newest
-    /// one installed.
+    /// one installed. Proposed through `configure`, as `ios_device_type`.
     pub ios_runtime: String,
     /// The Android virtual device a task's own is copied from, by the name the emulator lists
-    /// it under (`emulator -list-avds`); empty for no Android device.
+    /// it under (`emulator -list-avds`); empty for no Android device. Proposed through
+    /// `configure`, as `ios_device_type`.
     pub android_avd: String,
     /// The folder of the Android SDK whose emulator and `adb` run the tasks' devices; empty to
     /// find it (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, then where Android Studio puts it). Not
@@ -227,8 +230,8 @@ pub struct Settings {
     /// all), and after a crash or a kill everything written since it last closed cleanly is
     /// lost, since loading the snapshot puts its disk back as it was then. A start with it off
     /// deletes the snapshot the task's device saved while it was on, so that it is never
-    /// loaded later over what was written since. Not reachable through `configure`, as
-    /// `max_devices`: it trades the user's disk, and what a crash loses.
+    /// loaded later over what was written since. Not reachable through `configure`: it trades
+    /// the user's disk, and what a crash loses.
     pub android_quick_boot: bool,
     /// How many tasks' devices may run at once, within [`DEVICE_LIMITS`]: a booted device takes
     /// gigabytes of memory. Past it a device is not started, and the user is told why. One out
@@ -237,7 +240,7 @@ pub struct Settings {
     pub max_devices: usize,
     /// How many minutes a task's device may sit unused before it is stopped, up to a day; 0 to
     /// leave it running until its task is put away or Swarmed quits. Not reachable through
-    /// `configure`, as `max_devices`.
+    /// `configure`: an agent must not keep devices of gigabytes running longer.
     pub device_idle_minutes: u32,
     /// The hour, 0 to 23, a snooze until tomorrow morning or next Monday wakes a session at
     /// (`snooze.rs`). Not reachable through `configure`.
