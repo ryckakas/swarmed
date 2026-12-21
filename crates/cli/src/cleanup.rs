@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     Checkpoints,
     /// The browsers of tasks that are gone: what was signed in to there, and their caches.
     Browsers,
+    /// The devices of tasks that are gone: their simulator and their Android virtual device.
+    Devices,
     /// The images pasted for schedules that are gone, kept for the new task each was to start.
     ScheduleImages,
 }
@@ -38,6 +40,7 @@ impl Kind {
             Self::Snapshots => CleanupKind::Snapshots,
             Self::Checkpoints => CleanupKind::Checkpoints,
             Self::Browsers => CleanupKind::Browsers,
+            Self::Devices => CleanupKind::Devices,
             Self::ScheduleImages => CleanupKind::ScheduleImages,
         }
     }
@@ -51,6 +54,7 @@ impl Kind {
             CleanupKind::Snapshots => Self::Snapshots,
             CleanupKind::Checkpoints => Self::Checkpoints,
             CleanupKind::Browsers => Self::Browsers,
+            CleanupKind::Devices => Self::Devices,
             CleanupKind::ScheduleImages => Self::ScheduleImages,
         }
     }
@@ -64,6 +68,7 @@ impl Kind {
             Self::Snapshots => "snapshots",
             Self::Checkpoints => "checkpoints",
             Self::Browsers => "browsers",
+            Self::Devices => "devices",
             Self::ScheduleImages => "schedule-images",
         }
     }
