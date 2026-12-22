@@ -17,7 +17,12 @@
 //!   emulator a Swarmed before the pane started has. Not in the record, as every Swarmed marks
 //!   a record ready by its last line, and reads its fourth as how far it booted: a line after it
 //!   would be overwritten by an older one, and a line before it read as its stage. The word also
-//!   says how the AVD's quick-boot snapshot was last saved ([`last_display`]).
+//!   says how the AVD's quick-boot snapshot was last saved ([`last_display`]), which a start
+//!   shown otherwise deletes: so it is kept in the task's folder, beside the AVD, and outlives
+//!   the record, whose stop deletes it. Once the record is gone, or names another process, the
+//!   file says nothing of what runs, and the settings say how the next start is shown. It goes
+//!   with the task's folder, never left stray. A Swarmed before the pane writes none: after its
+//!   start, the word still names the start before.
 //! - **Which one is being made**: from a start's first moment until something of the device
 //!   runs, its record holds `making` alone, with no UDID or process yet (making a simulator
 //!   with `simctl create`, or copying an AVD, takes a while, and the device is drawn booting

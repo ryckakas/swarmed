@@ -1463,6 +1463,76 @@ async fn a_start_shown_otherwise_than_the_last_boots_afresh_even_with_quick_boot
     assert_eq!(loaded, [false, true, false, true, false]);
 }
 
+/// Where how the task's emulator was last started is kept, beside its AVD.
+fn display_file(fx: &common::Fixture, task: i64) -> PathBuf {
+    fx.paths.device(task).join("android/display")
+}
+
+/// The word `android/display` says: how the task's emulator was last started.
+fn display_kept(fx: &common::Fixture, task: i64) -> Option<String> {
+    let kept = std::fs::read_to_string(display_file(fx, task)).ok()?;
+    kept.lines().nth(2).map(str::to_string)
+}
+
+#[tokio::test]
+async fn once_an_emulator_stops_how_it_is_shown_is_the_settings_whatever_it_last_was() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    open(&core, task, ANDROID).await.expect("opens");
+    core.device_stop(task, ANDROID).await.expect("stops");
+    assert!(!record(&fx, task, ANDROID).exists());
+    assert_eq!(
+        display_kept(&fx, task).as_deref(),
+        Some("pane"),
+        "kept past its record, for the snapshot"
+    );
+
+    let in_a_window = Settings {
+        android_display: AndroidDisplay::Window,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&in_a_window).expect("saves");
+    let state = core.device_state(task, ANDROID).expect("reads");
+    assert!(
+        state.windowed,
+        "the settings', not the last start's: {state:?}"
+    );
+    let next = another_core(&fx, &kit);
+    assert!(next.device_state(task, ANDROID).expect("reads").windowed);
+    assert_eq!(
+        display_kept(&fx, task).as_deref(),
+        Some("pane"),
+        "only read"
+    );
+}
+
+#[tokio::test]
+async fn a_display_written_for_another_process_than_the_records_says_nothing_of_what_runs() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    let running = open(&core, task, ANDROID).await.expect("opens");
+    assert!(!running.windowed, "{running:?}");
+    let pid = emulator_pid(&fx, task);
+    let kept = std::fs::read_to_string(display_file(&fx, task)).expect("written");
+    assert!(kept.starts_with(&format!("{pid}\n")), "{kept}");
+
+    // As if an older Swarmed, which writes none, had started it since: in a window, as far as
+    // anyone knows, and so not drawn in the pane.
+    let another = kept.replacen(&format!("{pid}\n"), "1\n", 1);
+    std::fs::write(display_file(&fx, task), another).expect("test setup");
+    let state = core.device_state(task, ANDROID).expect("reads");
+    assert!(state.running && state.windowed, "{state:?}");
+    std::fs::write(display_file(&fx, task), &kept).expect("test setup");
+    assert!(!core.device_state(task, ANDROID).expect("reads").windowed);
+    core.device_stop(task, ANDROID).await.expect("stops");
+}
+
 #[tokio::test]
 async fn a_device_that_would_not_start_says_why_and_leaves_nothing_running() {
     let fx = fixture();
@@ -1525,6 +1595,7 @@ async fn removing_the_task_stops_its_devices_and_deletes_them() {
     let udid = udid.expect("a UDID");
     open(&core, task, ANDROID).await.expect("opens");
     let process = emulator_pid(&fx, task);
+    assert!(display_file(&fx, task).exists(), "how it was started");
 
     let options = RemoveOptions {
         force: true,
@@ -1538,6 +1609,7 @@ async fn removing_the_task_stops_its_devices_and_deletes_them() {
     assert_eq!(simulator_state(&kit, &udid), None, "deleted");
     assert!(gone(process).await);
     assert!(!fx.paths.device(task).exists());
+    assert!(!display_file(&fx, task).exists(), "gone with its folder");
     assert!(!record(&fx, task, IOS).exists());
     assert!(!record(&fx, task, ANDROID).exists());
     for platform in [IOS, ANDROID] {

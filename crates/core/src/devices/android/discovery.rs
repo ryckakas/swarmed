@@ -12,6 +12,12 @@
 //!   its console's `kill` or a SIGTERM; a SIGKILL leaves it behind. Started without `-grpc`, as
 //!   in a window of its own, or with its gRPC port taken on both loopback addresses, it writes
 //!   none.
+//! - **Only one written since its process started is read**: one left behind by a killed
+//!   emulator names that one's gRPC and token, and its process id comes round again sooner or
+//!   later, perhaps to the next emulator, which writes its own over it only once it listens.
+//!   The start is the one `ps` gives (`stacks::started_at`), to the second and rounded down,
+//!   so a file written by the process itself is never older; the claim and the Device pane
+//!   both read through it ([`Discovery::read`]).
 //! - **Where.** On macOS `~/Library/Caches/TemporaryItems/avd/running` (seen). On Linux, from
 //!   the emulator's help and the tools that read it, not seen: `$XDG_RUNTIME_DIR/avd/running`,
 //!   else `/run/user/<uid>/avd/running`, else `~/.android/avd/running`, else
@@ -27,6 +33,9 @@
 use std::fmt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use crate::stacks;
 
 /// Where a running emulator's gRPC listens, on `127.0.0.1`, and the token it asks for.
 pub(in crate::devices) struct Endpoint {
@@ -57,7 +66,9 @@ pub(super) struct Discovery {
 
 impl Discovery {
     /// The endpoint the emulator `pid` wrote down in the first of the folders that holds its
-    /// discovery file, the owner's, if that file names a gRPC port and a token.
+    /// discovery file, the owner's, if that file names a gRPC port and a token and was written
+    /// since the process started: one older was left by an emulator killed before this one
+    /// was given its process id, and names that one's gRPC.
     pub(super) fn read(&self, pid: u32) -> Option<Endpoint> {
         let name = format!("pid_{pid}.ini");
         let owned = |file: &PathBuf| {
@@ -65,8 +76,26 @@ impl Discovery {
             meta.is_some_and(|meta| self.owner.is_none_or(|owner| owner == meta.uid()))
         };
         let file = self.dirs.iter().map(|dir| dir.join(&name)).find(owned)?;
+        let written = file.metadata().and_then(|meta| meta.modified()).ok()?;
+        if written < started(pid)? {
+            return None;
+        }
         parse(&std::fs::read_to_string(file).ok()?)
     }
+}
+
+/// When the process `pid` started, if it runs, as `ps` words it (`stacks::started_at`): to
+/// the second, rounded down.
+fn started(pid: u32) -> Option<SystemTime> {
+    started_from(&stacks::started_at(pid)?)
+}
+
+/// The time `ps`'s `lstart` words in the C locale and UTC, as `Wed Dec  2 11:38:07 2026`.
+fn started_from(words: &str) -> Option<SystemTime> {
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let parsed = jiff::fmt::strtime::parse("%a %b %d %H:%M:%S %Y %z", format!("{words} +0000"));
+    let seconds = parsed.ok()?.to_timestamp().ok()?.as_second();
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(u64::try_from(seconds).ok()?))
 }
 
 /// The owner of `path`, if it can be read.
@@ -170,25 +199,67 @@ mod tests {
         let (first, second) = (root.path().join("one"), root.path().join("two"));
         std::fs::create_dir_all(&first).expect("makes");
         std::fs::create_dir_all(&second).expect("makes");
-        std::fs::write(second.join("pid_42.ini"), WRITTEN).expect("writes");
+        // A process that runs, for its start to be asked: this one.
+        let me = std::process::id();
+        let file = format!("pid_{me}.ini");
+        std::fs::write(second.join(&file), WRITTEN).expect("writes");
         let mut discovery = Discovery {
             dirs: vec![first.clone(), second],
             owner: owner_of(root.path()),
         };
-        assert_eq!(discovery.read(42).map(|found| found.port), Some(8554));
-        assert!(discovery.read(43).is_none(), "another process's");
+        assert_eq!(discovery.read(me).map(|found| found.port), Some(8554));
+        assert!(discovery.read(me + 1).is_none(), "another process's");
         discovery.owner = owner_of(root.path()).map(|own| own + 1);
-        assert!(discovery.read(42).is_none(), "another user's");
+        assert!(discovery.read(me).is_none(), "another user's");
         discovery.owner = None;
         assert!(
-            discovery.read(42).is_some(),
+            discovery.read(me).is_some(),
             "anyone's where the owner is not known"
         );
-        std::fs::write(first.join("pid_42.ini"), "grpc.port=8556\n").expect("writes");
+        std::fs::write(first.join(&file), "grpc.port=8556\n").expect("writes");
         assert!(
-            discovery.read(42).is_none(),
+            discovery.read(me).is_none(),
             "the first that holds it is read"
         );
+    }
+
+    #[test]
+    fn a_file_older_than_its_process_was_left_by_another_with_its_id_and_is_not_read() {
+        let root = tempfile::tempdir().expect("a folder");
+        let me = std::process::id();
+        let file = root.path().join(format!("pid_{me}.ini"));
+        std::fs::write(&file, WRITTEN).expect("writes");
+        let discovery = Discovery {
+            dirs: vec![root.path().to_path_buf()],
+            owner: owner_of(root.path()),
+        };
+        assert!(discovery.read(me).is_some(), "written since it started");
+        let started = started(me).expect("this process runs");
+        let opened = std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .expect("opens");
+        let before = started - Duration::from_secs(1);
+        opened.set_modified(before).expect("dates it");
+        assert!(discovery.read(me).is_none(), "left by one killed before");
+        opened.set_modified(started).expect("dates it");
+        assert!(discovery.read(me).is_some(), "in the second it started");
+        assert!(started <= SystemTime::now());
+    }
+
+    #[test]
+    fn a_start_is_read_from_ps_words_as_utc() {
+        let at = |rfc: &str| {
+            let seconds = rfc.parse::<jiff::Timestamp>().expect("a time").as_second();
+            SystemTime::UNIX_EPOCH
+                + Duration::from_secs(u64::try_from(seconds).expect("after 1970"))
+        };
+        let read = started_from("Wed Dec  2 11:38:07 2026");
+        assert_eq!(read, Some(at("2026-12-02T11:38:07Z")));
+        let read = started_from("Tue Dec 22 09:05:00 2026\n");
+        assert_eq!(read, Some(at("2026-12-22T09:05:00Z")));
+        assert_eq!(started_from("22.12.2026 09:05"), None, "other words");
+        assert_eq!(started_from(""), None);
     }
 
     #[test]
