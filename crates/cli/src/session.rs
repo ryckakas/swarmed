@@ -266,7 +266,8 @@ pub(crate) enum SessionCommand {
         auth: AuthMode,
     },
     /// Let a session a usage limit stopped go on by itself when the limit resets: a message is
-    /// sent to it then, as if typed. The app sends it, so it has to be open by then.
+    /// sent to it then, as if typed. The Swarmed that keeps house (the app or swarmed serve)
+    /// sends it, so one has to run by then.
     ContinueAtReset {
         id: i64,
         /// Cancel it instead: the session no longer goes on by itself.
@@ -1085,9 +1086,12 @@ fn continues(at: i64, now: i64) -> String {
     let when = if at > now {
         format!("in {}", span(at - now))
     } else {
-        "as soon as the app looks".to_string()
+        "as soon as the Swarmed that keeps house looks".to_string()
     };
-    format!("goes on by itself {when}, when the usage limit resets: the app sends it")
+    format!(
+        "goes on by itself {when}, when the usage limit resets: the Swarmed that keeps house \
+         (the app or swarmed serve) sends it"
+    )
 }
 
 /// The lines a session's history is shown as. Claude Code says what it loaded at the start of

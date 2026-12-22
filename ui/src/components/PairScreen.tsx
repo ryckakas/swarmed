@@ -130,7 +130,9 @@ export function PairScreen({ link }: { link: RemoteLink }) {
                 </h1>
                 <p className="pair-hint">
                     In Swarmed on the Mac, open Settings → Remote access and choose Pair a device.
-                    Type the code it shows, or open its address on this device.
+                    Where <code>swarmed serve</code> serves without the app, run{" "}
+                    <code>swarmed device pair</code> in a terminal there. Type the code you are
+                    given, or open its address on this device.
                 </p>
                 <label className="pair-field">
                     <span>Code</span>
