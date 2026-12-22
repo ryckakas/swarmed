@@ -1,0 +1,646 @@
+//! What a browser elsewhere may call: the commands served, each as the app's own in
+//! `crates/app/src/commands.rs`, and those never served, by why.
+//!
+//! - **By the app's names and arguments.** Each command takes the arguments
+//!   `ui/src/api/tauri.ts` sends (`commandsOver`), in camelCase as Tauri takes them, and makes
+//!   the same one call of the core as the app's command of that name. A test calls each over
+//!   HTTP as the app's tests do over IPC, and another holds every name `tauri.ts` invokes to
+//!   one list here or the other.
+//! - **Run as the app runs it.** A plain `#[tauri::command]` runs on the app's main thread, one
+//!   at a time in the order they came, with no Tokio runtime: here on [`Ordered`]'s thread,
+//!   and `GET /api` says it is ordered, so that `http.ts` sends the next only once it is
+//!   answered. A `#[tauri::command(async)]` runs on Tokio's blocking threads, and an `async fn`
+//!   on the runtime, each in a task of its own: a client gone does not cut one short.
+//! - **Served in this step** is what reads and answers a conversation from a browser: the
+//!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping
+//!   a turn, and starting a task or a session. A task's hook lines go to every event stream
+//!   (`events.rs`), as the app emits them to every window.
+//! - **Refused words:** arguments a command does not take are `400`; a command the core
+//!   refused is `422` with the core's words, which the window shows as it shows the app's
+//!   `CommandError`; one that failed outright is `500`.
+
+use std::collections::BTreeMap;
+
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use hyper::StatusCode;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use swarmed_core::agent::{Auth, Effort, Supervision};
+use swarmed_core::{
+    AccountChoice, Attached, Core, EnvironmentChoice, FirstSession, NewTaskOptions, ROLES,
+    SessionOptions, SessionSettings, SiteChoice, TrackerIssue, hooks,
+};
+
+use crate::events::HookLine;
+use crate::ordered::Ordered;
+use crate::server::Hooks;
+
+/// Why a command was not run, or failed, as a browser is told.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub(crate) status: StatusCode,
+    pub(crate) message: String,
+}
+
+impl Refusal {
+    /// A command that failed outright, such as by a panic.
+    pub(crate) fn failed(command: &str) -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: format!("`{command}` failed on the Mac."),
+        }
+    }
+}
+
+impl From<swarmed_core::Error> for Refusal {
+    fn from(error: swarmed_core::Error) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            message: error.to_string(),
+        }
+    }
+}
+
+/// What a command answers: its result as JSON, `null` for none.
+pub(crate) type Answer = Result<Value, Refusal>;
+
+/// A command running on the runtime.
+pub(crate) type Pending = Pin<Box<dyn Future<Output = Answer> + Send>>;
+
+/// How a command runs, as the app runs the command of its name.
+pub(crate) enum Run {
+    /// A plain `#[tauri::command]`: in order, on the thread with no runtime.
+    Ordered(fn(&Arc<Core>, Value) -> Answer),
+    /// A `#[tauri::command(async)]`: on a blocking thread.
+    Blocking(fn(&Arc<Core>, Value) -> Answer),
+    /// An `async fn` command: on the runtime.
+    Awaited(fn(Arc<Core>, Hooks, Value) -> Pending),
+}
+
+/// A command a browser elsewhere may call.
+pub(crate) struct Command {
+    pub(crate) name: &'static str,
+    run: Run,
+}
+
+impl Command {
+    /// Whether it runs in order, after the one before it has answered.
+    pub(crate) const fn ordered(&self) -> bool {
+        matches!(self.run, Run::Ordered(_))
+    }
+}
+
+/// The command served by this name, if it is.
+pub(crate) fn served(name: &str) -> Option<&'static Command> {
+    SERVED.iter().find(|command| command.name == name)
+}
+
+/// Runs `command` on `core` with `arguments`, as the app would.
+pub(crate) async fn run(
+    command: &'static Command,
+    core: Arc<Core>,
+    ordered: &Ordered,
+    hooks: &Hooks,
+    arguments: Value,
+) -> Answer {
+    let failed = || Refusal::failed(command.name);
+    match command.run {
+        Run::Ordered(call) => ordered.run(move || call(&core, arguments), failed).await,
+        Run::Blocking(call) => tokio::task::spawn_blocking(move || call(&core, arguments))
+            .await
+            .unwrap_or_else(|_| Err(failed())),
+        Run::Awaited(call) => tokio::spawn(call(core, hooks.clone(), arguments))
+            .await
+            .unwrap_or_else(|_| Err(failed())),
+    }
+}
+
+/// Reads a command's arguments as `A`.
+fn taken<A: DeserializeOwned>(arguments: Value) -> Result<A, Refusal> {
+    serde_json::from_value(arguments).map_err(|error| Refusal {
+        status: StatusCode::BAD_REQUEST,
+        message: format!("invalid arguments: {error}"),
+    })
+}
+
+/// A command's result as JSON.
+fn given<T: Serialize>(result: swarmed_core::Result<T>) -> Answer {
+    let result = result?;
+    serde_json::to_value(result).map_err(|error| Refusal {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        message: error.to_string(),
+    })
+}
+
+/// Reads the arguments as `A`, calls `call` with them, and gives its result.
+fn answer<A: DeserializeOwned, T: Serialize>(
+    arguments: Value,
+    call: impl FnOnce(A) -> swarmed_core::Result<T>,
+) -> Answer {
+    given(call(taken(arguments)?))
+}
+
+/// The same for a command that runs on the runtime.
+fn awaited<A, T, F>(arguments: Value, call: impl FnOnce(A) -> F + Send + 'static) -> Pending
+where
+    A: DeserializeOwned + Send + 'static,
+    T: Serialize,
+    F: Future<Output = swarmed_core::Result<T>> + Send + 'static,
+{
+    Box::pin(async move { given(call(taken(arguments)?).await) })
+}
+
+/// A hook's lines for task `task` of `project`, sent to every event stream, as the app's
+/// `hook_sink` emits them to every window. Nobody listening is no reason to fail the hook.
+fn hook_sink(hooks: Hooks, project: String, task: String) -> impl Fn(&str) + Send + Sync {
+    move |line| {
+        let line = HookLine {
+            project: project.clone(),
+            task: task.clone(),
+            line: line.to_owned(),
+        };
+        hooks.send(line).ok();
+    }
+}
+
+// The arguments of the commands, each as `tauri.ts` sends it, in camelCase as Tauri takes them.
+// Several commands take the same. What is inside one argument keeps its own names, as in the app.
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Nothing {}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfProject {
+    project: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfTask {
+    project: String,
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfSession {
+    id: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaybeOfSession {
+    id: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EffortOf {
+    agent: String,
+    model: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Search {
+    query: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Find {
+    words: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClosedIn {
+    project: String,
+    task: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Descendants {
+    id: i64,
+    closed: bool,
+}
+
+/// A message with what it points at besides its words: none of each left out.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Message {
+    id: i64,
+    text: String,
+    files: Option<Vec<PathBuf>>,
+    sessions: Option<Vec<i64>>,
+    github: Option<Vec<u64>>,
+    elements: Option<Vec<u64>>,
+}
+
+impl Message {
+    fn attached(&self) -> Attached {
+        Attached {
+            files: self.files.clone().unwrap_or_default(),
+            sessions: self.sessions.clone().unwrap_or_default(),
+            github: self.github.clone().unwrap_or_default(),
+            elements: self.elements.clone().unwrap_or_default(),
+        }
+    }
+}
+
+/// A queued message changed: its number, and the message as it is now.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueEdit {
+    message: u64,
+    #[serde(flatten)]
+    edited: Message,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Queued {
+    id: i64,
+    message: u64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Allow {
+    id: i64,
+    request_id: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Deny {
+    id: i64,
+    request_id: String,
+    reason: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answering {
+    id: i64,
+    request_id: String,
+    answers: BTreeMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommandAnswers {
+    id: i64,
+    request_id: String,
+    answers: Option<BTreeMap<String, String>>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigAnswer {
+    request_id: String,
+    accepted: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SiteAnswer {
+    session_id: i64,
+    request_id: String,
+    choice: SiteChoice,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Configure {
+    id: i64,
+    how: Running,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewSession {
+    project: String,
+    task: String,
+    agent: Option<String>,
+    role: Option<String>,
+    how: Running,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NameFor {
+    project: String,
+    prompt: String,
+    agent: Option<String>,
+    account: Option<AccountChoice>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewTask {
+    project: String,
+    name: String,
+    branch: Option<String>,
+    environment: Option<EnvironmentChoice>,
+    account: Option<AccountChoice>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartTask {
+    project: String,
+    name: String,
+    start: Start,
+}
+
+/// What a session runs with, as the UI chooses it: `Running` of the app's `commands.rs`, with
+/// its field names, which Tauri does not change inside an argument.
+#[derive(serde::Deserialize)]
+struct Running {
+    model: Option<String>,
+    supervision: Supervision,
+    effort: Option<Effort>,
+    #[serde(default)]
+    fast: bool,
+    #[serde(default)]
+    compact_window: Option<u64>,
+}
+
+/// How a task is started from a prompt: `Start` of the app's `commands.rs`.
+#[derive(serde::Deserialize)]
+struct Start {
+    branch: Option<String>,
+    environment: Option<EnvironmentChoice>,
+    #[serde(default)]
+    account: Option<AccountChoice>,
+    agent: Option<String>,
+    #[serde(default)]
+    role: Option<String>,
+    how: Running,
+    title: Option<String>,
+    prompt: String,
+    #[serde(default)]
+    files: Vec<PathBuf>,
+    #[serde(default)]
+    images: Vec<String>,
+    #[serde(default)]
+    sessions: Vec<i64>,
+    #[serde(default)]
+    github: Vec<u64>,
+    #[serde(default)]
+    issue: Option<u64>,
+    #[serde(default)]
+    tracker_issue: Option<TrackerIssue>,
+    #[serde(default)]
+    pull: Option<u64>,
+}
+
+impl Running {
+    fn settings(self) -> SessionSettings {
+        SessionSettings {
+            model: self.model,
+            supervision: self.supervision,
+            effort: self.effort,
+            fast: self.fast,
+            compact_window: self.compact_window,
+        }
+    }
+
+    fn options(self, agent: Option<String>, role: Option<String>) -> SessionOptions {
+        SessionOptions {
+            agent,
+            title: None,
+            model: self.model,
+            supervision: self.supervision,
+            effort: self.effort,
+            fast: self.fast,
+            role,
+            interactive: false,
+            account: AccountChoice::Default,
+        }
+    }
+}
+
+/// Makes a task as the app's `task_new` does: a name that is taken gives way to the first
+/// free one, which the task returned has, and no environment or account named is the project's
+/// default.
+async fn task_new(core: Arc<Core>, hooks: Hooks, asked: NewTask) -> Answer {
+    let NewTask {
+        project,
+        name,
+        branch,
+        environment,
+        account,
+    } = asked;
+    let options = NewTaskOptions {
+        existing_branch: branch.as_deref(),
+        from: None,
+        at: None,
+        environment: environment.unwrap_or_default(),
+        account: account.unwrap_or_default(),
+        free_name: true,
+        issue: None,
+        tracker_issue: None,
+        pull: None,
+    };
+    let sink = hook_sink(hooks, project.clone(), name.clone());
+    given(core.task_new(&project, &name, options, &sink).await)
+}
+
+/// Starts a task from a prompt as the app's `task_start` does: the task and its first session
+/// are made and returned while the setup goes on without anybody waiting for it.
+async fn task_start(core: Arc<Core>, hooks: Hooks, asked: StartTask) -> Answer {
+    let StartTask {
+        project,
+        name,
+        start,
+    } = asked;
+    let Start {
+        branch,
+        environment,
+        account,
+        agent,
+        role,
+        how,
+        title,
+        prompt,
+        files,
+        images,
+        sessions,
+        github,
+        issue,
+        tracker_issue,
+        pull,
+    } = start;
+    let options = NewTaskOptions {
+        existing_branch: branch.as_deref(),
+        from: None,
+        at: None,
+        environment: environment.unwrap_or_default(),
+        account: account.unwrap_or_default(),
+        free_name: true,
+        issue,
+        tracker_issue,
+        pull,
+    };
+    let first = FirstSession {
+        options: SessionOptions {
+            title,
+            ..how.options(agent, role)
+        },
+        prompt,
+        files,
+        sessions,
+        github,
+        images,
+    };
+    let sink = hook_sink(hooks, project.clone(), name.clone());
+    let starting = core.task_start(&project, &name, options, first, Auth::default(), &sink);
+    given(starting.await.map(|(started, _going)| started))
+}
+
+/// Every command served, by the name the UI calls it.
+#[rustfmt::skip]
+pub(crate) static SERVED: &[Command] = &[
+    // What the window reads.
+    Command { name: "overview", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.overview())) },
+    Command { name: "agents", run: Run::Blocking(|core, a| answer(a, |_: Nothing| Ok(core.agents()))) },
+    Command { name: "roles", run: Run::Ordered(|_, a| answer(a, |_: Nothing| Ok(ROLES.to_vec()))) },
+    Command { name: "accounts", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.accounts())) },
+    Command { name: "account_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.account_default(&a.project))) },
+    Command { name: "settings", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.settings())) },
+    Command { name: "config_problems", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.config_problems())) },
+    Command { name: "custom_layout", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.custom_layout())) },
+    Command { name: "stylesheet", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.stylesheet())) },
+    Command { name: "terminal_config", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.terminal_config())) },
+    Command { name: "templates", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.templates())) },
+    Command { name: "account_usages", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.account_usages())) },
+    Command { name: "effort_default", run: Run::Blocking(|core, a| answer(a, |a: EffortOf| core.effort_default(&a.agent, a.model.as_deref()))) },
+    Command { name: "agent_setups", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.agent_setups())) },
+    Command { name: "environments", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environments(&a.project))) },
+    Command { name: "environment_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environment_default(&a.project))) },
+    Command { name: "branch_choices", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfProject| async move { core.branch_choices(&a.project).await })) },
+    Command { name: "task_setup_log", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_setup_log(&a.project, &a.name))) },
+    Command { name: "session_events", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_events(a.id))) },
+    Command { name: "session_queue", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_queue(a.id))) },
+    Command { name: "session_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_reachable(a.id))) },
+    Command { name: "project_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.project_reachable(&a.project))) },
+    Command { name: "slash_commands", run: Run::Blocking(|core, a| answer(a, |a: MaybeOfSession| core.slash_commands(a.id))) },
+    Command { name: "status_line", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfSession| async move { core.status_line(a.id).await })) },
+    Command { name: "sessions_search", run: Run::Blocking(|core, a| answer(a, |a: Search| core.sessions_search(&a.query))) },
+    Command { name: "find", run: Run::Blocking(|core, a| answer(a, |a: Find| core.find(&a.words))) },
+    Command { name: "sessions_closed", run: Run::Blocking(|core, a| answer(a, |a: ClosedIn| core.sessions_closed(&a.project, &a.task))) },
+    Command { name: "session_descendants", run: Run::Blocking(|core, a| answer(a, |a: Descendants| core.session_descendants(a.id, a.closed))) },
+    // Sending, and the queue.
+    Command { name: "session_send", run: Run::Awaited(|core, _, a| awaited(a, move |a: Message| async move { core.session_message(a.id, &a.text, &a.attached(), Auth::default()) })) },
+    Command { name: "session_enqueue", run: Run::Ordered(|core, a| answer(a, |a: Message| core.session_enqueue_message(a.id, &a.text, &a.attached()))) },
+    Command { name: "session_queue_edit", run: Run::Ordered(|core, a| answer(a, |a: QueueEdit| core.session_queue_edit_message(a.edited.id, a.message, &a.edited.text, &a.edited.attached()))) },
+    Command { name: "session_queue_hold", run: Run::Ordered(|core, a| answer(a, |a: Queued| core.session_queue_hold(a.id, a.message))) },
+    Command { name: "session_queue_let_go", run: Run::Ordered(|core, a| answer(a, |a: Queued| core.session_queue_let_go(a.id, a.message))) },
+    Command { name: "session_send_queued", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfSession| async move { core.session_resume_queue(a.id, Auth::default()) })) },
+    Command { name: "session_send_now", run: Run::Awaited(|core, _, a| awaited(a, move |a: Queued| async move { core.session_send_now(a.id, a.message, Auth::default()) })) },
+    Command { name: "session_message_now", run: Run::Awaited(|core, _, a| awaited(a, move |a: Message| async move { core.session_message_now(a.id, &a.text, &a.attached(), Auth::default()) })) },
+    Command { name: "session_tell_now", run: Run::Ordered(|core, a| answer(a, |a: Queued| core.session_tell_now(a.id, a.message))) },
+    Command { name: "session_mark_read", run: Run::Ordered(|core, a| answer(a, |a: OfSession| core.session_mark_read(a.id))) },
+    // Permission requests and questions.
+    Command { name: "session_allow", run: Run::Ordered(|core, a| answer(a, |a: Allow| core.session_allow(a.id, &a.request_id))) },
+    Command { name: "session_deny", run: Run::Ordered(|core, a| answer(a, |a: Deny| core.session_deny(a.id, &a.request_id, &a.reason))) },
+    Command { name: "session_answer", run: Run::Ordered(|core, a| answer(a, |a: Answering| core.session_answer(a.id, &a.request_id, a.answers))) },
+    Command { name: "session_command_answer", run: Run::Awaited(|core, _, a| awaited(a, move |a: CommandAnswers| async move { core.session_command_answer(a.id, &a.request_id, a.answers, Auth::default()) })) },
+    Command { name: "config_answer", run: Run::Ordered(|core, a| answer(a, |a: ConfigAnswer| core.config_answer(&a.request_id, a.accepted))) },
+    Command { name: "browser_site_answer", run: Run::Awaited(|core, _, a| awaited(a, move |a: SiteAnswer| async move { core.browser_site_answer(a.session_id, &a.request_id, a.choice).await })) },
+    // Stopping a turn, and how a session runs.
+    Command { name: "session_interrupt", run: Run::Ordered(|core, a| answer(a, |a: OfSession| core.session_interrupt(a.id))) },
+    Command { name: "session_configure", run: Run::Ordered(|core, a| answer(a, |a: Configure| core.session_configure(a.id, &a.how.settings()))) },
+    // Starting a session or a task.
+    Command { name: "session_new", run: Run::Ordered(|core, a| answer(a, |a: NewSession| core.session_new(&a.project, &a.task, &a.how.options(a.agent, a.role)))) },
+    Command { name: "task_name_for", run: Run::Awaited(|core, _, a| awaited(a, move |a: NameFor| async move { core.task_name_for(&a.project, &a.prompt, a.agent.as_deref(), &a.account.unwrap_or_default()).await })) },
+    Command { name: "task_new", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_new(core, hooks, taken(a)?).await })) },
+    Command { name: "task_start", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_start(core, hooks, taken(a)?).await })) },
+    Command { name: "task_setup", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup(&a.project, &a.name, Some(Auth::default()), &hooks::discard).await })) },
+    Command { name: "task_setup_stop", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup_stop(&a.project, &a.name).await })) },
+    Command { name: "task_start_anyway", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_start_anyway(&a.project, &a.name, &Auth::default()) })) },
+];
+
+/// Every command `tauri.ts` invokes that is never served to a browser elsewhere, by why. A
+/// test holds this list and [`SERVED`] to what `tauri.ts` invokes: neither misses one, holds
+/// one it does not invoke, or one the other holds.
+#[rustfmt::skip]
+pub(crate) const NOT_SERVED: &[&str] = &[
+    // Opens something on the Mac's screen, where nobody may be to see it.
+    "builtin_mcp_open", "memory_open", "stylesheet_open", "task_open_editor", "task_open_terminal",
+    "task_open_file", "task_open_url", "task_change_open", "session_turn_open", "task_pull_open",
+    "cloud_task_open", "session_image_open", "open_link", "links_waiting", "notify_try",
+    "session_window_open", "session_window_forward", "session_window_draft",
+    "session_window_dock", "session_show", "session_windows", "dictation_available",
+    "dictation_languages", "dictation_start", "dictation_stop", "update_state", "update_check",
+    "update_restart",
+    // Agents' HTML and images, which need an origin of their own first (#714's next step).
+    "view_put", "view_open", "app_put", "session_app_call", "session_image",
+    "session_images_keep", "session_worktree_image", "attachments_root",
+    // Terminals, the task's browser and its device: a shell and a Chrome as the user, behind a
+    // setting of their own to come (#714).
+    "terminal_open", "terminal_write", "terminal_resize", "claude_terminal_open",
+    "claude_terminal_write", "claude_terminal_resize", "claude_terminal_close",
+    "helper_terminal_open", "browser_setup", "browser_install", "browser_state", "browser_open",
+    "browser_stop", "browser_show", "browser_hide", "browser_raise", "browser_mouse",
+    "browser_key", "browser_text", "browser_go", "browser_tab_new", "browser_tab_close",
+    "browser_dialog", "browser_console", "browser_pick", "browser_pick_end", "session_elements",
+    "browser_sites", "browser_site_add", "browser_site_remove", "device_choices", "device_state",
+    "device_open", "device_stop", "device_show", "device_hide", "device_touch", "device_key",
+    "device_text", "device_wheel",
+    // The user's alone, or what widens what agents or devices may do: keys and secrets, sign-ins,
+    // the settings, MCP servers, agents' setup, what styles the window, notes, and pairing.
+    "api_keys", "set_api_key", "delete_api_key", "project_secrets", "set_project_secret",
+    "delete_project_secret", "config_answer_secret", "tracker_sign_ins", "tracker_sign_in_start",
+    "tracker_sign_in_finish", "tracker_sign_out", "jira_sites", "set_settings", "mcp_servers",
+    "mcp_save", "mcp_remove", "builtin_mcp_servers", "builtin_mcp_check", "builtin_mcp_install",
+    "builtin_mcp_turn_on", "builtin_mcp_turn_off", "builtin_mcp_remove_registration",
+    "builtin_mcp_restart_sessions", "builtin_mcp_trash_old", "agent_install", "agent_configure",
+    "agent_models_refresh", "claude_models_refresh", "agent_default_model", "openrouter_models",
+    "stylesheet_save", "stylesheet_accept", "stylesheet_left_out", "custom_layout_save",
+    "terminal_config_save", "note", "set_note", "remote_status", "pairing_start",
+    "pairing_devices", "pairing_revoke",
+    // Not offered yet: repositories, tasks and sessions beyond reading and answering, git and
+    // pull requests, reviews, issues, schedules and watches, actions, the cloud, and the rest.
+    "usage", "cleanup", "cleanup_clean", "cleanup_run", "costs", "analytics", "snapshots",
+    "snapshot_save", "snapshot_remove", "actions", "action_save", "action_move", "action_remove",
+    "action_run", "action_run_stop", "action_run_output", "template_save", "template_move",
+    "template_remove", "schedules", "schedule_add", "schedule_edit", "schedule_pause",
+    "schedule_remove", "schedule_run_now", "watches", "watch_add", "watch_edit", "watch_pause",
+    "watch_remove", "project_add", "group_add", "project_remove", "project_move", "task_move",
+    "session_move", "cloud_task_move", "project_pin", "project_mute", "task_pin", "session_pin",
+    "task_highlight", "session_highlight", "session_snooze", "task_remove", "task_done",
+    "task_descendants_elsewhere", "task_undone", "cloud_delegate", "cloud_delegate_conversation",
+    "cloud_tasks", "cloud_task_forget", "cloud_task_diff", "cloud_task_apply", "stack_start",
+    "stack_stop", "stack_log", "skills", "skill_body", "skill_save", "skill_remove",
+    "skill_share", "environment_save", "environment_remove", "environment_set_default",
+    "account_add", "account_remove", "account_set_default", "task_unpublished",
+    "task_pull_message", "task_commit_message", "task_commit", "task_push", "task_switch",
+    "task_pull_draft", "task_pull_create", "task_pull", "task_pull_link_siblings",
+    "task_pull_failure", "task_pull_check_summaries", "task_pull_fixes", "task_pull_resume",
+    "project_issues", "project_issue", "task_issue", "project_issue_source",
+    "project_issue_source_set", "memories", "memory", "project_review_list",
+    "project_review_pull", "project_review_head", "project_review_send", "project_review_reply",
+    "project_review_viewed", "project_review_work", "project_review_guide",
+    "project_review_guide_write", "project_merge_rules", "task_pull_merge",
+    "task_pull_auto_merge_off", "task_pull_reviewers", "task_pull_ask_review", "task_changes",
+    "task_diff", "task_line_authors", "session_turns", "session_turn_changes",
+    "session_turn_diff", "task_change_version", "session_turn_version", "session_rewind_check",
+    "session_rewind", "session_files_put_back", "task_files", "task_file", "branch_example",
+    "notify_sounds", "session_fork", "session_fork_into", "outside_sessions", "session_take_in",
+    "session_side_question", "session_side_keep", "session_side_stop", "project_github_items",
+    "project_github_read", "session_export", "task_background", "session_stop_background",
+    "session_send_to_background", "session_background_output", "session_set_agent",
+    "session_usage_refresh", "session_remote_control", "session_continue_at_reset",
+    "session_continue_cancel", "session_go_on", "session_rename", "session_set_parent",
+    "session_set_role", "session_mark", "session_close", "session_delete", "session_reopen",
+];

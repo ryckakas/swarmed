@@ -1999,6 +1999,8 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["device_idle_minutes"] = json!(30);
     expected["android_quick_boot"] = json!(false);
     expected["android_display"] = json!("pane");
+    expected["remote_access"] = json!(false);
+    expected["remote_port"] = json!(24287);
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
@@ -5223,4 +5225,43 @@ fn a_window_that_goes_takes_its_dictation_with_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(stopped.exists(), "the run stopped with its window");
+}
+
+#[test]
+fn the_ui_can_say_where_swarmed_is_reached_and_pair_list_and_revoke_a_device() {
+    let app = app();
+    // Off by default, on loopback first, whatever Tailscale says on this machine.
+    let status = app.ok("remote_status", json!({}));
+    assert_eq!(
+        (&status["on"], &status["port"], &status["elsewhere"]),
+        (&json!(false), &json!(24287), &json!(false))
+    );
+    assert_eq!(status["addresses"][0], "http://127.0.0.1:24287");
+
+    let started = app.ok("pairing_start", json!({}));
+    let code = started["code"].as_str().expect("a code");
+    assert_eq!(code.len(), 8);
+    assert!(started["expires_at"].is_i64(), "{started}");
+    assert_eq!(app.ok("pairing_devices", json!({})), json!([]));
+    // Redeemed as a browser elsewhere redeems it, through the server.
+    let redeemed = app
+        .window
+        .state::<Arc<Core>>()
+        .pairing_redeem(code, "Phone");
+    let (_token, device) = redeemed.expect("pairs");
+    let listed = app.ok("pairing_devices", json!({}));
+    assert_eq!(listed[0]["name"], "Phone");
+    assert_eq!(listed[0]["id"], device.id);
+
+    let revoke = json!({ "id": device.id });
+    assert_eq!(app.ok("pairing_revoke", revoke.clone()), json!([]));
+    let again = app
+        .invoke("pairing_revoke", revoke)
+        .expect_err("revoked already");
+    assert!(
+        again
+            .as_str()
+            .is_some_and(|said| said.contains("is not paired")),
+        "{again}"
+    );
 }

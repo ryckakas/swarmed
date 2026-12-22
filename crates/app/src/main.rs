@@ -22,7 +22,7 @@ mod windows;
 
 use std::borrow::Cow;
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
@@ -30,10 +30,11 @@ use swarmed_core::{
     VIEW_POLICY, follow_browsers, follow_devices, follow_others, follow_pulls, follow_put_away,
     follow_resets, follow_schedules, follow_watches, serve_tools,
 };
+use swarmed_serve::{Assets, follow_remote};
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
 use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
+use tauri::{AppHandle, AssetResolver, Builder, Emitter, Manager, Runtime};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -213,6 +214,23 @@ async fn devices_forwarded<R: Runtime>(mut bus: Receiver<DeviceEvent>, app: AppH
     }
 }
 
+/// Serves Swarmed to a browser on another device while the user has remote access on. Only
+/// the first Swarmed on the data does (`follow_remote`).
+fn serve_remote<R: Runtime>(core: Weak<Core>, app: &AppHandle<R>) {
+    let files = Arc::new(UiFiles(app.asset_resolver()));
+    drop(tauri::async_runtime::spawn(follow_remote(core, files)));
+}
+
+/// The UI's files as the window has them, for a browser on another device (`swarmed-serve`).
+struct UiFiles<R: Runtime>(AssetResolver<R>);
+
+impl<R: Runtime> Assets for UiFiles<R> {
+    fn get(&self, path: &str) -> Option<(Vec<u8>, String)> {
+        let asset = self.0.get(path.to_owned())?;
+        Some((asset.bytes, asset.mime_type))
+    }
+}
+
 /// What the host of an app's address starts with: `swarmed-view://app-<id>/`. Each app is
 /// served from a host of its own, so that no app shares an origin with another or a view.
 const APP_HOST: &str = "app-";
@@ -381,7 +399,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::device_stop, commands::session_window_open, commands::session_window_forward,
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
         commands::session_windows, commands::dictation_available, commands::dictation_languages,
-        commands::dictation_start, commands::dictation_stop,
+        commands::dictation_start, commands::dictation_stop, commands::remote_status, commands::pairing_start, commands::pairing_devices, commands::pairing_revoke,
     ])
 }
 
@@ -454,6 +472,7 @@ fn main() {
     let tidying = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
     let devicing = Arc::downgrade(&core);
+    let serving = Arc::downgrade(&core);
     let inboxing = Arc::downgrade(&core);
     let bus = core.subscribe();
     let terminals = core.subscribe_terminals();
@@ -510,6 +529,7 @@ fn main() {
                 app.handle().clone(),
             )));
             forward_devices(devices, app.handle().clone());
+            serve_remote(serving, app.handle());
             // Sessions that had Remote Control on can be reached from claude.ai again, without
             // anyone writing to them here first. Only the first Swarmed on the data does this.
             drop(tauri::async_runtime::spawn(async move {
@@ -524,16 +544,14 @@ fn main() {
                 app.set_menu(menu::build(app.handle())?)?;
                 app.on_menu_event(|app, event| menu::chosen(app, &event));
             }
-            drop(tauri::async_runtime::spawn(forward_terminals(
-                terminals,
-                app.handle().clone(),
-                TERMINAL_OUTPUT,
-            )));
-            drop(tauri::async_runtime::spawn(forward_terminals(
-                claude_terminals,
-                app.handle().clone(),
-                CLAUDE_TERMINAL_OUTPUT,
-            )));
+            let outputs = [
+                (terminals, TERMINAL_OUTPUT),
+                (claude_terminals, CLAUDE_TERMINAL_OUTPUT),
+            ];
+            for (output, event) in outputs {
+                let forwarding = forward_terminals(output, app.handle().clone(), event);
+                drop(tauri::async_runtime::spawn(forwarding));
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

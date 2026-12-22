@@ -1,0 +1,172 @@
+//! `GET /api/events`: the core's events, as the app passes them to its windows, streamed to a
+//! browser elsewhere as lines of JSON (`application/x-ndjson`), one object a line:
+//!
+//! - `{"session": SessionEvent}` for every event the core publishes (`Core::subscribe`);
+//! - `{"lagged": true}` when the browser fell so far behind that events were dropped, so that it
+//!   reads everything again, as the app's window does on `session-events-lagged`;
+//! - `{"hook": {project, task, line}}` for each line a task's hook printed as it was made
+//!   (`table.rs`);
+//! - `{"ping": <ms since 1970>}` at once and every [`PING_EVERY`], so that a link gone dead is
+//!   noticed on both ends.
+//!
+//! A streamed answer rather than a WebSocket: the token goes in the `Authorization` header as
+//! for every request, and no other crate is needed. **The token is checked again at each
+//! ping**: a device revoked while its stream is open is cut off within [`PING_EVERY`]. The
+//! stream ends too when the core goes, or the server stops.
+
+use std::sync::{Arc, Weak};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use http_body_util::BodyExt;
+use http_body_util::channel::{Channel, Sender};
+use hyper::body::{Bytes, Frame, SizeHint};
+use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::{Response, StatusCode};
+use serde::Serialize;
+use swarmed_core::{Core, SessionEvent};
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::task::JoinHandle;
+use tokio::time::{Interval, MissedTickBehavior};
+
+use crate::server::Body;
+
+/// How often a ping is sent, and the token checked again. More often in the tests, which
+/// wait for a stream to end.
+pub(crate) const PING_EVERY: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(15)
+};
+
+/// How many lines wait for a slow browser before the stream waits for it, and the core's
+/// events for the stream: then they lag, and the browser is told so.
+const LINES_KEPT: usize = 64;
+
+/// One line a task's hook printed, with the task it belongs to, as the app's `HookOutput`.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct HookLine {
+    pub(crate) project: String,
+    pub(crate) task: String,
+    pub(crate) line: String,
+}
+
+/// One line of the stream.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Line {
+    Session(Box<SessionEvent>),
+    Lagged(bool),
+    Hook(HookLine),
+    Ping(u64),
+}
+
+/// The stream of events for the device with `token`, with the hook lines `hooks` hears.
+pub(crate) fn stream(core: &Arc<Core>, token: String, hooks: Receiver<HookLine>) -> Response<Body> {
+    let (lines, body) = Channel::<Bytes>::new(LINES_KEPT);
+    let following = Following {
+        core: Arc::downgrade(core),
+        token,
+        events: core.subscribe(),
+        hooks,
+    };
+    let sending = tokio::spawn(send(following, lines));
+    let mut response = Response::new(Streamed { body, sending }.boxed());
+    *response.status_mut() = StatusCode::OK;
+    let ndjson = HeaderValue::from_static("application/x-ndjson");
+    response.headers_mut().insert(CONTENT_TYPE, ndjson);
+    response
+}
+
+/// What one stream follows.
+struct Following {
+    core: Weak<Core>,
+    token: String,
+    events: Receiver<SessionEvent>,
+    hooks: Receiver<HookLine>,
+}
+
+/// Sends every line `following` has to `lines` until the browser goes, the token is revoked,
+/// the core goes or the server stops.
+async fn send(mut following: Following, mut lines: Sender<Bytes>) {
+    let mut pings = tokio::time::interval(PING_EVERY);
+    pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    while let Some(line) = following.next(&mut pings).await {
+        if lines.send_data(encoded(&line)).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// `line` as it is sent: its JSON and a line feed.
+fn encoded(line: &Line) -> Bytes {
+    // A line of strings and numbers is always written; were it not, an empty line is sent.
+    let mut bytes = serde_json::to_vec(line).unwrap_or_default();
+    bytes.push(b'\n');
+    Bytes::from(bytes)
+}
+
+impl Following {
+    /// The next line, or none once the stream is to end.
+    async fn next(&mut self, pings: &mut Interval) -> Option<Line> {
+        tokio::select! {
+            event = self.events.recv() => match event {
+                Ok(event) => Some(Line::Session(Box::new(event))),
+                Err(RecvError::Lagged(_)) => Some(Line::Lagged(true)),
+                Err(RecvError::Closed) => None,
+            },
+            // A hook line missed is only a line less shown: the others are waited on.
+            Ok(hook) = self.hooks.recv() => Some(Line::Hook(hook)),
+            _ = pings.tick() => self.ping().await,
+        }
+    }
+
+    /// A ping, if the token is still a paired device's.
+    async fn ping(&self) -> Option<Line> {
+        let core = self.core.upgrade()?;
+        let token = self.token.clone();
+        let paired = tokio::task::spawn_blocking(move || core.paired_device(&token).is_some());
+        paired.await.ok()?.then(|| Line::Ping(now_ms()))
+    }
+}
+
+/// Milliseconds since 1970.
+fn now_ms() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
+/// The streamed body, which stops what fills it when it goes: once the connection ends, or
+/// the server stops, nothing more is read for a browser that is not there.
+struct Streamed {
+    body: Channel<Bytes>,
+    sending: JoinHandle<()>,
+}
+
+impl Drop for Streamed {
+    fn drop(&mut self) {
+        self.sending.abort();
+    }
+}
+
+impl hyper::body::Body for Streamed {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        std::pin::Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}

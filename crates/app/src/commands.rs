@@ -30,14 +30,14 @@ use swarmed_core::{
     IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened,
     McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
     ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions,
-    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
-    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
-    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
-    Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer,
-    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile,
-    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
-    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
-    VersionSide, Viewport, Watch, hooks,
+    PairedDevice, PairingStart, PickedElement, Project, ProjectOverview, Pull, PullDraft,
+    PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus,
+    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand,
+    Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig,
+    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
+    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -3015,4 +3015,31 @@ pub(crate) fn dictation_start<R: Runtime>(core: CoreState<'_>, window: WebviewWi
 #[tauri::command]
 pub(crate) fn dictation_stop<R: Runtime>(core: CoreState<'_>, window: WebviewWindow<R>) {
     core.dictate_stop_for(window.label());
+}
+
+/// Whether Swarmed can be reached from a browser on another device, at which addresses, and
+/// what is in the way. Off the main thread: it may wait on Tailscale's command line.
+#[tauri::command(async)]
+pub(crate) fn remote_status(core: CoreState<'_>) -> RemoteStatus {
+    core.remote_status()
+}
+
+/// A new code that pairs a browser on another device, with the address and QR code that
+/// redeem it. Off the main thread: it may wait on Tailscale's command line.
+#[tauri::command(async)]
+pub(crate) fn pairing_start(core: CoreState<'_>) -> Command<PairingStart> {
+    Ok(core.pairing_start()?)
+}
+
+/// The browsers on other devices paired with Swarmed.
+#[tauri::command]
+pub(crate) fn pairing_devices(core: CoreState<'_>) -> Command<Vec<PairedDevice>> {
+    Ok(core.paired_devices()?)
+}
+
+/// Revokes paired device `id`, and returns the devices still paired.
+#[tauri::command]
+pub(crate) fn pairing_revoke(core: CoreState<'_>, id: i64) -> Command<Vec<PairedDevice>> {
+    core.pairing_revoke(id)?;
+    Ok(core.paired_devices()?)
 }
