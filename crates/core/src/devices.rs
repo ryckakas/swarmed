@@ -94,6 +94,7 @@ pub(crate) mod agents;
 mod android;
 mod choices;
 mod ios;
+mod pane;
 mod records;
 pub(crate) mod run;
 mod servers;
@@ -248,6 +249,8 @@ pub(crate) struct Devices {
     /// The devices this process writes down as being made, until the start counts them again
     /// to boot them ([`Core::counted`]).
     making: Mutex<HashSet<(i64, DevicePlatform)>>,
+    /// The Android emulators drawn in the Device pane: their pictures and input (`pane.rs`).
+    panes: pane::Panes,
 }
 
 /// A start's device written down as being made. Forgotten as the start ends, however it ends
