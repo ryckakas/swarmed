@@ -14,7 +14,8 @@
 //!   which the status shows.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
-//!   `GET /api` lists what is served, and the views port as `views`; `POST /api/call/<command>`
+//!   `GET /api` lists what is served, the views port as `views` and the largest body a call
+//!   may have as `max_body_bytes`, the one place that limit is told; `POST /api/call/<command>`
 //!   runs one (`table.rs`); and `GET /api/events` streams the events as lines of JSON
 //!   (`events.rs`).
 //! - **Agents' HTML on a port of its own** (`views.rs`): the next after the UI's

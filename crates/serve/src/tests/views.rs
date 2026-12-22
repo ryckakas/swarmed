@@ -9,6 +9,7 @@ use swarmed_core::{AppCsp, VIEW_POLICY};
 
 use super::client::{Answer, Asked};
 use super::{Served, served};
+use crate::server::MAX_BODY_BYTES;
 
 /// What an agent's view is, in the tests.
 const DOCUMENT: &str = "<!doctype html><h3>Chart</h3><script>document.title = 'drawn';</script>";
@@ -264,6 +265,9 @@ fn the_ui_frames_the_views_port_at_the_name_it_was_reached_by_and_says_which_por
     let token = served.paired();
     let listing = served.send(&Asked::new("GET", "/api").token(&token)).json();
     assert_eq!(listing["views"], served.views.port());
+    // The largest body a call may have, for the window to check before it sends one.
+    assert_eq!(listing["max_body_bytes"], MAX_BODY_BYTES);
+    assert_eq!(listing["max_body_bytes"], 8_388_608);
 
     let views = served.views.port();
     let localhost = format!("localhost:{}", served.address.port());

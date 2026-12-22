@@ -495,14 +495,21 @@ async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<Paired> {
     Some(Paired { token, device })
 }
 
-/// What `GET /api` says: the version, each command served with whether it runs in order, and
-/// the port agents' views are served at, `views`.
+/// What `GET /api` says: the version, each command served with whether it runs in order, the
+/// port agents' views are served at, `views`, and the largest body a call may have,
+/// `max_body_bytes`, so that the window refuses a larger one in words before it sends it: a
+/// body said to be longer is refused unread, and the browser may lose that answer.
 fn listing(views: u16) -> Value {
     let commands: Vec<Value> = table::SERVED
         .iter()
         .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
         .collect();
-    json!({ "version": env!("CARGO_PKG_VERSION"), "commands": commands, "views": views })
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "commands": commands,
+        "views": views,
+        "max_body_bytes": MAX_BODY_BYTES,
+    })
 }
 
 /// Whether a body that says it is `length` bytes long is longer than `limit`.

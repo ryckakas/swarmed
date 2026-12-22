@@ -115,7 +115,7 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | --- | --- | --- | --- |
 | UI | `GET /`, `GET /<file>` | none | a file of `ui/dist` |
 | UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
-| UI | `GET /api` | yes | the version, the commands it serves, each with whether its calls keep their order, and `views`, the views port |
+| UI | `GET /api` | yes | the version, the commands it serves, each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
 | UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
 | UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
 | views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
