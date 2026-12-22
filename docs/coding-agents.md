@@ -1144,7 +1144,12 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
   `SWARMED_IOS_DEVICE`, the simulator's UDID, and `ANDROID_SERIAL`, the emulator's serial,
   which `adb` follows by itself. They take the place of a variable of the same name from the
   environment or a secret. A device made, made again or moved to another port after a session
-  started has the session started again between turns, with the new id.
+  started has the session started again between turns, with the new id and with its servers
+  and guidance worked out again; a message waiting for the turn's end goes to the agent started
+  again. That holds wherever the device was made, in this Swarmed, another one on the same data
+  or with the `swarmed` command: each Swarmed keeps the ids each session it runs was started
+  with, and starts again those that differ, at once for a device it made, else when it next
+  looks at the devices, every 30 seconds.
 - **Every agent is told**, for each platform with a device picked, which device is the task's,
   or that `show_browser` makes it, and how to name it: `xcodebuild … -destination id=<UDID>`,
   `xcrun simctl <command> <UDID>`, `adb -s <serial>`, and the device a simulator or emulator
@@ -1158,7 +1163,12 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
   where they name none. The servers pointed are those the browser's are, in the table above:
   Claude Code is handed a pointed copy of its own under the same name. One whose variables
   already choose a simulator, by id or by name, and one reached over HTTP, are left as they
-  are.
+  are. Its variables come last of its defaults: a simulator chosen with its
+  `session_set_defaults`, or in the repository's `.xcodebuildmcp/config.yaml`
+  (`.mobilebuildmcp/config.yaml` since the rename) under `sessionDefaults`, comes first, and
+  Swarmed does not read that file. The agent is told so, and to give the server the task's
+  simulator with `session_set_defaults` and `simulatorId` then, without `persist`, which would
+  write it into the repository.
 - **Other simulator servers get only the guidance.** ios-simulator-mcp takes the booted
   simulator wherever a call names none, and reads no variable that could choose another, so
   agents are told to pass the UDID as its `udid`. mobile-mcp and appium-mcp choose a device at
@@ -1166,9 +1176,10 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
 - **`show_browser` with `device`**, `"ios"` or `"android"`, starts the task's device, made on
   first use, without bringing its window forward: an agent's tools never take the focus from
   what you are doing. It answers with the device's id and how to build for it and act on it.
-  A device it made has its id in the variables from the agent's next turn: the session is
-  started again once its turn is over. It is refused, with why, for a platform with no device
-  picked, in a chat, and while `max_devices` run already.
+  An id other than the one the agent was started with, whether this call made the device or
+  it was made earlier, elsewhere, is in the variables from the agent's next turn: the session
+  is started again once its turn is over. It is refused, with why, for a platform with no
+  device picked, in a chat, and while `max_devices` run already.
 
 ## MCP servers: one pool
 

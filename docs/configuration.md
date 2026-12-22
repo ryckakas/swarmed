@@ -1369,18 +1369,24 @@ forward.
   everything written since it last closed cleanly is lost, since loading the snapshot puts its
   disk back as it was then. Turned off, the next start deletes the snapshot, so that it is
   never loaded later over what was written since. Each emulator also writes
-  `~/.android/modem-nv-ram-<port>`, which belongs to the port, not the task.
+  `~/.android/modem-nv-ram-<port>`, the emulator's own file in your `~/.android`, beside your
+  own emulators': it belongs to the port, not the task, and stays when the task goes.
 - **At most `max_devices` at once**, two unless you change it: a booted device takes gigabytes
   of memory, an Android emulator 6 to 7 GB. Past it a start is refused with why, and none that
   runs is stopped for it.
 - **Stopped** when its task is put away or removed (and deleted, with a removed one), when
   Swarmed quits, and once it sat unused for `device_idle_minutes`: none of the task's sessions did
-  anything, and nobody started it or brought it forward, for that long. `swarmed task device
-  … --stop` stops it at once. One the command line started runs on after the command ends,
+  anything, and nobody started it or brought it forward, for that long. What you do in its
+  window yourself is not seen, and an emulator's window cannot be brought forward: a device you
+  test by hand while no session works is stopped all the same once that time is up. Set it to 0
+  to leave devices running while you do. `swarmed task device … --stop` stops it at once. One the command line started runs on after the command ends,
   until one of those happens. Stopping erases nothing: what was installed stays.
 - **A new device means new variables.** A device made, made again, or moved to another port
   has another id than the task's sessions were started with: those running are started again
-  between turns, with the new id in their [variables](#variables).
+  between turns, with the new id in their [variables](#variables) and their simulator servers
+  and guidance worked out again, wherever the device was made. The Swarmed that made it starts
+  its sessions again at once; any other, such as the app when the `swarmed` command made it,
+  within 30 seconds, when it next looks at the devices.
 - **Storage and activity** counts each task's devices, the simulator's data included, and
   **Clean up** lists the devices of tasks that are gone, stopping one that still runs before
   deleting it.
@@ -1440,7 +1446,7 @@ kept, and shown by its value.
 | `android_quick_boot` | `false` | whether a task's emulator starts in a few seconds from the snapshot it saved as it last closed, about 4 GB more per task, losing after a crash what was written since it last closed cleanly; `false` boots it afresh in about 15 seconds and loses nothing. See [The task's devices](#the-tasks-devices). Shown under Sessions as Android quick boot. Agents cannot change it |
 | `android_sdk` | empty | the Android SDK's folder, whose `emulator` and `adb` run the tasks' emulators; empty for `ANDROID_HOME` or `ANDROID_SDK_ROOT` in the environment Swarmed was started with, which for the app opened from the Finder or the Dock holds none of your shell's variables, else where Android Studio puts it. Shown under Sessions as Android SDK. Agents cannot change it |
 | `max_devices` | `2` | how many tasks' devices may run at once, from 1 to 8: past it a start is refused with why. Lowering it stops none that runs. Shown under Sessions as Devices at once. Agents cannot change it. A number out of range is read as `2` and named as a problem |
-| `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
+| `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Only the task's sessions' work and starting it or bringing it forward count as use, not what you do in its window: testing by hand, it is stopped all the same. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
 | `continue_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on by itself when the limit resets, for every refused turn, without being asked each time: it is sent "Continue where you stopped." then. Without it, the limit's line in the conversation offers it each time |
 | `switch_account_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on at once on another of your [accounts](coding-agents.md#accounts), the first by name, `main` among them, not known to be at a limit: a new session appears beside it in the sidebar, is handed the conversation and sent "Continue where you stopped.", the first is left as it is, and the rest of the work is paid by that account's subscription. A session that worked for another hands its place on to the new one. With `continue_after_limit` on too, this comes first, and the first session still goes on at its reset if the new one's first turn fails; with no account free, the session waits for its reset. Shown under Storage and activity as Switch account after a limit. Agents cannot change it. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session) |
 | `limit_warnings` | `frequent` | which levels of the account's usage the notice at the top of the window says, in Claude Code sessions: `frequent`, every level (50%, 75% and 90% of a window used, a limit reached with extra usage paying, a limit that stops requests); `rare`, from 90% used; `none`, only requests stopped. Dismissed, the notice stays away until a higher level, until its window resets, or until a window first reported since, such as one model's weekly limit, reaches a level. The conversation says only a turn a limit stopped, and the usage coins show the same whatever it is |
