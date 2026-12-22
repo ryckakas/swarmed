@@ -3616,7 +3616,13 @@ export type DeviceEvent =
           height: number;
       }
     /** A session's agent asked for the task's Android emulator to be shown (`show_browser`). */
-    | { kind: "show"; task_id: number; session_id: number };
+    | { kind: "show"; task_id: number; session_id: number }
+    /**
+     * The link to the task's emulator broke and could not be mended after a few tries: its
+     * pictures have ended until it is shown again (`deviceShow`). `reason` is the core's few
+     * words, safe to show.
+     */
+    | { kind: "lost"; task_id: number; reason: string };
 
 /** The keys held down with a click or a key. */
 export interface Modifiers {

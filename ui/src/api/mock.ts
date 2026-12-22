@@ -248,8 +248,10 @@ import type {
 // iOS Simulator with `show_browser` as an agent does, its sidebar mark booting and then
 // booted, and answers with its UDID, and `device android` its Android emulator the same way,
 // or says why it was refused (`mockDevices.ts`), opening the task's Device pane as the start is
-// taken on while Settings show the emulator in a pane (`mockDevicePane.ts`), `/compact` (or Compact now in the context card,
-// with what to keep) works about two seconds, the meter moving, then marks the compaction in
+// taken on while Settings show the emulator in a pane (`mockDevicePane.ts`), `device lost`
+// breaks the link to the task's Android emulator as a reset the core could not mend, its
+// pane's picture stopping, marked lost with why, until Show it again, `/compact` (or Compact
+// now in the context card, with what to keep) works about two seconds, the meter moving, then marks the compaction in
 // the transcript and reports less in use, or in a fresh session answers that there are no
 // messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
 // each report measures against the session's Compact at; on Auto, against 400K, one window
@@ -3401,6 +3403,8 @@ class MockAgent {
     sites: MockSites | null = null;
     /** The tasks' devices, which `device` starts as an agent's `show_browser` does. */
     devices: MockDevices | null = null;
+    /** The tasks' Device panes, whose picture `device lost` stops. */
+    devicePane: MockDevicePane | null = null;
     /** What adding the sample group needs (`mockGroups.ts`), once the mock is put together. */
     groups: GroupHost | null = null;
     /** The repositories' secrets, by name (`mockSecrets.ts`). */
@@ -4268,6 +4272,7 @@ class MockAgent {
             "site local": () => this.visitSite(id, "http://192.168.1.20/admin", done),
             device: () => this.startDevice(id, "ios", done),
             "device android": () => this.startDevice(id, "android", done),
+            "device lost": () => this.loseDevicePicture(id, done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
@@ -4861,6 +4866,18 @@ class MockAgent {
                 (error: unknown) => answered(String(error), true),
             );
         }, PACE * 2);
+    }
+
+    /**
+     * Breaks the link to the task's Android emulator as a reset the core could not mend: its
+     * Device pane's picture stops, said lost with why, until it is shown again.
+     */
+    private loseDevicePicture(id: number, done: AgentEvent) {
+        const task = (this.configure(id, {}) as Session).task_id;
+        this.devicePane?.lost(task, "the link to the emulator reset and did not come back");
+        const text = "The emulator's link dropped, so its picture in the pane stopped.";
+        this.later(id, { type: "text", text }, "working");
+        this.later(id, done, "idle", 2);
     }
 
     /** What a browser tool did, as its call's result: what it says, or why it could not. */
@@ -6234,6 +6251,7 @@ export function createMockApi(): Api {
     });
     agent.devices = devices;
     const devicePane = new MockDevicePane(devices);
+    agent.devicePane = devicePane;
     /** The message session `id` is sent for `text` with what is attached, as the core composes it. */
     const composed = (id: number, text: string, attached: Sent) => {
         const { files, sessions, github, elements } = attached;

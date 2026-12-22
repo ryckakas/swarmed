@@ -1,7 +1,7 @@
 // The Device pane's logic (`DevicePane.tsx`): where on the task's Android emulator a press on
 // its picture lands, which finger it is, which keys go to the emulator and which stay the
-// window's, how a scroll is passed on, what text cannot reach it, how the pane stands, and when
-// it opens by itself. Pure, so it can be tested.
+// window's, how a scroll is passed on, what text cannot reach it, how the pane stands, when its
+// picture is no longer live, and when it opens by itself. Pure, so it can be tested.
 
 import type {
     AndroidDisplay,
@@ -317,4 +317,27 @@ export function frameOf(
         return null;
     }
     return { data: event.data, size: { width: event.width, height: event.height } };
+}
+
+/**
+ * Why the pane's picture of `task` is no longer live, after `event`: the core's reason once it
+ * lost the link to the emulator for good, and nothing once a picture of it comes again; what
+ * else comes, or comes of another task, leaves it as it was (`lost`).
+ */
+export function pictureLost(lost: string | null, event: DeviceEvent, task: number): string | null {
+    if (event.task_id !== task) {
+        return lost;
+    }
+    if (event.kind === "lost") {
+        return event.reason;
+    }
+    return event.kind === "frame" ? null : lost;
+}
+
+/** What the pane says over a picture no longer live: that it stopped, and the core's why. */
+export function lostSaid(reason: string): string {
+    const why = reason.trim().replace(/\.+$/, "");
+    return why === ""
+        ? "The emulator's picture stopped."
+        : `The emulator's picture stopped: ${why}.`;
 }

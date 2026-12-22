@@ -13,9 +13,11 @@ import {
     frameOf,
     leftOut,
     leftOutNote,
+    lostSaid,
     NO_FINGERS,
     PHONE_SHAPE,
     pictureIn,
+    pictureLost,
     showsPictures,
     touchOf,
     wheelOf,
@@ -276,6 +278,44 @@ describe("frameOf", () => {
         expect(frameOf(frame, 4)).toEqual({ data: "J", size: { width: 3, height: 6 } });
         expect(frameOf(frame, 5)).toBeNull();
         expect(frameOf({ kind: "show", task_id: 4, session_id: 1 }, 4)).toBeNull();
+    });
+});
+
+describe("pictureLost", () => {
+    const lost = (task_id: number): DeviceEvent => ({ kind: "lost", task_id, reason: "reset" });
+    const frame = (task_id: number): DeviceEvent => ({
+        kind: "frame",
+        task_id,
+        data: "",
+        width: 1080,
+        height: 2400,
+    });
+    const show: DeviceEvent = { kind: "show", task_id: 4, session_id: 9 };
+
+    it("says why once the core lost the task's picture, and nothing of another task's", () => {
+        expect(pictureLost(null, lost(4), 4)).toBe("reset");
+        expect(pictureLost(null, lost(5), 4)).toBeNull();
+        expect(pictureLost("earlier", lost(4), 4)).toBe("reset");
+    });
+
+    it("is live again with the task's next picture alone", () => {
+        expect(pictureLost("reset", frame(4), 4)).toBeNull();
+        expect(pictureLost("reset", frame(5), 4)).toBe("reset");
+        expect(pictureLost("reset", show, 4)).toBe("reset");
+        expect(pictureLost(null, frame(4), 4)).toBeNull();
+    });
+
+    it("is no picture to draw, and opens no pane", () => {
+        expect(frameOf(lost(4), 4)).toBeNull();
+        expect(deviceAskedFor(lost(4), 4)).toBeNull();
+    });
+
+    it("is said with the core's reason, ended once", () => {
+        expect(lostSaid("the link reset")).toBe("The emulator's picture stopped: the link reset.");
+        expect(lostSaid("the link reset. ")).toBe(
+            "The emulator's picture stopped: the link reset.",
+        );
+        expect(lostSaid("")).toBe("The emulator's picture stopped.");
     });
 });
 

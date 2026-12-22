@@ -11,8 +11,10 @@
 // slop, then the finger presses where it started and moves by all of it at once, so that it
 // never taps; one too short for that is dropped (`wheeled`). What it says it refuses as the
 // core does: a task whose emulator does not run, and one that runs in a window of its own. An
-// agent's `show_browser` for the emulator in pane display opens the pane (`asked`). Where there
-// is no canvas, as in the tests, the sample screenshot stands in for each picture.
+// agent's `show_browser` for the emulator in pane display opens the pane (`asked`), and
+// `device lost` breaks the link as a reset the core could not mend (`lost`): the pictures end,
+// said lost with why, until the pane shows the emulator again. Where there is no canvas, as in
+// the tests, the sample screenshot stands in for each picture.
 
 import type { Api } from "./client";
 import type { MockDevices } from "./mockDevices";
@@ -455,6 +457,17 @@ export class MockDevicePane {
     /** An agent's `show_browser` asked for the task's emulator, in pane display. */
     asked(task: number, session: number) {
         this.emit({ kind: "show", task_id: task, session_id: session });
+    }
+
+    /**
+     * The link to the task's emulator broke and could not be mended, as the core says it: its
+     * pictures end, said lost with why, until its pane shows it again.
+     */
+    lost(task: number, reason: string) {
+        this.shown.delete(task);
+        clearTimeout(this.redraws.get(task));
+        this.redraws.delete(task);
+        this.emit({ kind: "lost", task_id: task, reason });
     }
 
     /** The task's device stopped: what its emulator showed goes, and no picture comes. */

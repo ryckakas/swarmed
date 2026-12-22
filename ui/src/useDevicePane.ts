@@ -30,6 +30,7 @@ import {
     leftOutNote,
     NO_FINGERS,
     type PictureSize,
+    pictureLost,
     showsPictures,
     touchOf,
     wheelOf,
@@ -190,18 +191,27 @@ export function useDevicePictures(
 
 /**
  * Draws each of the emulator's pictures as it comes, without a render of the pane; the shape of
- * its screen is told only when it changes, as the emulator's first picture says it.
+ * its screen is told only when it changes, as the emulator's first picture says it. Says why
+ * the picture is no longer live once the core lost the link to the emulator, until the next
+ * picture comes (`pictureLost`): the last one stays drawn meanwhile.
  */
 export function useDeviceFrames(
     task: number,
     picture: RefObject<HTMLImageElement | null>,
     shape: RefObject<PictureSize>,
     reshaped: (size: PictureSize) => void,
-) {
+): string | null {
     const told = useRef(reshaped);
     told.current = reshaped;
+    const [lost, setLost] = useState<string | null>(null);
+    const lostNow = useRef<string | null>(null);
     useEffect(() => {
         const subscription = api.onDeviceEvent((event) => {
+            const stillLost = pictureLost(lostNow.current, event, task);
+            if (stillLost !== lostNow.current) {
+                lostNow.current = stillLost;
+                setLost(stillLost);
+            }
             const frame = frameOf(event, task);
             if (frame === null) {
                 return;
@@ -217,6 +227,7 @@ export function useDeviceFrames(
         });
         return () => void subscription.then((unsubscribe) => unsubscribe());
     }, [task, picture, shape]);
+    return lost;
 }
 
 /**

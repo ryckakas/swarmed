@@ -1778,6 +1778,33 @@ describe("the mock's devices", () => {
         expect(frames.length).toBeGreaterThan(drawn);
     });
 
+    it("lose an emulator's picture on `device lost`, until it is shown again", async () => {
+        const api = createMockApi();
+        const events: DeviceEvent[] = [];
+        await api.onDeviceEvent((event) => events.push(event));
+        const shop = await named(api, "shop-142");
+        const created = await api.sessionNew("storefront", "shop-142", {
+            agent: null,
+            model: null,
+            supervision: "auto",
+            effort: null,
+        });
+        const viewport = { width: 360, height: 800, scale: 1 };
+        await api.deviceShow(shop.id, viewport);
+        await api.sessionSend(created.id, "device lost");
+        await expect.poll(() => events.some((event) => event.kind === "lost")).toBe(true);
+        expect(events.find((event) => event.kind === "lost")).toMatchObject({
+            task_id: shop.id,
+            reason: "the link to the emulator reset and did not come back",
+        });
+        const frames = () => events.filter((event) => event.kind === "frame").length;
+        const before = frames();
+        await api.deviceKey(shop.id, { key: "GoHome", down: true });
+        expect(frames()).toBe(before);
+        await api.deviceShow(shop.id, viewport);
+        expect(frames()).toBe(before + 1);
+    });
+
     it("stop the pictures of an emulator that stops", async () => {
         const api = createMockApi();
         const frames: number[] = [];

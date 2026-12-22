@@ -16,6 +16,7 @@ import {
     type DeviceButtonKey,
     type DeviceStanding,
     deviceRestartTo,
+    lostSaid,
     PHONE_SHAPE,
     type PictureSize,
 } from "../devicePane";
@@ -320,7 +321,7 @@ function Screen(props: { task: number; running: boolean; pictures: Pictures }) {
     const screen = useRef<HTMLDivElement>(null);
     const picture = useRef<HTMLImageElement>(null);
     const keys = useRef<HTMLTextAreaElement>(null);
-    useDeviceFrames(task, picture, shapeNow, setShape);
+    const lost = useDeviceFrames(task, picture, shapeNow, setShape);
     const input = useDeviceInput(task, screen, shapeNow, keys);
     const style = { "--device-aspect": aspectOf(shape) } as CSSProperties;
     return (
@@ -340,14 +341,37 @@ function Screen(props: { task: number; running: boolean; pictures: Pictures }) {
             <p className="device-note" role="status">
                 {input.note}
             </p>
-            {pictures.problem && (
-                <div className="device-problem" role="alert">
-                    <p className="device-problem-said">{pictures.problem}</p>
-                    <button type="button" className="button" onClick={pictures.again}>
-                        Try again
-                    </button>
-                </div>
-            )}
+            <PictureTrouble problem={pictures.problem} lost={lost} again={pictures.again} />
+        </div>
+    );
+}
+
+/**
+ * Over the screen's foot, why its picture is not live, with a way to ask for it again: the core
+ * refused to show it, or lost the link to the emulator, whose last picture stays drawn, not
+ * dimmed, until the next one takes this away. Taking no room, it moves nothing. A press on it
+ * is no finger on the emulator, and its button leaves the keyboard where it was.
+ */
+function PictureTrouble(props: { problem: string | null; lost: string | null; again: () => void }) {
+    const { problem, lost, again } = props;
+    if (problem === null && lost === null) {
+        return null;
+    }
+    return (
+        <div
+            className="device-problem"
+            role="alert"
+            onPointerDown={(event) => event.stopPropagation()}
+        >
+            <p className="device-problem-said">{problem ?? lostSaid(lost ?? "")}</p>
+            <button
+                type="button"
+                className="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={again}
+            >
+                {problem === null ? "Show it again" : "Try again"}
+            </button>
         </div>
     );
 }
