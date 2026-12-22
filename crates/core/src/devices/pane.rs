@@ -344,15 +344,13 @@ impl Shown {
     /// when `next` is `None`: whether it did. What it puts aside is dropped outside the lock,
     /// as it cancels a stream and closes a connection.
     fn replaced(&self, task: i64, broken: &Broken, next: Option<Arc<Pane>>) -> bool {
-        let aside = {
-            let mut tasks = lock(&self.tasks);
-            match tasks.get_mut(&task) {
-                Some(showing) if broken.is_in(showing) => {
-                    Ok(std::mem::replace(&mut showing.pane, next))
-                }
-                _ => Err(next),
-            }
+        let mut tasks = lock(&self.tasks);
+        let held = tasks.get_mut(&task).filter(|showing| broken.is_in(showing));
+        let aside = match held {
+            Some(showing) => Ok(std::mem::replace(&mut showing.pane, next)),
+            None => Err(next),
         };
+        drop(tasks);
         aside.is_ok()
     }
 }
