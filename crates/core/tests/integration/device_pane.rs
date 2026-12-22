@@ -3,8 +3,8 @@
 //! gRPC, which the stand-in names in its discovery file: pictures of the size asked, only while
 //! the pane is shown; fingers in the panel's natural pixels however the picture is turned; keys,
 //! text and the wheel; a link that breaks made again, and one that stays broken said lost; a
-//! wrong token refused with why; and refusals for an emulator that does not run or that has a
-//! window of its own.
+//! hide that ends a show waiting for another too; a wrong token refused with why; and refusals
+//! for an emulator that does not run or that has a window of its own.
 
 mod real;
 
@@ -21,7 +21,7 @@ use swarmed_core::{
     NewTaskOptions, Settings, Viewport, hooks,
 };
 use tokio::net::TcpListener;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 use crate::common;
 use crate::devices::{Kit, core_on, ends_emulators, kit, one_emulator_start};
@@ -59,6 +59,8 @@ enum Heard {
     Text(String),
     /// A call refused for its token.
     Refused(String),
+    /// `getStatus` asked while held: it answers once let go.
+    Held,
 }
 
 /// The stand-in for an emulator's gRPC.
@@ -71,6 +73,9 @@ struct Grpc {
     cut: broadcast::Sender<()>,
     /// While set, a connection is closed as soon as it is made.
     down: Arc<AtomicBool>,
+    /// While set, `getStatus` says it was asked ([`Heard::Held`]) and answers once it is unset:
+    /// an emulator slow to answer.
+    held: watch::Sender<bool>,
 }
 
 impl Grpc {
@@ -91,6 +96,7 @@ async fn grpc(token: &'static str) -> Grpc {
         turn: broadcast::Sender::new(8),
         cut: broadcast::Sender::new(8),
         down: Arc::default(),
+        held: watch::Sender::new(false),
     };
     let serving = Serving {
         token,
@@ -98,18 +104,21 @@ async fn grpc(token: &'static str) -> Grpc {
         turns: grpc.turn.clone(),
         cut: grpc.cut.clone(),
         down: Arc::clone(&grpc.down),
+        held: grpc.held.subscribe(),
     };
     tokio::spawn(serve(listener, serving));
     grpc
 }
 
 /// What the stand-in serves each connection with.
+#[derive(Clone)]
 struct Serving {
     token: &'static str,
     told: mpsc::UnboundedSender<Heard>,
     turns: broadcast::Sender<u64>,
     cut: broadcast::Sender<()>,
     down: Arc<AtomicBool>,
+    held: watch::Receiver<bool>,
 }
 
 /// Serves each connection made, until it is cut; one made while down is closed at once.
@@ -118,13 +127,8 @@ async fn serve(listener: TcpListener, serving: Serving) {
         if serving.down.load(Ordering::SeqCst) {
             continue;
         }
-        let served = connection(
-            tcp,
-            serving.token,
-            serving.told.clone(),
-            serving.turns.clone(),
-        );
-        tokio::spawn(cut_by(served, serving.cut.subscribe()));
+        let cut = serving.cut.subscribe();
+        tokio::spawn(cut_by(connection(tcp, serving.clone()), cut));
     }
 }
 
@@ -136,30 +140,25 @@ async fn cut_by(served: impl Future<Output = ()>, mut cut: broadcast::Receiver<(
     }
 }
 
-async fn connection(
-    tcp: tokio::net::TcpStream,
-    token: &'static str,
-    told: mpsc::UnboundedSender<Heard>,
-    turns: broadcast::Sender<u64>,
-) {
+async fn connection(tcp: tokio::net::TcpStream, serving: Serving) {
     let Ok(mut calls) = h2::server::handshake(tcp).await else {
         return;
     };
     while let Some(Ok((request, respond))) = calls.accept().await {
-        let call = answer(request, respond, token, told.clone(), turns.subscribe());
-        tokio::spawn(call);
+        let turns = serving.turns.subscribe();
+        tokio::spawn(answer(request, respond, serving.clone(), turns));
     }
 }
 
 async fn answer(
     request: Request<RecvStream>,
     mut respond: SendResponse<Bytes>,
-    token: &'static str,
-    told: mpsc::UnboundedSender<Heard>,
+    serving: Serving,
     turns: broadcast::Receiver<u64>,
 ) {
+    let told = &serving.told;
     let method = request.uri().path().trim_start_matches(SERVICE).to_string();
-    let bearer = format!("Bearer {token}");
+    let bearer = format!("Bearer {}", serving.token);
     let authorization = request.headers().get("authorization");
     if authorization.map(HeaderValue::as_bytes) != Some(bearer.as_bytes()) {
         told.send(Heard::Refused(method)).ok();
@@ -176,15 +175,20 @@ async fn answer(
     }
     let body = request.into_body();
     match method.as_str() {
-        "getStatus" => status(body, respond).await,
-        "streamScreenshot" => pictures(body, respond, &told, turns).await,
-        "streamInputEvent" => input(body, &told).await,
+        "getStatus" => status(body, respond, &serving).await,
+        "streamScreenshot" => pictures(body, respond, told, turns).await,
+        "streamInputEvent" => input(body, told).await,
         _ => {}
     }
 }
 
-async fn status(mut body: RecvStream, mut respond: SendResponse<Bytes>) {
+async fn status(mut body: RecvStream, mut respond: SendResponse<Bytes>, serving: &Serving) {
     messages(&mut body).await;
+    let mut held = serving.held.clone();
+    if *held.borrow_and_update() {
+        serving.told.send(Heard::Held).ok();
+        held.wait_for(|held| !held).await.ok();
+    }
     let mut status = Vec::new();
     let said = [
         ("hw.lcd.width", PANEL.0),
@@ -704,6 +708,48 @@ async fn lost(frames: &mut broadcast::Receiver<DeviceEvent>, task: i64) -> Strin
             return reason;
         }
     }
+}
+
+#[tokio::test]
+async fn a_show_waiting_for_another_ends_with_a_hide_as_that_one_does() {
+    let fx = common::fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let mut grpc = grpc(TOKEN).await;
+    named(&kit, &grpc, TOKEN);
+    let core = core_on(&fx, &kit).await;
+    let task = started(&core).await;
+    let mut frames = core.subscribe_devices();
+
+    // The first show holds the task's gate, its emulator slow to answer, and the second waits
+    // for it: the pane is hidden meanwhile.
+    grpc.held.send_replace(true);
+    let hidden = async {
+        assert_eq!(grpc.next().await, Heard::Held);
+        core.device_hide(task);
+        grpc.held.send_replace(false);
+    };
+    let (first, second, ()) = tokio::join!(
+        core.device_show(task, VIEW),
+        core.device_show(task, VIEW),
+        hidden
+    );
+    first.expect("ends quietly");
+    second.expect("ends quietly");
+
+    // Neither is kept: the first's pictures end as they are asked for, the second makes no
+    // link, and no picture is published.
+    assert_eq!(grpc.next().await, Heard::Pictures(400, 800));
+    assert_eq!(grpc.next().await, Heard::PicturesEnded);
+    let refused = core
+        .device_touch(task, &finger(0, 0.5, 0.5, true))
+        .expect_err("not shown");
+    assert!(reason_of(refused).contains("not shown in the pane"));
+    let published = tokio::time::timeout(Duration::from_secs(1), frame_heard(&mut frames, task));
+    let published = published.await;
+    assert!(published.is_err(), "{published:?}");
+    assert!(grpc.heard.try_recv().is_err(), "nothing more asked");
+    core.device_stop(task, ANDROID).await.expect("stops");
 }
 
 #[tokio::test]

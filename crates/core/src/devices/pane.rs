@@ -52,7 +52,10 @@
 //!   `hw.keyboard = yes`: without it the emulator passes none of them on (seen on API 37), so
 //!   the task's own copy of the AVD is given it.
 //! - **Ended** by [`Core::device_hide`], and when the emulator stops or is forgotten
-//!   ([`Core::pane_forget`]): the stream is cancelled and the connection closed.
+//!   ([`Core::pane_forget`]): the stream is cancelled and the connection closed. A show under
+//!   way then keeps nothing, and so does one still waiting for another show of the task's to
+//!   finish: one at a time, each compares the ends it saw as it was asked for with those as it
+//!   keeps the pane, under the one lock an end takes.
 //! - **A link that breaks is made again.** Pictures that end by themselves while the pane is
 //!   shown are a link that broke: the emulator reset its connection, or ended. While its record
 //!   says it runs, the link is made anew from its discovery file read again, up to [`MENDS`]
@@ -254,8 +257,6 @@ impl Drop for Aborting {
 pub(crate) struct Panes {
     bus: broadcast::Sender<DeviceEvent>,
     shown: Arc<Shown>,
-    /// One show at a time per task.
-    gates: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Default for Panes {
@@ -263,68 +264,93 @@ impl Default for Panes {
         Self {
             bus: broadcast::Sender::new(BUFFER),
             shown: Arc::default(),
-            gates: Mutex::default(),
         }
     }
 }
 
 impl Panes {
-    fn gate(&self, task: i64) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(lock(&self.gates).entry(task).or_default())
-    }
-
-    fn ends(&self, task: i64) -> u64 {
-        self.shown.ends(task)
-    }
-
-    fn get(&self, task: i64) -> Option<Arc<Pane>> {
-        lock(&self.shown.panes).get(&task).cloned()
-    }
-
-    /// Ends the task's pane: its pictures, its input and its link.
+    /// Ends the task's pane: its pictures, its input and its link, and any show under way.
     fn end(&self, task: i64) {
-        *lock(&self.shown.ends).entry(task).or_default() += 1;
-        let ended = lock(&self.shown.panes).remove(&task);
         // Dropped outside the lock: it cancels the stream and closes the connection.
-        drop(ended);
+        drop(self.shown.end(task));
     }
 }
 
 /// The panes shown, shared with what makes a broken link anew ([`Mender`]).
 #[derive(Debug, Default)]
 struct Shown {
-    panes: Mutex<HashMap<i64, Arc<Pane>>>,
-    /// How many times each task's pane was hidden or forgotten: a show under way when it is
-    /// keeps nothing.
-    ends: Mutex<HashMap<i64, u64>>,
+    /// One show, or one try to make a broken link anew, at a time per task. A task's entry here
+    /// and in `tasks` stays while anything holds its gate.
+    gates: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// Each task's pane and its ends, under one lock: an end is never missed between what a
+    /// show compares and what it keeps.
+    tasks: Mutex<HashMap<i64, Showing>>,
+}
+
+/// A task's pane, while it is shown.
+#[derive(Debug, Default)]
+struct Showing {
+    pane: Option<Arc<Pane>>,
+    /// How many times it was hidden or forgotten: a show under way when it is keeps nothing.
+    ends: u64,
 }
 
 impl Shown {
+    /// The task's gate, held by a show for as long as it is under way.
+    fn gate(&self, task: i64) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(lock(&self.gates).entry(task).or_default())
+    }
+
     fn ends(&self, task: i64) -> u64 {
-        lock(&self.ends).get(&task).copied().unwrap_or_default()
+        lock(&self.tasks)
+            .get(&task)
+            .map_or(0, |showing| showing.ends)
+    }
+
+    fn get(&self, task: i64) -> Option<Arc<Pane>> {
+        lock(&self.tasks)
+            .get(&task)
+            .and_then(|showing| showing.pane.clone())
+    }
+
+    /// Ends the task's pane, and any show under way: the pane, to be dropped outside the lock.
+    fn end(&self, task: i64) -> Option<Arc<Pane>> {
+        let mut tasks = lock(&self.tasks);
+        let showing = tasks.entry(task).or_default();
+        showing.ends += 1;
+        showing.pane.take()
+    }
+
+    /// Shows `pane` for the task unless the task's pane was ended since `ends`: what it puts
+    /// aside, the pane it replaces or else `pane`, to be dropped outside the lock.
+    fn kept(&self, task: i64, ends: u64, pane: Arc<Pane>) -> Option<Arc<Pane>> {
+        let mut tasks = lock(&self.tasks);
+        let showing = tasks.entry(task).or_default();
+        if showing.ends == ends {
+            showing.pane.replace(pane)
+        } else {
+            Some(pane)
+        }
     }
 
     /// Whether the task's pane shown is still `broken`.
     fn holds(&self, task: i64, broken: &Broken) -> bool {
-        let ends = self.ends(task);
-        ends == broken.ends
-            && lock(&self.panes)
-                .get(&task)
-                .is_some_and(|pane| broken.is(pane))
+        lock(&self.tasks)
+            .get(&task)
+            .is_some_and(|showing| broken.is_in(showing))
     }
 
     /// Puts `next` in the place of the task's pane if that is still `broken`, or takes it out
     /// when `next` is `None`: whether it did. What it puts aside is dropped outside the lock,
     /// as it cancels a stream and closes a connection.
     fn replaced(&self, task: i64, broken: &Broken, next: Option<Arc<Pane>>) -> bool {
-        let ends = self.ends(task);
         let aside = {
-            let mut panes = lock(&self.panes);
-            let held = ends == broken.ends && panes.get(&task).is_some_and(|pane| broken.is(pane));
-            match (held, next) {
-                (false, next) => Err(next),
-                (true, Some(next)) => Ok(panes.insert(task, next)),
-                (true, None) => Ok(panes.remove(&task)),
+            let mut tasks = lock(&self.tasks);
+            match tasks.get_mut(&task) {
+                Some(showing) if broken.is_in(showing) => {
+                    Ok(std::mem::replace(&mut showing.pane, next))
+                }
+                _ => Err(next),
             }
         };
         aside.is_ok()
@@ -341,6 +367,11 @@ struct Broken {
 }
 
 impl Broken {
+    /// Whether `showing` is still this pane, with the pictures that ended, and not ended since.
+    fn is_in(&self, showing: &Showing) -> bool {
+        showing.ends == self.ends && showing.pane.as_ref().is_some_and(|pane| self.is(pane))
+    }
+
     /// Whether `pane` is this one, with the pictures that ended.
     fn is(&self, pane: &Arc<Pane>) -> bool {
         std::ptr::eq(Arc::as_ptr(pane), self.pane.as_ptr())
@@ -645,31 +676,12 @@ impl Core {
     /// pictures are sent from now on, at that size, and asked again at another size. Refused
     /// for an emulator that does not run or that has a window of its own.
     pub async fn device_show(&self, task_id: i64, viewport: Viewport) -> Result<()> {
-        let panes = &self.devices.panes;
-        let gate = panes.gate(task_id);
+        let shown = &self.devices.panes.shown;
+        let gate = shown.gate(task_id);
+        // Read before waiting at the gate: a hide while this show waits ends it too.
+        let ends = shown.ends(task_id);
         let _one_at_a_time = gate.lock().await;
-        let ends = panes.ends(task_id);
-        let (port, token) = self
-            .showable(task_id)
-            .map_err(|why| self.pane_error(task_id, why))?;
-        let view = within_limits(viewport);
-        let mender = self.mender(task_id, view);
-        let reused = panes.get(task_id).filter(|pane| pane.port == port);
-        let pane = match reused {
-            Some(pane) if pictures_of(&pane, mender.clone()).await.is_ok() => pane,
-            // Not shown yet, or its connection went: made anew.
-            _ => pane_at(port, &token, mender)
-                .await
-                .map_err(|why| self.pane_error(task_id, why))?,
-        };
-        if panes.ends(task_id) == ends {
-            let replaced = lock(&panes.shown.panes).insert(task_id, pane);
-            // Dropped outside the lock: it cancels the stream and closes the connection.
-            drop(replaced);
-        }
-        let record = records::record(&self.paths.data_dir, task_id, DevicePlatform::Android);
-        records::touch(&record);
-        Ok(())
+        self.pane_made(task_id, viewport, ends).await
     }
 
     /// The pane is off screen: no more pictures are sent, and its link is closed.
@@ -785,6 +797,33 @@ impl Core {
         Ok((endpoint.port, endpoint.token))
     }
 
+    /// Shows the task's emulator at the size of `viewport`, for a show that holds the task's
+    /// gate: on the pane shown if it is still linked to the emulator, else on a new link. Kept
+    /// only if the task's pane was not ended since `ends`, as the show began.
+    async fn pane_made(&self, task_id: i64, viewport: Viewport, ends: u64) -> Result<()> {
+        let shown = &self.devices.panes.shown;
+        if shown.ends(task_id) != ends {
+            return Ok(());
+        }
+        let (port, token) = self
+            .showable(task_id)
+            .map_err(|why| self.pane_error(task_id, why))?;
+        let mender = self.mender(task_id, within_limits(viewport));
+        let reused = shown.get(task_id).filter(|pane| pane.port == port);
+        let pane = match reused {
+            Some(pane) if pictures_of(&pane, mender.clone()).await.is_ok() => pane,
+            // Not shown yet, or its connection went: made anew.
+            _ => pane_at(port, &token, mender)
+                .await
+                .map_err(|why| self.pane_error(task_id, why))?,
+        };
+        // Dropped outside the lock: it cancels the stream and closes the connection.
+        drop(shown.kept(task_id, ends, pane));
+        let record = records::record(&self.paths.data_dir, task_id, DevicePlatform::Android);
+        records::touch(&record);
+        Ok(())
+    }
+
     /// What makes the link of the task's pane anew should its pictures, asked at the size of
     /// `view`, end by themselves.
     fn mender(&self, task_id: i64, view: Viewport) -> Mender {
@@ -801,7 +840,7 @@ impl Core {
 
     /// The task's pane, if it is shown; why not if it is not.
     fn pane_shown(&self, task_id: i64) -> Result<Arc<Pane>> {
-        if let Some(pane) = self.devices.panes.get(task_id) {
+        if let Some(pane) = self.devices.panes.shown.get(task_id) {
             return Ok(pane);
         }
         let why = match self.showable(task_id) {
