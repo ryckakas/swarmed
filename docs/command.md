@@ -77,10 +77,10 @@ swarmed task rm shop fix-login                        # teardown hook, worktree 
 from: GitHub through your own `gh`, unless `issue source` chose a Linear team or a Jira project
 or filter. `--mine` lists those assigned to you, `--created` those you opened (on Jira, those you
 reported), `--mentioned` those that mention you, `--closed` closed ones, `--search` words (in
-GitHub's search syntax for GitHub, `label:bug login`; plain words for Linear and Jira, where
-Jira takes each word of letters and digits as the start of a word, `text ~ "ephe*"`, and an
-issue's key or its address on the site, read with `getJiraIssue`, picks that issue by
-`issuekey = "TEAM-123"`) and `--limit` how many. Linear picks by none but `--mine`, and Jira by
+GitHub's search syntax for GitHub, `label:bug login`; plain words for Linear and Jira) and
+`--limit` how many. Jira takes each word of letters and digits as the start of a word
+(`text ~ "ephe*"`), and an issue's key or its address on the site is read with `getJiraIssue`
+and picks that issue by `issuekey = "TEAM-123"`. Linear picks by none but `--mine`, and Jira by
 none but `--mine` and `--created`: a filter its source cannot pick by lists nothing and says
 why. Each row starts with `#12` or a key such as `ENG-123`, and ends with whether the issue is
 yours, "assigned to you" or "opened by you", then how many comments it has, left empty when that

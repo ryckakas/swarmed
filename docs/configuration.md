@@ -675,11 +675,14 @@ project (`project = "TEAM"`) or your filter in brackets, then `statusCategory !=
 `= Done` for closed ones), `assignee = currentUser()` or `reporter = currentUser()`, the words as
 `text ~ "..."`, and `ORDER BY updated DESC`. Jira matches whole words, so each word of letters
 and digits alone goes as the start of a word (`ephe` as `text ~ "ephe*"`), and any other as
-typed. One issue's key (`TEAM-123`, in any case) or its address on the source's site
+typed, as do `AND`, `OR` and `NOT` in capitals, Jira's operators. One issue's key (`TEAM-123`, in any case) or its address on the source's site
 (`https://acme.atlassian.net/browse/TEAM-123`) is read first with `getJiraIssue`, and the list
 then picks it by `issuekey = "TEAM-123"` in place of the words: Jira refuses a JQL naming an
 issue that does not exist or that you cannot see. One it cannot read is searched as words, which
-finds none.
+finds none. Whatever the source, the Issues view matches the words itself against the issues
+it listed with no words (by key, title, labels or author, part of a word included) and keeps
+those its source's answer leaves out, unless a word is left to the source alone, such as
+GitHub's `label:bug`; an issue's address on the Jira site matches that issue alone.
 
 Linear's `list_issues` cannot pick open or closed issues, so Swarmed picks them itself from what
 it gives: an issue is closed once its state is completed or canceled. It asks for twice the

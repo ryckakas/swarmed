@@ -12,7 +12,8 @@
 //! - **The words typed** go in one `text ~` clause, quotes and backslashes escaped, each word
 //!   of letters and digits alone as a prefix (`text ~ "ephe* stac*"`): Jira's text search
 //!   matches whole words, and takes a `*` only at a word's end. Any other word goes as typed,
-//!   in its place among the others, since Jira's search reads its other characters as syntax.
+//!   in its place among the others, since Jira's search reads its other characters as syntax;
+//!   so do `AND`, `OR` and `NOT` in capitals, its operators (`or` is a word, made a prefix).
 //! - **One key** (`team-123`), or an issue's address on the source's site
 //!   (`https://<site>/browse/TEAM-123`, also under `/jira`, its query ignored), is picked by
 //!   `issuekey = "TEAM-123"`, which the text search never matches. It is read first with
@@ -97,6 +98,10 @@ fn quoted(text: &str) -> String {
 /// upper-cased; `None` for anything else, such as several words.
 fn key_typed(words: &str, site: &str) -> Option<String> {
     let words = words.trim();
+    // An address takes spaces in its query or fragment, and would drop the words there.
+    if words.contains(char::is_whitespace) {
+        return None;
+    }
     if let Ok(key) = key_checked(words) {
         return Some(key);
     }
@@ -116,13 +121,16 @@ fn key_typed(words: &str, site: &str) -> Option<String> {
     key_checked(key).ok()
 }
 
+/// The operators of Jira's text search, which are words only in capitals.
+const OPERATORS: [&str; 3] = ["AND", "OR", "NOT"];
+
 /// The words of `search` as Jira's text search takes them, or `None` for none: each made of
-/// letters and digits alone as a prefix (`ephe*`), any other as typed.
+/// letters and digits alone as a prefix (`ephe*`), any other, and an operator, as typed.
 fn prefixes(search: &str) -> Option<String> {
     let words: Vec<String> = search
         .split_whitespace()
         .map(|word| {
-            if word.chars().all(char::is_alphanumeric) {
+            if word.chars().all(char::is_alphanumeric) && !OPERATORS.contains(&word) {
                 format!("{word}*")
             } else {
                 word.to_string()
@@ -491,6 +499,12 @@ mod tests {
         // Letters and digits of any script.
         let unicode = searched("über 2026", None);
         assert!(unicode.contains(r#"text ~ "über* 2026*""#), "{unicode}");
+        // Jira's operators are kept in capitals alone; in other cases they are words.
+        let operators = searched("login OR checkout NOT AND or Not", None);
+        assert!(
+            operators.contains(r#"text ~ "login* OR checkout* NOT AND or* Not*""#),
+            "{operators}"
+        );
         // A key, in place of the words.
         assert_eq!(
             searched("team-7", Some("TEAM-7")),
@@ -520,6 +534,8 @@ mod tests {
             "https://example.atlassian.net/browse/TEAM-123/comments",
             "ftp://example.atlassian.net/browse/TEAM-123",
             "TEAM-1 TEAM-2",
+            "https://example.atlassian.net/browse/TEAM-123?x login",
+            "https://example.atlassian.net/browse/TEAM-123#c login",
             "utf 8",
             "ephe",
         ] {
