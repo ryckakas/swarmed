@@ -5005,14 +5005,16 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
     assert!(opened["id"].as_str().is_some_and(|udid| !udid.is_empty()));
     assert_eq!(app.ok("device_state", ios.clone()), opened);
     let marks = || app.ok("overview", json!({}))[0]["tasks"][0]["devices"].clone();
-    assert_eq!(marks(), json!([{ "platform": "ios", "ready": true }]));
+    // A simulator always has a window of its own; the emulator runs in the pane, as set.
+    let ios_mark = json!({ "platform": "ios", "ready": true, "windowed": true });
+    assert_eq!(marks(), json!([ios_mark]));
 
     let opened = app.ok("device_open", android.clone());
     let serial = opened["id"].as_str().unwrap_or_default();
     assert!(serial.starts_with("emulator-"), "{opened}");
     let both = json!([
-        { "platform": "ios", "ready": true },
-        { "platform": "android", "ready": true },
+        ios_mark,
+        { "platform": "android", "ready": true, "windowed": false },
     ]);
     assert_eq!(marks(), both);
 
