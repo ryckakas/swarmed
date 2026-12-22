@@ -54,8 +54,9 @@ struct Real {
 }
 
 /// Ends the emulator if the check fails before it stops it: its console told to, then its
-/// processes alone, never their group, where the first emulator keeps `netsimd`. First, with
-/// `SWARMED_REAL_FRAMES` naming a folder, its log is kept there.
+/// processes alone sent SIGTERM, never their group, where the first emulator keeps `netsimd`,
+/// and SIGKILL only as a last resort, after which the discovery file it leaves is removed.
+/// First, with `SWARMED_REAL_FRAMES` naming a folder, its log is kept there.
 struct Ends(PathBuf, String, Vec<u32>, PathBuf);
 
 impl Drop for Ends {
@@ -63,15 +64,48 @@ impl Drop for Ends {
         if let Some(folder) = std::env::var_os("SWARMED_REAL_FRAMES") {
             std::fs::copy(&self.3, Path::new(&folder).join("emulator.log")).ok();
         }
-        if !self.2.iter().any(|pid| alive(*pid)) {
+        if ended_within(&self.2, Duration::ZERO) {
             return;
         }
         run(&self.0, &["-s", &self.1, "emu", "kill"]);
-        std::thread::sleep(Duration::from_secs(5));
-        for pid in self.2.iter().filter(|pid| alive(**pid)) {
-            let ended = Command::new("kill").arg(pid.to_string()).status();
-            ended.ok();
+        if ended_within(&self.2, Duration::from_secs(10)) {
+            return;
         }
+        signalled(&self.2, "-TERM");
+        if ended_within(&self.2, Duration::from_secs(10)) {
+            return;
+        }
+        signalled(&self.2, "-KILL");
+        ended_within(&self.2, Duration::from_secs(5));
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let running = home.join("Library/Caches/TemporaryItems/avd/running");
+        for pid in &self.2 {
+            std::fs::remove_file(running.join(format!("pid_{pid}.ini"))).ok();
+        }
+    }
+}
+
+/// Whether none of `pids` is alive any more, waited for up to `limit`.
+fn ended_within(pids: &[u32], limit: Duration) -> bool {
+    let until = Instant::now() + limit;
+    loop {
+        if !pids.iter().any(|pid| alive(*pid)) {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Sends `signal` to each of `pids` still alive, and to it alone.
+fn signalled(pids: &[u32], signal: &str) {
+    for pid in pids.iter().filter(|pid| alive(**pid)) {
+        Command::new("kill")
+            .args([signal, &pid.to_string()])
+            .status()
+            .ok();
     }
 }
 
