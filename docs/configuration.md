@@ -1553,20 +1553,29 @@ and only a browser you paired gets in.
 
 `swarmed serve` serves remote access from the command line, for a machine where no app is open.
 It runs in the foreground until Ctrl-C, or until it is sent `SIGTERM`, so launchd, systemd or
-`ssh host swarmed serve` can run it. It takes no arguments: the port is `remote_port`.
+`ssh host swarmed serve` can run it, and `nohup swarmed serve &` keeps it running once the
+terminal closes. It takes no arguments: the port is `remote_port`.
+
+```text
+$ swarmed serve
+Remote access was off: it is on now. Turn it off in Settings → Remote access, or with remote_access = false in settings.toml.
+Serving remote access on http://127.0.0.1:24287, http://100.101.102.103:24287 (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends it.
+```
 
 - **It turns remote access on.** If `remote_access` was off, it turns it on as it starts and
-  says so. It stays on after `swarmed serve` ends. Turning it off anywhere stops serving
-  everywhere: `swarmed serve` then serves nothing, and says so, until it is on again.
+  says so, as above. It stays on after `swarmed serve` ends. Turning it off anywhere stops
+  serving everywhere, `swarmed serve` included, until it is on again.
 - **It is refused in an agent's shell,** as `swarmed device pair` is, so that no agent serves
-  your sessions on its own.
+  your sessions on its own. In a chat's shell it names `an agent's shell (SWARMED_BROWSER is
+  set)`; in session 12's, it says:
+
+  ```text
+  only the user serves remote access, and this runs in session 12's shell (SWARMED_SESSION is set): a paired device reads every conversation and answers permission requests. Do it in Settings, or in a terminal of your own
+  ```
+
 - **Started with no terminal,** as launchd, systemd or `ssh host swarmed serve` start it, it
   takes the `PATH` of your shell, so that the agents it starts find the same programs as in a
   terminal.
-- **It says what it does,** a line each time that changes: the addresses it serves on, with the
-  views port; that another Swarmed keeps house and serves in its place; that remote access is
-  off; or what stands in the way, such as a port another program holds. `swarmed device pair`
-  pairs a browser with it, as with the app.
 - **While it keeps house, it does the house's work** as the app would, with no window: it sends
   [schedules](#schedules), looks for [watches](#watches), follows
   [pull requests](#pull-requests) and sends their news, puts [finished tasks](#finished-tasks)
@@ -1576,10 +1585,23 @@ It runs in the foreground until Ctrl-C, or until it is sent `SIGTERM`, so launch
 - **Ending it** stops every stack, browser and device if it kept house, as quitting the app
   does; otherwise only what it started.
 
+**It says how it stands,** looking every two seconds, and prints its lines again each time they
+change. `swarmed device pair` pairs a browser with it, as with the app.
+
+| When | It prints |
+| --- | --- |
+| It serves | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it |
+| Another Swarmed keeps house | `Another Swarmed keeps house on this data and serves in this one's place; this one takes over once it quits.` |
+| Remote access is off | `Remote access is off: serving nothing until it is on again.` |
+| Something stands in the way | that, on a line of its own after the one above, as Settings says it, such as a port another program holds |
+
 **Its page is built into the command.** The `swarmed` that Swarmed's release installs, with the
 install script or Homebrew, carries the window's files it serves. `cargo install swarmed` builds
-the command without them: `swarmed serve` then says so and serves nothing. Install the release,
-or build the command from the repository after `pnpm build`.
+the command without them, and its `swarmed serve` ends at once, before it turns anything on:
+
+```text
+This swarmed was built without the window's files (ui/dist), as cargo install builds it: install Swarmed's release, or build it from the repository after pnpm build.
+```
 
 ### Pairing a device
 
@@ -1588,6 +1610,14 @@ eight letters and digits, valid for five minutes, used once. With Tailscale, it 
 address and its QR code: open it on the phone, by its camera, and the code is filled in. The code is
 in the part of the address after `#`, which a browser never sends, so it is in no request. Without
 Tailscale, type the code into a browser on this Mac, at the address Settings lists.
+
+`swarmed device pair` prints what stands in the way after the code. While remote access is off,
+or while it is on but neither the app nor `swarmed serve` runs to serve it, that is one of these:
+
+```text
+Remote access is off: turn it on in Settings, or run swarmed serve, before the code is used. It will listen on http://127.0.0.1:24287
+No Swarmed is open to serve remote access: open the app, or run swarmed serve, before the code is used. It will listen on http://127.0.0.1:24287
+```
 
 The browser asks for the code and a name for the device, such as "Phone", to know it by in Settings.
 Once paired, it keeps the device's token in its own storage for that address, and sends it with
