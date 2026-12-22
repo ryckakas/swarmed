@@ -280,7 +280,7 @@ jobs:
         run: |
           missing=()
           new=false
-          for crate in swarmed-core swarmed; do
+          for crate in swarmed-core swarmed-serve swarmed; do
             index="https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate"
             status="$(curl -sS -o "$RUNNER_TEMP/$crate.index" -w '%{http_code}' "$index")"
             case "$status" in
