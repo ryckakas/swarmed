@@ -8,7 +8,7 @@ import { useWords } from "../useWords";
 import { BrowserSites } from "./BrowserSites";
 import { Picker } from "./Picker";
 import { Segmented } from "./Segmented";
-import { Row } from "./SettingsRow";
+import { ChangesRow, CountField, Row } from "./SettingsRow";
 import { Switch } from "./Switch";
 
 /** Where a task's browser can be shown, as the menu names each. */
@@ -32,7 +32,6 @@ export function BrowserSettings({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
     const [setup, setSetup] = useState<BrowserSetup | null>(null);
     const [program, setProgram] = useState(settings.browser_program);
-    const [minutes, setMinutes] = useState(String(settings.browser_idle_minutes));
     // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again when the program changes
     useEffect(() => {
         api.browserSetup().then(setSetup, () => setSetup(null));
@@ -40,13 +39,6 @@ export function BrowserSettings({ settings }: { settings: Settings }) {
     const keepProgram = () => {
         if (program.trim() !== settings.browser_program) {
             void change(api, { browser_program: program.trim() });
-        }
-    };
-    const keepMinutes = () => {
-        const kept = minutesWithin(minutes);
-        setMinutes(String(kept));
-        if (kept !== settings.browser_idle_minutes) {
-            void change(api, { browser_idle_minutes: kept });
         }
     };
     const found = setup?.name ? `Runs on ${setup.name}.` : "None was found on this machine.";
@@ -90,22 +82,16 @@ export function BrowserSettings({ settings }: { settings: Settings }) {
                 label="Stop when unused"
                 hint={`A ${words.terms.task}'s browser that nobody looked at or used for this many minutes is stopped; 0 to leave it running until the ${words.terms.task} is put away or Swarmed quits. It starts again when its pane opens. One in a window of its own is never stopped for this.`}
             >
-                <span className="rule-days">
-                    <input
-                        className="key-input mono rule-days-count"
-                        aria-label="Stop a browser unused for this many minutes"
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={MAX_IDLE_MINUTES}
-                        step={5}
-                        value={minutes}
-                        onChange={(event) => setMinutes(event.target.value)}
-                        onBlur={keepMinutes}
-                        onKeyDown={(event) => event.key === "Enter" && keepMinutes()}
-                    />
-                    <span className="rule-days-unit">minutes</span>
-                </span>
+                <CountField
+                    label="Stop a browser unused for this many minutes"
+                    value={settings.browser_idle_minutes}
+                    min={0}
+                    max={MAX_IDLE_MINUTES}
+                    step={5}
+                    unit="minutes"
+                    within={minutesWithin}
+                    keep={(browser_idle_minutes) => void change(api, { browser_idle_minutes })}
+                />
             </Row>
             <AskBeforeSites settings={settings} />
             <Row
@@ -136,36 +122,22 @@ function AskBeforeSites({ settings }: { settings: Settings }) {
     const { agent, agents, task } = words.terms;
     const label = askSitesLabel(words);
     return (
-        <div className="settings-row">
-            <div>
-                <p className="settings-label">{label}</p>
-                <p className="settings-hint">
-                    The {agents}' browser tools open a site on no list only once you allow it, in a
-                    card in the session that went there. What this changes:
-                </p>
-                <ul className="settings-hint browser-sites-changes">
-                    <li>A first visit to a site waits for you.</li>
-                    <li>A page that redirects may ask more than once, a site at a time.</li>
-                    <li>
-                        The {agent}'s work in that tab waits until you answer, up to{" "}
-                        {SITE_WAIT_MINUTES} minutes; a site refused or not answered does not open.
-                    </li>
-                    <li>
-                        Service workers are off in the tabs {agents} use, so a site that relies on
-                        one may behave differently there.
-                    </li>
-                </ul>
-                <p className="settings-hint">
-                    A {task}'s own addresses, localhost among them, always open. This guards the{" "}
-                    {task}'s browser, what is signed in to there and the pages read through it, not
-                    the {agent}'s commands, which still reach any site.
-                </p>
-            </div>
+        <ChangesRow
+            label={label}
+            said={`The ${agents}' browser tools open a site on no list only once you allow it, in a card in the session that went there.`}
+            changes={[
+                "A first visit to a site waits for you.",
+                "A page that redirects may ask more than once, a site at a time.",
+                `The ${agent}'s work in that tab waits until you answer, up to ${SITE_WAIT_MINUTES} minutes; a site refused or not answered does not open.`,
+                `Service workers are off in the tabs ${agents} use, so a site that relies on one may behave differently there.`,
+            ]}
+            after={`A ${task}'s own addresses, localhost among them, always open. This guards the ${task}'s browser, what is signed in to there and the pages read through it, not the ${agent}'s commands, which still reach any site.`}
+        >
             <Switch
                 label={label}
                 checked={settings.browser_sites === "ask"}
                 onChange={(on) => void change(api, { browser_sites: on ? "ask" : "open" })}
             />
-        </div>
+        </ChangesRow>
     );
 }

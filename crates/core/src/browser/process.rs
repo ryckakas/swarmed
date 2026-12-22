@@ -140,11 +140,7 @@ pub(crate) fn said(output: &Path) -> String {
     if printed.is_empty() {
         return String::new();
     }
-    let mut from = printed.len().saturating_sub(LAST_WORDS);
-    while !printed.is_char_boundary(from) {
-        from += 1;
-    }
-    format!(": {}", &printed[from..])
+    format!(": {}", crate::devices::run::tail(printed, LAST_WORDS))
 }
 
 /// Where the Chrome running on `profile` listens, as it wrote it down.

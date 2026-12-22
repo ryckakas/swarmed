@@ -310,14 +310,15 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [The task's devices](configuration.md#the-tasks-devices).
 - **Started from where you work:** the phone in a session's header, or
   `swarmed task device <repository> <task> --ios` (or `--android`). A running one is marked in
-  the sidebar.
+  the sidebar, booting from the moment it is started, and so is a simulator an agent's own
+  `xcodebuild` booted.
 - **Agents build on it, and on no other.** They are given its id, told to name it to
   `xcodebuild`, `simctl` and `adb`, and can start it themselves; their XcodeBuildMCP is pointed
   at the task's simulator. See [The task's devices](coding-agents.md#the-tasks-devices).
-- **Stopped when not needed:** with its task put away or removed, when Swarmed quits, and once
-  it has sat unused for a while. A booted device takes gigabytes of memory, so how many run at
-  once is yours to choose. Storage and activity counts them, and **Clean up** lists the devices
-  of tasks that are gone.
+- **Stopped when not needed:** with its task put away or removed, when Swarmed quits, all at
+  once, and once it has sat unused for a while. A booted device takes gigabytes of memory, so
+  how many run at once is yours to choose. Storage and activity counts them, on disk and while
+  they run, and **Clean up** lists the devices of tasks that are gone.
 
 ## From issue to pull request
 

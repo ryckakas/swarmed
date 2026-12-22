@@ -33,6 +33,7 @@ mod commands;
 mod compacting;
 mod continuation;
 mod devices;
+mod devices_ios;
 mod elsewhere;
 mod export;
 mod find;

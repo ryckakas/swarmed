@@ -16,7 +16,7 @@ behaves as emulator 37.3 was seen to (#716):
     and this one runs on unseen.
   - Its console answers what `adb emu` sends it (`fake_adb.py`): `avd path` with its AVD's
     folder then `OK`, `kill` with `OK: killing emulator, bye bye` then `OK`, closing a moment
-    later.
+    later. One that connects and leaves without a word is let go.
   - What adb reads of it goes into `<sdk>/fake-state/emulator-<port>`: it is offline at
     first, then boots, and its storage takes writes a moment after that.
   - The first one starts the `netsimd` all of them share, as the emulator does, in its own
@@ -107,14 +107,23 @@ def serve(console, folder, closing):
         except OSError:
             return
         with conn:
-            command = command_of(conn)
-            if command == "avd path":
-                conn.sendall(f"{folder}\r\nOK\r\n".encode())
-            elif command == "kill":
-                conn.sendall(b"OK: killing emulator, bye bye\r\nOK\r\n")
-                closing.set()
-            else:
-                conn.sendall(b"KO: unknown command\r\n")
+            try:
+                answer(conn, folder, closing)
+            except OSError:
+                # One that connected and left at once, as Swarmed does to see whether anything
+                # listens on a port, takes no answer: the console goes on.
+                pass
+
+
+def answer(conn, folder, closing):
+    command = command_of(conn)
+    if command == "avd path":
+        conn.sendall(f"{folder}\r\nOK\r\n".encode())
+    elif command == "kill":
+        conn.sendall(b"OK: killing emulator, bye bye\r\nOK\r\n")
+        closing.set()
+    else:
+        conn.sendall(b"KO: unknown command\r\n")
 
 
 def beaten():

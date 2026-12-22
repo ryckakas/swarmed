@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { DeviceChoices, DeviceMark } from "./api/types";
+import type { DeviceChoices, DeviceMark, Project, Task } from "./api/types";
 import {
     avdChoices,
     badgeLabel,
     choiceOptions,
     deviceButtonLabel,
     deviceMenu,
+    deviceStartsUnseen,
+    devicesShown,
     devicesWithin,
     marksInOrder,
     menuChoice,
     missingSaid,
     pickedPlatforms,
     platformMissing,
+    withDeviceStart,
+    withoutDeviceStart,
 } from "./devices";
 
 const iosReady: DeviceMark = { platform: "ios", ready: true };
@@ -56,6 +60,80 @@ describe("marksInOrder", () => {
     it("puts the simulator before the emulator, whatever order they came in", () => {
         expect(marksInOrder([androidBooting, iosReady])).toEqual([iosReady, androidBooting]);
         expect(marksInOrder([])).toEqual([]);
+    });
+});
+
+/** A tree of one repository holding these tasks, by id, with these devices running. */
+const tree = (tasks: Record<number, DeviceMark[]>, archived: number[] = []): Project[] => [
+    {
+        id: 1,
+        name: "storefront",
+        tasks: Object.entries(tasks).map(
+            ([id, devices]) =>
+                ({ id: Number(id), devices, archived: archived.includes(Number(id)) }) as Task,
+        ),
+    } as Project,
+];
+
+describe("devicesShown", () => {
+    it("draws what the tree shows, iOS first", () => {
+        expect(devicesShown([androidReady, iosBooting])).toEqual([iosBooting, androidReady]);
+        expect(devicesShown([])).toEqual([]);
+    });
+
+    it("draws a start the tree does not show yet booting, beside what it shows", () => {
+        expect(devicesShown([], ["android"])).toEqual([androidBooting]);
+        expect(devicesShown([androidReady], ["ios"])).toEqual([iosBooting, androidReady]);
+    });
+
+    it("draws a device the tree shows as it shows it, never a start of it over it", () => {
+        expect(devicesShown([iosReady], ["ios"])).toEqual([iosReady]);
+    });
+});
+
+describe("withDeviceStart and withoutDeviceStart", () => {
+    const projects = tree({ 4: [], 7: [iosReady] });
+
+    it("notes a start of a device the tree does not show, once", () => {
+        const one = withDeviceStart({}, projects, 4, "ios");
+        expect(one).toEqual({ 4: ["ios"] });
+        const two = withDeviceStart(one, projects, 4, "android");
+        expect(two).toEqual({ 4: ["ios", "android"] });
+        expect(withDeviceStart(two, projects, 4, "ios")).toBe(two);
+    });
+
+    it("notes nothing for a device the tree shows, which draws itself", () => {
+        const none = {};
+        expect(withDeviceStart(none, projects, 7, "ios")).toBe(none);
+        expect(withDeviceStart(none, projects, 7, "android")).toEqual({ 7: ["android"] });
+    });
+
+    it("drops a start that ended, and its task with its last one", () => {
+        const starting = { 4: ["ios" as const, "android" as const] };
+        expect(withoutDeviceStart(starting, 4, "ios")).toEqual({ 4: ["android"] });
+        expect(withoutDeviceStart({ 4: ["ios"] }, 4, "ios")).toEqual({});
+        expect(withoutDeviceStart(starting, 9, "ios")).toBe(starting);
+    });
+});
+
+describe("deviceStartsUnseen", () => {
+    it("keeps a start the tree does not show yet, as the same object", () => {
+        const starting = { 4: ["ios" as const] };
+        expect(deviceStartsUnseen(starting, tree({ 4: [] }))).toBe(starting);
+    });
+
+    it("drops a start once the tree shows its device, booting or running", () => {
+        const starting = { 4: ["ios" as const, "android" as const] };
+        expect(deviceStartsUnseen(starting, tree({ 4: [iosBooting] }))).toEqual({
+            4: ["android"],
+        });
+        expect(deviceStartsUnseen(starting, tree({ 4: [iosReady, androidBooting] }))).toEqual({});
+    });
+
+    it("drops a start with its task, gone or put away", () => {
+        const starting = { 4: ["ios" as const], 7: ["android" as const] };
+        expect(deviceStartsUnseen(starting, tree({ 7: [] }))).toEqual({ 7: ["android"] });
+        expect(deviceStartsUnseen(starting, tree({ 4: [], 7: [] }, [7]))).toEqual({ 4: ["ios"] });
     });
 });
 
@@ -106,13 +184,33 @@ describe("deviceMenu", () => {
             ["open:ios", "Bring the iOS Simulator's window forward"],
             ["stop:ios", "Stop the iOS Simulator"],
         ]);
-        expect(deviceMenu(["ios"], [iosBooting])[0]?.label).toBe("iOS Simulator: booting");
+    });
+
+    it("offers only to stop a simulator booting or being made, which has no window yet", () => {
+        const [ios] = deviceMenu(["ios"], [iosBooting]);
+        expect(ios?.label).toBe("iOS Simulator: booting");
+        expect(ios?.options).toEqual([["stop:ios", "Stop the iOS Simulator"]]);
     });
 
     it("offers only to stop a running emulator, whose window cannot be brought forward", () => {
         const [android] = deviceMenu(["android"], [androidBooting]);
         expect(android?.label).toBe("Android emulator: booting");
         expect(android?.options).toEqual([["stop:android", "Stop the Android emulator"]]);
+    });
+
+    it("says a start the tree does not show yet is booting, offering nothing until it is made", () => {
+        expect(deviceMenu(["ios", "android"], [androidReady], ["ios"])).toEqual([
+            { platform: "ios", label: "iOS Simulator: booting", options: [] },
+            {
+                platform: "android",
+                label: "Android emulator: runs",
+                options: [["stop:android", "Stop the Android emulator"]],
+            },
+        ]);
+        // Once the tree shows it, being made or booting, its record decides: it can be stopped.
+        expect(deviceMenu(["ios"], [iosBooting], ["ios"])[0]?.options).toEqual([
+            ["stop:ios", "Stop the iOS Simulator"],
+        ]);
     });
 
     it("leaves out a platform not picked, even with its device still running", () => {

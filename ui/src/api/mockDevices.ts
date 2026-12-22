@@ -1,7 +1,11 @@
 // The tasks' devices in the sample data, as the core runs them (`devices.rs`): an iOS Simulator
-// and an Android emulator per task, made on first use. Nothing runs: a start marks the device
-// booting in the sidebar, then booted `BOOTS_IN` later, as the core's records say it, and
-// resolves then, as the core waits on the boot. `fix-login-redirect`'s simulator runs from the
+// and an Android emulator per task, made on first use. Nothing runs: a first start writes the
+// device down as being made at once, booting in the sidebar though it is not made and has no id,
+// for `MADE_IN`, as the core's `simctl create` or copy of the virtual device takes; one stopped
+// meanwhile has its start refused, as the core refuses it. A device made already is written down
+// booting at once. Either is booted `BOOTS_IN` later, as the core's records say it, and its start
+// resolves then, as the core waits on the boot; one start of a device at a time, as the core's
+// gate holds it. `fix-login-redirect`'s simulator runs from the
 // start, and `shop-142`'s emulator boots until `SAMPLE_BOOTED_AFTER` after the window opens
 // (`SAMPLE_DEVICES`). The settings' choices are read after `CHOICES_READ_IN`, so their room is
 // held meanwhile. An Android SDK folder with `missing` in it has no emulator, and one with `bare`
@@ -35,7 +39,13 @@ export const SAMPLE_DEVICES: Record<string, DeviceMark[]> = {
     "shop-142": [{ platform: "android", ready: false }],
 };
 
-/** How long a sample device takes to boot once started. */
+/**
+ * How long a sample device takes to be made and written down once started, as the core asks
+ * `simctl` and makes it, or copies the virtual device, before its record says it boots.
+ */
+export const MADE_IN = 2500;
+
+/** How long a sample device takes to boot once written down. */
 export const BOOTS_IN = 4000;
 
 /** When `shop-142`'s emulator, booting from the start, has booted. */
@@ -85,6 +95,10 @@ function androidMissing(sdk: string): string | null {
 export class MockDevices {
     /** The id of each task's device made, by task and platform. */
     private made = new Map<string, string>();
+    /** The devices written down as being made, by task and platform, not made yet. */
+    private making = new Set<string>();
+    /** Each device's start under way, by task and platform: one at a time. */
+    private starts = new Map<string, Promise<DeviceState>>();
     /** The emulators' ports, by task: the lowest even one free, kept, as the core does. */
     private ports = new Map<number, number>();
 
@@ -137,8 +151,10 @@ export class MockDevices {
     state(id: number, platform: DevicePlatform): DeviceState {
         const task = this.task(id);
         const mark = task.devices.find((one) => one.platform === platform);
-        // One running in the sample from the start was made before the window opened.
-        const made = mark !== undefined || this.made.has(`${id}-${platform}`);
+        const key = `${id}-${platform}`;
+        // One running in the sample from the start was made before the window opened; one
+        // being made runs, to boot, but is not made yet.
+        const made = !this.making.has(key) && (mark !== undefined || this.made.has(key));
         return {
             task_id: id,
             platform,
@@ -190,9 +206,26 @@ export class MockDevices {
 
     /**
      * Starts the task's device, making it first, and resolves once it has booted, as the core's
-     * `device_open` does; one that runs already resolves at once, or once it has booted.
+     * `device_open` does; one that runs already resolves at once, or once it has booted. A
+     * second start while one is under way waits for it, then starts again if it must.
      */
     async open(id: number, platform: DevicePlatform): Promise<DeviceState> {
+        const key = `${id}-${platform}`;
+        const under = this.starts.get(key);
+        if (under !== undefined) {
+            await under.catch(() => undefined);
+            return this.open(id, platform);
+        }
+        const started = this.started(id, platform);
+        this.starts.set(key, started);
+        try {
+            return await started;
+        } finally {
+            this.starts.delete(key);
+        }
+    }
+
+    private async started(id: number, platform: DevicePlatform): Promise<DeviceState> {
         const task = this.task(id);
         const running = task.devices.find((one) => one.platform === platform);
         if (running === undefined) {
@@ -200,9 +233,8 @@ export class MockDevices {
             if (refusal !== null) {
                 throw refusal;
             }
-            this.idOf(task, platform);
-            task.devices = [...task.devices, { platform, ready: false }];
-            this.host.announce({ type: "tree_changed" });
+            this.written(task, platform);
+            await this.make(task, platform);
             await new Promise((done) => setTimeout(done, BOOTS_IN));
             this.booted(id, platform);
         } else if (!running.ready) {
@@ -210,6 +242,31 @@ export class MockDevices {
             this.booted(id, platform);
         }
         return this.state(id, platform);
+    }
+
+    /** The task's device written down, booting: being made, or made already. */
+    private written(task: Task, platform: DevicePlatform) {
+        if (!task.devices.some((one) => one.platform === platform)) {
+            task.devices = [...task.devices, { platform, ready: false }];
+            this.host.announce({ type: "tree_changed" });
+        }
+    }
+
+    /**
+     * Makes the task's device if it is not made yet, as the core does, for `MADE_IN`: written
+     * down as being made meanwhile, with no id. Stopped meanwhile, the start is refused.
+     */
+    private async make(task: Task, platform: DevicePlatform) {
+        const key = `${task.id}-${platform}`;
+        if (this.made.has(key)) {
+            return;
+        }
+        this.making.add(key);
+        await new Promise((done) => setTimeout(done, MADE_IN));
+        if (!this.making.delete(key)) {
+            throw refused(task, platform, "it was stopped while it was made");
+        }
+        this.idOf(task, platform);
     }
 
     /** The task's device has booted, if it still boots. */
@@ -224,8 +281,14 @@ export class MockDevices {
         }
     }
 
+    /** Stops the task's device; one being made is forgotten, and its start refused. */
     stop(id: number, platform: DevicePlatform) {
         const task = this.task(id);
+        const key = `${id}-${platform}`;
+        if (!this.making.delete(key) && task.devices.some((one) => one.platform === platform)) {
+            // One that ran in the sample from the start is made, and kept so.
+            this.idOf(task, platform);
+        }
         if (task.devices.some((one) => one.platform === platform)) {
             task.devices = task.devices.filter((one) => one.platform !== platform);
             this.host.announce({ type: "tree_changed" });

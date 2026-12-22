@@ -481,8 +481,9 @@ fn main() {
             // The tasks' browsers that sat unused are stopped. Only the first Swarmed on the data
             // does this.
             drop(tauri::async_runtime::spawn(follow_browsers(browsing)));
-            // The tasks' devices that sat unused, or whose task is gone, are stopped. Only the
-            // first Swarmed on the data does this.
+            // The tasks' devices that sat unused, or whose task is gone, are stopped: only the
+            // first Swarmed on the data does this. Every Swarmed starts its sessions again for a
+            // device made or moved elsewhere.
             drop(tauri::async_runtime::spawn(follow_devices(devicing)));
             drop(tauri::async_runtime::spawn(forward_browsers(
                 browsers,

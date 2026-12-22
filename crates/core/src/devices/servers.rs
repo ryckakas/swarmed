@@ -9,7 +9,14 @@
 //!   from its variables, used wherever a call names none: `XCODEBUILDMCP_SIMULATOR_ID` from
 //!   2.3.0, `MOBILEBUILDMCP_SIMULATOR_ID` since the rename. Both are given: which one a release
 //!   reads cannot be told from what it runs, and one it does not read changes nothing. Left as
-//!   it is when its variables already choose a simulator, by id or by name.
+//!   it is when its variables already choose a simulator, by id or by name. Its variables come
+//!   last of its defaults (its documentation: `session_set_defaults`, then the repository's
+//!   `.xcodebuildmcp/config.yaml`, `.mobilebuildmcp/config.yaml` since the rename, then the
+//!   environment): a simulator chosen in the repository's file, whose `sessionDefaults` it
+//!   reads as it starts, or with `session_set_defaults`, comes before the task's. Swarmed
+//!   reads nothing of the repository's file; its guidance tells the agent to give the server
+//!   the task's simulator with `session_set_defaults` then, without `persist`, which would
+//!   write it into the repository (`agents.rs`).
 //! - **Left as they are**: a server reached over HTTP (it runs apart, and cannot be given a
 //!   variable), and every other kind. ios-simulator-mcp takes the booted simulator itself
 //!   wherever a call names none, and never reads `IDB_UDID` (only `idb` does, and it is always

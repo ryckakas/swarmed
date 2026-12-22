@@ -14799,9 +14799,8 @@ kbd {
     border-color: var(--faint);
 }
 
-/* What asking before agents open a new site changes, listed under its name. */
-.settings .browser-sites-changes,
-.settings .device-changes {
+/* What a trade-off changes, listed under its setting's name (`ChangesRow`). */
+.settings .settings-changes {
     margin: var(--space-1) 0;
     padding-left: var(--space-4);
 }
@@ -17798,7 +17797,6 @@ span.device-badge:hover {
     min-width: 18ch;
 }
 
-/* A platform's pickers, each as wide as its skeleton while what they offer is read. */
 /* A platform's pickers, their skeletons and the reason it offers none all take one width, so the
    hint beside them keeps its lines whichever shows (`DeviceSettings.tsx`). */
 .device-pickers,
