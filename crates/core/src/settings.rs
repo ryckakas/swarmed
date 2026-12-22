@@ -235,6 +235,14 @@ pub struct Settings {
     /// loaded later over what was written since. Not reachable through `configure`: it trades
     /// the user's disk, and what a crash loses.
     pub android_quick_boot: bool,
+    /// Where a task's Android emulator is shown: drawn in the Device pane, run without a
+    /// window of its own (the default), or in the emulator's own window, as before the pane.
+    /// A change applies at the emulator's next start, which is then a cold boot even with
+    /// `android_quick_boot` on: a snapshot saved without a window failed to load with one.
+    /// Either way agents reach the device through `adb` and `ANDROID_SERIAL`, and the
+    /// emulator's gRPC asks for a token (`devices/android.rs`). Not reachable through
+    /// `configure`: it decides where the user watches, and costs a cold boot.
+    pub android_display: AndroidDisplay,
     /// How many tasks' devices may run at once, within [`DEVICE_LIMITS`]: a booted device takes
     /// gigabytes of memory. Past it a device is not started, and the user is told why. One out
     /// of range in the file is read as the default, [`DEVICES_AT_ONCE`], and said. Not
@@ -400,6 +408,19 @@ pub enum BrowserDisplay {
     Window,
 }
 
+/// Where a task's Android emulator is shown. Either way it is the same emulator, on the task's
+/// own AVD, and agents reach it through `adb`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AndroidDisplay {
+    /// The emulator runs without a window (`-no-window`), and the Device pane draws its screen
+    /// and sends it the user's taps and keys, over the emulator's gRPC.
+    #[default]
+    Pane,
+    /// The emulator runs in a window of its own, drawn and driven by the emulator itself.
+    Window,
+}
+
 /// Where agents may go in a task's browser (`browser/sites.rs`). The task's own addresses,
 /// `localhost` and its stack's, are always open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -539,6 +560,7 @@ impl Default for Settings {
             android_avd: String::new(),
             android_sdk: String::new(),
             android_quick_boot: false,
+            android_display: AndroidDisplay::Pane,
             max_devices: DEVICES_AT_ONCE,
             device_idle_minutes: 30,
             snooze_morning_hour: 9,
@@ -1201,6 +1223,7 @@ mod tests {
             android_avd: "Pixel_9_API_36".to_string(),
             android_sdk: "/opt/android-sdk".to_string(),
             android_quick_boot: true,
+            android_display: AndroidDisplay::Window,
             max_devices: 4,
             device_idle_minutes: 45,
             snooze_morning_hour: 7,
@@ -1821,6 +1844,37 @@ mod tests {
                 .iter()
                 .any(|said| said.contains("android_quick_boot")),
             "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn an_emulator_is_drawn_in_the_pane_unless_a_window_is_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert_eq!(defaults.android_display, AndroidDisplay::Pane);
+        std::fs::write(&path, "android_display = \"window\"\n").expect("writes");
+        let display = Settings::load(&path).expect("loads").android_display;
+        assert_eq!(display, AndroidDisplay::Window);
+        // A way of showing it a newer Swarmed knows is the pane here, and costs only its key.
+        std::fs::write(&path, "android_display = \"tab\"\nmax_devices = 3\n").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            (settings.android_display, settings.max_devices),
+            (AndroidDisplay::Pane, 3)
+        );
+        assert!(
+            problems.iter().any(|said| said.contains("android_display")),
+            "{problems:?}"
+        );
+        let written = toml::to_string(&Settings {
+            android_display: AndroidDisplay::Window,
+            ..Settings::default()
+        })
+        .expect("writes");
+        assert!(
+            written.contains("android_display = \"window\""),
+            "{written}"
         );
     }
 

@@ -262,8 +262,8 @@ pub use sessions::{
     EVENT_BUFFER, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
 };
 pub use settings::{
-    BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown, NotifyLevel,
-    Palette, RoleDefault, Settings, Style, Theme, ToolCalls, UpdateMode,
+    AndroidDisplay, BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown,
+    NotifyLevel, Palette, RoleDefault, Settings, Style, Theme, ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
 pub use side::{SideAnswer, SideTurn};
