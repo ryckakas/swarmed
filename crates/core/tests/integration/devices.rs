@@ -1559,6 +1559,28 @@ async fn once_an_emulator_stops_how_it_is_shown_is_the_settings_whatever_it_last
 }
 
 #[tokio::test]
+async fn the_discovery_file_an_ended_emulator_leaves_is_removed_and_no_other() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    open(&core, task, ANDROID).await.expect("opens");
+    let pid = emulator_pid(&fx, task);
+    let file = discovery_dir(&kit).join(format!("pid_{pid}.ini"));
+    assert!(file.exists(), "it named its gRPC");
+    let another = discovery_dir(&kit).join("pid_1.ini");
+    std::fs::write(&another, "grpc.port=8554\n").expect("test setup");
+
+    // It closes as one ended by a SIGKILL does: its file left behind, with its token.
+    std::fs::write(kit.sdk.join("fake-state/discovery-left"), "").expect("test setup");
+    core.device_stop(task, ANDROID).await.expect("stops");
+    assert!(gone(pid).await);
+    assert!(!file.exists(), "removed once its process was gone");
+    assert!(another.exists(), "another process's is left as it is");
+}
+
+#[tokio::test]
 async fn a_display_written_for_another_process_than_the_records_says_nothing_of_what_runs() {
     let fx = fixture();
     let kit = kit(&fx);

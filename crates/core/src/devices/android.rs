@@ -56,7 +56,9 @@
 //!   as the same request, then a SIGKILL: to its process alone, never to its group. The first
 //!   emulator to run starts the one `netsimd` that carries every emulator's Wi-Fi, in its own
 //!   process group, where it stays after that emulator ends: ending the group took the Wi-Fi
-//!   of every other emulator. `netsimd` ends by itself once no emulator is left.
+//!   of every other emulator. `netsimd` ends by itself once no emulator is left. Once its
+//!   process is gone, its discovery file is removed if it is left, as a SIGKILL leaves it
+//!   (`discovery.rs`).
 //! - **Its AVD's files** are made in `avd.rs`, and **its ports** picked in `ports.rs`.
 
 mod avd;
@@ -358,16 +360,28 @@ fn names_folder(said: &str, folder: &Path) -> bool {
 
 /// Ends the emulator `pid`, and only that process, never its group (see the module's doc):
 /// waits `grace` for one asked to close, then sends a SIGTERM, which it takes as the same
-/// request, then a SIGKILL. Says whether it is gone.
-async fn end_emulator(pid: u32, child: Option<Child>, grace: Duration) -> bool {
-    let Some(mut child) = process::ended_within(pid, child, grace).await else {
-        return true;
+/// request, then a SIGKILL. Says whether it is gone; once it is, removes the discovery file a
+/// SIGKILL leaves behind, as `discovery` finds it.
+async fn end_emulator(
+    pid: u32,
+    child: Option<Child>,
+    grace: Duration,
+    discovery: &Discovery,
+) -> bool {
+    let gone = match process::ended_within(pid, child, grace).await {
+        None => true,
+        Some(mut child) => {
+            let left = stacks::end_leftovers(vec![pid]).await;
+            if let Some(child) = &mut child {
+                child.try_wait().ok();
+            }
+            left.is_empty()
+        }
     };
-    let left = stacks::end_leftovers(vec![pid]).await;
-    if let Some(child) = &mut child {
-        child.try_wait().ok();
+    if gone {
+        discovery.forget(pid);
     }
-    left.is_empty()
+    gone
 }
 
 /// How the emulator `child` ended, if it did: its status, to follow the words.
@@ -400,7 +414,7 @@ async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Chi
         let (child, port) = (spawned.child, spawned.port);
         if let Some(reason) = spawned.unkept {
             let pid = child.id();
-            let gone = end_emulator(pid, Some(child), Duration::ZERO).await;
+            let gone = end_emulator(pid, Some(child), Duration::ZERO, &start.discovery).await;
             return Err(core.emulator_failed(task, pid, gone, &reason));
         }
         core.devices_changed();
@@ -702,7 +716,7 @@ impl Core {
     async fn emulator_unseen(&self, task: &Task, pid: u32, child: Child) -> Result<()> {
         let platform = DevicePlatform::Android;
         self.pane_forget(task.id);
-        if !end_emulator(pid, Some(child), Duration::ZERO).await {
+        if !end_emulator(pid, Some(child), Duration::ZERO, &self.discovery()).await {
             return Err(refused(task, platform, would_not_end(pid)));
         }
         process::forget(
@@ -751,7 +765,7 @@ impl Core {
         };
         let ended = || child.as_mut().map_or_else(&unwritten, ended_how);
         if let Err(reason) = booted(sdk, serial, ended).await {
-            let gone = end_emulator(pid, child, Duration::ZERO).await;
+            let gone = end_emulator(pid, child, Duration::ZERO, &self.discovery()).await;
             return Err(self.emulator_failed(task, pid, gone, &reason));
         }
         storage_ready(sdk, serial).await;
@@ -792,7 +806,7 @@ impl Core {
             Err(_) => false,
         };
         let grace = if asked { CLOSE_GRACE } else { Duration::ZERO };
-        let gone = end_emulator(pid, child, grace).await;
+        let gone = end_emulator(pid, child, grace, &self.discovery()).await;
         let record = records::record(&self.paths.data_dir, one.task, DevicePlatform::Android);
         if gone {
             process::forget(&record, pid);

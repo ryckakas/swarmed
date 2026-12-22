@@ -12,6 +12,9 @@
 //!   its console's `kill` or a SIGTERM; a SIGKILL leaves it behind. Started without `-grpc`, as
 //!   in a window of its own, or with its gRPC port taken on both loopback addresses, it writes
 //!   none.
+//! - **One left behind is removed** once Swarmed has ended its emulator and the process is gone
+//!   ([`Discovery::forget`]): stopped at last by a SIGKILL, it would otherwise keep the token
+//!   of a device that no longer runs. Only the file of that process, and only the owner's.
 //! - **Only one written since its process started is read**: one left behind by a killed
 //!   emulator names that one's gRPC and token, and its process id comes round again sooner or
 //!   later, perhaps to the next emulator, which writes its own over it only once it listens.
@@ -75,17 +78,31 @@ impl Discovery {
     /// since the process started: one older was left by an emulator killed before this one
     /// was given its process id, and names that one's gRPC.
     pub(in crate::devices) fn read(&self, pid: u32) -> Option<Endpoint> {
-        let name = format!("pid_{pid}.ini");
-        let owned = |file: &PathBuf| {
-            let meta = file.metadata().ok();
-            meta.is_some_and(|meta| self.owner.is_none_or(|owner| owner == meta.uid()))
-        };
-        let file = self.dirs.iter().map(|dir| dir.join(&name)).find(owned)?;
+        let file = self.file_of(pid)?;
         let written = file.metadata().and_then(|meta| meta.modified()).ok()?;
         if written < started(pid)? {
             return None;
         }
         parse(&std::fs::read_to_string(file).ok()?)
+    }
+
+    /// Removes the discovery file of the emulator `pid`, whose process is gone, if it left one:
+    /// one ended by a SIGKILL does. Only that process's file, and only the owner's.
+    pub(in crate::devices) fn forget(&self, pid: u32) {
+        if let Some(file) = self.file_of(pid) {
+            std::fs::remove_file(file).ok();
+        }
+    }
+
+    /// The discovery file of the process `pid` in the first of the folders that holds one, if
+    /// it is the owner's.
+    fn file_of(&self, pid: u32) -> Option<PathBuf> {
+        let name = format!("pid_{pid}.ini");
+        let owned = |file: &PathBuf| {
+            let meta = file.metadata().ok();
+            meta.is_some_and(|meta| self.owner.is_none_or(|owner| owner == meta.uid()))
+        };
+        self.dirs.iter().map(|dir| dir.join(&name)).find(owned)
     }
 }
 
@@ -250,6 +267,28 @@ mod tests {
         opened.set_modified(started).expect("dates it");
         assert!(discovery.read(me).is_some(), "in the second it started");
         assert!(started <= SystemTime::now());
+    }
+
+    #[test]
+    fn a_file_left_behind_is_removed_only_for_its_own_process_and_only_the_owners() {
+        let root = tempfile::tempdir().expect("a folder");
+        let (one, two) = (
+            root.path().join("pid_41.ini"),
+            root.path().join("pid_42.ini"),
+        );
+        std::fs::write(&one, WRITTEN).expect("writes");
+        std::fs::write(&two, WRITTEN).expect("writes");
+        let mut discovery = Discovery {
+            dirs: vec![root.path().to_path_buf()],
+            owner: owner_of(root.path()).map(|own| own + 1),
+        };
+        discovery.forget(41);
+        assert!(one.exists(), "another user's is left");
+        discovery.owner = owner_of(root.path());
+        discovery.forget(41);
+        assert!(!one.exists());
+        assert!(two.exists(), "another process's is left");
+        discovery.forget(41);
     }
 
     #[test]

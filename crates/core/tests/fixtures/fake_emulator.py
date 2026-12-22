@@ -39,6 +39,8 @@ behaves as emulator 37.3 was seen to (#716):
     - While `<sdk>/fake-state/grpc-failed` holds a number above 0, each start takes one off it
       and writes no discovery file, as the emulator does when the port is held on both
       loopback addresses (which then hangs and ends by itself; this one runs on).
+    - With `<sdk>/fake-state/discovery-left` there as it closes, it leaves its discovery file,
+      as an emulator ended by a SIGKILL does, without a test having to wait for one.
 - A SIGTERM closes it as `kill` does.
 
 It ends in any case once its SDK's folder is gone or after two minutes: a test that fails
@@ -316,7 +318,7 @@ def run(avd, port, home, args):
         serial.unlink(missing_ok=True)
         for sock in held:
             sock.close()
-    if found is not None:
+    if found is not None and not (STATE / "discovery-left").exists():
         found.unlink(missing_ok=True)
     if grpc is not None:
         grpc.close()
