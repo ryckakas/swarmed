@@ -49,6 +49,8 @@ import {
     taskIssueWhere,
     taskIssueWords,
     trackerIssueOf,
+    unsearchedFilter,
+    unsearchedRead,
     whoChoices,
     withIssuePrompt,
 } from "./issues";
@@ -124,6 +126,25 @@ describe("shownIssues", () => {
         const under = `HTTPS://ACME.atlassian.net/jira/browse/TEAM-123?focusedCommentId=4#c`;
         expect(numbers(shownIssues(keyed, under, site))).toEqual([123]);
         expect(numbers(shownIssues(keyed, `login ${under}`, site))).toEqual([123]);
+        // The key in an address is read in any case, as the core reads it.
+        expect(numbers(shownIssues(keyed, `https://${SITE}/browse/team-7`, site))).toEqual([7]);
+    });
+
+    it("finds by an address the issue of its key alone, as a key typed is found in part", () => {
+        const keyed = [
+            issue(120, "Login", { key: "TEAM-120" }),
+            issue(12, "Login", { key: "TEAM-12" }),
+            issue(123, "Login", { key: "TEAM-123" }),
+        ];
+        const browse = `https://${SITE}/browse/TEAM-12`;
+        expect(numbers(shownIssues(keyed, browse, SITE))).toEqual([12]);
+        expect(numbers(shownIssues(keyed, "team-12", SITE))).toEqual([120, 12, 123]);
+    });
+
+    it("reads an address's path only as Jira writes it", () => {
+        const keyed = [issue(7, "Export", { key: "TEAM-7" }), issue(8, "Login", { key: "TEAM-8" })];
+        const shouted = `https://${SITE}/JIRA/BROWSE/TEAM-7`;
+        expect(numbers(shownIssues(keyed, shouted, SITE))).toEqual([7, 8]);
     });
 
     it("leaves an address on another site, or not of an issue, to the source", () => {
@@ -172,6 +193,59 @@ describe("keptListed", () => {
         // A key, or an address on the source's site, finds what the window lists by it.
         const address = `https://${SITE}/browse/TEAM-98`;
         expect(keys(keptListed(listOf([]), unsearched, filter, address))).toEqual(["TEAM-98"]);
+    });
+
+    it("finds by an address the issue of its key alone, and by a key typed those it is part of", () => {
+        const twelve = keyed(12, "Login loops", "2026-11-20T12:00:00Z");
+        const more = keyed(120, "Login copy", "2026-11-21T12:00:00Z");
+        const from = { filter: FIRST_FILTER, list: listOf([more, twelve]) };
+        const address = `https://${SITE}/browse/TEAM-12`;
+        expect(keys(keptListed(listOf([]), from, filter, address))).toEqual(["TEAM-12"]);
+        expect(keys(keptListed(listOf([]), from, filter, "team-12"))).toEqual([
+            "TEAM-120",
+            "TEAM-12",
+        ]);
+    });
+
+    it("orders issues changed together by their number, the newest first", () => {
+        const at = "2026-11-24T12:00:00Z";
+        const older = keyed(40, "Invoice rounding", at);
+        const newer = keyed(41, "Invoice footer", at);
+        const from = { filter: FIRST_FILTER, list: listOf([older, newer]) };
+        expect(keys(keptListed(listOf([older]), from, filter, "invoice"))).toEqual([
+            "TEAM-41",
+            "TEAM-40",
+        ]);
+    });
+
+    it("with no word typed, is the list for no words as it was read", () => {
+        const github = {
+            filter: FIRST_FILTER,
+            list: listOf([checkout], { source: GITHUB, total: 230 }),
+        };
+        const words = listOf([], { source: GITHUB, total: 3 });
+        expect(keptListed(words, github, filter, "")).toBe(github.list);
+        expect(keptListed(words, github, filter, "   ")).toBe(github.list);
+        // Not one read for other issues.
+        const closed = { ...github, filter: { ...FIRST_FILTER, state: "closed" as const } };
+        expect(keptListed(words, closed, filter, "")).toBe(words);
+    });
+
+    it("adds from the list for no words read for the state chosen with words typed", () => {
+        // Words typed, then Closed chosen: the list for no words is read for closed ones too.
+        const closedFilter = { ...filter, state: "closed" as const };
+        const done = keyed(90, "Move invoice emails", "2026-11-20T12:00:00Z");
+        const closed = {
+            filter: { ...FIRST_FILTER, state: "closed" as const },
+            list: listOf([done]),
+        };
+        expect(keys(keptListed(listOf([]), closed, closedFilter, "voice"))).toEqual(["TEAM-90"]);
+        // Back to Open, the closed list adds nothing until the open one is read again.
+        expect(keptListed(listOf([]), closed, filter, "voice").issues).toEqual([]);
+        expect(keys(keptListed(listOf([]), unsearched, filter, "voice"))).toEqual([
+            "TEAM-97",
+            "TEAM-98",
+        ]);
     });
 
     it("puts an issue whose time cannot be read last", () => {
@@ -681,5 +755,64 @@ describe("issuesAsking", () => {
     it("says nothing once it answered", () => {
         expect(issuesAsking(null, false, GITHUB)).toBeNull();
         expect(issuesAsking(list, false, GITHUB)).toBeNull();
+    });
+});
+
+describe("unsearchedFilter", () => {
+    const words: IssueFilter = { ...FIRST_FILTER, search: "inv" };
+    const list: IssueList = {
+        issues: [],
+        source: JIRA,
+        sign_in: null,
+        unavailable: null,
+        total: null,
+    };
+    const open = { filter: FIRST_FILTER, list };
+
+    it("reads the list for no words beside words, for the same issues, when none is kept for them", () => {
+        expect(unsearchedFilter(words, null)).toEqual(FIRST_FILTER);
+        const closed = { ...words, state: "closed" as const };
+        expect(unsearchedFilter(closed, open)).toEqual({ ...FIRST_FILTER, state: "closed" });
+        const mine = { ...words, who: "assigned" as const };
+        expect(unsearchedFilter(mine, open)).toEqual({ ...FIRST_FILTER, who: "assigned" });
+        expect(unsearchedFilter({ ...words, limit: 10 }, open)).toEqual({
+            ...FIRST_FILTER,
+            limit: 10,
+        });
+    });
+
+    it("reads nothing more for no words, or where the list kept is for the same issues", () => {
+        expect(unsearchedFilter(FIRST_FILTER, null)).toBeNull();
+        expect(unsearchedFilter({ ...FIRST_FILTER, search: "  " }, null)).toBeNull();
+        expect(unsearchedFilter(words, open)).toBeNull();
+        expect(unsearchedFilter({ ...words, search: "voice" }, open)).toBeNull();
+    });
+});
+
+describe("unsearchedRead", () => {
+    const list: IssueList = {
+        issues: [],
+        source: JIRA,
+        sign_in: null,
+        unavailable: null,
+        total: null,
+    };
+    const none: IssueList = { ...list, total: 3 };
+    const words: IssueFilter = { ...FIRST_FILTER, search: "inv" };
+
+    it("is the answer itself for no words, else the list read beside it", () => {
+        expect(unsearchedRead(FIRST_FILTER, list, null, null)).toEqual({
+            filter: FIRST_FILTER,
+            list,
+        });
+        expect(unsearchedRead(words, list, FIRST_FILTER, none)).toEqual({
+            filter: FIRST_FILTER,
+            list: none,
+        });
+    });
+
+    it("is none where the list for no words was not asked for, or could not be read", () => {
+        expect(unsearchedRead(words, list, null, null)).toBeNull();
+        expect(unsearchedRead(words, list, FIRST_FILTER, null)).toBeNull();
     });
 });

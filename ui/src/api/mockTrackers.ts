@@ -15,7 +15,7 @@
 // letters and digits has to start a word of the title or body, so `voice` finds no invoice.
 
 import { CHATS } from "../chats";
-import { addressKey, shownIssues } from "../issues";
+import { addressKey, ISSUE_KEY, shownIssues } from "../issues";
 import type {
     Issue,
     IssueComment,
@@ -349,9 +349,6 @@ function listedOnly(detail: IssueDetail): Issue {
     const { body: _body, comments: _comments, created_at: _created, ...rest } = detail;
     return rest;
 }
-
-/** A Jira issue's key: a letter, then letters, digits or underscores, a dash and digits. */
-const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
 
 /** A word Jira takes as the start of words (`ephe*`): letters and digits alone. */
 const PREFIX = /^[\p{L}\p{N}]+$/u;

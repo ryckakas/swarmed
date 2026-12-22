@@ -579,6 +579,8 @@ describe("the mock's issues", () => {
             "SHOP-98",
         ]);
         expect(await keys(`https://${site}/jira/browse/shop-95/`)).toEqual(["SHOP-95"]);
+        // An address's path is read only as Jira writes it, as the core reads it.
+        expect(await keys(`https://${site}/JIRA/BROWSE/SHOP-95`)).toEqual([]);
         expect(await keys("https://example-labs.atlassian.net/browse/SHOP-98")).toEqual([]);
         expect(await keys("SHOP-90")).toEqual([]);
     }, 10_000);
