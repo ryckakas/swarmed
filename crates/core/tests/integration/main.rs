@@ -54,6 +54,7 @@ mod models;
 mod notices;
 mod one_call;
 mod outside;
+mod pairing;
 mod parents;
 mod pasted;
 mod peer_tasks;

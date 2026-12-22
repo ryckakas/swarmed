@@ -760,6 +760,27 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX browser_sites_one_each
         ON browser_sites(host, COALESCE(project_id, 0), COALESCE(task_id, 0));
 ",
+    // Pairing a browser on another device with this Swarmed, for remote access (`pairing.rs`):
+    // the codes made and not yet redeemed, and the devices that redeemed one. Here and not in
+    // memory, since the command line makes a code and the app's server redeems it. Only a
+    // SHA-256 of each code and token is kept, never the code or token itself. `tries` counts
+    // the wrong codes tried while a code lived; times are in seconds since 1970. An older
+    // Swarmed reads past both tables: it neither pairs nor serves.
+    "
+    CREATE TABLE pairing_codes (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_hash  TEXT NOT NULL UNIQUE,
+        expires_at INTEGER NOT NULL,
+        tries      INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE paired_devices (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        name         TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        paired_at    INTEGER NOT NULL,
+        last_seen_at INTEGER
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

@@ -78,7 +78,12 @@
 //!   since its emulator last stopped cleanly, which is the user's call. Nor whether a task's
 //!   emulator is drawn in the Device pane or runs in a window of its own (`android_display`): it
 //!   decides where the user watches, and a change costs the emulator a cold boot; agents reach
-//!   the device through `adb` either way. The
+//!   the device through `adb` either way. Nor remote access, not even as a proposal: whether a
+//!   browser on another device can reach Swarmed (`remote_access`), the port it listens on
+//!   (`remote_port`), and the devices paired with it (`pairing.rs`, `remote_access.rs`). They
+//!   widen what can reach the machine, and a paired device reads every conversation and
+//!   answers permission requests: an agent that read something hostile would ask for exactly
+//!   that. The
 //!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.
@@ -979,13 +984,17 @@ impl Core {
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
+            "remote" | "remote_access" | "remote_port" | "pairing" | "paired_devices" => {
+                Err(refused(REMOTE_OUT_OF_REACH))
+            }
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, schedule, watch, secret, issues, notifications, \
                  devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
                  many devices run at once, how long they are left unused, the Android SDK and \
-                 its quick boot, how many sessions may work for one, the roles' models, \
-                 efforts and modes and the user's own stylesheet cannot be changed by an agent.",
+                 its quick boot, remote access, how many sessions may work for one, the roles' \
+                 models, efforts and modes and the user's own stylesheet cannot be changed by \
+                 an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.
@@ -995,6 +1004,12 @@ impl Core {
         Ok(done)
     }
 }
+
+/// Why remote access is out of an agent's reach, said to one that asks for it.
+const REMOTE_OUT_OF_REACH: &str = "remote access cannot be changed by an agent, not even as a \
+    proposal: whether a browser on another device can reach Swarmed, its port and the devices \
+    paired with it widen what can reach this machine, and a paired device reads every \
+    conversation and answers permission requests. Only the user sets them, in Settings.";
 
 /// What a schedule needs to be told, for an agent that gave none or one that cannot be read.
 const RULE_HELP: &str = "give `rule`: {\"kind\": \"once\", \"at\": \"YYYY-MM-DD HH:MM\"}, \

@@ -621,8 +621,9 @@ pub enum AgentEvent {
         /// published with session id 0. A change of the schedules (`schedules.rs`) or the
         /// watches (`watches.rs`), here, by a run or a look or in another Swarmed, is published
         /// with session id 0 too, and so are `models`, a change of the models Claude Code offers
-        /// an account (`claude_models.rs`), and `browser_sites`, a change of the sites agents
-        /// may open in a task's browser (`browser/sites.rs`).
+        /// an account (`claude_models.rs`), `browser_sites`, a change of the sites agents
+        /// may open in a task's browser (`browser/sites.rs`), and `paired_devices`, a device
+        /// paired or revoked in this Swarmed (`pairing.rs`).
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was

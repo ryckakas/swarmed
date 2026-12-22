@@ -31,6 +31,9 @@ objc2-foundation = "0.3.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent"] }
 objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationCenter"] }
 clap = { version = "4.6.8", features = ["derive"] }
+# The random bytes of a pairing code and a paired device's token (`pairing.rs`), from the system.
+# The version tempfile already brings in, so no second one.
+getrandom = "0.4.3"
 # Each terminal's screen, kept by a headless terminal emulator (`terminal/screen.rs`): Ghostty's
 # libghostty-vt through a safe binding. Pinned exactly: a young crate of one maintainer whose
 # build script downloads the library, so every move to another version is a deliberate change
@@ -54,6 +57,10 @@ jiff = "1.0.3"
 pty-process = { version = "0.5.4", features = ["async"] }
 # Markdown drawn as HTML, for a conversation exported as a file (`export/html.rs`).
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+# The QR code of the address a phone opens to pair with Swarmed (`pairing.rs`): the modules alone,
+# drawn by each front end. No default features, so no image, SVG or EPS writers and no
+# dependencies.
+qrcode = { version = "0.15.0", default-features = false }
 # The MCP client that reads Linear's and Jira's issues from their official servers, signed in
 # with OAuth (`trackers.rs`). Over the same reqwest and the system's TLS as the updater: no
 # rustls, no ISC-licensed crates.
@@ -64,6 +71,9 @@ rmcp = { version = "3.14.0", default-features = false, features = [
     "transport-streamable-http-client-reqwest",
 ] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# A paired device's token and a pairing code, stored only as their SHA-256 (`pairing.rs`). The
+# version rmcp already brings in, so no second one.
+sha2 = "0.11.1"
 rustix = { version = "1.1.6", features = ["fs"] }
 security-framework = "3.7.0"
 # Apple's Speech framework, for dictation (`dictation.rs`): on-device recognition from the

@@ -85,6 +85,7 @@ mod order;
 mod outside;
 mod overview;
 mod own_config;
+mod pairing;
 mod parents;
 mod pasted;
 mod paths;
@@ -99,6 +100,7 @@ mod put_away;
 mod queue;
 mod reach;
 mod remote;
+mod remote_access;
 mod repolore;
 mod returned;
 mod reviewers;
@@ -232,6 +234,10 @@ pub use notices::{Loudness, Notice, NoticeKind, Tone, notify_sounds};
 pub use open::open_link;
 pub use outside::{Changes, Goes, Older, OutsideSession, OutsideSessions};
 pub use overview::{ProjectOverview, TaskOverview};
+pub use pairing::{
+    CODE_LENGTH, CODE_LETTERS, CODE_LIFETIME, DEVICES_CHANGED, MAX_NAME_CHARS, MAX_TRIES,
+    PairedDevice, PairingStart, SEEN_EVERY, TOKEN_BYTES,
+};
 pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
@@ -242,6 +248,10 @@ pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes};
 pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
+pub use remote_access::{
+    ASK_EVERY, REMOTE_PORT, RemoteStatus, TAILSCALE_APP, TAILSCALE_TIMEOUT, TailscaleState,
+    in_tailnet, remote_bind_addresses, tailscale_address,
+};
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
 pub use reviewers::{Reviewer, ReviewerList};
 pub use reviews::{
@@ -360,6 +370,8 @@ pub struct Core {
     dictation: dictation::Dictation,
     /// Swarmed's sign-ins to issue trackers, and how they are called (`trackers.rs`).
     trackers: trackers::Trackers,
+    /// Why the remote access server could not listen, as it last said (`remote_access.rs`).
+    remote_problem: remote_access::RemoteProblem,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -421,6 +433,7 @@ impl Core {
             side_questions: side::SideQuestions::default(),
             dictation: dictation::Dictation::default(),
             trackers,
+            remote_problem: remote_access::RemoteProblem::default(),
         })
     }
 
