@@ -3,6 +3,7 @@ import { ON_THE_MAC } from "./client";
 import {
     createHttpApi,
     openHere,
+    overLimit,
     TOKEN_KEY,
     type Transport,
     takeLines,
@@ -204,6 +205,21 @@ describe("a call larger than the Mac takes at once", () => {
     it("is said in the Mac's words, from the most it takes", () => {
         expect(tooLargeSaid(8_388_608)).toBe("That is more than the Mac takes at once: 8 MB.");
         expect(tooLargeSaid(512 * 1024)).toBe("That is more than the Mac takes at once: 512 KB.");
+    });
+
+    it("is counted only when it might be over: a third of the limit long fits uncounted", () => {
+        const counted: string[] = [];
+        const bytes = (body: string) => {
+            counted.push(body);
+            return new TextEncoder().encode(body).length;
+        };
+        // Three bytes for each unit at most: 10 units fit 30 bytes whatever they are.
+        expect(overLimit("€".repeat(10), 30, bytes)).toBe(false);
+        expect(counted).toEqual([]);
+        // One unit more might not, so it is counted: 11 euro signs take 33 bytes.
+        expect(overLimit("€".repeat(11), 30, bytes)).toBe(true);
+        expect(overLimit("e".repeat(11), 30, bytes)).toBe(false);
+        expect(counted).toHaveLength(2);
     });
 
     it("is refused before it is sent, counted in UTF-8 bytes as it would go", async () => {

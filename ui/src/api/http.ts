@@ -183,6 +183,20 @@ export function tooLargeSaid(most: number): string {
     return `That is more than the Mac takes at once: ${sizeSaid(most)}.`;
 }
 
+/** How many bytes `text` takes in UTF-8, as it is sent. */
+function utf8Bytes(text: string): number {
+    return new TextEncoder().encode(text).length;
+}
+
+/**
+ * Whether `body` takes more than `most` bytes as sent, in UTF-8. Counted by `bytes` only when
+ * it might: no UTF-16 unit takes more than 3 bytes, so a body at most a third of the limit long
+ * fits uncounted, and a paste of megabytes is not encoded once more only to be measured.
+ */
+export function overLimit(body: string, most: number, bytes = utf8Bytes): boolean {
+    return body.length * 3 > most && bytes(body) > most;
+}
+
 /**
  * Where a frame loads the document the Mac handed out under `id`: this page's own host, on the
  * views port, with nothing else in the address, the token least of all. An IPv6 host is
@@ -324,9 +338,9 @@ class Link {
         if (ordered === undefined) {
             throw ON_THE_MAC;
         }
-        // Measured as sent, in UTF-8: the Mac would refuse it unread, and cut off the upload.
+        // The Mac would refuse it unread, and cut off the upload.
         const body = JSON.stringify(args ?? {});
-        if (maxBody !== null && new TextEncoder().encode(body).length > maxBody) {
+        if (maxBody !== null && overLimit(body, maxBody)) {
             throw tooLargeSaid(maxBody);
         }
         return (await this.inOrder(ordered, () => this.call(command, body))) as T;
