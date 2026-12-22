@@ -22,6 +22,7 @@ import type {
     AccountChoice,
     BrowserEvent,
     Changes,
+    DeviceEvent,
     Older,
     OutsideSession,
     SessionEvent,
@@ -1641,7 +1642,7 @@ describe("the mock's devices", () => {
         await opened;
         const other = await named(api, "rust-support");
         await expect(api.deviceOpen(other.id, "ios")).rejects.toThrow(
-            "the iOS device of `rust-support`: the settings allow 3 at once, and as many run already: stop one, or allow more in Settings",
+            "the iOS device of `rust-support`: the settings allow 4 at once, and as many run already: stop one, or allow more in Settings",
         );
 
         await api.deviceStop(one.id, "ios");
@@ -1687,6 +1688,81 @@ describe("the mock's devices", () => {
             android: null,
         });
     });
+
+    it("say how each emulator runs: as it started while it runs, else as the settings say", async () => {
+        const api = createMockApi();
+        const windowed = await named(api, "invoice-export");
+        expect(windowed.devices).toEqual([{ platform: "android", ready: true }]);
+        expect(await api.deviceState(windowed.id, "android")).toMatchObject({
+            running: true,
+            windowed: true,
+        });
+        const shop = await named(api, "shop-142");
+        expect((await api.deviceState(shop.id, "android")).windowed).toBe(false);
+        const idle = await named(api, "rule-engine");
+        expect((await api.deviceState(idle.id, "android")).windowed).toBe(false);
+        expect((await api.deviceState(idle.id, "ios")).windowed).toBe(true);
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, android_display: "window" });
+        expect((await api.deviceState(idle.id, "android")).windowed).toBe(true);
+        expect((await api.deviceState(shop.id, "android")).windowed).toBe(false);
+    });
+
+    it("draw an emulator in the pane only between show and hide, and refuse as the core", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const frames: number[] = [];
+        await api.onDeviceEvent((event) => event.kind === "frame" && frames.push(event.task_id));
+        const shop = await named(api, "shop-142");
+        const viewport = { width: 360, height: 800, scale: 2 };
+        await api.deviceShow(shop.id, viewport);
+        expect(frames).toEqual([shop.id]);
+        await api.deviceTouch(shop.id, { id: 0, x: 0.5, y: 0.5, down: true });
+        await api.deviceTouch(shop.id, { id: 0, x: 0.5, y: 0.5, down: false });
+        await api.deviceKey(shop.id, { key: "GoHome", down: true });
+        await api.deviceText(shop.id, "linen");
+        await api.deviceWheel(shop.id, { x: 0.5, y: 0.5, dx: 0, dy: 40 });
+        expect(frames.length).toBe(6);
+        await api.deviceHide(shop.id);
+        await api.deviceKey(shop.id, { key: "GoHome", down: false });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(frames.length).toBe(6);
+
+        const windowed = await named(api, "invoice-export");
+        await expect(api.deviceShow(windowed.id, viewport)).rejects.toThrow(
+            "the Android device of `invoice-export`: it runs in a window of its own",
+        );
+        const idle = await named(api, "rule-engine");
+        await expect(api.deviceShow(idle.id, viewport)).rejects.toThrow(
+            "the Android device of `rule-engine`: it is not running: start it first",
+        );
+        await expect(api.deviceTouch(idle.id, { id: 0, x: 0, y: 0, down: true })).rejects.toThrow(
+            "it is not running",
+        );
+    });
+
+    it("stop the pictures of an emulator that stops", async () => {
+        const api = createMockApi();
+        const frames: number[] = [];
+        await api.onDeviceEvent((event) => event.kind === "frame" && frames.push(event.task_id));
+        const shop = await named(api, "shop-142");
+        await api.deviceShow(shop.id, { width: 360, height: 800, scale: 1 });
+        await api.deviceStop(shop.id, "android");
+        await expect(api.deviceKey(shop.id, { key: "a", down: true })).rejects.toThrow(
+            "it is not running",
+        );
+        expect(frames).toEqual([shop.id]);
+    });
+
+    it("open the pane for an agent's emulator in pane display, as it starts", async () => {
+        const api = createMockApi();
+        const session = 3;
+        const shown: DeviceEvent[] = [];
+        await api.onDeviceEvent((event) => event.kind === "show" && shown.push(event));
+        await api.sessionSend(session, "device android");
+        await expect.poll(() => shown.length, { timeout: 5000 }).toBe(1);
+        expect(shown[0]).toMatchObject({ kind: "show", session_id: session });
+    }, 15_000);
 
     it("are started by the agent on `device`, whose call answers with the simulator's id", async () => {
         const api = createMockApi();

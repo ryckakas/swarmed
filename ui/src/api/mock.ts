@@ -41,6 +41,7 @@ import {
     mockRefusal,
     resetToWaitFor,
 } from "./mockContinuation";
+import { devicePaneApi, MockDevicePane } from "./mockDevicePane";
 import { devicesApi, MockDevices, SAMPLE_DEVICES } from "./mockDevices";
 import { dictationApi } from "./mockDictation";
 import { openSampleFile, sampleFile, sampleFiles } from "./mockFiles";
@@ -246,7 +247,8 @@ import type {
 // it gone, and a site on a list goes or fails without asking), `device` starts the task's own
 // iOS Simulator with `show_browser` as an agent does, its sidebar mark booting and then
 // booted, and answers with its UDID, and `device android` its Android emulator the same way,
-// or says why it was refused (`mockDevices.ts`), `/compact` (or Compact now in the context card,
+// or says why it was refused (`mockDevices.ts`), opening the task's Device pane as the start is
+// taken on while Settings show the emulator in a pane (`mockDevicePane.ts`), `/compact` (or Compact now in the context card,
 // with what to keep) works about two seconds, the meter moving, then marks the compaction in
 // the transcript and reports less in use, or in a fresh session answers that there are no
 // messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
@@ -424,13 +426,24 @@ import type {
 //   offers to install one. With `browser_display` set to window, a browser started from then
 //   on shows the window panel, and one already running offers to start again in a window.
 // - The tasks' devices (`mockDevices.ts`): `fix-login-redirect`'s iOS Simulator runs, its
-//   sidebar mark glowing, and `shop-142`'s Android emulator boots, its mark's bar filling, until
-//   a minute after the window opens. Both platforms are picked in the sample, so each session's
+//   sidebar mark glowing, `shop-142`'s Android emulator boots, its mark's bar filling, until
+//   a minute after the window opens, and `invoice-export`'s emulator runs in a window of its own,
+//   started so before the settings said to draw it in the pane. Both platforms are picked in the
+//   sample, so each session's
 //   header offers its task's devices: a first start is written down as being made at once,
 //   marked booting, with no id for two and a half seconds (a Stop then refuses the start, said
 //   nowhere as the user stopped it), then boots for four, then brings the simulator's window
-//   forward, which the sample has none of. A device made already only boots. `max_devices` is 3 there, so one
-//   more starts and the next is refused with why. Settings → Sessions → Devices reads what to
+//   forward, which the sample has none of. A device made already only boots. `max_devices` is 4 there, so one
+//   more starts and the next is refused with why. The emulator is shown in the Device pane
+//   (`android_display`, `mockDevicePane.ts`): the header's "Show the Android emulator in the
+//   pane" opens it, and a start from there opens it too. In `shop-142` it holds the screen's
+//   room with a skeleton while the emulator boots, then draws a made-up phone: a tap on a home
+//   screen tile opens its app (Shop first) with a ripple, its field takes typing, a paste and
+//   its own keyboard's keys and filters its list, which a swipe or the wheel scrolls; Back,
+//   Home and Recent apps under it, and Power and the volume in its head, answer as a phone
+//   does. In `invoice-export` the pane says the emulator runs in its own window and offers to
+//   start it again here; with Settings → Sessions → Devices set to show it in a window, the
+//   pane of one drawn there offers to start it again in a window. Settings → Sessions → Devices reads what to
 //   pick from for a second and a half, holding the pickers' room; an Android SDK folder with
 //   `missing` in it has no emulator, and one with `bare` stands for a Mac with neither Xcode nor
 //   the SDK, each said in place of its pickers. Clean up lists the devices of `old-checkout`,
@@ -944,7 +957,8 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         tracker_issue: SAMPLE_TRACKER_ISSUES[name] ?? null,
         // The task whose stack runs has its browser running too.
         browser: SAMPLE_STACKS[id] === "running",
-        // Two sample tasks have a device running, one booted and one booting (`mockDevices.ts`).
+        // Three sample tasks have a device running: two booted, one of them in a window of its
+        // own, and one booting (`mockDevices.ts`).
         devices: structuredClone(SAMPLE_DEVICES[name] ?? []),
         // One sample task is highlighted, where it is.
         highlight: name === "shop-142" ? "yellow" : null,
@@ -4839,7 +4853,7 @@ class MockAgent {
             this.later(id, done, "idle", 2);
         };
         setTimeout(() => {
-            const started = this.devices?.forAgent(task, platform);
+            const started = this.devices?.forAgent(task, platform, id);
             started?.then(
                 (said) => answered(said, false),
                 (error: unknown) => answered(String(error), true),
@@ -6186,8 +6200,9 @@ export function createMockApi(): Api {
         android_avd: "Pixel_9_API_36",
         android_sdk: "",
         android_quick_boot: false,
-        // One more than the two that run in the sample, so one start goes and the next is refused.
-        max_devices: 3,
+        android_display: "pane",
+        // One more than the three that run in the sample, so one start goes and the next is refused.
+        max_devices: 4,
         device_idle_minutes: 30,
         voice_input: true,
         voice_language: "",
@@ -6212,8 +6227,11 @@ export function createMockApi(): Api {
         projects: () => agent.projects,
         settings: () => settings,
         announce: (event) => agent.announce(event),
+        paneAsked: (task, session) => devicePane.asked(task, session),
+        stopped: (task, platform) => devicePane.stopped(task, platform),
     });
     agent.devices = devices;
+    const devicePane = new MockDevicePane(devices);
     /** The message session `id` is sent for `text` with what is attached, as the core composes it. */
     const composed = (id: number, text: string, attached: Sent) => {
         const { files, sessions, github, elements } = attached;
@@ -6375,6 +6393,7 @@ export function createMockApi(): Api {
         }),
         ...browserApi(browsers, browserHost),
         ...devicesApi(devices),
+        ...devicePaneApi(devicePane),
         ...sitesApi(sites),
         ...putAway,
         // A member task goes away and comes back only with its group's task (`mockGroups.ts`).

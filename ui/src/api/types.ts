@@ -1959,6 +1959,12 @@ export interface Settings {
      */
     android_quick_boot: boolean;
     /**
+     * Where a task's Android emulator is shown: drawn in the Device pane beside the conversation,
+     * with no window of its own (`pane`, the default), or in the emulator's own window. A change
+     * applies at the emulator's next start, which boots afresh. Agents cannot change it.
+     */
+    android_display: AndroidDisplay;
+    /**
      * How many devices may run at once, from 1 to 8 (`DEVICE_LIMITS`), two unless changed: a
      * booted one takes gigabytes of memory. Past it a start is refused. Agents cannot change it.
      */
@@ -2003,6 +2009,12 @@ export type DictationEvent =
  * agents' browser tools act in it.
  */
 export type BrowserDisplay = "pane" | "window";
+
+/**
+ * Where a task's Android emulator is shown: drawn in the Device pane, or in a window of its own.
+ * Either way agents reach it through `adb`.
+ */
+export type AndroidDisplay = "pane" | "window";
 
 /** Whether agents' navigations to a new site go through (`open`) or wait for the user (`ask`). */
 export type BrowserSites = "open" | "ask";
@@ -3395,6 +3407,11 @@ export interface DeviceState {
     id: string | null;
     /** Its name, once made. */
     name: string | null;
+    /**
+     * Whether it runs, or would start, with a window of its own: always for the iOS Simulator;
+     * for the Android emulator as it was started while it runs, else as the settings say.
+     */
+    windowed: boolean;
 }
 
 /** A running device, as the sidebar marks it: running work is never hidden. */
@@ -3547,6 +3564,53 @@ export interface Viewport {
     height: number;
     scale: number;
 }
+
+/**
+ * One finger on the picture of a task's Android emulator, in the Device pane: where, as
+ * fractions of the picture as shown, and whether it presses. `id` is its slot, 0 to 9, the same
+ * from its press until it lifts.
+ */
+export interface DeviceTouch {
+    id: number;
+    x: number;
+    y: number;
+    down: boolean;
+}
+
+/**
+ * A key on the emulator's picture, or one of its buttons, by the DOM's name for it
+ * (`KeyboardEvent.key`); the buttons as `GoBack`, `GoHome`, `AppSwitch`, `Power`,
+ * `AudioVolumeUp` and `AudioVolumeDown`. Each is a press, then a release.
+ */
+export interface DeviceKey {
+    key: string;
+    down: boolean;
+}
+
+/**
+ * A scroll of the wheel or the trackpad on the emulator's picture: where, as fractions of the
+ * picture, and how far, in CSS pixels with the DOM's sign (a positive `dy` scrolls down).
+ */
+export interface DeviceWheel {
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+}
+
+/** What the tasks' Android emulators shown in the Device pane send, as the core publishes it. */
+export type DeviceEvent =
+    | {
+          kind: "frame";
+          task_id: number;
+          /** A JPEG, in base64. */
+          data: string;
+          /** The picture's size, in its own pixels. */
+          width: number;
+          height: number;
+      }
+    /** A session's agent asked for the task's Android emulator to be shown (`show_browser`). */
+    | { kind: "show"; task_id: number; session_id: number };
 
 /** The keys held down with a click or a key. */
 export interface Modifiers {
