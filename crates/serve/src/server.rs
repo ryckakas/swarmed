@@ -94,6 +94,9 @@ pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 /// and tabs. One more waits to be accepted until another has closed.
 pub(crate) const MAX_CONNECTIONS: usize = 32;
 
+/// How long the server waits after an accept that failed before it tries the next.
+pub(crate) const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
 /// How many hook lines wait for a slow event stream before the oldest are dropped.
 const HOOK_LINES_KEPT: usize = 256;
 
@@ -269,8 +272,19 @@ async fn admitted(
 ) -> Option<(TcpStream, Port, OwnedSemaphorePermit)> {
     let place = Arc::clone(room).acquire_owned().await.ok()?;
     let accepted = std::future::poll_fn(|context| first_accepted(listeners, context)).await;
-    let (stream, port) = accepted.ok()?;
+    let (stream, port) = accepted_or_paused(accepted).await?;
     Some((stream, port, place))
+}
+
+/// What `accepted` holds, or none once [`ACCEPT_PAUSE`] has passed: an accept that failed, such
+/// as for want of file descriptors, most often fails again at once, and trying it again
+/// straight away would spin a core until it stops failing.
+async fn accepted_or_paused<T>(accepted: std::io::Result<T>) -> Option<T> {
+    let Ok(accepted) = accepted else {
+        tokio::time::sleep(ACCEPT_PAUSE).await;
+        return None;
+    };
+    Some(accepted)
 }
 
 /// The first connection waiting on any of `listeners`, with its port; else each is woken for.
@@ -624,7 +638,20 @@ pub(crate) fn only_allowed(method: &Method) -> Response<Body> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+
+    #[tokio::test]
+    async fn an_accept_that_failed_is_tried_again_only_after_a_pause() {
+        let started = Instant::now();
+        let failed = std::io::Error::other("Too many open files");
+        assert_eq!(accepted_or_paused::<u8>(Err(failed)).await, None);
+        assert!(started.elapsed() >= ACCEPT_PAUSE, "{:?}", started.elapsed());
+        let started = Instant::now();
+        assert_eq!(accepted_or_paused(Ok(7)).await, Some(7));
+        assert!(started.elapsed() < ACCEPT_PAUSE, "{:?}", started.elapsed());
+    }
 
     #[test]
     fn a_path_of_the_ui_never_leaves_its_folder() {
