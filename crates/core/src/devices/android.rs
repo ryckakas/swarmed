@@ -513,7 +513,8 @@ impl Core {
     }
 
     /// Starts the task's emulator on its port, or on a free one if it has none, or something
-    /// else took it, or it was `tried`; and writes it down.
+    /// else took it, or it was `tried`; and writes it down. A task whose pair it takes has its
+    /// sessions started again.
     fn emulator_spawn(
         &self,
         task: &Task,
@@ -522,7 +523,12 @@ impl Core {
     ) -> Result<(Child, u16)> {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
         let seed = if tried.is_empty() { 0 } else { scattered() };
-        let port = port_for(&self.paths, task.id, tried, seed).map_err(refuse)?;
+        let (port, taken) = port_for(&self.paths, task.id, tried, seed).map_err(refuse)?;
+        if let Some(other) = taken {
+            // Its sessions name the serial that is this task's now: they are started again
+            // without it, here at once, and in other Swarmeds at their next look.
+            self.restart_task_sessions(other);
+        }
         let output = records::emulator_output(&self.paths, task.id);
         let id = avd_id(task.id);
         let child = start

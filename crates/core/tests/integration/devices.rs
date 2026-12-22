@@ -17,7 +17,7 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-use crate::common::{self, core_with_project, fixture};
+use crate::common::{self, core_with_project, fixture, turn};
 
 const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
 const PICKED_AVD: &str = "Pixel_9_API_37.2";
@@ -322,6 +322,18 @@ async fn shown_for_agent(core: &Arc<Core>, name: &str, device: &str) -> (bool, S
     let answer: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
     let text = answer["text"].as_str().unwrap_or_default().to_string();
     (answer["ok"] == true, text)
+}
+
+/// What the agent of `session` answers `text` with.
+async fn said(core: &Core, session: i64, text: &str) -> String {
+    let mut bus = core.subscribe();
+    core.session_send(session, text).expect("sends");
+    let events = turn(&mut bus, session).await;
+    let words = events.into_iter().filter_map(|event| match event {
+        AgentEvent::Text { text } => Some(text),
+        _ => None,
+    });
+    words.collect()
 }
 
 /// Whether a change of the tree was published among what `heard` holds now.
@@ -978,6 +990,68 @@ async fn a_port_something_else_took_is_moved_to_a_free_one_which_is_kept() {
     assert_eq!(again.id, Some(serial), "a free port it has stays its own");
     core.device_stop(task, ANDROID).await.expect("stops");
     drop(taken);
+}
+
+#[tokio::test]
+async fn a_task_given_another_tasks_pair_starts_that_tasks_sessions_again_at_once() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let (one, two) = (
+        task_called(&core, "one").await,
+        task_called(&core, "two").await,
+    );
+    // No other test's emulator takes the pair between the two starts.
+    let _one_at_a_time = one_emulator_start().await;
+    let serial = core.device_open(one, ANDROID).await.expect("opens").id;
+    let serial = serial.expect("a serial");
+    core.device_stop(one, ANDROID).await.expect("stops");
+    let session = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates")
+        .id;
+    core.session_start(session, Auth::Subscription)
+        .expect("starts");
+    assert_eq!(said(&core, session, "env: ANDROID_SERIAL").await, serial);
+
+    // Every other pair up to 5584 is given to a task whose emulator ran since this one's.
+    let printed = File::options()
+        .write(true)
+        .open(fx.paths.device(one).join("android/emulator.log"));
+    let long_ago = SystemTime::now() - Duration::from_mins(10);
+    printed
+        .expect("written")
+        .set_modified(long_ago)
+        .expect("ages");
+    let own = port_of(&serial);
+    let others = (5554..=5584).step_by(2).filter(|port| *port != own);
+    for (task, port) in (1000..).zip(others) {
+        let folder = fx.paths.device(task).join("android");
+        std::fs::create_dir_all(&folder).expect("test setup");
+        std::fs::write(folder.join("port"), format!("{port}\n")).expect("test setup");
+        std::fs::write(folder.join("emulator.log"), "").expect("test setup");
+    }
+
+    let taken = core.device_open(two, ANDROID).await.expect("opens").id;
+    assert_eq!(
+        taken,
+        Some(serial),
+        "the pair whose emulator ran longest ago"
+    );
+    assert_eq!(core.device_state(one, ANDROID).expect("reads").id, None);
+    assert!(
+        !core.running_sessions().contains(&session),
+        "ended between turns, to start again with what holds now"
+    );
+    core.session_start(session, Auth::Subscription)
+        .expect("starts");
+    assert_eq!(
+        said(&core, session, "env: ANDROID_SERIAL").await,
+        "unset",
+        "no longer the serial that is another task's"
+    );
+    core.device_stop(two, ANDROID).await.expect("stops");
 }
 
 #[tokio::test]

@@ -7,8 +7,9 @@
 //!   long as no other task is given it and nothing else listens there. A pair for a task that
 //!   has none, or must move, is one no task is given; where none of those is free in a range,
 //!   the pair of a task whose emulator does not run, the one whose emulator ran longest ago (by
-//!   what it last printed): that task's `android/port` is deleted, and its next start takes
-//!   another and starts its sessions again (`devices.rs`). Only running emulators hold their
+//!   what it last printed): that task's `android/port` is deleted, and its sessions are started
+//!   again at once by the start that took it, as they name a serial that is another task's
+//!   now; its next start takes another pair. Only running emulators hold their
 //!   pairs, and no more run than `max_devices` allows: tasks without number never run out of
 //!   ports, and seldom go past 5584.
 //! - **Free** means that nothing listens on either port, on `127.0.0.1`, where the emulator
@@ -51,15 +52,20 @@ struct Given {
 /// The port the task's emulator takes, written in its `android/port`: the one there, unless
 /// another task is given it, it was `tried`, or something listens on it; else one picked
 /// ([`pick`]), each range gone round from `seed`: 0 for a first try, a random place for
-/// another ([`scattered`]).
-pub(super) fn port_for(paths: &Paths, task: i64, tried: &[u16], seed: u64) -> Result<u16, String> {
+/// another ([`scattered`]). With it, the task whose pair it was, if it was another's.
+pub(super) fn port_for(
+    paths: &Paths,
+    task: i64,
+    tried: &[u16],
+    seed: u64,
+) -> Result<(u16, Option<i64>), String> {
     let file = records::port_file(paths, task);
     let given = given(paths, task);
     let given_another = |port: u16| given.iter().any(|one| one.port == port);
     let kept = records::read_port(&file)
         .filter(|port| !tried.contains(port) && !given_another(*port) && port_free(*port));
     if let Some(port) = kept {
-        return Ok(port);
+        return Ok((port, None));
     }
     let (port, from) = pick(&given, tried, seed, port_free).ok_or_else(|| {
         format!(
@@ -72,7 +78,7 @@ pub(super) fn port_for(paths: &Paths, task: i64, tried: &[u16], seed: u64) -> Re
         records::forget_port(paths, task, port);
     }
     records::write_id(&file, &port.to_string()).map_err(|error| error.to_string())?;
-    Ok(port)
+    Ok((port, from))
 }
 
 /// The pairs other tasks than `except` are given, with whether each one's emulator runs.
@@ -283,16 +289,18 @@ mod tests {
             let file = records::port_file(&paths, task);
             records::write_id(&file, &port.to_string()).expect("writes");
         }
-        let port = port_for(&paths, 99, &[], 0).expect("a port");
+        let (port, from) = port_for(&paths, 99, &[], 0).expect("a port");
         let was = (1..).zip(&low).find(|(_, given)| **given == port);
         let Some((task, _)) = was else {
             // Every pair up to 5584 is in use on this machine: one above is taken.
             assert!(port > DOCUMENTED_LAST);
+            assert_eq!(from, None);
             return;
         };
+        assert_eq!(from, Some(task), "says whose it was");
         assert_eq!(records::read_port(&records::port_file(&paths, task)), None);
         let own = records::read_port(&records::port_file(&paths, 99));
         assert_eq!(own, Some(port));
-        assert_eq!(port_for(&paths, 99, &[], 0), Ok(port), "kept");
+        assert_eq!(port_for(&paths, 99, &[], 0), Ok((port, None)), "kept");
     }
 }
