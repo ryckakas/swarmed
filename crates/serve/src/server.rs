@@ -1,9 +1,13 @@
 //! The server itself: listening, and answering each request by the protocol in `lib.rs`.
 //!
-//! - **One connection, one task**, owned by the task that accepts on its address: stopping
-//!   the server aborts those, and with them every connection and event stream, so turning
-//!   remote access off ends whatever a device had open. A command already running is not cut
-//!   short: it goes on in a task or thread of its own (`table.rs`).
+//! - **Two ports, both or none.** The UI's, and the next for agents' views and MCP apps
+//!   (`views.rs`), each on every address asked for. One that cannot be had, or a UI port with
+//!   no next, is why the server does not listen at all. Both share the connections' room, the
+//!   limits and the timeouts below; what each answers is its own.
+//! - **One connection, one task**, owned by the one task that accepts on every address and
+//!   both ports: stopping the server aborts it, and with it every connection and event stream,
+//!   so turning remote access off ends whatever a device had open. A command already running
+//!   is not cut short: it goes on in a task or thread of its own (`table.rs`).
 //! - **Limits before reading:** at most [`MAX_CONNECTIONS`] open at once, at most
 //!   [`MAX_HEADERS`] headers of [`MAX_HEADER_BYTES`] in all, sent within [`HEADER_TIMEOUT`],
 //!   and a body of at most [`MAX_BODY_BYTES`], read only once the device is known. Before
@@ -11,10 +15,11 @@
 //!   nothing reads is dropped as it comes, never kept. HTTP/1.1 alone: a browser on the
 //!   tailnet needs no more.
 //! - **Every answer** says `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`;
-//!   the API's say `Cache-Control: no-store`, so no answer of it outlives the page, and the
-//!   UI's HTML says `no-cache`, so that after an update no page kept from before asks for
-//!   assets that are gone; the UI's files come under [`UI_POLICY`]. No CORS header is ever
-//!   sent: only the page this server served may call it.
+//!   the API's and the views port's say `Cache-Control: no-store`, so no answer of them
+//!   outlives the page, and the UI's HTML says `no-cache`, so that after an update no page
+//!   kept from before asks for assets that are gone; the UI's files come under [`ui_policy`],
+//!   whose frames are only the views port's at the name the page was reached by. No CORS
+//!   header is ever sent: only the page this server served may call it.
 //! - **A path of the UI** is only letters, digits and `.`, `_`, `-` between slashes, never a
 //!   `..`: the app's assets are read from the disk in a development build.
 //! - **Nothing of a request is logged**, nor of its answer.
@@ -23,6 +28,7 @@ use std::convert::Infallible;
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use http_body_util::combinators::BoxBody;
@@ -49,14 +55,19 @@ use crate::events::{self, HookLine};
 use crate::guard;
 use crate::ordered::Ordered;
 use crate::pair;
-use crate::table;
+use crate::table::{self, Refusal};
+use crate::views::{Views, views_addresses};
 
 /// The policy the UI's files are served under: its own scripts and styles, inline styles as
-/// React writes them, pictures as `data:` addresses, requests only to this server, and no
-/// frame, form or base address. Agents' HTML is not served here (#714's next step).
-pub(crate) const UI_POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; \
-                             img-src 'self' data:; connect-src 'self'; frame-src 'none'; \
-                             frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+/// React writes them, pictures as `data:` addresses, requests only to this server, frames only
+/// from `views`, the views port's origin (`views.rs`), and no form or base address.
+pub(crate) fn ui_policy(views: &str) -> String {
+    format!(
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+         connect-src 'self'; frame-src {views}; frame-ancestors 'none'; form-action 'none'; \
+         base-uri 'none'"
+    )
+}
 
 /// The most headers a request may have.
 pub(crate) const MAX_HEADERS: usize = 64;
@@ -78,9 +89,9 @@ pub(crate) const MAX_PAIR_BYTES: usize = 4 * 1024;
 /// send what is left of a body nothing reads.
 pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The most connections open at once, across the server's addresses. A browser holds an event
-/// stream and a call or two: room for many devices and tabs. One more waits to be accepted
-/// until another has closed.
+/// The most connections open at once, across the server's addresses and both its ports. A
+/// browser holds an event stream, a call or two and the views it shows: room for many devices
+/// and tabs. One more waits to be accepted until another has closed.
 pub(crate) const MAX_CONNECTIONS: usize = 32;
 
 /// How many hook lines wait for a slow event stream before the oldest are dropped.
@@ -92,12 +103,14 @@ pub(crate) type Body = BoxBody<Bytes, Infallible>;
 /// Where hook lines go: to every event stream open (`events.rs`).
 pub(crate) type Hooks = broadcast::Sender<HookLine>;
 
-/// What every connection of one server shares.
+/// What every connection of one server shares, on both its ports.
 pub(crate) struct Server {
     core: Weak<Core>,
     assets: Arc<dyn Assets>,
-    /// The `Host` values a request may carry (`guard.rs`).
+    /// The `Host` values a request to the UI's port may carry (`guard.rs`).
     hosts: Vec<String>,
+    /// The views port's side, and the documents handed out for it.
+    views: Views,
     ordered: Ordered,
     hooks: Hooks,
     /// A place for each connection open, at most [`MAX_CONNECTIONS`].
@@ -110,7 +123,19 @@ pub(crate) struct Listening {
     asked: Vec<SocketAddr>,
     /// The addresses it listens on: the same, with the port the system chose for port 0.
     bound: Vec<SocketAddr>,
-    accepting: Vec<JoinHandle<()>>,
+    /// The addresses agents' views are served at, at the next port.
+    views_bound: Vec<SocketAddr>,
+    /// The one task that accepts on every address, and serves each connection.
+    accepting: JoinHandle<()>,
+}
+
+/// Which of a server's two ports a connection came to.
+#[derive(Debug, Clone, Copy)]
+enum Port {
+    /// The UI's files and its API.
+    Ui,
+    /// Agents' views and MCP apps (`views.rs`).
+    Views,
 }
 
 impl fmt::Debug for Listening {
@@ -118,44 +143,44 @@ impl fmt::Debug for Listening {
         formatter
             .debug_struct("Listening")
             .field("bound", &self.bound)
+            .field("views_bound", &self.views_bound)
             .finish_non_exhaustive()
     }
 }
 
 impl Listening {
-    /// Listens on every address of `addresses`, or on none, saying for the user why not. Must
-    /// be called on a Tokio runtime.
+    /// Listens on every address of `addresses`, and at the next port of each for agents'
+    /// views, or on none, saying for the user why not. Must be called on a Tokio runtime.
     pub(crate) fn start(
         core: &Weak<Core>,
         addresses: &[SocketAddr],
         assets: Arc<dyn Assets>,
     ) -> Result<Self, String> {
-        let listeners = addresses
-            .iter()
-            .map(|address| listen(*address))
-            .collect::<Result<Vec<_>, _>>()?;
-        let bound = listeners
-            .iter()
-            .map(TcpListener::local_addr)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("Remote access could not listen: {error}"))?;
+        let (listeners, bound) = listened(addresses, "")?;
+        let views_asked = views_addresses(addresses)?;
+        // Should these fail, the UI's listeners go with this call, and their port with them.
+        let (views_listeners, views_bound) = listened(&views_asked, " for agents' views")?;
         let ordered =
             Ordered::start().map_err(|error| format!("Remote access could not start: {error}"))?;
+        let ui_port = bound.first().map_or(0, SocketAddr::port);
         let server = Arc::new(Server {
             core: Weak::clone(core),
             assets,
             hosts: guard::hosts(&bound),
+            views: Views::new(&views_bound, ui_port),
             ordered,
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
             room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         });
-        let accepting = listeners
+        let ui = listeners.into_iter().map(|listener| (listener, Port::Ui));
+        let views = views_listeners
             .into_iter()
-            .map(|listener| tokio::spawn(accept(listener, Arc::clone(&server))))
-            .collect();
+            .map(|listener| (listener, Port::Views));
+        let accepting = tokio::spawn(accept(ui.chain(views).collect(), server));
         Ok(Self {
             asked: addresses.to_vec(),
             bound,
+            views_bound,
             accepting,
         })
     }
@@ -171,35 +196,63 @@ impl Listening {
         &self.bound
     }
 
+    /// The addresses it serves agents' views at.
+    #[cfg(test)]
+    pub(crate) fn views_bound(&self) -> &[SocketAddr] {
+        &self.views_bound
+    }
+
     /// Stops listening and ends every connection, returning once the addresses are free.
     pub(crate) async fn stop(self) {
-        for accepting in &self.accepting {
-            accepting.abort();
-        }
-        for accepting in self.accepting {
-            // Aborted, as asked: what matters is that it has gone.
-            accepting.await.ok();
-        }
+        self.accepting.abort();
+        // Aborted, as asked: what matters is that it has gone.
+        self.accepting.await.ok();
     }
 }
 
-/// A listener on `address`, or why there is none, for the user.
-fn listen(address: SocketAddr) -> Result<TcpListener, String> {
-    let said =
-        |error: std::io::Error| format!("Remote access could not listen on {address}: {error}");
-    let listener = std::net::TcpListener::bind(address).map_err(said)?;
-    listener.set_nonblocking(true).map_err(said)?;
-    TcpListener::from_std(listener).map_err(said)
+/// Listeners on every address of `addresses`, with the addresses they are bound to, or why
+/// there are none, for the user: `what` says what they are for. All at one port: an address at
+/// port 0 after the first, which only the tests ask for, takes the port the system chose for
+/// the first.
+fn listened(
+    addresses: &[SocketAddr],
+    what: &str,
+) -> Result<(Vec<TcpListener>, Vec<SocketAddr>), String> {
+    let mut listeners = Vec::new();
+    let mut bound: Vec<SocketAddr> = Vec::new();
+    for asked in addresses {
+        let mut address = *asked;
+        if let Some(first) = bound.first().filter(|_| address.port() == 0) {
+            address.set_port(first.port());
+        }
+        let said = |error: std::io::Error| {
+            format!("Remote access could not listen on {address}{what}: {error}")
+        };
+        let listener = listen(address).map_err(said)?;
+        bound.push(listener.local_addr().map_err(said)?);
+        listeners.push(listener);
+    }
+    Ok((listeners, bound))
 }
 
-/// Accepts connections on `listener` and serves each, until aborted, which ends them all.
-async fn accept(listener: TcpListener, server: Arc<Server>) {
+/// A listener on `address`.
+fn listen(address: SocketAddr) -> std::io::Result<TcpListener> {
+    let listener = std::net::TcpListener::bind(address)?;
+    listener.set_nonblocking(true)?;
+    TcpListener::from_std(listener)
+}
+
+/// Accepts connections on every one of `listeners`, each to its port, and serves each, until
+/// aborted, which ends them all. One task for every address and both ports, so that a place
+/// in the room is only ever held by a connection, or by the one next accepted wherever it
+/// comes.
+async fn accept(listeners: Vec<(TcpListener, Port)>, server: Arc<Server>) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = admitted(&listener, &server.room) => {
-                if let Some((stream, place)) = accepted {
-                    connections.spawn(connection(stream, Arc::clone(&server), place));
+            accepted = admitted(&listeners, &server.room) => {
+                if let Some((stream, port, place)) = accepted {
+                    connections.spawn(connection(stream, port, Arc::clone(&server), place));
                 }
             }
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
@@ -207,22 +260,48 @@ async fn accept(listener: TcpListener, server: Arc<Server>) {
     }
 }
 
-/// The next connection on `listener`, once `room` has a place for it, with its place. Given
-/// up before it is accepted, the place is given back and the connection waits for the next.
+/// The next connection on any of `listeners`, once `room` has a place for it, with its port
+/// and its place. Given up before it is accepted, the place is given back and the connection
+/// waits for the next.
 async fn admitted(
-    listener: &TcpListener,
+    listeners: &[(TcpListener, Port)],
     room: &Arc<Semaphore>,
-) -> Option<(TcpStream, OwnedSemaphorePermit)> {
+) -> Option<(TcpStream, Port, OwnedSemaphorePermit)> {
     let place = Arc::clone(room).acquire_owned().await.ok()?;
-    let (stream, _) = listener.accept().await.ok()?;
-    Some((stream, place))
+    let accepted = std::future::poll_fn(|context| first_accepted(listeners, context)).await;
+    let (stream, port) = accepted.ok()?;
+    Some((stream, port, place))
 }
 
-/// Serves one connection until it closes, and then gives its `place` back.
-async fn connection(stream: TcpStream, server: Arc<Server>, place: OwnedSemaphorePermit) {
+/// The first connection waiting on any of `listeners`, with its port; else each is woken for.
+fn first_accepted(
+    listeners: &[(TcpListener, Port)],
+    context: &mut Context<'_>,
+) -> Poll<std::io::Result<(TcpStream, Port)>> {
+    for (listener, port) in listeners {
+        if let Poll::Ready(accepted) = listener.poll_accept(context) {
+            return Poll::Ready(accepted.map(|(stream, _)| (stream, *port)));
+        }
+    }
+    Poll::Pending
+}
+
+/// Serves one connection to `port` until it closes, and then gives its `place` back.
+async fn connection(
+    stream: TcpStream,
+    port: Port,
+    server: Arc<Server>,
+    place: OwnedSemaphorePermit,
+) {
     let service = service_fn(move |request| {
         let server = Arc::clone(&server);
-        async move { Ok::<_, Infallible>(server.answer(request).await) }
+        async move {
+            let answer = match port {
+                Port::Ui => server.answer(request).await,
+                Port::Views => server.views.answer(&server.core, request).await,
+            };
+            Ok::<_, Infallible>(answer)
+        }
     });
     // A connection that fails or is dropped is the client's business: nothing to say.
     http1::Builder::new()
@@ -281,12 +360,17 @@ impl Server {
         let Some((bytes, mime)) = found else {
             return refusal(StatusCode::NOT_FOUND, "Nothing is here.");
         };
+        // The guard let the request through: its `Host` is one of the server's own names.
+        let host = guard::host(&asked.headers).unwrap_or_default();
+        let views = guard::origin_at(&host, self.views.port());
+        let Ok(policy) = HeaderValue::from_str(&ui_policy(&views)) else {
+            return refusal(StatusCode::NOT_FOUND, "Nothing is here.");
+        };
         let mut response = Response::new(whole(bytes));
         let headers = response.headers_mut();
         if let Ok(value) = HeaderValue::from_str(&mime) {
             headers.insert(CONTENT_TYPE, value);
         }
-        let policy = HeaderValue::from_static(UI_POLICY);
         headers.insert(CONTENT_SECURITY_POLICY, policy);
         if mime.starts_with("text/html") {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
@@ -300,23 +384,31 @@ impl Server {
         if path == "/api/pair" {
             return pairing(core, &asked.method, unread).await;
         }
-        let Some(token) = paired(&core, asked).await else {
+        let Some(paired) = paired(&core, asked).await else {
             let said = "This browser is not paired with Swarmed, or no longer is: pair it again.";
             return refusal(StatusCode::UNAUTHORIZED, said);
         };
         match (&asked.method, path) {
-            (&Method::GET, "/api") => json_answer(StatusCode::OK, &listing()),
-            (&Method::GET, "/api/events") => events::stream(&core, token, self.hooks.subscribe()),
+            (&Method::GET, "/api") => json_answer(StatusCode::OK, &listing(self.views.port())),
+            (&Method::GET, "/api/events") => {
+                events::stream(&core, paired.token, self.hooks.subscribe())
+            }
             (&Method::POST, called) => match called.strip_prefix("/api/call/") {
-                Some(command) => self.call(core, command, unread).await,
+                Some(command) => self.call(core, command, paired.device, unread).await,
                 None => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
             },
             _ => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
         }
     }
 
-    /// Runs `command` with the request's arguments.
-    async fn call(&self, core: Arc<Core>, command: &str, unread: &mut Unread) -> Response<Body> {
+    /// Runs `command` with the request's arguments, for the paired device `device`.
+    async fn call(
+        &self,
+        core: Arc<Core>,
+        command: &str,
+        device: i64,
+        unread: &mut Unread,
+    ) -> Response<Body> {
         let Some(served) = table::served(command) else {
             return unserved(command);
         };
@@ -330,7 +422,16 @@ impl Server {
                 return refusal(StatusCode::BAD_REQUEST, &said);
             }
         };
-        match table::run(served, core, &self.ordered, &self.hooks, arguments).await {
+        let answer = table::run(served, core, &self.ordered, &self.hooks, arguments).await;
+        // A document for a frame is handed out under an id of the server's (`views.rs`).
+        let answer = match served.shows() {
+            Some(kind) => answer.and_then(|result| {
+                let handed = self.views.handed(device, kind, result);
+                handed.ok_or_else(|| Refusal::failed(served.name))
+            }),
+            None => answer,
+        };
+        match answer {
             Ok(result) => json_answer(StatusCode::OK, &result),
             Err(refused) => refusal(refused.status, &refused.message),
         }
@@ -368,9 +469,17 @@ fn unserved(command: &str) -> Response<Body> {
     refusal(StatusCode::NOT_FOUND, &said)
 }
 
-/// The token of the device `asked` comes from, if it is one paired: asked off this thread,
-/// since it reads the store.
-async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<String> {
+/// A device paired, as a request of it was found to come from.
+struct Paired {
+    /// The token it sent.
+    token: String,
+    /// Its id, which the documents handed out to it are kept with (`views.rs`).
+    device: i64,
+}
+
+/// The device `asked` comes from, if it is one paired: asked off this thread, since it reads
+/// the store.
+async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<Paired> {
     let token = asked
         .headers
         .get(AUTHORIZATION)?
@@ -382,16 +491,18 @@ async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<String> {
     let core = Arc::clone(core);
     let checked = token.clone();
     let device = tokio::task::spawn_blocking(move || core.paired_device(&checked)).await;
-    device.ok().flatten().map(|_| token)
+    let device = device.ok().flatten()?.id;
+    Some(Paired { token, device })
 }
 
-/// What `GET /api` says: the version, and each command served with whether it runs in order.
-fn listing() -> Value {
+/// What `GET /api` says: the version, each command served with whether it runs in order, and
+/// the port agents' views are served at, `views`.
+fn listing(views: u16) -> Value {
     let commands: Vec<Value> = table::SERVED
         .iter()
         .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
         .collect();
-    json!({ "version": env!("CARGO_PKG_VERSION"), "commands": commands })
+    json!({ "version": env!("CARGO_PKG_VERSION"), "commands": commands, "views": views })
 }
 
 /// Whether a body that says it is `length` bytes long is longer than `limit`.
@@ -434,7 +545,7 @@ fn too_large(limit: usize) -> Response<Body> {
 /// it is longer than [`MAX_BODY_BYTES`], or is, or takes longer than [`BODY_TIMEOUT`] to
 /// come: a connection closed with bytes of the request still unread is reset, and the browser
 /// could lose the answer, such as the `401` that has it pair again.
-async fn drained(body: Incoming) {
+pub(crate) async fn drained(body: Incoming) {
     if too_long(body.size_hint().lower(), MAX_BODY_BYTES) {
         return;
     }
@@ -495,7 +606,7 @@ pub(crate) fn refusal(status: StatusCode, why: &str) -> Response<Body> {
 }
 
 /// `405`: only `method` is answered here.
-fn only_allowed(method: &Method) -> Response<Body> {
+pub(crate) fn only_allowed(method: &Method) -> Response<Body> {
     let said = format!("Only {method} is answered here.");
     let mut response = refusal(StatusCode::METHOD_NOT_ALLOWED, &said);
     if let Ok(allowed) = HeaderValue::from_str(method.as_str()) {

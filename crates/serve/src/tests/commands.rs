@@ -20,6 +20,7 @@ fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
     queued(&served, &token, &id);
     questions(&served, &token, &id);
     started(&served, &token);
+    shown(&served, &token);
 
     let called = served.called.lock().expect("the list of calls").clone();
     let every: std::collections::BTreeSet<String> = SERVED
@@ -286,6 +287,46 @@ fn started(served: &Served, token: &str) {
     );
     let said = served.refused(token, "task_start_anyway", target);
     assert_eq!(said, "nothing of `login`'s sessions waits for its setup");
+}
+
+/// The bytes a PNG begins with, in base64: an image as far as the core looks.
+const PNG: &str = "iVBORw0KGgo=";
+
+/// Views, an MCP app and its tool calls, and images pasted and shown, in a session of their own.
+fn shown(served: &Served, token: &str) {
+    let id = served.session_in(token, "two");
+    let view = served.ok(token, "view_put", json!({ "document": "<p>hi</p>" }));
+    assert_eq!(view.as_str().map(str::len), Some(32), "{view}");
+    let root = served.ok(token, "attachments_root", json!({}));
+    assert_eq!(root, json!(served.core.attachments_root()));
+
+    let kept = served.ok(
+        token,
+        "session_images_keep",
+        json!({ "id": id, "images": [PNG] }),
+    );
+    let path = &kept[0];
+    let folder = served.core.attachments_root().join(id.to_string());
+    assert_eq!(path, &json!(folder.join("pasted-1.png")));
+    let image = served.ok(token, "session_image", json!({ "id": id, "path": path }));
+    assert_eq!(image, json!(format!("data:image/png;base64,{PNG}")));
+
+    served.ok(token, "session_send", json!({ "id": id, "text": "app" }));
+    let app = served.wait_for_event(token, &id, "app");
+    let csp = json!({ "connect": [], "resources": [], "frames": [], "base_uris": [] });
+    let put = json!({ "id": id, "toolUseId": "tool-app", "document": app["document"], "csp": csp });
+    let shown = served.ok(token, "app_put", put);
+    assert_eq!(shown["id"].as_str().map(str::len), Some(32), "{shown}");
+    let call =
+        json!({ "id": id, "toolUseId": "tool-app", "tool": "refresh", "arguments": { "page": 2 } });
+    let called = served.ok(token, "session_app_call", call);
+    assert_eq!(called["structuredContent"], json!({ "page": 2 }));
+    let refused =
+        json!({ "id": id, "toolUseId": "tool-app", "tool": "drop_tables", "arguments": {} });
+    assert_eq!(
+        served.refused(token, "session_app_call", refused),
+        "this app may not call the tool `drop_tables`"
+    );
 }
 
 #[test]

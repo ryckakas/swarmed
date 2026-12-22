@@ -219,6 +219,7 @@ mod tests {
         let status = RemoteStatus {
             on: false,
             port: 24_287,
+            views_port: Some(24_288),
             addresses: vec!["http://127.0.0.1:24287".to_string()],
             tailscale: TailscaleState::NoCommand,
             elsewhere: false,

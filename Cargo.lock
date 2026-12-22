@@ -4353,6 +4353,7 @@ dependencies = [
 name = "swarmed-serve"
 version = "0.4.38"
 dependencies = [
+ "getrandom 0.4.3",
  "http-body-util",
  "hyper",
  "hyper-util",

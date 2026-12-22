@@ -11,10 +11,16 @@
 //!   and `GET /api` says it is ordered, so that `http.ts` sends the next only once it is
 //!   answered. A `#[tauri::command(async)]` runs on Tokio's blocking threads, and an `async fn`
 //!   on the runtime, each in a task of its own: a client gone does not cut one short.
-//! - **Served in this step** is what reads and answers a conversation from a browser: the
-//!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping
-//!   a turn, and starting a task or a session. A task's hook lines go to every event stream
-//!   (`events.rs`), as the app emits them to every window.
+//! - **Served so far** is what reads and answers a conversation from a browser: the sidebar,
+//!   transcripts, sending and the queue, permission requests and questions, stopping a turn,
+//!   and starting a task or a session; and agents' views, MCP apps and their tool calls, and
+//!   images, shown and pasted. A task's hook lines go to every event stream (`events.rs`), as
+//!   the app emits them to every window.
+//! - **A document for a frame is handed out by the server.** `view_put` and `app_put` run as
+//!   [`Run::Shown`]: in order, as the app's plain commands of those names, with the same one
+//!   call of the core. What the core answers names the document by the core's own id; the
+//!   server (`call` in `server.rs`) then swaps it for a random one of its own, kept with the
+//!   device that asked, which the views port serves it by (`views.rs`).
 //! - **One definition of a start.** What a session runs with and how a task is started
 //!   (`Running`, `Start`, `TaskChoice`) are the core's (`start_options.rs`), which the app's
 //!   commands take too: a field added there reaches both.
@@ -34,7 +40,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    AccountChoice, Attached, Core, EnvironmentChoice, ROLES, Running, SiteChoice, Start,
+    AccountChoice, AppCsp, Attached, Core, EnvironmentChoice, ROLES, Running, SiteChoice, Start,
     TaskChoice, hooks,
 };
 
@@ -42,6 +48,7 @@ use crate::events::HookLine;
 use crate::kept;
 use crate::ordered::Ordered;
 use crate::server::Hooks;
+use crate::views::Kind;
 
 /// Why a command was not run, or failed, as a browser is told.
 #[derive(Debug)]
@@ -83,6 +90,10 @@ pub(crate) enum Run {
     Blocking(fn(&Arc<Core>, Value) -> Answer),
     /// An `async fn` command: on the runtime.
     Awaited(fn(Arc<Core>, Hooks, Value) -> Pending),
+    /// A plain `#[tauri::command]` that hands over a document of this kind for a frame: in
+    /// order, as [`Run::Ordered`]; the server then hands out an id of its own for the
+    /// document in place of the core's (`views.rs`).
+    Shown(Kind, fn(&Arc<Core>, Value) -> Answer),
 }
 
 /// A command a browser elsewhere may call.
@@ -94,7 +105,15 @@ pub(crate) struct Command {
 impl Command {
     /// Whether it runs in order, after the one before it has answered.
     pub(crate) const fn ordered(&self) -> bool {
-        matches!(self.run, Run::Ordered(_))
+        matches!(self.run, Run::Ordered(_) | Run::Shown(..))
+    }
+
+    /// The kind of document it hands over for a frame, if it hands one over.
+    pub(crate) const fn shows(&self) -> Option<Kind> {
+        match self.run {
+            Run::Shown(kind, _) => Some(kind),
+            Run::Ordered(_) | Run::Blocking(_) | Run::Awaited(_) => None,
+        }
     }
 }
 
@@ -113,7 +132,9 @@ pub(crate) async fn run(
 ) -> Answer {
     let failed = || Refusal::failed(command.name);
     match command.run {
-        Run::Ordered(call) => ordered.run(move || call(&core, arguments), failed).await,
+        Run::Ordered(call) | Run::Shown(_, call) => {
+            ordered.run(move || call(&core, arguments), failed).await
+        }
         Run::Blocking(call) => tokio::task::spawn_blocking(move || call(&core, arguments))
             .await
             .unwrap_or_else(|_| Err(failed())),
@@ -365,6 +386,44 @@ struct StartTask {
     start: Start,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewPut {
+    document: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppPut {
+    id: i64,
+    tool_use_id: String,
+    document: PathBuf,
+    csp: AppCsp,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppCall {
+    id: i64,
+    tool_use_id: String,
+    tool: String,
+    arguments: Value,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageOf {
+    id: i64,
+    path: PathBuf,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImagesPasted {
+    id: i64,
+    images: Vec<String>,
+}
+
 /// Makes a task as the app's `task_new` does: a name that is taken gives way to the first
 /// free one, and no environment or account named is the project's default
 /// (`TaskChoice::options`).
@@ -462,6 +521,14 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "task_setup", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup(&a.project, &a.name, Some(Auth::default()), &hooks::discard).await })) },
     Command { name: "task_setup_stop", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup_stop(&a.project, &a.name).await })) },
     Command { name: "task_start_anyway", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_start_anyway(&a.project, &a.name, &Auth::default()) })) },
+    // Agents' views and MCP apps, each handed out under an id of the server's (`views.rs`),
+    // an app's tool calls, decided by the agent as its own, and images, shown and pasted.
+    Command { name: "view_put", run: Run::Shown(Kind::View, |core, a| answer(a, |a: ViewPut| Ok(core.view_put(a.document)))) },
+    Command { name: "app_put", run: Run::Shown(Kind::App, |core, a| answer(a, |a: AppPut| core.app_put(a.id, &a.tool_use_id, &a.document, &a.csp))) },
+    Command { name: "session_app_call", run: Run::Awaited(|core, _, a| awaited(a, move |a: AppCall| async move { core.session_app_call(a.id, &a.tool_use_id, &a.tool, a.arguments).await })) },
+    Command { name: "session_image", run: Run::Blocking(|core, a| answer(a, |a: ImageOf| core.session_image(a.id, &a.path))) },
+    Command { name: "session_images_keep", run: Run::Blocking(|core, a| answer(a, |a: ImagesPasted| core.session_images_keep(a.id, &a.images))) },
+    Command { name: "attachments_root", run: Run::Ordered(|core, a| answer(a, |_: Nothing| Ok(core.attachments_root()))) },
 ];
 
 /// Every command `tauri.ts` invokes that is never served to a browser elsewhere, by why. A
@@ -472,14 +539,12 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     // Opens something on the Mac's screen, where nobody may be to see it.
     "builtin_mcp_open", "memory_open", "stylesheet_open", "task_open_editor", "task_open_terminal",
     "task_open_file", "task_open_url", "task_change_open", "session_turn_open", "task_pull_open",
-    "cloud_task_open", "session_image_open", "open_link", "links_waiting", "notify_try",
+    "cloud_task_open", "view_open", "session_image_open", "open_link", "links_waiting",
+    "notify_try",
     "session_window_open", "session_window_forward", "session_window_draft",
     "session_window_dock", "session_show", "session_windows", "dictation_available",
     "dictation_languages", "dictation_start", "dictation_stop", "update_state", "update_check",
     "update_restart",
-    // Agents' HTML and images, which need an origin of their own first (#714's next step).
-    "view_put", "view_open", "app_put", "session_app_call", "session_image",
-    "session_images_keep", "session_worktree_image", "attachments_root",
     // Terminals, the task's browser and its device: a shell and a Chrome as the user, behind a
     // setting of their own to come (#714).
     "terminal_open", "terminal_write", "terminal_resize", "claude_terminal_open",
@@ -503,8 +568,9 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "stylesheet_save", "stylesheet_accept", "stylesheet_left_out", "custom_layout_save",
     "terminal_config_save", "note", "set_note", "remote_status", "pairing_start",
     "pairing_devices", "pairing_revoke",
-    // Not offered yet: repositories, tasks and sessions beyond reading and answering, git and
-    // pull requests, reviews, issues, schedules and watches, actions, the cloud, and the rest.
+    // Not offered yet: repositories, tasks and sessions beyond reading and answering, a
+    // worktree's files and images, git and pull requests, reviews, issues, schedules and
+    // watches, actions, the cloud, and the rest.
     "usage", "cleanup", "cleanup_clean", "cleanup_run", "costs", "analytics", "snapshots",
     "snapshot_save", "snapshot_remove", "actions", "action_save", "action_move", "action_remove",
     "action_run", "action_run_stop", "action_run_output", "template_save", "template_move",
@@ -529,7 +595,8 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "task_pull_auto_merge_off", "task_pull_reviewers", "task_pull_ask_review", "task_changes",
     "task_diff", "task_line_authors", "session_turns", "session_turn_changes",
     "session_turn_diff", "task_change_version", "session_turn_version", "session_rewind_check",
-    "session_rewind", "session_files_put_back", "task_files", "task_file", "branch_example",
+    "session_rewind", "session_files_put_back", "task_files", "task_file",
+    "session_worktree_image", "branch_example",
     "notify_sounds", "session_fork", "session_fork_into", "outside_sessions", "session_take_in",
     "session_side_question", "session_side_keep", "session_side_stop", "project_github_items",
     "project_github_read", "session_export", "task_background", "session_stop_background",

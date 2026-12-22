@@ -4,6 +4,9 @@
 //!   [`REMOTE_PORT`] unless the user chose another). Only the user turns it on, in Settings:
 //!   `configure` cannot reach either, not even as a proposal (`configure.rs`), since they widen
 //!   what can reach the machine.
+//! - **Two ports, side by side.** The UI and its commands at `remote_port`, and agents' views
+//!   and MCP apps at the next ([`remote_views_port`]), an origin of their own: `swarmed-serve`
+//!   listens on both or on neither, and Settings lists both ([`RemoteStatus::views_port`]).
 //! - **Loopback and the tailnet, nothing else.** The server listens on `127.0.0.1` always, and
 //!   on the Mac's Tailscale address when it has one ([`remote_bind_addresses`]); never on
 //!   `0.0.0.0` or another interface. Tailscale encrypts what crosses the tailnet, so the token
@@ -49,6 +52,16 @@ pub(crate) const REMOTE_CHANGED: &str = "remote_access";
 /// ever handed it.
 pub const REMOTE_PORT: u16 = 24_287;
 
+/// The port agents' views and MCP apps are served at, beside remote access's `port`.
+///
+/// The next one, so that they come from an origin of their own on the same addresses. None for
+/// the last port there is, 65535, which has no next: remote access cannot listen then, and
+/// says so.
+#[must_use]
+pub const fn remote_views_port(port: u16) -> Option<u16> {
+    port.checked_add(1)
+}
+
 /// Where the Mac app of Tailscale keeps the program that answers its command line, for a user
 /// who has no `tailscale` on their `PATH`.
 pub const TAILSCALE_APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
@@ -86,6 +99,9 @@ pub struct RemoteStatus {
     pub on: bool,
     /// The port it listens on, or would (`remote_port`).
     pub port: u16,
+    /// The port agents' views and MCP apps are served at, or would be: the next one
+    /// ([`remote_views_port`]). None when `port` is the last there is.
+    pub views_port: Option<u16>,
     /// The addresses it listens on while it is on, or would, as `http://ip:port`: loopback
     /// always, then the Mac's Tailscale address when it has one.
     pub addresses: Vec<String>,
@@ -282,6 +298,7 @@ impl Core {
         RemoteStatus {
             on,
             port,
+            views_port: remote_views_port(port),
             addresses,
             tailscale: tailnet.state(),
             elsewhere: !self.house_here() && self.house_kept(),
@@ -383,6 +400,13 @@ mod tests {
         let here = remote_bind_addresses(24_287);
         assert_eq!(here[0].ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert!(here.iter().all(|address| !address.ip().is_unspecified()));
+    }
+
+    #[test]
+    fn views_are_served_at_the_next_port_and_the_last_port_has_none() {
+        assert_eq!(remote_views_port(REMOTE_PORT), Some(24_288));
+        assert_eq!(remote_views_port(65_534), Some(65_535));
+        assert_eq!(remote_views_port(65_535), None);
     }
 
     #[test]

@@ -5254,6 +5254,8 @@ fn the_ui_can_say_where_swarmed_is_reached_and_pair_list_and_revoke_a_device() {
         (&json!(false), &json!(24287), &json!(false))
     );
     assert_eq!(status["addresses"][0], "http://127.0.0.1:24287");
+    // Agents' views and MCP apps at the next port, an origin of their own.
+    assert_eq!(status["views_port"], 24288);
 
     let started = app.ok("pairing_start", json!({}));
     let code = started["code"].as_str().expect("a code");
