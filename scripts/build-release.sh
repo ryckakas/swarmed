@@ -61,6 +61,15 @@ build() {
         exit 1
     fi
 
+    # The command carries the window's files for swarmed serve (crates/cli/build.rs), so the UI
+    # is built before it is. A release's command without them could serve nothing: refuse to
+    # build one.
+    pnpm build
+    if [ ! -f ui/dist/index.html ]; then
+        echo "FAIL: no ui/dist/index.html after pnpm build: the command would carry no UI" >&2
+        exit 1
+    fi
+
     # The app carries the swarmed command and voice input's recogniser, swarmed-dictation
     # (bundle.externalBin in tauri.release.conf.json), so one download holds them all and they
     # are always the same version. Tauri looks for each by the target's name while building the
@@ -77,7 +86,7 @@ build() {
     # must not take the place of what somebody built from the sources.
     export SWARMED_RELEASE=1
 
-    # tauri.conf.json's beforeBuildCommand builds the UI first, which the app embeds.
+    # tauri.conf.json's beforeBuildCommand builds the UI again, which the app embeds.
     pnpm exec tauri build --target "${target}" --no-bundle --config "${config}" -- --locked
 }
 

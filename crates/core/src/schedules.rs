@@ -620,8 +620,8 @@ impl Core {
     }
 
     /// Asks for schedule `id` to run now, paused or not, and even while its last run works.
-    /// The Swarmed that keeps house sends it within seconds: the app, never the command line,
-    /// which leaves it to the app. A one-off is done with once it went.
+    /// The Swarmed that keeps house sends it within seconds: the app or `swarmed serve`, never
+    /// another command, which leaves it to them. A one-off is done with once it went.
     pub fn schedule_run_now(&self, id: i64) -> Result<()> {
         if !self.store().schedule_ask(id, seconds_now())? {
             return Err(Error::ScheduleNotFound(id));

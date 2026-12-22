@@ -1,9 +1,10 @@
 //! Where Swarmed can be reached from a browser on another device, and whether it is (#714).
 //!
 //! - **A setting, off by default** (`remote_access`), with a port of its own (`remote_port`,
-//!   [`REMOTE_PORT`] unless the user chose another). Only the user turns it on, in Settings:
-//!   `configure` cannot reach either, not even as a proposal (`configure.rs`), since they widen
-//!   what can reach the machine.
+//!   [`REMOTE_PORT`] unless the user chose another). Only the user turns it on, in Settings or
+//!   by running `swarmed serve`, which is refused in an agent's shell: `configure` cannot reach
+//!   either, not even as a proposal (`configure.rs`), since they widen what can reach the
+//!   machine.
 //! - **Two ports, side by side.** The UI and its commands at `remote_port`, and agents' views
 //!   and MCP apps at the next ([`remote_views_port`]), an origin of their own: `swarmed-serve`
 //!   listens on both or on neither, and Settings lists both ([`RemoteStatus::views_port`]).
@@ -22,10 +23,10 @@
 //!   of the app that is not `async` has no runtime to spawn on (AGENTS.md). Call
 //!   [`Core::remote_status`] and [`remote_bind_addresses`] off an async runtime's threads
 //!   (`spawn_blocking`), or from a thread of their own.
-//! - **One server, the house's.** Only the Swarmed that keeps house serves (`presence.rs`): an
-//!   agent started from a paired browser is then never "elsewhere" for the window
-//!   (`claim_run`). Any other says [`RemoteStatus::elsewhere`] when the house is held by
-//!   another process. The server says why it could not listen through
+//! - **One server, the house's.** Only the Swarmed that keeps house serves (`presence.rs`), the
+//!   app or `swarmed serve`: an agent started from a paired browser is then never "elsewhere"
+//!   for the window (`claim_run`). Any other says [`RemoteStatus::elsewhere`] when the house is
+//!   held by another process. The server says why it could not listen through
 //!   [`Core::remote_problem_set`], and the status passes that on.
 //! - **A change of the server's problem is told**, as a configuration event of kind
 //!   `remote_access` on session id 0, so that Settings, which shows the status, reads it again:

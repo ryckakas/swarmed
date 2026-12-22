@@ -2,8 +2,12 @@
 //! UI, its commands by the names `ui/src/api/tauri.ts` sends, the core's events, and agents'
 //! views and MCP apps, over HTTP/1.1 from one core.
 //!
-//! - **Its own crate**, so the core still links no server. The app runs it ([`follow_remote`]);
-//!   the command line's `swarmed serve` is to come.
+//! - **Its own crate**, so the core still links no server. Two front ends run it
+//!   ([`follow_remote`]): the app, with the UI's files as its webview has them, and the command
+//!   line's `swarmed serve`, for a machine with no window, with a copy built into the command
+//!   (`crates/cli/build.rs`). Either serves only while it keeps house, so beside the app,
+//!   `serve` waits and takes over once the app quits. The crate is published beside the core,
+//!   since the command on crates.io depends on it.
 //! - **Off by default, the house's alone.** It serves only while the user turned
 //!   `remote_access` on and this process keeps house (`presence.rs`): one server per data
 //!   directory, and an agent started from a paired browser is never "elsewhere" for the window
@@ -64,7 +68,8 @@ use crate::server::Listening;
 /// How often the server looks at whether it should serve, and where.
 pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 
-/// The UI's files, served to the browser: the app's own, as its webview is.
+/// The UI's files, served to the browser: the app's own, as its webview is, or the copy
+/// `swarmed serve` carries, built into the command from `ui/dist`.
 pub trait Assets: Send + Sync {
     /// The file at `path`, without its leading `/` (`index.html` for the root), with its MIME
     /// type; none for a path that has no file.
