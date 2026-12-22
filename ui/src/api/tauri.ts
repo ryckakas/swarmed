@@ -156,11 +156,26 @@ export type ShellPart =
 export type Commands = Omit<Api, ShellPart | "remote">;
 
 /**
+ * Where a frame loads an agent's document from (a view, an MCP app), by the id the core or the
+ * Mac's server gave it when it was handed over: an origin of its own either way.
+ */
+export interface Addresses {
+    view(id: string): string | Promise<string>;
+    app(id: string): string | Promise<string>;
+}
+
+/** The app's own scheme (the app crate's `main.rs`): views from one origin, each app from its own. */
+const IN_THE_APP: Addresses = {
+    view: (id) => `swarmed-view://localhost/${id}`,
+    app: (id) => `swarmed-view://app-${id}/`,
+};
+
+/**
  * The app's commands, each by its name and with its arguments as the app takes them, sent by
  * `invoke`: Tauri's in the app's own windows, over the network in a browser elsewhere
- * (`http.ts`), so both send the same.
+ * (`http.ts`), so both send the same. A document handed over loads from `addresses`.
  */
-export function commandsOver(invoke: Invoke): Commands {
+export function commandsOver(invoke: Invoke, addresses: Addresses = IN_THE_APP): Commands {
     return {
         overview: () => invoke<Project[]>("overview"),
         agents: () => invoke<AgentInfo[]>("agents"),
@@ -496,14 +511,11 @@ export function commandsOver(invoke: Invoke): Commands {
         sessionSetAgent: (id, agent) => invoke<Session>("session_set_agent", { id, agent }),
         sessionConfigure: (id, settings) =>
             invoke<Session>("session_configure", { id, how: settings }),
-        viewUrl: async (document) => {
-            const id = await invoke<string>("view_put", { document });
-            return `swarmed-view://localhost/${id}`;
-        },
+        viewUrl: async (document) => addresses.view(await invoke<string>("view_put", { document })),
         viewOpen: (document) => invoke("view_open", { document }),
         appUrl: async (id, toolUseId, document, csp) => {
             const shown = await invoke<AppShown>("app_put", { id, toolUseId, document, csp });
-            return { ...shown, address: `swarmed-view://app-${shown.id}/` };
+            return { ...shown, address: await addresses.app(shown.id) };
         },
         sessionAppCall: (id, toolUseId, tool, args) =>
             invoke<unknown>("session_app_call", { id, toolUseId, tool, arguments: args }),

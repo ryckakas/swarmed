@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ON_THE_MAC } from "./client";
-import { createHttpApi, openHere, TOKEN_KEY, type Transport, takeLines } from "./http";
+import {
+    createHttpApi,
+    openHere,
+    overLimit,
+    TOKEN_KEY,
+    type Transport,
+    takeLines,
+    tooLargeSaid,
+    viewsAddress,
+} from "./http";
 import type { SessionEvent } from "./types";
 
 /** A browser's storage, in memory. */
@@ -84,6 +93,7 @@ function elsewhere(answer: Answer, token: string | null = "t0k", more: Partial<T
             return answer(url, init);
         },
         storage,
+        hostname: "100.101.12.34",
         retryIn: () => 0,
         signal: end.signal,
         ...more,
@@ -99,6 +109,149 @@ function serving(then: Answer): Answer {
 function header(init: RequestInit | undefined, name: string): string | undefined {
     return (init?.headers as Record<string, string> | undefined)?.[name];
 }
+
+/** What a Mac serves that shows agents' documents, from port 24288, and images. */
+const WITH_VIEWS = {
+    ...LISTING,
+    commands: [
+        ...LISTING.commands,
+        { name: "view_put", ordered: true },
+        { name: "app_put", ordered: true },
+        { name: "session_app_call", ordered: false },
+        { name: "session_image", ordered: false },
+        { name: "session_images_keep", ordered: false },
+        { name: "attachments_root", ordered: true },
+    ],
+    views: 24_288,
+};
+
+/** An id as the Mac's server hands one out: 32 lowercase hex digits. */
+const VIEW_ID = "0123456789abcdef0123456789abcdef";
+
+describe("viewsAddress", () => {
+    it("is the page's own host on the views port, the id its whole path", () => {
+        expect(viewsAddress("100.101.12.34", 24_288, VIEW_ID)).toBe(
+            `http://100.101.12.34:24288/${VIEW_ID}`,
+        );
+    });
+
+    it("keeps an IPv6 host in brackets, and brackets one without", () => {
+        expect(viewsAddress("[::1]", 24_288, VIEW_ID)).toBe(`http://[::1]:24288/${VIEW_ID}`);
+        expect(viewsAddress("::1", 24_288, VIEW_ID)).toBe(`http://[::1]:24288/${VIEW_ID}`);
+    });
+});
+
+describe("agents' documents in a window elsewhere", () => {
+    it("loads a view from the views port on the page's host, with no token in its address", async () => {
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(WITH_VIEWS) : json(VIEW_ID),
+        );
+        const address = await api.viewUrl("<p>hi</p>");
+        expect(address).toBe(`http://100.101.12.34:24288/${VIEW_ID}`);
+        expect(address).not.toContain("t0k");
+        expect(asked.map(({ url }) => url)).toEqual(["/api", "/api/call/view_put"]);
+        expect(JSON.parse(String(asked[1]?.init?.body))).toEqual({ document: "<p>hi</p>" });
+    });
+
+    it("loads an app from there too, under the id the Mac gave it, with what it may reach", async () => {
+        const shown = { id: VIEW_ID, policy: "default-src 'none'", reaches: [], refused: [] };
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(WITH_VIEWS) : json(shown),
+        );
+        const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+        const made = await api.appUrl(3, "toolu_1", "<html></html>", csp);
+        expect(made).toEqual({ ...shown, address: `http://100.101.12.34:24288/${VIEW_ID}` });
+        expect(made.address).not.toContain("t0k");
+        expect(asked.at(-1)?.url).toBe("/api/call/app_put");
+        expect(JSON.parse(String(asked.at(-1)?.init?.body))).toEqual({
+            id: 3,
+            toolUseId: "toolu_1",
+            document: "<html></html>",
+            csp,
+        });
+    });
+
+    it("is offered agents' views, apps and images by a Mac that serves them", async () => {
+        const { api } = elsewhere((url) => (url === "/api" ? json(WITH_VIEWS) : json(null)));
+        await api.remote?.connect();
+        for (const command of WITH_VIEWS.commands.slice(LISTING.commands.length)) {
+            expect(api.remote?.offers(command.name)).toBe(true);
+        }
+        expect(api.remote?.offers("view_open")).toBe(false);
+        expect(api.remote?.offers("session_image_open")).toBe(false);
+    });
+
+    it("leaves views and apps to the Mac when it names no port for them", async () => {
+        const { views: _none, ...noPort } = WITH_VIEWS;
+        const { api, asked } = elsewhere((url) => (url === "/api" ? json(noPort) : json(VIEW_ID)));
+        await api.remote?.connect();
+        expect(api.remote?.offers("view_put")).toBe(false);
+        expect(api.remote?.offers("app_put")).toBe(false);
+        expect(api.remote?.offers("session_image")).toBe(true);
+        await expect(api.viewUrl("<p>hi</p>")).rejects.toBe(ON_THE_MAC);
+        const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+        await expect(api.appUrl(3, "toolu_1", "<html></html>", csp)).rejects.toBe(ON_THE_MAC);
+        expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+    });
+});
+
+describe("a call larger than the Mac takes at once", () => {
+    // What `sessionSend(4, text)` sends, as `tauri.ts` sends it, and its size in UTF-8.
+    const text = "éé, then more";
+    const sent = JSON.stringify({ id: 4, text, files: [], sessions: [], github: [], elements: [] });
+    const bytes = new TextEncoder().encode(sent).length;
+    const listing = (most: unknown) => ({ ...LISTING, max_body_bytes: most });
+
+    it("is said in the Mac's words, from the most it takes", () => {
+        expect(tooLargeSaid(8_388_608)).toBe("That is more than the Mac takes at once: 8 MB.");
+        expect(tooLargeSaid(512 * 1024)).toBe("That is more than the Mac takes at once: 512 KB.");
+    });
+
+    it("is counted only when it might be over: a third of the limit long fits uncounted", () => {
+        const counted: string[] = [];
+        const bytes = (body: string) => {
+            counted.push(body);
+            return new TextEncoder().encode(body).length;
+        };
+        // Three bytes for each unit at most: 10 units fit 30 bytes whatever they are.
+        expect(overLimit("€".repeat(10), 30, bytes)).toBe(false);
+        expect(counted).toEqual([]);
+        // One unit more might not, so it is counted: 11 euro signs take 33 bytes.
+        expect(overLimit("€".repeat(11), 30, bytes)).toBe(true);
+        expect(overLimit("e".repeat(11), 30, bytes)).toBe(false);
+        expect(counted).toHaveLength(2);
+    });
+
+    it("is refused before it is sent, counted in UTF-8 bytes as it would go", async () => {
+        // One byte short, though the text's length in characters would fit.
+        expect(sent.length).toBeLessThan(bytes - 1);
+        const most = bytes - 1;
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(listing(most)) : json(null),
+        );
+        await expect(api.sessionSend(4, text)).rejects.toBe(tooLargeSaid(most));
+        expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+    });
+
+    it("is sent when it holds no more than that", async () => {
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(listing(bytes)) : json(null),
+        );
+        await api.sessionSend(4, text);
+        expect(asked.map(({ url }) => url)).toEqual(["/api", "/api/call/session_send"]);
+        expect(String(asked[1]?.init?.body)).toBe(sent);
+    });
+
+    it("is sent as it is when the Mac names no limit, or one that is no size", async () => {
+        for (const most of [undefined, 0, -5, 1.5, "8388608"]) {
+            const { api, asked } = elsewhere((url) =>
+                url === "/api" ? json(listing(most)) : json(null),
+            );
+            await api.sessionSend(4, text);
+            expect(asked.at(-1)?.url).toBe("/api/call/session_send");
+        }
+    });
+});
 
 describe("openHere", () => {
     it("opens a web or mail link in a tab of this browser", async () => {

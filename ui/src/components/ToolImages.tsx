@@ -5,7 +5,7 @@ import { useStore } from "../store";
 import { PREVIEW_PX, shrink, THUMBNAIL_PX } from "../thumbnails";
 import { fileName } from "../transcript";
 import { Dialog } from "./Dialog";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 
 interface Props {
     sessionId: number;
@@ -91,15 +91,15 @@ interface ThumbnailProps {
  * it is read; one that is gone, deleted or kept on another machine, says so in its place.
  */
 function Thumbnail(props: ThumbnailProps) {
-    if (remoteWindow()) {
-        // Images reach only the Mac's own window: held in their room, said in their place.
+    if (onMacOnly("session_image")) {
+        // A Mac that does not serve images keeps them: held in their room, said in their place.
         const kind = props.large ? "tool-image tool-image-large" : "tool-image";
         return <OnTheMac said="On the Mac" className={`${kind} tool-image-gone`} />;
     }
     return <ThumbnailHere {...props} />;
 }
 
-/** One image, in the Mac's own window. */
+/** One image, read from the Mac: in its own window, or one elsewhere served images. */
 function ThumbnailHere({ sessionId, path, most, large = false, onPress }: ThumbnailProps) {
     const source = useThumbnail(sessionId, path, most);
     const name = fileName(path);
@@ -126,7 +126,7 @@ function ThumbnailHere({ sessionId, path, most, large = false, onPress }: Thumbn
 
 /**
  * A kept image shown large in the window, read whole for as long as it is open, with Open to
- * hand the file to the system's viewer.
+ * hand the file to the system's viewer: the Mac's, so greyed in a window elsewhere.
  */
 function ImageDialog(props: { sessionId: number; path: string; onClose(): void }) {
     const { sessionId, path, onClose } = props;
@@ -158,6 +158,7 @@ function ImageDialog(props: { sessionId: number; path: string; onClose(): void }
                     className="button button-primary"
                     title="Open it in the system's viewer"
                     onClick={open}
+                    {...macOnly("session_image_open")}
                 >
                     Open
                 </button>

@@ -306,7 +306,8 @@ async fn what_front_ends_read_is_written_with_these_names() {
             "on",
             "port",
             "problem",
-            "tailscale"
+            "tailscale",
+            "views_port"
         ]
     );
     assert!(

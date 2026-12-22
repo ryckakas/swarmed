@@ -6,7 +6,7 @@ import { keptImage } from "../keptImages";
 import { useStore } from "../store";
 import { fileName } from "../transcript";
 import { useImageFolder } from "../usePastedImages";
-import { onMacOnly } from "./OnTheMac";
+import { macOnly, onMacOnly } from "./OnTheMac";
 
 interface Props {
     files: string[];
@@ -38,12 +38,14 @@ export function FileChips(props: Props) {
     if (files.length === 0 && images.length === 0) {
         return null;
     }
-    const drawOn = (file: string) =>
-        onDraw &&
-        !onMacOnly("session_worktree_image") &&
-        drawableFile(file, props.worktree ?? null, folder)
-            ? () => onDraw({ file, kept: isPastedImage(file, folder) })
+    // Drawn on once read: a kept image as the session's, else from the worktree.
+    const drawOn = (file: string) => {
+        const kept = isPastedImage(file, folder);
+        const reads = kept ? "session_image" : "session_worktree_image";
+        return onDraw && !onMacOnly(reads) && drawableFile(file, props.worktree ?? null, folder)
+            ? () => onDraw({ file, kept })
             : undefined;
+    };
     return (
         <ul className="file-chips" aria-label="Attached files">
             {files.map((file) =>
@@ -177,6 +179,7 @@ function KeptImage(props: FileChipProps & { sessionId: number }) {
                 className="image-open"
                 aria-label={`Open ${fileName(file)}`}
                 onClick={open}
+                {...macOnly("session_image_open")}
             >
                 {source && <img src={source} alt={fileName(file)} />}
             </button>

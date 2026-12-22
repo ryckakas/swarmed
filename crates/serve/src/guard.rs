@@ -20,6 +20,16 @@
 //! reach the pairing screen. No frame of another site can hold them (`frame-ancestors 'none'`
 //! in their policy). No CORS header is ever sent, so no page elsewhere can read an answer
 //! either.
+//!
+//! The views port (`views.rs`) has a guard of its own, [`view_refused`], as strict about
+//! `Host`, its own names alone: the UI port's names are not among them. Then, since a
+//! document there is only ever loaded into a frame of the UI's page:
+//!
+//! - **`Sec-Fetch-Dest`, when there is one, is `iframe`**: a document opened in a tab of its
+//!   own, or fetched by a script, is refused.
+//! - **`Sec-Fetch-Site`, when there is one, is `same-site`**: the UI's page is the same site at
+//!   another port. Typed in the address bar (`none`), from another site, or from a document
+//!   of the views port itself, whose origin is opaque, is refused.
 
 use std::net::SocketAddr;
 
@@ -30,6 +40,9 @@ use crate::server;
 
 /// The `Sec-Fetch-Site` header, which `hyper` does not name.
 const SEC_FETCH_SITE: &str = "sec-fetch-site";
+
+/// The `Sec-Fetch-Dest` header, which `hyper` does not name.
+const SEC_FETCH_DEST: &str = "sec-fetch-dest";
 
 /// The `Host` values a request to a server listening on `bound` may carry, in lowercase.
 pub(crate) fn hosts(bound: &[SocketAddr]) -> Vec<String> {
@@ -48,15 +61,10 @@ pub(crate) fn hosts(bound: &[SocketAddr]) -> Vec<String> {
 /// Why the request to `uri` with `headers` is refused before anything else of it is read, or
 /// none: `hosts` are the server's own, as [`hosts`] gives them.
 pub(crate) fn refused(uri: &Uri, headers: &HeaderMap, hosts: &[String]) -> Option<&'static str> {
-    if uri.authority().is_some() {
-        return Some("A request names its address in its Host header alone.");
-    }
-    let Some(host) = only(headers, &HOST).map(str::to_ascii_lowercase) else {
-        return Some("A request needs one Host header.");
+    let host = match own_host(uri, headers, hosts) {
+        Ok(host) => host,
+        Err(why) => return Some(why),
     };
-    if !hosts.contains(&host) {
-        return Some("This server is not reached by that name.");
-    }
     if !server::of_api(uri.path()) {
         return None;
     }
@@ -70,6 +78,56 @@ pub(crate) fn refused(uri: &Uri, headers: &HeaderMap, hosts: &[String]) -> Optio
         return Some("Only this server's own pages may call it.");
     }
     None
+}
+
+/// Why a request to the views port, to `uri` with `headers`, is refused before anything else
+/// of it is read, or none: `hosts` are that port's own, as [`hosts`] gives them for its
+/// addresses.
+pub(crate) fn view_refused(
+    uri: &Uri,
+    headers: &HeaderMap,
+    hosts: &[String],
+) -> Option<&'static str> {
+    if let Err(why) = own_host(uri, headers, hosts) {
+        return Some(why);
+    }
+    let dest = HeaderName::from_static(SEC_FETCH_DEST);
+    if headers.contains_key(&dest) && only(headers, &dest) != Some("iframe") {
+        return Some("An agent's view is shown only in a frame of Swarmed's page.");
+    }
+    let site = HeaderName::from_static(SEC_FETCH_SITE);
+    if headers.contains_key(&site) && only(headers, &site) != Some("same-site") {
+        return Some("An agent's view is shown only in a frame of Swarmed's page.");
+    }
+    None
+}
+
+/// The `Host` of a request to `uri` with `headers`, in lowercase, if it is one of `hosts`; else
+/// why the request is refused.
+fn own_host(uri: &Uri, headers: &HeaderMap, hosts: &[String]) -> Result<String, &'static str> {
+    if uri.authority().is_some() {
+        return Err("A request names its address in its Host header alone.");
+    }
+    let Some(host) = host(headers) else {
+        return Err("A request needs one Host header.");
+    };
+    if !hosts.contains(&host) {
+        return Err("This server is not reached by that name.");
+    }
+    Ok(host)
+}
+
+/// The `Host` `headers` hold once, in lowercase: one of the server's own names once the guard
+/// let the request through.
+pub(crate) fn host(headers: &HeaderMap) -> Option<String> {
+    only(headers, &HOST).map(str::to_ascii_lowercase)
+}
+
+/// The origin at `port` of the name `host` reached the server by: `http://`, the name without
+/// its port, and `port`. `[::1]` keeps its brackets.
+pub(crate) fn origin_at(host: &str, port: u16) -> String {
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    format!("http://{name}:{port}")
 }
 
 /// The value of `name` if `headers` hold it once, as text.
@@ -184,5 +242,63 @@ mod tests {
             .body(())
             .expect("a request");
         assert!(refused_of(&absolute, &hosts).is_some());
+    }
+
+    #[test]
+    fn the_views_port_takes_its_own_names_and_a_frame_of_the_same_site_alone() {
+        let bound = ["127.0.0.1:24288".parse().expect("an address")];
+        let hosts = hosts(&bound);
+        let view_refused_of =
+            |request: &Request<()>| view_refused(request.uri(), request.headers(), &hosts);
+        let framed = request(&[
+            ("host", "127.0.0.1:24288"),
+            ("sec-fetch-dest", "iframe"),
+            ("sec-fetch-site", "same-site"),
+        ]);
+        assert_eq!(view_refused_of(&framed), None);
+        // A browser that says nothing of where a fetch is from or for is let through.
+        assert_eq!(view_refused_of(&request(&[("host", "[::1]:24288")])), None);
+        for refusal in [
+            request(&[("host", "127.0.0.1:24287")]),
+            request(&[("host", "evil.test:24288")]),
+            request(&[("host", "127.0.0.1:24288"), ("sec-fetch-dest", "document")]),
+            request(&[
+                ("host", "127.0.0.1:24288"),
+                ("sec-fetch-dest", "iframe"),
+                ("sec-fetch-dest", "iframe"),
+            ]),
+            request(&[
+                ("host", "127.0.0.1:24288"),
+                ("sec-fetch-site", "cross-site"),
+            ]),
+            request(&[
+                ("host", "127.0.0.1:24288"),
+                ("sec-fetch-site", "same-origin"),
+            ]),
+            request(&[("host", "127.0.0.1:24288"), ("sec-fetch-site", "none")]),
+        ] {
+            assert!(
+                view_refused_of(&refusal).is_some(),
+                "{:?}",
+                refusal.headers()
+            );
+        }
+    }
+
+    #[test]
+    fn an_origin_at_another_port_keeps_the_name_it_was_reached_by() {
+        assert_eq!(
+            origin_at("127.0.0.1:24287", 24_288),
+            "http://127.0.0.1:24288"
+        );
+        assert_eq!(
+            origin_at("localhost:24288", 24_287),
+            "http://localhost:24287"
+        );
+        assert_eq!(origin_at("[::1]:24287", 24_288), "http://[::1]:24288");
+        assert_eq!(
+            origin_at("100.101.102.103:24287", 24_288),
+            "http://100.101.102.103:24288"
+        );
     }
 }

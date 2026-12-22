@@ -251,7 +251,7 @@ pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
 pub use remote_access::{
     ASK_EVERY, REMOTE_PORT, RemoteStatus, TAILSCALE_APP, TAILSCALE_TIMEOUT, TailscaleState,
-    in_tailnet, remote_bind_addresses, tailscale_address,
+    in_tailnet, remote_bind_addresses, remote_views_port, tailscale_address,
 };
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
 pub use reviewers::{Reviewer, ReviewerList};

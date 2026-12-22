@@ -1,6 +1,6 @@
 //! Swarmed's server for a browser on another device, on the same tailnet (#714): the window's
-//! UI, its commands by the names `ui/src/api/tauri.ts` sends, and the core's events, over
-//! HTTP/1.1 from one core.
+//! UI, its commands by the names `ui/src/api/tauri.ts` sends, the core's events, and agents'
+//! views and MCP apps, over HTTP/1.1 from one core.
 //!
 //! - **Its own crate**, so the core still links no server. The app runs it ([`follow_remote`]);
 //!   the command line's `swarmed serve` is to come.
@@ -14,17 +14,25 @@
 //!   which the status shows.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
-//!   `GET /api` lists what is served; `POST /api/call/<command>` runs one (`table.rs`); and
-//!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
+//!   `GET /api` lists what is served, the views port as `views` and the largest body a call
+//!   may have as `max_body_bytes`, the one place that limit is told; `POST /api/call/<command>`
+//!   runs one (`table.rs`); and `GET /api/events` streams the events as lines of JSON
+//!   (`events.rs`).
+//! - **Agents' HTML on a port of its own** (`views.rs`): the next after the UI's
+//!   (`remote_views_port`), on the same addresses, both listened on or neither. `GET /<id>`
+//!   there is a view or an MCP app that `view_put` or `app_put` handed out under that random
+//!   id, sandboxed into an opaque origin of its own by its policy header, for the UI's page
+//!   alone to frame; nothing else is served there.
 //! - **Refused before anything else** (`guard.rs`): a `Host` the server does not listen on
-//!   (DNS rebinding), anywhere; on the API, a foreign `Origin` and a cross-site fetch too. The
-//!   UI's files are anyone's who reaches the server, so that a pairing link opens from a mail.
+//!   (DNS rebinding), anywhere; on the API, a foreign `Origin` and a cross-site fetch too; on
+//!   the views port, a fetch that is not for a frame of the UI's page. The UI's files are
+//!   anyone's who reaches the server, so that a pairing link opens from a mail.
 //! - **The token is the only credential**, in the `Authorization` header of every request but
-//!   pairing, never a cookie: a cookie would be sent to every port of the host, the origin
-//!   agents' HTML will have among them. It is checked at each request with
-//!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on.
-//!   An event stream ends at once when it is revoked here, and at its next ping when it is
-//!   revoked by another Swarmed on the data.
+//!   pairing, never a cookie: a cookie would be sent to every port of the host, the views port
+//!   among them. It is checked at each request with
+//!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on,
+//!   and the views handed out to it are no longer served. An event stream ends at once when it
+//!   is revoked here, and at its next ping when it is revoked by another Swarmed on the data.
 //! - **What stays on the Mac** (`kept.rs`): Claude Code's screens and an environment's
 //!   variable values are blanked before they leave.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
@@ -39,6 +47,7 @@ mod server;
 mod table;
 #[cfg(test)]
 mod tests;
+mod views;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
@@ -67,7 +76,7 @@ pub trait Assets: Send + Sync {
 enum Serving {
     /// Remote access is off, or another process keeps house.
     Off,
-    /// Listening. Wanted but not listening, as when another program holds the port, counts as
+    /// Listening. Wanted but not listening, as when another program holds a port, counts as
     /// off: listening is tried again at the next look.
     On(Listening),
 }

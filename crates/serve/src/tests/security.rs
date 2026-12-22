@@ -12,7 +12,7 @@ use swarmed_core::DEVICES_CHANGED;
 use super::client::{Asked, Next};
 use super::served;
 use crate::events::PING_EVERY;
-use crate::server::{MAX_CONNECTIONS, MAX_PAIR_BYTES};
+use crate::server::{MAX_BODY_BYTES, MAX_CONNECTIONS, MAX_PAIR_BYTES};
 
 #[test]
 fn a_foreign_host_is_refused_everywhere_and_a_foreign_origin_or_site_on_the_api() {
@@ -227,6 +227,29 @@ fn no_path_reaches_outside_the_ui_and_no_body_is_taken_whole_however_long() {
         crowded = crowded.header("X-Filler", "x");
     }
     assert_eq!(served.send(&crowded).status, 431);
+}
+
+#[test]
+fn an_image_pasted_past_what_one_request_takes_is_refused_in_words_and_nothing_is_kept() {
+    let served = served();
+    let token = served.paired();
+    let id = served.session_in(&token, "one");
+    // An image of about 6 MB or more is past 8 MB in base64: refused as it says how long it is,
+    // with words the window shows, before any of it is read.
+    let pasted = Asked::new("POST", "/api/call/session_images_keep")
+        .token(&token)
+        .header("Content-Type", "application/json")
+        .header("Content-Length", (MAX_BODY_BYTES + 1).to_string());
+    let answer = served.send(&pasted);
+    assert_eq!(answer.status, 413, "{answer:?}");
+    assert_eq!(
+        answer.error(),
+        "That is more than this server takes at once: 8 MB."
+    );
+    assert_eq!(answer.header("Content-Type"), Some("application/json"));
+    let folder = served.core.attachments_root().join(id.to_string());
+    let kept = std::fs::read_dir(&folder).map_or(0, Iterator::count);
+    assert_eq!(kept, 0, "{}", folder.display());
 }
 
 #[test]

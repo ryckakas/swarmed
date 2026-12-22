@@ -2133,6 +2133,13 @@ code {
     color: var(--text);
 }
 
+/* Greyed where it does nothing, as what the Mac alone does in a window elsewhere: colour only. */
+.changes-refresh:disabled {
+    background: none;
+    color: var(--faint);
+    cursor: default;
+}
+
 /*
  * The switch that marks who wrote each added line, its words beside it. Hidden while one turn is
  * shown, it keeps its room, so the head stays as tall and nothing below it moves.
@@ -8315,6 +8322,11 @@ button.diff-author:focus-visible {
 
 .image-open:focus-visible {
     outline-offset: -2px;
+}
+
+/* The image still shows where it cannot be opened, as in a window elsewhere. */
+.image-open:disabled {
+    cursor: default;
 }
 
 .image-chip .chip-remove {

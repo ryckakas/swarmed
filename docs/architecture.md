@@ -107,23 +107,28 @@ image only as a `data:` address.
 started from a phone runs in the app, so it is never "elsewhere" for the window. It is a crate of
 its own so that the core links no server. The app runs it while `remote_access` is on and it
 keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
-(`remote_access.rs`), and starts, stops or moves it as the setting and the address change.
+(`remote_access.rs`), and starts, stops or moves it as the setting and the address change. It
+listens at two ports, both or neither: `remote_port` for the UI and its API, and the next one
+(`remote_views_port`) for agents' views and MCP apps (`views.rs`), an origin other than the UI's.
 
-| Request | Token | Answer |
-| --- | --- | --- |
-| `GET /`, `GET /<file>` | none | a file of `ui/dist` |
-| `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
-| `GET /api` | yes | the version, and the commands it serves, each with whether its calls keep their order |
-| `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
-| `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
+| Port | Request | Token | Answer |
+| --- | --- | --- | --- |
+| UI | `GET /`, `GET /<file>` | none | a file of `ui/dist` |
+| UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
+| UI | `GET /api` | yes | the version, the commands it serves, each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
+| UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
+| UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
+| views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
 
 - **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
   addresses (no DNS rebinding), so a MagicDNS name is refused; on the API (`/api` and under it),
   an `Origin`, when sent, must be the server's own, and a `Sec-Fetch-Site`, when sent, must be
   `same-origin` or `none`. The UI's files are not held to those two: they hold nothing of the
   user's, and a pairing link opened from a mail is a navigation from another site, which has to
-  reach the pairing screen. Anything else is refused with `403`, before anything of it is acted
-  on. The server sends no CORS headers.
+  reach the pairing screen. On the views port, the `Host` must be one of that port's own
+  addresses, a `Sec-Fetch-Dest`, when sent, `iframe`, and a `Sec-Fetch-Site`, when sent,
+  `same-site`: the UI's page is the same site at another port. Anything else is refused with
+  `403`, before anything of it is acted on. The server sends no CORS headers.
 - **The token** goes in the `Authorization` header (`Bearer`), never in a cookie, which every
   port of a host is sent. A missing, unknown or revoked one is refused with `401`. The event
   stream checks its token again as soon as a device is revoked in this process, and at each
@@ -132,17 +137,26 @@ keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
 - **Commands keep their order** where the app's do: a command the app runs on its main thread
   runs on one thread of the server's, one at a time in the order they come, and `http.ts` sends
   the next only once the last has answered.
+- **Agents' HTML on a port of its own.** `view_put` and `app_put` make the app's call of the
+  core; the server then answers with a random 128-bit id in place of the core's (a hash of the
+  view's document), kept in its memory with the device that asked, at most 200, and gone when it
+  stops. `GET /<id>` on the views port serves the document only while that device is paired, as
+  `text/html` under its policy (`VIEW_POLICY`, or the app's from `app_policy`) followed by
+  `sandbox allow-scripts` and `frame-ancestors` of the UI's origin. `sandbox` in the header gives
+  every document an opaque origin of its own, so views and apps need no port each, and none can
+  read another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as
+  the window does, and its own policy allows frames from the views port alone.
 - **Served or not, never forgotten.** `swarmed-serve` has a table of the commands it serves and
   a list of those it never serves, each group with its reason: what opens something on the Mac's
-  screen, agents' HTML and images, terminals, the task's browser and devices, and what is the
-  user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers, settings,
-  notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless each is
-  in exactly one of them. What a served answer or event would carry of what stays on the Mac is
-  blanked on its way out (`kept.rs`): Claude Code's screens keep their command and title alone,
-  environments their variables' names alone.
-- **The served page** comes with a policy of its own (`default-src 'self'`, no frames, no forms),
-  and answers to `/api` are never cached. The server logs nothing of what passes through it: no
-  body and no token.
+  screen, terminals, the task's browser and devices, and what is the user's alone or widens what
+  agents may do (keys, secrets, sign-ins, MCP servers, settings, notes, pairing itself). A test
+  reads every command `tauri.ts` invokes and fails unless each is in exactly one of them. What a
+  served answer or event would carry of what stays on the Mac is blanked on its way out
+  (`kept.rs`): Claude Code's screens keep their command and title alone, environments their
+  variables' names alone.
+- **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
+  views port, no forms), and answers to `/api` and the views port are never cached. The server
+  logs nothing of what passes through it: no body and no token.
 
 ## Math in replies
 

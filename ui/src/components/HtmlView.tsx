@@ -21,7 +21,7 @@ import {
 } from "../htmlview";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Spawning } from "./Spawning";
 
 /**
@@ -211,17 +211,21 @@ interface ViewProps {
  * from an origin of its own and sandboxed, so it cannot call the app, read the page around it,
  * open windows, submit forms or use the network. The data the agent sends it is posted into it,
  * where its script redraws it; new HTML loads beside the frame shown and takes its place once
- * it has loaded, keeping its height until the new one says its own. A window elsewhere shows
- * only that it is on the Mac: agents' HTML is never run in its origin.
+ * it has loaded, keeping its height until the new one says its own. In a window elsewhere it
+ * loads from the Mac's port for agents' documents, sandboxed into an origin of its own there
+ * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac.
  */
 export function HtmlView(props: ViewProps) {
-    if (remoteWindow()) {
+    if (onMacOnly("view_put")) {
         return <ViewOnTheMac {...props} />;
     }
     return <ViewHere {...props} />;
 }
 
-/** A view in a window elsewhere: its head, then, in the room a view starts with, where it shows. */
+/**
+ * A view in a window elsewhere whose Mac does not serve views: its head, then, in the room a
+ * view starts with, where it shows.
+ */
 function ViewOnTheMac({ label, title = null }: ViewProps) {
     const words = useWords();
     return (
@@ -236,7 +240,7 @@ function ViewOnTheMac({ label, title = null }: ViewProps) {
     );
 }
 
-/** A view in the Mac's own window. */
+/** A view drawn in its frame: in the Mac's own window, or one elsewhere that is served views. */
 function ViewHere(props: ViewProps) {
     const { html, label, title = null, data = null, dataKey = null, preview = false } = props;
     const words = useWords();
@@ -284,6 +288,7 @@ function ViewHere(props: ViewProps) {
                     type="button"
                     className="changes-refresh"
                     onClick={() => openInBrowser(holder.current, html, data, dataKey)}
+                    {...macOnly("view_open")}
                 >
                     Open in browser
                 </button>

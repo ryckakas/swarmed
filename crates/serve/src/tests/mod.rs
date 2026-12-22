@@ -7,6 +7,7 @@ mod commands;
 mod kept;
 mod listed;
 mod security;
+mod views;
 mod working;
 
 use std::collections::BTreeSet;
@@ -54,6 +55,8 @@ struct Served {
     runtime: Runtime,
     listening: Option<Listening>,
     address: SocketAddr,
+    /// Where agents' views are served.
+    views: SocketAddr,
     /// The commands called through [`Served::call`], to check that every one served was.
     called: Mutex<BTreeSet<String>>,
 }
@@ -108,6 +111,7 @@ fn served() -> Served {
         .block_on(async { Listening::start(&Arc::downgrade(&core), &[loopback], Arc::new(Files)) })
         .expect("listens");
     let address = listening.bound()[0];
+    let views = listening.views_bound()[0];
     Served {
         _dir: dir,
         repo,
@@ -115,6 +119,7 @@ fn served() -> Served {
         runtime,
         listening: Some(listening),
         address,
+        views,
         called: Mutex::new(BTreeSet::new()),
     }
 }

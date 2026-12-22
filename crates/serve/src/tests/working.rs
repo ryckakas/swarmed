@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::client::{Asked, Next};
 use super::{INDEX, served};
 use crate::ordered::Ordered;
-use crate::server::UI_POLICY;
+use crate::server::ui_policy;
 use crate::table::{Refusal, SERVED};
 
 #[test]
@@ -20,14 +20,22 @@ fn the_ui_comes_under_its_policy_and_says_what_it_is() {
     assert_eq!(page.status, 200);
     assert_eq!(page.body, INDEX.as_bytes());
     assert_eq!(page.header("Content-Type"), Some("text/html"));
-    assert_eq!(page.header("Content-Security-Policy"), Some(UI_POLICY));
+    // Frames only from the views port, at the name the page was reached by.
+    let policy = ui_policy(&format!("http://127.0.0.1:{}", served.views.port()));
+    assert_eq!(
+        page.header("Content-Security-Policy"),
+        Some(policy.as_str())
+    );
     assert_eq!(page.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(page.header("Referrer-Policy"), Some("no-referrer"));
     // Asked again each time, so that after an update no page asks for assets that are gone.
     assert_eq!(page.header("Cache-Control"), Some("no-cache"));
     let script = served.send(&Asked::new("GET", "/app.js"));
     assert_eq!(script.header("Content-Type"), Some("text/javascript"));
-    assert_eq!(script.header("Content-Security-Policy"), Some(UI_POLICY));
+    assert_eq!(
+        script.header("Content-Security-Policy"),
+        Some(policy.as_str())
+    );
     assert_eq!(script.header("Cache-Control"), None);
 }
 
@@ -53,6 +61,7 @@ fn what_is_served_is_listed_with_whether_it_runs_in_order() {
     assert_eq!(ordered("session_allow"), Some(json!(true)));
     assert_eq!(ordered("overview"), Some(json!(false)));
     assert_eq!(ordered("session_send"), Some(json!(false)));
+    assert_eq!(ordered("view_put"), Some(json!(true)));
     assert_eq!(ordered("set_settings"), None);
 }
 

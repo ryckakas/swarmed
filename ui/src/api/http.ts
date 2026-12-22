@@ -8,10 +8,18 @@ import type { HookOutput, SessionEvent } from "./types";
 // - `POST /api/pair {code, name}` redeems a one-time code shown on the Mac for a device token,
 //   which this browser keeps in its origin's storage and sends as `Authorization: Bearer`
 //   with every other request. Never a cookie: a cookie would reach every port of the host.
-// - `GET /api` says what the Mac serves, each command with whether it runs in order.
+// - `GET /api` says what the Mac serves, each command with whether it runs in order, and the
+//   port agents' documents come from (`views`).
+// - A view or an MCP app handed over (`view_put`, `app_put`) gets a random id, and its frame
+//   loads `http://<this page's host>:<views>/<id>`: sandboxed into an origin of its own by the
+//   Mac's headers, as in the app, so it never reaches this origin's storage, where the token is.
+//   The address carries no token, and nothing here fetches from that port. A Mac that names no
+//   such port keeps views and apps to itself, as what it does not serve.
 // - `POST /api/call/<command>` runs a command with its arguments as `tauri.ts` sends them
 //   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
-//   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing.
+//   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing, and
+//   so is a call larger than the Mac takes at once (`max_body_bytes` in the listing): the Mac
+//   would refuse it unread and cut the upload off, which a browser reports as a network error.
 // - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds.
 //   A link gone quiet for longer counts as dead; it is made again, a little later each time.
 //   Each link made, the first too, has the window read everything again (`onEventsLagged`), as
@@ -38,6 +46,8 @@ const LONGEST_WAIT = 30_000;
 export interface Transport {
     fetch(url: string, init?: RequestInit): Promise<Response>;
     storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    /** The page's own host, as `location.hostname` says it: agents' documents load from it. */
+    hostname: string;
     /** How long to wait before try `attempt` at the events, counted from 0 after each success. */
     retryIn?(attempt: number): number;
     /** How long the events may go silent before the link counts as dead, in milliseconds. */
@@ -48,11 +58,22 @@ export interface Transport {
     open?(url: string): void;
 }
 
-/** What the Mac serves: its version, and each command with whether it runs in order. */
+/**
+ * What the Mac serves: its version, each command with whether it runs in order, the port
+ * agents' documents come from and the most a call may hold, in bytes, each if it names one.
+ */
 interface Listing {
     version: string;
     commands: Map<string, boolean>;
+    views: number | null;
+    maxBody: number | null;
 }
+
+/** A megabyte, as the Mac counts the most a call may hold. */
+const MB = 1024 * 1024;
+
+/** What hands over a document a frame loads from the views port: none without that port. */
+const TO_FRAMES = ["view_put", "app_put"];
 
 /** Waits `ms` milliseconds. */
 function sleep(ms: number): Promise<void> {
@@ -119,14 +140,72 @@ async function refusal(response: Response): Promise<string> {
     return `The Mac answered ${response.status} ${response.statusText}`.trim();
 }
 
-/** What the Mac says it serves, as `GET /api` answers. */
+/**
+ * What the Mac says it serves, as `GET /api` answers. Without a port for agents' documents,
+ * handing one over is left to the Mac, as an address built without it would load nothing.
+ */
 function listingOf(body: unknown): Listing {
-    const said = body as { version?: unknown; commands?: { name: string; ordered: boolean }[] };
+    const said = body as {
+        version?: unknown;
+        commands?: { name: string; ordered: boolean }[];
+        views?: unknown;
+        max_body_bytes?: unknown;
+    };
     const commands = new Map<string, boolean>();
     for (const command of said.commands ?? []) {
         commands.set(command.name, command.ordered);
     }
-    return { version: String(said.version ?? ""), commands };
+    const port = said.views;
+    const views = Number.isInteger(port) && Number(port) > 0 && Number(port) <= 65_535;
+    if (!views) {
+        for (const command of TO_FRAMES) {
+            commands.delete(command);
+        }
+    }
+    const most = said.max_body_bytes;
+    const maxBody = Number.isInteger(most) && Number(most) >= 1 ? Number(most) : null;
+    return {
+        version: String(said.version ?? ""),
+        commands,
+        views: views ? Number(port) : null,
+        maxBody,
+    };
+}
+
+/** A size in words, as the Mac says the most it takes: "8 MB", "512 KB". */
+function sizeSaid(bytes: number): string {
+    const [size, unit] = bytes >= MB ? [bytes / MB, "MB"] : [bytes / 1024, "KB"];
+    return `${Number(size.toFixed(1))} ${unit}`;
+}
+
+/** Why a call larger than the Mac takes at once, `most` bytes, is not sent. */
+export function tooLargeSaid(most: number): string {
+    return `That is more than the Mac takes at once: ${sizeSaid(most)}.`;
+}
+
+/** How many bytes `text` takes in UTF-8, as it is sent. */
+function utf8Bytes(text: string): number {
+    return new TextEncoder().encode(text).length;
+}
+
+/**
+ * Whether `body` takes more than `most` bytes as sent, in UTF-8. Counted by `bytes` only when
+ * it might: no UTF-16 unit takes more than 3 bytes, so a body at most a third of the limit long
+ * fits uncounted, and a paste of megabytes is not encoded once more only to be measured.
+ */
+export function overLimit(body: string, most: number, bytes = utf8Bytes): boolean {
+    return body.length * 3 > most && bytes(body) > most;
+}
+
+/**
+ * Where a frame loads the document the Mac handed out under `id`: this page's own host, on the
+ * views port, with nothing else in the address, the token least of all. An IPv6 host is
+ * bracketed, as an address needs it.
+ */
+export function viewsAddress(hostname: string, port: number, id: string): string {
+    const bare = hostname.includes(":") && !hostname.startsWith("[");
+    const host = bare ? `[${hostname}]` : hostname;
+    return `http://${host}:${port}/${encodeURIComponent(id)}`;
 }
 
 /** The listeners of what the Mac's events say, by kind. */
@@ -244,13 +323,27 @@ class Link {
         }
     }
 
+    /** Where a frame loads the document the Mac handed out under `id`, on its views port. */
+    readonly address = async (id: string): Promise<string> => {
+        const { views } = await this.listing();
+        if (views === null) {
+            throw ON_THE_MAC;
+        }
+        return viewsAddress(this.transport.hostname, views, id);
+    };
+
     readonly invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-        const { commands } = await this.listing();
+        const { commands, maxBody } = await this.listing();
         const ordered = commands.get(command);
         if (ordered === undefined) {
             throw ON_THE_MAC;
         }
-        return (await this.inOrder(ordered, () => this.call(command, args ?? {}))) as T;
+        // The Mac would refuse it unread, and cut off the upload.
+        const body = JSON.stringify(args ?? {});
+        if (maxBody !== null && overLimit(body, maxBody)) {
+            throw tooLargeSaid(maxBody);
+        }
+        return (await this.inOrder(ordered, () => this.call(command, body))) as T;
     };
 
     /** Runs `call` after the call before it in order has answered, if it runs in order too. */
@@ -266,11 +359,11 @@ class Link {
         return answer;
     }
 
-    private async call(command: string, args: Record<string, unknown>): Promise<unknown> {
+    private async call(command: string, body: string): Promise<unknown> {
         const response = await this.request(`/api/call/${command}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(args),
+            body,
         });
         if (!response.ok) {
             throw await refusal(response);
@@ -418,7 +511,7 @@ export function openHere(transport: Pick<Transport, "open">, url: string): Promi
 export function createHttpApi(transport: Transport): Api {
     const link = new Link(transport);
     return {
-        ...commandsOver(link.invoke),
+        ...commandsOver(link.invoke, { view: link.address, app: link.address }),
         ...AWAY,
         version: async () => (await link.listing()).version,
         onSessionEvent: (listener) => link.listen(link.heard.session, listener),
@@ -429,11 +522,12 @@ export function createHttpApi(transport: Transport): Api {
     };
 }
 
-/** What this browser lends a window elsewhere: its `fetch`, and its origin's storage. */
+/** What this browser lends a window elsewhere: its `fetch`, its origin's storage, its host. */
 export function browserTransport(): Transport {
     return {
         fetch: (url, init) => fetch(url, init),
         storage: window.localStorage,
+        hostname: window.location.hostname,
         // A tab of its own, which learns nothing of this one.
         open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
     };

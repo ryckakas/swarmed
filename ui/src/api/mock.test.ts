@@ -3170,6 +3170,7 @@ describe("the mock's remote access", () => {
             `http://100.101.12.34:${SAMPLE_REMOTE_PORT}`,
         ]);
         expect(status.tailscale).toBe("found");
+        expect(status.views_port).toBe(SAMPLE_REMOTE_PORT + 1);
     });
 
     it("hands out a code with its address and a square QR code", async () => {
@@ -3247,6 +3248,28 @@ describe("the mock's remote access", () => {
         await expect(api.sessionClose(1, false)).rejects.toBe(ON_THE_MAC);
         await expect(api.taskChanges("storefront", "fix-login-redirect")).rejects.toBe(ON_THE_MAC);
         expect((await api.overview()).length).toBeGreaterThan(0);
+    });
+
+    it("shows agents' views, apps and images under ?remote, and takes pasted images", async () => {
+        const api = createMockApi("?remote");
+        const served = [
+            "view_put",
+            "app_put",
+            "session_app_call",
+            "session_image",
+            "session_images_keep",
+            "attachments_root",
+        ];
+        expect(served.filter((command) => !api.remote?.offers(command))).toEqual([]);
+        // Opening them is for the Mac's own screen.
+        expect(api.remote?.offers("view_open")).toBe(false);
+        expect(api.remote?.offers("session_image_open")).toBe(false);
+        await expect(api.attachmentsRoot()).resolves.toBeTypeOf("string");
+        const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+        await expect(api.appUrl(3, "toolu_1", "<html></html>", csp)).resolves.toMatchObject({
+            reaches: [],
+        });
+        await expect(api.sessionImageOpen(3, "/tmp/a.png")).rejects.toBe(ON_THE_MAC);
     });
 
     it("answers under ?remote what a window elsewhere does without the Mac", async () => {

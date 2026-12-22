@@ -21,9 +21,9 @@ export function macOnly(command: string): { disabled?: true; title?: string } {
 }
 
 /**
- * Stands in, in a window elsewhere, for what only Swarmed on the Mac shows (an agent's view, an
- * image, a terminal, the task's browser), saying so in its place. `className` gives it the room
- * of what it stands for, so nothing around it moves.
+ * Stands in, in a window elsewhere, for what only Swarmed on the Mac shows (a terminal, the
+ * task's browser, a Claude Code screen, or a view or an image a Mac does not serve), saying so
+ * in its place. `className` gives it the room of what it stands for, so nothing around it moves.
  */
 export function OnTheMac({ said, className }: { said: string; className?: string }) {
     return (

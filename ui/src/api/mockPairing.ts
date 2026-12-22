@@ -27,9 +27,9 @@ const CODE_SECONDS = 5 * 60;
 const QR_WIDTH = 29;
 
 /**
- * The commands step 1 of remote access serves (`swarmed-serve`'s table): the sidebar,
- * transcripts, sending and the queue, permission requests and questions, stopping a turn, and
- * starting a task or a chat.
+ * The commands remote access serves (`swarmed-serve`'s table): the sidebar, transcripts,
+ * sending and the queue, permission requests and questions, stopping a turn, starting a task or
+ * a chat, and agents' views, MCP apps and images, pasted ones too.
  */
 export const SERVED: readonly string[] = [
     "overview",
@@ -85,6 +85,12 @@ export const SERVED: readonly string[] = [
     "task_setup",
     "task_setup_stop",
     "task_start_anyway",
+    "view_put",
+    "app_put",
+    "session_app_call",
+    "session_image",
+    "session_images_keep",
+    "attachments_root",
 ];
 
 /** The sample's paired devices and the code it hands out, shared by Settings and `?remote`. */
@@ -179,6 +185,7 @@ function sampleStatus(settings: Settings): RemoteStatus {
     return {
         on,
         port,
+        views_port: port < 65_535 ? port + 1 : null,
         addresses: on ? [`http://127.0.0.1:${port}`, `http://${SAMPLE_TAILSCALE}:${port}`] : [],
         tailscale: "found",
         elsewhere: false,

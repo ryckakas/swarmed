@@ -1,0 +1,328 @@
+//! Agents' HTML for a paired browser (#714): views (`html-view` blocks, `show_html`) and MCP
+//! apps, served under the rules they have in the app's `swarmed-view://` (`view_response` in
+//! the app crate): never as the UI, from an origin of their own, under their own policy, and
+//! never with the token.
+//!
+//! - **A port of its own.** The server listens on the next port after the UI's
+//!   (`remote_views_port`), on the same addresses, and serves nothing there but these documents,
+//!   by id: no UI file, no `/api`, and no token is read or needed. A document there is another
+//!   origin than the UI's page, so it reaches neither the UI's `localStorage`, where the token
+//!   is kept, nor its commands; and the token is never a cookie, which every port of the host
+//!   would be sent.
+//! - **An origin of each document's own.** Every document is sent with `sandbox allow-scripts`
+//!   in its `Content-Security-Policy` header, the one place `sandbox` is taken from: without
+//!   `allow-same-origin` the document gets an opaque origin, and its requests say
+//!   `Origin: null`. So no view or app can read another's page or storage, even opened outside
+//!   a frame, and MCP apps need no port each. The rest of the header is the document's policy,
+//!   as in the app: `VIEW_POLICY` for a view, and for an app the one its server's declaration
+//!   came to (`app_policy`); then `frame-ancestors` of the UI's own origin, at the name the
+//!   document was asked for by, so that only the UI's page frames it.
+//! - **Random ids, in memory.** `view_put` and `app_put` make the same call of the core as the
+//!   app's commands of those names (`Run::Shown` in `table.rs`); the server then hands the
+//!   browser a random 128-bit id in place of the core's, which for a view is a hash of its
+//!   document, the same for anyone who knows it. The map from random ids to the core's is held
+//!   in [`Views`], at most [`MAX_SHOWN`] in all with the oldest dropped, and goes when the
+//!   server stops.
+//! - **The device's, while it is paired.** Each id is kept with the device that was handed it,
+//!   and its document is served only while `paired_devices` lists that device: revoking a
+//!   device ends its views too. The core's document is read again at each request, off the
+//!   async threads: an app's is read from its file.
+//! - **Refused before anything else** (`guard::view_refused`): a `Host` that is not one of this
+//!   port's own names, the UI port's among them, and a fetch the browser says is not for a
+//!   frame of the UI's page. Then any method but `GET`, any path but `/` and an id, and an id
+//!   this server did not hand out, or whose device is gone, all alike.
+//! - **Nothing is logged**, of a request or of a document.
+
+use std::collections::{HashMap, VecDeque};
+use std::net::SocketAddr;
+use std::sync::{Mutex, MutexGuard, PoisonError, Weak};
+
+use hyper::body::Incoming;
+use hyper::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue, REFERRER_POLICY,
+    X_CONTENT_TYPE_OPTIONS,
+};
+use hyper::http::request::Parts;
+use hyper::{Method, Request, Response, StatusCode};
+use serde_json::Value;
+use swarmed_core::{Core, VIEW_POLICY, remote_views_port};
+
+use crate::guard;
+use crate::server::{self, Body};
+
+/// How many documents are handed out at once, across every device and both kinds.
+///
+/// 200 in all, the oldest dropped first. Every put hands out a new id, so a view drawn again
+/// (as its frame mounts again, or the theme or text size changes) spends one. A frame that
+/// loads an id dropped since, as when it reloads, gets `404`; one drawn again puts its
+/// document again and gets a new id.
+pub(crate) const MAX_SHOWN: usize = 200;
+
+/// The length of an id handed out: 16 random bytes in lowercase hex.
+const ID_LENGTH: usize = 32;
+
+/// What every document's policy ends with, after its own: an origin of its own, scripts run.
+const SANDBOX: &str = "sandbox allow-scripts";
+
+/// What a command that hands over a document for a frame hands over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// An agent's view (`view_put`): its answer is the core's id.
+    View,
+    /// An MCP app (`app_put`): its answer is the core's `AppShown`, with the core's id in `id`.
+    App,
+}
+
+/// A document handed out: the core's id of it, by kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Document {
+    View(String),
+    App(String),
+}
+
+/// The documents handed out, by the random id each was given, with the device it was given to,
+/// and the order they came in.
+#[derive(Debug, Default)]
+struct Shown {
+    documents: HashMap<String, (i64, Document)>,
+    order: VecDeque<String>,
+}
+
+impl Shown {
+    fn put(&mut self, id: String, device: i64, document: Document) {
+        if self
+            .documents
+            .insert(id.clone(), (device, document))
+            .is_none()
+        {
+            self.order.push_back(id);
+        }
+        while self.order.len() > MAX_SHOWN
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.documents.remove(&oldest);
+        }
+    }
+}
+
+/// The views port's side of a server: the documents handed out, and what its answers need.
+pub(crate) struct Views {
+    shown: Mutex<Shown>,
+    /// The `Host` values a request to the views port may carry (`guard.rs`).
+    hosts: Vec<String>,
+    /// The views port.
+    port: u16,
+    /// The UI's port, whose page alone frames a document.
+    ui_port: u16,
+}
+
+impl Views {
+    /// The side of a server whose views port is bound at `bound`, beside the UI's at `ui_port`.
+    pub(crate) fn new(bound: &[SocketAddr], ui_port: u16) -> Self {
+        Self {
+            shown: Mutex::default(),
+            hosts: guard::hosts(bound),
+            port: bound.first().map_or(0, SocketAddr::port),
+            ui_port,
+        }
+    }
+
+    /// The views port.
+    pub(crate) const fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// What `kind`'s command answered for the device `device`, with the core's id in it swapped
+    /// for a random one, handed out to that device. None if the answer names no document, or
+    /// the system gave no random bytes.
+    pub(crate) fn handed(&self, device: i64, kind: Kind, mut answer: Value) -> Option<Value> {
+        let place = match kind {
+            Kind::View => Some(&mut answer),
+            Kind::App => answer.get_mut("id"),
+        }?;
+        let core_id = place.as_str()?.to_owned();
+        let id = random_id()?;
+        *place = Value::String(id.clone());
+        let document = match kind {
+            Kind::View => Document::View(core_id),
+            Kind::App => Document::App(core_id),
+        };
+        self.lock().put(id, device, document);
+        Some(answer)
+    }
+
+    /// The device and document handed out under `id`, if it still is.
+    fn found(&self, id: &str) -> Option<(i64, Document)> {
+        self.lock().documents.get(id).cloned()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Shown> {
+        self.shown.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The answer to `request` on the views port, with the headers every answer there has.
+    pub(crate) async fn answer(
+        &self,
+        core: &Weak<Core>,
+        request: Request<Incoming>,
+    ) -> Response<Body> {
+        let (asked, body) = request.into_parts();
+        let mut response = self.routed(core, &asked).await;
+        server::drained(body).await;
+        let headers = response.headers_mut();
+        headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    }
+
+    async fn routed(&self, core: &Weak<Core>, asked: &Parts) -> Response<Body> {
+        if let Some(why) = guard::view_refused(&asked.uri, &asked.headers, &self.hosts) {
+            return server::refusal(StatusCode::FORBIDDEN, why);
+        }
+        if asked.method != Method::GET {
+            return server::only_allowed(&Method::GET);
+        }
+        let found = asked
+            .uri
+            .path()
+            .strip_prefix('/')
+            .filter(|id| is_id(id))
+            .and_then(|id| self.found(id));
+        let Some((device, document)) = found else {
+            return nothing_here();
+        };
+        let Some(core) = core.upgrade() else {
+            return server::refusal(StatusCode::SERVICE_UNAVAILABLE, "Swarmed is quitting.");
+        };
+        let read = tokio::task::spawn_blocking(move || shown_now(&core, device, &document)).await;
+        let Ok(Some((html, policy))) = read else {
+            return nothing_here();
+        };
+        let host = guard::host(&asked.headers).unwrap_or_default();
+        let ancestor = guard::origin_at(&host, self.ui_port);
+        let policy = format!("{policy}; {SANDBOX}; frame-ancestors {ancestor}");
+        // A policy that cannot be sent as a header serves nothing, as in the app.
+        let Ok(policy) = HeaderValue::from_str(&policy) else {
+            return nothing_here();
+        };
+        let mut response = Response::new(server::whole(html));
+        let headers = response.headers_mut();
+        let html = HeaderValue::from_static("text/html; charset=utf-8");
+        headers.insert(CONTENT_TYPE, html);
+        headers.insert(CONTENT_SECURITY_POLICY, policy);
+        response
+    }
+}
+
+/// The addresses agents' views are served at beside the UI's `addresses`: each at the next
+/// port, or at port 0 for one at port 0, where the system chooses (the tests'). Or why there
+/// are none, for the user.
+pub(crate) fn views_addresses(addresses: &[SocketAddr]) -> Result<Vec<SocketAddr>, String> {
+    addresses
+        .iter()
+        .map(|address| {
+            let port = match address.port() {
+                0 => Some(0),
+                port => remote_views_port(port),
+            };
+            let said = || {
+                format!(
+                    "Remote access serves agents' views at the port after {}, and there is none \
+                     after it: choose a lower `remote_port` in settings.toml.",
+                    address.port()
+                )
+            };
+            port.map(|port| SocketAddr::new(address.ip(), port))
+                .ok_or_else(said)
+        })
+        .collect()
+}
+
+/// The document handed out to `device` as `document`, with its policy, if the device is still
+/// paired and the core still has it. Reads the store, and an app's file.
+fn shown_now(core: &Core, device: i64, document: &Document) -> Option<(String, String)> {
+    let devices = core.paired_devices().ok()?;
+    if !devices.iter().any(|paired| paired.id == device) {
+        return None;
+    }
+    match document {
+        Document::View(id) => core.view(id).map(|html| (html, VIEW_POLICY.to_owned())),
+        Document::App(id) => core.app_document(id),
+    }
+}
+
+/// Whether `path` is an id this server could have handed out: [`ID_LENGTH`] lowercase hex
+/// digits.
+fn is_id(path: &str) -> bool {
+    path.len() == ID_LENGTH && path.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A new id: 16 random bytes from the system, in lowercase hex. None if the system gave none.
+fn random_id() -> Option<String> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut bytes = [0_u8; ID_LENGTH / 2];
+    getrandom::fill(&mut bytes).ok()?;
+    let id = bytes
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 15])
+        .map(|nibble| char::from(HEX[usize::from(nibble)]))
+        .collect();
+    Some(id)
+}
+
+/// `404`, the same for a path that is no id, an id never handed out, and one whose device or
+/// document is gone.
+fn nothing_here() -> Response<Body> {
+    server::refusal(StatusCode::NOT_FOUND, "Nothing is here.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_is_random_and_only_an_id_is_taken_for_one() {
+        let one = random_id().expect("an id");
+        let other = random_id().expect("an id");
+        assert_ne!(one, other);
+        assert!(is_id(&one) && is_id(&other), "{one} {other}");
+        for not_one in [
+            "",
+            "0123456789abcdef",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "0123456789abcdef0123456789abcdeg",
+            "0123456789abcdef0123456789abcdef0",
+            "../123456789abcdef0123456789abcd",
+        ] {
+            assert!(!is_id(not_one), "{not_one}");
+        }
+    }
+
+    #[test]
+    fn the_oldest_document_makes_room_for_a_new_one() {
+        let mut shown = Shown::default();
+        shown.put("first".to_owned(), 1, Document::View("a".to_owned()));
+        for n in 0..MAX_SHOWN {
+            shown.put(format!("{n}"), 1, Document::App(format!("{n}")));
+        }
+        assert_eq!(shown.documents.len(), MAX_SHOWN);
+        assert!(!shown.documents.contains_key("first"));
+    }
+
+    #[test]
+    fn views_are_at_the_next_port_and_the_last_port_has_none() {
+        let at = |text: &str| text.parse::<SocketAddr>().expect("an address");
+        let views = views_addresses(&[at("127.0.0.1:24287"), at("100.101.102.103:24287")]);
+        assert_eq!(
+            views,
+            Ok(vec![at("127.0.0.1:24288"), at("100.101.102.103:24288")])
+        );
+        assert_eq!(
+            views_addresses(&[at("127.0.0.1:0")]),
+            Ok(vec![at("127.0.0.1:0")])
+        );
+        let said = views_addresses(&[at("127.0.0.1:65535")]).expect_err("no port after");
+        assert!(said.contains("65535"), "{said}");
+    }
+}
