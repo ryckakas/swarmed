@@ -7,6 +7,7 @@ import {
     deviceSaid,
     inertProps,
     leftToMac,
+    listensSaid,
     ON_THE_MAC_TITLE,
     pairCodeIn,
     qrModules,
@@ -14,6 +15,7 @@ import {
     reachSaid,
     secondsLeft,
     typedCode,
+    viewsPortOf,
 } from "./remoteAccess";
 
 /** A link to the Mac that serves `served` alone. */
@@ -30,6 +32,7 @@ function linkServing(...served: string[]): RemoteLink {
 const ON: RemoteStatus = {
     on: true,
     port: 24_287,
+    views_port: 24_288,
     addresses: ["http://127.0.0.1:24287", "http://100.101.12.34:24287"],
     tailscale: "found",
     elsewhere: false,
@@ -134,6 +137,27 @@ describe("reachSaid", () => {
         expect(reachSaid({ ...ON, elsewhere: true, problem: "port 24287 is taken" })).toBe(
             "port 24287 is taken",
         );
+    });
+});
+
+describe("the port for agents' views", () => {
+    it("is the one the core says, for the port it said it of", () => {
+        expect(viewsPortOf({ ...ON, views_port: 30_000 }, 24_287)).toBe(30_000);
+        expect(viewsPortOf({ ...ON, port: 65_535, views_port: null }, 65_535)).toBeNull();
+    });
+
+    it("is the next port until the core has said, none after the last", () => {
+        expect(viewsPortOf(null, 24_287)).toBe(24_288);
+        // Read for the port before it moved.
+        expect(viewsPortOf(ON, 24_300)).toBe(24_301);
+        expect(viewsPortOf(null, 65_535)).toBeNull();
+    });
+
+    it("is named beside the UI's port where Swarmed listens", () => {
+        expect(listensSaid(24_287, 24_288)).toMatch(
+            /on port 24287, and on port 24288 for agents' views and apps:/,
+        );
+        expect(listensSaid(65_535, null)).toMatch(/on port 65535: only devices/);
     });
 });
 

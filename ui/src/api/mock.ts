@@ -575,11 +575,14 @@ import type {
 // - Remote access (`mockPairing.ts`), in Settings → Remote access: on, listening on loopback and
 //   the sample's Tailscale address, `100.101.12.34`; Pair a device shows the code `K7PQ3MWX`
 //   with its QR code and a five-minute countdown; an iPhone and an iPad are paired, each with
-//   Revoke. `?remote` in the address makes the window one in a browser elsewhere, paired: what
-//   the Mac does not serve over the network shows as on the Mac (views, images, terminals, the
-//   browser and device panes, the task panel's tabs, Settings), and an entry to it is inert,
-//   saying so under the pointer. `?remote=pair` starts it unpaired, on the pairing screen, which
-//   takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words.
+//   Revoke; the switch's list names the views port, 24288. `?remote` in the address makes the
+//   window one in a browser elsewhere, paired: agents' views, MCP apps and images show as on the
+//   Mac and an image can be pasted, but what the Mac does not serve over the network shows as on
+//   the Mac (terminals, Claude Code's screens, the browser and device panes, the task panel's
+//   tabs, Settings), and an entry to it is inert, saying so under the pointer, as Open in browser
+//   on a view and Open on an image are. `?remote=pair` starts it unpaired, on the pairing
+//   screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in) and refuses any other code in
+//   the Mac's words.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;

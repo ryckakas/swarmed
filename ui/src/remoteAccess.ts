@@ -94,6 +94,26 @@ export function reachSaid(status: RemoteStatus): string | null {
     }
 }
 
+/** The last port there is, which has no next for agents' views and apps. */
+const LAST_PORT = 65_535;
+
+/**
+ * The port agents' views and MCP apps are served at beside remote access's `port`: as the core
+ * says it, or by its rule until it has said so for this port: the next one, none after the last.
+ */
+export function viewsPortOf(status: RemoteStatus | null, port: number): number | null {
+    if (status !== null && status.port === port) {
+        return status.views_port;
+    }
+    return port < LAST_PORT ? port + 1 : null;
+}
+
+/** Where the switch's list says Swarmed listens: the UI's port, and the next for agents' views. */
+export function listensSaid(port: number, viewsPort: number | null): string {
+    const views = viewsPort === null ? "" : `, and on port ${viewsPort} for agents' views and apps`;
+    return `Swarmed listens on this Mac (127.0.0.1) and on its Tailscale address, on port ${port}${views}: only devices on your tailnet reach it, never the local network.`;
+}
+
 /** When a device was paired and when it last reached the Mac, on one line. */
 export function deviceSaid(device: PairedDevice, now: Date): string {
     const paired = `Paired ${whenSaid(device.paired_at, now)}`;

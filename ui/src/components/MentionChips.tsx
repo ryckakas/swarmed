@@ -101,7 +101,7 @@ export function ElementChip({ element, sessionId }: { element: ListedElement; se
 function usePicture(sessionId: number, path: string | null): string | null {
     const [source, setSource] = useState<string | null>(null);
     useEffect(() => {
-        // A window elsewhere is not handed the Mac's images.
+        // A window elsewhere whose Mac does not serve images is not handed them.
         if (path === null || onMacOnly("session_image")) {
             return;
         }

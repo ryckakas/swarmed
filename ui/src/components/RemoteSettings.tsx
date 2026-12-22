@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { PairedDevice, PairingStart, RemoteStatus, Settings } from "../api/types";
-import { countdown, deviceSaid, qrModules, qrWidth, reachSaid, secondsLeft } from "../remoteAccess";
+import {
+    countdown,
+    deviceSaid,
+    listensSaid,
+    qrModules,
+    qrWidth,
+    reachSaid,
+    secondsLeft,
+    viewsPortOf,
+} from "../remoteAccess";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Copyable } from "./Copyable";
@@ -32,9 +41,10 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                 label="Remote access"
                 said="Lets a browser on another of your devices, such as your phone, use Swarmed, once paired with a code from here."
                 changes={[
-                    `Swarmed listens on this Mac (127.0.0.1) and on its Tailscale address, on port ${port}: only devices on your tailnet reach it, never the local network.`,
-                    "A paired device reads every conversation, sends messages, answers permission requests and questions, stops turns and starts tasks.",
-                    "Agents' views, images, terminals, the task's browser and these settings stay on this Mac.",
+                    listensSaid(port, viewsPortOf(status, port)),
+                    "Each view and app is sandboxed into an origin of its own there, so it never reaches a device's pairing.",
+                    "A paired device reads every conversation with its views, apps and images, sends messages and pasted images, answers permission requests and questions, stops turns and starts tasks.",
+                    "Terminals, the task's browser and these settings stay on this Mac.",
                 ]}
                 after="Agents cannot turn it on, nor pair or revoke a device."
             >

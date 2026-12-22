@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ON_THE_MAC } from "./client";
-import { createHttpApi, openHere, TOKEN_KEY, type Transport, takeLines } from "./http";
+import {
+    createHttpApi,
+    openHere,
+    TOKEN_KEY,
+    type Transport,
+    takeLines,
+    viewsAddress,
+} from "./http";
 import type { SessionEvent } from "./types";
 
 /** A browser's storage, in memory. */
@@ -84,6 +91,7 @@ function elsewhere(answer: Answer, token: string | null = "t0k", more: Partial<T
             return answer(url, init);
         },
         storage,
+        hostname: "100.101.12.34",
         retryIn: () => 0,
         signal: end.signal,
         ...more,
@@ -99,6 +107,91 @@ function serving(then: Answer): Answer {
 function header(init: RequestInit | undefined, name: string): string | undefined {
     return (init?.headers as Record<string, string> | undefined)?.[name];
 }
+
+/** What a Mac serves that shows agents' documents, from port 24288, and images. */
+const WITH_VIEWS = {
+    ...LISTING,
+    commands: [
+        ...LISTING.commands,
+        { name: "view_put", ordered: true },
+        { name: "app_put", ordered: true },
+        { name: "session_app_call", ordered: false },
+        { name: "session_image", ordered: false },
+        { name: "session_images_keep", ordered: false },
+        { name: "attachments_root", ordered: true },
+    ],
+    views: 24_288,
+};
+
+/** An id as the Mac's server hands one out: 32 lowercase hex digits. */
+const VIEW_ID = "0123456789abcdef0123456789abcdef";
+
+describe("viewsAddress", () => {
+    it("is the page's own host on the views port, the id its whole path", () => {
+        expect(viewsAddress("100.101.12.34", 24_288, VIEW_ID)).toBe(
+            `http://100.101.12.34:24288/${VIEW_ID}`,
+        );
+    });
+
+    it("keeps an IPv6 host in brackets, and brackets one without", () => {
+        expect(viewsAddress("[::1]", 24_288, VIEW_ID)).toBe(`http://[::1]:24288/${VIEW_ID}`);
+        expect(viewsAddress("::1", 24_288, VIEW_ID)).toBe(`http://[::1]:24288/${VIEW_ID}`);
+    });
+});
+
+describe("agents' documents in a window elsewhere", () => {
+    it("loads a view from the views port on the page's host, with no token in its address", async () => {
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(WITH_VIEWS) : json(VIEW_ID),
+        );
+        const address = await api.viewUrl("<p>hi</p>");
+        expect(address).toBe(`http://100.101.12.34:24288/${VIEW_ID}`);
+        expect(address).not.toContain("t0k");
+        expect(asked.map(({ url }) => url)).toEqual(["/api", "/api/call/view_put"]);
+        expect(JSON.parse(String(asked[1]?.init?.body))).toEqual({ document: "<p>hi</p>" });
+    });
+
+    it("loads an app from there too, under the id the Mac gave it, with what it may reach", async () => {
+        const shown = { id: VIEW_ID, policy: "default-src 'none'", reaches: [], refused: [] };
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(WITH_VIEWS) : json(shown),
+        );
+        const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+        const made = await api.appUrl(3, "toolu_1", "<html></html>", csp);
+        expect(made).toEqual({ ...shown, address: `http://100.101.12.34:24288/${VIEW_ID}` });
+        expect(made.address).not.toContain("t0k");
+        expect(asked.at(-1)?.url).toBe("/api/call/app_put");
+        expect(JSON.parse(String(asked.at(-1)?.init?.body))).toEqual({
+            id: 3,
+            toolUseId: "toolu_1",
+            document: "<html></html>",
+            csp,
+        });
+    });
+
+    it("is offered agents' views, apps and images by a Mac that serves them", async () => {
+        const { api } = elsewhere((url) => (url === "/api" ? json(WITH_VIEWS) : json(null)));
+        await api.remote?.connect();
+        for (const command of WITH_VIEWS.commands.slice(LISTING.commands.length)) {
+            expect(api.remote?.offers(command.name)).toBe(true);
+        }
+        expect(api.remote?.offers("view_open")).toBe(false);
+        expect(api.remote?.offers("session_image_open")).toBe(false);
+    });
+
+    it("leaves views and apps to the Mac when it names no port for them", async () => {
+        const { views: _none, ...noPort } = WITH_VIEWS;
+        const { api, asked } = elsewhere((url) => (url === "/api" ? json(noPort) : json(VIEW_ID)));
+        await api.remote?.connect();
+        expect(api.remote?.offers("view_put")).toBe(false);
+        expect(api.remote?.offers("app_put")).toBe(false);
+        expect(api.remote?.offers("session_image")).toBe(true);
+        await expect(api.viewUrl("<p>hi</p>")).rejects.toBe(ON_THE_MAC);
+        const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+        await expect(api.appUrl(3, "toolu_1", "<html></html>", csp)).rejects.toBe(ON_THE_MAC);
+        expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+    });
+});
 
 describe("openHere", () => {
     it("opens a web or mail link in a tab of this browser", async () => {

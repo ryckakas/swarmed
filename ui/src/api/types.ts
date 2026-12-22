@@ -2002,6 +2002,11 @@ export interface RemoteStatus {
     /** Whether the setting is on. */
     on: boolean;
     port: number;
+    /**
+     * The port agents' views and MCP apps are served at, or would be: the next one, an origin
+     * of their own. `null` when `port` is the last there is, 65535, which has no next.
+     */
+    views_port: number | null;
     /** What it listens on, each in full, such as `http://100.64.1.2:24287`. */
     addresses: string[];
     /** Whether the Mac's Tailscale address could be read: its command line, and it running. */

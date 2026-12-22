@@ -21,8 +21,7 @@ let asked: Promise<string> | null = null;
 export function useImageFolder(session: number | undefined): string | null {
     const [known, setKnown] = useState(root);
     useEffect(() => {
-        // A window elsewhere is not told where the Mac keeps them: they show as files.
-        if (known !== null || api.remote !== undefined) {
+        if (known !== null) {
             return;
         }
         asked ??= api.attachmentsRoot();
@@ -75,11 +74,6 @@ export function usePastedImages(images: PastedImage[], onImages: (images: Pasted
         const files = imagesOfPaste(data);
         if (files.length === 0) {
             return false;
-        }
-        if (api.remote !== undefined) {
-            // Kept as the session's files on the Mac, which a window elsewhere cannot hand over.
-            useStore.getState().report("Pasting an image is for Swarmed on the Mac.");
-            return true;
         }
         void readPasted(files).then(({ images: added, refused }) => {
             const { report } = useStore.getState();

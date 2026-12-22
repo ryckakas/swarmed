@@ -26,7 +26,7 @@ import {
 } from "../mcpApps";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { OnTheMac, onMacOnly } from "./OnTheMac";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
 const STILL_RUNNING_EVERY = 20_000;
@@ -415,10 +415,12 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * The app an MCP server attached to a tool call, drawn under the call. Its HTML is a third
  * party's: it is served from an address of its own, sandboxed, under a policy built from what
  * its server declared, and speaks to Swarmed only through the messages `mcpApps.ts` decides on.
- * One that reaches the network loads only once the user says so.
+ * One that reaches the network loads only once the user says so. In a window elsewhere it loads
+ * from the Mac's port for agents' documents, an origin of its own there too (`http.ts`); one
+ * whose Mac does not serve apps only says it shows on the Mac.
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
-    if (remoteWindow()) {
+    if (onMacOnly("app_put")) {
         return (
             <div className="html-view mcp-app">
                 <div className="html-view-head">
@@ -434,7 +436,7 @@ export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: numb
     return <AppHere item={item} sessionId={sessionId} />;
 }
 
-/** An MCP app in the Mac's own window. */
+/** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */
 function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
