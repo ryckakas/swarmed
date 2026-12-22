@@ -426,9 +426,10 @@ import type {
 // - The tasks' devices (`mockDevices.ts`): `fix-login-redirect`'s iOS Simulator runs, its
 //   sidebar mark glowing, and `shop-142`'s Android emulator boots, its mark's bar filling, until
 //   a minute after the window opens. Both platforms are picked in the sample, so each session's
-//   header offers its task's devices: a start is made for two and a half seconds, drawn booting
-//   from the press though nothing is written down yet, then boots for four, marked so by its
-//   record, then brings the simulator's window forward, which the sample has none of. `max_devices` is 3 there, so one
+//   header offers its task's devices: a first start is written down as being made at once,
+//   marked booting, with no id for two and a half seconds (a Stop then refuses the start, said
+//   nowhere as the user stopped it), then boots for four, then brings the simulator's window
+//   forward, which the sample has none of. A device made already only boots. `max_devices` is 3 there, so one
 //   more starts and the next is refused with why. Settings → Sessions → Devices reads what to
 //   pick from for a second and a half, holding the pickers' room; an Android SDK folder with
 //   `missing` in it has no emulator, and one with `bare` stands for a Mac with neither Xcode nor

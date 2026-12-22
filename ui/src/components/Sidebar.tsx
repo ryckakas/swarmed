@@ -1179,8 +1179,9 @@ function BrowserBadge({ task }: { task: Task }) {
 /**
  * A task's device that runs is marked so, as anything left running is (`devices.rs`): its
  * platform's phone, a bar filling on its screen while it boots, then a screen that glows. Pressing
- * the simulator's brings its window forward; the emulator's window is its own, which Swarmed
- * cannot raise, so its mark only says so, under the pointer.
+ * the booted simulator's brings its window forward. One booting, or still being made, has no
+ * window yet, and the emulator's window is its own, which Swarmed cannot raise: their marks only
+ * say so, under the pointer, and press nothing, so that no start is asked again behind a Stop.
  */
 function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
     const words = useWords();
@@ -1191,7 +1192,7 @@ function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
             <RunningDeviceIcon platform={mark.platform} ready={mark.ready} />
         </svg>
     );
-    if (mark.platform === "android") {
+    if (mark.platform === "android" || !mark.ready) {
         return (
             <span
                 className="issue-badge device-badge"

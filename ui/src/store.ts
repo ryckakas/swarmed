@@ -648,10 +648,16 @@ interface State {
     devicesStarting: DevicesStarting;
     /**
      * Starts task `taskId`'s device on `platform`, or brings the simulator's window forward,
-     * drawn booting from the press until the tree shows it; why it was refused is said. A second
-     * press while one is under way asks nothing more: the core would wait on the first.
+     * drawn booting from the press until the tree shows it; why it was refused is said, unless
+     * it was stopped from here meanwhile (`stopDevice`). A second press while one is awaited
+     * asks nothing more: the core would wait on the first.
      */
     openDevice(api: Api, taskId: number, platform: DevicePlatform): Promise<void>;
+    /**
+     * Stops task `taskId`'s device on `platform`, even while it is made; a start from here that
+     * is then refused for it says nothing, as the user asked for that. Why not is said.
+     */
+    stopDevice(api: Api, taskId: number, platform: DevicePlatform): Promise<void>;
     /** Changes some of the user's preferences and keeps the rest. */
     changeSettings(api: Api, change: Partial<Settings>): Promise<void>;
     /** The user's configuration of the terminal, once read. */
@@ -2812,6 +2818,7 @@ export const useStore = create<State>((set, get) => ({
         set({ browserOpen: openedBy(asked, get().browserOpen), browserAsked: asked }),
     devicesStarting: {},
     openDevice: (api, taskId, platform) => reporting(() => openedDevice(api, taskId, platform)),
+    stopDevice: (api, taskId, platform) => reporting(() => stoppedDevice(api, taskId, platform)),
     changeSettings: (api, change) =>
         reporting(async () => {
             const current = get().settings ?? (await api.settings());
@@ -3415,20 +3422,51 @@ export interface CleanupAsk {
     atRisk: string[];
 }
 
+/** A task's device, as `startsAwaited` names it. */
+function deviceKey(taskId: number, platform: DevicePlatform): string {
+    return `${taskId}:${platform}`;
+}
+
+/**
+ * The starts of the tasks' devices asked from this window whose answer is awaited, by
+ * `deviceKey`, each with whether it was stopped from here meanwhile. Nothing is drawn from it:
+ * what is drawn is `devicesStarting`. Each goes as its answer comes.
+ */
+const startsAwaited = new Map<string, { stopped: boolean }>();
+
+/** Stops a task's device as `stopDevice` says: a start from here awaited for it is told so. */
+async function stoppedDevice(api: Api, taskId: number, platform: DevicePlatform) {
+    const awaited = startsAwaited.get(deviceKey(taskId, platform));
+    if (awaited) {
+        awaited.stopped = true;
+    }
+    await api.deviceStop(taskId, platform);
+}
+
 /**
  * Starts a task's device as `openDevice` says: under way from the press, so that it is drawn
- * booting before the core writes it down, until a tree read shows it or the start ends.
+ * booting before the core writes it down, until a tree read shows it or the start ends. Stopped
+ * from here while it was made, the core refuses the start: that refusal is the user's own doing,
+ * so it is not said.
  */
 async function openedDevice(api: Api, taskId: number, platform: DevicePlatform) {
-    if (useStore.getState().devicesStarting[taskId]?.includes(platform)) {
+    const key = deviceKey(taskId, platform);
+    if (startsAwaited.has(key)) {
         return;
     }
+    const awaited = { stopped: false };
+    startsAwaited.set(key, awaited);
     useStore.setState((state) => ({
         devicesStarting: withDeviceStart(state.devicesStarting, state.projects, taskId, platform),
     }));
     try {
         await api.deviceOpen(taskId, platform);
+    } catch (error) {
+        if (!awaited.stopped) {
+            throw error;
+        }
     } finally {
+        startsAwaited.delete(key);
         useStore.setState((state) => ({
             devicesStarting: withoutDeviceStart(state.devicesStarting, taskId, platform),
         }));

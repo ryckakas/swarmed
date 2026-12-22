@@ -2974,18 +2974,42 @@ describe("a device started from the window", () => {
         vi.useFakeTimers();
         const api = createMockApi();
         const task = await sample(api);
+        const devices = () => {
+            const tasks = useStore.getState().projects.flatMap((project) => project.tasks);
+            return tasks.find((one) => one.id === task)?.devices ?? [];
+        };
         const opened = useStore.getState().openDevice(api, task, "android");
         expect(useStore.getState().devicesStarting).toEqual({ [task]: ["android"] });
-        // A tree read before it is made changes nothing.
-        await useStore.getState().refresh(api);
-        expect(useStore.getState().devicesStarting).toEqual({ [task]: ["android"] });
+        expect(devices()).toEqual([]);
 
-        await vi.advanceTimersByTimeAsync(MADE_IN);
+        // The tree read shows it being made, booting: its record takes over.
         await useStore.getState().refresh(api);
         expect(useStore.getState().devicesStarting).toEqual({});
-        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        expect(devices()).toEqual([{ platform: "android", ready: false }]);
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
         await opened;
         expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("says nothing of a start refused as it was stopped from here while made", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const task = await sample(api);
+        const opened = useStore.getState().openDevice(api, task, "ios");
+        await vi.advanceTimersByTimeAsync(MADE_IN / 2);
+        await useStore.getState().stopDevice(api, task, "ios");
+        await vi.advanceTimersByTimeAsync(MADE_IN);
+        await opened;
+        expect(useStore.getState().problem).toBeNull();
+        expect(useStore.getState().devicesStarting).toEqual({});
+
+        // Stopped from elsewhere, the refusal is said.
+        const again = useStore.getState().openDevice(api, task, "ios");
+        await vi.advanceTimersByTimeAsync(MADE_IN / 2);
+        await api.deviceStop(task, "ios");
+        await vi.advanceTimersByTimeAsync(MADE_IN);
+        await again;
+        expect(useStore.getState().problem).toContain("it was stopped while it was made");
     });
 
     it("asks once while under way, and goes with a refusal, which is said", async () => {

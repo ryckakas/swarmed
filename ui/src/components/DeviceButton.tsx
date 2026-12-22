@@ -16,15 +16,16 @@ import { PhoneIcon } from "./IconButton";
  * The task's own devices (`devices.rs`), in a session's header beside its browser: a phone with
  * the same native menu as the other pickers lying unseen over it, a part for each platform the
  * settings pick a device for. Each says how its device stands, and offers to start it, or once
- * it runs to bring the simulator's window forward and to stop it. A start waits on the boot, and
- * is drawn booting from the press, here and in the sidebar, though the core writes it down only
- * once made (`devicesStarting`); what was refused is said as the browser's is. Nothing where no
- * device is picked, and in a chat, which has none. Marked while one runs or boots.
+ * it is written down to stop it, and once the simulator has booted to bring its window forward
+ * (`deviceMenu`). A start waits on the boot, and is drawn booting from the press, here and in the
+ * sidebar, until a tree read shows it written down (`devicesStarting`); what was refused is said
+ * as the browser's is, but for a start stopped from here while it was made. Nothing where no
+ * device is picked, and in a chat, which has none. Marked while one runs, boots or is made.
  */
 export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const words = useWords();
-    const report = useStore((state) => state.report);
     const openDevice = useStore((state) => state.openDevice);
+    const stopDevice = useStore((state) => state.stopDevice);
     const starting = useStore((state) => state.devicesStarting[task.id]);
     const iosType = useStore((state) => state.settings?.ios_device_type ?? "");
     const avd = useStore((state) => state.settings?.android_avd ?? "");
@@ -42,7 +43,7 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
         if (choice?.action === "open") {
             void openDevice(api, task.id, choice.platform);
         } else if (choice?.action === "stop") {
-            api.deviceStop(task.id, choice.platform).catch(report);
+            void stopDevice(api, task.id, choice.platform);
         }
     };
     return (

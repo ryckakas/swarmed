@@ -1566,14 +1566,23 @@ describe("the mock's devices", () => {
         expect((await api.deviceState(idle.id, "android")).made).toBe(false);
 
         const opened = api.deviceOpen(idle.id, "android");
-        // Made first, as the core does, and written down nowhere meanwhile.
-        await vi.advanceTimersByTimeAsync(MADE_IN - 1);
-        expect((await named(api, "rule-engine")).devices).toEqual([]);
-        await vi.advanceTimersByTimeAsync(1);
+        // Written down as being made at once, as the core does: booting, not made, no id.
+        await vi.advanceTimersByTimeAsync(0);
         expect((await named(api, "rule-engine")).devices).toEqual([
             { platform: "android", ready: false },
         ]);
         expect(told.at(-1)).toMatchObject({ session_id: 0, event: { type: "tree_changed" } });
+        expect(await api.deviceState(idle.id, "android")).toMatchObject({
+            running: true,
+            ready: false,
+            made: false,
+            id: null,
+        });
+        await vi.advanceTimersByTimeAsync(MADE_IN);
+        expect(await api.deviceState(idle.id, "android")).toMatchObject({
+            made: true,
+            id: "emulator-5554",
+        });
         await vi.advanceTimersByTimeAsync(BOOTS_IN);
         expect(await opened).toMatchObject({ running: true, ready: true, id: "emulator-5554" });
         expect((await named(api, "rule-engine")).devices).toEqual([
@@ -1584,6 +1593,43 @@ describe("the mock's devices", () => {
         const stopped = await api.deviceState(idle.id, "android");
         expect(stopped).toMatchObject({ made: true, running: false, id: "emulator-5554" });
         expect((await named(api, "rule-engine")).devices).toEqual([]);
+
+        // Made already, it only boots.
+        const again = api.deviceOpen(idle.id, "android");
+        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        expect(await again).toMatchObject({ running: true, ready: true });
+    });
+
+    it("refuse a start stopped while its device was made, which stays unmade", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const idle = await named(api, "rule-engine");
+        const opened = api.deviceOpen(idle.id, "ios");
+        const refusal = expect(opened).rejects.toThrow("it was stopped while it was made");
+        await vi.advanceTimersByTimeAsync(MADE_IN / 2);
+        await api.deviceStop(idle.id, "ios");
+        expect((await named(api, "rule-engine")).devices).toEqual([]);
+        await vi.advanceTimersByTimeAsync(MADE_IN);
+        await refusal;
+        expect(await api.deviceState(idle.id, "ios")).toMatchObject({
+            made: false,
+            running: false,
+            id: null,
+        });
+    });
+
+    it("start a device once at a time, a second start waiting on the first", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const idle = await named(api, "rule-engine");
+        const first = api.deviceOpen(idle.id, "ios");
+        const second = api.deviceOpen(idle.id, "ios");
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
+        expect(await first).toMatchObject({ ready: true });
+        expect(await second).toMatchObject({ ready: true });
+        expect((await named(api, "rule-engine")).devices).toEqual([
+            { platform: "ios", ready: true },
+        ]);
     });
 
     it("refuse a start past the settings' count, for a platform not picked, and in a chat", async () => {

@@ -184,7 +184,12 @@ describe("deviceMenu", () => {
             ["open:ios", "Bring the iOS Simulator's window forward"],
             ["stop:ios", "Stop the iOS Simulator"],
         ]);
-        expect(deviceMenu(["ios"], [iosBooting])[0]?.label).toBe("iOS Simulator: booting");
+    });
+
+    it("offers only to stop a simulator booting or being made, which has no window yet", () => {
+        const [ios] = deviceMenu(["ios"], [iosBooting]);
+        expect(ios?.label).toBe("iOS Simulator: booting");
+        expect(ios?.options).toEqual([["stop:ios", "Stop the iOS Simulator"]]);
     });
 
     it("offers only to stop a running emulator, whose window cannot be brought forward", () => {
@@ -202,8 +207,10 @@ describe("deviceMenu", () => {
                 options: [["stop:android", "Stop the Android emulator"]],
             },
         ]);
-        // Once the tree shows it, its record decides.
-        expect(deviceMenu(["ios"], [iosBooting], ["ios"])[0]?.options).toHaveLength(2);
+        // Once the tree shows it, being made or booting, its record decides: it can be stopped.
+        expect(deviceMenu(["ios"], [iosBooting], ["ios"])[0]?.options).toEqual([
+            ["stop:ios", "Stop the iOS Simulator"],
+        ]);
     });
 
     it("leaves out a platform not picked, even with its device still running", () => {

@@ -50,9 +50,9 @@ export function marksInOrder(marks: DeviceMark[]): DeviceMark[] {
 
 /**
  * The devices started from this window that the tree does not show yet, by task id. The core
- * writes a device down only once it is made (`simctl create`, or the virtual device copied),
- * some seconds after Start, and running work is never hidden, so each is drawn booting until
- * then.
+ * writes a device down as its start takes it on, as being made (`simctl create`, or the virtual
+ * device copied) or booting, and the window sees that only once it reads the tree again; running
+ * work is never hidden, so each is drawn booting from the press until then.
  */
 export type DevicesStarting = Record<number, DevicePlatform[]>;
 
@@ -168,10 +168,11 @@ export interface DeviceMenuGroup {
 
 /**
  * What the session's header offers for each platform picked: to start the task's device, or
- * once it runs to bring the simulator's window forward, and to stop it. The emulator's window
- * cannot be brought forward, so a running one offers only to stop. A start under way that the
- * tree does not show yet (`starting`) is booting and offers nothing: the core has no device to
- * stop or bring forward until it is made.
+ * once it is written down to stop it, and once the simulator has booted to bring its window
+ * forward. One booting, or still being made (written down as booting, with no id yet), has no
+ * window to bring forward; and the emulator's never can be, so it offers only to stop. A start
+ * under way that the tree does not show yet (`starting`) is booting and offers nothing: the core
+ * has nothing written down to stop until then.
  */
 export function deviceMenu(
     picked: DevicePlatform[],
@@ -187,7 +188,7 @@ export function deviceMenu(
         const options: [string, string][] = [];
         if (mark === undefined) {
             options.push([`open:${platform}`, `Start the ${name}`]);
-        } else if (platform === "ios") {
+        } else if (platform === "ios" && mark.ready) {
             options.push([`open:${platform}`, `Bring the ${name}'s window forward`]);
         }
         if (mark !== undefined) {
