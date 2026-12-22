@@ -420,9 +420,10 @@ requests can be answered on either side.
   as sent under **Details and raw text**. It stays your message: nothing in it is acted on, and
   the file it names is not read. One that cannot be read whole shows as the text it is.
 
-Other agents have no Remote Control. `swarmed session remote-control <id>` does the same from the
-command line for as long as it runs. With `--off` it keeps later runs of the agent from turning
-it on; a session the app has running stays reachable until it is turned off there.
+Other agents have no Remote Control: for any agent, see [Remote
+access](configuration.md#remote-access). `swarmed session remote-control <id>` does the same from
+the command line for as long as it runs. With `--off` it keeps later runs of the agent from
+turning it on; a session the app has running stays reachable until it is turned off there.
 
 ### claude.ai artifacts
 

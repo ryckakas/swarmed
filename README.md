@@ -37,8 +37,9 @@ desktop app and a `swarmed` command, over one Rust core.
   own, where agents' Playwright and DevTools tools act while you watch; for a mobile app, an iOS
   Simulator and an Android emulator of its own too, the emulator drawn live beside the
   conversation.
-- **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, or carry a Claude Code
-  session on from your phone with Remote Control.
+- **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, read and answer any
+  agent's sessions from your phone on your tailnet with Remote access, or carry a Claude Code
+  session on with Remote Control.
 - **Made yours.** Palettes, layouts, your own stylesheet, the status line, actions and rules,
   changed by hand, in files, from the command line or by asking an agent.
 - **Scriptable.** The `swarmed` command drives the same core and data as the app, from a
