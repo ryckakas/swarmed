@@ -18,7 +18,9 @@
 //! - **The outcome** is `grpc-status`: in the trailers, or in the head of an answer that ends at
 //!   once without a message (a refused token). Its `grpc-message` is never read: the emulator
 //!   says in it the token it was sent (``The token `Bearer …` is invalid``), so what went wrong
-//!   is told by the status's name alone.
+//!   is told by the status's name alone. Nor is what `h2` says of a call or connection that
+//!   failed, which may hold what the emulator said as it closed it: only Swarmed's few words
+//!   for how it failed (closed, reset, refused, timed out).
 //! - **A large flow-control window.** A picture in RGB888 is megabytes; at HTTP/2's default
 //!   window of 64 KiB, each would wait a round trip every 64 KiB.
 //!
@@ -94,7 +96,10 @@ async fn connected(port: u16, token: &str) -> Result<Link, String> {
     bearer.set_sensitive(true);
     let tcp = TcpStream::connect(("127.0.0.1", port))
         .await
-        .map_err(|error| format!("its gRPC could not be reached: {error}"))?;
+        .map_err(|error| {
+            let how = cut_off(error.kind());
+            format!("its gRPC could not be reached: the connection {how}")
+        })?;
     tcp.set_nodelay(true).ok();
     let (send, connection) = client::Builder::new()
         .initial_window_size(STREAM_WINDOW)
@@ -179,7 +184,7 @@ impl Link {
             .header("te", "trailers")
             .header("authorization", self.bearer.clone())
             .body(())
-            .map_err(|error| error.to_string())?;
+            .map_err(|_| "its gRPC call could not be written".to_string())?;
         self.send
             .clone()
             .send_request(request, false)
@@ -348,8 +353,35 @@ fn code_name(code: u32) -> String {
     name.to_string()
 }
 
+/// What went wrong with a call or its connection, in Swarmed's words alone: never h2's, which
+/// carry what the emulator said as it closed the connection (a `GOAWAY`'s debug data).
 fn broken(error: &h2::Error) -> String {
-    format!("its gRPC connection failed: {error}")
+    if let Some(io) = error.get_io() {
+        return format!("its gRPC connection {}", cut_off(io.kind()));
+    }
+    let said = if error.is_go_away() {
+        "its gRPC connection was closed"
+    } else if error.is_reset() {
+        "its gRPC call was reset"
+    } else {
+        "its gRPC connection failed"
+    };
+    said.to_string()
+}
+
+/// What became of a connection, by its error's kind alone.
+fn cut_off(kind: std::io::ErrorKind) -> &'static str {
+    use std::io::ErrorKind;
+    match kind {
+        ErrorKind::ConnectionRefused => "was refused",
+        ErrorKind::ConnectionReset => "was reset",
+        ErrorKind::TimedOut => "timed out",
+        ErrorKind::ConnectionAborted
+        | ErrorKind::BrokenPipe
+        | ErrorKind::NotConnected
+        | ErrorKind::UnexpectedEof => "was closed",
+        _ => "failed",
+    }
 }
 
 fn late() -> String {
@@ -361,6 +393,7 @@ mod tests {
     use super::*;
     use h2::server::SendResponse;
     use http::Response;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::mpsc;
 
@@ -563,10 +596,60 @@ mod tests {
         let failed = connect(port, TOKEN, Duration::from_secs(5))
             .await
             .expect_err("nothing there");
-        assert!(
-            failed.starts_with("its gRPC could not be reached"),
-            "{failed}"
+        assert_eq!(
+            failed,
+            "its gRPC could not be reached: the connection was refused"
         );
+    }
+
+    #[tokio::test]
+    async fn what_the_emulator_says_as_it_closes_the_connection_is_never_told() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
+        let port = listener.local_addr().expect("has an address").port();
+        let said = format!("The token `Bearer {ANOTHER}` is invalid");
+        tokio::spawn(going_away(listener, said.into_bytes()));
+        let link = connect(port, TOKEN, Duration::from_secs(5))
+            .await
+            .expect("connects");
+        let failed = link.unary("getStatus", b"").await.expect_err("closed");
+        assert_eq!(failed, "its gRPC connection was closed");
+        assert!(!holds_part(&failed, ANOTHER), "{failed}");
+    }
+
+    /// Takes one connection and, once its first call has come, closes it as the emulator may:
+    /// a `GOAWAY` of a protocol error, no call taken, with `said` as its debug data.
+    async fn going_away(listener: TcpListener, said: Vec<u8>) {
+        let (mut tcp, _) = listener.accept().await.expect("accepts");
+        let mut preface = [0u8; 24];
+        tcp.read_exact(&mut preface).await.expect("the preface");
+        while frame_kind(&mut tcp).await != HEADERS {}
+        tcp.write_all(&go_away(&said)).await.expect("closes");
+        let mut rest = Vec::new();
+        tcp.read_to_end(&mut rest).await.ok();
+    }
+
+    /// The type of a frame that opens a call.
+    const HEADERS: u8 = 1;
+
+    /// Reads one frame, and says its type.
+    async fn frame_kind(tcp: &mut TcpStream) -> u8 {
+        let mut head = [0u8; 9];
+        tcp.read_exact(&mut head).await.expect("a frame");
+        let length = u32::from_be_bytes([0, head[0], head[1], head[2]]);
+        let mut payload = vec![0u8; usize::try_from(length).expect("small")];
+        tcp.read_exact(&mut payload).await.expect("its payload");
+        head[3]
+    }
+
+    /// The server's empty settings, then a `GOAWAY` of a protocol error with `said`.
+    fn go_away(said: &[u8]) -> Vec<u8> {
+        let mut frames = vec![0, 0, 0, 4, 0, 0, 0, 0, 0];
+        let length = u32::try_from(8 + said.len()).expect("small").to_be_bytes();
+        frames.extend_from_slice(&length[1..]);
+        frames.extend_from_slice(&[7, 0, 0, 0, 0, 0]);
+        frames.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        frames.extend_from_slice(said);
+        frames
     }
 
     #[test]
