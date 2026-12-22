@@ -1444,10 +1444,19 @@ stays in a window of its own for now.
   takes their place.
 - **Your fingers.** A press on the screen is a tap, a drag a swipe; a finger that slides off the
   picture goes on along its edge until it lifts. The wheel and the trackpad scroll by dragging a
-  finger, since a phone takes no wheel of its own: a scroll moves the finger only once it goes
-  past what Android would take for a tap, so a very short one does nothing, and the finger keeps
-  clear of the screen's edges, where gesture navigation and the status bar would take it. It
-  lifts once you stop, so a scroll never flings.
+  finger, since the emulator takes no wheel on a phone: a scroll moves the finger only once it
+  goes past what Android would take for a tap, so a very short one does nothing. Then the finger
+  presses where the scroll started, moves just past that distance so that a list takes hold of
+  it, and a moment later by the whole scroll, so that even one notch of a mouse's wheel scrolls a
+  list. From its press until it lifts, a scroll keeps to one direction: up and down, unless it
+  went more than twice as far sideways, then sideways, so a trackpad's drift never moves the
+  finger sideways over a list. The finger keeps clear of the screen's edges, where gesture
+  navigation and the status bar would take it, and lifts once you stop, so a scroll never
+  flings.
+- **A known limit of the wheel:** a scroll does what a finger's swipe would on a phone, since
+  the emulator can neither take a phone's wheel nor cancel a touch. A sideways scroll pages a
+  pager, and over a row of a list that scrolls only up and down it may open the row; a scroll
+  over a button, in a direction nothing behind it scrolls, presses the button.
 - **Your keys.** A press on the screen gives it the keyboard: letters, Enter, Backspace, Tab,
   the arrows, Escape (Back, on Android), Shift, Control and Alt go to it. Swarmed's own
   shortcuts and anything with ⌘ held stay Swarmed's, and ⌘V types your clipboard's text into
