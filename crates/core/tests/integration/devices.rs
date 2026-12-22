@@ -414,6 +414,7 @@ async fn a_simulator_is_made_on_first_use_shown_and_found_again_by_the_next_swar
     let booted = DeviceMark {
         platform: IOS,
         ready: true,
+        windowed: true,
     };
     assert_eq!(marks, &[booted]);
 
@@ -538,6 +539,7 @@ async fn a_device_being_made_is_drawn_booting_counted_and_stopped_before_anythin
         let booting = DeviceMark {
             platform: IOS,
             ready: false,
+            windowed: true,
         };
         assert_eq!(marks_of(&core, one), [booting]);
         let state = core.device_state(one, IOS).expect("reads");
@@ -690,6 +692,7 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     let booted = DeviceMark {
         platform: ANDROID,
         ready: true,
+        windowed: false,
     };
     assert_eq!(
         core.overview().expect("reads")[0].tasks[0].devices,
@@ -811,6 +814,7 @@ async fn a_simulator_the_agents_own_tools_booted_is_written_down_counted_and_sto
     let booted = DeviceMark {
         platform: IOS,
         ready: true,
+        windowed: true,
     };
     assert_eq!(
         core.overview().expect("reads")[0].tasks[0].devices,
@@ -890,6 +894,7 @@ async fn the_house_forgets_a_device_a_swarmed_that_went_left_being_made() {
     let booting = DeviceMark {
         platform: IOS,
         ready: false,
+        windowed: true,
     };
     assert_eq!(marks_of(&core, task), [booting]);
     let mut heard = core.subscribe();
@@ -1344,6 +1349,11 @@ async fn an_emulator_is_drawn_in_the_pane_with_a_guarded_grpc_unless_a_window_is
     core.set_settings(&window).expect("saves");
     let running = core.device_state(task, ANDROID).expect("reads");
     assert!(!running.windowed, "as it was started: {running:?}");
+    let mark = marks_of(&core, task);
+    assert!(
+        mark.len() == 1 && !mark[0].windowed,
+        "the sidebar's mark too, which the header's menu follows: {mark:?}"
+    );
     let next = another_core(&fx, &kit);
     assert_eq!(next.device_state(task, ANDROID).expect("reads"), running);
     core.device_stop(task, ANDROID).await.expect("stops");
@@ -1360,6 +1370,8 @@ async fn an_emulator_is_drawn_in_the_pane_with_a_guarded_grpc_unless_a_window_is
     std::fs::write(&failed, "1").expect("test setup");
     let windowed = open(&core, task, ANDROID).await.expect("opens");
     assert!(windowed.windowed && windowed.ready, "{windowed:?}");
+    let mark = marks_of(&core, task);
+    assert!(mark.len() == 1 && mark[0].windowed, "{mark:?}");
     assert_eq!(started(&kit).len(), 2, "started once, and kept");
     let args = args_of(&kit, 1);
     for pane_only in ["-no-window", "-grpc", "-grpc-use-token"] {
@@ -1374,6 +1386,7 @@ async fn an_emulator_is_drawn_in_the_pane_with_a_guarded_grpc_unless_a_window_is
     })
     .expect("saves");
     assert!(core.device_state(task, ANDROID).expect("reads").windowed);
+    assert!(marks_of(&core, task)[0].windowed, "as it was started");
     assert!(
         core.device_state(task, IOS).expect("reads").windowed,
         "always"

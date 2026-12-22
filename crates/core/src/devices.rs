@@ -37,8 +37,9 @@
 //!   that file whenever it is needed, never kept, logged or handed to an agent
 //!   (`android/discovery.rs`). One in a window of its own has no gRPC, as before the pane.
 //!   How it is shown is decided at its start, kept beside its AVD (`records.rs`), and told as
-//!   [`DeviceState::windowed`]; a change of the setting applies at its next start, which boots
-//!   it afresh. Its Device pane lets go of it as it is stopped or a start ends it, and at the
+//!   [`DeviceState::windowed`] and on its sidebar mark ([`DeviceMark::windowed`]), which the
+//!   header's menu follows; a change of the setting applies at its next start, which boots it
+//!   afresh. Its Device pane lets go of it as it is stopped or a start ends it, and at the
 //!   next look once it ended by itself or was stopped elsewhere (`Core::pane_forget`). The port
 //!   is the task's (`android/port`), an even one of 5554 to 5682, up to 5584 where it can be,
 //!   held only while its emulator runs (`android/ports.rs`), the pane's with its gRPC's port
@@ -229,6 +230,10 @@ pub struct DeviceMark {
     pub platform: DevicePlatform,
     /// Whether it has booted; it boots while not.
     pub ready: bool,
+    /// Whether it runs in a window of its own rather than in the Device pane, as
+    /// [`DeviceState::windowed`] says: an emulator as it was started, whatever the settings
+    /// say since; one still being made as the settings would start it.
+    pub windowed: bool,
 }
 
 /// The ids of a task's devices already made, for its sessions' variables: `None` for a
@@ -538,12 +543,18 @@ impl Core {
     /// The task's device on `platform` as the sidebar marks it, if it runs or is being made.
     fn device_mark(&self, task: i64, platform: DevicePlatform) -> Option<DeviceMark> {
         let data = &self.paths.data_dir;
-        let ready = match records::running(data, task, platform) {
+        let running = records::running(data, task, platform);
+        let ready = match &running {
             Some(one) => one.stage == Stage::Ready,
             None if records::is_making(&records::record(data, task, platform)) => false,
             None => return None,
         };
-        Some(DeviceMark { platform, ready })
+        let windowed = self.windowed(task, platform, running.is_some());
+        Some(DeviceMark {
+            platform,
+            ready,
+            windowed,
+        })
     }
 
     /// The ids of the task's devices already made, from what is written in its folder.
@@ -1055,10 +1066,11 @@ mod tests {
         let mark = DeviceMark {
             platform: DevicePlatform::Android,
             ready: false,
+            windowed: false,
         };
         assert_eq!(
             serde_json::to_value(mark).expect("serialises"),
-            serde_json::json!({ "platform": "android", "ready": false })
+            serde_json::json!({ "platform": "android", "ready": false, "windowed": false })
         );
     }
 }
