@@ -157,10 +157,11 @@ advisory is published with credit to you, unless you'd rather not be named.
   does an MCP server's app you chose to show, from the window, to the addresses its server
   declared. It listens on no address another machine can reach unless you turn on remote
   access.
-- **Remote access is off unless you turn it on, and reaches only browsers you paired.** Turned
-  on, Swarmed listens on this Mac and on its Tailscale address, never on the local network or
-  any other interface, and serves nothing of yours without a paired device's token. What it
-  exposes, and what a stolen token can do, is in [Remote access](#remote-access) below.
+- **Remote access is off unless you turn it on, and reaches only browsers you paired.** You
+  turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed listens on this Mac
+  and on its Tailscale address, never on the local network or any other interface, and serves
+  nothing of yours without a paired device's token. What it exposes, and what a stolen token can
+  do, is in [Remote access](#remote-access) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
   an older release presented as newer goes in. It is installed as Swarmed quits, never while it
@@ -176,8 +177,14 @@ Remote access (Settings → Remote access, off by default) lets a browser on a p
 computer read and answer your sessions. [Remote access](docs/configuration.md#remote-access)
 says how to use it.
 
-**Where it listens.** Only the app serves it, while it runs, and only the Swarmed that keeps
-house on the data directory. It listens on `127.0.0.1` and on the Mac's Tailscale address, taken
+**Who serves it.** The app while it runs, or `swarmed serve`, the same server run from the
+command line for a machine with no window open, and only the one of them that keeps house on
+the data directory. `swarmed serve` turns `remote_access` on as it starts and says so, and it
+stays on after `serve` ends. It is refused in an agent's shell, as `swarmed device pair` is.
+Turning remote access off, in Settings or `settings.toml`, stops the server wherever it runs,
+`swarmed serve` included, which then serves nothing until it is on again.
+
+**Where it listens.** It listens on `127.0.0.1` and on the Mac's Tailscale address, taken
 from your `tailscale ip -4` and only inside `100.64.0.0/10`, at two ports: `remote_port` (24287
 unless you chose another) for the app's page and its requests, and the next one (24288) for
 agents' views and MCP servers' apps. It listens on both or on neither. Never on `0.0.0.0`, the
@@ -250,21 +257,23 @@ so no page elsewhere reads an answer. The page it serves comes with a policy tha
 from elsewhere, frames only the views port, and is framed by nothing.
 
 **Nothing is logged.** The server logs no request or answer body, and no token. A paired device is
-your eyes, as the window is: what passes reaches only it.
+your eyes, as the window is: what passes reaches only it. `swarmed serve` prints only its own
+state, such as the addresses it serves on, never what passes through it.
 
 **Revoking.** Settings → Remote access lists the paired devices, with when each was last seen,
 and **Revoke** beside each; `swarmed device revoke ID` does the same. A revoked device is refused
 from its next request, in every Swarmed on the data directory, and the views and apps handed to
 it are no longer served. Its open event stream ends at once
 when you revoke it in Settings, and within 15 seconds when you revoke it with
-`swarmed device revoke`. Turning remote access off stops the server altogether. Revoke a device you
-lost, and one whose browser storage someone else may have read.
+`swarmed device revoke`. Turning remote access off stops the server altogether, in the app and
+in `swarmed serve`. Revoke a device you lost, and one whose browser storage someone else may have
+read.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
-change its port or pair a device, not even as a proposal, and `swarmed device pair` and `revoke`
-refuse to run in an agent's shell. A device an agent paired would answer that agent's own
-permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a program
-running as you, an agent included, can do with Swarmed's files what you can. It can find a
+change its port or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
+`swarmed serve` refuse to run in an agent's shell. A device an agent paired would answer that
+agent's own permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a
+program running as you, an agent included, can do with Swarmed's files what you can. It can find a
 waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access` on in
 `settings.toml`, add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This
 is the trust Swarmed places in agents everywhere else: what runs as you can already act as you on

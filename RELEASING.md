@@ -3,7 +3,9 @@
 [← Back to README](README.md)
 
 A release ships Swarmed.app, with the `swarmed` command and voice input's recogniser
-(`swarmed-dictation`) inside it, from one tag:
+(`swarmed-dictation`) inside it, from one tag. The command carries the window's files, for
+`swarmed serve` (`crates/cli/build.rs`): `scripts/build-release.sh` builds `ui/dist` before it,
+and fails if there is none, so a release's `swarmed` always serves the UI.
 
 | Where | What | Made by |
 | --- | --- | --- |
@@ -11,7 +13,7 @@ A release ships Swarmed.app, with the `swarmed` command and voice input's recogn
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-core`, then `swarmed` (the command alone); `swarmed-app` and `swarmed-dictation` are not published | `release.yml` |
+| crates.io | `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` serves nothing); `swarmed-app` and `swarmed-dictation` are not published | `release.yml` |
 
 ## Every release
 
@@ -20,9 +22,10 @@ A release ships Swarmed.app, with the `swarmed` command and voice input's recogn
 2. Actions → **Release prep** → Run workflow, with the version (`0.2.0`, no `v`). It runs
    `scripts/release-prep.sh`, which turns the Unreleased entries into the `## [0.2.0]` section and
    sets the version in `Cargo.toml` (the workspace's, and the exact `=0.2.0` that `swarmed`
-   requires of `swarmed-core`) and `Cargo.lock`, then opens the PR "chore: release v0.2.0". The
-   version follows the rule at the top of `CHANGELOG.md`: what a release does to the `swarmed`
-   command and the data directory, never `swarmed-core`'s API.
+   requires of `swarmed-core` and `swarmed-serve`) and `Cargo.lock`, then opens the PR
+   "chore: release v0.2.0". The version follows the rule at the top of `CHANGELOG.md`: what a
+   release does to the `swarmed` command and the data directory, never `swarmed-core`'s or
+   `swarmed-serve`'s API.
 3. Read the notes in that PR and merge it once CI passes. CI then runs again on `main`, on the
    merge commit: once it has passed, `release-tag.yml` sees that the merge moved the version in
    `Cargo.toml` up and tags that commit `v0.2.0`, and `release.yml` does the rest. Nothing is
@@ -83,11 +86,18 @@ without that in mind.
 
 ## After the first release: trusted publishing
 
-Once `swarmed-core` and `swarmed` exist on crates.io, add a trusted publisher to each (crate →
-Settings → Trusted Publishing): owner `ryckakas`, repository `swarmed`, workflow `release.yml`, no
-environment. `release.yml` then publishes with a token GitHub's identity buys for that run, and
-uses `CARGO_REGISTRY_TOKEN` only for a crate crates.io has not seen. Delete that secret and revoke
-the token on crates.io, and add it again only for a new crate.
+Once `swarmed-core`, `swarmed-serve` and `swarmed` exist on crates.io, add a trusted publisher
+to each (crate → Settings → Trusted Publishing): owner `ryckakas`, repository `swarmed`, workflow
+`release.yml`, no environment. `release.yml` then publishes with a token GitHub's identity buys
+for that run, and uses `CARGO_REGISTRY_TOKEN` only when a crate is one crates.io has not seen.
+Delete that secret and revoke the token on crates.io, and add it again only for a new crate.
+
+**`swarmed-serve` is such a crate.** The first release with `swarmed serve` publishes it for the
+first time, so before that release PR is merged, set `CARGO_REGISTRY_TOKEN` again: a crates.io
+API token with the `publish-new` and `publish-update` scopes. Without it the publish fails,
+having published nothing, and a rerun once the secret is set publishes all three. After that
+release, add `swarmed-serve`'s trusted publisher as above, then delete the secret and revoke the
+token again.
 
 ## Signing
 

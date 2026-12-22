@@ -40,9 +40,9 @@ pnpm app:dmg                                        # a disk image of it, for ha
 scripts/build-release.sh                            # what a release ships: RELEASING.md
 ```
 
-- **`ui/dist` first.** The app crate embeds it at compile time: before `cargo clippy` or
-  `cargo test` on the workspace, run `pnpm build` once, or `mkdir -p ui/dist && touch
-  ui/dist/index.html`.
+- **`ui/dist` first.** The app crate and the command (`crates/cli/build.rs`) embed it at
+  compile time: before `cargo clippy` or `cargo test` on the workspace, run `pnpm build` once,
+  or `mkdir -p ui/dist && touch ui/dist/index.html`.
 - **Zig 0.17 on Linux.** The core's libghostty-vt is built from source there; macOS links
   Ghostty's prebuilt one. Either way the first build downloads it (`docs/architecture.md`).
 - **CI runs exactly these** (`.github/workflows/ci.yml`): match them locally before pushing. The
@@ -131,8 +131,9 @@ into one feature's details has them moved to that module.
 
 - **The house** (`presence.rs`, `run/first.lock`): only the first Swarmed to arrive settles busy
   sessions as it starts, stops every stack and browser as it quits, shows notices of what others
-  run and runs the house's followers. Any other, and the command line always, stops only what it
-  started. A second app takes the house once the first quits.
+  run and runs the house's followers. Any other, and the command line, stops only what it
+  started, except `swarmed serve`, which keeps house when first and takes it when free, showing
+  no notices (`arrive_without_window`). A second app takes the house once the first quits.
 - **Hearing others** (`elsewhere.rs`): each process publishes only on its own stream. A window
   learns of another's work only from what that one stored (events, the tree's rows, run records,
   configuration files), through `Core::notice_others`.

@@ -73,7 +73,10 @@ Swarmed then updates itself: it installs a new version when you quit, or from Ab
 `cargo install swarmed` builds the command alone. The releases are built for macOS so far, so
 elsewhere that is how to get the command. Its first build downloads libghostty-vt, Ghostty's
 terminal library. Ghostty publishes no prebuilt one for Linux, so there it is built from its
-source, which needs Zig 0.17 on the `PATH`.
+source, which needs Zig 0.17 on the `PATH`. A command built this way carries none of the
+window's files, so its `swarmed serve`, which serves remote access with no app open, serves
+nothing: that needs the release's `swarmed`, or one built from this repository after
+`pnpm build`.
 
 Swarmed is not signed with an Apple Developer ID yet. Installed with Homebrew or downloaded by
 hand, macOS stops it the first time it opens: allow it under System Settings → Privacy & Security
