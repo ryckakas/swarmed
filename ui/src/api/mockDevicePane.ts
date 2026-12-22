@@ -8,13 +8,16 @@
 // turns the screen off and on; and the volume buttons show its level for a moment. As the core
 // does, it types only plain ASCII, dropping the rest, and takes the wheel as a finger dragged in
 // slot 9, since phones drop the emulator's wheel: a scroll is added up until it passes a tap's
-// slop, then the finger presses where it started and moves by all of it at once, so that it
-// never taps; one too short for that is dropped (`wheeled`). What it says it refuses as the
-// core does: a task whose emulator does not run, and one that runs in a window of its own. An
-// agent's `show_browser` for the emulator in pane display opens the pane (`asked`), and
-// `device lost` breaks the link as a reset the core could not mend (`lost`): the pictures end,
-// said lost with why, until the pane shows the emulator again. Where there is no canvas, as in
-// the tests, the sample screenshot stands in for each picture.
+// slop, so that it never taps, and one too short for that is dropped (`wheeled`). Past it, the
+// core presses where the scroll started, moves 20 dp to a grip just past the slop, and only
+// 50 ms later on by all of the scroll, since a real list scrolls nothing on the move that takes
+// the finger over; this phone's list scrolls on every move, so here the finger presses and moves
+// by all of it at once. What it says it refuses as the core does: a task whose emulator does not
+// run, and one that runs in a window of its own. An agent's `show_browser` for the emulator in
+// pane display opens the pane (`asked`), and `device lost` breaks the link as a reset the core
+// could not mend (`lost`): the pictures end, said lost with why, until the pane shows the
+// emulator again. Where there is no canvas, as in the tests, the sample screenshot stands in for
+// each picture.
 
 import type { Api } from "./client";
 import type { MockDevices } from "./mockDevices";
@@ -349,8 +352,10 @@ export function touched(phone: Phone, input: DeviceTouch) {
 
 /**
  * A scroll, as the core passes it on: added up until it goes past `WHEEL_SLOP`, then the
- * wheel's finger pressed where it started and dragged by all of it at once, against it (up for
- * content to come up from below), and by each scroll after while it is held.
+ * wheel's finger pressed where it started and dragged by all of it, against it (up for content
+ * to come up from below), and by each scroll after while it is held. The core first holds the
+ * finger 50 ms at a grip just past the slop, which a real list needs; this phone's list scrolls
+ * from the first move, so here the finger goes all the way at once.
  */
 export function wheeled(phone: Phone, input: DeviceWheel) {
     const held = phone.fingers.get(WHEEL_FINGER);
