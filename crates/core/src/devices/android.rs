@@ -10,10 +10,10 @@
 //!   where it has them (Android Studio writes them, `avdmanager` does not), without any line
 //!   naming a file in the picked one's folder, such as an SD card's image, which the task's
 //!   would write into, and with `hw.keyboard=yes`, also for one copied before, at its next
-//!   start: Android Studio makes a phone without a hardware keyboard, and on Android 10 and
-//!   later such an emulator drops every letter it is sent, from the Device pane or from the
-//!   Mac's keyboard in its window (`avd.rs`). The emulator makes the rest of the folder (its
-//!   data, its snapshots) as it first boots.
+//!   start: Android Studio makes a phone without a hardware keyboard, and such an emulator
+//!   passes on none of the keys the Device pane sends it, not even Home or Back (seen on
+//!   API 37; `avd.rs`). The emulator makes the rest of the folder (its data, its snapshots) as
+//!   it first boots.
 //! - **Started** with `-no-metrics`, which a future emulator will otherwise ask about and wait
 //!   for, and with `-no-snapshot` unless the `android_quick_boot` setting is on (what that
 //!   changes is said there). Before a start without, the snapshot a quick-booted one saved is

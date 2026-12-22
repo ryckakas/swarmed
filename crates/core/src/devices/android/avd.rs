@@ -2,10 +2,10 @@
 //! says what they hold and why only they are copied).
 //!
 //! - **It has a hardware keyboard** (`hw.keyboard=yes`), whatever the picked one says. Android
-//!   Studio makes a phone with `hw.keyboard=no`, and on Android 10 (API 29) and later an
-//!   emulator without one drops every key it is sent but Home, Back, Power, the app switcher
-//!   and the volume: neither the Device pane, over the emulator's gRPC, nor the Mac's keyboard
-//!   in its window could type a letter into it. With one, Android hides its soft keyboard by
+//!   Studio makes a phone with `hw.keyboard=no`, and an emulator without one passes on none of
+//!   the keys it is sent, its hardware buttons' included: the Device pane, over the emulator's
+//!   gRPC, could neither type a letter nor press Home or Back (seen on API 37). With one, the
+//!   Mac's keyboard also types into its window, and Android hides its soft keyboard by
 //!   default, which suits both. Written as the AVD is copied, and made sure of at each start
 //!   for one copied before ([`keyboard_on`]): its `config.ini` is written again only where it
 //!   says otherwise. The user's own AVD is never touched.
