@@ -4076,6 +4076,42 @@ describe("the lists of sites in the tasks' browsers", () => {
     });
 });
 
+describe("remote access", () => {
+    it("reads its status and its devices again on a change of each, and nothing else", async () => {
+        const counts = { settings: 0 };
+        let heard: (event: SessionEvent) => void = () => {};
+        const base = createMockApi();
+        const api: Api = {
+            ...base,
+            settings: async () => {
+                counts.settings += 1;
+                return base.settings();
+            },
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const before = useStore.getState();
+        const settings = counts.settings;
+        heard(published(0, { type: "config_changed", kind: "remote_access" }));
+        heard(published(0, { type: "config_changed", kind: "paired_devices" }));
+        heard(published(0, { type: "config_changed", kind: "paired_devices" }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const now = useStore.getState();
+        expect(now.remoteAccessChanged).toBe(before.remoteAccessChanged + 1);
+        expect(now.pairedDevicesChanged).toBe(before.pairedDevicesChanged + 2);
+        expect([now.browserSitesChanged, now.actionsChanged]).toEqual([
+            before.browserSitesChanged,
+            before.actionsChanged,
+        ]);
+        expect(counts.settings).toBe(settings);
+        disconnect();
+    });
+});
+
 describe("repository secrets", () => {
     it("are read again on a change of them, and nothing else is", async () => {
         const counts = { settings: 0 };

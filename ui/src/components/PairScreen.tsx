@@ -11,6 +11,8 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
  * The window as it is, in the app's own windows. In a browser elsewhere (`api.remote`): the
  * pairing screen until this browser is paired, then the window once the Mac has said what it
  * serves, and the pairing screen again if the Mac refuses its token, as once it was revoked.
+ * A `#pair=` code in the address is taken out of it as the window opens, paired or not, so that
+ * it is kept in neither the address bar nor the history.
  */
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
@@ -21,6 +23,8 @@ export function RemoteGate({ children }: { children: ReactNode }) {
 }
 
 function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
+    // Paired already, no pairing screen reads it: the address loses it all the same.
+    useEffect(() => void takeCodeInAddress(), []);
     const [standing, setStanding] = useState<Standing>(() =>
         link.paired() ? "reaching" : "unpaired",
     );

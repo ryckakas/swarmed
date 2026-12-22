@@ -63,7 +63,7 @@ import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
-import { macOnly } from "./OnTheMac";
+import { macOnly, OnTheMac, remoteWindow } from "./OnTheMac";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
@@ -965,6 +965,7 @@ function UsageCredits({ sessionId }: { sessionId: number }) {
                 type="button"
                 className="button"
                 onClick={() => openClaudeTerminal(sessionId, "usage-credits")}
+                {...macOnly("claude_terminal_open")}
             >
                 {words.openInClaude}
             </button>
@@ -1005,15 +1006,41 @@ function MemoriesButton({ sessionId }: { sessionId: number }) {
  */
 const ScreenView = memo(
     function ScreenView({ item }: { item: Extract<Item, { kind: "screen" }> }) {
-        const html = useMemo(
-            () => screenHtml({ note: item.note, sections: item.sections }),
-            [item.note, item.sections],
-        );
-        return <HtmlView html={html} label={`/${item.command}: ${item.title}`} />;
+        return remoteWindow() ? <ScreenOnTheMac item={item} /> : <ScreenHere item={item} />;
     },
     (before, after) =>
         before.item.sections === after.item.sections && before.item.note === after.item.note,
 );
+
+/** Claude Code's screen, drawn as a view in the Mac's own window. */
+function ScreenHere({ item }: { item: Extract<Item, { kind: "screen" }> }) {
+    const html = useMemo(
+        () => screenHtml({ note: item.note, sections: item.sections }),
+        [item.note, item.sections],
+    );
+    return <HtmlView html={html} label={`/${item.command}: ${item.title}`} />;
+}
+
+/**
+ * Claude Code's screen in a window elsewhere: its command and title, and that it shows on the
+ * Mac, in the room a view takes. A screen is the user's eyes on the Mac alone; the server sends
+ * a window elsewhere none of what it holds.
+ */
+function ScreenOnTheMac({ item }: { item: Extract<Item, { kind: "screen" }> }) {
+    return (
+        <div className="html-view">
+            <div className="html-view-head">
+                <span className="html-view-name">
+                    /{item.command}: {item.title}
+                </span>
+            </div>
+            <OnTheMac
+                said={`Claude Code's /${item.command} screen shows in Swarmed on the Mac.`}
+                className="view-on-the-mac"
+            />
+        </div>
+    );
+}
 
 /** What the agent is doing right now, in the words of the style in use. */
 function Activity({ events }: { events: AgentEvent[] }) {

@@ -13,9 +13,10 @@ import type { HookOutput, SessionEvent } from "./types";
 //   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
 //   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing.
 // - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds.
-//   A link gone quiet for longer counts as dead; it is made again, a little later each time,
-//   and once it is back the window reads everything again (`onEventsLagged`), as for events
-//   dropped.
+//   A link gone quiet for longer counts as dead; it is made again, a little later each time.
+//   Each link made, the first too, has the window read everything again (`onEventsLagged`), as
+//   for events dropped: what was published before it, after the window's first reads, would
+//   be missed otherwise.
 // - A token the Mac refuses, anywhere, is forgotten: the window asks to be paired again.
 
 /** Where this browser keeps the device token the Mac gave it. */
@@ -294,14 +295,12 @@ class Link {
     private async follow(): Promise<void> {
         const retryIn = this.transport.retryIn ?? backoff;
         let attempt = 0;
-        let before = false;
         while (!this.transport.signal?.aborted) {
             if (this.token === null) {
                 await new Promise<void>((goOn) => this.waiting.push(goOn));
                 continue;
             }
-            if (await this.stream(before)) {
-                before = true;
+            if (await this.stream()) {
                 attempt = 0;
             }
             await sleep(retryIn(attempt));
@@ -310,10 +309,11 @@ class Link {
     }
 
     /**
-     * One link to the events, until it ends, fails or goes quiet. Says whether it was made: a
-     * link made again tells the window to read everything again, for what it missed meanwhile.
+     * One link to the events, until it ends, fails or goes quiet. Says whether it was made. Each
+     * link made tells the window to read everything again, for what was published before it:
+     * between the window's first reads and the first link, or while the link was down.
      */
-    private async stream(again: boolean): Promise<boolean> {
+    private async stream(): Promise<boolean> {
         const ended = new AbortController();
         const stop = () => ended.abort();
         this.transport.signal?.addEventListener("abort", stop);
@@ -330,9 +330,7 @@ class Link {
             }
             made = true;
             heardFrom();
-            if (again) {
-                this.said({ lagged: true });
-            }
+            this.said({ lagged: true });
             await this.read(response.body, heardFrom);
         } catch {
             // Made again by `follow`, or not at all once paired no more.

@@ -295,7 +295,7 @@ describe("a window elsewhere", () => {
         expect(events).toEqual([event]);
     });
 
-    it("makes the link again when it ends, and has the window read everything again", async () => {
+    it("has the window read everything again on each link made, the first too", async () => {
         const streams: ReturnType<typeof eventStream>[] = [];
         const { api } = elsewhere(
             serving((_url, init) => {
@@ -309,10 +309,11 @@ describe("a window elsewhere", () => {
             lagged += 1;
         });
         await vi.waitFor(() => expect(streams).toHaveLength(1));
-        // The first link is no reconnection.
-        expect(lagged).toBe(0);
-        streams[0]?.end();
+        // The first link too: what was published after the window's first reads and before it
+        // would be lost otherwise.
         await vi.waitFor(() => expect(lagged).toBe(1));
+        streams[0]?.end();
+        await vi.waitFor(() => expect(lagged).toBe(2));
         expect(streams).toHaveLength(2);
     });
 
@@ -331,7 +332,7 @@ describe("a window elsewhere", () => {
         await api.onEventsLagged(() => {
             lagged += 1;
         });
-        await vi.waitFor(() => expect(lagged).toBeGreaterThanOrEqual(1));
+        await vi.waitFor(() => expect(lagged).toBeGreaterThanOrEqual(2));
         expect(streams.length).toBeGreaterThanOrEqual(2);
     });
 

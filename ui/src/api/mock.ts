@@ -6531,6 +6531,7 @@ export function createMockApi(search = ""): Api {
         ...dictationApi(() => settings),
         setSettings: async (changed) => {
             sites.settingsChanging(settings, changed);
+            pairing.settingsChanging(settings, changed);
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
             agent.switchAccountAfterLimit = changed.switch_account_after_limit;

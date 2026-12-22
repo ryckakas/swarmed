@@ -73,10 +73,15 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
     );
 }
 
-/** How remote access stands, read again whenever it is turned on or off or its port changes. */
+/**
+ * How remote access stands: read each time the section opens, so a change of Tailscale shows,
+ * and again whenever it is turned on or off, its port changes, or the core says it changed
+ * (`remoteAccessChanged`), as when another program holds the port.
+ */
 function useRemoteStatus(on: boolean, port: number): RemoteStatus | null {
+    const changed = useStore((state) => state.remoteAccessChanged);
     const [status, setStatus] = useState<RemoteStatus | null>(null);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: read again when it is turned on or off or moves
+    // biome-ignore lint/correctness/useExhaustiveDependencies: read again when it is turned on or off, moves or is told changed
     useEffect(() => {
         let current = true;
         api.remoteStatus().then(
@@ -86,7 +91,7 @@ function useRemoteStatus(on: boolean, port: number): RemoteStatus | null {
         return () => {
             current = false;
         };
-    }, [on, port]);
+    }, [on, port, changed]);
     return status;
 }
 

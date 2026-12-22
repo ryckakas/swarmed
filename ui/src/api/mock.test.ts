@@ -3184,11 +3184,33 @@ describe("the mock's remote access", () => {
     it("revokes a paired device", async () => {
         const api = createMockApi();
         expect((await api.pairingDevices()).map((device) => device.name)).toEqual([
-            "iPhone",
             "iPad",
+            "iPhone",
         ]);
         expect((await api.pairingRevoke(2)).map((device) => device.name)).toEqual(["iPad"]);
         expect((await api.pairingDevices()).map((device) => device.name)).toEqual(["iPad"]);
+    });
+
+    it("tells how remote access stands changed when it is turned off or moved, on session 0", async () => {
+        const api = createMockApi();
+        const told: SessionEvent[] = [];
+        await api.onSessionEvent((event) => {
+            if (event.event.type === "config_changed") {
+                told.push(event);
+            }
+        });
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, remote_access: false });
+        await api.setSettings({ ...settings, remote_access: false, remote_port: 24_300 });
+        // Saved again as it is, nothing changed.
+        await api.setSettings({ ...settings, remote_access: false, remote_port: 24_300 });
+        await vi.waitFor(() =>
+            expect(told.map(({ session_id, event }) => [session_id, event])).toEqual([
+                [0, { type: "config_changed", kind: "remote_access" }],
+                [0, { type: "config_changed", kind: "remote_access" }],
+            ]),
+        );
+        expect((await api.remoteStatus()).addresses).toEqual([]);
     });
 
     it("is a window of the Mac's own without ?remote", () => {

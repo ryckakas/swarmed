@@ -182,7 +182,7 @@ export interface Api {
     remoteStatus(): Promise<RemoteStatus>;
     /** A one-time code to pair a device with, valid for a few minutes, with its QR code. */
     pairingStart(): Promise<PairingStart>;
-    /** The devices paired with this Mac, the latest paired first. */
+    /** The devices paired with this Mac, oldest first, as the core orders them by id. */
     pairingDevices(): Promise<PairedDevice[]>;
     /** Revokes a paired device's token at once; returns the devices left. */
     pairingRevoke(id: number): Promise<PairedDevice[]>;

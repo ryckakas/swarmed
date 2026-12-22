@@ -97,14 +97,15 @@ export class MockPairing {
     constructor(now: number, announce: (event: AgentEvent) => void = () => undefined) {
         this.announce = announce;
         const seconds = Math.floor(now / 1000);
+        // Oldest first, as the core lists them.
         this.devices = [
-            { id: 2, name: "iPhone", paired_at: seconds - 3 * 86_400, last_seen_at: seconds - 120 },
             {
                 id: 1,
                 name: "iPad",
                 paired_at: seconds - 20 * 86_400,
                 last_seen_at: seconds - 6 * 86_400,
             },
+            { id: 2, name: "iPhone", paired_at: seconds - 3 * 86_400, last_seen_at: seconds - 120 },
         ];
     }
 
@@ -130,9 +131,22 @@ export class MockPairing {
             last_seen_at: seconds,
         };
         this.nextId += 1;
-        this.devices = [device, ...this.devices];
+        this.devices = [...this.devices, device];
         this.announce({ type: "config_changed", kind: "paired_devices" });
         return device;
+    }
+
+    /**
+     * Tells that how remote access stands changed when settings turn it on or off or move it, as
+     * the core does when its server starts, stops or moves (`remote_access`).
+     */
+    settingsChanging(before: Settings, after: Settings) {
+        if (
+            before.remote_access !== after.remote_access ||
+            before.remote_port !== after.remote_port
+        ) {
+            this.announce({ type: "config_changed", kind: "remote_access" });
+        }
     }
 
     revoke(id: number): PairedDevice[] {

@@ -880,11 +880,20 @@ interface State {
     browserSitesChanged: number;
     noteBrowserSitesChanged(): void;
     /**
-     * Goes up whenever a device was paired or revoked (`paired_devices`), here, from the command
-     * line or by a browser elsewhere redeeming a code, so Remote access reads its list again.
+     * Goes up whenever this Swarmed's core says a device was paired or revoked
+     * (`paired_devices`): from Settings here, or by a browser elsewhere redeeming a code through
+     * its server. So Remote access reads its list again. `swarmed device` on the command line
+     * tells only its own process: a list open here shows its change the next time it is read.
      */
     pairedDevicesChanged: number;
     notePairedDevicesChanged(): void;
+    /**
+     * Goes up whenever the core says how remote access stands changed (`remote_access`): its
+     * server started, stopped, or could not listen, such as on a port another program holds.
+     * So Remote access reads it again.
+     */
+    remoteAccessChanged: number;
+    noteRemoteAccessChanged(): void;
     /**
      * The actions offered in each repository, by its name, as last read (`readActions`): those
      * for every repository, then its own. What the action bar shows and the palette lists, so
@@ -3013,6 +3022,9 @@ export const useStore = create<State>((set, get) => ({
     pairedDevicesChanged: 0,
     notePairedDevicesChanged: () =>
         set((state) => ({ pairedDevicesChanged: state.pairedDevicesChanged + 1 })),
+    remoteAccessChanged: 0,
+    noteRemoteAccessChanged: () =>
+        set((state) => ({ remoteAccessChanged: state.remoteAccessChanged + 1 })),
     actionsOf: {},
     readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
@@ -3614,7 +3626,8 @@ function heardApart(api: Api, event: SessionEvent): boolean {
  * here or in another Swarmed (`schedule`), the watches alone for theirs or a look (`watch`),
  * a repository's secrets' names alone for a secret kept or removed (`secret`), the lists of
  * sites alone for a site allowed or refused (`browser_sites`), the paired devices alone for one
- * paired or revoked (`paired_devices`), and the agents alone for an
+ * paired or revoked (`paired_devices`), how remote access stands alone for its server started,
+ * stopped or refused (`remote_access`), and the agents alone for an
  * account's list of Claude Code's models read again (`models`), so that every menu of models
  * lists it; anything else, the configuration and the actions.
  */
@@ -3641,6 +3654,10 @@ function heardOfChange(api: Api, kind: string) {
     }
     if (kind === "paired_devices") {
         useStore.getState().notePairedDevicesChanged();
+        return;
+    }
+    if (kind === "remote_access") {
+        useStore.getState().noteRemoteAccessChanged();
         return;
     }
     readConfiguration(api);
