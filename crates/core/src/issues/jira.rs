@@ -6,9 +6,19 @@
 //!   `nextPageToken`, or its issues' `pageInfo.endCursor`, up to the filter's limit. The JQL is
 //!   the project (`project = "TEAM"`) or the saved JQL in brackets, then the state
 //!   (`statusCategory != Done`, `= Done` for closed), the user's own (`assignee =
-//!   currentUser()`, `reporter = currentUser()`), the words typed (`text ~ "..."`, quotes and
-//!   backslashes escaped), and the latest changed first, as Jira orders them. Jira cannot
-//!   search for the issues that mention the user: the list says so instead.
+//!   currentUser()`, `reporter = currentUser()`), what was typed (below), and the latest
+//!   changed first, as Jira orders them. Jira cannot search for the issues that mention the
+//!   user: the list says so instead, before Jira is asked anything.
+//! - **The words typed** go in one `text ~` clause, quotes and backslashes escaped, each word
+//!   of letters and digits alone as a prefix (`text ~ "ephe* stac*"`): Jira's text search
+//!   matches whole words, and takes a `*` only at a word's end. Any other word goes as typed,
+//!   in its place among the others, since Jira's search reads its other characters as syntax.
+//! - **One key** (`team-123`), or an issue's address on the source's site
+//!   (`https://<site>/browse/TEAM-123`, also under `/jira`, its query ignored), is picked by
+//!   `issuekey = "TEAM-123"`, which the text search never matches. It is read first with
+//!   `getJiraIssue`, because Jira refuses a JQL naming a key that does not exist or the user
+//!   cannot see; one it cannot read is searched as text, which finds none without an error, as
+//!   a word shaped like a key that is none (`utf-8`) should. Signed out, the list says so.
 //! - **An issue** is `getJiraIssue` (its `evidence` view, which has the description), and its
 //!   comments `listJiraIssueComments`, oldest first, at most 100; a task's issue, read for its
 //!   panel, is `getJiraIssue` alone.
@@ -28,14 +38,16 @@
 //!   comments and says no total.
 
 use serde_json::{Value, json};
+use url::Url;
 
 use super::answers::{labels_at, list_in, person_at, text_at, when};
-use super::source::key_number;
+use super::source::{key_checked, key_number};
 use super::{
     Issue, IssueComment, IssueDetail, IssueFilter, IssueList, IssueState, IssueWho, limit_of,
     not_listed, not_read, unreadable,
 };
 use crate::issues::Tracker;
+use crate::trackers::TrackerFailed;
 use crate::{Core, Result};
 
 /// The fields a list shows.
@@ -80,11 +92,52 @@ fn quoted(text: &str) -> String {
     quoted
 }
 
+/// The key `words` name on `site`: one key, in any case, or an issue's address there
+/// (`https://<site>/browse/<KEY>`, also under `/jira`, its query and fragment ignored),
+/// upper-cased; `None` for anything else, such as several words.
+fn key_typed(words: &str, site: &str) -> Option<String> {
+    let words = words.trim();
+    if let Ok(key) = key_checked(words) {
+        return Some(key);
+    }
+    let address = Url::parse(words).ok()?;
+    let on_site = matches!(address.scheme(), "http" | "https")
+        && address
+            .host_str()
+            .is_some_and(|host| host.eq_ignore_ascii_case(site));
+    if !on_site {
+        return None;
+    }
+    let path = address.path();
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let key = path
+        .strip_prefix("/browse/")
+        .or_else(|| path.strip_prefix("/jira/browse/"))?;
+    key_checked(key).ok()
+}
+
+/// The words of `search` as Jira's text search takes them, or `None` for none: each made of
+/// letters and digits alone as a prefix (`ephe*`), any other as typed.
+fn prefixes(search: &str) -> Option<String> {
+    let words: Vec<String> = search
+        .split_whitespace()
+        .map(|word| {
+            if word.chars().all(char::is_alphanumeric) {
+                format!("{word}*")
+            } else {
+                word.to_string()
+            }
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
 /// The JQL that picks the issues of `scope` that `filter` picks, the latest changed first, or
-/// why Jira cannot pick them.
+/// why Jira cannot pick them. With `key`, the issue of that key in place of the words typed.
 pub(super) fn jql_for(
     scope: Scope<'_>,
     filter: &IssueFilter,
+    key: Option<&str>,
 ) -> std::result::Result<String, String> {
     let mut parts = vec![match scope {
         Scope::Project(project) => format!("project = {}", quoted(project)),
@@ -109,9 +162,10 @@ pub(super) fn jql_for(
             );
         }
     }
-    let words = filter.search.trim();
-    if !words.is_empty() {
-        parts.push(format!("text ~ {}", quoted(words)));
+    if let Some(key) = key {
+        parts.push(format!("issuekey = {}", quoted(key)));
+    } else if let Some(words) = prefixes(&filter.search) {
+        parts.push(format!("text ~ {}", quoted(&words)));
     }
     Ok(format!("{} ORDER BY updated DESC", parts.join(" AND ")))
 }
@@ -255,10 +309,18 @@ pub(super) async fn list(
     scope: Option<Scope<'_>>,
     filter: &IssueFilter,
 ) -> IssueList {
-    let jql = scope.ok_or_else(|| "a Jira source names no project".to_string());
-    let jql = match jql.and_then(|scope| jql_for(scope, filter)) {
+    let Some(scope) = scope else {
+        return IssueList::none("a Jira source names no project".to_string());
+    };
+    // Built before Jira is asked anything: a filter it cannot pick by is said at once.
+    let words = match jql_for(scope, filter, None) {
         Ok(jql) => jql,
         Err(why) => return IssueList::none(why),
+    };
+    let jql = match readable_key(core, site, &filter.search).await {
+        Ok(Some(key)) => jql_for(scope, filter, Some(&key)).unwrap_or(words),
+        Ok(None) => words,
+        Err(failed) => return not_listed(Tracker::Jira, failed),
     };
     let want = usize::try_from(limit_of(filter)).unwrap_or(usize::MAX);
     let mut issues: Vec<Issue> = Vec::new();
@@ -285,19 +347,47 @@ pub(super) async fn list(
     IssueList::listed(issues)
 }
 
+/// The key a list picks by: the one `search` names on `site` ([`key_typed`]), when Jira reads
+/// that issue; `None` for none, or for one Jira cannot read, which is then searched as text.
+/// Signed out, why there is no list.
+async fn readable_key(
+    core: &Core,
+    site: &str,
+    search: &str,
+) -> std::result::Result<Option<String>, TrackerFailed> {
+    let Some(key) = key_typed(search, site) else {
+        return Ok(None);
+    };
+    match core
+        .tracker_call(Tracker::Jira, GET, get_args(site, &key))
+        .await
+    {
+        Ok(_) => Ok(Some(key)),
+        Err(TrackerFailed::SignedOut) => Err(TrackerFailed::SignedOut),
+        // Not there, or not the user's to see: Jira would refuse `issuekey`.
+        Err(TrackerFailed::Failed(_)) => Ok(None),
+    }
+}
+
 /// The tool that reads one issue.
 const GET: &str = "getJiraIssue";
 
-/// What `getJiraIssue` answers for issue `key` of `site`, in its evidence view, which has the
+/// What `getJiraIssue` is asked for issue `key` of `site`: its evidence view, which has the
 /// description.
-async fn got(core: &Core, site: &str, key: &str) -> Result<Value> {
-    let args = json!({
+fn get_args(site: &str, key: &str) -> Value {
+    json!({
         "cloudId": site,
         "issueIdOrKey": key,
         "view": "evidence",
         "responseContentFormat": "markdown",
-    });
-    let answer = core.tracker_call(Tracker::Jira, GET, args).await;
+    })
+}
+
+/// What `getJiraIssue` answers for issue `key` of `site`, in its evidence view.
+async fn got(core: &Core, site: &str, key: &str) -> Result<Value> {
+    let answer = core
+        .tracker_call(Tracker::Jira, GET, get_args(site, key))
+        .await;
     answer.map_err(|failed| not_read(Tracker::Jira, failed))
 }
 
@@ -348,7 +438,7 @@ mod tests {
 
     #[test]
     fn the_filter_becomes_jql() {
-        let plain = jql_for(Scope::Project("TEAM"), &IssueFilter::default()).expect("jql");
+        let plain = jql_for(Scope::Project("TEAM"), &IssueFilter::default(), None).expect("jql");
         assert_eq!(
             plain,
             r#"project = "TEAM" AND statusCategory != Done ORDER BY updated DESC"#
@@ -359,24 +449,82 @@ mod tests {
             search: r#" login "loops" \ "#.to_string(),
             limit: 10,
         };
-        let jql = jql_for(Scope::Jql("project = A OR labels = ui"), &mine).expect("jql");
+        let jql = jql_for(Scope::Jql("project = A OR labels = ui"), &mine, None).expect("jql");
         assert_eq!(
             jql,
-            r#"(project = A OR labels = ui) AND statusCategory = Done AND assignee = currentUser() AND text ~ "login \"loops\" \\" ORDER BY updated DESC"#
+            r#"(project = A OR labels = ui) AND statusCategory = Done AND assignee = currentUser() AND text ~ "login* \"loops\" \\" ORDER BY updated DESC"#
         );
         let authored = IssueFilter {
             who: IssueWho::Authored,
             ..IssueFilter::default()
         };
-        let jql = jql_for(Scope::Project("TEAM"), &authored).expect("jql");
+        let jql = jql_for(Scope::Project("TEAM"), &authored, None).expect("jql");
         assert!(jql.contains(" AND reporter = currentUser() "), "{jql}");
         let mentioned = IssueFilter {
             who: IssueWho::Mentioned,
             ..IssueFilter::default()
         };
-        assert!(jql_for(Scope::Project("TEAM"), &mentioned).is_err());
+        assert!(jql_for(Scope::Project("TEAM"), &mentioned, Some("TEAM-7")).is_err());
         assert_eq!(Scope::of(None, Some("x")), Some(Scope::Jql("x")));
         assert_eq!(Scope::of(None, None), None);
+    }
+
+    #[test]
+    fn words_are_searched_as_prefixes_and_a_key_by_itself() {
+        let searched = |search: &str, key: Option<&str>| {
+            let filter = IssueFilter {
+                search: search.to_string(),
+                ..IssueFilter::default()
+            };
+            jql_for(Scope::Project("TEAM"), &filter, key).expect("jql")
+        };
+        assert_eq!(
+            searched(" ephe  stac ", None),
+            r#"project = "TEAM" AND statusCategory != Done AND text ~ "ephe* stac*" ORDER BY updated DESC"#
+        );
+        // Words Jira's search reads as syntax go as typed, in their place among the others.
+        let special = searched("-foo e2e-suite & login", None);
+        assert!(
+            special.contains(r#" AND text ~ "-foo e2e-suite & login*" ORDER BY"#),
+            "{special}"
+        );
+        // Letters and digits of any script.
+        let unicode = searched("über 2026", None);
+        assert!(unicode.contains(r#"text ~ "über* 2026*""#), "{unicode}");
+        // A key, in place of the words.
+        assert_eq!(
+            searched("team-7", Some("TEAM-7")),
+            r#"project = "TEAM" AND statusCategory != Done AND issuekey = "TEAM-7" ORDER BY updated DESC"#
+        );
+        assert!(!searched(" \t ", None).contains("text ~"));
+    }
+
+    #[test]
+    fn a_key_is_typed_bare_or_as_an_address_on_the_site() {
+        let typed = |words: &str| key_typed(words, "example.atlassian.net");
+        for words in [
+            " team-123 ",
+            "TEAM-123",
+            "https://example.atlassian.net/browse/TEAM-123",
+            "https://example.atlassian.net/jira/browse/team-123",
+            "https://example.atlassian.net/browse/TEAM-123?focusedCommentId=1",
+            "https://example.atlassian.net/browse/TEAM-123#comment-1",
+            "http://example.atlassian.net/browse/TEAM-123",
+            "https://Example.Atlassian.net/browse/TEAM-123/",
+        ] {
+            assert_eq!(typed(words).as_deref(), Some("TEAM-123"), "{words}");
+        }
+        for words in [
+            "https://other.atlassian.net/browse/TEAM-123",
+            "https://example.atlassian.net/issues/TEAM-123",
+            "https://example.atlassian.net/browse/TEAM-123/comments",
+            "ftp://example.atlassian.net/browse/TEAM-123",
+            "TEAM-1 TEAM-2",
+            "utf 8",
+            "ephe",
+        ] {
+            assert_eq!(typed(words), None, "{words}");
+        }
     }
 
     #[test]

@@ -635,7 +635,7 @@ empty and says why, in `gh`'s words.
 
 | Linear and Jira | Linear | Jira |
 | --- | --- | --- |
-| The list, when it opens, a filter changes or you refresh | `list_issues` with the team, the latest updated first, `assignee: "me"` for those assigned to you, and the words as `query`; then each next page, up to 4 pages (below) | `searchJiraIssuesUsingJql` with the site as `cloudId` and the JQL below, in pages of at most 100 |
+| The list, when it opens, a filter changes or you refresh | `list_issues` with the team, the latest updated first, `assignee: "me"` for those assigned to you, and the words as `query`; then each next page, up to 4 pages (below) | `searchJiraIssuesUsingJql` with the site as `cloudId` and the JQL below, in pages of at most 100; first `getJiraIssue`, when the words are one issue's key or address (below) |
 | New task's list, each time it shows a repository | the same, for open issues, with no filter | the same, for open issues, with no filter |
 | An issue you pick | `get_issue` by its key, then `list_comments` | `getJiraIssue`, then `listJiraIssueComments`, oldest first, at most 100 |
 | A task's issue, when its panel opens | `get_issue` by its key, without its comments | `getJiraIssue`, without its comments |
@@ -673,7 +673,13 @@ cannot pick by lists nothing and says why. Words typed into the search are GitHu
 syntax (`label:bug login`) for GitHub, plain words for Linear and Jira. A Jira list's JQL is the
 project (`project = "TEAM"`) or your filter in brackets, then `statusCategory != Done` (or
 `= Done` for closed ones), `assignee = currentUser()` or `reporter = currentUser()`, the words as
-`text ~ "..."`, and `ORDER BY updated DESC`.
+`text ~ "..."`, and `ORDER BY updated DESC`. Jira matches whole words, so each word of letters
+and digits alone goes as the start of a word (`ephe` as `text ~ "ephe*"`), and any other as
+typed. One issue's key (`TEAM-123`, in any case) or its address on the source's site
+(`https://acme.atlassian.net/browse/TEAM-123`) is read first with `getJiraIssue`, and the list
+then picks it by `issuekey = "TEAM-123"` in place of the words: Jira refuses a JQL naming an
+issue that does not exist or that you cannot see. One it cannot read is searched as words, which
+finds none.
 
 Linear's `list_issues` cannot pick open or closed issues, so Swarmed picks them itself from what
 it gives: an issue is closed once its state is completed or canceled. It asks for twice the
