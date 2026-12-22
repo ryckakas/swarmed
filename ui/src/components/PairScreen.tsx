@@ -167,7 +167,8 @@ export function PairScreen({ link }: { link: RemoteLink }) {
                 </p>
                 <p className="pair-hint">
                     Once paired, this browser reads every conversation, sends messages, answers
-                    permission requests and starts tasks, until the Mac revokes it in Settings.
+                    permission requests and starts tasks, until the Mac revokes it in Settings, or
+                    with <code>swarmed device revoke</code> in a terminal there.
                 </p>
             </form>
         </main>
