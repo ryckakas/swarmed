@@ -213,8 +213,8 @@ turn; change a session's model and supervision; and start tasks, sessions and ch
 then run on this Mac as you, as an agent you started at the window would. It also sees agents'
 views and MCP servers' apps, and lets an app call its own server's tools through the session's
 agent, decided as the agent's own call of that tool would be; sees the images pasted into a
-session and those its tools returned; and pastes images into a message, kept on the Mac in the
-session's folder as the window keeps them. Treat a paired device as you would the Mac's unlocked
+session and those its tools returned; and pastes images into a message, up to 8 MB a request,
+kept on the Mac in the session's folder as the window keeps them. Treat a paired device as you would the Mac's unlocked
 screen.
 
 **Agents' views and MCP servers' apps** reach a paired browser under the rules they have in the
