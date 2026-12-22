@@ -198,7 +198,11 @@ cargo run -p swarmed -- --help  # the command
 
 The app crate and the command embed `ui/dist` when they compile (the command through
 `crates/cli/build.rs`, for `swarmed serve`), so run `pnpm build` once before `cargo clippy` or
-`cargo test` on the whole workspace.
+`cargo test` on the whole workspace. A command built with an empty `ui/dist/index.html`, as the
+placeholder for compiling without the UI leaves it, counts as built without the window's files:
+its `swarmed serve` refuses to start. So does one built from a repository whose path is not
+UTF-8, which the build warns of:
+`The window's files are not built into swarmed, so swarmed serve serves nothing: <path> is not UTF-8.`
 
 ## Checks
 

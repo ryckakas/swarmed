@@ -1585,18 +1585,24 @@ Serving remote access on http://127.0.0.1:24287, http://100.101.102.103:24287 (v
   [interactive helper](coding-agents.md#interactive-helpers-tools-claude-code-has-only-on-its-own-screen),
   which needs a terminal you watch in the app's window, and is refused.
 - **Ending it,** with Ctrl-C, `SIGTERM` or by closing its terminal, stops every stack, browser
-  and device if it kept house, as quitting the app does; otherwise only what it started. A
-  second Ctrl-C while it does so ends it at once, without waiting for them.
+  and device if it kept house, as quitting the app does; otherwise only what it started. It
+  says `Ending: stopping what this Swarmed runs. A second Ctrl-C ends it at once.` A second
+  Ctrl-C, or another signal, while it does so ends it at once, with exit code 1:
+  `Ended at once, without waiting: a stack, browser or device being stopped may still run.`
 
 **It says how it stands,** looking every two seconds, and prints its lines again each time they
-change. `swarmed device pair` pairs a browser with it, as with the app.
+change. Nothing is printed until the server has tried to listen, as just after it takes the
+house over. `swarmed device pair` pairs a browser with it, as with the app.
 
 | When | It prints |
 | --- | --- |
-| It serves | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it |
+| It listens | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it |
+| It could not listen | `Remote access is on, but nothing is served: listening is tried again every few seconds.`, then why, such as `Remote access could not listen on 127.0.0.1:24287: Address already in use (os error 48)` when another program holds the port |
 | Another Swarmed keeps house | `Another Swarmed keeps house on this data and serves in this one's place; this one takes over once it quits.` |
 | Remote access is off | `Remote access is off: serving nothing until it is on again.` |
-| Something stands in the way | that, on a line of its own after the one above, as Settings says it, such as a port another program holds |
+
+Anything else that stands in the way, such as Tailscale not running, follows on a line of its
+own, as Settings says it.
 
 **Its page is built into the command.** The `swarmed` that Swarmed's release installs, with the
 install script or Homebrew, carries the window's files it serves. `cargo install swarmed` builds
