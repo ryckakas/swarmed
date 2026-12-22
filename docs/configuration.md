@@ -1430,10 +1430,10 @@ stays in a window of its own for now.
 
 - **Opened** from the phone in a session's header: **Start the Android emulator in the pane**
   starts it and opens the pane, and **Show the Android emulator in the pane** opens the pane on
-  one that runs or boots. An agent's `show_browser` with `device: "android"` starts the emulator
-  and opens the pane too, when the session on screen is of that task
-  ([The task's devices](coding-agents.md#the-tasks-devices)).
-  A stopped emulator's pane offers to start it, and one booting holds the picture's room until
+  one that runs or boots without a window of its own. An agent's `show_browser` with
+  `device: "android"` starts the emulator and opens the pane too, when the session on screen is
+  of that task ([The task's devices](coding-agents.md#the-tasks-devices)). A stopped emulator's
+  pane offers to start it, and one booting holds the picture's room until
   its first picture comes. The pane's close button hides it and leaves the emulator running; its
   stop button stops the emulator, and what was installed on it stays. A connection to the
   emulator that breaks while the pane is shown is made again by itself, a few times; if the pane
@@ -1443,8 +1443,9 @@ stays in a window of its own for now.
   at the pane's size; Swarmed passes them on as JPEG, at most 30 a second. While the screen
   moves they are lighter so that they keep up; once it has stood still for a moment, a sharp one
   takes their place.
-- **Your fingers.** A press on the screen is a tap, a drag a swipe; a finger that slides off the
-  picture goes on along its edge until it lifts. The wheel and the trackpad scroll by dragging a
+- **Your fingers.** A press of the mouse's main button on the screen is a tap, a drag a swipe;
+  its other buttons press nothing. A finger that slides off the picture goes on along its edge
+  until it lifts. The wheel and the trackpad scroll by dragging a
   finger, since the emulator takes no wheel on a phone: a scroll moves the finger only once it
   goes past what Android would take for a tap, so a very short one does nothing. Then the finger
   presses where the scroll started, moves just past that distance so that a list takes hold of
@@ -1459,9 +1460,15 @@ stays in a window of its own for now.
   pager, and over a row of a list that scrolls only up and down it may open the row; a scroll
   over a button, in a direction nothing behind it scrolls, presses the button.
 - **Your keys.** A press on the screen gives it the keyboard: letters, Enter, Backspace, Tab,
-  the arrows, Escape (Back, on Android), Shift, Control and Alt go to it. Swarmed's own
-  shortcuts and anything with ⌘ held stay Swarmed's, and ⌘V types your clipboard's text into
-  it; text composed with an input method arrives when it is done.
+  the arrows, Escape (Back, on Android), Shift and Control go to it as keys. Option is never
+  sent as a key: a character typed with it goes as text, so `@`, `[` or `{` on a layout that
+  needs Option for them arrive, and Option with any other key, such as an arrow, sends that key
+  alone. Swarmed's own shortcuts and anything with ⌘ held stay Swarmed's, and ⌘V types your
+  clipboard's text into it. Text composed with an input method arrives when it is done, and text
+  put in any other way, by dictation, the emoji picker or a text replacement, arrives as it
+  comes. Keys held down are let go when the screen or the window loses the keyboard, and every
+  key, finger and held button when the emulator stops or the pane goes, so that nothing stays
+  pressed on it.
 - **Only plain ASCII text** reaches it: the emulator types as a US keyboard would, and drops
   anything else, such as `é` or an emoji, without a word. The pane says for a moment what did
   not reach it.
