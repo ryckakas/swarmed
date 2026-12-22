@@ -78,17 +78,19 @@ from: GitHub through your own `gh`, unless `issue source` chose a Linear team or
 or filter. `--mine` lists those assigned to you, `--created` those you opened (on Jira, those you
 reported), `--mentioned` those that mention you, `--closed` closed ones, `--search` words (in
 GitHub's search syntax for GitHub, `label:bug login`; plain words for Linear and Jira) and
-`--limit` how many. Linear picks by none but `--mine`, and Jira by none but `--mine` and
-`--created`: a filter its source cannot pick by lists nothing and says why. Each row starts with
-`#12` or a key such as `ENG-123`, and ends with whether the issue is yours, "assigned to you" or
-"opened by you", then how many comments it has, left empty when that could not be counted, as
-always for Linear and Jira. A list that holds fewer issues than the filter picks says so under
-it, "50 of 230 listed". Without `gh`, for a repository that is not on GitHub, or signed out of
-its tracker, it lists nothing and says why. `issue show` prints one whole, with its comments,
-leaving out those GitHub hides: `12` or `#12` is GitHub's issue, whatever the source, and a key
-one of the repository's tracker. `task new --issue 12` records that the task is for issue #12:
-the pull request text `task pr` and `task pr-message` write ends with `Closes #12`, so merging it
-closes the issue.
+`--limit` how many. Jira takes each word of letters and digits as the start of a word
+(`text ~ "ephe*"`), and an issue's key or its address on the site is read with `getJiraIssue`
+and picks that issue by `issuekey = "TEAM-123"`. Linear picks by none but `--mine`, and Jira by
+none but `--mine` and `--created`: a filter its source cannot pick by lists nothing and says
+why. Each row starts with `#12` or a key such as `ENG-123`, and ends with whether the issue is
+yours, "assigned to you" or "opened by you", then how many comments it has, left empty when that
+could not be counted, as always for Linear and Jira. A list that holds fewer issues than the
+filter picks says so under it, "50 of 230 listed". Without `gh`, for a repository that is not on
+GitHub, or signed out of its tracker, it lists nothing and says why. `issue show` prints one
+whole, with its comments, leaving out those GitHub hides: `12` or `#12` is GitHub's issue,
+whatever the source, and a key one of the repository's tracker. `task new --issue 12` records
+that the task is for issue #12: the pull request text `task pr` and `task pr-message` write ends
+with `Closes #12`, so merging it closes the issue.
 
 ```sh
 swarmed issue sign-in linear                          # once, in your browser; kept in the macOS Keychain

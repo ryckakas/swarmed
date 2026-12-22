@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Searching a Jira source's issues finds the start of a word, a key or an address.** Typing
+  `ephe`, an issue's key such as `TEAM-123`, or its address
+  (`https://acme.atlassian.net/browse/TEAM-123`) into the Issues view's search showed the
+  matching issue for a moment, then emptied the list when Jira answered, since Jira's search
+  matches whole words and never a key. Now each word is searched as the start of a word, and a
+  key or an issue's address on the source's site lists that issue when the source holds it. The
+  list also never shows fewer issues than it matched while you typed.
+
 ## [0.4.38] - 2026-12-22
 
 ### Added

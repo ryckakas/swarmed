@@ -1,8 +1,9 @@
 // A repository's issues in the window, from GitHub, a Linear team or a Jira project: the
-// filters, what the list shows while the source is asked again, the prompt a task started on an
-// issue begins with, and how a task's issue is told. A GitHub issue is known by its number,
-// `#12`; a tracker's by its key, `ENG-123` (`issueRef`). Pure, so it can be tested; the Issues
-// view and the store only call these.
+// filters, what the list shows while the source is asked again and what it keeps of its own
+// match once the source answers, the prompt a task started on an issue begins with, and how a
+// task's issue is told. A GitHub issue is known by its number, `#12`; a tracker's by its key,
+// `ENG-123` (`issueRef`). Pure, so it can be tested; the Issues view and the store only call
+// these.
 
 import type {
     Issue,
@@ -133,23 +134,221 @@ function foundBy(issue: Issue): string {
     return [ref, issue.title, ...issue.labels, issue.author].join(" ").toLowerCase();
 }
 
+/** The Jira site a source lists from, by its hostname; `null` for GitHub, Linear or none. */
+export function jiraSiteOf(source: IssueSource | null): string | null {
+    return source?.kind === "jira" ? source.site : null;
+}
+
 /**
- * The issues of a list that hold every word typed, for the list to show at once while GitHub
- * is asked again with the words. A word in GitHub's own syntax, such as `label:bug`, is left
- * to GitHub: it holds back nothing here.
+ * A Jira issue's key, by its shape alone: a letter, then letters, digits or underscores, a dash
+ * and digits, in any case. The core also limits how long one is (`key_checked`).
  */
-export function shownIssues(issues: Issue[], typed: string): Issue[] {
-    const words = typed
-        .toLowerCase()
+export const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
+
+/** Where a Jira site shows an issue: `/browse/<KEY>`, or `/jira/browse/<KEY>`, a `/` after. */
+const BROWSE = /^\/(?:jira\/)?browse\/([^/]+)\/?$/;
+
+/** `text` read as an address; `null` for text that is none. */
+function addressIn(text: string): URL | null {
+    try {
+        return new URL(text);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The key of the issue whose address on the Jira site `site` is `word`, as it is written there:
+ * `TEAM-123` for `https://acme.atlassian.net/browse/TEAM-123`, also under `/jira`, a query or
+ * fragment allowed. Its host is read in any case, its path only as Jira writes it. `null` for
+ * any other word, an address on another site among them.
+ */
+export function addressKey(word: string, site: string | null): string | null {
+    const address = addressIn(word);
+    if (site === null || address === null) {
+        return null;
+    }
+    const web = address.protocol === "https:" || address.protocol === "http:";
+    if (!web || address.hostname !== site.toLowerCase()) {
+        return null;
+    }
+    const key = BROWSE.exec(address.pathname)?.[1];
+    return key !== undefined && ISSUE_KEY.test(key) ? key : null;
+}
+
+/**
+ * A word typed as the window matches it, lower-cased: found anywhere in what an issue is found
+ * by, or, for an issue's address, its key, which picks that issue alone (`whole`).
+ */
+interface WordMatched {
+    word: string;
+    whole: boolean;
+}
+
+/**
+ * A word typed as the window matches it: an issue's address on the Jira site `site` as its key,
+ * a `#` before a number left off; `null` for a word left to the source, one holding a `:` such
+ * as GitHub's `label:bug` or an address elsewhere.
+ */
+function wordMatched(typed: string, site: string | null): WordMatched | null {
+    const key = addressKey(typed, site);
+    if (key !== null) {
+        return { word: key.toLowerCase(), whole: true };
+    }
+    const word = typed.toLowerCase();
+    return word.includes(":") ? null : { word: word.replace(/^#/, ""), whole: false };
+}
+
+/** The words typed, each as `wordMatched` takes it. */
+function typedWords(typed: string, site: string | null): (WordMatched | null)[] {
+    return typed
         .split(/\s+/)
-        .filter((word) => word !== "" && !word.includes(":"));
+        .filter((word) => word !== "")
+        .map((word) => wordMatched(word, site));
+}
+
+/** Whether `issue` holds every one of `words`, as the window matches them. */
+function holdsAll(issue: Issue, words: WordMatched[]): boolean {
+    const text = foundBy(issue);
+    const ref = refSaid(issueRef(issue)).toLowerCase();
+    return words.every(({ word, whole }) => (whole ? ref === word : text.includes(word)));
+}
+
+/**
+ * The issues of a list that hold every word typed, for the list to show at once while the
+ * source is asked again with the words. A key typed is found whole or in part; an issue's
+ * address on the Jira site `site` finds the issue of its key alone. A word in GitHub's own
+ * syntax, such as `label:bug`, or any other holding a `:`, is left to the source: it holds back
+ * nothing here.
+ */
+export function shownIssues<T extends Issue>(
+    issues: T[],
+    typed: string,
+    site: string | null = null,
+): T[] {
+    const words = typedWords(typed, site).filter((word) => word !== null);
     if (words.length === 0) {
         return issues;
     }
-    return issues.filter((issue) => {
-        const text = foundBy(issue);
-        return words.every((word) => text.includes(word.replace(/^#/, "")));
-    });
+    return issues.filter((issue) => holdsAll(issue, words));
+}
+
+/** A list the Issues view read, and the filter it was read under. */
+export interface ListRead {
+    filter: IssueFilter;
+    list: IssueList;
+}
+
+/** Whether lists read under filters `a` and `b` hold the same issues before words narrow them. */
+function sameAsked(a: IssueFilter, b: IssueFilter): boolean {
+    return a.who === b.who && a.state === b.state && a.limit === b.limit;
+}
+
+/**
+ * The filter to read the list for no words with, beside the list for `filter`, so that the
+ * Issues view can keep its own matches the source's answer leaves out (`keptListed`): when
+ * words are typed and `unsearched`, the list kept for no words, is none, out of date (pass
+ * `null` once the view is asked to read again, as by Refresh or a sign-in) or for other issues
+ * (whose, open or closed, how many). `null` when no such read is needed, as for no words, whose
+ * own list is that list.
+ */
+export function unsearchedFilter(
+    filter: IssueFilter,
+    unsearched: ListRead | null,
+): IssueFilter | null {
+    if (filter.search.trim() === "") {
+        return null;
+    }
+    const kept = unsearched !== null && sameAsked(unsearched.filter, filter);
+    return kept ? null : { ...filter, search: "" };
+}
+
+/**
+ * The list for no words a reading gives: its answer `list` itself, read under `filter`, for no
+ * words, else `none`, read beside it under `bare` (`unsearchedFilter`); `null` where it gave
+ * none, as when that one was not asked for or could not be read.
+ */
+export function unsearchedRead(
+    filter: IssueFilter,
+    list: IssueList,
+    bare: IssueFilter | null,
+    none: IssueList | null,
+): ListRead | null {
+    if (filter.search.trim() === "") {
+        return { filter, list };
+    }
+    return bare !== null && none !== null ? { filter: bare, list: none } : null;
+}
+
+/**
+ * The list issues may be added from to `list`, read under `filter`: that of `unsearched`, when
+ * it was read for the same issues and both lists could be read; else `null`.
+ */
+function addableFrom(
+    list: IssueList,
+    unsearched: ListRead | null,
+    filter: IssueFilter,
+): IssueList | null {
+    if (unsearched === null || !sameAsked(unsearched.filter, filter)) {
+        return null;
+    }
+    const readable = list.unavailable === null && unsearched.list.unavailable === null;
+    return readable ? unsearched.list : null;
+}
+
+/** The words typed, as the window matches them; `null` when any is left to the source. */
+function localWords(typed: string, site: string | null): WordMatched[] | null {
+    const words = typedWords(typed, site);
+    return words.every((word) => word !== null) ? words : null;
+}
+
+/** When an issue last changed, for ordering; one whose time cannot be read is the oldest. */
+function changedAt(issue: Issue): number {
+    const at = Date.parse(issue.updated_at);
+    return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+}
+
+/** The latest changed first, as the core lists them; of those changed together, the newest. */
+function latestFirst(a: Issue, b: Issue): number {
+    const [first, second] = [changedAt(a), changedAt(b)];
+    return first === second ? b.number - a.number : second - first;
+}
+
+/**
+ * The list the Issues view holds: the source's answer `list`, read under `filter`, with the
+ * issues of `unsearched` (the list last read for no words, with its filter) that hold every
+ * word typed, as `shownIssues` matches them, and that `list` left out. A source matches words
+ * its own way (Jira whole words, and never a key), so its answer may leave out what the
+ * window's own match found: the list never shows fewer than that. With no word typed, the
+ * list for no words is the list, as it was read. Nothing is added while a word is left to the
+ * source (GitHub's `label:bug`), from a list read for other issues (whose, open or closed, how
+ * many), or where either list could not be read. Once any is added, the latest changed come
+ * first and a total counts at least those held; else `list` is returned as it is.
+ */
+export function keptListed(
+    list: IssueList,
+    unsearched: ListRead | null,
+    filter: IssueFilter,
+    typed: string,
+): IssueList {
+    const from = addableFrom(list, unsearched, filter);
+    const words = localWords(typed, jiraSiteOf(list.source));
+    if (from === null || words === null) {
+        return list;
+    }
+    if (words.length === 0) {
+        return from;
+    }
+    const held = new Set(list.issues.map((issue) => refSaid(issueRef(issue))));
+    const added = from.issues.filter(
+        (issue) => !held.has(refSaid(issueRef(issue))) && holdsAll(issue, words),
+    );
+    if (added.length === 0) {
+        return list;
+    }
+    const issues = [...list.issues, ...added].sort(latestFirst);
+    const total = list.total === null ? null : Math.max(list.total, issues.length);
+    return { ...list, issues, total };
 }
 
 /**

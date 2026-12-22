@@ -7,10 +7,11 @@
 //!
 //! A tracker's, with a stand-in for its MCP server answering recorded, made-up JSON: a
 //! repository's source set, checked and read back, one a newer Swarmed kept costing only the
-//! list, a Linear team's and a Jira site's issues listed and read whole, what each tool was
-//! asked, a list that says why and whom to sign in to when Swarmed is signed out or the answer
-//! cannot be read, the sign-ins listed and signed out of, a task that records a tracker's issue
-//! and reads it, and pull request text that names it. Nothing reaches the network.
+//! list, a Linear team's and a Jira site's issues listed and read whole, a Jira key or address
+//! typed read first and picked by itself, what each tool was asked, a list that says why and
+//! whom to sign in to when Swarmed is signed out or the answer cannot be read, the sign-ins
+//! listed and signed out of, a task that records a tracker's issue and reads it, and pull
+//! request text that names it. Nothing reaches the network.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -839,6 +840,97 @@ async fn a_jira_sites_issues_are_listed_by_jql_a_page_at_a_time() {
     let mentioned = IssueFilter {
         who: IssueWho::Mentioned,
         ..IssueFilter::default()
+    };
+    let listed = core
+        .project_issues("demo", &mentioned)
+        .await
+        .expect("lists");
+    assert!(
+        listed
+            .unavailable
+            .is_some_and(|why| why.contains("mention you"))
+    );
+    assert_eq!(server.asked(), Vec::new());
+}
+
+#[tokio::test]
+async fn a_jira_key_or_its_address_is_read_first_and_picked_by_itself() {
+    let (_gh, core, server, _fx) = trackers().await;
+    core.issue_source_set("demo", &jira_project("TEAM"))
+        .expect("sets");
+    let searched = |search: &str| IssueFilter {
+        search: search.to_string(),
+        ..IssueFilter::default()
+    };
+    let tool = "searchJiraIssuesUsingJql";
+    server.answers(
+        Tracker::Jira,
+        "getJiraIssue",
+        Ok(json!({"key": "TEAM-7", "fields": {"summary": "Issue TEAM-7"}})),
+    );
+    server.answers(Tracker::Jira, tool, Ok(jira_page(&["TEAM-7"], None)));
+    // A key in any case, or the issue's address on the site, its query left out.
+    let picked = r#"project = "TEAM" AND statusCategory != Done AND issuekey = "TEAM-7" ORDER BY updated DESC"#;
+    for typed in [
+        "team-7",
+        "https://example.atlassian.net/browse/TEAM-7?focusedCommentId=1",
+    ] {
+        let listed = core
+            .project_issues("demo", &searched(typed))
+            .await
+            .expect("lists");
+        let keys: Vec<&str> = listed
+            .issues
+            .iter()
+            .filter_map(|i| i.key.as_deref())
+            .collect();
+        assert_eq!(keys, ["TEAM-7"], "{typed}");
+        let asked = server.asked();
+        let tools: Vec<&str> = asked.iter().map(|(tool, _)| tool.as_str()).collect();
+        assert_eq!(tools, ["getJiraIssue", tool], "{typed}");
+        assert_eq!(asked[0].1["issueIdOrKey"], "TEAM-7");
+        assert_eq!(asked[1].1["jql"], picked);
+    }
+
+    // One Jira cannot read is searched as text, which finds none, without an error.
+    let refused = "Issue does not exist or you do not have permission to see it.";
+    server.only(
+        Tracker::Jira,
+        "getJiraIssue",
+        Err(TrackerFailed::Failed(refused.to_string())),
+    );
+    server.only(Tracker::Jira, tool, Ok(jira_page(&[], None)));
+    let listed = core
+        .project_issues("demo", &searched("TEAM-999"))
+        .await
+        .expect("lists");
+    assert_eq!(
+        (listed.issues.len(), listed.unavailable.as_deref()),
+        (0, None)
+    );
+    let asked = server.asked();
+    let tools: Vec<&str> = asked.iter().map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(tools, ["getJiraIssue", tool]);
+    let jql = asked[1].1["jql"].as_str().unwrap_or_default();
+    assert!(jql.contains(r#" AND text ~ "TEAM-999" ORDER BY"#), "{jql}");
+
+    // Signed out: the list offers to sign in, and nothing is searched.
+    server.only(Tracker::Jira, "getJiraIssue", Err(TrackerFailed::SignedOut));
+    let listed = core
+        .project_issues("demo", &searched("TEAM-7"))
+        .await
+        .expect("lists");
+    assert_eq!(
+        (listed.issues.len(), listed.sign_in),
+        (0, Some(Tracker::Jira))
+    );
+    let tools: Vec<String> = server.asked().into_iter().map(|(tool, _)| tool).collect();
+    assert_eq!(tools, ["getJiraIssue"]);
+
+    // A filter Jira cannot pick by asks nothing, a key typed or not.
+    let mentioned = IssueFilter {
+        who: IssueWho::Mentioned,
+        ..searched("TEAM-7")
     };
     let listed = core
         .project_issues("demo", &mentioned)

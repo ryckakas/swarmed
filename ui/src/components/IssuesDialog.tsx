@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type {
     Issue,
@@ -26,12 +26,17 @@ import {
     issuesBeyond,
     issuesCloseBeside,
     issueTasks,
+    jiraSiteOf,
+    keptListed,
+    type ListRead,
     refSaid,
     STATE_CHOICES,
     searchHint,
     shownIssues,
     trackerIssueOf,
     trackerWords,
+    unsearchedFilter,
+    unsearchedRead,
     whoChoices,
 } from "../issues";
 import { skeletonWidth } from "../skeleton";
@@ -108,7 +113,7 @@ function Issues({ target, known, onSource }: IssuesProps) {
     const [typed, setTyped] = useState("");
     const [picked, setPicked] = useState<IssueRef | null>(target.issue);
     const [choosing, setChoosing] = useState(false);
-    const { list, reading, read } = useIssueList(project, filter);
+    const { list, reading, read } = useIssueList(project, filter, typed);
     const told = useIssueSource(project, known);
     // What the list says it was asked from, else what was read of the repository.
     const source = list?.source ?? told.source;
@@ -121,7 +126,7 @@ function Issues({ target, known, onSource }: IssuesProps) {
         const timer = setTimeout(settle, PAUSE_MS);
         return () => clearTimeout(timer);
     }, [typed]);
-    const shown = list ? shownIssues(list.issues, typed) : [];
+    const shown = list ? shownIssues(list.issues, typed, jiraSiteOf(source)) : [];
     // Words typed are sent to the source once typing pauses: while it is asked or about to be, the
     // list does not say that none matches.
     const rows = issueRowsShown(list, shown.length, reading || typed !== filter.search);
@@ -681,24 +686,69 @@ function Said({ text, source }: { text: string; source: boolean }) {
     return source ? <pre className="issue-source">{text}</pre> : <UntrustedMarkdown text={text} />;
 }
 
-/** The list for `filter`, while it is read again, and a way to read it again. */
-function useIssueList(project: string, filter: IssueFilter) {
+/** What the Issues view read: the source's last answer, and the list kept for no words. */
+interface ListsRead {
+    answer: ListRead | null;
+    unsearched: ListRead | null;
+}
+
+/**
+ * The list for `filter`, and, read beside it under `bare`, the list for no words: `null` where
+ * it is not asked for, or could not be read. Both answers come together; a failure of the list
+ * for `filter` is thrown, of the other not.
+ */
+function issueLists(
+    project: string,
+    filter: IssueFilter,
+    bare: IssueFilter | null,
+): Promise<[IssueList, IssueList | null]> {
+    const none = bare && api.projectIssues(project, bare).catch(() => null);
+    return Promise.all([api.projectIssues(project, filter), none]);
+}
+
+/**
+ * The list for `filter`, while it is read again, and a way to read it again. The list is the
+ * source's last answer, kept with the filter it was read under, together with the issues of the
+ * last list read for no words that hold every word `typed` and that the answer left out
+ * (`keptListed`): a source matches words its own way, and the list never shows fewer than the
+ * window's own match. So words typed are read with the list for no words beside them, for the
+ * same issues, whenever none is kept for those, or the view was asked to read again (Refresh,
+ * a sign-in), as what was kept may be out of date; the two answers are taken together, so the
+ * list never shows one without the other, and it is read until both are in. Where the list for
+ * no words cannot be read, what was kept stays.
+ */
+function useIssueList(project: string, filter: IssueFilter, typed: string) {
     const report = useStore((state) => state.report);
-    const [list, setList] = useState<IssueList | null>(null);
+    const [lists, setLists] = useState<ListsRead>({ answer: null, unsearched: null });
+    // The list kept for no words, and the reading asked (`asked`) it was read in.
+    const kept = useRef<{ read: ListRead; asked: number } | null>(null);
     const [reading, setReading] = useState(true);
     const [asked, setAsked] = useState(0);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: asked exists to trigger a re-read
     useEffect(() => {
         let current = true;
+        const before = kept.current;
+        const bare = unsearchedFilter(filter, before?.asked === asked ? before.read : null);
+        const took = ([list, none]: [IssueList, IssueList | null]) => {
+            const unsearched = unsearchedRead(filter, list, bare, none);
+            if (unsearched !== null) {
+                kept.current = { read: unsearched, asked };
+            }
+            setLists({ answer: { filter, list }, unsearched: kept.current?.read ?? null });
+        };
         setReading(true);
-        api.projectIssues(project, filter)
-            .then((read) => current && setList(read))
+        issueLists(project, filter, bare)
+            .then((read) => current && took(read))
             .catch((error: unknown) => current && report(error))
             .finally(() => current && setReading(false));
         return () => {
             current = false;
         };
     }, [project, filter, asked, report]);
+    const { answer, unsearched } = lists;
+    const list = useMemo(
+        () => answer && keptListed(answer.list, unsearched, answer.filter, typed),
+        [answer, unsearched, typed],
+    );
     return { list, reading, read: () => setAsked((count) => count + 1) };
 }
 
