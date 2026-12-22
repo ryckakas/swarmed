@@ -239,6 +239,11 @@ pub(super) fn up(state: Option<&String>) -> bool {
     state.is_some_and(|state| state == BOOTED || state == BOOTING)
 }
 
+/// Whether a simulator in `state` has booted.
+pub(super) fn booted(state: Option<&String>) -> bool {
+    state.is_some_and(|state| state == BOOTED)
+}
+
 /// Opens the simulator's window, brought forward if `raise`, else behind what the user is
 /// doing (`open -g`): in Device Hub, by its id, or in `Simulator.app` where no app takes
 /// Device Hub's addresses (before Xcode 27). `Simulator.app` reads `-CurrentDeviceUDID` only
@@ -506,7 +511,7 @@ impl Core {
         if let Boot::Failed(reason) = &booted {
             // One given up on may boot all the same: none runs that nobody knows of.
             simctl.stop(udid).await.ok();
-            records::forget(record, udid);
+            records::forget_simulator(record, udid);
             self.devices_changed();
             let reason = format!("it would not boot: {reason}");
             return Err(refused(task, platform, reason));
@@ -549,7 +554,7 @@ impl Core {
                 "its simulator would not shut down, and is left running: {reason}"
             ));
         }
-        records::forget(&record, &one.id);
+        records::forget_simulator(&record, &one.id);
         None
     }
 
@@ -647,8 +652,13 @@ mod tests {
         assert_eq!(simulators.len(), 3);
         let state = |udid: &str| simulators.get(udid).map(|one| one.state.clone());
         assert!(up(state("AAAA-1").as_ref()));
+        assert!(booted(state("AAAA-1").as_ref()));
         assert!(!up(state("BBBB-2").as_ref()));
+        assert!(!booted(state("BBBB-2").as_ref()));
         assert!(!up(state("CCCC-3").as_ref()));
+        assert!(!booted(state("CCCC-3").as_ref()));
+        let booting = Some("Booting".to_string());
+        assert!(up(booting.as_ref()) && !booted(booting.as_ref()));
         assert!(simulators["BBBB-2"].is_available, "unless it says not");
         let gone = &simulators["DDDD-4"];
         assert!(!gone.is_available);
