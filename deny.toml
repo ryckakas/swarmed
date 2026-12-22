@@ -35,7 +35,8 @@ allow = ["ISC"]
 # The Device pane's pictures are written as JPEG by jpeg-encoder, whose code descends from the
 # Independent JPEG Group's and carries its licence beside MIT or Apache-2.0: permissive, on the
 # condition that what ships as a program says in its documentation that it "is based in part on the
-# work of the Independent JPEG Group". Allowed for that one crate rather than for any.
+# work of the Independent JPEG Group". README's License section says it, and must go on saying it
+# while this crate is used. Allowed for that one crate rather than for any.
 [[licenses.exceptions]]
 crate = "jpeg-encoder"
 allow = ["IJG"]
