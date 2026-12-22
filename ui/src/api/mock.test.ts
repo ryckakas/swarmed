@@ -551,6 +551,37 @@ describe("the mock's issues", () => {
         const bonsai = await api.projectIssues("bonsai-lint", { ...filter, who: "anyone" });
         expect(bonsai.sign_in).toBe("linear");
     }, 10_000);
+
+    it("matches the words typed as the core asks Jira: starts of words, a key or an address", async () => {
+        const api = createMockApi();
+        const site = "example.atlassian.net";
+        await api.projectIssueSourceSet("storefront", {
+            kind: "jira",
+            site,
+            project: "SHOP",
+            jql: null,
+        });
+        await api.trackerSignInFinish((await api.trackerSignInStart("jira")).id);
+        const keys = async (search: string) => {
+            const filter = { who: "anyone", state: "open", search, limit: 50 } as const;
+            const list = await api.projectIssues("storefront", filter);
+            return list.issues.map((issue) => issue.key);
+        };
+        expect(await keys("")).toEqual(["SHOP-101", "SHOP-98", "SHOP-95"]);
+        expect(await keys("inv")).toEqual(["SHOP-98"]);
+        expect(await keys("VAT fie")).toEqual(["SHOP-98"]);
+        expect(await keys("business")).toEqual(["SHOP-98"]);
+        // Only the start of a word: the window's own match finds this one, Jira does not.
+        expect(await keys("voice")).toEqual([]);
+        expect(await keys("vat zzqq")).toEqual([]);
+        expect(await keys("shop-98")).toEqual(["SHOP-98"]);
+        expect(await keys(` https://${site}/browse/SHOP-98?focusedCommentId=1 `)).toEqual([
+            "SHOP-98",
+        ]);
+        expect(await keys(`https://${site}/jira/browse/shop-95/`)).toEqual(["SHOP-95"]);
+        expect(await keys("https://example-labs.atlassian.net/browse/SHOP-98")).toEqual([]);
+        expect(await keys("SHOP-90")).toEqual([]);
+    }, 10_000);
 });
 
 describe("the mock's removing", () => {

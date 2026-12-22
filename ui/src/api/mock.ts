@@ -381,7 +381,11 @@ import type {
 //   (Jira's `-101` holds an attachment, written as a word; a JQL filter lists the project it
 //   names, else `OPS`'s); a Jira key that cannot be one and JQL with an `ORDER BY` are refused
 //   under the form, as the core refuses them. Linear offers Anyone's and Assigned to me, Jira
-//   Reported by me too.
+//   Reported by me too. Jira matches words typed as the core asks it: with storefront set to a
+//   Jira project, typing `voice` keeps the invoice issue (`-98`, "Add a VAT number field to the
+//   invoice address") listed after Jira's answer, which leaves it out, since the window found it
+//   itself; `inv` is found by Jira too, and the issue's key in any case or its address on the
+//   site lists it.
 // - Claude Code's memories (`mockMemories.ts`), from Memories under `/memory` in a session of a
 //   repository, or ⌘⇧K: storefront's folder is the one `/memory` named, with the index and four
 //   memories, one with no frontmatter; bonsai-lint's is worked out, and says so; fsum's is not

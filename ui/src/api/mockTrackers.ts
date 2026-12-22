@@ -9,10 +9,13 @@
 // that source's samples, keyed by its team or project; a Jira JQL filter lists the project it
 // names, else `OPS`'s. A tracker counts no comments and no total, and marks an issue the user's
 // only in a list of their own, as the core does. One Jira issue holds an attachment, which
-// Atlassian's server writes as a word.
+// Atlassian's server writes as a word. Words typed are matched as each tracker matches them:
+// Linear's as the window does (`shownIssues`), Jira's as the core asks Jira (`jql_for`), where
+// one key or an issue's address on the site picks that issue, and any other word made of
+// letters and digits has to start a word of the title or body, so `voice` finds no invoice.
 
 import { CHATS } from "../chats";
-import { shownIssues } from "../issues";
+import { addressKey, shownIssues } from "../issues";
 import type {
     Issue,
     IssueComment,
@@ -347,6 +350,49 @@ function listedOnly(detail: IssueDetail): Issue {
     return rest;
 }
 
+/** A Jira issue's key: a letter, then letters, digits or underscores, a dash and digits. */
+const ISSUE_KEY = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
+
+/** A word Jira takes as the start of words (`ephe*`): letters and digits alone. */
+const PREFIX = /^[\p{L}\p{N}]+$/u;
+
+/** The key the words `search` name on Jira site `site`: one key, or an issue's address there. */
+function jiraKey(search: string, site: string): string | null {
+    const typed = search.trim();
+    const key = ISSUE_KEY.test(typed) ? typed : addressKey(typed, site);
+    return key?.toUpperCase() ?? null;
+}
+
+/**
+ * Whether Jira picks `issue` for the words `search`, as the core asks it (`jql_for`): the words
+ * as one key, in any case, or as an issue's address on `site`, pick the issue of that key;
+ * otherwise each word of letters and digits starts a word of its title or body, case ignored,
+ * and any other word is in them.
+ */
+function jiraFinds(issue: IssueDetail, search: string, site: string): boolean {
+    const key = jiraKey(search, site);
+    if (key !== null) {
+        return issue.key === key;
+    }
+    const text = `${issue.title} ${issue.body}`.toLowerCase();
+    const starts = text.split(/[^\p{L}\p{N}]+/u);
+    const words = search
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((word) => word !== "");
+    return words.every((word) =>
+        PREFIX.test(word) ? starts.some((start) => start.startsWith(word)) : text.includes(word),
+    );
+}
+
+/** The issues of a tracker source the words `search` find, as the tracker matches them. */
+function trackerFound(source: TrackerSource, issues: IssueDetail[], search: string) {
+    if (source.kind === "linear") {
+        return shownIssues(issues, search);
+    }
+    return issues.filter((issue) => jiraFinds(issue, search, source.site));
+}
+
 /** A tracker source's issues that `filter` picks, the latest changed first. */
 function trackerList(source: TrackerSource, filter: IssueFilter): IssueList {
     const why = unlisted(source, filter);
@@ -354,14 +400,14 @@ function trackerList(source: TrackerSource, filter: IssueFilter): IssueList {
         return { issues: [], source, sign_in: null, unavailable: why, total: null };
     }
     const samples = source.kind === "linear" ? LINEAR : JIRA;
-    const issues = samples
+    const chosen = samples
         .filter((sample) => picked(sample, filter))
-        .map((sample) => ({
-            ...listedOnly(named(source, sample)),
-            assigned_to_me: filter.who === "assigned",
-            opened_by_me: filter.who === "authored",
-        }));
-    const found = shownIssues(issues, filter.search);
+        .map((sample) => named(source, sample));
+    const found = trackerFound(source, chosen, filter.search).map((detail) => ({
+        ...listedOnly(detail),
+        assigned_to_me: filter.who === "assigned",
+        opened_by_me: filter.who === "authored",
+    }));
     const latest = [...found].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     const shown = latest.slice(0, filter.limit);
     return { issues: shown, source, sign_in: null, unavailable: null, total: null };

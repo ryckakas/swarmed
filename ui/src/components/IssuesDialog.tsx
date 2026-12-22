@@ -26,6 +26,9 @@ import {
     issuesBeyond,
     issuesCloseBeside,
     issueTasks,
+    jiraSiteOf,
+    keptListed,
+    type ListRead,
     refSaid,
     STATE_CHOICES,
     searchHint,
@@ -108,7 +111,7 @@ function Issues({ target, known, onSource }: IssuesProps) {
     const [typed, setTyped] = useState("");
     const [picked, setPicked] = useState<IssueRef | null>(target.issue);
     const [choosing, setChoosing] = useState(false);
-    const { list, reading, read } = useIssueList(project, filter);
+    const { list, reading, read } = useIssueList(project, filter, typed);
     const told = useIssueSource(project, known);
     // What the list says it was asked from, else what was read of the repository.
     const source = list?.source ?? told.source;
@@ -121,7 +124,7 @@ function Issues({ target, known, onSource }: IssuesProps) {
         const timer = setTimeout(settle, PAUSE_MS);
         return () => clearTimeout(timer);
     }, [typed]);
-    const shown = list ? shownIssues(list.issues, typed) : [];
+    const shown = list ? shownIssues(list.issues, typed, jiraSiteOf(source)) : [];
     // Words typed are sent to the source once typing pauses: while it is asked or about to be, the
     // list does not say that none matches.
     const rows = issueRowsShown(list, shown.length, reading || typed !== filter.search);
@@ -681,24 +684,42 @@ function Said({ text, source }: { text: string; source: boolean }) {
     return source ? <pre className="issue-source">{text}</pre> : <UntrustedMarkdown text={text} />;
 }
 
-/** The list for `filter`, while it is read again, and a way to read it again. */
-function useIssueList(project: string, filter: IssueFilter) {
+/**
+ * The list for `filter`, while it is read again, and a way to read it again. The list is the
+ * source's last answer, kept with the filter it was read under, together with the issues of the
+ * last list read for no words that hold every word `typed` and that the answer left out
+ * (`keptListed`): a source matches words its own way, and the list never shows fewer than the
+ * window's own match.
+ */
+function useIssueList(project: string, filter: IssueFilter, typed: string) {
     const report = useStore((state) => state.report);
-    const [list, setList] = useState<IssueList | null>(null);
+    const [answer, setAnswer] = useState<ListRead | null>(null);
+    const [unsearched, setUnsearched] = useState<ListRead | null>(null);
     const [reading, setReading] = useState(true);
     const [asked, setAsked] = useState(0);
     // biome-ignore lint/correctness/useExhaustiveDependencies: asked exists to trigger a re-read
     useEffect(() => {
         let current = true;
+        const answered = (list: IssueList) => {
+            const read = { filter, list };
+            setAnswer(read);
+            if (filter.search.trim() === "") {
+                setUnsearched(read);
+            }
+        };
         setReading(true);
         api.projectIssues(project, filter)
-            .then((read) => current && setList(read))
+            .then((list) => current && answered(list))
             .catch((error: unknown) => current && report(error))
             .finally(() => current && setReading(false));
         return () => {
             current = false;
         };
     }, [project, filter, asked, report]);
+    const list = useMemo(
+        () => answer && keptListed(answer.list, unsearched, answer.filter, typed),
+        [answer, unsearched, typed],
+    );
     return { list, reading, read: () => setAsked((count) => count + 1) };
 }
 

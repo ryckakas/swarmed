@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, IssueDetail, IssueSource, Project, Session, Task } from "./api/types";
+import type {
+    Issue,
+    IssueDetail,
+    IssueFilter,
+    IssueList,
+    IssueSource,
+    Project,
+    Session,
+    Task,
+} from "./api/types";
 import { CHATS } from "./chats";
 import {
     ageOf,
@@ -21,6 +30,8 @@ import {
     issuesRepository,
     issueTasks,
     issueWhoAndWhen,
+    jiraSiteOf,
+    keptListed,
     labelTone,
     linkedIssue,
     linkRef,
@@ -98,6 +109,128 @@ describe("shownIssues", () => {
         ];
         expect(numbers(shownIssues(keyed, "eng-12"))).toEqual([12]);
         expect(numbers(shownIssues(keyed, "#14"))).toEqual([14]);
+    });
+
+    it("finds a Jira issue by its address on the source's site, as its key", () => {
+        const keyed = [
+            issue(123, "Login loops", { key: "TEAM-123" }),
+            issue(7, "Export", { key: "TEAM-7" }),
+        ];
+        const site = jiraSiteOf(JIRA);
+        expect(site).toBe(SITE);
+        const browse = `https://${SITE}/browse/TEAM-7`;
+        expect(numbers(shownIssues(keyed, browse, site))).toEqual([7]);
+        expect(numbers(shownIssues(keyed, `${browse}/`, site))).toEqual([7]);
+        const under = `HTTPS://ACME.atlassian.net/jira/browse/TEAM-123?focusedCommentId=4#c`;
+        expect(numbers(shownIssues(keyed, under, site))).toEqual([123]);
+        expect(numbers(shownIssues(keyed, `login ${under}`, site))).toEqual([123]);
+    });
+
+    it("leaves an address on another site, or not of an issue, to the source", () => {
+        const keyed = [
+            issue(123, "Login loops", { key: "TEAM-123" }),
+            issue(7, "Export", { key: "TEAM-7" }),
+        ];
+        const elsewhere = "https://other.atlassian.net/browse/TEAM-7";
+        expect(numbers(shownIssues(keyed, elsewhere, SITE))).toEqual([123, 7]);
+        const board = `https://${SITE}/jira/software/projects/TEAM/boards/1`;
+        expect(numbers(shownIssues(keyed, board, SITE))).toEqual([123, 7]);
+        // Without a Jira source, no address is anyone's issue.
+        expect(jiraSiteOf(LINEAR)).toBeNull();
+        expect(jiraSiteOf(null)).toBeNull();
+        const browse = `https://${SITE}/browse/TEAM-7`;
+        expect(numbers(shownIssues(keyed, browse, jiraSiteOf(GITHUB)))).toEqual([123, 7]);
+    });
+});
+
+describe("keptListed", () => {
+    const filter: IssueFilter = { ...FIRST_FILTER, search: "inv" };
+    const listOf = (issues: Issue[], more: Partial<IssueList> = {}): IssueList => ({
+        issues,
+        source: JIRA,
+        sign_in: null,
+        unavailable: null,
+        total: null,
+        ...more,
+    });
+    const keyed = (number: number, title: string, updated_at: string) =>
+        issue(number, title, { key: `TEAM-${number}`, updated_at });
+    const invoice = keyed(98, "Add a VAT field to the invoice address", "2026-11-23T12:00:00Z");
+    const export_ = keyed(97, "Invoice export drops VAT", "2026-11-24T12:00:00Z");
+    const checkout = keyed(101, "Checkout times out", "2026-11-25T12:00:00Z");
+    const unsearched = { filter: FIRST_FILTER, list: listOf([checkout, export_, invoice]) };
+    const keys = (list: IssueList) => list.issues.map((one) => one.key);
+
+    it("adds the window's own matches the answer left out, the latest changed first", () => {
+        // Jira matched `voice` as a whole word, finding neither, or found only one of them.
+        expect(keys(keptListed(listOf([]), unsearched, filter, "voice"))).toEqual([
+            "TEAM-97",
+            "TEAM-98",
+        ]);
+        const answer = listOf([invoice]);
+        expect(keys(keptListed(answer, unsearched, filter, "inv"))).toEqual(["TEAM-97", "TEAM-98"]);
+        // A key, or an address on the source's site, finds what the window lists by it.
+        const address = `https://${SITE}/browse/TEAM-98`;
+        expect(keys(keptListed(listOf([]), unsearched, filter, address))).toEqual(["TEAM-98"]);
+    });
+
+    it("puts an issue whose time cannot be read last", () => {
+        const unread = keyed(5, "Invoice totals", "a while ago");
+        const from = { filter: FIRST_FILTER, list: listOf([unread, export_]) };
+        expect(keys(keptListed(listOf([invoice]), from, filter, "invoice"))).toEqual([
+            "TEAM-97",
+            "TEAM-98",
+            "TEAM-5",
+        ]);
+    });
+
+    it("raises a total to what the list holds, and leaves an unknown one unknown", () => {
+        const counted = keptListed(listOf([invoice], { total: 1 }), unsearched, filter, "vat");
+        expect(counted.total).toBe(2);
+        const more = keptListed(listOf([invoice], { total: 9 }), unsearched, filter, "vat");
+        expect(more.total).toBe(9);
+        expect(keptListed(listOf([]), unsearched, filter, "vat").total).toBeNull();
+    });
+
+    it("returns the answer as it is when nothing is added", () => {
+        const answer = listOf([export_, invoice]);
+        expect(keptListed(answer, unsearched, filter, "invoice")).toBe(answer);
+        const none = listOf([]);
+        expect(keptListed(none, unsearched, filter, "nowhere")).toBe(none);
+        expect(keptListed(none, null, filter, "voice")).toBe(none);
+    });
+
+    it("adds nothing while a word is left to the source", () => {
+        const github = listOf([], { source: GITHUB, total: 0 });
+        expect(keptListed(github, unsearched, filter, "label:bug invoice")).toBe(github);
+        const elsewhere = listOf([]);
+        const address = "https://other.atlassian.net/browse/TEAM-98";
+        expect(keptListed(elsewhere, unsearched, filter, address)).toBe(elsewhere);
+    });
+
+    it("adds nothing from a list read for other issues", () => {
+        const answer = listOf([]);
+        const closed = {
+            filter: { ...FIRST_FILTER, state: "closed" as const },
+            list: unsearched.list,
+        };
+        expect(keptListed(answer, closed, filter, "voice")).toBe(answer);
+        const mine = {
+            filter: { ...FIRST_FILTER, who: "assigned" as const },
+            list: unsearched.list,
+        };
+        expect(keptListed(answer, mine, filter, "voice")).toBe(answer);
+        const fewer = { filter: { ...FIRST_FILTER, limit: 10 }, list: unsearched.list };
+        expect(keptListed(answer, fewer, filter, "voice")).toBe(answer);
+    });
+
+    it("adds nothing to, or from, a list that could not be read", () => {
+        const why = "Swarmed is not signed in to Jira: sign in to list its issues";
+        const signedOut = listOf([], { unavailable: why, sign_in: "jira" });
+        expect(keptListed(signedOut, unsearched, filter, "voice")).toBe(signedOut);
+        const unread = { filter: FIRST_FILTER, list: listOf([], { unavailable: why }) };
+        const answer = listOf([]);
+        expect(keptListed(answer, unread, filter, "voice")).toBe(answer);
     });
 });
 
