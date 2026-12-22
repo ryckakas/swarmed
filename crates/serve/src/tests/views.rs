@@ -2,14 +2,16 @@
 //! own by its policy header, framed by the UI's page alone, served only to a device still
 //! paired, and never reached with the token or reaching anything else.
 
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use swarmed_core::{AppCsp, VIEW_POLICY};
 
 use super::client::{Answer, Asked};
-use super::{Served, served};
-use crate::server::MAX_BODY_BYTES;
+use super::{Files, Served, served};
+use crate::server::{Listening, MAX_BODY_BYTES};
 
 /// What an agent's view is, in the tests.
 const DOCUMENT: &str = "<!doctype html><h3>Chart</h3><script>document.title = 'drawn';</script>";
@@ -225,7 +227,10 @@ fn an_mcp_app_is_served_under_its_own_policy_and_only_from_the_sessions_folder()
     let document = app["document"].as_str().expect("the app's file");
     let csp = json!({ "connect": ["https://api.example.com"], "resources": [], "frames": [],
                       "base_uris": [] });
-    let put = |document: &Value| json!({ "id": session, "toolUseId": "tool-app", "document": document, "csp": csp });
+    let put = |document: &Value| {
+        json!({ "id": session, "toolUseId": "tool-app",
+                "document": document, "csp": csp })
+    };
     let shown = served.ok(&token, "app_put", put(&app["document"]));
     let id = shown["id"].as_str().expect("an id");
     assert!(is_id(id), "{id}");
@@ -283,4 +288,31 @@ fn the_ui_frames_the_views_port_at_the_name_it_was_reached_by_and_says_which_por
     );
     assert!(policy.contains("frame-ancestors 'none'"), "{policy}");
     assert!(!policy.contains("frame-src 'none'"), "{policy}");
+}
+
+#[test]
+fn a_views_port_another_program_holds_keeps_the_ui_port_from_being_listened_on_too() {
+    let served = served();
+    let core = Arc::downgrade(&served.core);
+    let start = |ui: SocketAddr| {
+        served
+            .runtime
+            .block_on(async { Listening::start(&core, &[ui], Arc::new(Files)) })
+    };
+    // A loopback pair whose second port another program holds; tried again should the first
+    // be taken too, which is said otherwise.
+    let (held, ui, said) = (0..20)
+        .find_map(|_| {
+            let held = TcpListener::bind("127.0.0.1:0").expect("a port");
+            let next = held.local_addr().expect("bound").port();
+            let ui = SocketAddr::from(([127, 0, 0, 1], next.checked_sub(1)?));
+            let said = start(ui).err()?;
+            said.contains(" for agents' views")
+                .then_some((held, ui, said))
+        })
+        .expect("a free port below a held one");
+    let views = held.local_addr().expect("bound").to_string();
+    assert!(said.contains(&views), "{said}");
+    // The UI's port was let go of with it.
+    assert!(TcpListener::bind(ui).is_ok(), "{ui} is still held");
 }
