@@ -31,10 +31,17 @@
 //!   dropped. Then the finger presses where the scroll started and moves just past the slop,
 //!   and only [`GRIP`] later on by all of the scroll: a list takes a finger over on the move that
 //!   goes past its slop and scrolls nothing for that move, so a finger pressed and moved by all
-//!   of it at once, as one notch of a mouse's wheel is, would scroll nothing. The
+//!   of it at once, as one notch of a mouse's wheel is, would scroll nothing. As it presses, the
+//!   scroll keeps to one [`Axis`] until the finger lifts: up and down, unless it went more than
+//!   twice as far sideways, then sideways. A trackpad's drift then never moves the finger
+//!   sideways over a list that scrolls up and down, which would take it as a tap on a row. The
 //!   finger presses and moves only [`EDGE`] or more from the picture's edges, where gesture
 //!   navigation and the status bar would take it; a scroll that would take it nearer lifts it
 //!   there, and the scroll goes on with the finger pressed again where the pointer is.
+//! - **A known limit of the wheel:** it does what a finger's swipe would on a phone. A sideways
+//!   scroll pages a pager, and over a row of a list that scrolls only up and down it may open
+//!   the row; a scroll over a button, in a direction nothing behind it scrolls, presses the
+//!   button. The emulator can neither cancel a touch nor take a phone's wheel events.
 //! - **Keys by their DOM `KeyboardEvent.key` names**, which the emulator reads itself: the
 //!   hardware buttons as `GoBack`, `GoHome`, `AppSwitch`, `Power`, `AudioVolumeUp` and
 //!   `AudioVolumeDown`; a printable key as its character (`a`, `A`, `1`), and Shift, Control and
@@ -296,8 +303,27 @@ struct Wheel {
     at: Option<(f64, f64)>,
     /// Pressed and moved just past the slop, it waits there for [`GRIP`].
     gripping: bool,
+    /// The one way it moves, from its press to its lift.
+    axis: Option<Axis>,
     /// How many turns it was given: a lift due after an earlier one is not made.
     turns: u64,
+}
+
+/// The one way a scroll's finger moves, kept from its press to its lift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Axis {
+    UpAndDown,
+    Sideways,
+}
+
+impl Axis {
+    /// What of a scroll of `dx` and `dy` goes along it.
+    fn along(self, dx: f64, dy: f64) -> (f64, f64) {
+        match self {
+            Self::UpAndDown => (0.0, dy),
+            Self::Sideways => (dx, 0.0),
+        }
+    }
 }
 
 /// What a turn of the wheel does with its finger, as fractions of the picture.
@@ -329,6 +355,16 @@ impl Room {
     /// Whether a scroll of `dx` and `dy` goes past [`WHEEL_SLOP`].
     fn beyond(self, dx: f64, dy: f64) -> bool {
         (dx * self.sides.0).hypot(dy * self.sides.1) > WHEEL_SLOP * self.dp
+    }
+
+    /// The [`Axis`] a scroll of `dx` and `dy` keeps to: up and down, unless it goes more than
+    /// twice as far sideways.
+    fn axis(self, dx: f64, dy: f64) -> Axis {
+        if (dx * self.sides.0).abs() > 2.0 * (dy * self.sides.1).abs() {
+            Axis::Sideways
+        } else {
+            Axis::UpAndDown
+        }
     }
 
     /// `from` moved against a scroll of `dx` and `dy` by [`WHEEL_SLOP`], for a scroll
@@ -369,7 +405,8 @@ impl Wheel {
         match self.at {
             // Kept from the edges rather than lifted: the move past the slop has yet to land.
             Some(at) if self.gripping => {
-                self.at = Some(room.inside((at.0 - input.dx, at.1 - input.dy)).0);
+                let (dx, dy) = self.along(input);
+                self.at = Some(room.inside((at.0 - dx, at.1 - dy)).0);
                 return Turned::Held;
             }
             Some(at) => return self.dragged(at, input, room),
@@ -389,13 +426,22 @@ impl Wheel {
             self.gathered = Some(total);
             return Turned::Gathering;
         }
+        let axis = room.axis(total.dx, total.dy);
+        let (dx, dy) = axis.along(total.dx, total.dy);
         let (from, _) = room.inside((total.x, total.y));
-        let (grip, _) = room.inside(room.past_slop(from, total.dx, total.dy));
+        let (grip, _) = room.inside(room.past_slop(from, dx, dy));
         // On by all of the scroll from there: the move to the grip scrolls nothing.
-        let (to, _) = room.inside((grip.0 - total.dx, grip.1 - total.dy));
+        let (to, _) = room.inside((grip.0 - dx, grip.1 - dy));
         self.at = Some(to);
         self.gripping = true;
+        self.axis = Some(axis);
         Turned::Pressed(from, grip)
+    }
+
+    /// What of a turn goes along the scroll's [`Axis`].
+    fn along(&self, input: &DeviceWheel) -> (f64, f64) {
+        let axis = self.axis.unwrap_or(Axis::UpAndDown);
+        axis.along(input.dx, input.dy)
     }
 
     /// The grip is over: where the finger, still down, goes now.
@@ -406,7 +452,8 @@ impl Wheel {
 
     /// The finger, down at `at`, dragged by a turn: lifted where `room` ends.
     fn dragged(&mut self, (x, y): (f64, f64), input: &DeviceWheel, room: Room) -> Turned {
-        let (to, out) = room.inside((x - input.dx, y - input.dy));
+        let (dx, dy) = self.along(input);
+        let (to, out) = room.inside((x - dx, y - dy));
         self.at = (!out).then_some(to);
         if out {
             Turned::Lifted(to)
@@ -419,6 +466,7 @@ impl Wheel {
     fn ended(&mut self) -> Option<(f64, f64)> {
         self.gathered = None;
         self.gripping = false;
+        self.axis = None;
         self.at.take()
     }
 }
@@ -1021,6 +1069,63 @@ mod tests {
         assert!(wheel.gripped().is_some());
         let wild = DeviceWheel { dy: f64::NAN, ..up };
         assert!(matches!(wheel.turned(&wild, ROOM), Turned::Lifted(..)));
+    }
+
+    #[test]
+    fn a_scroll_keeps_to_one_axis_from_its_press_to_its_lift() {
+        // Twice as far up as sideways, in pixels: it keeps to up and down.
+        let drifting = DeviceWheel {
+            x: 0.5,
+            y: 0.5,
+            dx: 0.04,
+            dy: 0.04,
+        };
+        let mut wheel = Wheel::default();
+        let Turned::Pressed(from, grip) = wheel.turned(&drifting, ROOM) else {
+            panic!("pressed past the slop");
+        };
+        assert_eq!(from, (0.5, 0.5));
+        assert_eq!(grip.0, 0.5, "never sideways: {grip:?}");
+        assert!((grip.1 - 0.475).abs() < 1e-9, "{grip:?}");
+        // A turn sideways alone moves it nowhere, gripping or not.
+        let sideways = DeviceWheel {
+            dx: 0.1,
+            dy: 0.0,
+            ..drifting
+        };
+        assert_eq!(wheel.turned(&sideways, ROOM), Turned::Held);
+        let gripped = wheel.gripped().expect("down");
+        assert!(
+            gripped.0.to_bits() == 0.5_f64.to_bits() && (gripped.1 - 0.435).abs() < 1e-9,
+            "{gripped:?}"
+        );
+        assert_eq!(wheel.turned(&sideways, ROOM), Turned::Moved(gripped));
+        // Lifted, the next scroll chooses afresh: more than twice as far sideways, it keeps to
+        // sideways.
+        assert!(wheel.ended().is_some());
+        let across = DeviceWheel {
+            dx: 0.09,
+            dy: 0.02,
+            ..drifting
+        };
+        let Turned::Pressed(_, grip) = wheel.turned(&across, ROOM) else {
+            panic!("pressed past the slop");
+        };
+        assert!(
+            (grip.0 - 0.45).abs() < 1e-9 && grip.1.to_bits() == 0.5_f64.to_bits(),
+            "{grip:?}"
+        );
+        let up = DeviceWheel {
+            dx: 0.0,
+            dy: 0.1,
+            ..drifting
+        };
+        assert_eq!(wheel.turned(&up, ROOM), Turned::Held);
+        let gripped = wheel.gripped().expect("down");
+        assert!(
+            (gripped.0 - 0.36).abs() < 1e-9 && gripped.1.to_bits() == 0.5_f64.to_bits(),
+            "{gripped:?}"
+        );
     }
 
     #[test]
