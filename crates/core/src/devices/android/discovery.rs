@@ -42,7 +42,6 @@ pub(in crate::devices) struct Endpoint {
     /// The port, the console's plus 3000 as Swarmed starts it.
     pub(in crate::devices) port: u16,
     /// What every call sends as `authorization: Bearer <token>`. Never logged or shown.
-    #[allow(dead_code, reason = "the Device pane's gRPC link (pane.rs) sends it")]
     pub(in crate::devices) token: String,
 }
 
