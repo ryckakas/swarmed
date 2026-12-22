@@ -1,7 +1,7 @@
 // The Device pane's hooks: how the task's Android emulator stands, asking for its pictures while
 // the pane is on screen and the window shows, drawing each as it comes, and passing the user's
-// fingers, keys and scrolls on. What they decide is in `devicePane.ts`, where it is tested;
-// here it is only acted on.
+// fingers, keys and scrolls on, saying when text did not all reach it. What they decide is in
+// `devicePane.ts`, where it is tested; here it is only acted on.
 
 import {
     type ClipboardEvent,
@@ -10,6 +10,7 @@ import {
     type MouseEvent,
     type PointerEvent,
     type RefObject,
+    useCallback,
     useEffect,
     useRef,
     useState,
@@ -26,6 +27,7 @@ import {
     deviceStanding,
     type Fingers,
     frameOf,
+    leftOutNote,
     NO_FINGERS,
     type PictureSize,
     showsPictures,
@@ -40,6 +42,9 @@ const MOVE_EVERY_MS = 16;
 
 /** How long the pane waits for its size to settle before asking pictures of another. */
 const RESIZE_SETTLE_MS = 120;
+
+/** How long the pane says that text did not all reach the emulator. */
+const NOTE_MS = 6000;
 
 /** The task of the session on screen, if its Device pane is open. */
 export function useDeviceTask(): Task | null {
@@ -214,7 +219,74 @@ export function useDeviceFrames(
     }, [task, picture, shape]);
 }
 
-/** What the pointer, the wheel and the keys do on the picture, passed on to the emulator. */
+/**
+ * What the pane says for a moment when text sent to the emulator did not all reach it, since it
+ * types only plain ASCII: of the latest such text, until `NOTE_MS` after it.
+ */
+function useLeftOutNote() {
+    const [note, setNote] = useState<string | null>(null);
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    const sent = useCallback((text: string) => {
+        const said = leftOutNote(text);
+        if (said === null) {
+            return;
+        }
+        setNote(said);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setNote(null), NOTE_MS);
+    }, []);
+    return { note, sent };
+}
+
+/** A call to the emulator whose refusal says nothing new: the pane says why it has no pictures. */
+const ignore = () => {};
+
+/**
+ * What the keys, a paste and an input method's text do on the picture, passed on to the
+ * emulator, and what the pane says of text that did not all reach it.
+ */
+function useDeviceKeyboard(task: number) {
+    const leftOut = useLeftOutNote();
+    const key = (kind: "down" | "up") => (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        const { key: name, metaKey, nativeEvent } = event;
+        const input = deviceKeyOf(kind, {
+            key: name,
+            metaKey,
+            isComposing: nativeEvent.isComposing,
+            defaultPrevented: nativeEvent.defaultPrevented,
+        });
+        if (input !== null) {
+            event.preventDefault();
+            void api.deviceKey(task, input).catch(ignore);
+            if (input.down && [...name].length === 1) {
+                leftOut.sent(name);
+            }
+        }
+    };
+    const typed = (text: string) => {
+        leftOut.sent(text);
+        return text && void api.deviceText(task, text).catch(ignore);
+    };
+    const keyboard = {
+        onKeyDown: key("down"),
+        onKeyUp: key("up"),
+        onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
+            event.preventDefault();
+            typed(event.clipboardData.getData("text/plain"));
+        },
+        onCompositionEnd: (event: CompositionEvent<HTMLTextAreaElement>) => {
+            typed(event.data);
+            event.currentTarget.value = "";
+        },
+    };
+    return { keyboard, note: leftOut.note };
+}
+
+/**
+ * What the pointer, the wheel and the keys do on the picture, passed on to the emulator, and
+ * what the pane says of text that did not all reach it.
+ */
 export function useDeviceInput(
     task: number,
     screen: RefObject<HTMLDivElement | null>,
@@ -223,7 +295,7 @@ export function useDeviceInput(
 ) {
     const fingers = useRef<Fingers>(NO_FINGERS);
     const moved = useRef(new Map<number, number>());
-    const ignore = () => {};
+    const { keyboard, note } = useDeviceKeyboard(task);
     const box = (): Box => {
         const rect = screen.current?.getBoundingClientRect();
         return rect ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -267,31 +339,5 @@ export function useDeviceInput(
         },
         onContextMenu: (event: MouseEvent<HTMLDivElement>) => event.preventDefault(),
     };
-    const key = (kind: "down" | "up") => (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        const { key: name, metaKey, nativeEvent } = event;
-        const input = deviceKeyOf(kind, {
-            key: name,
-            metaKey,
-            isComposing: nativeEvent.isComposing,
-            defaultPrevented: nativeEvent.defaultPrevented,
-        });
-        if (input !== null) {
-            event.preventDefault();
-            void api.deviceKey(task, input).catch(ignore);
-        }
-    };
-    const typed = (text: string) => text && void api.deviceText(task, text).catch(ignore);
-    const keyboard = {
-        onKeyDown: key("down"),
-        onKeyUp: key("up"),
-        onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
-            event.preventDefault();
-            typed(event.clipboardData.getData("text/plain"));
-        },
-        onCompositionEnd: (event: CompositionEvent<HTMLTextAreaElement>) => {
-            typed(event.data);
-            event.currentTarget.value = "";
-        },
-    };
-    return { pointer, keyboard };
+    return { pointer, keyboard, note };
 }

@@ -3567,8 +3567,8 @@ export interface Viewport {
 
 /**
  * One finger on the picture of a task's Android emulator, in the Device pane: where, as
- * fractions of the picture as shown, and whether it presses. `id` is its slot, 0 to 9, the same
- * from its press until it lifts.
+ * fractions of the picture as shown, and whether it presses. `id` is its slot, 0 to 8 (the
+ * mouse's 0), the same from its press until it lifts; 9 is the wheel's (`DeviceWheel`).
  */
 export interface DeviceTouch {
     id: number;
@@ -3588,8 +3588,11 @@ export interface DeviceKey {
 }
 
 /**
- * A scroll of the wheel or the trackpad on the emulator's picture: where, as fractions of the
- * picture, and how far, in CSS pixels with the DOM's sign (a positive `dy` scrolls down).
+ * A scroll of the wheel or the trackpad on the emulator's picture, all as fractions of the
+ * picture as shown: where, and how far (`deltaX` and `deltaY` over its width and height, a line
+ * counted as 40 CSS pixels and a page as 800), with the DOM's sign: a positive `dy` scrolls the
+ * content down. Phones drop the emulator's wheel, so the core drags a finger that far in slot 9,
+ * lifting it 150 ms after the last.
  */
 export interface DeviceWheel {
     x: number;
@@ -3605,7 +3608,10 @@ export type DeviceEvent =
           task_id: number;
           /** A JPEG, in base64. */
           data: string;
-          /** The picture's size, in its own pixels. */
+          /**
+           * The picture's size, in its own pixels as the emulator sent it: at most the room asked
+           * for times its scale, in the device's shape (turned with it).
+           */
           width: number;
           height: number;
       }

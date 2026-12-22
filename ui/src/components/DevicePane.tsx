@@ -310,7 +310,8 @@ function InItsWindow({ again }: { again: Restart }) {
 /**
  * The emulator's screen, in its own shape, as large as the stage allows: a skeleton holds its
  * room while it boots and until its first picture, then its pictures are drawn over it, and the
- * pointer, the wheel and the keys act on it. A press takes the keyboard for it.
+ * pointer, the wheel and the keys act on it. A press takes the keyboard for it. Text that did
+ * not all reach it, which types only plain ASCII, is said for a moment over its top.
  */
 function Screen(props: { task: number; running: boolean; pictures: Pictures }) {
     const { task, running, pictures } = props;
@@ -336,6 +337,9 @@ function Screen(props: { task: number; running: boolean; pictures: Pictures }) {
             ) : (
                 <p className="device-booting">Booting…</p>
             )}
+            <p className="device-note" role="status">
+                {input.note}
+            </p>
             {pictures.problem && (
                 <div className="device-problem" role="alert">
                     <p className="device-problem-said">{pictures.problem}</p>

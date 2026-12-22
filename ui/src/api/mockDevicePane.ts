@@ -1,11 +1,14 @@
 // The Device pane in the sample data, as the core runs it (`devices/pane.rs`): the tasks' Android
 // emulators drawn as a made-up phone on a canvas, sent as JPEG pictures at the room the pane
-// asks for, and only between `deviceShow` and `deviceHide`. The phone answers as one would: a
-// tap on a home screen tile opens its app, with a ripple where the finger pressed; an app's
-// field takes the keys and what is pasted, shows a keyboard whose keys type too, and filters
-// its list, which a swipe or the wheel scrolls; Back closes the keyboard, then the app; Home goes
-// home; Recent apps lists those opened, newest first; Power turns the screen off and on; and the
-// volume buttons show its level for a moment. What it says it refuses as the core does: a task
+// asks for, never larger than the phone's own screen, and only between `deviceShow` and
+// `deviceHide`. The phone answers as one would: a tap on a home screen tile opens its app, with a
+// ripple where the finger pressed; an app's field takes the keys and what is pasted, shows a
+// keyboard whose keys type too, and filters its list, which a swipe scrolls; Back closes the
+// keyboard, then the app; Home goes home; Recent apps lists those opened, newest first; Power
+// turns the screen off and on; and the volume buttons show its level for a moment. As the core
+// does, it types only plain ASCII, dropping the rest, and takes the wheel as a finger dragged in
+// slot 9, lifted `WHEEL_LIFT_MS` after the last scroll, since phones drop the emulator's wheel:
+// a scroll shorter than a tap's slop taps. What it says it refuses as the core does: a task
 // whose emulator does not run, and one that runs in a window of its own. An agent's
 // `show_browser` for the emulator in pane display opens the pane (`asked`). Where there is no
 // canvas, as in the tests, the sample screenshot stands in for each picture.
@@ -47,8 +50,9 @@ const SLOP = 36;
 const RIPPLE_MS = 400;
 const VOLUME_MS = 1500;
 
-/** How far the wheel scrolls the phone's list per CSS pixel, as a pane of a phone's width does. */
-const WHEEL_SCALE = 2.5;
+/** The slot of the finger the wheel drags, and how long after its last scroll it lifts. */
+const WHEEL_FINGER = 9;
+const WHEEL_LIFT_MS = 150;
 
 /** The keyboard's rows, the last its space bar; `⌫` deletes. */
 const KEY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm⌫", " "];
@@ -253,6 +257,17 @@ function typedInto(phone: Phone, text: string) {
     phone.scroll = 0;
 }
 
+/**
+ * Text sent to the phone, typed as the emulator types it, on a US keyboard: plain ASCII alone,
+ * the rest dropped; nothing at all when none of it is.
+ */
+function typedText(phone: Phone, text: string) {
+    const ascii = [...text].filter((character) => (character.codePointAt(0) ?? 0) <= 0x7f);
+    if (ascii.length > 0) {
+        typedInto(phone, ascii.join(""));
+    }
+}
+
 /** What a tap does in the open app: its keyboard, its field, its back arrow. */
 function tappedInApp(phone: Phone, point: { x: number; y: number }) {
     const key = phone.focused ? keyAt(point) : null;
@@ -347,7 +362,7 @@ function keyed(phone: Phone, input: DeviceKey) {
     if (act) {
         act(phone);
     } else if (phone.on && [...input.key].length === 1) {
-        typedInto(phone, input.key);
+        typedText(phone, input.key);
     }
 }
 
@@ -364,6 +379,7 @@ export class MockDevicePane {
     private shown = new Map<number, Viewport>();
     private listeners = new Set<(event: DeviceEvent) => void>();
     private redraws = new Map<number, ReturnType<typeof setTimeout>>();
+    private wheelLifts = new Map<number, ReturnType<typeof setTimeout>>();
 
     constructor(private devices: MockDevices) {}
 
@@ -392,6 +408,8 @@ export class MockDevicePane {
         this.shown.delete(task);
         clearTimeout(this.redraws.get(task));
         this.redraws.delete(task);
+        clearTimeout(this.wheelLifts.get(task));
+        this.wheelLifts.delete(task);
     }
 
     /** The task's phone, refused as the core refuses it: one that does not run, or windowed. */
@@ -444,14 +462,45 @@ export class MockDevicePane {
     }
 
     text(id: number, text: string) {
-        this.act(id, (phone) => phone.on && typedInto(phone, text));
+        this.act(id, (phone) => phone.on && typedText(phone, text));
     }
 
+    /**
+     * A scroll, as the core passes it on: the wheel's finger pressed where it is at the first,
+     * dragged against each scroll (up for content to come up from below), lifted a moment after
+     * the last.
+     */
     wheel(id: number, input: DeviceWheel) {
-        this.act(
+        this.act(id, (phone) => {
+            if (!phone.on) {
+                return;
+            }
+            const held = phone.fingers.get(WHEEL_FINGER);
+            const from = held ? { x: held.x / PHONE.width, y: held.y / PHONE.height } : input;
+            if (held === undefined) {
+                touched(phone, { id: WHEEL_FINGER, x: input.x, y: input.y, down: true });
+            }
+            const to = { x: edged(from.x - input.dx), y: edged(from.y - input.dy) };
+            touched(phone, { id: WHEEL_FINGER, ...to, down: true });
+        });
+        clearTimeout(this.wheelLifts.get(id));
+        this.wheelLifts.set(
             id,
-            (phone) => phone.on && phone.view === "app" && scrolled(phone, input.dy * WHEEL_SCALE),
+            setTimeout(() => this.wheelLifted(id), WHEEL_LIFT_MS),
         );
+    }
+
+    /** The wheel's finger lifted where it was dragged to, if the emulator still runs. */
+    private wheelLifted(id: number) {
+        this.wheelLifts.delete(id);
+        const phone = this.phones.get(id);
+        const held = phone?.fingers.get(WHEEL_FINGER);
+        if (phone === undefined || held === undefined) {
+            return;
+        }
+        const at = { x: held.x / PHONE.width, y: held.y / PHONE.height };
+        touched(phone, { id: WHEEL_FINGER, ...at, down: false });
+        this.draw(id, phone);
     }
 
     /**
@@ -476,10 +525,19 @@ export class MockDevicePane {
     }
 }
 
-/** The picture's size for a pane's room: the phone whole, at the screen's density. */
+/** A fraction of the phone's screen kept to it: a finger dragged off it stays at its edge. */
+function edged(fraction: number): number {
+    return Math.min(1, Math.max(0, fraction));
+}
+
+/**
+ * The picture's size for a pane's room, in its own pixels: the phone whole, at the screen's
+ * density, and never larger than its own screen.
+ */
 function pictureSize(viewport: Viewport): { width: number; height: number } {
     const scale = Math.max(1, viewport.scale);
     const fit = Math.min(
+        1,
         (viewport.width * scale) / PHONE.width,
         (viewport.height * scale) / PHONE.height,
     );

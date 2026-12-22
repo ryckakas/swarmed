@@ -1,7 +1,7 @@
 // The Device pane's logic (`DevicePane.tsx`): where on the task's Android emulator a press on
 // its picture lands, which finger it is, which keys go to the emulator and which stay the
-// window's, how a scroll is passed on, how the pane stands, and when it opens by itself. Pure,
-// so it can be tested.
+// window's, how a scroll is passed on, what text cannot reach it, how the pane stands, and when
+// it opens by itself. Pure, so it can be tested.
 
 import type {
     AndroidDisplay,
@@ -21,7 +21,10 @@ import type { WidthLimits } from "./resize";
  */
 export const DEVICE_WIDTH: WidthLimits = { initial: 400, min: 280, max: 1600 };
 
-/** A picture's size, in its own pixels: only its shape counts here. */
+/**
+ * A picture's size, in its own pixels as the emulator sent it (at most the room asked for times
+ * the screen's density): only its shape counts here, since it is drawn fitted to its room.
+ */
 export interface PictureSize {
     width: number;
     height: number;
@@ -60,10 +63,14 @@ export interface Fraction {
     y: number;
 }
 
+/** `part` as a fraction of `whole`, rounded to a ten-thousandth. */
+function fractionOf(part: number, whole: number): number {
+    return Math.round((whole > 0 ? part / whole : 0) * 10_000) / 10_000;
+}
+
 /** One fraction of the picture, rounded to a ten-thousandth and kept between 0 and 1. */
 function within(part: number, whole: number): number {
-    const fraction = whole > 0 ? part / whole : 0;
-    return Math.round(Math.min(1, Math.max(0, fraction)) * 10_000) / 10_000;
+    return fractionOf(Math.min(whole, Math.max(0, part)), whole);
 }
 
 /**
@@ -88,8 +95,12 @@ export function fractionAt(
     return { x: within(x, drawn.width), y: within(y, drawn.height) };
 }
 
-/** How many fingers the emulator takes at once, each in a slot of its own (0 to 9). */
-export const FINGERS = 10;
+/**
+ * How many fingers the pane presses with at once, each in a slot of its own (0 to 8, the mouse
+ * on 0 when it is the only pointer, as on a Mac). The emulator's tenth, 9, is the wheel's: the
+ * core scrolls by dragging a finger there (`wheelOf`).
+ */
+export const FINGERS = 9;
 
 /** The fingers on the picture: each pointer pressed, by its id, with its slot. */
 export type Fingers = ReadonlyMap<number, number>;
@@ -179,8 +190,10 @@ const LINE = 40;
 const PAGE = 800;
 
 /**
- * A scroll of the wheel or the trackpad on the picture as the emulator takes it: where, and how
- * far in CSS pixels; `null` beside the picture.
+ * A scroll of the wheel or the trackpad on the picture as the emulator takes it, all as
+ * fractions of the picture as shown: where, and how far, with the DOM's sign (a positive `dy`
+ * scrolls the content down, as in a browser). Phones drop the emulator's own wheel, so the core
+ * drags a finger (slot 9) that far instead. `null` beside the picture.
  */
 export function wheelOf(event: WheelLike, box: Box, picture: PictureSize): DeviceWheel | null {
     const at = fractionAt(event.clientX, event.clientY, box, picture);
@@ -188,7 +201,27 @@ export function wheelOf(event: WheelLike, box: Box, picture: PictureSize): Devic
         return null;
     }
     const unit = [1, LINE, PAGE][event.deltaMode] ?? 1;
-    return { ...at, dx: event.deltaX * unit, dy: event.deltaY * unit };
+    const drawn = pictureIn(box, picture);
+    return {
+        ...at,
+        dx: fractionOf(event.deltaX * unit, drawn.width),
+        dy: fractionOf(event.deltaY * unit, drawn.height),
+    };
+}
+
+/**
+ * What of `text` does not reach the emulator, which types only plain ASCII, as a US keyboard
+ * has it: each other character once, in the order it came; empty when all of it reaches it.
+ */
+export function leftOut(text: string): string {
+    const beyond = [...text].filter((character) => (character.codePointAt(0) ?? 0) > 0x7f);
+    return [...new Set(beyond)].join("");
+}
+
+/** What the pane says when text sent to the emulator did not all reach it; `null` if it did. */
+export function leftOutNote(text: string): string | null {
+    const out = leftOut(text);
+    return out === "" ? null : `Only plain ASCII text reaches the emulator: “${out}” did not.`;
 }
 
 /** The emulator's buttons, by the key the core takes for each, in the order the pane has them. */

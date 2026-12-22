@@ -11,6 +11,8 @@ import {
     type Fingers,
     fractionAt,
     frameOf,
+    leftOut,
+    leftOutNote,
     NO_FINGERS,
     PHONE_SHAPE,
     pictureIn,
@@ -113,13 +115,16 @@ describe("touchOf", () => {
         });
     });
 
-    it("gives each finger the lowest slot free, and none past ten", () => {
+    it("gives each finger the lowest slot free, and none past 8: 9 is the wheel's", () => {
         const first = touchOf("down", 11, at(200, 250), where, NO_FINGERS);
         const second = touchOf("down", 12, at(200, 250), where, first.fingers);
         expect(second.touch?.id).toBe(1);
         const lifted = touchOf("up", 11, at(200, 250), where, second.fingers);
         const third = touchOf("down", 13, at(200, 250), where, lifted.fingers);
         expect(third.touch?.id).toBe(0);
+        expect(FINGERS).toBe(9);
+        const eight: Fingers = new Map([...Array(8).keys()].map((slot) => [slot, slot]));
+        expect(touchOf("down", 98, at(200, 250), where, eight).touch?.id).toBe(8);
         const full: Fingers = new Map([...Array(FINGERS).keys()].map((slot) => [slot, slot]));
         expect(touchOf("down", 99, at(200, 250), where, full).touch).toBeNull();
     });
@@ -175,14 +180,34 @@ describe("wheelOf", () => {
         shiftKey: false,
     });
 
-    it("passes a scroll on where it is, in CSS pixels, lines and pages counted", () => {
-        expect(wheelOf(wheel(0), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 1, dy: -2 });
-        expect(wheelOf(wheel(1), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 40, dy: -80 });
-        expect(wheelOf(wheel(2), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 800, dy: -1600 });
+    it("passes a scroll on where it is, all as fractions of the picture, lines and pages counted", () => {
+        expect(wheelOf(wheel(0), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 0.005, dy: -0.005 });
+        expect(wheelOf(wheel(1), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 0.2, dy: -0.2 });
+        expect(wheelOf(wheel(2), box, same)).toEqual({ x: 0.5, y: 0.5, dx: 4, dy: -4 });
+    });
+
+    it("measures how far by the picture drawn, not by its box", () => {
+        const drawn = { ...wheel(1, 150), clientY: 150 };
+        expect(wheelOf(drawn, wide, tall)).toEqual({ x: 0.5, y: 0.5, dx: 0.2667, dy: -0.2667 });
     });
 
     it("passes nothing on beside the picture", () => {
         expect(wheelOf(wheel(0, 10), { ...wide, top: 250 - 150 }, tall)).toBeNull();
+    });
+});
+
+describe("leftOut", () => {
+    it("is nothing for plain ASCII, the keys a US keyboard types", () => {
+        expect(leftOut("Wool coat, 189 EUR!\n\t~`{}")).toBe("");
+        expect(leftOutNote("plain")).toBeNull();
+    });
+
+    it("is every other character once, in the order it came", () => {
+        expect(leftOut("Grüße aus Köln, 19 €")).toBe("üßö€");
+        expect(leftOut("😀 ok 😀")).toBe("😀");
+        expect(leftOutNote("Café")).toBe(
+            "Only plain ASCII text reaches the emulator: “é” did not.",
+        );
     });
 });
 

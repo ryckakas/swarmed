@@ -1174,9 +1174,12 @@ export interface Api {
     deviceTouch(taskId: number, input: DeviceTouch): Promise<void>;
     /** A key on the emulator's picture, or one of its buttons, passed on to it. */
     deviceKey(taskId: number, input: DeviceKey): Promise<void>;
-    /** Text pasted or composed on the emulator's picture, typed into it. */
+    /**
+     * Text pasted or composed on the emulator's picture, typed into it as on a US keyboard: only
+     * plain ASCII reaches it, the emulator drops the rest.
+     */
     deviceText(taskId: number, text: string): Promise<void>;
-    /** A scroll on the emulator's picture, passed on to it. */
+    /** A scroll on the emulator's picture, passed on to it as a finger's drag. */
     deviceWheel(taskId: number, input: DeviceWheel): Promise<void>;
     /** Calls `listener` for the pictures of every task's emulator shown, and agents' asking. */
     onDeviceEvent(listener: (event: DeviceEvent) => void): Promise<Unsubscribe>;

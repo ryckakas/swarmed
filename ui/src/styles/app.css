@@ -17972,6 +17972,31 @@ span.device-badge:hover {
     outline-offset: 2px;
 }
 
+/*
+ * That text did not all reach the emulator, which types only plain ASCII: for a moment, over the
+ * screen's top, taking no room and no pointer from it. Kept in the page while empty, so that it
+ * is read out as it changes.
+ */
+.device-note {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    left: var(--space-2);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.device-note:empty {
+    display: none;
+}
+
 /* Why the core gave no pictures, over the screen's foot, with a way to ask again. */
 .device-problem {
     position: absolute;

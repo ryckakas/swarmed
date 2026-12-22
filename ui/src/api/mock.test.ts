@@ -1721,7 +1721,7 @@ describe("the mock's devices", () => {
         await api.deviceTouch(shop.id, { id: 0, x: 0.5, y: 0.5, down: false });
         await api.deviceKey(shop.id, { key: "GoHome", down: true });
         await api.deviceText(shop.id, "linen");
-        await api.deviceWheel(shop.id, { x: 0.5, y: 0.5, dx: 0, dy: 40 });
+        await api.deviceWheel(shop.id, { x: 0.5, y: 0.5, dx: 0, dy: 0.05 });
         expect(frames.length).toBe(6);
         await api.deviceHide(shop.id);
         await api.deviceKey(shop.id, { key: "GoHome", down: false });
@@ -1739,6 +1739,43 @@ describe("the mock's devices", () => {
         await expect(api.deviceTouch(idle.id, { id: 0, x: 0, y: 0, down: true })).rejects.toThrow(
             "it is not running",
         );
+    });
+
+    it("send pictures in their own pixels: the room times its scale, never past the phone's", async () => {
+        const api = createMockApi();
+        const sizes: [number, number][] = [];
+        await api.onDeviceEvent(
+            (event) => event.kind === "frame" && sizes.push([event.width, event.height]),
+        );
+        const shop = await named(api, "shop-142");
+        await api.deviceShow(shop.id, { width: 360, height: 800, scale: 2 });
+        await api.deviceShow(shop.id, { width: 1000, height: 3000, scale: 2 });
+        expect(sizes).toEqual([
+            [720, 1600],
+            [1080, 2400],
+        ]);
+    });
+
+    it("take the wheel as a finger dragged, lifted 150 ms after the last scroll", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const frames: number[] = [];
+        await api.onDeviceEvent((event) => event.kind === "frame" && frames.push(event.task_id));
+        const shop = await named(api, "shop-142");
+        await api.deviceShow(shop.id, { width: 360, height: 800, scale: 1 });
+        await vi.advanceTimersByTimeAsync(1000);
+        const scroll = { x: 0.5, y: 0.6, dx: 0, dy: 0.01 };
+        // Held while it scrolls, past the ripple of its press.
+        for (let at = 0; at < 6; at += 1) {
+            await api.deviceWheel(shop.id, scroll);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        await api.deviceWheel(shop.id, scroll);
+        const drawn = frames.length;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(frames.length).toBe(drawn);
+        await vi.advanceTimersByTimeAsync(60);
+        expect(frames.length).toBeGreaterThan(drawn);
     });
 
     it("stop the pictures of an emulator that stops", async () => {
