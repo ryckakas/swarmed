@@ -120,14 +120,24 @@ fn record(fx: &common::Fixture, task: i64) -> PathBuf {
     records.join(format!("{task}-ios"))
 }
 
-/// The UDID the task's record names, once it is written, a few seconds at most.
+/// The UDID the task's record names, once it names one, a few seconds at most: while the
+/// simulator is being made, it says `making` alone.
 async fn recorded(path: &Path) -> String {
     let until = Instant::now() + Duration::from_secs(5);
-    while !path.exists() && Instant::now() < until {
+    loop {
+        let udid = udid_in(path);
+        if udid.is_some() || Instant::now() >= until {
+            return udid.expect("a UDID written down");
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let written = std::fs::read_to_string(path).expect("written down");
-    written.lines().next().expect("a UDID").trim().to_string()
+}
+
+/// The UDID the record at `path` names, if it names one yet.
+fn udid_in(path: &Path) -> Option<String> {
+    let written = std::fs::read_to_string(path).ok()?;
+    let first = written.lines().next()?.trim();
+    (!first.is_empty() && first != "making").then(|| first.to_string())
 }
 
 /// Waits, a few seconds at most, until the stand-in has been asked `command` `times` times.
