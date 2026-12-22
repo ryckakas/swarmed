@@ -9,9 +9,10 @@
 //!   and MCP apps at the next ([`remote_views_port`]), an origin of their own: `swarmed-serve`
 //!   listens on both or on neither, and Settings lists both ([`RemoteStatus::views_port`]).
 //! - **Loopback and the tailnet, nothing else.** The server listens on `127.0.0.1` always, and
-//!   on the Mac's Tailscale address when it has one ([`remote_bind_addresses`]); never on
+//!   on the Mac's Tailscale address when it has one ([`Core::remote_addresses`]); never on
 //!   `0.0.0.0` or another interface. Tailscale encrypts what crosses the tailnet, so the token
-//!   never crosses a network in the clear; a plain LAN would carry it so, and is refused.
+//!   never crosses a network in the clear; a plain LAN would carry it so, and is refused. A
+//!   test pins it to loopback ([`Core::set_remote_loopback_only`]), and Tailscale is not asked.
 //! - **The Tailscale address is Tailscale's word.** It is what the user's `tailscale ip -4`
 //!   prints, found on the `PATH` of the user's shell (`shellenv.rs`), or else in the Mac app's
 //!   bundle at [`TAILSCALE_APP`]. It is taken only inside `100.64.0.0/10`, the range tailnet
@@ -26,8 +27,9 @@
 //! - **One server, the house's.** Only the Swarmed that keeps house serves (`presence.rs`), the
 //!   app or `swarmed serve`: an agent started from a paired browser is then never "elsewhere"
 //!   for the window (`claim_run`). Any other says [`RemoteStatus::elsewhere`] when the house is
-//!   held by another process. The server says why it could not listen through
-//!   [`Core::remote_problem_set`], and the status passes that on.
+//!   held by another process. The server says whether it listens
+//!   ([`Core::remote_listening_set`], read as [`Core::remote_serving`]) and why it could not
+//!   ([`Core::remote_problem_set`]), and the status passes the problem on.
 //! - **A change of the server's problem is told**, as a configuration event of kind
 //!   `remote_access` on session id 0, so that Settings, which shows the status, reads it again:
 //!   a port another program holds is said there as soon as the server finds it.
@@ -36,6 +38,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -271,9 +274,28 @@ fn bind_addresses(port: u16, tailscale: Option<Ipv4Addr>) -> Vec<SocketAddr> {
         .collect()
 }
 
-/// Why the server could not listen, as it last said, for the status to pass on.
+/// Whether the remote access server serves, as it last said ([`Core::remote_serving`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteServing {
+    /// It is not wanted here, or has not tried to listen since it was.
+    Idle,
+    /// It listens.
+    Listening,
+    /// It tried and could not listen: [`RemoteStatus::problem`] says why, and it tries again
+    /// at its next look.
+    CouldNot,
+}
+
+/// What the remote access server last said of itself, for the status to pass on.
 #[derive(Debug, Default)]
-pub(crate) struct RemoteProblem(Mutex<Option<String>>);
+pub(crate) struct RemoteServer {
+    /// Why it could not listen, if it could not.
+    problem: Mutex<Option<String>>,
+    /// Whether it listens.
+    listening: AtomicBool,
+    /// Whether it listens on loopback alone and Tailscale is never asked, as a test has it.
+    loopback_only: bool,
+}
 
 impl Core {
     /// Whether Swarmed can be reached from another device, at which addresses, and what is in
@@ -290,12 +312,17 @@ impl Core {
                 Some(format!("The settings could not be read: {error}")),
             ),
         };
-        let tailnet = tailnet();
+        // Pinned to loopback, it says what it would with no Tailscale on the machine.
+        let tailnet = if self.remote_server.loopback_only {
+            Tailnet::NoCommand
+        } else {
+            tailnet()
+        };
         let addresses = bind_addresses(port, tailnet.address())
             .into_iter()
             .map(|address| format!("http://{address}"))
             .collect();
-        let server = lock(&self.remote_problem.0).clone();
+        let server = lock(&self.remote_server.problem).clone();
         RemoteStatus {
             on,
             port,
@@ -314,7 +341,7 @@ impl Core {
     /// session id 0, so that Settings reads the status again; the same problem said again
     /// publishes nothing, and the server says it at every look.
     pub fn remote_problem_set(&self, problem: Option<String>) {
-        let mut held = lock(&self.remote_problem.0);
+        let mut held = lock(&self.remote_server.problem);
         if *held == problem {
             return;
         }
@@ -322,6 +349,47 @@ impl Core {
         drop(held);
         let kind = REMOTE_CHANGED.to_string();
         self.live.publish_apart(AgentEvent::ConfigChanged { kind });
+    }
+
+    /// Says whether the server listens, before it says its problem
+    /// ([`Core::remote_problem_set`]). For the server alone; the status does not change, so
+    /// nothing is published.
+    pub fn remote_listening_set(&self, listening: bool) {
+        self.remote_server
+            .listening
+            .store(listening, Ordering::Relaxed);
+    }
+
+    /// Whether the server serves, as it last said: listening, could not, or neither, as when
+    /// it is not wanted here or has not tried since it was. `swarmed serve` says how it stands
+    /// by it.
+    #[must_use]
+    pub fn remote_serving(&self) -> RemoteServing {
+        if self.remote_server.listening.load(Ordering::Relaxed) {
+            RemoteServing::Listening
+        } else if lock(&self.remote_server.problem).is_some() {
+            RemoteServing::CouldNot
+        } else {
+            RemoteServing::Idle
+        }
+    }
+
+    /// The addresses remote access listens on at `port`: [`remote_bind_addresses`]'s, or
+    /// loopback alone, without asking Tailscale, once [`Core::set_remote_loopback_only`] was
+    /// called. Blocks while Tailscale is asked, as that does.
+    #[must_use]
+    pub fn remote_addresses(&self, port: u16) -> Vec<SocketAddr> {
+        if self.remote_server.loopback_only {
+            return bind_addresses(port, None);
+        }
+        remote_bind_addresses(port)
+    }
+
+    /// Pins remote access to loopback: [`Core::remote_addresses`] and [`Core::remote_status`]
+    /// never ask Tailscale, and nothing listens on a tailnet address. For tests, which must not
+    /// reach the machine's tailnet.
+    pub fn set_remote_loopback_only(&mut self) {
+        self.remote_server.loopback_only = true;
     }
 }
 

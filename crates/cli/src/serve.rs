@@ -1,7 +1,8 @@
 //! `swarmed serve`: remote access with no app open, for a machine with no window (#714).
 //!
 //! It serves what the app serves to a paired browser (`swarmed-serve`), and runs the house's
-//! followers the app runs, in the foreground until Ctrl-C or, on Unix, SIGTERM. In order:
+//! followers the app runs, in the foreground until Ctrl-C or, on Unix, SIGTERM or SIGHUP. In
+//! order:
 //!
 //! - **Refused in an agent's shell**, as pairing is (`pairing.rs`): a paired device reads every
 //!   conversation and answers permission requests.
@@ -14,20 +15,26 @@
 //! - **The setting stays the one switch.** `remote_access` is turned on, and said so, if it was
 //!   off. Turned off anywhere afterwards, nothing is served until it is on again, and `serve`
 //!   says so; it stays on after `serve` ends.
-//! - **A front end that stays, without a window** (`Core::arrive_without_window`): first on the
-//!   data, it keeps house; beside an app that keeps house, it waits, serves nothing and takes
-//!   the house once the app quits. It shows no notices, so an app that keeps house beside it
-//!   shows those of its agents.
+//! - **A front end that stays, without a window** (`Core::set_stays`, in `main.rs`, and
+//!   `Core::arrive_without_window`): first on the data, it keeps house; beside an app that
+//!   keeps house, it waits, serves nothing and takes the house once the app quits. A session
+//!   it runs may start a task. It shows no notices, so an app that keeps house beside it shows
+//!   those of its agents, and starts no interactive helper, having no window to show its
+//!   terminal in.
 //! - **What the app spawns, minus the window's own**: the session tools, `follow_others`, the
 //!   house's followers (continuations, schedules, watches, pull requests, putting away, the
 //!   tasks' browsers and devices), the server, and Remote Control resumed. No inbox, Dock,
 //!   updates, notifications, menus, or terminal and browser forwarding.
 //! - **It says how it stands** each time that changes, looking every [`LOOK_EVERY`]: serving
-//!   and where, another Swarmed keeping house, or the setting off, then any problem as the
-//!   status says it. The first look waits one [`LOOK_EVERY`], so that the server has tried to
-//!   listen. Nothing of what passes through the server is printed, as it logs nothing.
+//!   and where once the server listens (`Core::remote_serving`), on but not served when it
+//!   could not listen, another Swarmed keeping house, or the setting off, then any problem as
+//!   the status says it. Nothing is said while the server has yet to try. Nothing of what
+//!   passes through the server is printed, as it logs nothing.
 //! - **Ending** leaves as the app does (`Core::leave`): every stack, browser and device if this
-//!   process kept house, otherwise only what it started.
+//!   process kept house, otherwise only what it started. SIGHUP ends it too, so closing its
+//!   terminal or ssh session leaves cleanly, and `nohup` does not keep it: to run it in the
+//!   background, launchd, systemd, tmux or screen does. A second Ctrl-C, SIGTERM or SIGHUP
+//!   while it leaves ends the process at once.
 
 use std::io::IsTerminal;
 use std::sync::Arc;
@@ -35,10 +42,11 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    Core, RemoteStatus, Settings, follow_browsers, follow_devices, follow_others, follow_pulls,
-    follow_put_away, follow_resets, follow_schedules, follow_watches,
+    Core, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices, follow_others,
+    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
 };
 use swarmed_serve::{Assets, LOOK_EVERY, follow_remote};
+use tokio::time::MissedTickBehavior;
 
 use crate::{aside, pairing, say};
 
@@ -64,7 +72,28 @@ const ELSEWHERE: &str = "Another Swarmed keeps house on this data and serves in 
 /// Said while the setting is off.
 const OFF: &str = "Remote access is off: serving nothing until it is on again.";
 
-/// Serves remote access until Ctrl-C or SIGTERM, keeping house when this process is first.
+/// Said while the setting is on and this Swarmed keeps house, but the server could not listen.
+const NOT_SERVED: &str = "Remote access is on, but nothing is served: listening is tried again \
+                          every few seconds.";
+
+/// Said once it is told to end, as it leaves.
+const LEAVING: &str = "Ending: stopping what this Swarmed runs. A second Ctrl-C ends it at once.";
+
+/// Said when a second signal ended it before it had left.
+const CUT: &str = "Ended at once, without waiting: a stack, browser or device being stopped \
+                   may still run.";
+
+/// How serving ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Ended {
+    /// It left as the app does.
+    Left,
+    /// A second signal came while it left.
+    Cut,
+}
+
+/// Serves remote access until Ctrl-C, SIGTERM or SIGHUP, keeping house when this process is
+/// first.
 pub(crate) async fn run(core: Arc<Core>) -> Result<()> {
     pairing::by_the_user_here("serves remote access")?;
     if !has_ui() {
@@ -75,21 +104,39 @@ pub(crate) async fn run(core: Arc<Core>) -> Result<()> {
     if !std::io::stdin().is_terminal() {
         swarmed_core::learn_shell_path();
     }
-    serve_until(core, Arc::new(EmbeddedUi), ended(), say).await
+    if serve_until(core, Arc::new(EmbeddedUi), ended, say).await? == Ended::Cut {
+        aside(CUT);
+        cut_short();
+    }
+    Ok(())
 }
 
-/// Whether the window's files were built into this command.
+/// Ends the process now. Returning would wait: the runtime waits for blocking work still
+/// going as it is dropped, such as a stack being stopped.
+#[expect(
+    clippy::exit,
+    reason = "a second signal asks to end at once, without what is left of leaving"
+)]
+fn cut_short() -> ! {
+    std::process::exit(1)
+}
+
+/// Whether the window's files were built into this command: a root page with something in it,
+/// not the empty one a build without the UI is given to compile (AGENTS.md).
 fn has_ui() -> bool {
-    FILES.iter().any(|(path, _)| *path == INDEX)
+    FILES
+        .iter()
+        .any(|(path, bytes)| *path == INDEX && !bytes.is_empty())
 }
 
-/// Serves until `stop` is done, telling how it stands with `tell`, then leaves.
-async fn serve_until(
+/// Serves until the first of `ending()` is done, telling how it stands with `tell`, then
+/// leaves, unless the next is done first.
+async fn serve_until<F: Future<Output = ()>>(
     core: Arc<Core>,
     assets: Arc<dyn Assets>,
-    stop: impl Future<Output = ()>,
+    ending: impl Fn() -> F,
     tell: impl Fn(&str),
-) -> Result<()> {
+) -> Result<Ended> {
     switched_on(&core, &tell)?;
     core.arrive_without_window()?;
     // Bound before any session starts and is given its helper environment.
@@ -97,9 +144,14 @@ async fn serve_until(
         aside(&format!("Could not start session tools: {error}"));
     }
     spawn_followers(&core, assets);
-    told_until(&core, stop, &tell).await;
-    core.leave().await;
-    Ok(())
+    told_until(&core, ending(), &tell).await;
+    tell(LEAVING);
+    // An ending that has come already cuts it short before anything is stopped.
+    tokio::select! {
+        biased;
+        () = ending() => Ok(Ended::Cut),
+        () = core.leave() => Ok(Ended::Left),
+    }
 }
 
 /// Turns remote access on if it is off, and says so.
@@ -140,6 +192,8 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
     let mut stop = std::pin::pin!(stop);
     let first = tokio::time::Instant::now() + LOOK_EVERY;
     let mut looks = tokio::time::interval_at(first, LOOK_EVERY);
+    // A look that waited on Tailscale is not made up for by looks at once.
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last = Vec::new();
     loop {
         tokio::select! {
@@ -151,8 +205,8 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
         let Ok(status) = tokio::task::spawn_blocking(move || reading.remote_status()).await else {
             continue;
         };
-        let said = standing(&status);
-        if said == last {
+        let said = standing(&status, core.remote_serving());
+        if said.is_empty() || said == last {
             continue;
         }
         for line in &said {
@@ -162,37 +216,50 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
     }
 }
 
-/// How remote access stands, in lines for the user: serving, another Swarmed serving, or off;
-/// then the problem, if there is one.
-fn standing(status: &RemoteStatus) -> Vec<String> {
+/// How remote access stands, in lines for the user: serving, on but not served, another
+/// Swarmed serving, or off; then the problem, if there is one. Nothing while the server, which
+/// `serving` says of, has yet to try.
+fn standing(status: &RemoteStatus, serving: RemoteServing) -> Vec<String> {
     let state = if !status.on {
         OFF.to_string()
     } else if status.elsewhere {
         ELSEWHERE.to_string()
     } else {
-        let views = status
-            .views_port
-            .map_or_else(String::new, |port| format!(" (views on port {port})"));
-        format!(
-            "Serving remote access on {}{views}. Pair a browser with swarmed device pair. \
-             Ctrl-C ends it.",
-            status.addresses.join(", ")
-        )
+        match serving {
+            RemoteServing::Listening => served_at(status),
+            RemoteServing::CouldNot => NOT_SERVED.to_string(),
+            RemoteServing::Idle => return Vec::new(),
+        }
     };
     std::iter::once(state)
         .chain(status.problem.clone())
         .collect()
 }
 
-/// Done at Ctrl-C, or on Unix at SIGTERM, as launchd and systemd stop a service.
+/// Where remote access is served, and how to pair a browser.
+fn served_at(status: &RemoteStatus) -> String {
+    let views = status
+        .views_port
+        .map_or_else(String::new, |port| format!(" (views on port {port})"));
+    format!(
+        "Serving remote access on {}{views}. Pair a browser with swarmed device pair. Ctrl-C \
+         ends it.",
+        status.addresses.join(", ")
+    )
+}
+
+/// Done at Ctrl-C, or on Unix at SIGTERM, as launchd and systemd stop a service, or SIGHUP, as
+/// a terminal or ssh session that closes sends.
 async fn ended() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
-        if let Ok(mut terminated) = signal(SignalKind::terminate()) {
+        let terminated = signal(SignalKind::terminate());
+        if let (Ok(mut terminated), Ok(mut hung_up)) = (terminated, signal(SignalKind::hangup())) {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
                 _ = terminated.recv() => {}
+                _ = hung_up.recv() => {}
             }
             return;
         }

@@ -11,11 +11,11 @@
 //! - **Off by default, the house's alone.** It serves only while the user turned
 //!   `remote_access` on and this process keeps house (`presence.rs`): one server per data
 //!   directory, and an agent started from a paired browser is never "elsewhere" for the window
-//!   (`claim_run`). It listens on what `remote_bind_addresses` gives, loopback and the Mac's
+//!   (`claim_run`). It listens on what `Core::remote_addresses` gives, loopback and the Mac's
 //!   Tailscale address, never every interface. It looks again every [`LOOK_EVERY`] and at a
 //!   configuration event: saving the settings publishes none, and the Tailscale address and
-//!   the house change by themselves. Why it could not listen goes to `remote_problem_set`,
-//!   which the status shows.
+//!   the house change by themselves. Whether it listens goes to `remote_listening_set`, and
+//!   why it could not to `remote_problem_set`, which the status shows.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
 //!   `GET /api` lists what is served, the views port as `views` and the largest body a call
@@ -58,7 +58,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Core, SessionEvent, remote_bind_addresses};
+use swarmed_core::{Core, SessionEvent};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Interval, MissedTickBehavior};
@@ -141,7 +141,7 @@ fn may_change_serving(event: &AgentEvent) -> bool {
 fn wanted(core: &Core) -> Option<Vec<SocketAddr>> {
     let settings = core.settings().ok()?;
     (settings.remote_access && core.house_here())
-        .then(|| remote_bind_addresses(settings.remote_port))
+        .then(|| core.remote_addresses(settings.remote_port))
 }
 
 /// Goes from `serving` to what is `wanted`, saying through the core why it could not.
@@ -153,7 +153,7 @@ async fn moved(
 ) -> Serving {
     let Some(wanted) = wanted else {
         stopped(serving).await;
-        said(core, None);
+        said(core, false, None);
         return Serving::Off;
     };
     if let Serving::On(listening) = &serving
@@ -165,11 +165,11 @@ async fn moved(
     stopped(serving).await;
     match Listening::start(core, &wanted, Arc::clone(assets)) {
         Ok(listening) => {
-            said(core, None);
+            said(core, true, None);
             Serving::On(listening)
         }
         Err(problem) => {
-            said(core, Some(problem));
+            said(core, false, Some(problem));
             Serving::Off
         }
     }
@@ -182,9 +182,10 @@ async fn stopped(serving: Serving) {
     }
 }
 
-/// Tells the core why the server could not listen, or that it does.
-fn said(core: &Weak<Core>, problem: Option<String>) {
+/// Tells the core whether the server listens, and why it could not.
+fn said(core: &Weak<Core>, listening: bool, problem: Option<String>) {
     if let Some(core) = core.upgrade() {
+        core.remote_listening_set(listening);
         core.remote_problem_set(problem);
     }
 }

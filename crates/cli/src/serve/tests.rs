@@ -51,10 +51,12 @@ fn the_files_built_in_are_sorted_each_of_a_known_type_with_the_root_page_once_bu
     }
     let paths: Vec<&str> = FILES.iter().map(|(path, _)| *path).collect();
     assert!(paths.is_sorted(), "{paths:?}");
-    // Built from the repository after `pnpm build` (CI makes an empty page), it has them.
+    // Built from the repository after `pnpm build`, it has them; the empty page a build
+    // without the UI makes, as CI's lint does, is none.
     let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist/index.html");
-    if built.is_file() {
-        assert!(has_ui());
+    let page = built.metadata().map_or(0, |page| page.len());
+    assert_eq!(has_ui(), page > 0, "{page} bytes");
+    if page > 0 {
         assert!(EmbeddedUi.get(INDEX).is_some());
     }
     assert!(EmbeddedUi.get("no/such.js").is_none());
@@ -75,23 +77,35 @@ fn how_it_stands_is_said_in_a_line_then_any_problem() {
         problem: None,
     };
     assert_eq!(
-        standing(&status),
+        standing(&status, RemoteServing::Listening),
         [
             "Serving remote access on http://127.0.0.1:24287, http://100.64.0.7:24287 \
              (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends it."
         ]
     );
-    let elsewhere = RemoteStatus {
-        elsewhere: true,
+    let taken = RemoteStatus {
         problem: Some("port 24287 is taken".to_string()),
         ..status.clone()
     };
-    assert_eq!(standing(&elsewhere), [ELSEWHERE, "port 24287 is taken"]);
+    assert_eq!(
+        standing(&taken, RemoteServing::CouldNot),
+        [NOT_SERVED, "port 24287 is taken"]
+    );
+    // Until the server has tried, nothing is said: neither serving nor not.
+    assert_eq!(standing(&status, RemoteServing::Idle), Vec::<String>::new());
+    let elsewhere = RemoteStatus {
+        elsewhere: true,
+        ..taken
+    };
+    assert_eq!(
+        standing(&elsewhere, RemoteServing::Idle),
+        [ELSEWHERE, "port 24287 is taken"]
+    );
     let off = RemoteStatus {
         on: false,
         ..status
     };
-    assert_eq!(standing(&off), [OFF]);
+    assert_eq!(standing(&off, RemoteServing::Idle), [OFF]);
 }
 
 /// The UI's files, as the test has them.
@@ -142,10 +156,9 @@ fn root_page(port: u16) -> Option<String> {
     Some(answer)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn serve_turns_remote_access_on_keeps_house_and_serves_the_ui_until_stopped() {
-    let dir = TempDir::new().expect("temp dir");
-    let root = dir.path().canonicalize().expect("temp dir resolves");
+/// A core on data of its own, as `main` opens one for `serve`, that listens on loopback alone
+/// at a free port: nothing asks Tailscale or listens on the machine's tailnet.
+fn serving_core(root: &Path) -> (Arc<Core>, u16) {
     let paths = Paths {
         data_dir: root.join("data"),
         worktrees_root: root.join("worktrees"),
@@ -156,7 +169,9 @@ async fn serve_turns_remote_access_on_keeps_house_and_serves_the_ui_until_stoppe
         cursor_mcp: root.join("cursor/mcp.json"),
         chrome_caches: None,
     };
-    let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+    let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+    core.set_stays();
+    core.set_remote_loopback_only();
     let core = Arc::new(core);
     let port = two_free_ports();
     let settings = Settings {
@@ -165,32 +180,57 @@ async fn serve_turns_remote_access_on_keeps_house_and_serves_the_ui_until_stoppe
     };
     core.set_settings(&settings).expect("saves");
     assert!(!settings.remote_access, "off at first");
+    (core, port)
+}
 
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+/// Done when `first` is, or never once it was taken.
+async fn once(first: Option<tokio::sync::oneshot::Receiver<()>>) {
+    match first {
+        Some(first) => drop(first.await),
+        None => std::future::pending().await,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_turns_remote_access_on_keeps_house_and_serves_the_ui_until_stopped() {
+    let dir = TempDir::new().expect("temp dir");
+    let (core, port) = serving_core(&dir.path().canonicalize().expect("temp dir resolves"));
+    // The first ending is the test's; a second never comes.
+    let stopped = Mutex::new(None);
+    let (stop, first) = tokio::sync::oneshot::channel::<()>();
+    *stopped.lock().expect("held") = Some(first);
+    let ending = || once(stopped.lock().expect("held").take());
     let told = Mutex::new(Vec::<String>::new());
     let tell = |line: &str| told.lock().expect("told").push(line.to_string());
-    let serving = serve_until(
-        Arc::clone(&core),
-        Arc::new(Files),
-        async {
-            stopped.await.ok();
-        },
-        tell,
-    );
+    let serving = serve_until(Arc::clone(&core), Arc::new(Files), ending, tell);
     let checking = async {
         let answer = served_page(port).await;
         let policy = "content-security-policy: default-src 'self'";
         assert!(answer.to_lowercase().contains(policy), "{answer}");
         assert!(core.settings().expect("reads").remote_access);
         assert!(core.house_here());
+        assert_eq!(core.remote_serving(), RemoteServing::Listening);
+        let status = core.remote_status();
+        assert_eq!(status.addresses, [format!("http://127.0.0.1:{port}")]);
         stop.send(()).expect("stops");
     };
     let (served, ()) = tokio::join!(serving, checking);
-    served.expect("ends well");
+    assert_eq!(served.expect("ends well"), Ended::Left);
     let told = told.lock().expect("told").clone();
     assert_eq!(
         told.first().map(String::as_str),
         Some(SWITCHED_ON),
         "{told:?}"
     );
+    assert_eq!(told.last().map(String::as_str), Some(LEAVING), "{told:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_ending_while_it_leaves_cuts_leaving_short() {
+    let dir = TempDir::new().expect("temp dir");
+    let (core, _) = serving_core(&dir.path().canonicalize().expect("temp dir resolves"));
+    // Both endings have come by the time it leaves.
+    let ending = || async {};
+    let served = serve_until(core, Arc::new(Files), ending, |_: &str| {}).await;
+    assert_eq!(served.expect("ends"), Ended::Cut);
 }

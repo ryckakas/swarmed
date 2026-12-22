@@ -250,8 +250,8 @@ pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
 pub use remote_access::{
-    ASK_EVERY, REMOTE_PORT, RemoteStatus, TAILSCALE_APP, TAILSCALE_TIMEOUT, TailscaleState,
-    in_tailnet, remote_bind_addresses, remote_views_port, tailscale_address,
+    ASK_EVERY, REMOTE_PORT, RemoteServing, RemoteStatus, TAILSCALE_APP, TAILSCALE_TIMEOUT,
+    TailscaleState, in_tailnet, remote_bind_addresses, remote_views_port, tailscale_address,
 };
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
 pub use reviewers::{Reviewer, ReviewerList};
@@ -372,8 +372,9 @@ pub struct Core {
     dictation: dictation::Dictation,
     /// Swarmed's sign-ins to issue trackers, and how they are called (`trackers.rs`).
     trackers: trackers::Trackers,
-    /// Why the remote access server could not listen, as it last said (`remote_access.rs`).
-    remote_problem: remote_access::RemoteProblem,
+    /// Whether the remote access server listens, and why it could not, as it last said
+    /// (`remote_access.rs`).
+    remote_server: remote_access::RemoteServer,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -435,7 +436,7 @@ impl Core {
             side_questions: side::SideQuestions::default(),
             dictation: dictation::Dictation::default(),
             trackers,
-            remote_problem: remote_access::RemoteProblem::default(),
+            remote_server: remote_access::RemoteServer::default(),
         })
     }
 
