@@ -36,7 +36,7 @@
 //!   emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is read from
 //!   that file whenever it is needed, never kept, logged or handed to an agent
 //!   (`android/discovery.rs`). One in a window of its own has no gRPC, as before the pane.
-//!   How it is shown is decided at its start, kept beside its record, and told as
+//!   How it is shown is decided at its start, kept beside its AVD (`records.rs`), and told as
 //!   [`DeviceState::windowed`]; a change of the setting applies at its next start, which boots
 //!   it afresh. Its Device pane lets go of it as it is stopped or a start ends it, and at the
 //!   next look once it ended by itself or was stopped elsewhere (`Core::pane_forget`). The port

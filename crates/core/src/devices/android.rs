@@ -23,7 +23,10 @@
 //!   started just as before the Device pane, or drawn in the pane, with
 //!   `-no-window -grpc <console + 3000> -grpc-use-token`. A start shown otherwise than the last
 //!   deletes the snapshot too, so that it boots afresh: a snapshot saved without a window
-//!   failed to load with one. How it was started is kept beside its record (`records.rs`).
+//!   failed to load with one. How it was started is kept in the task's folder beside the AVD
+//!   (`records.rs`), for two jobs: it says how the running emulator is shown while it names
+//!   the record's process, and how the snapshot was last saved, for this rule, past the
+//!   emulator's stop, which deletes the record: so it is not under `run/` with the record.
 //! - **Its gRPC is the pane's, and guarded.** Without `-grpc` an emulator listens on no gRPC,
 //!   so one in a window has none. The pane's, which the pane draws and drives it through, asks
 //!   every call for the token the emulator writes in its discovery file (`discovery.rs`), so
