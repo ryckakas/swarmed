@@ -1479,11 +1479,14 @@ stays in a window of its own for now.
   on `127.0.0.1`, at its console's port plus 3000. The emulator is started with
   `-grpc-use-token`, so every call must carry the token it writes into its own discovery file,
   on macOS `~/Library/Caches/TemporaryItems/avd/running/pid_<process id>.ini`, readable by you
-  alone. The emulator deletes it as it closes; one killed outright can leave it behind, and a
-  file older than the emulator that runs is never read. Anyone holding the token drives the
-  device, so Swarmed reads it from that file each time the pane connects, holds it in memory
-  only while the pane is connected, and never writes it down, logs it or hands it to an agent.
-  An emulator in a window of its own is started with no gRPC at all, as before the pane.
+  alone. The emulator deletes it as it closes, and one killed outright leaves it behind: once
+  Swarmed has ended an emulator, however it ended, it removes that process's file, only that one
+  and only if it is yours, so one its own last-resort kill left does not linger. A file left by
+  an emulator killed outside Swarmed can stay, and is never read once it is older than the
+  emulator that runs. Anyone holding the token drives the device, so Swarmed reads it from that
+  file each time the pane connects, holds it in memory only while the pane is connected, and
+  never writes it down, logs it or hands it to an agent. An emulator in a window of its own is
+  started with no gRPC at all, as before the pane.
 - **Use.** Showing the emulator in the pane, and every tap, key and scroll there, count as use,
   so an emulator you test by hand in the pane is not stopped for sitting unused while you do;
   watching it alone does not count.
