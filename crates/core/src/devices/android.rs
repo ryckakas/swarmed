@@ -36,27 +36,28 @@
 //!   emulator to run starts the one `netsimd` that carries every emulator's Wi-Fi, in its own
 //!   process group, where it stays after that emulator ends: ending the group took the Wi-Fi
 //!   of every other emulator. `netsimd` ends by itself once no emulator is left.
+//! - **Its AVD's files** are made in `avd.rs`, and **its ports** picked in `ports.rs`.
+
+mod avd;
+mod ports;
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::hash::BuildHasher;
-use std::ops::RangeInclusive;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::records::{self, Running, Stage};
+use super::run::run_within;
 use super::{BOOT_LIMIT, DevicePlatform, NOT_PICKED, refused};
 use crate::browser::process;
 use crate::error::{Error, Result};
 use crate::settings::Settings;
 use crate::store::Task;
 use crate::{Core, stacks};
-
-/// The ports an emulator's console may take; `adb`'s is the next one up. Past the 5584 the
-/// emulator's help gives, 5682 and 5684 were seen to work.
-pub(super) const PORTS: RangeInclusive<u16> = 5554..=5682;
+use avd::{copy_avd, plain_name};
+use ports::{port_for, scattered};
 
 /// How long one `adb` command is given.
 const ADB_LIMIT: Duration = Duration::from_secs(10);
@@ -144,7 +145,7 @@ impl Sdk {
         if let Some(home) = avd_home {
             command.env("ANDROID_AVD_HOME", home);
         }
-        let listed = self.run(command, LIST_LIMIT).await?;
+        let listed = run_within(command, LIST_LIMIT).await?;
         // It may print lines of its own, such as where it keeps crash reports.
         Ok(listed
             .lines()
@@ -191,7 +192,7 @@ impl Sdk {
     async fn adb(&self, serial: &str, args: &[&str]) -> std::result::Result<String, String> {
         let mut command = tokio::process::Command::new(&self.adb);
         command.args(["-s", serial]).args(args);
-        self.run(command, ADB_LIMIT).await
+        run_within(command, ADB_LIMIT).await
     }
 
     /// What the console of the emulator `serial` says of its AVD's folder; `None` where
@@ -207,31 +208,10 @@ impl Sdk {
         let own = said.is_some_and(|said| names_folder(&said, folder));
         own && self.adb(serial, &["emu", "kill"]).await.is_ok()
     }
-
-    async fn run(
-        &self,
-        mut command: tokio::process::Command,
-        limit: Duration,
-    ) -> std::result::Result<String, String> {
-        command
-            .env("PATH", crate::shellenv::path())
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        let ran = tokio::time::timeout(limit, command.output()).await;
-        let output = ran
-            .map_err(|_| "it did not answer in time".to_string())?
-            .map_err(|error| error.to_string())?;
-        if !output.status.success() {
-            return Err(output.status.to_string());
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    }
 }
 
-/// Waits until the emulator `serial` of `sdk`, which is `child`, has booted; why not if it ends
-/// first or takes too long.
+/// Waits until the emulator `serial` of `sdk` has booted; why not if it is `ended` first (with
+/// how, to follow the words) or takes too long.
 async fn booted(
     sdk: &Sdk,
     serial: &str,
@@ -329,6 +309,12 @@ async fn end_emulator(pid: u32, child: Option<Child>, grace: Duration) -> bool {
     left.is_empty()
 }
 
+/// How the emulator `child` ended, if it did: its status, to follow the words.
+fn ended_how(child: &mut Child) -> Option<String> {
+    let status = child.try_wait().ok().flatten();
+    status.map(|status| format!(" ({status})"))
+}
+
 fn would_not_end(pid: u32) -> String {
     format!("its emulator (process {pid}) would not end, and is left running")
 }
@@ -409,26 +395,6 @@ fn forget_snapshot(folder: &Path) -> std::result::Result<(), String> {
     }
 }
 
-/// The port the task's emulator takes: the one in `file`, unless another task holds it, or it
-/// was tried (`held`), or something else listens on it; else a free one, written there. That is
-/// the lowest from the `from`th pair of [`PORTS`] on, round the range: the first for a first
-/// try, a scattered one for another ([`scattered`]).
-fn port_for(file: &Path, held: &[u16], from: usize) -> std::result::Result<u16, String> {
-    let kept = records::read_port(file).filter(|port| !held.contains(port) && port_free(*port));
-    if let Some(port) = kept {
-        return Ok(port);
-    }
-    let port = free_port_from(held, from).ok_or_else(|| {
-        format!(
-            "every port an emulator can take ({} to {}) is in use",
-            PORTS.start(),
-            PORTS.end()
-        )
-    })?;
-    records::write_id(file, &port.to_string()).map_err(|error| error.to_string())?;
-    Ok(port)
-}
-
 /// Where the SDK is looked for, in order: the folder the settings name alone, if they name one
 /// (`~/` as the home folder); else those `ANDROID_HOME` and `ANDROID_SDK_ROOT` name in the
 /// environment Swarmed was started with, which has none of the shell's variables for an app
@@ -475,126 +441,6 @@ pub(super) fn user_avd_home() -> Option<PathBuf> {
         .or_else(|| std::env::home_dir().map(|home| home.join(".android").join("avd")))
 }
 
-/// Whether `name` can be an AVD's: letters, digits, `.`, `_` and `-`, not starting with a dot.
-fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-/// The value of `key` in an AVD's `.ini` or `config.ini`.
-fn value<'a>(ini: &'a str, key: &str) -> Option<&'a str> {
-    ini.lines().find_map(|line| {
-        let (named, value) = line.split_once('=')?;
-        (named.trim() == key).then(|| value.trim())
-    })
-}
-
-/// Makes the AVD `id` in `to_home` from the user's AVD `picked` in `from_home`, shown as
-/// `display`: its two files copied, not its data.
-pub(super) fn copy_avd(
-    from_home: &Path,
-    picked: &str,
-    to_home: &Path,
-    id: &str,
-    display: &str,
-) -> std::result::Result<(), String> {
-    if !plain_name(picked) {
-        return Err(format!(
-            "`{picked}` is not the name of an Android virtual device"
-        ));
-    }
-    let not_found = |error: std::io::Error| {
-        format!(
-            "the Android virtual device {picked} was not found in {}: {error}",
-            from_home.display()
-        )
-    };
-    let ini =
-        std::fs::read_to_string(from_home.join(format!("{picked}.ini"))).map_err(not_found)?;
-    let folder = value(&ini, "path")
-        .map(PathBuf::from)
-        .filter(|folder| folder.is_dir())
-        .unwrap_or_else(|| from_home.join(format!("{picked}.avd")));
-    let config = std::fs::read_to_string(folder.join("config.ini")).map_err(not_found)?;
-    let own = to_home.join(format!("{id}.avd"));
-    let written = |error: std::io::Error| format!("its virtual device could not be made: {error}");
-    crate::pasted::private_folder(&own)
-        .map_err(|error| format!("its virtual device could not be made: {error}"))?;
-    std::fs::write(
-        own.join("config.ini"),
-        config_for(&config, &folder, id, display),
-    )
-    .map_err(written)?;
-    // Last: its being there says the AVD is made.
-    std::fs::write(to_home.join(format!("{id}.ini")), ini_for(&ini, &own, id)).map_err(written)
-}
-
-/// The `.ini` of the AVD `id` in `folder`, from the picked one's: the same, but for its own
-/// folder in `path`, and a `path.rel` that names no other AVD's.
-fn ini_for(picked: &str, folder: &Path, id: &str) -> String {
-    let path = format!("path={}", folder.display());
-    let own = |line: &str| match line.split_once('=').map(|(key, _)| key.trim()) {
-        Some("path") => path.clone(),
-        Some("path.rel") => format!("path.rel=avd/{id}.avd"),
-        _ => line.to_string(),
-    };
-    let mut lines: Vec<String> = picked.lines().map(own).collect();
-    if !lines.contains(&path) {
-        lines.push(path);
-    }
-    lines.join("\n") + "\n"
-}
-
-/// The `config.ini` of the AVD `id`, from the picked one's, whose folder is `picked_folder`:
-/// the same, but for its own id and shown name where it has them, and without any line that
-/// names a file in the picked one's folder.
-fn config_for(picked: &str, picked_folder: &Path, id: &str, display: &str) -> String {
-    let theirs = picked_folder.to_string_lossy();
-    let own = |line: &str| -> Option<String> {
-        let Some((key, value)) = line.split_once('=') else {
-            return Some(line.to_string());
-        };
-        match key.trim() {
-            "AvdId" => Some(format!("AvdId={id}")),
-            "avd.ini.displayname" => Some(format!("avd.ini.displayname={display}")),
-            _ if value.contains(theirs.as_ref()) => None,
-            _ => Some(line.to_string()),
-        }
-    };
-    let lines: Vec<String> = picked.lines().filter_map(own).collect();
-    lines.join("\n") + "\n"
-}
-
-/// The first even port of [`PORTS`] from its `from`th on, round the range, that is not `held`
-/// and that nothing listens on, with the one after it.
-fn free_port_from(held: &[u16], from: usize) -> Option<u16> {
-    let pairs: Vec<u16> = PORTS.step_by(2).collect();
-    let (earlier, onward) = pairs.split_at(from % pairs.len());
-    onward
-        .iter()
-        .chain(earlier)
-        .copied()
-        .find(|port| !held.contains(port) && port_free(*port))
-}
-
-/// A place in [`PORTS`] picked at random, for a start tried again: one that lost its port to
-/// another starting at the same moment (another Swarmed on other data, which no lock of these
-/// keeps apart) would otherwise go for the same next one as that other's next start.
-fn scattered() -> usize {
-    let random = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
-    usize::try_from(random % u64::from(*PORTS.end())).unwrap_or_default()
-}
-
-/// Whether nothing listens on `port`, nor on the one after it, which `adb` takes.
-fn port_free(port: u16) -> bool {
-    [port, port + 1]
-        .into_iter()
-        .all(|port| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok())
-}
-
 impl Core {
     /// Starts the task's emulator, making its AVD first if it has none. Its sessions running
     /// here are started again if its port moved, even if it then would not start: their
@@ -602,11 +448,7 @@ impl Core {
     pub(super) async fn emulator_up(&self, task: &Task) -> Result<()> {
         let platform = DevicePlatform::Android;
         if let Some(one) = records::running(&self.paths.data_dir, task.id, platform) {
-            return match (one.stage, one.pid) {
-                // The start that wrote it went before it booted: this one holds the lock.
-                (Stage::Booting, Some(pid)) => self.emulator_left_booting(task, pid, &one.id).await,
-                _ => Ok(()),
-            };
+            return self.emulator_found(task, &one).await;
         }
         let refuse = |reason: String| refused(task, platform, reason);
         let settings = self.settings()?;
@@ -635,7 +477,26 @@ impl Core {
             self.restart_task_sessions(task.id);
         }
         let (child, port) = started?;
-        self.emulator_wait(task, &sdk, child, port).await
+        let (pid, serial) = (child.id(), records::serial(port));
+        self.emulator_wait(task, &sdk, pid, &serial, Some(child))
+            .await
+    }
+
+    /// Waits for the task's emulator found running to boot, if a start left it booting as it
+    /// went: this one holds the lock.
+    async fn emulator_found(&self, task: &Task, one: &Running) -> Result<()> {
+        let Some(pid) = one.pid.filter(|_| one.stage == Stage::Booting) else {
+            return Ok(());
+        };
+        let sdk = self.sdk();
+        let sdk = sdk.map_err(|reason| refused(task, DevicePlatform::Android, reason))?;
+        self.emulator_wait(task, &sdk, pid, &one.id, None).await
+    }
+
+    /// The SDK the settings name, or else is found.
+    fn sdk(&self) -> std::result::Result<Sdk, String> {
+        let chosen = self.settings().map_err(|error| error.to_string())?;
+        Sdk::find(&chosen.android_sdk)
     }
 
     /// Makes the task's own AVD in `avds`, from the one the settings pick.
@@ -660,11 +521,8 @@ impl Core {
         tried: &[u16],
     ) -> Result<(Child, u16)> {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
-        let file = records::port_file(&self.paths, task.id);
-        let mut held = records::ports_held(&self.paths, task.id);
-        held.extend_from_slice(tried);
-        let from = if tried.is_empty() { 0 } else { scattered() };
-        let port = port_for(&file, &held, from).map_err(refuse)?;
+        let seed = if tried.is_empty() { 0 } else { scattered() };
+        let port = port_for(&self.paths, task.id, tried, seed).map_err(refuse)?;
         let output = records::emulator_output(&self.paths, task.id);
         let id = avd_id(task.id);
         let child = start
@@ -727,53 +585,54 @@ impl Core {
         refused(task, platform, format!("{reason}{said}"))
     }
 
-    /// Waits for the task's emulator to boot, and briefly for its storage. One that does not
-    /// boot is ended and forgotten, with what it printed said.
+    /// Waits for the task's emulator `pid`, `serial`, to boot, and briefly for its storage, then
+    /// writes it down as ready: one this process started, `child`, or one a start left booting
+    /// as it went (a Swarmed that quit or ended as it waited), followed by its record alone. One
+    /// that does not boot is ended by its process and forgotten, with why said: never left
+    /// booting.
     async fn emulator_wait(
         &self,
         task: &Task,
         sdk: &Sdk,
-        mut child: Child,
-        port: u16,
+        pid: u32,
+        serial: &str,
+        mut child: Option<Child>,
     ) -> Result<()> {
         let platform = DevicePlatform::Android;
-        let (pid, serial) = (child.id(), records::serial(port));
-        let ended = || {
-            let status = child.try_wait().ok().flatten();
-            status.map(|status| format!(" ({status})"))
+        let data = &self.paths.data_dir;
+        let unwritten = || {
+            let still = records::running(data, task.id, platform);
+            still
+                .is_none_or(|one| one.pid != Some(pid))
+                .then(String::new)
         };
-        if let Err(reason) = booted(sdk, &serial, ended).await {
-            let gone = end_emulator(pid, Some(child), Duration::ZERO).await;
+        let ended = || child.as_mut().map_or_else(&unwritten, ended_how);
+        if let Err(reason) = booted(sdk, serial, ended).await {
+            let gone = end_emulator(pid, child, Duration::ZERO).await;
             return Err(self.emulator_failed(task, pid, gone, &reason));
         }
-        storage_ready(sdk, &serial).await;
-        let record = records::record(&self.paths.data_dir, task.id, platform);
-        records::mark_ready(&record, &pid.to_string());
-        self.devices
-            .started(&self.paths.data_dir, task.id, platform, Some(child));
+        storage_ready(sdk, serial).await;
+        records::mark_ready(&records::record(data, task.id, platform), &pid.to_string());
+        if child.is_some() {
+            self.devices.started(data, task.id, platform, child);
+        }
         self.devices_changed();
         Ok(())
     }
 
-    /// Waits for the task's emulator `pid`, `serial`, to boot, and briefly for its storage, as
-    /// [`Core::emulator_wait`] does, for one a start left booting as it went (a Swarmed that
-    /// quit or ended as it waited): with its process alone, not a child of this one. One that
-    /// does not boot is ended by its process and forgotten, with why said; never left booting.
-    async fn emulator_left_booting(&self, task: &Task, pid: u32, serial: &str) -> Result<()> {
-        let platform = DevicePlatform::Android;
-        let settings = self.settings()?;
-        let sdk =
-            Sdk::find(&settings.android_sdk).map_err(|reason| refused(task, platform, reason))?;
-        let record = records::record(&self.paths.data_dir, task.id, platform);
-        let ended = || (process::kept(&record) != Some(pid)).then(String::new);
-        if let Err(reason) = booted(&sdk, serial, ended).await {
-            let gone = end_emulator(pid, None, Duration::ZERO).await;
-            return Err(self.emulator_failed(task, pid, gone, &reason));
+    /// Whether the emulator of a record no start holds has booted, as the task's own: its
+    /// console names the task's AVD, and Android says it has booted.
+    pub(super) async fn emulator_booted(&self, one: &Running) -> bool {
+        let Ok(sdk) = self.sdk() else {
+            return false;
+        };
+        let folder = avd_folder(&records::avd_home(&self.paths, one.task), one.task);
+        let own = sdk.avd_path(&one.id).await;
+        if !own.is_some_and(|said| names_folder(&said, &folder)) {
+            return false;
         }
-        storage_ready(&sdk, serial).await;
-        records::mark_ready(&record, &pid.to_string());
-        self.devices_changed();
-        Ok(())
+        let asked = sdk.adb(&one.id, &["shell", "getprop", "sys.boot_completed"]);
+        asked.await.is_ok_and(|said| said.trim() == "1")
     }
 
     /// Asks the emulator to close if its console says it is the task's, then ends its process
@@ -784,9 +643,8 @@ impl Core {
         child: Option<Child>,
     ) -> Option<String> {
         let pid = one.pid?;
-        let chosen = self.settings().map(|settings| settings.android_sdk);
         let folder = avd_folder(&records::avd_home(&self.paths, one.task), one.task);
-        let asked = match Sdk::find(&chosen.unwrap_or_default()) {
+        let asked = match self.sdk() {
             Ok(sdk) => sdk.close_if_of(&one.id, &folder).await,
             Err(_) => false,
         };
@@ -827,8 +685,7 @@ impl Core {
     pub(super) async fn android_choices(
         &self,
     ) -> std::result::Result<(Vec<String>, PathBuf), String> {
-        let chosen = self.settings().map_err(|error: Error| error.to_string())?;
-        let sdk = Sdk::find(&chosen.android_sdk)?;
+        let sdk = self.sdk()?;
         let home = self.devices.avd_home.clone().or_else(user_avd_home);
         let avds = sdk.avds(home.as_deref()).await?;
         Ok((avds, sdk.root))
@@ -857,41 +714,6 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert!(found[1].starts_with(home));
         assert_eq!(places("", none, None), Vec::<PathBuf>::new());
-    }
-
-    #[test]
-    fn a_tasks_avd_is_the_picked_ones_two_files_with_its_own_folder() {
-        // As `avdmanager` writes them: no absolute path in `config.ini`, and placeholders the
-        // emulator fills from the `.ini`'s name.
-        let picked_folder = Path::new("/Users/a/.android/avd/Pixel_9_API_37.2.avd");
-        let config = "PlayStore.enabled=false\nabi.type=arm64-v8a\navd.id=<build>\n\
-                      avd.ini.encoding=UTF-8\navd.name=<build>\n\
-                      disk.dataPartition.path=<temp>\nhw.ramSize=4096\n\
-                      image.sysdir.1=system-images/android-37.2/google_apis/arm64-v8a/\n\
-                      target=android-37.2\n";
-        let display = "demo/one (Swarmed)";
-        assert_eq!(
-            config_for(config, picked_folder, "swarmed_7", display),
-            config,
-            "the same, byte for byte"
-        );
-        // As Android Studio writes them: its own id and name, and perhaps a card of its own.
-        let studio = "AvdId=Pixel_9\nhw.ramSize=4096\navd.ini.displayname=Pixel 9\n\
-                      sdcard.path=/Users/a/.android/avd/Pixel_9_API_37.2.avd/sdcard.img\n";
-        let own = config_for(studio, picked_folder, "swarmed_7", display);
-        assert_eq!(
-            own,
-            "AvdId=swarmed_7\nhw.ramSize=4096\navd.ini.displayname=demo/one (Swarmed)\n"
-        );
-
-        let ini = "avd.ini.encoding=UTF-8\npath=/Users/a/.android/avd/Pixel_9_API_37.2.avd\n\
-                   path.rel=avd/Pixel_9_API_37.2.avd\ntarget=android-37.2\n";
-        let folder = Path::new("/data/devices/7/android/avd/swarmed_7.avd");
-        assert_eq!(
-            ini_for(ini, folder, "swarmed_7"),
-            "avd.ini.encoding=UTF-8\npath=/data/devices/7/android/avd/swarmed_7.avd\n\
-             path.rel=avd/swarmed_7.avd\ntarget=android-37.2\n"
-        );
     }
 
     #[test]
@@ -943,41 +765,5 @@ mod tests {
         assert!(!saved.exists());
         assert!(data.exists(), "what the task wrote stays");
         forget_snapshot(folder.path()).expect("none is fine");
-    }
-
-    #[test]
-    fn only_a_plain_name_is_taken_for_an_avd() {
-        assert!(plain_name("Pixel_9_API_36"));
-        assert!(plain_name("my-phone.2"));
-        for odd in ["", ".hidden", "../x", "a b", "INFO    | Storing crashdata"] {
-            assert!(!plain_name(odd), "{odd}");
-        }
-    }
-
-    #[test]
-    fn a_port_is_even_free_and_held_by_no_other_task() {
-        let held: Vec<u16> = PORTS.step_by(2).take(3).collect();
-        let port = free_port_from(&held, 0).expect("a port is free");
-        assert!(port.is_multiple_of(2) && PORTS.contains(&port));
-        assert!(!held.contains(&port));
-        let taken = std::net::TcpListener::bind(("127.0.0.1", port)).expect("binds");
-        assert!(!port_free(port), "something listens on it");
-        assert_ne!(free_port_from(&held, 0), Some(port));
-        drop(taken);
-    }
-
-    #[test]
-    fn a_port_tried_again_is_looked_for_from_a_scattered_place_round_the_range() {
-        let pairs: Vec<u16> = PORTS.step_by(2).collect();
-        let free = free_port_from(&[], 0).expect("a port is free");
-        let at = pairs
-            .iter()
-            .position(|port| *port == free)
-            .expect("one of them");
-        let others: Vec<u16> = pairs.iter().copied().filter(|port| *port != free).collect();
-        // From just past the only one not held, the look goes round to it.
-        assert_eq!(free_port_from(&others, at + 1), Some(free));
-        assert_eq!(free_port_from(&others, at + 1 + pairs.len()), Some(free));
-        assert!((0..20).all(|_| scattered() < usize::from(*PORTS.end())));
     }
 }

@@ -22,6 +22,7 @@ use super::DevicePlatform;
 use crate::Paths;
 use crate::browser::{holds, process};
 use crate::pasted::private_folder;
+use crate::stacks;
 
 /// How far a running device is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,12 +108,12 @@ pub(super) fn busy(data_dir: &Path, task: i64, platform: DevicePlatform) -> bool
 }
 
 /// The task's device on `platform`, if it is written down as running. What is written of an
-/// emulator that is no longer that process is forgotten.
+/// emulator that is no longer that process, or that ended, is forgotten ([`emulator_runs`]).
 pub(super) fn running(data_dir: &Path, task: i64, platform: DevicePlatform) -> Option<Running> {
     let path = record(data_dir, task, platform);
     let (pid, skip) = match platform {
         DevicePlatform::Ios => (None, 0),
-        DevicePlatform::Android => (Some(process::kept(&path)?), 2),
+        DevicePlatform::Android => (Some(emulator_runs(&path)?), 2),
     };
     let written = std::fs::read_to_string(&path).ok()?;
     let mut lines = written.lines().skip(skip).map(str::trim);
@@ -127,6 +128,34 @@ pub(super) fn running(data_dir: &Path, task: i64, platform: DevicePlatform) -> O
         stage: Stage::of(lines.next()),
         pid,
     })
+}
+
+/// The emulator the record at `path` names, while it is that process and runs. One that ended
+/// is still that process until whoever started it takes note (a window closed by the user, an
+/// emulator that crashed): its record is forgotten then too, never read as running.
+fn emulator_runs(path: &Path) -> Option<u32> {
+    let pid = process::kept(path)?;
+    if stacks::alive_now(pid) {
+        return Some(pid);
+    }
+    process::forget(path, pid);
+    None
+}
+
+/// The processes of the emulators written down as running, of any task, whoever started them:
+/// what they take is counted with Swarmed's (`usage.rs`).
+pub(crate) fn emulator_pids(data_dir: &Path) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(records(data_dir)) else {
+        return vec![];
+    };
+    let emulators = entries.flatten().filter(|entry| {
+        let name = entry.file_name();
+        named(&name.to_string_lossy())
+            .is_some_and(|(_, platform)| platform == DevicePlatform::Android)
+    });
+    emulators
+        .filter_map(|entry| emulator_runs(&entry.path()))
+        .collect()
 }
 
 /// Every device written down as running, of any task.
@@ -184,12 +213,13 @@ pub(super) fn mark_ready(path: &Path, first: &str) {
     std::fs::write(path, format!("{}\n", lines.join("\n"))).ok();
 }
 
-/// Forgets the record at `path` if it still names `id` (a UDID or a serial) and nothing else:
-/// a device started since in its place keeps its record.
-pub(super) fn forget(path: &Path, id: &str) {
+/// Forgets the record of a simulator at `path` if it still names `udid`: a simulator started
+/// since in its place keeps its record. (An emulator's is forgotten by its process,
+/// `process::forget`.)
+pub(super) fn forget_simulator(path: &Path, udid: &str) {
     let written = std::fs::read_to_string(path).unwrap_or_default();
     let first = written.lines().next().map(str::trim);
-    if first == Some(id) {
+    if first == Some(udid) {
         std::fs::remove_file(path).ok();
     }
 }
@@ -257,16 +287,43 @@ pub(super) fn write_id(path: &Path, id: &str) -> crate::error::Result<()> {
     Ok(())
 }
 
-/// The ports other tasks' emulators are given, which no other takes.
-pub(super) fn ports_held(paths: &Paths, except: i64) -> Vec<u16> {
+/// The tasks with a folder of devices, by their ids.
+fn tasks_with_devices(paths: &Paths) -> Vec<i64> {
     let Ok(entries) = std::fs::read_dir(paths.devices_root()) else {
         return vec![];
     };
-    entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<i64>().ok())
-        .filter(|task| *task != except)
-        .filter_map(|task| read_port(&port_file(paths, task)))
+    let task = |entry: std::fs::DirEntry| entry.file_name().to_str()?.parse::<i64>().ok();
+    let mut tasks: Vec<i64> = entries.flatten().filter_map(task).collect();
+    tasks.sort_unstable();
+    tasks
+}
+
+/// The port each task but `except` is given for its emulator, by task.
+pub(super) fn ports_given(paths: &Paths, except: i64) -> Vec<(i64, u16)> {
+    let tasks = tasks_with_devices(paths)
+        .into_iter()
+        .filter(|task| *task != except);
+    let given = |task| Some((task, read_port(&port_file(paths, task))?));
+    tasks.filter_map(given).collect()
+}
+
+/// Takes the port the task was given back, if it is still `port`: another task is given it.
+pub(super) fn forget_port(paths: &Paths, task: i64, port: u16) {
+    let file = port_file(paths, task);
+    if read_port(&file) == Some(port) {
+        std::fs::remove_file(file).ok();
+    }
+}
+
+/// Each task's simulator, by its UDID where that is written as a UDID is ([`plain_udid`]).
+pub(crate) fn simulators_named(paths: &Paths) -> Vec<(i64, String)> {
+    let named = |task| {
+        let udid = read_id(&udid_file(paths, task)).filter(|udid| plain_udid(udid))?;
+        Some((task, udid))
+    };
+    tasks_with_devices(paths)
+        .into_iter()
+        .filter_map(named)
         .collect()
 }
 
@@ -333,15 +390,26 @@ impl Paths {
     /// Every folder the tasks' devices take: `devices/`, and the simulator's data of each task
     /// whose UDID is written down there.
     pub(crate) fn devices_folders(&self) -> Vec<PathBuf> {
-        let tasks = std::fs::read_dir(self.devices_root()).into_iter().flatten();
-        let ids = tasks.flatten().filter_map(|entry| {
-            let name = entry.file_name();
-            name.to_str()?.parse::<i64>().ok()
-        });
-        let simulators = ids.filter_map(|task| self.devices_kept(task).simulator);
+        let root = simulators_root(self);
+        let simulators = simulators_named(self).into_iter();
         std::iter::once(self.devices_root())
-            .chain(simulators)
+            .chain(simulators.map(|(_, udid)| root.join(udid)))
             .collect()
+    }
+}
+
+/// Paths under `root` alone, for tests.
+#[cfg(test)]
+pub(super) fn paths_in(root: &Path) -> Paths {
+    Paths {
+        data_dir: root.join("data"),
+        worktrees_root: root.join("worktrees"),
+        claude_config: root.join("claude.json"),
+        codex_config: root.join("codex.toml"),
+        opencode_config_dir: root.join("opencode"),
+        grok_config: root.join("grok/config.toml"),
+        cursor_mcp: root.join("cursor/mcp.json"),
+        chrome_caches: None,
     }
 }
 
@@ -385,23 +453,10 @@ mod tests {
             running(data, 3, DevicePlatform::Ios).map(|one| one.stage),
             Some(Stage::Ready)
         );
-        forget(&path, "BBBB");
+        forget_simulator(&path, "BBBB");
         assert!(path.exists(), "another simulator's record stays");
-        forget(&path, "AAAA");
+        forget_simulator(&path, "AAAA");
         assert_eq!(running(data, 3, DevicePlatform::Ios), None);
-    }
-
-    fn paths_in(root: &Path) -> Paths {
-        Paths {
-            data_dir: root.join("data"),
-            worktrees_root: root.join("worktrees"),
-            claude_config: root.join("claude.json"),
-            codex_config: root.join("codex.toml"),
-            opencode_config_dir: root.join("opencode"),
-            grok_config: root.join("grok/config.toml"),
-            cursor_mcp: root.join("cursor/mcp.json"),
-            chrome_caches: None,
-        }
     }
 
     #[test]
@@ -450,5 +505,25 @@ mod tests {
         std::fs::write(&path, "999999\nMon Jan  1 00:00:00 2001\n5556\nready\n").expect("writes");
         assert_eq!(running(data, 4, DevicePlatform::Android), None);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_emulator_that_ended_is_not_read_as_running_before_it_is_reaped() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let data = folder.path();
+        let path = record(data, 5, DevicePlatform::Android);
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("starts");
+        keep_emulator(&path, child.id(), 5558, Stage::Ready);
+        assert!(running(data, 5, DevicePlatform::Android).is_some());
+        assert_eq!(emulator_pids(data), [child.id()]);
+        child.kill().expect("ends");
+        // Ended, and not yet taken note of by whoever started it.
+        assert_eq!(running(data, 5, DevicePlatform::Android), None);
+        assert!(!path.exists(), "what was written is forgotten");
+        assert_eq!(emulator_pids(data), Vec::<u32>::new());
+        child.wait().expect("reaps");
     }
 }

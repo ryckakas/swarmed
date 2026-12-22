@@ -3,6 +3,14 @@
 //! Sizes on disk are read with `du`, and what is running with `ps`: both are on every Mac and
 //! every Linux, and asking them is cheaper than carrying a library that does the same.
 //!
+//! What is running is Swarmed's own process with all it started, and beside it what it keeps
+//! written down as running though it may have another parent: an emulator or a browser started
+//! by the command line, which goes on under `launchd` once the command ends, or found again
+//! after a restart; and each task's simulator, which runs under a `launchd_sim` of its own,
+//! started by the system for whoever booted it. That one is found by its command, which names
+//! the simulator's UDID (by the simulator's folder, `.../Devices/<UDID>/`, which its
+//! bootstrap's path is in; read off no Xcode yet). A process met twice is counted once.
+//!
 //! A few folders are measured at a time ([`MEASURED_AT_ONCE`]), in the whole process. Dozens of
 //! `du` at once, over large builds on one disk, share it until all of them end at about the
 //! same late moment, past any limit on one, and nearly nothing was measured: dozens of tasks
@@ -61,7 +69,8 @@ pub struct Usage {
     pub worktrees: Vec<WorktreeUsage>,
     /// Removed tasks' worktrees that are not deleted yet, or could not be, in bytes.
     pub removed_bytes: u64,
-    /// Swarmed's own process with everything it started: agents, their tools, terminals.
+    /// Swarmed's own process with everything it started (agents, their tools, terminals),
+    /// with the tasks' devices and browsers that run, whoever started them.
     pub running: ProcessUsage,
     /// The share of that taken by each session whose agent is running.
     pub sessions: Vec<SessionUsage>,
@@ -133,8 +142,14 @@ fn parse_processes(listing: &str) -> Vec<Process> {
 /// What `root` and every process started from it take together. Nothing, if `root` is not
 /// among `processes`.
 fn tree_usage(processes: &[Process], root: u32) -> ProcessUsage {
+    trees_usage(processes, &[root])
+}
+
+/// What `roots` and every process started from them take together, each process counted once
+/// however many of them it is under. A root not among `processes` takes nothing.
+fn trees_usage(processes: &[Process], roots: &[u32]) -> ProcessUsage {
     let mut usage = ProcessUsage::default();
-    let mut waiting = vec![root];
+    let mut waiting = roots.to_vec();
     let mut seen = Vec::new();
     while let Some(pid) = waiting.pop() {
         let Some(process) = processes.iter().find(|process| process.pid == pid) else {
@@ -152,6 +167,42 @@ fn tree_usage(processes: &[Process], root: u32) -> ProcessUsage {
         waiting.extend(children.map(|child| child.pid));
     }
     usage
+}
+
+/// The `launchd_sim` of each simulator in `udids`, from what `ps -A -ww -o pid=,command=`
+/// listed: the one whose command names the simulator's UDID.
+fn simulator_roots(listing: &str, udids: &[String]) -> Vec<u32> {
+    let launchd_sims: Vec<(u32, &str)> = listing
+        .lines()
+        .filter_map(pid_and_command)
+        .filter(|(_, command)| command.contains("launchd_sim"))
+        .collect();
+    let of = |udid: &String| {
+        let found = launchd_sims
+            .iter()
+            .find(|(_, command)| command.contains(udid.as_str()));
+        found.map(|(pid, _)| *pid)
+    };
+    udids.iter().filter_map(of).collect()
+}
+
+/// A line of `ps -o pid=,command=`: the process, and its command.
+fn pid_and_command(line: &str) -> Option<(u32, &str)> {
+    let (pid, command) = line.trim().split_once(char::is_whitespace)?;
+    Some((pid.parse().ok()?, command))
+}
+
+/// Every process by its id with its command, as one long line each: only asked for where a
+/// task has a simulator.
+async fn commands() -> String {
+    let listing = Command::new("ps")
+        .args(["-A", "-ww", "-o", "pid=,command="])
+        .output()
+        .await;
+    listing.map_or_else(
+        |_| String::new(),
+        |output| String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
 }
 
 async fn processes() -> Vec<Process> {
@@ -256,6 +307,18 @@ async fn total_bytes(folders: &[PathBuf]) -> u64 {
     bytes
 }
 
+/// The processes of the browsers written down in `records` as running, of any task.
+fn browser_pids(records: &Path) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(records) else {
+        return vec![];
+    };
+    let browsers = entries.flatten().map(|entry| entry.path());
+    let written = browsers.filter(|path| path.extension().is_some_and(|ending| ending == "pid"));
+    written
+        .filter_map(|path| crate::browser::process::kept(&path))
+        .collect()
+}
+
 /// The size of the file at `path`; nothing if it is not there.
 fn file_bytes(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |file| file.len())
@@ -287,11 +350,12 @@ impl Core {
                 folder_bytes(&repolore)
             )
         };
-        let (kept, worktrees, removed_bytes, processes) = tokio::join!(
+        let (kept, worktrees, removed_bytes, processes, roots) = tokio::join!(
             kept,
             self.worktree_sizes(),
             self.removed_bytes(),
-            processes()
+            processes(),
+            self.running_roots()
         );
         let (notes_bytes, images_bytes, checkpoints_bytes, browsers_bytes, devices_bytes, repolore) =
             kept;
@@ -306,7 +370,7 @@ impl Core {
             repolore_bytes: repolore.unwrap_or(0),
             worktrees: worktrees?,
             removed_bytes,
-            running: tree_usage(&processes, std::process::id()),
+            running: trees_usage(&processes, &roots),
             sessions: self.session_usage(&processes)?,
         })
     }
@@ -367,6 +431,23 @@ impl Core {
         total_bytes(&left).await
     }
 
+    /// Where what Swarmed runs is: its own process, then the emulators and browsers written
+    /// down as running, and each task's simulator's `launchd_sim` (the module's doc says why).
+    async fn running_roots(&self) -> Vec<u32> {
+        let data = &self.paths.data_dir;
+        let mut roots = vec![std::process::id()];
+        roots.extend(crate::devices::emulator_pids(data));
+        roots.extend(browser_pids(&crate::browser::records(data)));
+        let udids: Vec<String> = crate::devices::simulators_named(&self.paths)
+            .into_iter()
+            .map(|(_, udid)| udid)
+            .collect();
+        if !udids.is_empty() {
+            roots.extend(simulator_roots(&commands().await, &udids));
+        }
+        roots
+    }
+
     /// What each running session's agent takes, the hungriest for memory first.
     fn session_usage(&self, processes: &[Process]) -> Result<Vec<SessionUsage>> {
         let running = self.running_sessions();
@@ -410,6 +491,44 @@ mod tests {
         // Its neighbour is not part of it, and a process that is gone takes nothing.
         assert_eq!(tree_usage(&processes, 200).processes, 1);
         assert_eq!(tree_usage(&processes, 999), ProcessUsage::default());
+    }
+
+    #[test]
+    fn processes_under_several_roots_are_counted_once() {
+        let processes = parse_processes(LISTING);
+        // 101 is under 100 already, and 999 is gone.
+        let both = trees_usage(&processes, &[100, 101, 200, 999]);
+        assert_eq!(both.processes, 4);
+        assert_eq!(both.memory_bytes, 101_000 * 1024);
+    }
+
+    #[test]
+    fn a_simulators_launchd_sim_is_found_by_its_udid() {
+        let udid = "1A2B3C4D-0000-4E5F-8A9B-0123456789AB";
+        let listing = format!(
+            "  310 /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/bin/\
+             launchd_sim /Users/a/Library/Developer/CoreSimulator/Devices/{udid}/data/var/run/\
+             launchd_bootstrap.plist\n  311 /usr/bin/vim {udid}.txt\n  312 \
+             /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/bin/\
+             launchd_sim /Users/a/Library/Developer/CoreSimulator/Devices/OTHER/x.plist\n"
+        );
+        let udids = [udid.to_string(), "NOT-BOOTED".to_string()];
+        assert_eq!(simulator_roots(&listing, &udids), [310]);
+        assert_eq!(simulator_roots("", &udids), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn the_browsers_written_down_are_the_processes_they_still_are() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        crate::browser::process::keep(&dir.path().join("7.pid"), std::process::id());
+        std::fs::write(
+            dir.path().join("8.pid"),
+            "999999\nMon Jan  1 00:00:00 2001\n",
+        )
+        .expect("writes");
+        std::fs::write(dir.path().join("notes"), "1\n").expect("writes");
+        assert_eq!(browser_pids(dir.path()), [std::process::id()]);
+        assert_eq!(browser_pids(&dir.path().join("none")), Vec::<u32>::new());
     }
 
     #[tokio::test]
