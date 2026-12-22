@@ -17,7 +17,9 @@ import type { HookOutput, SessionEvent } from "./types";
 //   such port keeps views and apps to itself, as what it does not serve.
 // - `POST /api/call/<command>` runs a command with its arguments as `tauri.ts` sends them
 //   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
-//   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing.
+//   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing, and
+//   so is a call larger than the Mac takes at once (`max_body_bytes` in the listing): the Mac
+//   would refuse it unread and cut the upload off, which a browser reports as a network error.
 // - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds.
 //   A link gone quiet for longer counts as dead; it is made again, a little later each time.
 //   Each link made, the first too, has the window read everything again (`onEventsLagged`), as
@@ -57,14 +59,18 @@ export interface Transport {
 }
 
 /**
- * What the Mac serves: its version, each command with whether it runs in order, and the port
- * agents' documents come from, if it names one.
+ * What the Mac serves: its version, each command with whether it runs in order, the port
+ * agents' documents come from and the most a call may hold, in bytes, each if it names one.
  */
 interface Listing {
     version: string;
     commands: Map<string, boolean>;
     views: number | null;
+    maxBody: number | null;
 }
+
+/** A megabyte, as the Mac counts the most a call may hold. */
+const MB = 1024 * 1024;
 
 /** What hands over a document a frame loads from the views port: none without that port. */
 const TO_FRAMES = ["view_put", "app_put"];
@@ -143,6 +149,7 @@ function listingOf(body: unknown): Listing {
         version?: unknown;
         commands?: { name: string; ordered: boolean }[];
         views?: unknown;
+        max_body_bytes?: unknown;
     };
     const commands = new Map<string, boolean>();
     for (const command of said.commands ?? []) {
@@ -155,7 +162,25 @@ function listingOf(body: unknown): Listing {
             commands.delete(command);
         }
     }
-    return { version: String(said.version ?? ""), commands, views: views ? Number(port) : null };
+    const most = said.max_body_bytes;
+    const maxBody = Number.isInteger(most) && Number(most) >= 1 ? Number(most) : null;
+    return {
+        version: String(said.version ?? ""),
+        commands,
+        views: views ? Number(port) : null,
+        maxBody,
+    };
+}
+
+/** A size in words, as the Mac says the most it takes: "8 MB", "512 KB". */
+function sizeSaid(bytes: number): string {
+    const [size, unit] = bytes >= MB ? [bytes / MB, "MB"] : [bytes / 1024, "KB"];
+    return `${Number(size.toFixed(1))} ${unit}`;
+}
+
+/** Why a call larger than the Mac takes at once, `most` bytes, is not sent. */
+export function tooLargeSaid(most: number): string {
+    return `That is more than the Mac takes at once: ${sizeSaid(most)}.`;
 }
 
 /**
@@ -294,12 +319,17 @@ class Link {
     };
 
     readonly invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>) => {
-        const { commands } = await this.listing();
+        const { commands, maxBody } = await this.listing();
         const ordered = commands.get(command);
         if (ordered === undefined) {
             throw ON_THE_MAC;
         }
-        return (await this.inOrder(ordered, () => this.call(command, args ?? {}))) as T;
+        // Measured as sent, in UTF-8: the Mac would refuse it unread, and cut off the upload.
+        const body = JSON.stringify(args ?? {});
+        if (maxBody !== null && new TextEncoder().encode(body).length > maxBody) {
+            throw tooLargeSaid(maxBody);
+        }
+        return (await this.inOrder(ordered, () => this.call(command, body))) as T;
     };
 
     /** Runs `call` after the call before it in order has answered, if it runs in order too. */
@@ -315,11 +345,11 @@ class Link {
         return answer;
     }
 
-    private async call(command: string, args: Record<string, unknown>): Promise<unknown> {
+    private async call(command: string, body: string): Promise<unknown> {
         const response = await this.request(`/api/call/${command}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(args),
+            body,
         });
         if (!response.ok) {
             throw await refusal(response);

@@ -6,6 +6,7 @@ import {
     TOKEN_KEY,
     type Transport,
     takeLines,
+    tooLargeSaid,
     viewsAddress,
 } from "./http";
 import type { SessionEvent } from "./types";
@@ -190,6 +191,49 @@ describe("agents' documents in a window elsewhere", () => {
         const csp = { connect: [], resources: [], frames: [], base_uris: [] };
         await expect(api.appUrl(3, "toolu_1", "<html></html>", csp)).rejects.toBe(ON_THE_MAC);
         expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+    });
+});
+
+describe("a call larger than the Mac takes at once", () => {
+    // What `sessionSend(4, text)` sends, as `tauri.ts` sends it, and its size in UTF-8.
+    const text = "éé, then more";
+    const sent = JSON.stringify({ id: 4, text, files: [], sessions: [], github: [], elements: [] });
+    const bytes = new TextEncoder().encode(sent).length;
+    const listing = (most: unknown) => ({ ...LISTING, max_body_bytes: most });
+
+    it("is said in the Mac's words, from the most it takes", () => {
+        expect(tooLargeSaid(8_388_608)).toBe("That is more than the Mac takes at once: 8 MB.");
+        expect(tooLargeSaid(512 * 1024)).toBe("That is more than the Mac takes at once: 512 KB.");
+    });
+
+    it("is refused before it is sent, counted in UTF-8 bytes as it would go", async () => {
+        // One byte short, though the text's length in characters would fit.
+        expect(sent.length).toBeLessThan(bytes - 1);
+        const most = bytes - 1;
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(listing(most)) : json(null),
+        );
+        await expect(api.sessionSend(4, text)).rejects.toBe(tooLargeSaid(most));
+        expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+    });
+
+    it("is sent when it holds no more than that", async () => {
+        const { api, asked } = elsewhere((url) =>
+            url === "/api" ? json(listing(bytes)) : json(null),
+        );
+        await api.sessionSend(4, text);
+        expect(asked.map(({ url }) => url)).toEqual(["/api", "/api/call/session_send"]);
+        expect(String(asked[1]?.init?.body)).toBe(sent);
+    });
+
+    it("is sent as it is when the Mac names no limit, or one that is no size", async () => {
+        for (const most of [undefined, 0, -5, 1.5, "8388608"]) {
+            const { api, asked } = elsewhere((url) =>
+                url === "/api" ? json(listing(most)) : json(null),
+            );
+            await api.sessionSend(4, text);
+            expect(asked.at(-1)?.url).toBe("/api/call/session_send");
+        }
     });
 });
 
