@@ -1,4 +1,5 @@
-//! The ports of a task's emulator: its console's, even, and `adb`'s, the next one up.
+//! The ports of a task's emulator: its console's, even, `adb`'s, the next one up, and its
+//! gRPC's, the console's plus 3000 (8554 to 8682), which the Device pane draws it through.
 //!
 //! - **Up to 5584 first.** 5554 to 5584 are the console ports the emulator's help gives, and
 //!   the ones `adb` looks through for emulators as its server starts (to 5585): 16 pairs. Past
@@ -12,10 +13,14 @@
 //!   now; its next start takes another pair. Only running emulators hold their
 //!   pairs, and no more run than `max_devices` allows: tasks without number never run out of
 //!   ports, and seldom go past 5584.
-//! - **Free** means that nothing listens on either port, on `127.0.0.1`, where the emulator
-//!   listens, nor where a bind of `127.0.0.1` passes beside a listener on macOS: on the wildcard
-//!   address or on `::1`. So the port is bound, and a connection to it tried on both loopback
-//!   addresses.
+//! - **Free** means that nothing listens on any of the three ports, on `127.0.0.1`, where the
+//!   emulator listens, nor where a bind of `127.0.0.1` passes beside a listener on macOS: on the
+//!   wildcard address or on `::1`. So each port is bound, and a connection to it tried on both
+//!   loopback addresses. The gRPC port too: where something holds it on `127.0.0.1`, the
+//!   emulator listens on `[::1]` instead, and says nothing of it but its log line, so that what
+//!   holds `127.0.0.1` would be handed the token; where both are held, it starts no gRPC, writes
+//!   no discovery file, and hangs and ends by itself some 25 seconds later. A start that
+//!   meets either as it starts moves to another pair (`android.rs`).
 
 use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -37,6 +42,14 @@ const DOCUMENTED_LAST: u16 = 5584;
 /// How long a connection to a port is given, to see whether anything listens there: on the
 /// loopback addresses, one is taken or refused at once.
 const KNOCK: Duration = Duration::from_millis(200);
+
+/// How far above its console's port an emulator's gRPC is.
+const GRPC_ABOVE: u16 = 3000;
+
+/// The port of the gRPC of the emulator whose console is on `console`.
+pub(super) fn grpc_port(console: u16) -> u16 {
+    console + GRPC_ABOVE
+}
 
 /// Another task's pair, as its `android/port` gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,11 +171,19 @@ pub(super) fn scattered() -> u64 {
     std::collections::hash_map::RandomState::new().hash_one(Instant::now())
 }
 
-/// Whether nothing listens on `port`, nor on the one after it, which `adb` takes.
+/// Whether nothing listens on `port`, nor on the one after it, which `adb` takes, nor on its
+/// gRPC's ([`grpc_port`]).
 pub(super) fn port_free(port: u16) -> bool {
-    [port, port + 1]
+    [port, port + 1, grpc_port(port)]
         .into_iter()
         .all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+}
+
+/// Whether anything takes a connection on `port` of `[::1]`: where an emulator's gRPC listens
+/// when something else holds it on `127.0.0.1`.
+pub(super) fn answers_on_ipv6(port: u16) -> bool {
+    let address = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port);
+    TcpStream::connect_timeout(&address, KNOCK).is_ok()
 }
 
 /// Whether anything takes a connection on `port`, on either loopback address.
@@ -277,6 +298,29 @@ mod tests {
         // A machine without IPv6 has nothing to listen there.
         for (port, listener) in addresses.into_iter().filter_map(listening_on) {
             assert!(!port_free(port), "{listener:?}");
+        }
+    }
+
+    #[test]
+    fn a_pair_is_not_free_where_its_grpc_port_is_taken() {
+        assert_eq!(grpc_port(5554), 8554);
+        assert_eq!(grpc_port(*PORTS.end()), 8682);
+        let free = PORTS.step_by(2).filter(|port| port_free(*port));
+        let held = free.into_iter().find_map(|port| {
+            Some((
+                port,
+                TcpListener::bind(("127.0.0.1", grpc_port(port))).ok()?,
+            ))
+        });
+        let (port, listener) = held.expect("a free pair");
+        assert!(!port_free(port), "{listener:?}");
+        assert!(!answers_on_ipv6(grpc_port(port)), "held on 127.0.0.1 alone");
+        drop(listener);
+        let on_ipv6 = TcpListener::bind(("::1", grpc_port(port)));
+        // A machine without IPv6 has nothing to listen there.
+        if let Ok(listener) = on_ipv6 {
+            assert!(answers_on_ipv6(grpc_port(port)), "{listener:?}");
+            assert!(!port_free(port));
         }
     }
 

@@ -16,16 +16,30 @@
 //!   changes is said there). Before a start without, the snapshot a quick-booted one saved is
 //!   deleted: loaded at a later quick boot, it would put the disk back as it was then. Never
 //!   `-no-snapshot-save`, whose writes the next loading of a snapshot throws away.
+//! - **Shown** as the `android_display` setting says at its start: `-no-window` for the
+//!   Device pane, which draws it over its gRPC, or a window of its own. A start shown otherwise
+//!   than the last deletes the snapshot too, so that it boots afresh: a snapshot saved without
+//!   a window failed to load with one. How it was started is kept beside its record
+//!   (`records.rs`).
+//! - **Its gRPC is always guarded.** Every start, in a window or not, has
+//!   `-grpc <console + 3000> -grpc-use-token`, so that no emulator of Swarmed's has a gRPC port
+//!   anyone who reaches it drives: every call needs the token the emulator writes in its
+//!   discovery file (`discovery.rs`), which is read from there whenever it is needed and never
+//!   kept, logged or handed to an agent. Without `-grpc`, an emulator listens on no gRPC.
 //! - **Its own, or none.** An emulator whose console port or the next one is taken does not
-//!   fail: it boots, binds neither, says nothing, and `adb` never sees it. So one started is
-//!   the task's only once its console names the task's AVD folder (`adb emu avd path`), which
-//!   a good start does within a second. One that does not is ended by its process and started
-//!   on another free pair, looked for from a place in the range picked at random so as not to
-//!   meet again what took the last. Where another emulator answers, it took the pair as this
-//!   one started: that costs a moment, and the start goes on through every free pair. Where
-//!   nothing answers within [`CLAIM_LIMIT`], something that is no emulator holds the pair, or
-//!   the emulator cannot listen: that costs the wait, and [`UNHEARD_TRIES`] such pairs end the
-//!   start.
+//!   fail: it boots, binds neither, says nothing, and `adb` never sees it. Nor does one whose
+//!   gRPC port is taken: held on `127.0.0.1`, its gRPC listens on `[::1]` instead, where the
+//!   token would be sent to whatever holds `127.0.0.1`; held on both, it has no gRPC. So one
+//!   started is the task's only once its console names the task's AVD folder
+//!   (`adb emu avd path`), its discovery file names its gRPC's port and token, and nothing
+//!   answers on that port of `[::1]`: a good start does all three within a second. One that
+//!   does not is ended by its process and started on another free pair, looked for from a
+//!   place in the range picked at random so as not to meet again what took the last. Where
+//!   another emulator answers, it took the pair as this one started: that costs a moment, and
+//!   the start goes on through every free pair. Where nothing answers within [`CLAIM_LIMIT`],
+//!   something that is no emulator holds the pair, or the emulator cannot listen; where its
+//!   gRPC is not named within it, or is on `[::1]`, something holds its gRPC port: either costs
+//!   the wait, and [`UNHEARD_TRIES`] such pairs end the start.
 //! - **Ready** once `getprop sys.boot_completed` says `1` (before it, `adb` says the device is
 //!   not found, then offline, then nothing), and once `/sdcard` takes a write, which on a cold
 //!   boot it refuses for a few seconds more; that is waited for only briefly.
@@ -39,6 +53,7 @@
 //! - **Its AVD's files** are made in `avd.rs`, and **its ports** picked in `ports.rs`.
 
 mod avd;
+mod discovery;
 mod ports;
 
 use std::ffi::OsString;
@@ -53,11 +68,13 @@ use super::run::run_within;
 use super::{BOOT_LIMIT, DevicePlatform, NOT_PICKED, refused};
 use crate::browser::process;
 use crate::error::{Error, Result};
-use crate::settings::Settings;
+use crate::settings::{AndroidDisplay, Settings};
 use crate::store::Task;
 use crate::{Core, stacks};
 use avd::{copy_avd, plain_name};
-use ports::{port_for, scattered};
+use discovery::Discovery;
+pub(in crate::devices) use discovery::Endpoint;
+use ports::{answers_on_ipv6, grpc_port, port_for, scattered};
 
 /// How long one `adb` command is given.
 const ADB_LIMIT: Duration = Duration::from_secs(10);
@@ -155,15 +172,14 @@ impl Sdk {
             .collect())
     }
 
-    /// Starts the emulator on the AVD `id` in `avd_home`, on `port`, its output in `output`;
-    /// from its snapshot if `quick_boot`.
+    /// Starts the emulator on the AVD `id` in `start`'s AVD home, on `port`, its output in
+    /// `output`, as [`start_args`] has it.
     fn start(
         &self,
         id: &str,
         port: u16,
-        avd_home: &Path,
+        start: &Start<'_>,
         output: &Path,
-        quick_boot: bool,
     ) -> std::result::Result<Child, String> {
         if let Some(folder) = output.parent() {
             crate::pasted::private_folder(folder).map_err(|error| error.to_string())?;
@@ -173,8 +189,8 @@ impl Sdk {
         // With the standard library, not Tokio: the emulator is to outlive whatever runtime
         // asked for it, as a command line that prints the serial and ends.
         Command::new(&self.emulator)
-            .args(start_args(id, port, quick_boot))
-            .env("ANDROID_AVD_HOME", avd_home)
+            .args(start_args(id, port, start.quick_boot, start.display))
+            .env("ANDROID_AVD_HOME", &start.avds)
             .env("ANDROID_HOME", &self.root)
             .env("ANDROID_SDK_ROOT", &self.root)
             .env("PATH", crate::shellenv::path())
@@ -244,34 +260,71 @@ async fn storage_ready(sdk: &Sdk, serial: &str) {
     }
 }
 
-/// What a started emulator's console says of it.
+/// What a started emulator's console and discovery file say of it.
+#[derive(Debug, PartialEq, Eq)]
 enum Claim {
-    /// It names the task's AVD.
+    /// Its console names the task's AVD, and its gRPC listens where Swarmed reaches it.
     Own,
-    /// It names another's: another emulator took the ports as this one started, and this one
-    /// runs unseen.
+    /// Its console names another's: another emulator took the ports as this one started, and
+    /// this one runs unseen.
     Another,
     /// Nothing answered in time: something else holds the ports, or it cannot listen.
     Unheard,
+    /// Its console names the task's AVD, but its gRPC is not where Swarmed reaches it: no
+    /// discovery file names it in time (its port is held on both loopback addresses), or it
+    /// listens on `[::1]` (its port is held on `127.0.0.1`).
+    Unreachable,
     /// The emulator ended by itself, as said.
     Ended(String),
 }
 
-/// Waits for the console of the emulator `child`, started on `port`, to say whether it is the
-/// one whose AVD is in `folder`.
-async fn claim(sdk: &Sdk, port: u16, folder: &Path, child: &mut Child) -> Claim {
+/// Waits for the console of the emulator `child`, started on `port` as `start` has it, to say
+/// whether it is the one whose AVD is in `start`'s folder, and then for its gRPC to be where
+/// Swarmed reaches it.
+async fn claim(start: &Start<'_>, port: u16, child: &mut Child) -> Claim {
     let (serial, until) = (records::serial(port), Instant::now() + CLAIM_LIMIT);
     loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Claim::Ended(format!("it ended before it booted ({status})"));
+        if let Some(how) = ended_how(child) {
+            return Claim::Ended(format!("it ended before it booted{how}"));
         }
-        if let Some(said) = sdk.avd_path(&serial).await {
-            return claim_of(&said, folder);
+        if let Some(said) = start.sdk.avd_path(&serial).await {
+            return match claim_of(&said, &start.folder) {
+                Claim::Own => grpc_claim(&start.discovery, child, until).await,
+                other => other,
+            };
         }
         if Instant::now() >= until {
             return Claim::Unheard;
         }
         tokio::time::sleep(POLL).await;
+    }
+}
+
+/// Waits, `until` at most, for the task's emulator `child` to name its gRPC in its discovery
+/// file, as found by `discovery`: its own if nothing answers on that port of `[::1]`.
+async fn grpc_claim(discovery: &Discovery, child: &mut Child, until: Instant) -> Claim {
+    loop {
+        if let Some(how) = ended_how(child) {
+            return Claim::Ended(format!("it ended before it booted{how}"));
+        }
+        if let Some(endpoint) = discovery.read(child.id()) {
+            return grpc_reached(answers_on_ipv6(endpoint.port));
+        }
+        if Instant::now() >= until {
+            return Claim::Unreachable;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// The claim of an emulator whose gRPC is named, by whether that port of `[::1]` answers: the
+/// emulator listens on one loopback address alone, and on `[::1]` only where `127.0.0.1` is
+/// another's.
+fn grpc_reached(on_ipv6: bool) -> Claim {
+    if on_ipv6 {
+        Claim::Unreachable
+    } else {
+        Claim::Own
     }
 }
 
@@ -345,7 +398,8 @@ async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Chi
         if unheard >= UNHEARD_TRIES {
             let reason = format!(
                 "it was started on the ports {tried:?} and never answered as the task's: \
-                 something else may hold them, or keep it from listening"
+                 something else may hold them or their gRPC ports (each plus 3000), or keep \
+                 it from listening"
             );
             return Err(refused(task, DevicePlatform::Android, reason));
         }
@@ -361,20 +415,31 @@ struct Start<'a> {
     folder: PathBuf,
     /// Whether it starts from its snapshot (`android_quick_boot`).
     quick_boot: bool,
+    /// Where it is shown (`android_display`).
+    display: AndroidDisplay,
+    /// Where its discovery file is looked for.
+    discovery: Discovery,
 }
 
-/// What the emulator is started with: the AVD `id` on `port`, never asking about metrics, and
-/// without snapshots unless `quick_boot`.
-fn start_args(id: &str, port: u16, quick_boot: bool) -> Vec<String> {
+/// What the emulator is started with: the AVD `id` on `port`, its gRPC on the port above it
+/// and guarded by a token, never asking about metrics, without snapshots unless `quick_boot`,
+/// and without a window for the Device pane.
+fn start_args(id: &str, port: u16, quick_boot: bool, display: AndroidDisplay) -> Vec<String> {
     let mut args = vec![
         "-avd".to_string(),
         id.to_string(),
         "-port".to_string(),
         port.to_string(),
+        "-grpc".to_string(),
+        grpc_port(port).to_string(),
+        "-grpc-use-token".to_string(),
         "-no-metrics".to_string(),
     ];
     if !quick_boot {
         args.push("-no-snapshot".to_string());
+    }
+    if display == AndroidDisplay::Pane {
+        args.push("-no-window".to_string());
     }
     args
 }
@@ -461,7 +526,9 @@ impl Core {
             self.emulator_made(task, &settings, &avds).map_err(refuse)?;
         }
         let folder = avd_folder(&avds, task.id);
-        if !settings.android_quick_boot {
+        let display = settings.android_display;
+        let shown_otherwise = records::last_display(&self.paths, task.id) != display;
+        if !settings.android_quick_boot || shown_otherwise {
             forget_snapshot(&folder).map_err(refuse)?;
         }
         let start = Start {
@@ -469,6 +536,8 @@ impl Core {
             avds,
             folder,
             quick_boot: settings.android_quick_boot,
+            display,
+            discovery: self.discovery(),
         };
         let port_file = records::port_file(&self.paths, task.id);
         let before = records::read_port(&port_file);
@@ -491,6 +560,40 @@ impl Core {
         let sdk = self.sdk();
         let sdk = sdk.map_err(|reason| refused(task, DevicePlatform::Android, reason))?;
         self.emulator_wait(task, &sdk, pid, &one.id, None).await
+    }
+
+    /// The gRPC endpoint of the task's emulator while it runs: the port and token its discovery
+    /// file names, read anew at each call. Why not, where it does not run, or names no gRPC (an
+    /// older Swarmed started it without one).
+    #[allow(
+        dead_code,
+        reason = "the Device pane (pane.rs) reaches the emulator by it"
+    )]
+    pub(in crate::devices) fn emulator_endpoint(
+        &self,
+        task_id: i64,
+    ) -> std::result::Result<Endpoint, String> {
+        let platform = DevicePlatform::Android;
+        let one = records::running(&self.paths.data_dir, task_id, platform);
+        let pid = one
+            .and_then(|one| one.pid)
+            .ok_or("its emulator does not run")?;
+        self.discovery().read(pid).ok_or_else(|| {
+            "its emulator names no gRPC: it was started without one, by an older Swarmed; stop \
+             it and start it again"
+                .to_string()
+        })
+    }
+
+    /// Where the emulators' discovery files are: the folder a test named, else the emulator's
+    /// own; read only where they are of whoever owns the data directory.
+    fn discovery(&self) -> Discovery {
+        let dirs = match &self.devices.discovery_dir {
+            Some(dir) => vec![dir.clone()],
+            None => discovery::dirs(),
+        };
+        let owner = discovery::owner_of(&self.paths.data_dir);
+        Discovery { dirs, owner }
     }
 
     /// The SDK the settings name, or else is found.
@@ -531,18 +634,17 @@ impl Core {
         }
         let output = records::emulator_output(&self.paths, task.id);
         let id = avd_id(task.id);
-        let child = start
-            .sdk
-            .start(&id, port, &start.avds, &output, start.quick_boot)
-            .map_err(refuse)?;
+        let child = start.sdk.start(&id, port, start, &output).map_err(refuse)?;
+        // How it is shown first, then the record that names the same process.
+        records::keep_display(&self.paths, task.id, child.id(), start.display);
         let record = records::record(&self.paths.data_dir, task.id, DevicePlatform::Android);
         records::keep_emulator(&record, child.id(), port, Stage::Booting);
         Ok((child, port))
     }
 
-    /// The emulator `child`, started on `port`, if its console says it is the task's; else
-    /// it is ended by its process, for another pair of ports to be tried. One that ended by
-    /// itself is forgotten, and why said.
+    /// The emulator `child`, started on `port`, if its console says it is the task's and its
+    /// gRPC is where Swarmed reaches it; else it is ended by its process, for another pair of
+    /// ports to be tried. One that ended by itself is forgotten, and why said.
     async fn emulator_claimed(
         &self,
         task: &Task,
@@ -552,10 +654,10 @@ impl Core {
     ) -> Result<Started> {
         let pid = child.id();
         let lost = |heard| move |()| Started::Lost { heard };
-        match claim(start.sdk, port, &start.folder, &mut child).await {
+        match claim(start, port, &mut child).await {
             Claim::Own => Ok(Started::Own(child)),
             Claim::Another => self.emulator_unseen(task, pid, child).await.map(lost(true)),
-            Claim::Unheard => self
+            Claim::Unheard | Claim::Unreachable => self
                 .emulator_unseen(task, pid, child)
                 .await
                 .map(lost(false)),
@@ -563,7 +665,8 @@ impl Core {
         }
     }
 
-    /// Ends an emulator of the task's that runs unseen, by its process, and forgets it.
+    /// Ends an emulator of the task's that runs unseen, or whose gRPC Swarmed cannot reach, by
+    /// its process, and forgets it.
     async fn emulator_unseen(&self, task: &Task, pid: u32, child: Child) -> Result<()> {
         let platform = DevicePlatform::Android;
         if !end_emulator(pid, Some(child), Duration::ZERO).await {
@@ -724,23 +827,41 @@ mod tests {
 
     #[test]
     fn an_emulator_never_asks_about_metrics_and_boots_afresh_unless_quick_boot_is_on() {
-        let cold = start_args("swarmed_7", 5556, false);
-        assert_eq!(
-            cold,
-            [
-                "-avd",
-                "swarmed_7",
-                "-port",
-                "5556",
-                "-no-metrics",
-                "-no-snapshot"
-            ]
-        );
-        let quick = start_args("swarmed_7", 5556, true);
-        assert_eq!(quick, ["-avd", "swarmed_7", "-port", "5556", "-no-metrics"]);
+        let window = AndroidDisplay::Window;
+        let cold = start_args("swarmed_7", 5556, false, window);
+        let mut started = vec!["-avd", "swarmed_7", "-port", "5556"];
+        started.extend(["-grpc", "8556", "-grpc-use-token", "-no-metrics"]);
+        assert_eq!(cold, [started.clone(), vec!["-no-snapshot"]].concat());
+        let quick = start_args("swarmed_7", 5556, true, window);
+        assert_eq!(quick, started);
         for args in [cold, quick] {
             assert!(!args.iter().any(|arg| arg == "-no-snapshot-save"));
         }
+    }
+
+    #[test]
+    fn its_grpc_is_guarded_by_a_token_in_a_window_or_not_and_the_pane_has_no_window() {
+        let started = |quick_boot, display| start_args("swarmed_7", 5600, quick_boot, display);
+        let both = [false, true].map(|quick_boot| {
+            let pane = started(quick_boot, AndroidDisplay::Pane);
+            (pane, started(quick_boot, AndroidDisplay::Window))
+        });
+        for args in both.iter().flat_map(|(pane, window)| [pane, window]) {
+            let at = args.iter().position(|arg| arg == "-grpc").expect("gRPC");
+            assert_eq!(args[at + 1], "8600", "the console's port plus 3000");
+            assert!(args.iter().any(|arg| arg == "-grpc-use-token"), "{args:?}");
+            assert!(!args.iter().any(|arg| arg == "-grpc-use-jwt"), "{args:?}");
+        }
+        for (pane, window) in &both {
+            assert_eq!(pane.last().map(String::as_str), Some("-no-window"));
+            assert!(!window.iter().any(|arg| arg == "-no-window"), "{window:?}");
+        }
+    }
+
+    #[test]
+    fn its_grpc_is_its_own_only_where_nothing_answers_on_ipv6() {
+        assert_eq!(grpc_reached(false), Claim::Own);
+        assert_eq!(grpc_reached(true), Claim::Unreachable);
     }
 
     #[test]

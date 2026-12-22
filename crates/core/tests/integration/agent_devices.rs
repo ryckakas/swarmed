@@ -107,6 +107,7 @@ fn another_core(fx: &common::Fixture, kit: &Kit) -> Core {
     .expect("opens");
     core.set_tool_dirs(vec![kit.tools.clone()]);
     core.set_android_avd_home(kit.avds.clone());
+    core.set_android_discovery_dir(kit.sdk.join("fake-state/running"));
     core
 }
 
@@ -115,6 +116,8 @@ async fn core_on(fx: &common::Fixture, kit: &Kit) -> Core {
     let mut core = core_with_project(fx).await;
     core.set_tool_dirs(vec![kit.tools.clone()]);
     core.set_android_avd_home(kit.avds.clone());
+    // Where the stand-in emulators name their gRPC, as the emulator does in its own folder.
+    core.set_android_discovery_dir(kit.sdk.join("fake-state/running"));
     // As the app and the command line have it: what tells an agent of `show_browser`.
     core.set_tool_server(PathBuf::from("/usr/bin/true"));
     let settings = Settings {

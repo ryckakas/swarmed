@@ -27,13 +27,22 @@
 //! - **Android** (`android.rs`): each task runs an AVD of its own, `swarmed_<task id>`, in
 //!   `devices/<task>/android/avd/`: the picked AVD's `.ini` and `config.ini` copied, not its
 //!   data, so its system image stays shared and what one task installs never meets another's.
-//!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -no-metrics`, with
-//!   `-no-snapshot` unless `android_quick_boot` is on, and `ANDROID_AVD_HOME` on that folder;
-//!   its output goes to `android/emulator.log`. Its serial is `emulator-<port>`. The port is
+//!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -grpc <port + 3000>
+//!   -grpc-use-token -no-metrics`, with `-no-snapshot` unless `android_quick_boot` is on,
+//!   `-no-window` when `android_display` draws it in the Device pane (`pane.rs`), and
+//!   `ANDROID_AVD_HOME` on that folder; its output goes to `android/emulator.log`. Its serial is
+//!   `emulator-<port>`. Its gRPC, which the pane draws and drives it through, always asks for
+//!   the token the emulator writes in its discovery file, in a window or not: no emulator of
+//!   Swarmed's has a gRPC anyone who reaches its port drives. The token is read from that file
+//!   whenever it is needed, never kept, logged or handed to an agent (`android/discovery.rs`).
+//!   How it is shown is decided at its start, kept beside its record, and told as
+//!   [`DeviceState::windowed`]; a change of the setting applies at its next start, which boots
+//!   it afresh. The port is
 //!   the task's (`android/port`), an even one of 5554 to 5682, up to 5584 where it can be,
-//!   held only while its emulator runs (`android/ports.rs`); moved to another when something
-//!   else took it, before the start or as it starts (one whose ports are taken runs unseen,
-//!   and is ended), or when another task was given it while this one's did not run. It counts as
+//!   held only while its emulator runs (`android/ports.rs`), its gRPC's port free with it;
+//!   moved to another when something else took it, before the start or as it starts (one whose
+//!   ports are taken runs unseen, or with its gRPC out of reach, and is ended), or when another
+//!   task was given it while this one's did not run. It counts as
 //!   ready when `adb -s <serial> shell getprop sys.boot_completed` prints `1` and `/sdcard`
 //!   takes a write. It is stopped with `adb -s <serial> emu kill` once its console says it is
 //!   the task's, then by signals to its process alone: never to its group, where the first
@@ -116,6 +125,7 @@ use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::browser::lock_within;
 use crate::error::{Error, Result};
+use crate::settings::AndroidDisplay;
 use crate::store::Task;
 use crate::{Core, lock};
 use records::{Running, Stage};
@@ -184,6 +194,10 @@ impl fmt::Display for DevicePlatform {
 /// How a task's device stands, as written down: nothing here asks the simulator or the
 /// emulator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "what front ends read of a device, each fact apart from the others"
+)]
 pub struct DeviceState {
     /// The task it belongs to.
     pub task_id: i64,
@@ -199,6 +213,10 @@ pub struct DeviceState {
     pub id: Option<String>,
     /// Its name, once made.
     pub name: Option<String>,
+    /// Whether it runs, or would start, in a window of its own rather than in the Device pane:
+    /// an iOS Simulator always; an Android emulator as it was started while it runs, else as
+    /// the settings say (`android_display`).
+    pub windowed: bool,
 }
 
 /// A running device, as the sidebar marks it: running work is never hidden.
@@ -243,6 +261,8 @@ pub(crate) struct Devices {
     /// Where the user's own Android virtual devices are, when not where the emulator keeps
     /// them (tests).
     avd_home: Option<PathBuf>,
+    /// Where emulators write their discovery files, when not where the emulator does (tests).
+    discovery_dir: Option<PathBuf>,
     /// The devices written down as running, and as being made, at the last look, to tell front
     /// ends when that changes.
     seen: Mutex<Seen>,
@@ -320,6 +340,12 @@ impl Core {
     /// keeps them (`ANDROID_AVD_HOME`, else `~/.android/avd`).
     pub fn set_android_avd_home(&mut self, dir: PathBuf) {
         self.devices.avd_home = Some(dir);
+    }
+
+    /// Looks for the emulators' discovery files, which name their gRPC's port and token, in
+    /// `dir` alone, instead of where the emulator writes them (`android/discovery.rs`).
+    pub fn set_android_discovery_dir(&mut self, dir: PathBuf) {
+        self.devices.discovery_dir = Some(dir);
     }
 
     /// How the task's device stands, as written down, without starting or asking it.
@@ -834,6 +860,7 @@ impl Core {
         let making = records::is_making(&records::record(data, task.id, platform));
         let made = self.made_id(task.id, platform);
         let name = made.is_some().then(|| self.device_name(task));
+        let windowed = self.windowed(task.id, platform, running.is_some());
         DeviceState {
             task_id: task.id,
             platform,
@@ -844,7 +871,21 @@ impl Core {
                 .is_some_and(|one| one.stage == Stage::Ready),
             id: running.map(|one| one.id).or(made),
             name,
+            windowed,
         }
+    }
+
+    /// Whether the task's device on `platform` has a window of its own: a simulator always; an
+    /// emulator as it was started if it `runs`, else as it would start now.
+    fn windowed(&self, task: i64, platform: DevicePlatform, runs: bool) -> bool {
+        let display = match platform {
+            DevicePlatform::Ios => return true,
+            DevicePlatform::Android if runs => records::running_display(&self.paths, task),
+            DevicePlatform::Android => self
+                .settings()
+                .map_or_default(|settings| settings.android_display),
+        };
+        display == AndroidDisplay::Window
     }
 
     /// The id of the task's device on `platform`, if it is made: the simulator's UDID, or the

@@ -23,6 +23,22 @@ behaves as emulator 37.3 was seen to (#716):
     process group; that one ends by itself once no emulator is left (`--netsimd`).
   - Without `-no-snapshot` it loads the quick-boot snapshot in its AVD's folder
     (`snapshots/default_boot`), saying so in `started`, and saves one as it closes.
+  - `-no-window`, `-grpc <port>` and `-grpc-use-token` are taken, and recorded in `started`
+    as every argument is. With `-grpc`, once its console listens, it writes its discovery file
+    `<sdk>/fake-state/running/pid_<pid>.ini`, as the emulator writes it in its discovery
+    folder (the test points the core there, `Core::set_android_discovery_dir`): its ports, its
+    AVD, `grpc.token` and last `grpc.port`. It removes the file as it closes; a SIGKILL leaves
+    it, as the emulator's. It does not listen on its gRPC port: a test that needs a gRPC
+    there serves one of its own, and names it.
+    - `grpc.port` is its `-grpc` port, or the one `<sdk>/fake-state/grpc-port` names (a
+      test's own gRPC server).
+    - `grpc.token` is a made-up one, or the one `<sdk>/fake-state/grpc-token` holds.
+    - While `<sdk>/fake-state/grpc-on-ipv6` holds a number above 0, each start takes one off
+      it and listens on its gRPC port of `[::1]`, still naming it, as the emulator does when
+      something else holds the port on `127.0.0.1`.
+    - While `<sdk>/fake-state/grpc-failed` holds a number above 0, each start takes one off it
+      and writes no discovery file, as the emulator does when the port is held on both
+      loopback addresses (which then hangs and ends by itself; this one runs on).
 - A SIGTERM closes it as `kill` does.
 
 It ends in any case once its SDK's folder is gone or after two minutes: a test that fails
@@ -43,6 +59,9 @@ from pathlib import Path
 SDK = Path(__file__).resolve().parent.parent
 STATE = SDK / "fake-state"
 LIFETIME = 120
+RUNNING = STATE / "running"
+# A made-up token: the emulator writes 86 base64 characters of its own there.
+TOKEN = "made-up-token-of-the-stand-in-emulator"
 # How long it takes to close once asked; and from its start, until adb sees it online, until
 # it has booted, and until its storage takes writes.
 CLOSING = 0.5
@@ -128,7 +147,12 @@ def answer(conn, folder, closing):
 
 def beaten():
     """Whether this start is one another emulator wins, as `beaten-starts` counts them."""
-    counted = STATE / "beaten-starts"
+    return counted_down("beaten-starts")
+
+
+def counted_down(name):
+    """Whether `fake-state/<name>` holds a number above 0, which this start then takes one off."""
+    counted = STATE / name
     if not counted.exists():
         return False
     with open(counted, "r+") as file:
@@ -163,6 +187,44 @@ def another(port):
     until = time.time() + LIFETIME
     while SDK.exists() and time.time() < until:
         time.sleep(0.1)
+
+
+def flag(name, default):
+    """What `fake-state/<name>` holds, or `default` without it."""
+    written = STATE / name
+    return written.read_text().strip() if written.exists() else default
+
+
+def discovery(port, folder, avd, args):
+    """Writes the discovery file of a start with `-grpc`, as `grpc-*` in the state says: the file
+    and what listens on `[::1]`, if anything, which it holds until it ends."""
+    if "-grpc" not in args or counted_down("grpc-failed"):
+        return None, None
+    grpc = int(args[args.index("-grpc") + 1])
+    held = None
+    if counted_down("grpc-on-ipv6"):
+        held = socket.socket(socket.AF_INET6)
+        held.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        held.bind(("::1", grpc))
+        held.listen()
+    named = int(flag("grpc-port", grpc))
+    RUNNING.mkdir(parents=True, exist_ok=True)
+    written = RUNNING / f"pid_{os.getpid()}.ini"
+    lines = [
+        "emulator.build=0",
+        f"avd.id={avd}",
+        "emulator.version=37.3.10.0",
+        f"port.serial={port}",
+        f"port.adb={port + 1}",
+        f"avd.name={avd}",
+        f"avd.dir={folder}",
+        f"cmdline=\"emulator\" {' '.join(args)}",
+        f"grpc.token={flag('grpc-token', TOKEN)}",
+        "grpc.allowlist=/sdk/emulator/lib/emulator_access.json",
+        f"grpc.port={named}",
+    ]
+    written.write_text("\n".join(lines) + "\n")
+    return written, held
 
 
 def alive(pid):
@@ -234,11 +296,13 @@ def run(avd, port, home, args):
     else:
         held = bind(port)
     serial = STATE / f"emulator-{port}"
+    found, grpc = None, None
     if held is not None:
         threading.Thread(target=serve, args=(held[0], folder, closing), daemon=True).start()
         now = time.time()
         times = {"online_at": now + ONLINE, "booted_at": now + BOOTED, "storage_at": now + STORAGE}
         serial.write_text(json.dumps({"pid": os.getpid(), "avd": avd, **times}))
+        found, grpc = discovery(port, folder, avd, args)
         share_netsimd()
     until = time.time() + LIFETIME
     while SDK.exists() and not closing.is_set() and time.time() < until:
@@ -252,6 +316,10 @@ def run(avd, port, home, args):
         serial.unlink(missing_ok=True)
         for sock in held:
             sock.close()
+    if found is not None:
+        found.unlink(missing_ok=True)
+    if grpc is not None:
+        grpc.close()
 
 
 def main():

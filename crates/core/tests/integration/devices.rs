@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    CHATS, Core, DeviceMark, DevicePlatform, DeviceState, Error, NewTaskOptions, RemoveOptions,
-    SessionEvent, SessionOptions, Settings, hooks,
+    AndroidDisplay, CHATS, Core, DeviceMark, DevicePlatform, DeviceState, Error, NewTaskOptions,
+    RemoveOptions, SessionEvent, SessionOptions, Settings, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -32,13 +32,13 @@ const IOS: DevicePlatform = DevicePlatform::Ios;
 const ANDROID: DevicePlatform = DevicePlatform::Android;
 
 /// Where the stand-ins are, beside the fixture's data.
-struct Kit {
+pub(crate) struct Kit {
     /// `xcrun` and `open`, and what they keep and write.
-    tools: PathBuf,
+    pub(crate) tools: PathBuf,
     /// The Android SDK, with the emulator and `adb`.
-    sdk: PathBuf,
+    pub(crate) sdk: PathBuf,
     /// The user's own AVDs, [`PICKED_AVD`] among them.
-    avds: PathBuf,
+    pub(crate) avds: PathBuf,
 }
 
 /// Ends every stand-in emulator of the fixture still running when dropped, by what each writes
@@ -46,7 +46,7 @@ struct Kit {
 /// one to its ports (`fake-state/another-<port>`): a test that fails
 /// before it stops them must leave none running. (Each also ends by itself once its SDK's
 /// folder is gone, as one that runs unseen and writes nothing does.)
-struct EndsEmulators(PathBuf);
+pub(crate) struct EndsEmulators(PathBuf);
 
 impl Drop for EndsEmulators {
     fn drop(&mut self) {
@@ -96,7 +96,7 @@ async fn open(core: &Core, task: i64, platform: DevicePlatform) -> Result<Device
     core.device_open(task, platform).await
 }
 
-fn kit(fx: &common::Fixture) -> Kit {
+pub(crate) fn kit(fx: &common::Fixture) -> Kit {
     let root = fx.paths.data_dir.parent().expect("has a parent");
     let tools = root.join("tools");
     let sdk = root.join("sdk");
@@ -133,7 +133,7 @@ fn kit(fx: &common::Fixture) -> Kit {
 }
 
 /// A core whose tools are the stand-ins, with both platforms picked.
-async fn core_on(fx: &common::Fixture, kit: &Kit) -> Core {
+pub(crate) async fn core_on(fx: &common::Fixture, kit: &Kit) -> Core {
     let mut core = core_with_project(fx).await;
     point_at(&mut core, kit);
     let settings = Settings {
@@ -149,6 +149,12 @@ async fn core_on(fx: &common::Fixture, kit: &Kit) -> Core {
 fn point_at(core: &mut Core, kit: &Kit) {
     core.set_tool_dirs(vec![kit.tools.clone()]);
     core.set_android_avd_home(kit.avds.clone());
+    core.set_android_discovery_dir(discovery_dir(kit));
+}
+
+/// Where the stand-in emulators write their discovery files.
+pub(crate) fn discovery_dir(kit: &Kit) -> PathBuf {
+    kit.sdk.join("fake-state/running")
 }
 
 /// Another Swarmed on the same data, with the same stand-ins.
@@ -169,7 +175,7 @@ async fn task_called(core: &Core, name: &str) -> i64 {
         .id
 }
 
-fn ends_emulators(kit: &Kit) -> EndsEmulators {
+pub(crate) fn ends_emulators(kit: &Kit) -> EndsEmulators {
     EndsEmulators(kit.sdk.join("fake-state"))
 }
 
@@ -644,12 +650,16 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
         id,
         "-port",
         port.to_string(),
+        "-grpc",
+        (port + 3000).to_string(),
+        "-grpc-use-token",
         "-no-metrics",
-        "-no-snapshot"
+        "-no-snapshot",
+        "-no-window"
     ]);
     assert_eq!(
         started[0]["args"], args,
-        "afresh: quick boot is off unless chosen"
+        "afresh, quick boot being off unless chosen, and drawn in the pane unless a window is"
     );
     let adb = adb_calls(&kit);
     let asked = serde_json::json!(["-s", serial, "emu", "avd", "path"]);
@@ -1240,6 +1250,189 @@ async fn quick_boot_is_the_settings_choice_and_a_cold_start_leaves_no_snapshot_t
             "{one}"
         );
     }
+}
+
+/// What the stand-in emulator started `nth` was started with.
+fn args_of(kit: &Kit, nth: usize) -> Vec<String> {
+    let started = started(kit);
+    let args = started[nth]["args"].as_array().expect("its arguments");
+    args.iter()
+        .map(|arg| arg.as_str().expect("a word").to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_emulator_is_drawn_in_the_pane_without_a_window_unless_one_is_chosen_its_grpc_guarded_either_way()
+ {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    let before = core.device_state(task, ANDROID).expect("reads");
+    assert!(!before.windowed, "the pane, as the settings say by default");
+    assert!(core.device_state(task, IOS).expect("reads").windowed);
+
+    let pane = open(&core, task, ANDROID).await.expect("opens");
+    assert!(pane.running && !pane.windowed, "{pane:?}");
+    let port = port_of(&pane.id.clone().expect("a serial"));
+    let args = args_of(&kit, 0);
+    let grpc = (port + 3000).to_string();
+    assert!(
+        args.windows(2).any(|two| two == ["-grpc", grpc.as_str()]),
+        "{args:?}"
+    );
+    assert!(args.contains(&"-grpc-use-token".to_string()), "{args:?}");
+    assert!(args.contains(&"-no-window".to_string()), "{args:?}");
+    let pid = emulator_pid(&fx, task);
+    let discovery = discovery_dir(&kit).join(format!("pid_{pid}.ini"));
+    assert!(discovery.exists(), "it named its gRPC");
+    // The settings change while it runs: it is drawn as it was started until it starts again.
+    let window = Settings {
+        android_display: AndroidDisplay::Window,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&window).expect("saves");
+    let running = core.device_state(task, ANDROID).expect("reads");
+    assert!(!running.windowed, "as it was started: {running:?}");
+    let next = another_core(&fx, &kit);
+    assert_eq!(next.device_state(task, ANDROID).expect("reads"), running);
+    core.device_stop(task, ANDROID).await.expect("stops");
+    assert!(!discovery.exists(), "removed as it closed");
+    assert!(
+        core.device_state(task, ANDROID).expect("reads").windowed,
+        "as it would start"
+    );
+
+    let windowed = open(&core, task, ANDROID).await.expect("opens");
+    assert!(windowed.windowed, "{windowed:?}");
+    let args = args_of(&kit, 1);
+    assert!(!args.contains(&"-no-window".to_string()), "{args:?}");
+    assert!(args.contains(&"-grpc-use-token".to_string()), "{args:?}");
+    core.set_settings(&Settings {
+        android_display: AndroidDisplay::Pane,
+        ..window
+    })
+    .expect("saves");
+    assert!(core.device_state(task, ANDROID).expect("reads").windowed);
+    assert!(
+        core.device_state(task, IOS).expect("reads").windowed,
+        "always"
+    );
+    core.device_stop(task, ANDROID).await.expect("stops");
+    assert!(!core.device_state(task, ANDROID).expect("reads").windowed);
+}
+
+#[tokio::test]
+async fn an_emulator_whose_grpc_is_out_of_reach_as_it_starts_is_ended_and_others_tried() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    // The first start's gRPC port is held on both loopback addresses as it starts: it names no
+    // gRPC. The next one's is held on 127.0.0.1: it listens on [::1], where the token would go
+    // to whatever holds 127.0.0.1. A machine without IPv6 has nothing to listen there.
+    let ipv6 = std::net::TcpListener::bind(("::1", 0)).is_ok();
+    std::fs::create_dir_all(kit.sdk.join("fake-state")).expect("test setup");
+    std::fs::write(kit.sdk.join("fake-state/grpc-failed"), "1").expect("test setup");
+    if ipv6 {
+        std::fs::write(kit.sdk.join("fake-state/grpc-on-ipv6"), "1").expect("test setup");
+    }
+
+    let state = open(&core, task, ANDROID).await.expect("opens");
+    assert!(state.ready && !state.windowed, "{state:?}");
+    let started = started(&kit);
+    let lost = if ipv6 { 2 } else { 1 };
+    assert_eq!(started.len(), lost + 1, "{started:?}");
+    let ports: std::collections::BTreeSet<u64> = started
+        .iter()
+        .map(|one| one["port"].as_u64().expect("a port"))
+        .collect();
+    assert_eq!(
+        ports.len(),
+        lost + 1,
+        "a pair of its own each time: {started:?}"
+    );
+    assert_eq!(started[lost]["port"], port_of(&state.id.expect("a serial")));
+    for one in &started[..lost] {
+        let pid = u32::try_from(one["pid"].as_u64().expect("a pid")).expect("a pid");
+        assert!(gone(pid).await, "ended by its process");
+        let file = discovery_dir(&kit).join(format!("pid_{pid}.ini"));
+        assert!(!file.exists(), "{}", file.display());
+    }
+    core.device_stop(task, ANDROID).await.expect("stops");
+}
+
+#[tokio::test]
+async fn a_pair_whose_grpc_port_something_else_took_is_moved_from_before_the_start() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    let one_at_a_time = one_emulator_start().await;
+    // The pair the task had is free but for its gRPC port, taken since by another program.
+    let (port, taken) = (5554..=5682)
+        .step_by(2)
+        .filter(|port| {
+            [*port, port + 1]
+                .into_iter()
+                .all(|one| std::net::TcpListener::bind(("127.0.0.1", one)).is_ok())
+        })
+        .find_map(|port| {
+            let held = std::net::TcpListener::bind(("127.0.0.1", port + 3000)).ok()?;
+            Some((port, held))
+        })
+        .expect("a pair to take the gRPC port of");
+    let file = fx.paths.device(task).join("android/port");
+    std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
+    std::fs::write(&file, format!("{port}\n")).expect("test setup");
+
+    let moved = core.device_open(task, ANDROID).await.expect("opens");
+    drop(one_at_a_time);
+    assert_ne!(port_of(&moved.id.expect("a serial")), port);
+    assert_eq!(started(&kit).len(), 1, "never started on the taken one");
+    core.device_stop(task, ANDROID).await.expect("stops");
+    drop(taken);
+}
+
+#[tokio::test]
+async fn a_start_shown_otherwise_than_the_last_boots_afresh_even_with_quick_boot_on() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    let quick = Settings {
+        android_quick_boot: true,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&quick).expect("saves");
+    let snapshot = fx.paths.device(task).join(format!(
+        "android/avd/swarmed_{task}.avd/snapshots/default_boot"
+    ));
+    for display in [
+        AndroidDisplay::Pane,
+        AndroidDisplay::Pane,
+        AndroidDisplay::Window,
+        AndroidDisplay::Window,
+        AndroidDisplay::Pane,
+    ] {
+        let shown = Settings {
+            android_display: display,
+            ..core.settings().expect("reads")
+        };
+        core.set_settings(&shown).expect("saves");
+        open(&core, task, ANDROID).await.expect("opens");
+        core.device_stop(task, ANDROID).await.expect("stops");
+        assert!(snapshot.exists(), "saved as it closed");
+    }
+    let loaded: Vec<bool> = started(&kit)
+        .iter()
+        .map(|one| one["snapshot_loaded"] == true)
+        .collect();
+    assert_eq!(loaded, [false, true, false, true, false]);
 }
 
 #[tokio::test]

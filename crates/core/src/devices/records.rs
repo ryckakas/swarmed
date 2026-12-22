@@ -9,6 +9,15 @@
 //!   simulator's UDID and how far it booted, `<task>-android.pid` the emulator's process, when
 //!   it started, its port and how far it booted. The record's time of change is when the
 //!   device was last started or brought forward, which the idle rule counts as use.
+//! - **How an emulator is shown**, drawn in the Device pane or in a window of its own, is kept
+//!   beside its record, not in it: `android/display` in the task's folder holds the process and
+//!   when it started, as the record's first two lines do, then `pane` or `window`, and is
+//!   written just before the record. It is the running emulator's only while those two lines
+//!   are the record's; otherwise, or where nothing is written, it has a window, as every
+//!   emulator a Swarmed before the pane started has. Not in the record, as every Swarmed marks
+//!   a record ready by its last line, and reads its fourth as how far it booted: a line after it
+//!   would be overwritten by an older one, and a line before it read as its stage. The word also
+//!   says how the AVD's quick-boot snapshot was last saved ([`last_display`]).
 //! - **Which one is being made**: from a start's first moment until something of the device
 //!   runs, its record holds `making` alone, with no UDID or process yet (making a simulator
 //!   with `simctl create`, or copying an AVD, takes a while, and the device is drawn booting
@@ -27,6 +36,7 @@ use super::DevicePlatform;
 use crate::Paths;
 use crate::browser::{holds, process};
 use crate::pasted::private_folder;
+use crate::settings::AndroidDisplay;
 use crate::stacks;
 
 /// What a record holds while the task's device is being made: nothing of it runs yet.
@@ -309,6 +319,62 @@ pub(super) fn emulator_output(paths: &Paths, task: i64) -> PathBuf {
     paths.device(task).join("android").join("emulator.log")
 }
 
+/// What says how the task's emulator was last started: in the Device pane or a window.
+fn display_file(paths: &Paths, task: i64) -> PathBuf {
+    paths.device(task).join("android").join("display")
+}
+
+/// Writes down that the task's emulator, process `pid`, is started with `display`: before its
+/// record is written, under the same two first lines, which tie the one to the other.
+pub(super) fn keep_display(paths: &Paths, task: i64, pid: u32, display: AndroidDisplay) {
+    let Some(started) = stacks::started_at(pid) else {
+        return;
+    };
+    let word = match display {
+        AndroidDisplay::Pane => "pane",
+        AndroidDisplay::Window => "window",
+    };
+    write_id(
+        &display_file(paths, task),
+        &format!("{pid}\n{started}\n{word}"),
+    )
+    .ok();
+}
+
+/// How the task's emulator written down as running was started: what `android/display` says
+/// while it names the process the record does, else a window.
+pub(super) fn running_display(paths: &Paths, task: i64) -> AndroidDisplay {
+    let record = record(&paths.data_dir, task, DevicePlatform::Android);
+    let record = std::fs::read_to_string(record).unwrap_or_default();
+    let kept = std::fs::read_to_string(display_file(paths, task)).unwrap_or_default();
+    let head = |written: &str| -> Vec<String> {
+        written
+            .lines()
+            .take(2)
+            .map(|line| line.trim().to_string())
+            .collect()
+    };
+    if head(&record).len() == 2 && head(&record) == head(&kept) {
+        display_of(&kept)
+    } else {
+        AndroidDisplay::Window
+    }
+}
+
+/// How the task's emulator was last started, by a Swarmed that writes it down: a window where
+/// nothing is, as before the Device pane.
+pub(super) fn last_display(paths: &Paths, task: i64) -> AndroidDisplay {
+    display_of(&std::fs::read_to_string(display_file(paths, task)).unwrap_or_default())
+}
+
+/// The display `android/display` names on its third line: the pane only where it says so.
+fn display_of(written: &str) -> AndroidDisplay {
+    match written.lines().nth(2).map(str::trim) {
+        Some("pane") => AndroidDisplay::Pane,
+        _ => AndroidDisplay::Window,
+    }
+}
+
 /// What one of the files naming a task's device says.
 pub(super) fn read_id(path: &Path) -> Option<String> {
     let written = std::fs::read_to_string(path).ok()?;
@@ -572,6 +638,47 @@ mod tests {
         std::fs::write(&path, "999999\nMon Jan  1 00:00:00 2001\n5556\nready\n").expect("writes");
         assert_eq!(running(data, 4, DevicePlatform::Android), None);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_emulators_display_is_its_own_only_while_it_names_the_process_its_record_does() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let paths = paths_in(folder.path());
+        let data = &paths.data_dir;
+        let path = record(data, 4, DevicePlatform::Android);
+        let me = std::process::id();
+        // Nothing written: a window, as before the pane.
+        assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
+        assert_eq!(last_display(&paths, 4), AndroidDisplay::Window);
+        keep_display(&paths, 4, me, AndroidDisplay::Pane);
+        assert_eq!(last_display(&paths, 4), AndroidDisplay::Pane);
+        assert_eq!(
+            running_display(&paths, 4),
+            AndroidDisplay::Window,
+            "no record yet"
+        );
+        keep_emulator(&path, me, 5556, Stage::Booting);
+        assert_eq!(running_display(&paths, 4), AndroidDisplay::Pane);
+        mark_ready(&path, &me.to_string());
+        assert_eq!(running_display(&paths, 4), AndroidDisplay::Pane);
+        let one = running(data, 4, DevicePlatform::Android).expect("read as it was");
+        assert_eq!(
+            (one.id.as_str(), one.stage),
+            ("emulator-5556", Stage::Ready)
+        );
+        // Started since by a Swarmed that writes no display: a window of its own.
+        let written = std::fs::read_to_string(&path).expect("written");
+        let other = written.replacen(&me.to_string(), "1", 1);
+        std::fs::write(&path, other).expect("writes");
+        assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
+        keep_display(&paths, 4, me, AndroidDisplay::Window);
+        std::fs::write(&path, written).expect("writes");
+        assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
+        assert_eq!(
+            display_of("1\nThu\ntab\n"),
+            AndroidDisplay::Window,
+            "a word unknown"
+        );
     }
 
     #[test]
