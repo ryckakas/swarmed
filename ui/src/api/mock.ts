@@ -442,7 +442,8 @@ import type {
 //   its own keyboard's keys and filters its list, which a swipe or the wheel scrolls; Back,
 //   Home and Recent apps under it, and Power and the volume in its head, answer as a phone
 //   does. As the core's, it types only plain ASCII (paste `Café` and the pane says the `é` did
-//   not reach it), and the wheel drags a finger, so a scroll shorter than a tap's slop taps. In `invoice-export` the pane says the emulator runs in its own window and offers to
+//   not reach it), and the wheel drags a finger once a scroll adds up past a tap's slop, so a
+//   short one over a tile opens nothing. In `invoice-export` the pane says the emulator runs in its own window and offers to
 //   start it again here; with Settings → Sessions → Devices set to show it in a window, the
 //   pane of one drawn there offers to start it again in a window. Settings → Sessions → Devices reads what to
 //   pick from for a second and a half, holding the pickers' room; an Android SDK folder with

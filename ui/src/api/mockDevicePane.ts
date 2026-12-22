@@ -7,11 +7,12 @@
 // keyboard, then the app; Home goes home; Recent apps lists those opened, newest first; Power
 // turns the screen off and on; and the volume buttons show its level for a moment. As the core
 // does, it types only plain ASCII, dropping the rest, and takes the wheel as a finger dragged in
-// slot 9, lifted `WHEEL_LIFT_MS` after the last scroll, since phones drop the emulator's wheel:
-// a scroll shorter than a tap's slop taps. What it says it refuses as the core does: a task
-// whose emulator does not run, and one that runs in a window of its own. An agent's
-// `show_browser` for the emulator in pane display opens the pane (`asked`). Where there is no
-// canvas, as in the tests, the sample screenshot stands in for each picture.
+// slot 9, since phones drop the emulator's wheel: a scroll is added up until it passes a tap's
+// slop, then the finger presses where it started and moves by all of it at once, so that it
+// never taps; one too short for that is dropped (`wheeled`). What it says it refuses as the
+// core does: a task whose emulator does not run, and one that runs in a window of its own. An
+// agent's `show_browser` for the emulator in pane display opens the pane (`asked`). Where there
+// is no canvas, as in the tests, the sample screenshot stands in for each picture.
 
 import type { Api } from "./client";
 import type { MockDevices } from "./mockDevices";
@@ -53,6 +54,12 @@ const VOLUME_MS = 1500;
 /** The slot of the finger the wheel drags, and how long after its last scroll it lifts. */
 const WHEEL_FINGER = 9;
 const WHEEL_LIFT_MS = 150;
+
+/**
+ * How far a scroll goes, in the phone's pixels, before the wheel's finger presses: past a tap's
+ * slop, with a margin, as the core goes past Android's 8 dp, so that a drag never taps.
+ */
+const WHEEL_SLOP = SLOP + 12;
 
 /** The keyboard's rows, the last its space bar; `⌫` deletes. */
 const KEY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm⌫", " "];
@@ -124,8 +131,16 @@ interface Finger {
     startY: number;
 }
 
+/** A scroll before the wheel's finger presses: where it started, and how far it has gone. */
+interface Scroll {
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+}
+
 /** What a sample emulator shows, kept while it runs, whether or not its pane is on screen. */
-interface Phone {
+export interface Phone {
     view: View;
     app: App | null;
     /** The apps opened, newest first. */
@@ -140,9 +155,11 @@ interface Phone {
     scroll: number;
     ripple: { x: number; y: number; at: number } | null;
     fingers: Map<number, Finger>;
+    /** The wheel's scroll added up, while it is too short for its finger to press. */
+    wheel: Scroll | null;
 }
 
-function newPhone(): Phone {
+export function newPhone(): Phone {
     return {
         view: "home",
         app: null,
@@ -155,6 +172,7 @@ function newPhone(): Phone {
         scroll: 0,
         ripple: null,
         fingers: new Map(),
+        wheel: null,
     };
 }
 
@@ -303,7 +321,7 @@ function tapped(phone: Phone, point: { x: number; y: number }) {
 }
 
 /** What a finger does: pressed, it ripples; moved in an app, it scrolls; lifted in place, it taps. */
-function touched(phone: Phone, input: DeviceTouch) {
+export function touched(phone: Phone, input: DeviceTouch) {
     const point = { x: input.x * PHONE.width, y: input.y * PHONE.height };
     const finger = phone.fingers.get(input.id);
     if (finger === undefined) {
@@ -325,6 +343,46 @@ function touched(phone: Phone, input: DeviceTouch) {
     if (Math.hypot(point.x - finger.startX, point.y - finger.startY) < SLOP) {
         tapped(phone, point);
     }
+}
+
+/**
+ * A scroll, as the core passes it on: added up until it goes past `WHEEL_SLOP`, then the
+ * wheel's finger pressed where it started and dragged by all of it at once, against it (up for
+ * content to come up from below), and by each scroll after while it is held.
+ */
+export function wheeled(phone: Phone, input: DeviceWheel) {
+    const held = phone.fingers.get(WHEEL_FINGER);
+    if (held) {
+        const x = edged(held.x / PHONE.width - input.dx);
+        const y = edged(held.y / PHONE.height - input.dy);
+        touched(phone, { id: WHEEL_FINGER, x, y, down: true });
+        return;
+    }
+    const was = phone.wheel ?? { x: input.x, y: input.y, dx: 0, dy: 0 };
+    const total = { ...was, dx: was.dx + input.dx, dy: was.dy + input.dy };
+    if (Math.hypot(total.dx * PHONE.width, total.dy * PHONE.height) <= WHEEL_SLOP) {
+        phone.wheel = total;
+        return;
+    }
+    phone.wheel = null;
+    touched(phone, { id: WHEEL_FINGER, x: total.x, y: total.y, down: true });
+    const to = { x: edged(total.x - total.dx), y: edged(total.y - total.dy) };
+    touched(phone, { id: WHEEL_FINGER, ...to, down: true });
+}
+
+/**
+ * The scroll is over: the wheel's finger lifts where it was dragged to, and a scroll too short
+ * to press it is dropped. Whether there was a finger to lift.
+ */
+export function wheelEnded(phone: Phone): boolean {
+    phone.wheel = null;
+    const held = phone.fingers.get(WHEEL_FINGER);
+    if (held === undefined) {
+        return false;
+    }
+    const at = { x: held.x / PHONE.width, y: held.y / PHONE.height };
+    touched(phone, { id: WHEEL_FINGER, ...at, down: false });
+    return true;
 }
 
 /** The volume a step up or down, shown for a moment. */
@@ -465,24 +523,9 @@ export class MockDevicePane {
         this.act(id, (phone) => phone.on && typedText(phone, text));
     }
 
-    /**
-     * A scroll, as the core passes it on: the wheel's finger pressed where it is at the first,
-     * dragged against each scroll (up for content to come up from below), lifted a moment after
-     * the last.
-     */
+    /** A scroll, as the core passes it on (`wheeled`), ended `WHEEL_LIFT_MS` after the last. */
     wheel(id: number, input: DeviceWheel) {
-        this.act(id, (phone) => {
-            if (!phone.on) {
-                return;
-            }
-            const held = phone.fingers.get(WHEEL_FINGER);
-            const from = held ? { x: held.x / PHONE.width, y: held.y / PHONE.height } : input;
-            if (held === undefined) {
-                touched(phone, { id: WHEEL_FINGER, x: input.x, y: input.y, down: true });
-            }
-            const to = { x: edged(from.x - input.dx), y: edged(from.y - input.dy) };
-            touched(phone, { id: WHEEL_FINGER, ...to, down: true });
-        });
+        this.act(id, (phone) => phone.on && wheeled(phone, input));
         clearTimeout(this.wheelLifts.get(id));
         this.wheelLifts.set(
             id,
@@ -490,17 +533,13 @@ export class MockDevicePane {
         );
     }
 
-    /** The wheel's finger lifted where it was dragged to, if the emulator still runs. */
+    /** The scroll ended, if the emulator still runs: drawn again if a finger lifted. */
     private wheelLifted(id: number) {
         this.wheelLifts.delete(id);
         const phone = this.phones.get(id);
-        const held = phone?.fingers.get(WHEEL_FINGER);
-        if (phone === undefined || held === undefined) {
-            return;
+        if (phone && wheelEnded(phone)) {
+            this.draw(id, phone);
         }
-        const at = { x: held.x / PHONE.width, y: held.y / PHONE.height };
-        touched(phone, { id: WHEEL_FINGER, ...at, down: false });
-        this.draw(id, phone);
     }
 
     /**

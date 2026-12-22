@@ -1765,8 +1765,8 @@ describe("the mock's devices", () => {
         await api.deviceShow(shop.id, { width: 360, height: 800, scale: 1 });
         await vi.advanceTimersByTimeAsync(1000);
         const scroll = { x: 0.5, y: 0.6, dx: 0, dy: 0.01 };
-        // Held while it scrolls, past the ripple of its press.
-        for (let at = 0; at < 6; at += 1) {
+        // Pressed at the third, past a tap's slop, then held past the ripple of its press.
+        for (let at = 0; at < 8; at += 1) {
             await api.deviceWheel(shop.id, scroll);
             await vi.advanceTimersByTimeAsync(100);
         }
