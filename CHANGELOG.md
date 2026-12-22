@@ -22,7 +22,9 @@ notice adds its line under Unreleased.
   [Tailscale](https://tailscale.com) tailnet with a one-time code or its QR code: in its
   browser you see the sidebar and every conversation as it goes, send and queue messages, answer
   permission requests and questions, stop a turn, and start a task, a session or a chat, for
-  Claude Code, Codex, OpenCode and every other agent alike. Views, images, terminals, the task's
+  Claude Code, Codex, OpenCode and every other agent alike. Agents' views, MCP servers' apps and
+  the images in a conversation show there too, each view and app sandboxed in an origin of its
+  own from a second port, and you can paste an image into a message. Terminals, the task's
   browser and devices, the task panel and Settings stay on the Mac and say so. It listens only
   on this Mac and its Tailscale address, never on your local network, and nothing gets in
   without a paired device's token. Settings lists the devices with when each was last seen, and

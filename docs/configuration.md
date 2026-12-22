@@ -1517,9 +1517,12 @@ and only a browser you paired gets in.
 
 - **Where it listens.** On this Mac (`127.0.0.1`), and on the Mac's
   [Tailscale](https://tailscale.com) address when Tailscale runs: a phone or computer on the same
-  tailnet reaches it at `http://<the Mac's Tailscale address>:24287`, or the port you chose. Never
-  on the local network or any other interface: without Tailscale, the requests and the device's
-  token would cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
+  tailnet reaches it at `http://<the Mac's Tailscale address>:24287`, or the port you chose.
+  Agents' views and MCP servers' apps come from the next port, 24288 (or the one after yours),
+  on the same addresses, so that they are another origin than the page; both ports are listened
+  on, or neither, and one that another program holds is said in Settings. Never on the local
+  network or any other interface: without Tailscale, the requests and the device's token would
+  cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
   address is what your `tailscale ip -4` says (or the Tailscale app's own program, when no
   `tailscale` is on your `PATH`), asked at most once a minute, and taken only inside
   `100.64.0.0/10`, where tailnet addresses are. Open it by the address Settings lists or the QR
@@ -1530,11 +1533,11 @@ and only a browser you paired gets in.
   Swarmeds on one data directory, the one that keeps house serves, and the other says so. The
   command line pairs and revokes devices, but serves nothing.
 - **Turning it on.** Settings → Remote access. The switch lists what it opens: the addresses it
-  listens on, and that a paired device reads every conversation and answers permission requests.
-  Below it, the addresses, or why there is none beyond this Mac (Tailscale not installed or not
-  running), and what stands in the way, such as a port another program holds. Kept as
-  `remote_access` in `settings.toml`, with the port as `remote_port`; a change applies within a few
-  seconds. Agents cannot turn it on or change its port through `configure`, not even as a proposal.
+  listens on, with both ports, and that a paired device reads every conversation and answers
+  permission requests. Below it, the addresses, or why there is none beyond this Mac (Tailscale
+  not installed or not running), and what stands in the way, such as a port another program
+  holds. Kept as `remote_access` in `settings.toml`, with the port as `remote_port`; a change
+  applies within a few seconds. Agents cannot turn it on or change its port through `configure`, not even as a proposal.
 
 ### Pairing a device
 
@@ -1557,15 +1560,21 @@ The same window, in the browser, for what you do while away:
 - sending, and the queue of a session at work;
 - permission requests and questions, answered there;
 - stopping a turn;
-- starting a task, a session or a chat.
+- starting a task, a session or a chat;
+- agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
+  origin of its own, under the same policy as in the window; an app's tool calls go through the
+  session's agent, as they do from the window, and a permission request one brings is answered
+  there too;
+- the images pasted into a conversation and those tools returned, and pasting an image into a
+  message, kept on the Mac in the session's folder (at most 8 MB a message over the network).
 
 ### What stays on the Mac
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
-stays there: HTML views and MCP servers' apps, images tools returned, terminals and Claude Code's
-screens, the task's browser and devices, the task panel's files, changes and background, and
-changing Settings. In the paired browser, each says so in its place, at its size, such as "This
-view shows in Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "On the
+stays there: opening a view or an image on the Mac, terminals and Claude Code's screens, the
+task's browser and devices, the task panel's files, changes and background, and changing
+Settings. In the paired browser, each says so in its place, at its size, such as "The terminal is
+in Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "On the
 Mac: open Swarmed there for this" under the pointer. A repository's environments come with their
 variables' names alone, never their values.
 
@@ -1573,10 +1582,10 @@ variables' names alone, never their values.
 
 Settings → Remote access lists the paired devices, each with when it was paired and last seen (to
 the minute), and **Revoke** beside it; `swarmed device list` and `swarmed device revoke ID` do the
-same. A revoked device is refused from its next request, and an open browser goes back to asking for
-a code. Its open connection ends at once when you revoke it in Settings, and within 15 seconds
-with `swarmed device revoke`. Turning remote access off stops the server; paired devices stay paired, and reach it again
-once it is on.
+same. A revoked device is refused from its next request, the views and apps it was shown are no
+longer served, and an open browser goes back to asking for a code. Its open connection ends at
+once when you revoke it in Settings, and within 15 seconds with `swarmed device revoke`. Turning
+remote access off stops the server; paired devices stay paired, and reach it again once it is on.
 
 The devices are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are the
 codes waiting. The server logs nothing of what passes through it, and no token.
@@ -1647,7 +1656,7 @@ kept, and shown by its value.
 | `theme`, `palette`, `style`, `layout`, `text_scale` | system, swarm, colony, classic, 100 | how the app looks |
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 | `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). Shown as Remote access. Agents cannot change it, not even as a proposal |
-| `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; 0 is read as `24287` and named as a problem. Agents cannot change it |
+| `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on; 0 is read as `24287` and named as a problem. Agents cannot change it |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
 not in `settings.toml`.

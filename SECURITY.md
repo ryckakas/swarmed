@@ -83,8 +83,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   its text and HTML fenced and cut to a size, and is logged nowhere. Its picture and
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
-  their own, under a policy that lets them make no request. A link in a view opens only when you
-  press Open.
+  their own, under a policy that lets them make no request, in the window and in a browser you
+  paired alike. A link in a view opens only when you press Open.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`
@@ -178,15 +178,18 @@ says how to use it.
 
 **Where it listens.** Only the app serves it, while it runs, and only the Swarmed that keeps
 house on the data directory. It listens on `127.0.0.1` and on the Mac's Tailscale address, taken
-from your `tailscale ip -4` and only inside `100.64.0.0/10`, at one port (`remote_port`, 24287
-unless you chose another). Never on `0.0.0.0`, the local network or any other interface: plain
-HTTP there would carry the token in the clear, so without Tailscale only this Mac reaches it.
-Between devices, Tailscale's WireGuard encrypts it; on `127.0.0.1` it never leaves the Mac.
+from your `tailscale ip -4` and only inside `100.64.0.0/10`, at two ports: `remote_port` (24287
+unless you chose another) for the app's page and its requests, and the next one (24288) for
+agents' views and MCP servers' apps. It listens on both or on neither. Never on `0.0.0.0`, the
+local network or any other interface: plain HTTP there would carry the token in the clear, so
+without Tailscale only this Mac reaches it. Between devices, Tailscale's WireGuard encrypts it;
+on `127.0.0.1` it never leaves the Mac.
 
-**To whom.** Anyone who can reach the port gets the app's page and the pairing request, and
-nothing else: every other request needs a paired device's token. Every program on this Mac can
-reach `127.0.0.1`, and every device on your tailnet the Tailscale address, as your tailnet's
-access rules allow.
+**To whom.** Anyone who can reach the first port gets the app's page and the pairing request, and
+nothing else: every other request there needs a paired device's token. The views port takes no
+token: it serves a document only by an id the server handed to a paired device, and only while
+that device is paired. Every program on this Mac can reach `127.0.0.1`, and every device on your
+tailnet the Tailscale address, as your tailnet's access rules allow.
 
 **Pairing.** A device is paired with a one-time code you make in Settings or with
 `swarmed device pair`: eight characters from 32, valid for five minutes, used once. Every code
@@ -207,13 +210,27 @@ on.
 the sidebar, of every repository and the chats; send messages to any session and queue them;
 answer permission requests, questions, agents' proposals and their requests to open a site; stop a
 turn; change a session's model and supervision; and start tasks, sessions and chats, whose agents
-then run on this Mac as you, as an agent you started at the window would. Treat a paired device as
-you would the Mac's unlocked screen.
+then run on this Mac as you, as an agent you started at the window would. It also sees agents'
+views and MCP servers' apps, and lets an app call its own server's tools through the session's
+agent, decided as the agent's own call of that tool would be; sees the images pasted into a
+session and those its tools returned; and pastes images into a message, kept on the Mac in the
+session's folder as the window keeps them. Treat a paired device as you would the Mac's unlocked
+screen.
 
-**What it cannot do.** Nothing that is the Mac's screen or only yours is served: HTML views and
-MCP servers' apps, images tools returned, terminals, the task's browser and devices, the task
-panel's files, changes and background, changing Settings, API keys, repository secrets,
-sign-ins, MCP servers, notes, and pairing or revoking devices. What would carry some of it is
+**Agents' views and MCP servers' apps** reach a paired browser under the rules they have in the
+window. They come from the views port, an origin other than the page's: a document there can
+neither read the token the page keeps nor call Swarmed as the page does. Each is sent with
+`sandbox allow-scripts` in its policy header, so it gets an opaque origin of its own even opened
+by itself, apart from every other view and app, and only the app's page at the same address may
+frame it. Its policy is the window's: a view makes no request, and an app reaches only what its
+server declared. The server hands the browser a random 128-bit id for each document, never the
+window's, which for a view is a hash of its content; it keeps which device it handed each id to
+in memory only, and forgets it when it stops or once 200 newer ones came.
+
+**What it cannot do.** Nothing that is the Mac's screen or only yours is served: opening a view or
+an image on the Mac, terminals, the task's browser and devices, the task panel's files, changes
+and background, a worktree's images, changing Settings, API keys, repository secrets, sign-ins,
+MCP servers, notes, and pairing or revoking devices. What would carry some of it is
 blanked on its way out: Claude Code's screens, such as `/usage`, reach it by their command and
 title alone, in a conversation and as they are shown, and a repository's environments with their
 variables' names alone, every value empty. Each command the window calls is classified as served
@@ -225,16 +242,20 @@ never by a name such as the one Tailscale's MagicDNS gives the Mac. A request to
 and under it) is refused too when its `Origin` is not the server's own, or when the browser marks
 it as coming from another site (`Sec-Fetch-Site`). The app's page and files are not held to those
 two rules: they hold nothing of yours, and a pairing link opened from a mail or a chat comes from
-another site. A refused request is refused before anything of it is acted on. The server sends no
-CORS headers, so no page elsewhere reads an answer. The page it serves comes with a policy that loads
-nothing from elsewhere and is framed by nothing.
+another site. The views port refuses a `Host` that is not one of its own addresses, the first
+port's included, a request the browser says is not for a frame (`Sec-Fetch-Dest`) or not from
+the same site (`Sec-Fetch-Site`), any method but `GET`, and anything but an id it handed out. A
+refused request is refused before anything of it is acted on. The server sends no CORS headers,
+so no page elsewhere reads an answer. The page it serves comes with a policy that loads nothing
+from elsewhere, frames only the views port, and is framed by nothing.
 
 **Nothing is logged.** The server logs no request or answer body, and no token. A paired device is
 your eyes, as the window is: what passes reaches only it.
 
 **Revoking.** Settings → Remote access lists the paired devices, with when each was last seen,
 and **Revoke** beside each; `swarmed device revoke ID` does the same. A revoked device is refused
-from its next request, in every Swarmed on the data directory. Its open event stream ends at once
+from its next request, in every Swarmed on the data directory, and the views and apps handed to
+it are no longer served. Its open event stream ends at once
 when you revoke it in Settings, and within 15 seconds when you revoke it with
 `swarmed device revoke`. Turning remote access off stops the server altogether. Revoke a device you
 lost, and one whose browser storage someone else may have read.
@@ -258,8 +279,9 @@ Anything that breaks one of the promises above is in scope, for example:
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
-  log, a cookie or a page of another origin, a paired browser reaching what stays on the Mac,
-  or the server listening beyond this Mac and its Tailscale address.
+  log, a cookie or a page of another origin, a view or an app on the views port reaching the
+  token or calling Swarmed, a paired browser reaching what stays on the Mac, or the server
+  listening beyond this Mac and its Tailscale address.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
