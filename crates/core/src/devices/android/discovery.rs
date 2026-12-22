@@ -18,6 +18,12 @@
 //!   The start is the one `ps` gives (`stacks::started_at`), to the second and rounded down,
 //!   so a file written by the process itself is never older; the claim and the Device pane
 //!   both read through it ([`Discovery::read`]).
+//! - **The port it names is taken as its gRPC's**, never compared with the one Swarmed asked
+//!   for: the emulator names the port it was started with, even where it fell back to `[::1]`,
+//!   which the claim tells by what answers there instead (`android.rs`). The tests rely on
+//!   it: the stand-in emulator names another port where a test asks it to
+//!   (`fixtures/fake_emulator.py`), the one of a gRPC server of the test's own, and the Device
+//!   pane goes there.
 //! - **Where.** On macOS `~/Library/Caches/TemporaryItems/avd/running` (seen). On Linux, from
 //!   the emulator's help and the tools that read it, not seen: `$XDG_RUNTIME_DIR/avd/running`,
 //!   else `/run/user/<uid>/avd/running`, else `~/.android/avd/running`, else
