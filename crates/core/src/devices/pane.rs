@@ -47,7 +47,10 @@
 //! - **Keys by their DOM `KeyboardEvent.key` names**, which the emulator reads itself: the
 //!   hardware buttons as `GoBack`, `GoHome`, `AppSwitch`, `Power`, `AudioVolumeUp` and
 //!   `AudioVolumeDown`; a printable key as its character (`a`, `A`, `1`), and Shift, Control and
-//!   Alt as keys of their own.
+//!   Alt as keys of their own. The pane sends no Alt, though the core takes it: on a Mac, Option
+//!   is how characters are typed (`@` or `[` on many layouts), so a character typed with it goes
+//!   as text, and Option with any other key, an arrow say, sends that key alone
+//!   (`devicePane.ts`).
 //! - **Text is ASCII alone.** [`Core::device_text`] goes as keys typed on a US keyboard, and the
 //!   emulator types only printable ASCII, `\n` and `\t`: anything else, `é` or an emoji, is
 //!   dropped without a word. Keys, the hardware buttons too, and text reach only an AVD with
