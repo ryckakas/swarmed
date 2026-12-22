@@ -31,6 +31,10 @@ const PANE: Viewport = Viewport {
 /// How long each measure of the CPU lasts.
 const WINDOW: Duration = Duration::from_secs(5);
 
+/// One turn of the wheel, as fractions of the pane's picture, 800 points tall: 2, 10, 40 and
+/// 100 points, from a trackpad's smallest to a mouse's notch.
+const NOTCHES: [f64; 4] = [0.0025, 0.0125, 0.05, 0.125];
+
 /// When each picture of the task came, and the latest one.
 #[derive(Default)]
 struct Seen {
@@ -120,6 +124,7 @@ async fn a_real_emulator_is_drawn_in_the_pane_and_driven_from_it() {
     real.buttons().await;
     real.more_buttons().await;
     real.typing().await;
+    real.notch().await;
     real.wheel().await;
     real.stopped().await;
 }
@@ -171,19 +176,7 @@ impl Real {
 
     /// The key events the guest's input devices told of while `doing`.
     async fn guest_saw<F: Future<Output = ()>>(&self, doing: impl FnOnce() -> F) -> String {
-        let watching = Command::new(&self.adb)
-            .args(["-s", &self.serial, "shell", "getevent", "-l"])
-            .stdout(std::process::Stdio::piped())
-            .spawn();
-        let Ok(mut watching) = watching else {
-            return "nothing: getevent did not start".to_string();
-        };
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        doing().await;
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        watching.kill().ok();
-        let said = watching.wait_with_output().map(|said| said.stdout);
-        let said = String::from_utf8_lossy(&said.unwrap_or_default()).into_owned();
+        let said = self.guest_said(doing).await;
         let keys: Vec<&str> = said
             .lines()
             .filter(|line| line.contains("EV_KEY"))
@@ -393,6 +386,81 @@ impl Real {
         );
     }
 
+    /// One turn of the wheel over an app on the home screen, of each of [`NOTCHES`] either way,
+    /// opens nothing; one over the settings' list scrolls it once it goes past a tap's slop.
+    async fn notch(&self) {
+        self.press("GoHome").await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let home = self.ui();
+        kept_text("home-ui.xml", &home);
+        let Some((name, x, y)) = self.app_icon(&home) else {
+            eprintln!("a turn over an app: none found on the home screen; not checked");
+            return;
+        };
+        for dy in NOTCHES.iter().flat_map(|dy| [*dy, -dy]) {
+            self.press("GoHome").await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let turn = DeviceWheel { x, y, dx: 0.0, dy };
+            let moved = self.one_turn(&turn, &format!("turn-{dy}-home")).await;
+            let focus = self.focus();
+            let opened = !["launcher", "notificationshade", "statusbar"]
+                .iter()
+                .any(|system| focus.contains(system));
+            eprintln!(
+                "one turn of {dy} over {name} at ({x:.2}, {y:.2}): {}, {moved} pictures ({})",
+                said_if(opened, "OPENED IT", "opened nothing"),
+                focus.trim()
+            );
+            self.adb(&["shell", "cmd", "statusbar", "collapse"]);
+        }
+        for dy in NOTCHES {
+            self.settings().await;
+            let turn = DeviceWheel {
+                x: 0.5,
+                y: 0.6,
+                dx: 0.0,
+                dy,
+            };
+            let moved = self.one_turn(&turn, &format!("turn-{dy}-list")).await;
+            eprintln!(
+                "one turn of {dy} over the settings' list: {moved} pictures ({})",
+                self.focus().trim()
+            );
+        }
+        self.press("GoHome").await;
+    }
+
+    /// What the guest's input devices told of while `doing`, as `getevent -lt` says it.
+    async fn guest_said<F: Future<Output = ()>>(&self, doing: impl FnOnce() -> F) -> String {
+        let watching = Command::new(&self.adb)
+            .args(["-s", &self.serial, "shell", "getevent", "-lt"])
+            .stdout(std::process::Stdio::piped())
+            .spawn();
+        let Ok(mut watching) = watching else {
+            return "nothing: getevent did not start".to_string();
+        };
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        doing().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        watching.kill().ok();
+        let said = watching.wait_with_output().map(|said| said.stdout);
+        String::from_utf8_lossy(&said.unwrap_or_default()).into_owned()
+    }
+
+    /// One turn of the wheel by itself, at rest before and after: how many pictures it moved
+    /// the screen by, and what the guest saw, kept with a picture after it as `name`.
+    async fn one_turn(&self, turn: &DeviceWheel, name: &str) -> usize {
+        self.still().await;
+        let since = Instant::now();
+        let turned = || async {
+            self.core.device_wheel(self.task, turn).expect("scrolls");
+        };
+        let said = self.guest_said(turned).await;
+        kept_text(&format!("{name}-getevent.txt"), &said);
+        self.kept(&format!("{name}.jpg"));
+        self.count_since(since)
+    }
+
     /// `count` turns of the wheel, a frame apart.
     async fn turns(&self, turn: &DeviceWheel, count: u8) {
         for _ in 0..count {
@@ -444,11 +512,17 @@ impl Real {
         }
         self.held("Shift", "b").await;
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let typed = self.ui().contains("text=\"aA1B\"");
-        eprintln!(
-            "Backspace, a, A, 1 and Shift with b: {}",
+        let ui = self.ui();
+        let typed = ui.contains("text=\"aA1B\"");
+        if !typed {
+            kept_text("keys-ui.xml", &ui);
+        }
+        let said = if ui.is_empty() {
+            "the screen could not be read"
+        } else {
             said_if(typed, "typed aA1B", "did not type aA1B")
-        );
+        };
+        eprintln!("Backspace, a, A, 1 and Shift with b: {said}");
         self.held("Control", "a").await;
         self.press("z").await;
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -696,15 +770,28 @@ impl Real {
             kept_text("fieldless-ui.xml", &ui);
             return None;
         };
-        let bounds = node.split("bounds=\"[").nth(1)?.split('"').next()?;
-        let numbers: Vec<u32> = bounds
-            .split(|c: char| !c.is_ascii_digit())
-            .filter_map(|n| n.parse().ok())
-            .collect();
-        match numbers[..] {
-            [left, top, right, bottom] => Some((left.midpoint(right), top.midpoint(bottom))),
-            _ => None,
-        }
+        middle(node)
+    }
+
+    /// The name of the first app the launcher shows on the home screen `ui`, and its middle as
+    /// fractions of the panel.
+    fn app_icon(&self, ui: &str) -> Option<(String, f64, f64)> {
+        let icon = ui.split('<').find(|node| {
+            // An app's icon is the launcher's text, with no id of its own: the date has one.
+            node.contains("launcher")
+                && node.contains("class=\"android.widget.TextView\"")
+                && node.contains("clickable=\"true\"")
+                && attribute(node, "resource-id") == Some("")
+                && attribute(node, "content-desc").is_some_and(|name| !name.is_empty())
+        })?;
+        let name = attribute(icon, "content-desc")?.to_string();
+        let (x, y) = middle(icon)?;
+        let (width, height) = self.panel();
+        Some((
+            name,
+            f64::from(x) / f64::from(width),
+            f64::from(y) / f64::from(height),
+        ))
     }
 
     /// The panel's size, as `wm size` says it.
@@ -721,6 +808,23 @@ impl Real {
             width.parse().expect("a width"),
             height.parse().expect("a height"),
         )
+    }
+}
+
+/// The value of `name` in a node `uiautomator` dumped.
+fn attribute<'a>(node: &'a str, name: &str) -> Option<&'a str> {
+    node.split(&format!(" {name}=\"")).nth(1)?.split('"').next()
+}
+
+/// The middle of a node `uiautomator` dumped, in the panel's pixels.
+fn middle(node: &str) -> Option<(u32, u32)> {
+    let numbers: Vec<u32> = attribute(node, "bounds")?
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    match numbers[..] {
+        [left, top, right, bottom] => Some((left.midpoint(right), top.midpoint(bottom))),
+        _ => None,
     }
 }
 
