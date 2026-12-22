@@ -24,7 +24,8 @@
 //!
 //! What a client against servers it does not know needs is left out on purpose: compression,
 //! deadlines sent to the server (`grpc-timeout`; a call here is given up by dropping it, which
-//! cancels its stream), retries, and the reflection and health services.
+//! cancels its stream), retries, and the reflection and health services. Every call is given
+//! [`CALL_LIMIT`] to answer, a stream of answers to begin.
 //!
 //! **The token is the user's.** It is sent marked sensitive, so that HPACK never keeps it in a
 //! table, and it is never logged, never in a `Debug`, and never written down: it is read from
@@ -58,8 +59,8 @@ const MAX_FRAME: u32 = (1 << 24) - 1;
 /// The largest message taken: a picture of a large panel, uncompressed, with room to spare.
 const MAX_MESSAGE: usize = 64 << 20;
 
-/// How long a call with one answer is given.
-const CALL_LIMIT: Duration = Duration::from_secs(10);
+/// How long a call with one answer is given, and a call of many to answer at all.
+pub(super) const CALL_LIMIT: Duration = Duration::from_secs(10);
 
 /// A connection to the emulator's gRPC. The connection ends as this is dropped.
 pub(super) struct Link {
@@ -123,7 +124,7 @@ impl Link {
     }
 
     async fn answered(&self, method: &str, message: &[u8]) -> Result<Bytes, String> {
-        let mut answers = self.server_stream(method, message).await?;
+        let mut answers = self.streamed(method, message).await?;
         let answer = answers.next().await?;
         if answers.next().await?.is_some() {
             return Err("its gRPC answered more than once".to_string());
@@ -131,13 +132,22 @@ impl Link {
         answer.ok_or_else(|| "its gRPC answered nothing".to_string())
     }
 
-    /// Calls `method` with `message` and returns its answers as they come. Dropped, the call is
+    /// Calls `method` with `message` and returns its answers as they come, once the server has
+    /// answered the call within `limit`: an emulator that hangs would otherwise hold whoever
+    /// calls, for good. Its answers then take as long as they take. Dropped, the call is
     /// cancelled.
     pub(super) async fn server_stream(
         &self,
         method: &str,
         message: &[u8],
+        limit: Duration,
     ) -> Result<Incoming, String> {
+        tokio::time::timeout(limit, self.streamed(method, message))
+            .await
+            .map_err(|_| late())?
+    }
+
+    async fn streamed(&self, method: &str, message: &[u8]) -> Result<Incoming, String> {
         let (answer, mut send) = self.open(method)?;
         send.send_data(framed(message), true)
             .map_err(|error| broken(&error))?;
@@ -443,6 +453,10 @@ mod tests {
             buffer.extend_from_slice(&chunk);
             whole_messages(&mut buffer, &method, &heard);
         }
+        if method == "hang" {
+            // Never answered, as an emulator that hangs.
+            std::future::pending::<()>().await;
+        }
         let mut send = respond
             .send_response(Response::new(()), false)
             .expect("answers");
@@ -477,7 +491,7 @@ mod tests {
             &b"status"[..]
         );
         let mut pictures = link
-            .server_stream("streamScreenshot", b"format")
+            .server_stream("streamScreenshot", b"format", CALL_LIMIT)
             .await
             .expect("streams");
         assert_eq!(
@@ -520,11 +534,25 @@ mod tests {
             "the emulator refused Swarmed's token (UNAUTHENTICATED)"
         );
         // Not a part of it, though the emulator said it back.
-        let streamed = link.server_stream("streamScreenshot", b"").await.err();
+        let streamed = link.server_stream("streamScreenshot", b"", CALL_LIMIT);
+        let streamed = streamed.await.err();
         let streamed = streamed.expect("refused too");
         assert!(!holds_part(&refused, ANOTHER), "{refused}");
         assert!(!holds_part(&streamed, ANOTHER), "{streamed}");
         assert!(!holds_part(&format!("{link:?}"), ANOTHER));
+    }
+
+    #[tokio::test]
+    async fn a_call_never_answered_is_given_up_within_its_limit() {
+        let (heard, _told) = mpsc::unbounded_channel();
+        let port = serve(heard).await;
+        let link = connect(port, TOKEN, Duration::from_secs(5))
+            .await
+            .expect("connects");
+        let hung = link.server_stream("hang", b"", Duration::from_millis(200));
+        let hung = tokio::time::timeout(Duration::from_secs(5), hung).await;
+        let hung = hung.expect("given up in time").err();
+        assert_eq!(hung.as_deref(), Some("its gRPC did not answer in time"));
     }
 
     #[tokio::test]

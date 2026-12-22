@@ -960,7 +960,10 @@ async fn pane_at(port: u16, token: &str, mender: Mender) -> std::result::Result<
 async fn pictures_of(pane: &Arc<Pane>, mender: Mender) -> std::result::Result<(), String> {
     let view = mender.view;
     let format = proto::image_format(pixels(view, view.width), pixels(view, view.height));
-    let incoming = pane.link.server_stream("streamScreenshot", &format).await?;
+    let asked = pane
+        .link
+        .server_stream("streamScreenshot", &format, link::CALL_LIMIT);
+    let incoming = asked.await?;
     let (latest, seen) = watch::channel(None);
     let rotation = Arc::clone(&pane.rotation);
     let writer = tokio::spawn(write_pictures(
