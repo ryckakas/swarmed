@@ -33,9 +33,9 @@
 //!   `<temp>/user/<uid>/avd/running`; the first that holds the file is read. Only a file owned
 //!   by whoever owns Swarmed's data directory is read, as one in a shared temporary folder
 //!   could be another user's. A test names a folder of its own (`Core::set_android_discovery_dir`).
-//! - **The token is the user's.** Anyone holding it drives the device. It is never logged,
-//!   never in [`Endpoint`]'s `Debug`, never written into Swarmed's files and never handed to an
-//!   agent: it is read from the emulator's own file each time it is needed, and dropped after.
+//! - **The token is the user's.** Anyone holding it drives the device. It is read from the
+//!   emulator's file each time, held in memory only while the pane is connected, never
+//!   written, logged or given to an agent, nor shown in [`Endpoint`]'s `Debug`.
 //!   A call with a wrong token is refused (`grpc-status` 16) with the token it was sent
 //!   repeated in its `grpc-message`, so a refusal's words are never logged either.
 

@@ -31,7 +31,8 @@
 //!   so one in a window has none. The pane's, which the pane draws and drives it through, asks
 //!   every call for the token the emulator writes in its discovery file (`discovery.rs`), so
 //!   that no emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is
-//!   read from that file whenever it is needed, never kept, logged or handed to an agent.
+//!   read from the emulator's file each time, held in memory only while the pane is connected,
+//!   never written, logged or given to an agent.
 //! - **Its own, or none.** An emulator whose console port or the next one is taken does not
 //!   fail: it boots, binds neither, says nothing, and `adb` never sees it. Nor does the pane's
 //!   whose gRPC port is taken: held on `127.0.0.1`, its gRPC listens on `[::1]` instead, where

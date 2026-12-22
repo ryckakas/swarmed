@@ -34,8 +34,9 @@
 //!   `-no-window -grpc <port + 3000> -grpc-use-token`: the pane draws and drives it through that
 //!   gRPC, which asks for the token the emulator writes in its discovery file, so that no
 //!   emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is read from
-//!   that file whenever it is needed, never kept, logged or handed to an agent
-//!   (`android/discovery.rs`). One in a window of its own has no gRPC, as before the pane.
+//!   the emulator's file each time, held in memory only while the pane is connected, never
+//!   written, logged or given to an agent (`android/discovery.rs`). One in a window of its own
+//!   has no gRPC, as before the pane.
 //!   How it is shown is decided at its start, kept beside its AVD (`records.rs`), and told as
 //!   [`DeviceState::windowed`] and on its sidebar mark ([`DeviceMark::windowed`]), which the
 //!   header's menu follows; a change of the setting applies at its next start, which boots it
