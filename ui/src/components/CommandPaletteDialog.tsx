@@ -41,6 +41,7 @@ import { hotkeysNow, runHotkey } from "../useHotkeys";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
 import { KeyLine } from "./KeyLine";
+import { onMacOnly } from "./OnTheMac";
 import { Pill } from "./Pill";
 import { goToSetting } from "./SettingsMenu";
 import { Skeleton } from "./Skeleton";
@@ -120,14 +121,16 @@ function useFind(text: string): FoundAnswer | null {
  * read; none with no session open.
  */
 function useActions(project: string | null): Action[] | null {
+    // A window elsewhere is not served the actions, nor running one.
+    const mine = project !== null && !onMacOnly("actions") ? project : null;
     const actions = useStore((state) =>
-        project === null ? NO_ACTIONS : (state.actionsOf[project] ?? null),
+        mine === null ? NO_ACTIONS : (state.actionsOf[mine] ?? null),
     );
     useEffect(() => {
-        if (project !== null) {
-            void useStore.getState().readActions(api, project);
+        if (mine !== null) {
+            void useStore.getState().readActions(api, mine);
         }
-    }, [project]);
+    }, [mine]);
     return actions;
 }
 

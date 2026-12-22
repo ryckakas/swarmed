@@ -32,6 +32,7 @@ import { capitalized, statusKind } from "../wording";
 import { TerminalIcon } from "./IconButton";
 import { IssuePaths, IssueRowLine } from "./IssueLabels";
 import { KeyLine } from "./KeyLine";
+import { OnTheMac, onMacOnly } from "./OnTheMac";
 import { Pill } from "./Pill";
 import { Skeleton } from "./Skeleton";
 import { StatusMark, useStatusLabel } from "./StatusMark";
@@ -118,6 +119,30 @@ function useFirstIssues(project: string): { read: IssuesRead | null; source: Iss
  * will be, so that nothing pops in.
  */
 export function RepositoryIssues({ project }: { project: string }) {
+    if (!onMacOnly("project_issues")) return <RepositoryIssuesHere project={project} />;
+    return (
+        <section className="new-task-section" aria-label={`Issues in ${project}`}>
+            <div className="new-task-section-head">
+                <svg
+                    className="new-task-section-icon"
+                    data-tone="moss"
+                    viewBox="0 0 16 16"
+                    aria-hidden="true"
+                >
+                    <IssuePaths />
+                </svg>
+                <h2>Issues in {project}</h2>
+            </div>
+            <OnTheMac
+                said="Issues are read in Swarmed on the Mac."
+                className="new-task-on-the-mac"
+            />
+        </section>
+    );
+}
+
+/** The issues card in Swarmed's own window, which reads them from their source. */
+function RepositoryIssuesHere({ project }: { project: string }) {
     const first = useFirstIssues(project);
     const card = issuesCard(first.read);
     const showIssues = useStore((state) => state.showIssues);
@@ -268,6 +293,26 @@ interface CardRefused {
  * keep their places.
  */
 export function FromTerminal() {
+    const words = useWords();
+    if (!onMacOnly("outside_sessions")) return <FromTerminalHere />;
+    return (
+        <section className="new-task-section" aria-label={words.fromTerminal}>
+            <div className="new-task-section-head">
+                <svg className="new-task-section-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <TerminalIcon />
+                </svg>
+                <h2>{words.fromTerminal}</h2>
+            </div>
+            <OnTheMac
+                said="Conversations started in a terminal are taken in on the Mac."
+                className="new-task-on-the-mac"
+            />
+        </section>
+    );
+}
+
+/** The terminal card in Swarmed's own window, which reads this machine's conversations. */
+function FromTerminalHere() {
     const words = useWords();
     const card = outsideCard(useOutsideRead());
     const showOutside = useStore((state) => state.showOutside);

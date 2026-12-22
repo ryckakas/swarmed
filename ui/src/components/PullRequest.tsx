@@ -27,6 +27,7 @@ import { capitalized } from "../wording";
 import { Checks, OutcomeIcon } from "./Checks";
 import { OpenOutIcon } from "./IconButton";
 import { MergeDialog } from "./MergeDialog";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import { PutAwayButton } from "./PutAway";
 import { Skeleton } from "./Skeleton";
 
@@ -52,7 +53,7 @@ export function PullBadge(props: { project: string; task: Task; repository?: str
             data-state={pull.state}
             title={said}
             aria-label={said}
-            onClick={() => api.taskPullOpen(project, task.name, null).catch(report)}
+            onClick={() => openPull(project, task.name, pull.url).catch(report)}
         >
             <PullMarkIcon mark={pullMark(pull)} />
             {/* Both left out in a narrow sidebar, where the number alone stands for it (#500). */}
@@ -337,6 +338,14 @@ function PullActions({ project, task, pull, putAway, onMerge }: ActionsProps) {
  * and a conflict with its base, into a session's message box, for the user to read and send.
  * Nothing reaches the agent unasked.
  */
+/**
+ * Opens a task's pull request in the browser: from Swarmed's own window, the Mac's, which finds
+ * it as the user's `gh` does; from a window elsewhere, a tab of its own browser, by its address.
+ */
+function openPull(project: string, task: string, url: string): Promise<void> {
+    return onMacOnly("task_pull_open") ? api.openLink(url) : api.taskPullOpen(project, task, null);
+}
+
 export function SendFailure(props: {
     project: string;
     task: string;
@@ -368,6 +377,7 @@ export function SendFailure(props: {
             disabled={state === "reading"}
             title={said.title}
             onClick={put}
+            {...macOnly("task_pull_failure")}
         >
             {state === "ready" && (
                 <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">

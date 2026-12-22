@@ -1,0 +1,346 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ON_THE_MAC } from "./client";
+import { createHttpApi, openHere, TOKEN_KEY, type Transport, takeLines } from "./http";
+import type { SessionEvent } from "./types";
+
+/** A browser's storage, in memory. */
+class MemoryStorage {
+    readonly kept = new Map<string, string>();
+    getItem(key: string) {
+        return this.kept.get(key) ?? null;
+    }
+    setItem(key: string, value: string) {
+        this.kept.set(key, value);
+    }
+    removeItem(key: string) {
+        this.kept.delete(key);
+    }
+}
+
+/** One request the fake Mac was asked. */
+interface Asked {
+    url: string;
+    init: RequestInit | undefined;
+}
+
+/** What the fake Mac serves: `overview` as it comes, sending in order. */
+const LISTING = {
+    version: "0.9.0",
+    commands: [
+        { name: "overview", ordered: false },
+        { name: "session_events", ordered: false },
+        { name: "session_send", ordered: true },
+        { name: "session_interrupt", ordered: true },
+    ],
+};
+
+function json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+    });
+}
+
+/** An event stream the test writes into, which fails as a real one does once its request is aborted. */
+function eventStream(init: RequestInit | undefined) {
+    let writer: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+            writer = controller;
+        },
+    });
+    init?.signal?.addEventListener("abort", () => writer?.error(new Error("aborted")));
+    const encoder = new TextEncoder();
+    return {
+        response: new Response(body, { headers: { "Content-Type": "application/x-ndjson" } }),
+        write: (text: string) => writer?.enqueue(encoder.encode(text)),
+        end: () => writer?.close(),
+    };
+}
+
+type Answer = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
+
+/** Every test's link, ended after it so that no stream is followed on. */
+const ends: AbortController[] = [];
+
+afterEach(() => {
+    for (const end of ends.splice(0)) {
+        end.abort();
+    }
+});
+
+/** A window elsewhere over a fake Mac answering with `answer`, holding `token` if given. */
+function elsewhere(answer: Answer, token: string | null = "t0k", more: Partial<Transport> = {}) {
+    const asked: Asked[] = [];
+    const storage = new MemoryStorage();
+    if (token !== null) {
+        storage.setItem(TOKEN_KEY, token);
+    }
+    const end = new AbortController();
+    ends.push(end);
+    const api = createHttpApi({
+        fetch: async (url, init) => {
+            asked.push({ url, init });
+            return answer(url, init);
+        },
+        storage,
+        retryIn: () => 0,
+        signal: end.signal,
+        ...more,
+    });
+    return { api, asked, storage };
+}
+
+/** The fake Mac's answer to `GET /api`, and `then` for anything else. */
+function serving(then: Answer): Answer {
+    return (url, init) => (url === "/api" ? json(LISTING) : then(url, init));
+}
+
+function header(init: RequestInit | undefined, name: string): string | undefined {
+    return (init?.headers as Record<string, string> | undefined)?.[name];
+}
+
+describe("openHere", () => {
+    it("opens a web or mail link in a tab of this browser", async () => {
+        const opened: string[] = [];
+        const open = (url: string) => void opened.push(url);
+        await openHere({ open }, " https://example.com/pull/1 ");
+        await openHere({ open }, "HTTP://example.com");
+        await openHere({ open }, "mailto:someone@example.com");
+        expect(opened).toEqual([
+            "https://example.com/pull/1",
+            "HTTP://example.com",
+            "mailto:someone@example.com",
+        ]);
+    });
+
+    it("opens nothing else, as the Mac opens nothing else", async () => {
+        const opened: string[] = [];
+        const open = (url: string) => void opened.push(url);
+        await expect(openHere({ open }, "javascript:alert(1)")).rejects.toMatch(
+            /only web and mail/,
+        );
+        await expect(openHere({ open }, "file:///etc/hosts")).rejects.toMatch(/only web and mail/);
+        expect(opened).toEqual([]);
+    });
+
+    it("leaves a link to the Mac where it cannot open a tab", async () => {
+        await expect(openHere({}, "https://example.com")).rejects.toBe(ON_THE_MAC);
+    });
+});
+
+describe("takeLines", () => {
+    it("keeps a line not yet ended for the next piece", () => {
+        expect(takeLines("", '{"ping":1}\n{"sess')).toEqual({
+            lines: ['{"ping":1}'],
+            rest: '{"sess',
+        });
+        expect(takeLines('{"sess', 'ion":1}\r\n\n')).toEqual({
+            lines: ['{"session":1}'],
+            rest: "",
+        });
+    });
+});
+
+describe("a window elsewhere", () => {
+    it("sends a command's arguments as tauri.ts does, with the token in a header", async () => {
+        const { api, asked } = elsewhere(serving(() => json(null)));
+        await api.sessionSend(4, "hi", ["/tmp/a.png"]);
+        expect(asked.map(({ url }) => url)).toEqual(["/api", "/api/call/session_send"]);
+        const [listing, call] = asked;
+        expect(header(listing?.init, "Authorization")).toBe("Bearer t0k");
+        expect(call?.init?.method).toBe("POST");
+        expect(header(call?.init, "Authorization")).toBe("Bearer t0k");
+        expect(JSON.parse(String(call?.init?.body))).toEqual({
+            id: 4,
+            text: "hi",
+            files: ["/tmp/a.png"],
+            sessions: [],
+            github: [],
+            elements: [],
+        });
+    });
+
+    it("answers with what the Mac answered", async () => {
+        const { api } = elsewhere(serving(() => json([{ id: 1, name: "storefront" }])));
+        await expect(api.overview()).resolves.toEqual([{ id: 1, name: "storefront" }]);
+        await expect(api.version()).resolves.toBe("0.9.0");
+    });
+
+    it("rejects with the Mac's words, as a string, as Tauri does", async () => {
+        const { api } = elsewhere(serving(() => json({ error: "no session 9" }, 400)));
+        await expect(api.sessionInterrupt(9)).rejects.toBe("no session 9");
+    });
+
+    it("refuses a command the Mac does not serve itself, asking it nothing", async () => {
+        const { api, asked } = elsewhere(serving(() => json(null)));
+        await expect(api.taskOpenEditor("storefront", "fix")).rejects.toBe(ON_THE_MAC);
+        await expect(api.terminalOpen(1, 80, 24)).rejects.toBe(ON_THE_MAC);
+        expect(asked.map(({ url }) => url)).toEqual(["/api"]);
+        expect(api.remote?.offers("session_send")).toBe(true);
+        expect(api.remote?.offers("terminal_open")).toBe(false);
+    });
+
+    it("answers what only the Mac's own window does itself, quietly", async () => {
+        const { api, asked } = elsewhere(serving(() => json(null)));
+        await expect(api.dictationAvailable()).resolves.toBe(false);
+        await expect(api.dictationStop()).resolves.toBeUndefined();
+        await expect(api.updateState()).resolves.toEqual({ state: "unknown" });
+        await expect(api.linksWaiting()).resolves.toEqual([]);
+        await expect(api.sessionWindows()).resolves.toEqual([]);
+        await expect(api.pickFiles()).resolves.toEqual([]);
+        await expect(api.pickFolder()).resolves.toBeNull();
+        const stop = await api.onMenu(() => undefined);
+        stop();
+        expect(asked).toEqual([]);
+    });
+
+    it("sends a call that runs in order only once the one before it answered", async () => {
+        let answerFirst: (response: Response) => void = () => undefined;
+        const first = new Promise<Response>((done) => {
+            answerFirst = done;
+        });
+        const { api, asked } = elsewhere(
+            serving((url) => (url === "/api/call/session_send" ? first : json(null))),
+        );
+        const sent = api.sessionSend(1, "first");
+        const stopped = api.sessionInterrupt(1);
+        // One that runs as it comes does not wait.
+        await api.overview();
+        const urls = () => asked.map(({ url }) => url);
+        await vi.waitFor(() => expect(urls()).toContain("/api/call/session_send"));
+        expect(urls()).toContain("/api/call/overview");
+        expect(urls()).not.toContain("/api/call/session_interrupt");
+        answerFirst(json(null));
+        await sent;
+        await stopped;
+        expect(urls().at(-1)).toBe("/api/call/session_interrupt");
+    });
+
+    it("goes on in order after a call in order failed", async () => {
+        const { api, asked } = elsewhere(
+            serving((url) =>
+                url === "/api/call/session_send" ? json({ error: "busy" }, 409) : json(null),
+            ),
+        );
+        await expect(api.sessionSend(1, "first")).rejects.toBe("busy");
+        await expect(api.sessionInterrupt(1)).resolves.toBeNull();
+        expect(asked.at(-1)?.url).toBe("/api/call/session_interrupt");
+    });
+
+    it("forgets a token the Mac refuses, and says pairing was lost", async () => {
+        const { api, storage } = elsewhere(() => json({ error: "unknown token" }, 401));
+        const heard: boolean[] = [];
+        api.remote?.onPaired((paired) => heard.push(paired));
+        expect(api.remote?.paired()).toBe(true);
+        await expect(api.remote?.connect()).rejects.toBeTypeOf("string");
+        expect(api.remote?.paired()).toBe(false);
+        expect(storage.getItem(TOKEN_KEY)).toBeNull();
+        expect(heard).toEqual([false]);
+    });
+
+    it("loses pairing on a 401 to a call too", async () => {
+        const { api } = elsewhere(serving(() => json({ error: "revoked" }, 401)));
+        await expect(api.overview()).rejects.toBeTypeOf("string");
+        expect(api.remote?.paired()).toBe(false);
+    });
+
+    it("pairs with a code, sending no token, and keeps the one the Mac gives", async () => {
+        const device = { id: 3, name: "iPhone", paired_at: 1, last_seen_at: null };
+        const { api, asked, storage } = elsewhere(
+            (url) => (url === "/api/pair" ? json({ token: "fresh", device }) : json(LISTING)),
+            null,
+        );
+        const heard: boolean[] = [];
+        api.remote?.onPaired((paired) => heard.push(paired));
+        expect(api.remote?.paired()).toBe(false);
+        await api.remote?.pair("K7PQ3MWX", "iPhone");
+        expect(asked[0]?.url).toBe("/api/pair");
+        expect(header(asked[0]?.init, "Authorization")).toBeUndefined();
+        expect(JSON.parse(String(asked[0]?.init?.body))).toEqual({
+            code: "K7PQ3MWX",
+            name: "iPhone",
+        });
+        expect(storage.getItem(TOKEN_KEY)).toBe("fresh");
+        expect(heard).toEqual([true]);
+        await api.remote?.connect();
+        expect(header(asked[1]?.init, "Authorization")).toBe("Bearer fresh");
+    });
+
+    it("rejects a code the Mac refuses with its words", async () => {
+        const { api } = elsewhere(() => json({ error: "That code expired." }, 403), null);
+        await expect(api.remote?.pair("AAAA2222", "iPad")).rejects.toBe("That code expired.");
+        expect(api.remote?.paired()).toBe(false);
+    });
+
+    it("hears events whose lines are split across pieces", async () => {
+        const stream = { current: null as ReturnType<typeof eventStream> | null };
+        const { api } = elsewhere(
+            serving((_url, init) => {
+                stream.current = eventStream(init);
+                return stream.current.response;
+            }),
+        );
+        const events: SessionEvent[] = [];
+        const hooks: string[] = [];
+        await api.onSessionEvent((event) => events.push(event));
+        await api.onHookOutput((output) => hooks.push(output.line));
+        await vi.waitFor(() => expect(stream.current).not.toBeNull());
+        const event = { session_id: 7, event: { type: "turn_ended" } };
+        const line = JSON.stringify({ session: event });
+        stream.current?.write(`{"ping":1}\n${line.slice(0, 9)}`);
+        stream.current?.write(`${line.slice(9)}\n{"hook":{"project":"p","task":"t",`);
+        stream.current?.write('"line":"fetching"}}\n');
+        await vi.waitFor(() => expect(hooks).toEqual(["fetching"]));
+        expect(events).toEqual([event]);
+    });
+
+    it("makes the link again when it ends, and has the window read everything again", async () => {
+        const streams: ReturnType<typeof eventStream>[] = [];
+        const { api } = elsewhere(
+            serving((_url, init) => {
+                const stream = eventStream(init);
+                streams.push(stream);
+                return stream.response;
+            }),
+        );
+        let lagged = 0;
+        await api.onEventsLagged(() => {
+            lagged += 1;
+        });
+        await vi.waitFor(() => expect(streams).toHaveLength(1));
+        // The first link is no reconnection.
+        expect(lagged).toBe(0);
+        streams[0]?.end();
+        await vi.waitFor(() => expect(lagged).toBe(1));
+        expect(streams).toHaveLength(2);
+    });
+
+    it("counts a link gone quiet as dead, and makes it again", async () => {
+        const streams: ReturnType<typeof eventStream>[] = [];
+        const { api } = elsewhere(
+            serving((_url, init) => {
+                const stream = eventStream(init);
+                streams.push(stream);
+                return stream.response;
+            }),
+            "t0k",
+            { silence: 20 },
+        );
+        let lagged = 0;
+        await api.onEventsLagged(() => {
+            lagged += 1;
+        });
+        await vi.waitFor(() => expect(lagged).toBeGreaterThanOrEqual(1));
+        expect(streams.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("stops following the events once the Mac refuses the token", async () => {
+        const { api, asked } = elsewhere(serving(() => json({ error: "revoked" }, 401)));
+        await api.onSessionEvent(() => undefined);
+        await vi.waitFor(() => expect(api.remote?.paired()).toBe(false));
+        const tries = asked.length;
+        await new Promise((done) => setTimeout(done, 20));
+        expect(asked).toHaveLength(tries);
+    });
+});

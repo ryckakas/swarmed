@@ -27,6 +27,7 @@ export const SETTINGS_TABS = [
     ["mcp", "MCP servers", "machine"],
     ["terminal", "Terminal", "machine"],
     ["keys", "API keys", "machine"],
+    ["remote", "Remote access", "machine"],
     ["usage", "Storage and activity", "machine"],
     ["about", "About", "end"],
 ] as const;
@@ -283,6 +284,13 @@ function machineEntries(words: Words): SettingEntry[] {
         { tab: "terminal", label: "Terminal", hint: "terminal.json, font, cursor, colours" },
         { tab: "keys", label: "API keys", hint: "keychain, secrets, tokens, repository secrets" },
         { tab: "keys", label: "Issue trackers", hint: "Linear, Jira, sign in, sign out, issues" },
+        {
+            tab: "remote",
+            label: "Remote access",
+            hint: "phone, iPad, browser, another computer, Tailscale, tailnet, away from the Mac",
+        },
+        { tab: "remote", label: "Pair a device", hint: "code, QR code, phone, browser" },
+        { tab: "remote", label: "Paired devices", hint: "revoke, last seen, phone, browser" },
         {
             tab: "usage",
             usageTab: "warnings",

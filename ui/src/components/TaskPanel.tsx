@@ -14,6 +14,7 @@ import { Files } from "./Files";
 import { GroupChanges, GroupMembers, MemberOf } from "./GroupParts";
 import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./IconButton";
 import { IssuePart } from "./IssuePart";
+import { macOnly, OnTheMac, remoteWindow } from "./OnTheMac";
 import { editorName } from "./options";
 import { Picker } from "./Picker";
 import { Publish } from "./Publish";
@@ -55,7 +56,14 @@ export function TaskPanel({ width, onResize }: Props) {
                 {/* Each task its own, so what one is doing or was typed for it stays with it:
                     a stack stopping, an open log, a commit message. */}
                 <TaskHead key={`head-${home.task.id}`} project={home.project} task={home.task} />
-                <Tabs key={home.task.id} project={home.project} task={home.task} />
+                {remoteWindow() ? (
+                    <OnTheMac
+                        said={`Its files, changes, pull request and what runs in the background are in Swarmed on the Mac.`}
+                        className="panel-on-the-mac"
+                    />
+                ) : (
+                    <Tabs key={home.task.id} project={home.project} task={home.task} />
+                )}
             </aside>
         </>
     );
@@ -141,12 +149,14 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                 <IconButton
                     label={`Open in ${terminalApp}`}
                     onClick={() => api.taskOpenTerminal(project.name, task.name).catch(report)}
+                    {...macOnly("task_open_terminal")}
                 >
                     <TerminalIcon />
                 </IconButton>
                 <IconButton
                     label={`Open in ${editorName(editor)}`}
                     onClick={() => api.taskOpenEditor(project.name, task.name).catch(report)}
+                    {...macOnly("task_open_editor")}
                 >
                     <EditorIcon />
                 </IconButton>
@@ -167,6 +177,7 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                                 className="button panel-open"
                                 title={`Opens ${url}`}
                                 onClick={() => api.openLink(url).catch(report)}
+                                {...macOnly("open_link")}
                             >
                                 <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
                                     <GlobeIcon />
@@ -178,15 +189,27 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                     })}
                 </div>
             )}
+            {/* What they read is left to the Mac in a window elsewhere: said under the head. */}
+            {!remoteWindow() && <HeadCards project={project} task={task} />}
+        </header>
+    );
+}
+
+/**
+ * The cards under the task's head: its issue, its actions and stack, and its repository's or
+ * group's parts. Each card holds what belongs together; one with nothing in it is not drawn.
+ */
+function HeadCards({ project, task }: { project: Project; task: Task }) {
+    return (
+        <>
             {hasRepository(project) && <IssuePart project={project.name} task={task} />}
-            {/* Each card holds what belongs together; one with nothing in it is not drawn. */}
             <div className="panel-card">
                 <ActionBar project={project.name} />
                 {hasRepository(project) && <StackControls project={project.name} task={task} />}
             </div>
             {hasRepository(project) && <RepositoryParts project={project} task={task} />}
             {project.group && <GroupParts project={project} task={task} />}
-        </header>
+        </>
     );
 }
 

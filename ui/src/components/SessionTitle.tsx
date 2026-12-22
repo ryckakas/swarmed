@@ -4,6 +4,7 @@ import type { Session } from "../api/types";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { HighlightDot } from "./Highlight";
+import { macOnly, onMacOnly } from "./OnTheMac";
 
 /** The session's title. Double-click it, or press Rename, to type a better one. */
 export function SessionTitle({ session }: { session: Session }) {
@@ -28,7 +29,12 @@ export function SessionTitle({ session }: { session: Session }) {
         return (
             <div className="session-title-row">
                 <HighlightDot colour={session.highlight} />
-                <h1 title="Double-click to rename" onDoubleClick={() => setDraft(session.title)}>
+                <h1
+                    title="Double-click to rename"
+                    onDoubleClick={
+                        onMacOnly("session_rename") ? undefined : () => setDraft(session.title)
+                    }
+                >
                     {title}
                 </h1>
                 {/* Shown under the pointer only, in room kept for it, so nothing moves. */}
@@ -38,6 +44,7 @@ export function SessionTitle({ session }: { session: Session }) {
                     aria-label="Rename"
                     title="Rename"
                     onClick={() => setDraft(session.title)}
+                    {...macOnly("session_rename")}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                         <path d="M10.5 2.5l3 3-8 8H2.5v-3z" />

@@ -90,6 +90,7 @@ import {
 import { Incubating } from "./Incubating";
 import { showTaskIssue } from "./IssuePart";
 import { NewGroupDialog } from "./NewGroupDialog";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import { ProviderMark } from "./ProviderMark";
 import { MemberPullBadges, PullBadge } from "./PullRequest";
 import { RoleChip } from "./Role";
@@ -125,7 +126,7 @@ export function Sidebar() {
             className="sidebar"
             aria-label={`${capitalized(words.terms.repositories)}, ${words.terms.tasks} and ${words.session}s`}
             onKeyDown={moveFocus}
-            onPointerDown={startDrag}
+            onPointerDown={onMacOnly("session_move") ? undefined : startDrag}
         >
             <div className="sidebar-top" data-tauri-drag-region>
                 {version && (
@@ -168,6 +169,7 @@ export function Sidebar() {
                     aria-label="Schedules and watches"
                     title="Schedules and watches"
                     onClick={() => showSchedules(true)}
+                    {...macOnly("schedules")}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                         <ClockIcon />
@@ -213,6 +215,7 @@ function SidebarBottom({ repositories, onSettings }: { repositories: number; onS
                 className="quiet-button sidebar-bottom-button"
                 title={words.addRepository}
                 onClick={() => void addProject()}
+                {...macOnly("project_add")}
             >
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                     <FolderPlusIcon />
@@ -225,6 +228,7 @@ function SidebarBottom({ repositories, onSettings }: { repositories: number; onS
                     className="quiet-button sidebar-bottom-button"
                     title={`${newGroup}: ${words.terms.repositories} worked on together, a ${words.terms.task} in one being a ${words.terms.task} in each`}
                     onClick={() => setGrouping(true)}
+                    {...macOnly("group_add")}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">
                         <GroupIcon />
@@ -277,6 +281,7 @@ function NoProjects() {
                 type="button"
                 className="button button-primary"
                 onClick={() => void addProject()}
+                {...macOnly("project_add")}
             >
                 {words.addRepository}
             </button>
@@ -591,6 +596,7 @@ function BringBackRow({ project, task }: { project: string; task: string }) {
             aria-label={`Bring ${task} back`}
             title="Not done: lists it with the others again. Nothing is started."
             onClick={() => void bringBack(api, project, task).catch(report)}
+            {...macOnly("task_undone")}
         >
             <ButtonIcon>
                 <path d="M6 3.5 2.5 7 6 10.5" />
@@ -889,6 +895,7 @@ function CloudButton({ project, task }: { project: string; task: string | null }
             aria-label={label}
             title={label}
             onClick={() => askToDelegate({ project, task })}
+            {...macOnly("cloud_delegate")}
         >
             <ButtonIcon>
                 <CloudIcon />
@@ -949,7 +956,7 @@ function CloudTasks({ project, tasks }: { project: string; tasks: CloudTask[] })
     const waiting = tasks.some(isUnfinished);
     // biome-ignore lint/correctness/useExhaustiveDependencies: restarted when the waiting starts or ends
     useEffect(() => {
-        if (!waiting) {
+        if (!waiting || onMacOnly("cloud_tasks")) {
             return;
         }
         const ask = () =>
@@ -995,6 +1002,7 @@ function CloudTasks({ project, tasks }: { project: string; tasks: CloudTask[] })
                             className="cloud-row"
                             title={cloudTooltip(task)}
                             onClick={() => void api.cloudTaskOpen(task.id).catch(report)}
+                            {...macOnly("cloud_task_open")}
                         >
                             <CloudRowIcon />
                             <span className="session-title">{cloudTitle(task)}</span>
@@ -1011,6 +1019,7 @@ function CloudTasks({ project, tasks }: { project: string; tasks: CloudTask[] })
                                 aria-label={`Show what ${cloudTitle(task)} changed`}
                                 title={`Show what it changed, and apply that to a local ${words.terms.task}`}
                                 onClick={() => showCloudDiff(task.id)}
+                                {...macOnly("cloud_task_diff")}
                             >
                                 <ButtonIcon>
                                     <PlusMinusIcon />
@@ -1023,6 +1032,7 @@ function CloudTasks({ project, tasks }: { project: string; tasks: CloudTask[] })
                             aria-label={`${words.forgetCloud}: ${cloudTitle(task)}`}
                             title={`${words.forgetCloud}. The task itself is not stopped.`}
                             onClick={() => setForgetting(task)}
+                            {...macOnly("cloud_task_forget")}
                         >
                             <ButtonIcon>
                                 <CloseIcon />
@@ -1046,6 +1056,7 @@ function IssuesButton({ project }: { project: string }) {
             aria-label={label}
             title={`${label}: read them and start a task on one`}
             onClick={() => showIssues({ project, issue: null })}
+            {...macOnly("project_issues")}
         >
             <IssueIcon />
         </button>
@@ -1063,6 +1074,7 @@ function PullsButton({ project }: { project: string }) {
             aria-label={label}
             title={`${label}: review them, answer their threads, or work on one (${writtenHotkey("pulls")})`}
             onClick={() => showReviews(project)}
+            {...macOnly("project_review_list")}
         >
             <PullIcon />
         </button>
@@ -1083,6 +1095,7 @@ function OutsideButton({ project }: { project: string }) {
             aria-label={`${label} in ${project}`}
             title={`${label} in any folder of ${project}: take one in as a session, moved from a task's worktree, else as a copy`}
             onClick={() => showOutside({ project })}
+            {...macOnly("outside_sessions")}
         >
             <ButtonIcon>
                 <TerminalIcon />
@@ -1133,6 +1146,7 @@ function IssueBadge({ project, task }: { project: string; task: Task }) {
             title={label}
             aria-label={label}
             onClick={() => showTaskIssue(project, task, showIssues).catch(report)}
+            {...macOnly("task_issue")}
         >
             <IssueIcon />
             {/* Left out in a narrow sidebar, where the ring alone stands for it (#500). */}
@@ -1216,6 +1230,7 @@ function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
             title={label}
             aria-label={label}
             onClick={() => void openDevice(api, task.id, mark.platform)}
+            {...macOnly("device_open")}
         >
             {icon}
         </button>
@@ -1234,6 +1249,7 @@ function EnvironmentsButton({ project }: { project: string }) {
             aria-label={label}
             title={label}
             onClick={() => askForEnvironments(project)}
+            {...macOnly("environment_save")}
         >
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M8 2 2 5l6 3 6-3z" />
@@ -1259,6 +1275,7 @@ function PinButton({ target, pinned, name }: { target: PinTarget; pinned: boolea
             aria-label={pinLabel(pinned, name)}
             title={pinTitle(pinned)}
             onClick={() => void pinRow(target, !pinned)}
+            {...macOnly(`${target.kind}_pin`)}
         >
             <ButtonIcon>
                 <PinIcon />
@@ -1296,6 +1313,7 @@ function MuteButton({ project, muted }: { project: string; muted: boolean }) {
             aria-label={label}
             title={label}
             onClick={() => void muteRow(project, !muted)}
+            {...macOnly("project_mute")}
         >
             <ButtonIcon>{muted ? <BellOffIcon /> : <BellIcon />}</ButtonIcon>
         </button>
@@ -1322,6 +1340,7 @@ function NoteButton({
             aria-label={label}
             title={label}
             onClick={() => askForNote({ project, task })}
+            {...macOnly("set_note")}
         >
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M4 2h6l3 3v9H4z" />
@@ -1499,6 +1518,7 @@ function ClosedSessions({ project, task, count }: ClosedProps) {
                             type="button"
                             className="closed-reopen"
                             onClick={() => void reopen(session.id)}
+                            {...macOnly("session_reopen")}
                         >
                             {words.reopen}
                         </button>
@@ -1509,6 +1529,7 @@ function ClosedSessions({ project, task, count }: ClosedProps) {
                         aria-label={`${words.deleteSession} ${session.title || words.untitled} for good`}
                         title={`${words.deleteSession} for good`}
                         onClick={() => askToDelete({ id: session.id, title: session.title })}
+                        {...macOnly("session_delete")}
                     >
                         <ButtonIcon>
                             <CloseIcon />
@@ -1611,6 +1632,7 @@ function SnoozedRow({ session }: { session: Session }) {
                 aria-label={`${words.wake} ${title} now`}
                 title={`${words.wake} now: listed with the others again`}
                 onClick={() => void snoozeSession(session.id, null)}
+                {...macOnly("session_snooze")}
             >
                 {words.wake}
             </button>
@@ -1631,6 +1653,7 @@ function SnoozeButton({ id, name }: { id: number; name: string }) {
             aria-label={`Snooze ${name}`}
             title={`Snooze: out of the list and the inbox until a time. ${writtenHotkey("snooze")} on the focused row, or the open session.`}
             onClick={() => askToSnooze(id)}
+            {...macOnly("session_snooze")}
         >
             <ButtonIcon>
                 <SnoozeIcon />
@@ -1660,6 +1683,7 @@ function RemoveButton(props: { project: string; task: string | null }) {
             title={kept === null ? label : `${label}. ${kept}`}
             disabled={kept !== null}
             onClick={() => askToRemove(target)}
+            {...macOnly(target.task === null ? "project_remove" : "task_remove")}
         >
             <ButtonIcon>
                 <CloseIcon />
@@ -1764,6 +1788,7 @@ function CloseRowButton({ session, title }: { session: Session; title: string })
             title={kept === null ? does : `${does}. ${kept}`}
             disabled={kept !== null}
             onClick={() => askToClose(session.id)}
+            {...macOnly("session_close")}
         >
             <ButtonIcon>
                 <CloseIcon />
@@ -1887,6 +1912,7 @@ function SessionContinues({ id, at }: { id: number; at: number }) {
             title={`${said}. Press to cancel.`}
             aria-label={`${said}. Cancel.`}
             onClick={() => api.sessionContinueCancel(id).catch(report)}
+            {...macOnly("session_continue_cancel")}
         >
             <svg className="session-continues-clock" viewBox="0 0 12 12" aria-hidden="true">
                 <circle cx="6" cy="6" r="4.8" />
@@ -1911,6 +1937,7 @@ function SessionMark({ id, mark }: { id: number; mark: Mark }) {
             title={`${said}. Press to take the mark off.`}
             aria-label={`${said}. Take the mark off.`}
             onClick={() => api.sessionMark(id, "none", "").catch(report)}
+            {...macOnly("session_mark")}
         >
             <span className="session-mark-dot" aria-hidden="true" />
             {mark.label !== "" && <span className="session-mark-label">{mark.label}</span>}

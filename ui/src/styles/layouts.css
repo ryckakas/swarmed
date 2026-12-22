@@ -128,7 +128,8 @@
     .diff-author-dot,
     .draw-tool-icon,
     .draw-swatch,
-    .device-pane-mark
+    .device-pane-mark,
+    .on-the-mac-icon
 ) {
     zoom: var(--icon-zoom, 1);
 }

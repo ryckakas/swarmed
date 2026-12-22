@@ -8,6 +8,7 @@ import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
 import { Dialog } from "./Dialog";
 import { IconButton } from "./IconButton";
+import { macOnly } from "./OnTheMac";
 import { Picker } from "./Picker";
 
 interface Props {
@@ -32,6 +33,7 @@ export function CarryOnButton({ session, chat }: Props) {
             <IconButton
                 label={`${words.carryOn}: a new ${words.terms.task} there that starts from all of this conversation`}
                 onClick={() => setAsking(true)}
+                {...macOnly("session_fork_into")}
             >
                 <CarryOnIcon />
             </IconButton>

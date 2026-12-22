@@ -50,6 +50,7 @@ const EMPTY: HotkeysNow = {
     guide: null,
     textScale: 100,
     dictates: false,
+    serves: () => true,
 };
 
 /** Session 3 open alone, as after clicking it in the sidebar. */
@@ -75,6 +76,7 @@ const EVERYTHING: HotkeysNow = {
     guide: { at: 1, count: 3 },
     textScale: 110,
     dictates: true,
+    serves: () => true,
 };
 
 const PLAIN = wordsFor("plain");

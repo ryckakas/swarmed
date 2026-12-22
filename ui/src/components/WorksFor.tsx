@@ -19,6 +19,7 @@ import {
     workersSummary,
 } from "../workers";
 import { nestedBy, WorkerParts } from "./CloseWorkers";
+import { macOnly } from "./OnTheMac";
 import { Picker } from "./Picker";
 import { PullBadge } from "./PullRequest";
 import { ParentLink } from "./Sidebar";
@@ -38,6 +39,7 @@ export function WorksForPicker({ session }: { session: Session }) {
             value={session.parent === null ? "" : String(session.parent)}
             onChange={(value) => void setParent(session.id, parentChosen(value))}
             options={parentOptions(projects, session, words)}
+            {...macOnly("session_set_parent")}
         />
     );
 }

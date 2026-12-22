@@ -1984,6 +1984,53 @@ export interface Settings {
      * system's. Agents cannot change it.
      */
     voice_language: string;
+    /**
+     * Whether a paired browser on the tailnet may use Swarmed: the app then serves it on
+     * loopback and the Mac's Tailscale address, never the LAN. Off by default. Agents cannot
+     * change it, not even by proposing it.
+     */
+    remote_access: boolean;
+    /** The port remote access listens on. Agents cannot change it. */
+    remote_port: number;
+}
+
+/**
+ * How remote access stands: whether it is on, where it listens, and why it reaches no other
+ * device when it does not.
+ */
+export interface RemoteStatus {
+    /** Whether the setting is on. */
+    on: boolean;
+    port: number;
+    /** What it listens on, each in full, such as `http://100.64.1.2:47120`. */
+    addresses: string[];
+    /** Whether the Mac's Tailscale address could be read: its command line, and it running. */
+    tailscale: "found" | "not_running" | "no_command";
+    /** Whether another Swarmed keeps house, which serves in this one's place. */
+    elsewhere: boolean;
+    /** What stops it serving, in words; `null` when nothing does. */
+    problem: string | null;
+}
+
+/** A one-time code a device pairs with, for a few minutes. */
+export interface PairingStart {
+    code: string;
+    /** The address that pairs with it, on the Tailscale address; `null` without one. */
+    url: string | null;
+    /** When it stops working, in seconds since 1970. */
+    expires_at: number;
+    /** The QR code of `url`, row by row: `1` for a dark module, `0` for a light one. */
+    qr: string[];
+}
+
+/** A browser paired with this Mac, under the name the user gave it. */
+export interface PairedDevice {
+    id: number;
+    name: string;
+    /** In seconds since 1970. */
+    paired_at: number;
+    /** When it last reached the Mac, in seconds since 1970; `null` if it never has. */
+    last_seen_at: number | null;
 }
 
 /**

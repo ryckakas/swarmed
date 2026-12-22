@@ -254,6 +254,14 @@ const TAB_ICONS: Record<SettingsTab, ReactNode> = {
             <path d="M7.6 8.4 13 3M11 5l1.5 1.5" />
         </>
     ),
+    // A phone beside a screen: Swarmed reached from another device.
+    remote: (
+        <>
+            <rect x="1.5" y="3" width="9" height="7" rx="1" />
+            <path d="M4 13h4M6 10v3" />
+            <rect x="11" y="6" width="3.5" height="7.5" rx="0.8" />
+        </>
+    ),
     // Bars: what is used and kept.
     usage: <path d="M3 13.5V9M8 13.5v-11M13 13.5V6" />,
     // An i in a circle.

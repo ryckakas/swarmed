@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { countBusy } from "../tree";
 import { busyWarning, updateLine } from "../updates";
 import { useWords } from "../useWords";
+import { onMacOnly } from "./OnTheMac";
 
 const SOURCE = "https://github.com/ryckakas/swarmed";
 const RELEASES = "https://github.com/ryckakas/swarmed/releases";
@@ -21,7 +22,13 @@ export function About() {
                 <p className="about-name">Swarmed</p>
                 {version && <p className="about-version">{words.versionName(version)}</p>}
             </div>
-            <UpdateRow />
+            {onMacOnly("update_check") ? (
+                <div className="about-update">
+                    <p className="about-update-line">Swarmed is updated on the Mac.</p>
+                </div>
+            ) : (
+                <UpdateRow />
+            )}
             <p className="about-line">{words.aboutLine}</p>
             <p className="about-links">
                 <ExternalLink href={SOURCE}>Source on GitHub</ExternalLink>

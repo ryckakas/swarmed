@@ -2,6 +2,7 @@ import { setRole } from "../actions";
 import type { Session } from "../api/types";
 import { roleAbout, roleChosen, roleOptions } from "../roles";
 import { useWords } from "../useWords";
+import { macOnly } from "./OnTheMac";
 import { useRoles } from "./options";
 import { Picker } from "./Picker";
 
@@ -12,9 +13,14 @@ import { Picker } from "./Picker";
 export function RoleMenu({
     value,
     onChange,
+    disabled,
+    title,
 }: {
     value: string | null;
     onChange(role: string | null): void;
+    /** Whether it cannot be opened for now: `title` then says why. */
+    disabled?: boolean | undefined;
+    title?: string | undefined;
 }) {
     const words = useWords();
     const roles = useRoles();
@@ -26,13 +32,21 @@ export function RoleMenu({
             unset={value === null}
             onChange={(chosen) => onChange(roleChosen(chosen))}
             options={roleOptions(roles, value, words)}
+            disabled={disabled}
+            title={title}
         />
     );
 }
 
 /** The role menu of a session that is there, in its header: a change applies at once. */
 export function SessionRole({ session }: { session: Session }) {
-    return <RoleMenu value={session.role} onChange={(role) => void setRole(session.id, role)} />;
+    return (
+        <RoleMenu
+            value={session.role}
+            onChange={(role) => void setRole(session.id, role)}
+            {...macOnly("session_set_role")}
+        />
+    );
 }
 
 /** A session's role, short, on its row in the sidebar; nothing for none. */

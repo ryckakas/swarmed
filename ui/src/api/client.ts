@@ -76,6 +76,8 @@ import type {
     NewWatch,
     Older,
     OutsideSessions,
+    PairedDevice,
+    PairingStart,
     PickedElement,
     Project,
     Pull,
@@ -84,6 +86,7 @@ import type {
     PullUnderReview,
     QueuedMessage,
     Reachable,
+    RemoteStatus,
     ReviewerList,
     ReviewList,
     ReviewListKind,
@@ -138,8 +141,51 @@ import type {
 /** Stops a subscription. */
 export type Unsubscribe = () => void;
 
+/** What a window says when it is asked for something only the Mac's own window does. */
+export const ON_THE_MAC = "Open Swarmed on the Mac for this.";
+
+/**
+ * A window in a browser that reaches the Mac over the network (`http.ts`), paired with it by a
+ * one-time code. Only such a window has one: the app's own windows reach it directly.
+ */
+export interface RemoteLink {
+    /** Whether this browser holds a device token the Mac took the last time it was asked. */
+    paired(): boolean;
+    /**
+     * Redeems a one-time code shown on the Mac, under the name the user gives this device.
+     * Rejects with the Mac's reason, such as a code that expired or was used.
+     */
+    pair(code: string, name: string): Promise<void>;
+    /**
+     * Reads what the Mac serves with this browser's token, before the window is drawn, so that
+     * `offers` answers from the start. Rejects with why the Mac could not be reached; a token
+     * the Mac refuses loses pairing instead (`onPaired`).
+     */
+    connect(): Promise<void>;
+    /** Whether the Mac serves command `command` over the network; none before `connect`. */
+    offers(command: string): boolean;
+    /**
+     * Calls `listener` whenever pairing is won or lost: lost when the Mac refuses the token, as
+     * once the device was revoked.
+     */
+    onPaired(listener: (paired: boolean) => void): Unsubscribe;
+}
+
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */
 export interface Api {
+    /**
+     * The link to the Mac of a window in a browser elsewhere (`http.ts`); absent in the app's
+     * own windows. What it does not serve shows as on the Mac.
+     */
+    remote?: RemoteLink;
+    /** How remote access stands: where it listens, and why it reaches nothing when it does not. */
+    remoteStatus(): Promise<RemoteStatus>;
+    /** A one-time code to pair a device with, valid for a few minutes, with its QR code. */
+    pairingStart(): Promise<PairingStart>;
+    /** The devices paired with this Mac, the latest paired first. */
+    pairingDevices(): Promise<PairedDevice[]>;
+    /** Revokes a paired device's token at once; returns the devices left. */
+    pairingRevoke(id: number): Promise<PairedDevice[]>;
     overview(): Promise<Project[]>;
     /** The agents a session can run on, Claude Code first. */
     agents(): Promise<AgentInfo[]>;

@@ -63,6 +63,7 @@ import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
+import { macOnly } from "./OnTheMac";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
@@ -514,6 +515,7 @@ function UserSaid(props: {
                         aria-label={words.editHere}
                         title={`${words.editHere}: ${uncapitalized(words.editHereHint)}`}
                         onClick={() => editFromMessage(sessionId, item.key)}
+                        {...macOnly("session_rewind")}
                     >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <path d="M2.5 3v3.5H6" />
@@ -526,6 +528,7 @@ function UserSaid(props: {
                         aria-label={words.forkHere}
                         title={`${words.forkHere}: ${uncapitalized(words.forkHereHint)}`}
                         onClick={() => void forkFromMessage(sessionId, item.key)}
+                        {...macOnly("session_fork")}
                     >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <ForkIcon />
@@ -558,6 +561,7 @@ function SwarmedSaid(props: { fix: PullFix; itemKey: number; sessionId: number; 
                         aria-label={words.forkHere}
                         title={`${words.forkHere}: ${uncapitalized(words.forkHereHint)}`}
                         onClick={() => void forkFromMessage(sessionId, itemKey)}
+                        {...macOnly("session_fork")}
                     >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <ForkIcon />
@@ -665,6 +669,7 @@ function RewoundLine(props: {
                     disabled={putting}
                     title="Puts the files back as they were just before they were taken back, if nothing changed them since."
                     onClick={putBack}
+                    {...macOnly("session_files_put_back")}
                 >
                     Put the files back
                 </button>
@@ -729,6 +734,7 @@ function LimitLine(props: { sessionId: number; item: LimitItem; latest: boolean 
                     disabled={asking}
                     title="Sends “Continue where you stopped.” to the session when the limit resets. Writing to it, or Stop, cancels that."
                     onClick={() => ask(() => api.sessionContinueAtReset(sessionId))}
+                    {...macOnly("session_continue_at_reset")}
                 >
                     Continue {resetWhen(offer.at, now)}
                 </button>
@@ -741,6 +747,7 @@ function LimitLine(props: { sessionId: number; item: LimitItem; latest: boolean 
                         className="link-button"
                         disabled={asking}
                         onClick={() => ask(() => api.sessionContinueCancel(sessionId))}
+                        {...macOnly("session_continue_cancel")}
                     >
                         Cancel
                     </button>
@@ -873,6 +880,7 @@ function Moved(props: {
                     disabled={state === "switching"}
                     title={`Runs git switch ${back}. Changes that are not ${words.terms.committed} come along unless they conflict.`}
                     onClick={switchBack}
+                    {...macOnly("task_switch")}
                 >
                     Switch back to {back}
                 </button>
@@ -978,7 +986,12 @@ function MemoriesButton({ sessionId }: { sessionId: number }) {
     return (
         <div className="terminal-only">
             <p className="asked">What Claude Code remembers of {project}, to read or change.</p>
-            <button type="button" className="button" onClick={() => showMemories(project)}>
+            <button
+                type="button"
+                className="button"
+                onClick={() => showMemories(project)}
+                {...macOnly("memories")}
+            >
                 Memories
             </button>
         </div>

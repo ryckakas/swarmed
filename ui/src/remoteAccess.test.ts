@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import type { RemoteLink } from "./api/client";
+import type { PairedDevice, RemoteStatus } from "./api/types";
+import {
+    countdown,
+    deviceNameGuess,
+    deviceSaid,
+    inertProps,
+    leftToMac,
+    ON_THE_MAC_TITLE,
+    pairCodeIn,
+    qrModules,
+    qrWidth,
+    reachSaid,
+    secondsLeft,
+    typedCode,
+} from "./remoteAccess";
+
+/** A link to the Mac that serves `served` alone. */
+function linkServing(...served: string[]): RemoteLink {
+    return {
+        paired: () => true,
+        pair: async () => undefined,
+        connect: async () => undefined,
+        offers: (command) => served.includes(command),
+        onPaired: () => () => undefined,
+    };
+}
+
+const ON: RemoteStatus = {
+    on: true,
+    port: 47_120,
+    addresses: ["http://127.0.0.1:47120", "http://100.101.12.34:47120"],
+    tailscale: "found",
+    elsewhere: false,
+    problem: null,
+};
+
+describe("pairing codes", () => {
+    it("reads the code an address carries in its fragment", () => {
+        expect(pairCodeIn("#pair=K7PQ3MWX")).toBe("K7PQ3MWX");
+        expect(pairCodeIn("#view=1&pair=k7pq-3mwx")).toBe("K7PQ3MWX");
+    });
+
+    it("finds none in a fragment without one, or with an empty one", () => {
+        expect(pairCodeIn("")).toBeNull();
+        expect(pairCodeIn("#pair=")).toBeNull();
+        expect(pairCodeIn("#paired=K7PQ3MWX")).toBeNull();
+        expect(pairCodeIn("#pair=----")).toBeNull();
+    });
+
+    it("reads a typed code as the Mac does: capitals, without spaces or dashes", () => {
+        expect(typedCode(" k7pq 3mwx ")).toBe("K7PQ3MWX");
+        expect(typedCode("K7PQ-3MWX")).toBe("K7PQ3MWX");
+    });
+
+    it("leaves out letters no code holds, which read as others", () => {
+        expect(typedCode("O0I1")).toBe("");
+    });
+});
+
+describe("deviceNameGuess", () => {
+    it("names a device by what its browser runs on", () => {
+        expect(deviceNameGuess("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe(
+            "iPhone",
+        );
+        expect(deviceNameGuess("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)")).toBe("iPad");
+        expect(deviceNameGuess("Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile")).toBe(
+            "Android phone",
+        );
+        expect(deviceNameGuess("Mozilla/5.0 (Linux; Android 15; Tab)")).toBe("Android tablet");
+        expect(deviceNameGuess("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0)")).toBe("Mac");
+    });
+
+    it("says Browser for one it does not know", () => {
+        expect(deviceNameGuess("curl/8.0")).toBe("Browser");
+    });
+});
+
+describe("the code's countdown", () => {
+    it("counts whole seconds left, never fewer than none", () => {
+        expect(secondsLeft(1_000_300, 1_000_000_000)).toBe(300);
+        expect(secondsLeft(1_000_300, 1_000_000_500)).toBe(300);
+        expect(secondsLeft(1_000_300, 1_000_400_000)).toBe(0);
+    });
+
+    it("shows minutes and seconds", () => {
+        expect(countdown(299)).toBe("4:59");
+        expect(countdown(7)).toBe("0:07");
+        expect(countdown(-3)).toBe("0:00");
+    });
+});
+
+describe("the QR code", () => {
+    it("draws a square for each dark module, where it is", () => {
+        expect(qrModules(["101", "010"])).toEqual([
+            { x: 0, y: 0 },
+            { x: 2, y: 0 },
+            { x: 1, y: 1 },
+        ]);
+    });
+
+    it("is as wide as its widest row", () => {
+        expect(qrWidth(["1", "101", "10"])).toBe(3);
+        expect(qrWidth([])).toBe(0);
+    });
+});
+
+describe("reachSaid", () => {
+    it("says nothing while other devices on the tailnet reach it", () => {
+        expect(reachSaid(ON)).toBeNull();
+    });
+
+    it("says nothing while it is off", () => {
+        expect(reachSaid({ ...ON, on: false, addresses: [] })).toBeNull();
+    });
+
+    it("says why only this Mac reaches it without Tailscale", () => {
+        expect(reachSaid({ ...ON, tailscale: "not_running" })).toMatch(/not running/);
+        expect(reachSaid({ ...ON, tailscale: "no_command" })).toMatch(/never the local network/);
+    });
+
+    it("says another Swarmed serves in its place", () => {
+        expect(reachSaid({ ...ON, elsewhere: true })).toMatch(/Another Swarmed/);
+    });
+
+    it("says what went wrong before anything else", () => {
+        expect(reachSaid({ ...ON, elsewhere: true, problem: "port 47120 is taken" })).toBe(
+            "port 47120 is taken",
+        );
+    });
+});
+
+describe("deviceSaid", () => {
+    const now = new Date(2026, 11, 22, 12, 0);
+    const at = (date: Date) => Math.floor(date.getTime() / 1000);
+    const device: PairedDevice = {
+        id: 1,
+        name: "iPhone",
+        paired_at: at(new Date(2026, 11, 22, 9, 30)),
+        last_seen_at: null,
+    };
+
+    it("says when a device was paired and that it was never seen since", () => {
+        expect(deviceSaid(device, now)).toMatch(/^Paired .* · never seen since$/);
+    });
+
+    it("says when it last reached the Mac", () => {
+        const seen = { ...device, last_seen_at: at(new Date(2026, 11, 22, 11, 45)) };
+        expect(deviceSaid(seen, now)).toMatch(/^Paired .* · last seen .+$/);
+    });
+});
+
+describe("what a window elsewhere leaves to the Mac", () => {
+    it("leaves nothing to the Mac in Swarmed's own window", () => {
+        expect(leftToMac(undefined, "session_close")).toBe(false);
+        expect(inertProps(undefined, "session_close")).toEqual({});
+    });
+
+    it("leaves to the Mac what it is not served", () => {
+        const link = linkServing("session_send");
+        expect(leftToMac(link, "session_close")).toBe(true);
+        expect(inertProps(link, "session_close")).toEqual({
+            disabled: true,
+            title: ON_THE_MAC_TITLE,
+        });
+    });
+
+    it("keeps what it is served", () => {
+        const link = linkServing("session_send");
+        expect(leftToMac(link, "session_send")).toBe(false);
+        expect(inertProps(link, "session_send")).toEqual({});
+    });
+});

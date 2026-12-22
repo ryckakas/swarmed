@@ -1,0 +1,442 @@
+import { type Api, ON_THE_MAC, type RemoteLink, type Unsubscribe } from "./client";
+import { commandsOver, type Invoke } from "./tauri";
+import type { HookOutput, SessionEvent } from "./types";
+
+// The window in a browser elsewhere, on the tailnet: `Api` over the Mac's own server
+// (`swarmed-serve`), on the page's own origin.
+//
+// - `POST /api/pair {code, name}` redeems a one-time code shown on the Mac for a device token,
+//   which this browser keeps in its origin's storage and sends as `Authorization: Bearer`
+//   with every other request. Never a cookie: a cookie would reach every port of the host.
+// - `GET /api` says what the Mac serves, each command with whether it runs in order.
+// - `POST /api/call/<command>` runs a command with its arguments as `tauri.ts` sends them
+//   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
+//   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing.
+// - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds.
+//   A link gone quiet for longer counts as dead; it is made again, a little later each time,
+//   and once it is back the window reads everything again (`onEventsLagged`), as for events
+//   dropped.
+// - A token the Mac refuses, anywhere, is forgotten: the window asks to be paired again.
+
+/** Where this browser keeps the device token the Mac gave it. */
+export const TOKEN_KEY = "swarmed.device-token";
+
+/** What a call says without a token: this browser has to be paired first. */
+const NOT_PAIRED = "This browser is not paired with the Mac.";
+
+/** What a call says when the Mac refused the token, as once the device was revoked. */
+const PAIRING_LOST = "The Mac no longer knows this browser: pair it again.";
+
+/** How long the events may go silent before the link counts as dead: three pings missed. */
+const SILENCE = 45_000;
+
+/** The longest wait between tries at the events. */
+const LONGEST_WAIT = 30_000;
+
+/** What a window elsewhere needs of the browser it runs in: tests hand in their own. */
+export interface Transport {
+    fetch(url: string, init?: RequestInit): Promise<Response>;
+    storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    /** How long to wait before try `attempt` at the events, counted from 0 after each success. */
+    retryIn?(attempt: number): number;
+    /** How long the events may go silent before the link counts as dead, in milliseconds. */
+    silence?: number;
+    /** Ends everything: no more tries at the events. */
+    signal?: AbortSignal;
+    /** Opens a link in a tab of this browser; without it, links are left to the Mac. */
+    open?(url: string): void;
+}
+
+/** What the Mac serves: its version, and each command with whether it runs in order. */
+interface Listing {
+    version: string;
+    commands: Map<string, boolean>;
+}
+
+/** Waits `ms` milliseconds. */
+function sleep(ms: number): Promise<void> {
+    return new Promise((done) => setTimeout(done, ms));
+}
+
+/** A little longer each try: one second, then twice that each time, at most half a minute. */
+function backoff(attempt: number): number {
+    return Math.min(LONGEST_WAIT, 1000 * 2 ** attempt);
+}
+
+/** Listens until stopped, which a window elsewhere hears nothing by. */
+async function nothingHeard(): Promise<Unsubscribe> {
+    return () => undefined;
+}
+
+/**
+ * What a window elsewhere answers itself for what only the Mac's own window does, so that its
+ * start stays quiet: nothing to dictate, no update, no link or window waiting, nothing chosen
+ * from the Mac's disk; and what the Mac's own screen hears never comes. Saving a file of an
+ * export is refused, as everything else the Mac does not serve is.
+ */
+export const AWAY = {
+    dictationAvailable: async () => false,
+    dictationStop: async () => undefined,
+    updateState: async () => ({ state: "unknown" }),
+    linksWaiting: async () => [],
+    sessionWindows: async () => [],
+    pickFiles: async () => [],
+    pickFolder: async () => null,
+    pickSavePath: () => Promise.reject(ON_THE_MAC),
+    configurationSaved: async () => undefined,
+    onFilesDropped: nothingHeard,
+    onUpdateState: nothingHeard,
+    onTerminalOutput: nothingHeard,
+    onBrowserEvent: nothingHeard,
+    onDeviceEvent: nothingHeard,
+    onClaudeTerminalOutput: nothingHeard,
+    onNoticeOpened: nothingHeard,
+    onLinkWaiting: nothingHeard,
+    onDictation: nothingHeard,
+    onMenu: nothingHeard,
+    onSessionWindowClosed: nothingHeard,
+    onWindowCloseAsked: nothingHeard,
+    onConfigurationSaved: nothingHeard,
+} satisfies Partial<Api>;
+
+/**
+ * Splits what came of a stream so far into whole lines, keeping the end of a line not yet ended
+ * for the next piece: a line can be split across pieces anywhere.
+ */
+export function takeLines(pending: string, piece: string): { lines: string[]; rest: string } {
+    const all = `${pending}${piece}`.split("\n");
+    const rest = all.pop() ?? "";
+    return { lines: all.map((line) => line.trim()).filter((line) => line !== ""), rest };
+}
+
+/** The words of a refusal: the Mac's `{error}`, else its status. */
+async function refusal(response: Response): Promise<string> {
+    const body: unknown = await response.json().catch(() => null);
+    if (typeof body === "object" && body !== null && "error" in body) {
+        return String(body.error);
+    }
+    return `The Mac answered ${response.status} ${response.statusText}`.trim();
+}
+
+/** What the Mac says it serves, as `GET /api` answers. */
+function listingOf(body: unknown): Listing {
+    const said = body as { version?: unknown; commands?: { name: string; ordered: boolean }[] };
+    const commands = new Map<string, boolean>();
+    for (const command of said.commands ?? []) {
+        commands.set(command.name, command.ordered);
+    }
+    return { version: String(said.version ?? ""), commands };
+}
+
+/** The listeners of what the Mac's events say, by kind. */
+interface Heard {
+    session: Set<(event: SessionEvent) => void>;
+    hook: Set<(output: HookOutput) => void>;
+    lagged: Set<() => void>;
+}
+
+/** The link to the Mac: the token, what it serves, the calls in order, and its events. */
+class Link {
+    private token: string | null;
+    private listed: Promise<Listing> | null = null;
+    private known: Listing | null = null;
+    /** The last call that runs in order, which the next waits for. */
+    private chain: Promise<unknown> = Promise.resolve();
+    private readonly pairedListeners = new Set<(paired: boolean) => void>();
+    /** Those waiting for pairing, to go on with. */
+    private waiting: (() => void)[] = [];
+    private following = false;
+    readonly heard: Heard = { session: new Set(), hook: new Set(), lagged: new Set() };
+
+    constructor(private readonly transport: Transport) {
+        this.token = transport.storage.getItem(TOKEN_KEY);
+    }
+
+    readonly remote: RemoteLink = {
+        paired: () => this.token !== null,
+        pair: (code, name) => this.pair(code, name),
+        connect: async () => {
+            await this.listing();
+        },
+        offers: (command) => this.known?.commands.has(command) ?? false,
+        onPaired: (listener) => {
+            this.pairedListeners.add(listener);
+            return () => this.pairedListeners.delete(listener);
+        },
+    };
+
+    private async pair(code: string, name: string): Promise<void> {
+        const response = await this.transport.fetch("/api/pair", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, name }),
+        });
+        if (!response.ok) {
+            throw await refusal(response);
+        }
+        const { token } = (await response.json()) as { token: string };
+        this.token = token;
+        this.transport.storage.setItem(TOKEN_KEY, token);
+        this.listed = null;
+        this.known = null;
+        this.told(true);
+    }
+
+    /** Forgets a token the Mac refused: the window asks to be paired again. */
+    private lose() {
+        if (this.token === null) {
+            return;
+        }
+        this.token = null;
+        this.transport.storage.removeItem(TOKEN_KEY);
+        this.listed = null;
+        this.known = null;
+        this.told(false);
+    }
+
+    private told(paired: boolean) {
+        if (paired) {
+            const waiting = this.waiting;
+            this.waiting = [];
+            for (const goOn of waiting) {
+                goOn();
+            }
+        }
+        for (const listener of this.pairedListeners) {
+            listener(paired);
+        }
+    }
+
+    /** Asks the Mac with the token, forgetting it if the Mac refuses it. */
+    private async request(path: string, init: RequestInit = {}): Promise<Response> {
+        if (this.token === null) {
+            throw NOT_PAIRED;
+        }
+        const headers = { ...init.headers, Authorization: `Bearer ${this.token}` };
+        const response = await this.transport.fetch(path, { ...init, headers });
+        if (response.status === 401) {
+            this.lose();
+            throw PAIRING_LOST;
+        }
+        return response;
+    }
+
+    /** What the Mac serves, read once for as long as the token holds. */
+    listing(): Promise<Listing> {
+        this.listed ??= this.readListing();
+        return this.listed;
+    }
+
+    private async readListing(): Promise<Listing> {
+        try {
+            const response = await this.request("/api");
+            if (!response.ok) {
+                throw await refusal(response);
+            }
+            const listing = listingOf(await response.json());
+            this.known = listing;
+            return listing;
+        } catch (error) {
+            // Read again next time: the Mac may be back by then.
+            this.listed = null;
+            throw error;
+        }
+    }
+
+    readonly invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+        const { commands } = await this.listing();
+        const ordered = commands.get(command);
+        if (ordered === undefined) {
+            throw ON_THE_MAC;
+        }
+        return (await this.inOrder(ordered, () => this.call(command, args ?? {}))) as T;
+    };
+
+    /** Runs `call` after the call before it in order has answered, if it runs in order too. */
+    private inOrder(ordered: boolean, call: () => Promise<unknown>): Promise<unknown> {
+        if (!ordered) {
+            return call();
+        }
+        const answer = this.chain.then(call);
+        this.chain = answer.then(
+            () => undefined,
+            () => undefined,
+        );
+        return answer;
+    }
+
+    private async call(command: string, args: Record<string, unknown>): Promise<unknown> {
+        const response = await this.request(`/api/call/${command}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(args),
+        });
+        if (!response.ok) {
+            throw await refusal(response);
+        }
+        return response.json();
+    }
+
+    /** Adds a listener of the events, starting to follow them with the first. */
+    listen<T>(listeners: Set<T>, listener: T): Promise<Unsubscribe> {
+        listeners.add(listener);
+        if (!this.following) {
+            this.following = true;
+            void this.follow();
+        }
+        return Promise.resolve(() => void listeners.delete(listener));
+    }
+
+    /**
+     * Follows the Mac's events for as long as the window lives: made again, a little later each
+     * time, whenever the link ends or goes quiet, and waiting while the browser is not paired.
+     */
+    private async follow(): Promise<void> {
+        const retryIn = this.transport.retryIn ?? backoff;
+        let attempt = 0;
+        let before = false;
+        while (!this.transport.signal?.aborted) {
+            if (this.token === null) {
+                await new Promise<void>((goOn) => this.waiting.push(goOn));
+                continue;
+            }
+            if (await this.stream(before)) {
+                before = true;
+                attempt = 0;
+            }
+            await sleep(retryIn(attempt));
+            attempt += 1;
+        }
+    }
+
+    /**
+     * One link to the events, until it ends, fails or goes quiet. Says whether it was made: a
+     * link made again tells the window to read everything again, for what it missed meanwhile.
+     */
+    private async stream(again: boolean): Promise<boolean> {
+        const ended = new AbortController();
+        const stop = () => ended.abort();
+        this.transport.signal?.addEventListener("abort", stop);
+        let quiet: ReturnType<typeof setTimeout> | undefined;
+        const heardFrom = () => {
+            clearTimeout(quiet);
+            quiet = setTimeout(stop, this.transport.silence ?? SILENCE);
+        };
+        let made = false;
+        try {
+            const response = await this.request("/api/events", { signal: ended.signal });
+            if (!(response.ok && response.body)) {
+                return false;
+            }
+            made = true;
+            heardFrom();
+            if (again) {
+                this.said({ lagged: true });
+            }
+            await this.read(response.body, heardFrom);
+        } catch {
+            // Made again by `follow`, or not at all once paired no more.
+        } finally {
+            clearTimeout(quiet);
+            this.transport.signal?.removeEventListener("abort", stop);
+            ended.abort();
+        }
+        return made;
+    }
+
+    /** Reads the events' lines as they come, each piece telling `heardFrom` the link is alive. */
+    private async read(body: ReadableStream<Uint8Array>, heardFrom: () => void): Promise<void> {
+        const reader = body.getReader();
+        const decoder = new TextDecoder();
+        let rest = "";
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) {
+                return;
+            }
+            heardFrom();
+            const taken = takeLines(rest, decoder.decode(value, { stream: true }));
+            rest = taken.rest;
+            for (const line of taken.lines) {
+                this.heardLine(line);
+            }
+        }
+    }
+
+    private heardLine(line: string) {
+        try {
+            this.said(JSON.parse(line));
+        } catch {
+            // A line cut short by a link that failed: what it said is read again with the rest.
+        }
+    }
+
+    /** Hands what one line of the events says to those who listen for it. */
+    private said(message: unknown) {
+        if (typeof message !== "object" || message === null) {
+            return;
+        }
+        if ("session" in message) {
+            const event = message.session as SessionEvent;
+            for (const listener of this.heard.session) {
+                listener(event);
+            }
+        } else if ("hook" in message) {
+            const output = message.hook as HookOutput;
+            for (const listener of this.heard.hook) {
+                listener(output);
+            }
+        } else if ("lagged" in message) {
+            for (const listener of this.heard.lagged) {
+                listener();
+            }
+        }
+    }
+}
+
+/** The links opened, as the Mac opens them (`open.rs`): web and mail, nothing else. */
+const LINK_SCHEMES = ["http://", "https://", "mailto:"];
+
+/**
+ * Opens a link from a conversation in a tab of this browser, as the Mac opens one in its default
+ * browser: the reader is here, not there. Only a web or mail link, as on the Mac.
+ */
+export function openHere(transport: Pick<Transport, "open">, url: string): Promise<void> {
+    const link = url.trim();
+    const known = LINK_SCHEMES.some(
+        (scheme) => link.slice(0, scheme.length).toLowerCase() === scheme,
+    );
+    if (!known) {
+        return Promise.reject(`Could not open ${link}: only web and mail links are opened.`);
+    }
+    if (transport.open === undefined) {
+        return Promise.reject(ON_THE_MAC);
+    }
+    transport.open(link);
+    return Promise.resolve();
+}
+
+/** `Api` over the Mac's server, from a browser elsewhere, by `transport`. */
+export function createHttpApi(transport: Transport): Api {
+    const link = new Link(transport);
+    return {
+        ...commandsOver(link.invoke),
+        ...AWAY,
+        version: async () => (await link.listing()).version,
+        onSessionEvent: (listener) => link.listen(link.heard.session, listener),
+        onHookOutput: (listener) => link.listen(link.heard.hook, listener),
+        onEventsLagged: (listener) => link.listen(link.heard.lagged, listener),
+        openLink: (url) => openHere(transport, url),
+        remote: link.remote,
+    };
+}
+
+/** What this browser lends a window elsewhere: its `fetch`, and its origin's storage. */
+export function browserTransport(): Transport {
+    return {
+        fetch: (url, init) => fetch(url, init),
+        storage: window.localStorage,
+        // A tab of its own, which learns nothing of this one.
+        open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
+    };
+}

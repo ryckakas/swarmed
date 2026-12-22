@@ -50,6 +50,7 @@ import {
     TakeOutIcon,
 } from "./IconButton";
 import { NewTask } from "./NewTask";
+import { macOnly } from "./OnTheMac";
 import { CLAUDE, useAgents, useSendsToBackground, useUsageShown } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
@@ -391,6 +392,7 @@ function SessionActions({
             <IconButton
                 label={`Snooze: out of the sidebar's list and the inbox until a time (${writtenHotkey("snooze")})`}
                 onClick={() => askToSnooze(session.id)}
+                {...macOnly("session_snooze")}
             >
                 <SnoozeIcon />
             </IconButton>
@@ -400,6 +402,7 @@ function SessionActions({
                 danger
                 disabled={sessionKept(session) !== null}
                 onClick={() => askToClose(session.id)}
+                {...macOnly("session_close")}
             >
                 <EndIcon />
             </IconButton>
@@ -420,6 +423,7 @@ function WindowButton({ sessionId, ownWindow }: { sessionId: number; ownWindow: 
             <IconButton
                 label={`Dock back: the ${words.session} goes back into the main window, in its focused pane`}
                 onClick={() => void dockBack(api)}
+                {...macOnly("session_window_dock")}
             >
                 <DockIcon />
             </IconButton>
@@ -429,6 +433,7 @@ function WindowButton({ sessionId, ownWindow }: { sessionId: number; ownWindow: 
         <IconButton
             label={`Open in a window of its own: the ${words.session} leaves this window for its own (⌘-click in the sidebar)`}
             onClick={() => void popOut(api, sessionId)}
+            {...macOnly("session_window_open")}
         >
             <PopOutIcon />
         </IconButton>
@@ -564,6 +569,7 @@ function ConversationActions({
             <IconButton
                 label={`${words.forkAll}: a new ${words.session} that starts from all of it, on the same ${words.terms.agent}`}
                 onClick={() => void forkSession(session.id, null)}
+                {...macOnly("session_fork")}
             >
                 <ForkIcon />
             </IconButton>
@@ -618,6 +624,7 @@ function HandOn({ session, project, task }: { session: Session; project: Project
             onClick={() =>
                 askToDelegate({ project: project.name, task: task.name, session: session.id })
             }
+            {...macOnly("cloud_delegate_conversation")}
         >
             <CloudIcon />
         </IconButton>
@@ -639,6 +646,7 @@ function CloneTo({ session }: { session: Session }) {
             label={`${words.cloneTo} another ${words.terms.agent}: a new ${words.session} there that starts from this conversation`}
             value=""
             onChange={(agent) => agent && void forkSession(session.id, null, agent)}
+            {...macOnly("session_fork")}
             options={[
                 ["", words.cloneTo],
                 ...others.map((agent): [string, string] => [agent.id, agent.name]),
@@ -744,6 +752,7 @@ function SnoozedUntil({ session }: { session: Session }) {
             title={`${said}: out of the sidebar's list and the inbox until then. Press to wake it now.`}
             aria-label={`${said}. Wake it now.`}
             onClick={() => void snoozeSession(session.id, null)}
+            {...macOnly("session_snooze")}
         >
             <svg className="session-continues-clock" viewBox="0 0 16 16" aria-hidden="true">
                 <SnoozeIcon />

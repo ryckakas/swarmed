@@ -4,6 +4,7 @@ import type { AgentEvent, Session } from "../api/types";
 import { type Remote, remoteOf, remoteSummary, remoteUrl, remoteWanted } from "../remote";
 import { useDismiss } from "../useDismiss";
 import { RemoteIcon } from "./IconButton";
+import { macOnly } from "./OnTheMac";
 
 /** What Remote Control is, said where it is turned on. */
 const ABOUT =
@@ -72,7 +73,12 @@ function RemotePanel({ remote, turn }: { remote: Remote | null; turn: (on: boole
             )}
             <div className="remote-panel-foot">
                 {remote?.state === "paused" && (
-                    <button type="button" className="button" onClick={() => turn(true)}>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => turn(true)}
+                        {...macOnly("session_remote_control")}
+                    >
                         Reconnect
                     </button>
                 )}
@@ -80,6 +86,7 @@ function RemotePanel({ remote, turn }: { remote: Remote | null; turn: (on: boole
                     type="button"
                     className={wanted ? "button" : "button button-primary"}
                     onClick={() => turn(!wanted)}
+                    {...macOnly("session_remote_control")}
                 >
                     {wanted ? "Turn off" : remote?.state === "failed" ? "Try again" : "Turn on"}
                 </button>

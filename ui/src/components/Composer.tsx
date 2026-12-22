@@ -31,6 +31,7 @@ import { ClockIcon } from "./IconButton";
 import { MessageQueue } from "./MessageQueue";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker, TerminalIcon } from "./ModePicker";
+import { macOnly, OnTheMac, onMacOnly, remoteWindow } from "./OnTheMac";
 import {
     CLAUDE,
     takesEffort,
@@ -76,14 +77,31 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
     };
     return (
         <div className="terminal-pane">
-            <Suspense fallback={<div className="terminal-box" />}>
-                <TerminalBox key={claude ?? ""} sessionId={id} claude={claude} />
-            </Suspense>
+            {remoteWindow() ? (
+                <OnTheMac
+                    said={
+                        claude === undefined
+                            ? "The terminal is in Swarmed on the Mac."
+                            : "Claude Code's screen is in Swarmed on the Mac."
+                    }
+                    className="terminal-box"
+                />
+            ) : (
+                <Suspense fallback={<div className="terminal-box" />}>
+                    <TerminalBox key={claude ?? ""} sessionId={id} claude={claude} />
+                </Suspense>
+            )}
             <div className="terminal-foot">
                 {claude === undefined ? (
                     <>
                         <p>What you run here goes to the agent with your next message.</p>
-                        <button type="button" className="button" disabled={busy} onClick={share}>
+                        <button
+                            type="button"
+                            className="button"
+                            disabled={busy}
+                            onClick={share}
+                            {...macOnly("terminal_write")}
+                        >
                             Send to the {words.terms.agent} now
                         </button>
                     </>
@@ -93,7 +111,12 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
                             Claude Code, opened on <span className="mono">/{claude}</span>: what it
                             shows stays here, and is not sent to the agent.
                         </p>
-                        <button type="button" className="button" onClick={backToShell}>
+                        <button
+                            type="button"
+                            className="button"
+                            onClick={backToShell}
+                            {...macOnly("claude_terminal_close")}
+                        >
                             {words.backToShell}
                         </button>
                     </>
@@ -212,7 +235,10 @@ export function Composer({ session }: { session: Session }) {
     const send = useSendOrChoose(session, draft, commands, sendMessage);
     const stop = () => void api.sessionInterrupt(id).catch(report);
     // A one-off of what is typed, into this session, at a time to choose.
-    const later = text.trim() === "" ? undefined : () => askToSchedule(sendLaterAsk(id, text));
+    const later =
+        text.trim() === "" || onMacOnly("schedule_add")
+            ? undefined
+            : () => askToSchedule(sendLaterAsk(id, text));
 
     return (
         <div className="composer">
@@ -268,6 +294,7 @@ export function Composer({ session }: { session: Session }) {
                             title={`Send later…: what is typed, at a time you choose (${writtenHotkey("send-later")})`}
                             disabled={later === undefined}
                             onClick={voiceDropped({ session: id }, later)}
+                            {...macOnly("schedule_add")}
                         >
                             <svg viewBox="0 0 16 16" aria-hidden="true">
                                 <ClockIcon />

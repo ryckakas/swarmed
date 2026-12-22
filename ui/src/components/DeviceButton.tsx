@@ -12,6 +12,7 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { PhoneIcon } from "./IconButton";
+import { macOnly } from "./OnTheMac";
 
 /**
  * The task's own devices (`devices.rs`), in a session's header beside its browser: a phone with
@@ -60,7 +61,12 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <PhoneIcon />
             </svg>
-            <select aria-label={label} value="" onChange={(event) => chosen(event.target.value)}>
+            <select
+                aria-label={label}
+                value=""
+                onChange={(event) => chosen(event.target.value)}
+                {...macOnly("device_open")}
+            >
                 <option value="">The {words.terms.task}'s own devices:</option>
                 {deviceMenu(picked, task.devices, starting, inPane).map((group) => (
                     <optgroup key={group.platform} label={group.label}>

@@ -7,7 +7,7 @@ import { PLAIN_TASK } from "../schedules";
 import { contextUsage } from "../statusline";
 import { compactedSaid, PLAN_TOOL, toItems } from "../transcript";
 import { wordsFor } from "../wording";
-import type { Api } from "./client";
+import { type Api, ON_THE_MAC } from "./client";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
@@ -19,6 +19,7 @@ import {
     UNREADABLE_FOR,
 } from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
+import { commandOf, SAMPLE_PAIRING_CODE, SAMPLE_REMOTE_PORT } from "./mockPairing";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
@@ -3155,5 +3156,93 @@ describe("the mock's accounts", () => {
         const main = after.find((entry) => entry.agent === "claude" && entry.account === null);
         expect(work?.windows.find((window) => window.kind === "five_hour")?.used).toBe(0.84);
         expect(main?.usage.windows.find((window) => window.kind === "five_hour")?.used).toBe(0.12);
+    });
+});
+
+describe("the mock's remote access", () => {
+    it("lists where it listens, while it is on", async () => {
+        const api = createMockApi();
+        const status = await api.remoteStatus();
+        expect(status.on).toBe(true);
+        expect(status.addresses).toEqual([
+            `http://127.0.0.1:${SAMPLE_REMOTE_PORT}`,
+            `http://100.101.12.34:${SAMPLE_REMOTE_PORT}`,
+        ]);
+        expect(status.tailscale).toBe("found");
+    });
+
+    it("hands out a code with its address and a square QR code", async () => {
+        const started = await createMockApi().pairingStart();
+        expect(started.code).toBe(SAMPLE_PAIRING_CODE);
+        expect(started.url).toContain(`#pair=${SAMPLE_PAIRING_CODE}`);
+        expect(started.expires_at).toBeGreaterThan(Date.now() / 1000);
+        expect(started.qr.length).toBe(29);
+        expect(started.qr.every((row) => row.length === 29 && /^[01]+$/.test(row))).toBe(true);
+    });
+
+    it("revokes a paired device", async () => {
+        const api = createMockApi();
+        expect((await api.pairingDevices()).map((device) => device.name)).toEqual([
+            "iPhone",
+            "iPad",
+        ]);
+        expect((await api.pairingRevoke(2)).map((device) => device.name)).toEqual(["iPad"]);
+        expect((await api.pairingDevices()).map((device) => device.name)).toEqual(["iPad"]);
+    });
+
+    it("is a window of the Mac's own without ?remote", () => {
+        expect(createMockApi("").remote).toBeUndefined();
+    });
+
+    it("pairs a browser elsewhere by the sample's code, typed any way", async () => {
+        const api = createMockApi("?remote=pair");
+        const link = api.remote;
+        if (link === undefined) {
+            throw new Error("no link");
+        }
+        const heard: boolean[] = [];
+        link.onPaired((paired) => heard.push(paired));
+        expect(link.paired()).toBe(false);
+        await link.pair("k7pq-3mwx", "Phone");
+        expect(link.paired()).toBe(true);
+        expect(heard).toEqual([true]);
+        // The devices are listed on the Mac alone.
+        await expect(api.pairingDevices()).rejects.toBe(ON_THE_MAC);
+    });
+
+    it("refuses another code, in words", async () => {
+        const link = createMockApi("?remote=pair").remote;
+        await expect(link?.pair("ABCD2345", "Phone")).rejects.toMatch(/not valid/);
+        expect(link?.paired()).toBe(false);
+    });
+
+    it("leaves to the Mac, under ?remote, what it does not serve", async () => {
+        const api = createMockApi("?remote");
+        expect(api.remote?.paired()).toBe(true);
+        expect(api.remote?.offers("session_send")).toBe(true);
+        expect(api.remote?.offers("session_close")).toBe(false);
+        await expect(api.sessionClose(1, false)).rejects.toBe(ON_THE_MAC);
+        await expect(api.taskChanges("storefront", "fix-login-redirect")).rejects.toBe(ON_THE_MAC);
+        expect((await api.overview()).length).toBeGreaterThan(0);
+    });
+
+    it("answers under ?remote what a window elsewhere does without the Mac", async () => {
+        const api = createMockApi("?remote");
+        expect(await api.dictationAvailable()).toBe(false);
+        expect(await api.linksWaiting()).toEqual([]);
+        expect(await api.sessionWindows()).toEqual([]);
+        expect(await api.pickFiles()).toEqual([]);
+        expect(await api.pickFolder()).toBeNull();
+        expect((await api.updateState()).state).toBe("unknown");
+        await expect(api.pickSavePath("conversation.md", "markdown")).rejects.toBe(ON_THE_MAC);
+    });
+});
+
+describe("commandOf", () => {
+    it("names a method's command as the core does", () => {
+        expect(commandOf("sessionClose")).toBe("session_close");
+        expect(commandOf("overview")).toBe("overview");
+        expect(commandOf("viewUrl")).toBe("view_put");
+        expect(commandOf("appUrl")).toBe("app_put");
     });
 });

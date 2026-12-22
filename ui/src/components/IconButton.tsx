@@ -9,6 +9,8 @@ interface Props {
     danger?: boolean;
     /** A button with nothing to do now, such as Back on the first page. */
     disabled?: boolean;
+    /** What shows when the pointer rests on it, in place of `label`: why it is disabled, say. */
+    title?: string;
     /** For a button that turns something on and off: whether it is on. */
     pressed?: boolean;
     /**
@@ -25,6 +27,7 @@ export function IconButton({
     onClick,
     danger = false,
     disabled,
+    title,
     pressed,
     keepFocus = false,
     children,
@@ -35,7 +38,7 @@ export function IconButton({
             className={danger ? "icon-button icon-button-danger" : "icon-button"}
             aria-label={label}
             aria-pressed={pressed}
-            title={label}
+            title={title ?? label}
             disabled={disabled}
             onMouseDown={keepFocus ? keepKeyboard : undefined}
             onClick={onClick}

@@ -23,6 +23,10 @@ interface PickerProps {
     prefix?: string;
     /** With `prefix`: how wide the face draws what is chosen, whatever it is (`PickerFace`). */
     width?: string;
+    /** Whether it cannot be opened for now: `title` then says why. */
+    disabled?: boolean | undefined;
+    /** What shows under the pointer, such as why it is off. */
+    title?: string | undefined;
 }
 
 /** A native menu dressed as a chip, so it behaves the way every other menu on the system does. */
@@ -42,11 +46,15 @@ function PlainPicker({
     unset,
     icon,
     className,
+    disabled,
+    title,
 }: PickerProps) {
     const select = (
         <select
             className={className ? `picker ${className}` : "picker"}
             aria-label={label}
+            disabled={disabled}
+            title={title}
             value={value}
             data-unset={unset || undefined}
             onChange={(event) => onChange(event.target.value)}
@@ -88,6 +96,8 @@ function FacedPicker(props: PickerProps & { prefix: string }) {
             <PickerFace icon={props.icon} prefix={props.prefix} shown={shown} width={props.width} />
             <select
                 aria-label={props.label}
+                disabled={props.disabled}
+                title={props.title}
                 value={props.value}
                 onChange={(event) => props.onChange(event.target.value)}
             >

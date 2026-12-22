@@ -11,6 +11,7 @@ import { sideShown, usageShownOf } from "../usageShown";
 import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
 import { ContextCard } from "./ContextCard";
+import { onMacOnly } from "./OnTheMac";
 import { useAgents, useEffortDefault } from "./options";
 
 interface Props {
@@ -66,7 +67,7 @@ function BuiltIn({ project, task, session, events }: Props) {
     const tick = useTick(task, session);
     // A chat or a group has no repository, and so no changes to count.
     const repository = useStore((state) => repositoryNamed(state.projects, project));
-    const wanted = items.includes("changes") && repository;
+    const wanted = items.includes("changes") && repository && !onMacOnly("task_changes");
     const [changes, setChanges] = useState<FileChange[] | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new tick means read again
     useEffect(() => {

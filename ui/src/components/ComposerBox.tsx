@@ -46,6 +46,7 @@ import { DrawDialog } from "./DrawDialog";
 import { FileChips } from "./FileChips";
 import { GitHubMenu, useGitHubMenu } from "./GitHubMenu";
 import { type MentionFrom, MentionMenu, useMentionMenu } from "./MentionMenu";
+import { onMacOnly } from "./OnTheMac";
 import { useVoiceInput, VoiceButton, type VoiceInput } from "./VoiceInput";
 
 /** What the box's owner can do to it from outside it. */
@@ -390,7 +391,9 @@ function useMentionLists(
 ) {
     const sign = at === null ? null : signAt(value, at);
     const mentions = useMentionMenu(value, sign === "@" ? at : null, from.mentionFrom, changeTo);
-    const github = useGitHubMenu(value, sign === "#" ? at : null, from.githubFrom, changeTo);
+    // A window elsewhere is not served GitHub's lists: `#` there stays a sign.
+    const hash = sign === "#" && !onMacOnly("project_github_items") ? at : null;
+    const github = useGitHubMenu(value, hash, from.githubFrom, changeTo);
     return { mentions, github };
 }
 
