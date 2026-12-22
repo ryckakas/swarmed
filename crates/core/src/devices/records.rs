@@ -12,7 +12,8 @@
 //! - **How an emulator is shown**, drawn in the Device pane or in a window of its own, is kept
 //!   apart from its record, in the task's folder beside the AVD: `android/display` holds the
 //!   process and when it started, as the record's first two lines do, then `pane` or `window`,
-//!   and is written just before the record. It has two jobs. It says how the running emulator
+//!   and is written just before the record, which is never written without it: an emulator
+//!   whose display cannot be written down is ended, its start refused. It has two jobs. It says how the running emulator
 //!   is shown ([`running_display`]), but only while those two lines are the record's: once the
 //!   record is gone or names another process, it says nothing of what runs, an emulator
 //!   running with nothing written of it has a window, as every one a Swarmed before the pane
@@ -36,7 +37,7 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::DevicePlatform;
 use crate::Paths;
@@ -47,6 +48,11 @@ use crate::stacks;
 
 /// What a record holds while the task's device is being made: nothing of it runs yet.
 const MAKING: &str = "making";
+
+/// How many times `ps` is asked when an emulator just started, for its display to be written
+/// down, and how long is waited between: once is enough, but where `ps` itself could not run.
+const START_TRIES: u32 = 3;
+const START_PAUSE: Duration = Duration::from_millis(50);
 
 /// How far a running device is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,11 +337,20 @@ fn display_file(paths: &Paths, task: i64) -> PathBuf {
 }
 
 /// Writes down that the task's emulator, process `pid`, is started with `display`: before its
-/// record is written, under the same two first lines, which tie the one to the other.
-pub(super) fn keep_display(paths: &Paths, task: i64, pid: u32, display: AndroidDisplay) {
-    let Some(started) = stacks::started_at(pid) else {
-        return;
-    };
+/// record is written, under the same two first lines, which tie the one to the other. Why not,
+/// where it cannot be: `ps` gives the process no start, even asked again a moment later, as
+/// for one that is gone; or the file cannot be written. Its record is not written then, and
+/// it is ended: written down as running without it, one drawn in the Device pane would be read
+/// as in a window it does not have.
+pub(super) fn keep_display(
+    paths: &Paths,
+    task: i64,
+    pid: u32,
+    display: AndroidDisplay,
+) -> Result<(), String> {
+    let started = start_of(pid).ok_or_else(|| {
+        format!("its emulator (process {pid}) was gone as it started: `ps` gives it no start")
+    })?;
     let word = match display {
         AndroidDisplay::Pane => "pane",
         AndroidDisplay::Window => "window",
@@ -344,7 +359,19 @@ pub(super) fn keep_display(paths: &Paths, task: i64, pid: u32, display: AndroidD
         &display_file(paths, task),
         &format!("{pid}\n{started}\n{word}"),
     )
-    .ok();
+    .map_err(|error| format!("how its emulator is shown could not be written down: {error}"))
+}
+
+/// When the process `pid` started, as `ps` words it ([`stacks::started_at`]), asked again
+/// briefly where it says nothing. It waits without Tokio, as it runs within the count of a
+/// start (`Core::counted`), which takes no `async` code.
+fn start_of(pid: u32) -> Option<String> {
+    (0..START_TRIES).find_map(|tried| {
+        if tried > 0 {
+            std::thread::sleep(START_PAUSE);
+        }
+        stacks::started_at(pid)
+    })
 }
 
 /// How the task's emulator written down as running was started: what `android/display` says
@@ -656,7 +683,7 @@ mod tests {
         // Nothing written: a window, as before the pane.
         assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
         assert_eq!(last_display(&paths, 4), AndroidDisplay::Window);
-        keep_display(&paths, 4, me, AndroidDisplay::Pane);
+        keep_display(&paths, 4, me, AndroidDisplay::Pane).expect("written");
         assert_eq!(last_display(&paths, 4), AndroidDisplay::Pane);
         assert_eq!(
             running_display(&paths, 4),
@@ -677,7 +704,7 @@ mod tests {
         let other = written.replacen(&me.to_string(), "1", 1);
         std::fs::write(&path, other).expect("writes");
         assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
-        keep_display(&paths, 4, me, AndroidDisplay::Window);
+        keep_display(&paths, 4, me, AndroidDisplay::Window).expect("written");
         std::fs::write(&path, written).expect("writes");
         assert_eq!(running_display(&paths, 4), AndroidDisplay::Window);
         assert_eq!(
@@ -685,6 +712,23 @@ mod tests {
             AndroidDisplay::Window,
             "a word unknown"
         );
+    }
+
+    #[test]
+    fn a_display_is_not_written_for_a_process_with_no_start_or_where_it_cannot_be_and_says_why() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let paths = paths_in(folder.path());
+        let mut child = std::process::Command::new("true").spawn().expect("starts");
+        let pid = child.id();
+        child.wait().expect("ends");
+        let refused = keep_display(&paths, 4, pid, AndroidDisplay::Pane).expect_err("gone");
+        assert!(refused.contains("was gone as it started"), "{refused}");
+        assert!(!display_file(&paths, 4).exists());
+        // A folder in the file's place: it cannot be written.
+        std::fs::create_dir_all(display_file(&paths, 4)).expect("test setup");
+        let me = std::process::id();
+        let refused = keep_display(&paths, 4, me, AndroidDisplay::Pane).expect_err("unwritten");
+        assert!(refused.contains("could not be written down"), "{refused}");
     }
 
     #[test]

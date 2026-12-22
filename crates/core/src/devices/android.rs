@@ -396,7 +396,13 @@ async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Chi
     let (mut tried, mut unheard) = (Vec::new(), 0);
     loop {
         let spawned = || core.emulator_spawn(task, start, &tried);
-        let (child, port) = core.counted(task, DevicePlatform::Android, spawned).await?;
+        let spawned = core.counted(task, DevicePlatform::Android, spawned).await?;
+        let (child, port) = (spawned.child, spawned.port);
+        if let Some(reason) = spawned.unkept {
+            let pid = child.id();
+            let gone = end_emulator(pid, Some(child), Duration::ZERO).await;
+            return Err(core.emulator_failed(task, pid, gone, &reason));
+        }
         core.devices_changed();
         match core.emulator_claimed(task, start, child, port).await? {
             Started::Own(child) => return Ok((child, port)),
@@ -412,6 +418,14 @@ async fn started_own(core: &Core, task: &Task, start: &Start<'_>) -> Result<(Chi
             return Err(refused(task, DevicePlatform::Android, reason));
         }
     }
+}
+
+/// One start of the task's emulator, as it was spawned.
+struct Spawned {
+    child: Child,
+    port: u16,
+    /// Why it was not written down, if it was not: it is ended then.
+    unkept: Option<String>,
 }
 
 /// What a start of the task's emulator goes by.
@@ -630,14 +644,9 @@ impl Core {
     }
 
     /// Starts the task's emulator on its port, or on a free one if it has none, or something
-    /// else took it, or it was `tried`; and writes it down. A task whose pair it takes has its
-    /// sessions started again.
-    fn emulator_spawn(
-        &self,
-        task: &Task,
-        start: &Start<'_>,
-        tried: &[u16],
-    ) -> Result<(Child, u16)> {
+    /// else took it, or it was `tried`; and writes it down, or says why it could not be. A task
+    /// whose pair it takes has its sessions started again.
+    fn emulator_spawn(&self, task: &Task, start: &Start<'_>, tried: &[u16]) -> Result<Spawned> {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
         let seed = if tried.is_empty() { 0 } else { scattered() };
         let grpc = has_grpc(start.display);
@@ -651,11 +660,18 @@ impl Core {
         let output = records::emulator_output(&self.paths, task.id);
         let id = avd_id(task.id);
         let child = start.sdk.start(&id, port, start, &output).map_err(refuse)?;
-        // How it is shown first, then the record that names the same process.
-        records::keep_display(&self.paths, task.id, child.id(), start.display);
-        let record = records::record(&self.paths.data_dir, task.id, DevicePlatform::Android);
-        records::keep_emulator(&record, child.id(), port, Stage::Booting);
-        Ok((child, port))
+        // How it is shown first, then the record that names the same process; never the record
+        // alone, which would have the pane's read as in a window (`records.rs`).
+        let unkept = records::keep_display(&self.paths, task.id, child.id(), start.display).err();
+        if unkept.is_none() {
+            let record = records::record(&self.paths.data_dir, task.id, DevicePlatform::Android);
+            records::keep_emulator(&record, child.id(), port, Stage::Booting);
+        }
+        Ok(Spawned {
+            child,
+            port,
+            unkept,
+        })
     }
 
     /// The emulator `child`, started on `port`, if its console says it is the task's and its
