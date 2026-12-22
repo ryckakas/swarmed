@@ -65,6 +65,7 @@ crates/
 ├── core/       swarmed-core: projects, tasks, worktrees, hooks, sessions, store. No UI dependency.
 ├── cli/        the `swarmed` binary, a thin front end over the core.
 ├── app/        swarmed-app: the Tauri shell. Commands forward to the core; events are passed on.
+├── serve/      swarmed-serve: the HTTP server over the core for paired browsers (remote access).
 └── dictation/  swarmed-dictation: voice input's recogniser, the one program built for macOS 13.
 ui/             the front end: React and TypeScript, built by Vite from the repository root.
 ```
@@ -89,6 +90,9 @@ into one feature's details has them moved to that module.
   may spawn with Tokio, which aborts the app; use `std::process` (`stacks.rs`, `mcp.rs`).
 - **`crates/app/src/tests.rs` calls every command** as the UI does: a new or changed one gets a
   call there, with the argument names `ui/src/api/tauri.ts` sends.
+- **Every command `tauri.ts` invokes is classified in `swarmed-serve`** as served to paired
+  browsers or not, with the reason, and a test holds it: a new command is classified when it is
+  added.
 - **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`): the updater
   plugin's own commands are in no capability, and the core's one HTTP client that leaves this
   machine is the trackers' MCP client (`trackers.rs`), which downloads nothing; the Device
@@ -222,7 +226,8 @@ into one feature's details has them moved to that module.
   hears (`dictation.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
   logged, or handed to an agent, another session, a fork, the cloud or search. An export of a
   conversation (`export.rs`) leaves them out too, and has the terminal output that went to the
-  agent and pasted images only if asked.
+  agent and pasted images only if asked. A paired device is the user's eyes (`pairing.rs`): the
+  server logs nothing of what passes through it.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the

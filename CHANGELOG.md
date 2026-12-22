@@ -15,6 +15,21 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Read and answer your sessions from your phone, whatever agent runs them.** Turn on Remote
+  access in Settings and pair a phone or another computer on your
+  [Tailscale](https://tailscale.com) tailnet with a one-time code or its QR code: in its
+  browser you see the sidebar and every conversation as it goes, send and queue messages, answer
+  permission requests and questions, stop a turn, and start a task, a session or a chat, for
+  Claude Code, Codex, OpenCode and every other agent alike. Views, images, terminals, the task's
+  browser and devices, the task panel and Settings stay on the Mac and say so. It listens only
+  on this Mac and its Tailscale address, never on your local network, and nothing gets in
+  without a paired device's token. Settings lists the devices with when each was last seen, and
+  revokes them. `swarmed device pair`, `list` and `revoke` do the same from the command line.
+  Off by default, and agents cannot turn it on. See
+  [Remote access](docs/configuration.md#remote-access) and [SECURITY.md](SECURITY.md).
+
 ### Fixed
 
 - **Searching a Jira source's issues finds the start of a word, a key or an address.** Typing
