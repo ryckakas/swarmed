@@ -36,7 +36,7 @@ In the data directory:
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
 | `schedules/<schedule id>/` | images pasted for a schedule into a new task, kept until its run starts the task, readable by you alone; deleted with the schedule |
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
-| `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
+| `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes, whether it was last started in the [Device pane](#the-device-pane) or a window, and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
 | `run/` | stacks' logs and what Swarmed is running |
 
@@ -1325,13 +1325,15 @@ Agents' browser tools open any site until you turn on **Ask before agents open a
 ## The task's devices
 
 Each task can have an iOS Simulator and an Android emulator of its own, for building and testing
-a mobile app, each in a window of its own. Pick once, in Settings → Sessions → Devices, what
-they are made as: a device type and an iOS for the simulator, an Android virtual device for the
-emulator. A platform with nothing picked gives tasks none. A chat has no device; a group's task
-does. The phone in a session's header lists each platform picked with how its device stands,
-and starts it, brings the simulator's window forward or stops it. While a task's device runs,
-the sidebar marks it, moving while it boots; pressing the simulator's mark brings its window
-forward.
+a mobile app: the simulator in a window of its own, the emulator drawn in the task's
+[Device pane](#the-device-pane) beside the conversation, or in a window of its own if you
+choose. Pick once, in Settings → Sessions → Devices, what they are made as: a device type and an
+iOS for the simulator, an Android virtual device for the emulator. A platform with nothing
+picked gives tasks none. A chat has no device; a group's task does. The phone in a session's
+header lists each platform picked with how its device stands, and starts it, brings the
+simulator's window forward, shows the emulator in its pane or stops it. While a task's device
+runs, the sidebar marks it, moving while it boots; pressing the simulator's mark brings its
+window forward.
 
 - **Made on first use**, from the header, by an agent
   ([The task's devices](coding-agents.md#the-tasks-devices)), or by `swarmed task device
@@ -1352,16 +1354,24 @@ forward.
   `devices/<task id>/android/avd/`, made from the configuration of the one picked, not from its
   data: the system image stays shared, and what one task installs never meets another's. It
   takes about 1.4 GB of disk, and is readable by you alone, as a browser's profile is: its data
-  holds what the app under test stored, a login among it. The emulator's serial is
-  `emulator-<port>`, on an even console port from 5554 to 5682 with the one after it for `adb`:
-  the pairs up to 5584, which `adb` looks through as it starts, are taken first. A task's pair
-  is written down for it but held only while its emulator runs: when no other pair is free,
-  another task's start may take it. This task's sessions are then started again at once, since
-  the serial they were given is the other task's now, and its next start takes another pair. A
-  port something else holds is passed over, before the start or as it starts. A start waits until Android has booted and its storage takes a write. Its window is
-  the emulator's own, which Swarmed cannot bring forward. It is stopped through its console,
-  then by signals to its own process alone, never to its process group, where the first
-  emulator started keeps the one `netsimd` that carries every emulator's Wi-Fi.
+  holds what the app under test stored, a login among it. Its configuration says it has a
+  hardware keyboard (`hw.keyboard=yes`), whatever the picked one says, and so does that of one
+  copied before, at its next start: Android Studio makes a phone without one, and such an
+  emulator takes no key the Device pane sends, not even Back or Home, nor a letter from your
+  keyboard in its own window. With one, Android hides its on-screen keyboard by default: you
+  type with your own. The virtual device you picked is never changed. The emulator's serial is
+  `emulator-<port>`, on an even console port from 5554 to 5682 with the one after it for `adb`;
+  one drawn in the Device pane also takes the console's port plus 3000 (8554 to 8682) for its
+  gRPC, which one in a window of its own does not have. The pairs up to 5584, which `adb` looks
+  through as it starts, are taken first. A task's pair is written down for it but held only
+  while its emulator runs: when no other pair is free, another task's start may take it. This
+  task's sessions are then started again at once, since the serial they were given is the other
+  task's now, and its next start takes another pair. A port something else holds, the gRPC's
+  among them, is passed over, before the start or as it starts. A start waits until Android has
+  booted and its storage takes a write. In a window of its own, that window is the emulator's
+  own, which Swarmed cannot bring forward. It is stopped through its console, then by signals to
+  its own process alone, never to its process group, where the first emulator started keeps the
+  one `netsimd` that carries every emulator's Wi-Fi.
 - **Where the SDK is**: the folder `android_sdk` names, else `ANDROID_HOME` or
   `ANDROID_SDK_ROOT` in the environment Swarmed was started with, else where Android Studio puts
   it (`~/Library/Android/sdk`). The AVDs offered to pick from are read the same way, from
@@ -1390,12 +1400,12 @@ forward.
 - **Stopped** when its task is put away or removed (and deleted, with a removed one), when
   Swarmed quits (every device at once, as an emulator can take 40 seconds), and once it sat
   unused for `device_idle_minutes`: none of the task's sessions did anything, and nobody started
-  it or brought it forward, for that long. What you do in its window yourself is not seen, and
-  an emulator's window cannot be brought forward: a device you test by hand while no session
-  works is stopped all the same once that time is up. Set it to 0 to leave devices running
-  while you do. `swarmed task device … --stop` stops it at once. One the command line started
-  runs on after the command ends, until one of those happens. Stopping erases nothing: what was
-  installed stays.
+  it, brought it forward, or showed it or acted on it in the Device pane, for that long. What you
+  do in a device's own window is not seen, and an emulator's window cannot be brought forward: a
+  device you test by hand in its window while no session works is stopped all the same once that
+  time is up. Set it to 0 to leave devices running while you do. `swarmed task device … --stop`
+  stops it at once. One the command line started runs on after the command ends, until one of
+  those happens. Stopping erases nothing: what was installed stays.
 - **A new device means new variables.** A device made, made again, or moved to another port,
   like a task whose port pair another task took, has another id than the task's sessions were
   started with: those running are started again
@@ -1407,6 +1417,67 @@ forward.
   runs now counts every device and browser that runs, whoever started it, a simulator by the
   `launchd_sim` the system runs it under. **Clean up** lists the devices of tasks that are gone,
   stopping one that still runs before deleting it.
+
+### The Device pane
+
+The task's Android emulator is drawn live in the **Device** pane, beside the Browser pane, with
+`android_display = "pane"`, the default (Settings → Sessions → Devices → Show the Android
+emulator). It then runs without a window of its own, and the pane draws its screen and sends it
+your taps, keys and scrolls. Each task remembers whether its pane is open, as it does its
+browser's: going to another task's session neither opens that task's pane nor starts its
+emulator. The pane's edge widens it, and the picture keeps the device's shape. The iOS Simulator
+stays in a window of its own for now.
+
+- **Opened** from the phone in a session's header: **Start the Android emulator in the pane**
+  starts it and opens the pane, and **Show the Android emulator in the pane** opens the pane on
+  one that runs or boots. An agent's `show_browser` with `device: "android"` starts the emulator
+  and opens the pane too, when the session on screen is of that task
+  ([The task's devices](coding-agents.md#the-tasks-devices)).
+  A stopped emulator's pane offers to start it, and one booting holds the picture's room until
+  its first picture comes. The pane's close button hides it and leaves the emulator running; its
+  stop button stops the emulator, and what was installed on it stays. If the pane cannot reach
+  the emulator, it says why and offers to try again.
+- **Pictures only while you look.** They are asked for only while the pane is on screen and the
+  window shows, and are never kept. The emulator sends one whenever its screen changes, already
+  at the pane's size; Swarmed passes them on as JPEG, at most 30 a second. While the screen
+  moves they are lighter so that they keep up; once it has stood still for a moment, a sharp one
+  takes their place.
+- **Your fingers.** A press on the screen is a tap, a drag a swipe; a finger that slides off the
+  picture goes on along its edge until it lifts. The wheel and the trackpad scroll by dragging a
+  finger, since a phone takes no wheel of its own: a scroll moves the finger only once it goes
+  past what Android would take for a tap, so a very short one does nothing, and the finger keeps
+  clear of the screen's edges, where gesture navigation and the status bar would take it. It
+  lifts once you stop, so a scroll never flings.
+- **Your keys.** A press on the screen gives it the keyboard: letters, Enter, Backspace, Tab,
+  the arrows, Escape (Back, on Android), Shift, Control and Alt go to it. Swarmed's own
+  shortcuts and anything with ⌘ held stay Swarmed's, and ⌘V types your clipboard's text into
+  it; text composed with an input method arrives when it is done.
+- **Only plain ASCII text** reaches it: the emulator types as a US keyboard would, and drops
+  anything else, such as `é` or an emoji, without a word. The pane says for a moment what did
+  not reach it.
+- **Its buttons.** Back, Home and Recent apps sit under the picture; Power, Volume up and Volume
+  down in the pane's head. Each is held for as long as you hold it, as a phone's is: held, Power
+  opens its menu.
+- **Its gRPC, and its token.** The pane reaches the emulator through the emulator's own gRPC,
+  on `127.0.0.1`, at its console's port plus 3000. The emulator is started with
+  `-grpc-use-token`, so every call must carry the token it writes into its own discovery file,
+  on macOS `~/Library/Caches/TemporaryItems/avd/running/pid_<process id>.ini`, readable by you
+  alone and deleted as the emulator closes. Anyone holding the token drives the device, so
+  Swarmed reads it from that file each time the pane connects, and never keeps it, logs it or
+  hands it to an agent. An emulator in a window of its own is started with no gRPC at all, as
+  before the pane.
+- **Use.** Showing the emulator in the pane, and every tap, key and scroll there, count as use,
+  so an emulator you test by hand in the pane is not stopped for sitting unused while you do;
+  watching it alone does not count.
+- **Or in a window of its own**, with `android_display = "window"`: the emulator runs as it did
+  before the pane, drawn and driven by the emulator itself, in a window Swarmed cannot bring
+  forward, and its pane says so. Agents reach the device through `adb` and `ANDROID_SERIAL`
+  either way, and cannot change the setting through `configure`, not even as a proposal.
+- **A change applies at the emulator's next start.** One that runs keeps its way until it
+  starts again, and its pane offers to start it again the way the setting says. That start is a
+  cold boot even with quick boot on, since a snapshot saved without a window failed to load
+  with one: what runs on it is closed, and what is installed on it stays. How it was last
+  started is kept beside its virtual device, in `devices/<task id>/android/display`.
 
 ## Settings
 
@@ -1460,10 +1531,11 @@ kept, and shown by its value.
 | `ios_device_type` | empty | the kind of iOS Simulator a task's own is made as, by its device type's identifier, such as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`; empty for no iOS device. A task's simulator stays what it was made as. See [The task's devices](#the-tasks-devices). Shown under Sessions as iOS Simulator. Agents can only propose a change |
 | `ios_runtime` | empty | the iOS a task's simulator is made on, by its runtime's identifier (`com.apple.CoreSimulator.SimRuntime.iOS-…`); empty for the newest installed. Shown beside `ios_device_type`. Agents can only propose a change |
 | `android_avd` | empty | the Android virtual device a task's own is made from, by the name `emulator -list-avds` gives it: its configuration is copied, not its data; empty for no Android device. Shown under Sessions as Android emulator. Agents can only propose a change |
+| `android_display` | `pane` | where a task's Android emulator is shown: `pane`, run without a window of its own and drawn in the task's Device pane beside the conversation, or `window`, in the emulator's own window, as before the pane. A change applies at the emulator's next start, which boots it afresh; agents reach it through `adb` either way. See [The Device pane](#the-device-pane). Shown under Sessions as Show the Android emulator. Agents cannot change it |
 | `android_quick_boot` | `false` | whether a task's emulator starts in a few seconds from the snapshot it saved as it last closed, about 4 GB more per task, losing after a crash what was written since it last closed cleanly; `false` boots it afresh in about 15 seconds and loses nothing. See [The task's devices](#the-tasks-devices). Shown under Sessions as Android quick boot. Agents cannot change it |
 | `android_sdk` | empty | the Android SDK's folder, whose `emulator` and `adb` run the tasks' emulators; empty for `ANDROID_HOME` or `ANDROID_SDK_ROOT` in the environment Swarmed was started with, which for the app opened from the Finder or the Dock holds none of your shell's variables, else where Android Studio puts it. Shown under Sessions as Android SDK. Agents cannot change it |
 | `max_devices` | `2` | how many tasks' devices may run at once, from 1 to 8: past it a start is refused with why. Lowering it stops none that runs. Shown under Sessions as Devices at once. Agents cannot change it. A number out of range is read as `2` and named as a problem |
-| `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Only the task's sessions' work and starting it or bringing it forward count as use, not what you do in its window: testing by hand, it is stopped all the same. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
+| `device_idle_minutes` | `30` | how long a task's device may sit unused before it is stopped, up to 1440; 0 to leave it running until its task is put away or Swarmed quits. Only the task's sessions' work, starting it or bringing it forward, and showing the emulator in the Device pane and acting on it there count as use, not what you do in a device's own window: testing by hand there, it is stopped all the same. Stopping erases nothing. Shown under Sessions as Stop when unused. Agents cannot change it |
 | `continue_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on by itself when the limit resets, for every refused turn, without being asked each time: it is sent "Continue where you stopped." then. Without it, the limit's line in the conversation offers it each time |
 | `switch_account_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on at once on another of your [accounts](coding-agents.md#accounts), the first by name, `main` among them, not known to be at a limit: a new session appears beside it in the sidebar, is handed the conversation and sent "Continue where you stopped.", the first is left as it is, and the rest of the work is paid by that account's subscription. A session that worked for another hands its place on to the new one. With `continue_after_limit` on too, this comes first, and the first session still goes on at its reset if the new one's first turn fails; with no account free, the session waits for its reset. Shown under Storage and activity as Switch account after a limit. Agents cannot change it. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session) |
 | `limit_warnings` | `frequent` | which levels of the account's usage the notice at the top of the window says, in Claude Code sessions: `frequent`, every level (50%, 75% and 90% of a window used, a limit reached with extra usage paying, a limit that stops requests); `rare`, from 90% used; `none`, only requests stopped. Dismissed, the notice stays away until a higher level, until its window resets, or until a window first reported since, such as one model's weekly limit, reaches a level. The conversation says only a turn a limit stopped, and the usage coins show the same whatever it is |

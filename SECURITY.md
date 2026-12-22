@@ -63,6 +63,17 @@ advisory is published with credit to you, unless you'd rather not be named.
   keeps or logs nothing of what passes. A login you made in the task's browser can be used by
   the task's agents, as anything else in its profile can: that is what lets them check pages
   behind it. Agents cannot change any of this through `configure`.
+- **A task's Android emulator is drawn in the Device pane over its own gRPC, which asks for a
+  token.** An emulator drawn in the pane is started with its gRPC on `127.0.0.1` and with
+  `-grpc-use-token`: every call must carry the token the emulator writes into its own discovery
+  file, readable by you alone, so other programs that reach the port cannot drive the device
+  without it. A start whose gRPC port something else holds is ended and moved to other ports,
+  so the token is never sent to another program. Swarmed reads the token from that file each
+  time the pane connects, and never keeps it, logs it or hands it to an agent. The emulator's
+  pictures are asked for only while the pane is on screen, and like the browser's are shown to
+  you and never kept, logged or handed to an agent; your taps and keys go to the emulator alone.
+  One in a window of its own is started with no gRPC at all. Agents cannot change where it is
+  shown through `configure`.
 - **Picking an element of a page is started by you, and what it reads is the page's.** Chrome's
   inspect mode is started over Swarmed's own connection when you press Pick, and only a click
   in it while that pick waits is taken: a page can neither start a pick nor send Swarmed

@@ -35,7 +35,8 @@ desktop app and a `swarmed` command, over one Rust core.
   and turn their comments into a task.
 - **A browser per task.** Each task has a live Chrome beside its sessions, on a profile of its
   own, where agents' Playwright and DevTools tools act while you watch; for a mobile app, an iOS
-  Simulator and an Android emulator of its own too.
+  Simulator and an Android emulator of its own too, the emulator drawn live beside the
+  conversation.
 - **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, or carry a Claude Code
   session on from your phone with Remote Control.
 - **Made yours.** Palettes, layouts, your own stylesheet, the status line, actions and rules,
@@ -111,3 +112,6 @@ written from the files below, which can also be read here:
 ## License
 
 MIT
+
+Swarmed is based in part on the work of the Independent JPEG Group. The Device pane's pictures
+are written as JPEG by the jpeg-encoder crate, which carries that group's licence.

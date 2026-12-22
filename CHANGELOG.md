@@ -20,12 +20,20 @@ notice adds its line under Unreleased.
 - **An iOS Simulator and an Android emulator for each task.** Pick a simulator and an Android
   virtual device once in Settings → Sessions → Devices, and each task gets its own, made the
   first time it is started, from the phone in a session's header, by its agents or with
-  `swarmed task device`, in a window of its own. What one task installs never meets another's.
+  `swarmed task device`: the simulator in a window of its own, the emulator in the Device pane
+  (below) or a window of its own. What one task installs never meets another's.
   Agents are given its id (`SWARMED_IOS_DEVICE`, `ANDROID_SERIAL`) and told to build and test on
   it and on no other, and XcodeBuildMCP is pointed at the task's simulator. A device is stopped
   when its task is put away, when Swarmed quits and once unused for a while; at most two run at
   once unless you change it, and Clean up lists those of tasks that are gone. Android's quick
   boot is a setting, off by default: about 15 seconds to boot, and nothing lost on a crash.
+- **The task's Android emulator, live beside the conversation.** The Device pane, beside the
+  Browser pane, draws the task's emulator with no window of its own: tap, swipe, scroll and type
+  on it, and press Back, Home, Recent apps, Power and the volume. It opens from the phone in a
+  session's header, and by itself when an agent of the task on screen starts the emulator. Its
+  pictures are made only while the pane is on screen and never kept, and only plain ASCII text
+  reaches it. To keep the emulator in a window of its own, choose so in Settings → Sessions →
+  Devices → Show the Android emulator; a change applies at its next start.
 
 ## [0.4.37] - 2026-12-21
 

@@ -1184,6 +1184,14 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
   it was made earlier, elsewhere, is in the variables from the agent's next turn: the session
   is started again once its turn is over. It is refused, with why, for a platform with no
   device picked, in a chat, and while `max_devices` run already.
+- **An emulator drawn in the Device pane.** With `android_display = "pane"`, the default, the
+  task's emulator runs without a window of its own, drawn in the
+  [Device pane](configuration.md#the-device-pane) beside the conversation. Then
+  `show_browser` with `device: "android"` opens that pane for you, as it opens the Browser
+  pane on an address, when the session on screen works in that task, and its answer says the
+  emulator is shown to you there rather than in a window. Nothing else changes for agents:
+  they act on the emulator through `adb` and `ANDROID_SERIAL`, as on one in a window, and the
+  pane's pictures, your taps and keys, and the token its connection uses never reach them.
 
 ## MCP servers: one pool
 
@@ -1488,7 +1496,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | Tool | What it does |
 | --- | --- |
 | `show_html` | shows HTML in the conversation, in a sandboxed frame. Called again with the `id` it showed a view under, it updates that view in place: new HTML replaces it, and data alone is handed to the view's script, which redraws without reloading |
-| `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools). With `device`, it starts the task's own iOS Simulator or Android emulator instead and answers with its id; see [The task's devices](#the-tasks-devices) |
+| `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools). With `device`, it starts the task's own iOS Simulator or Android emulator instead and answers with its id, and opens the Device pane on an emulator drawn there; see [The task's devices](#the-tasks-devices) |
 | `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. It also returns what that session wrote to the agent that still waits in the agent's queue, up to five messages, which then count as received. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen. With `beside`, the new session shows beside the starter's on your screen, when that one is on screen and there is room, without taking the keyboard |
@@ -1572,8 +1580,10 @@ values. Nor can it change
 how many sessions may work for one, nor the [role defaults](#a-roles-model-effort-and-mode):
 an agent must not raise its own ceiling, nor choose what every session of a role costs or may
 do. Nor how many devices run at once or how long an unused one is left running, which it must
-not raise either, the Android SDK, which names programs Swarmed runs, or Android's quick boot,
-which trades your disk against what a crash loses. Nor
+not raise either, the Android SDK, which names programs Swarmed runs, Android's quick boot,
+which trades your disk against what a crash loses, or whether the emulator is drawn in the
+Device pane or a window of its own (`android_display`), which decides where you watch it and
+costs it a cold boot. Nor
 [your own stylesheet](configuration.md#your-own-stylesheet), not even as a proposal: CSS can hide
 anything in the window. An agent that asks is told where `style.css` is, so it can write it for
 you, and the window shows you the change and applies it once you press Apply.
