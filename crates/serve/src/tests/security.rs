@@ -1,15 +1,21 @@
 //! What is refused, and how: pages elsewhere, browsers not paired or no longer, codes that pair
 //! nothing, commands not served, and what no request may reach.
 
+use std::net::TcpStream;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use swarmed_core::DEVICES_CHANGED;
+
 use super::client::{Asked, Next};
 use super::served;
+use crate::events::PING_EVERY;
+use crate::server::{MAX_CONNECTIONS, MAX_PAIR_BYTES};
 
 #[test]
-fn a_foreign_host_origin_or_site_is_refused_before_anything_is_read() {
+fn a_foreign_host_is_refused_everywhere_and_a_foreign_origin_or_site_on_the_api() {
     let served = served();
     let token = served.paired();
     let own = served.address.to_string();
@@ -35,7 +41,9 @@ fn a_foreign_host_origin_or_site_is_refused_before_anything_is_read() {
             host: Some("evil.test"),
             ..Asked::new("GET", "/")
         },
-        Asked::new("GET", "/").header("Sec-Fetch-Site", "cross-site"),
+        Asked::new("GET", "/api")
+            .token(&token)
+            .header("Sec-Fetch-Site", "cross-site"),
     ];
     // Pairing too, which needs no token: a page elsewhere cannot redeem a code.
     let code = served.core.pairing_start().expect("a code").code;
@@ -65,6 +73,12 @@ fn a_foreign_host_origin_or_site_is_refused_before_anything_is_read() {
         }
         .header("Origin", format!("http://{localhost}")),
         Asked::new("GET", "/").header("Sec-Fetch-Site", "none"),
+        // A pairing link opened from a mail is a navigation from another site: the UI's files
+        // are anyone's who reaches the server by its name.
+        Asked::new("GET", "/").header("Sec-Fetch-Site", "cross-site"),
+        Asked::new("GET", "/app.js")
+            .header("Origin", "http://evil.test")
+            .header("Sec-Fetch-Site", "cross-site"),
     ];
     for asked in &passes {
         let answer = served.send(asked);
@@ -123,23 +137,24 @@ fn an_open_event_stream_ends_once_its_device_is_revoked() {
     );
 
     let device = served.core.paired_devices().expect("listed")[0].id;
+    let revoked = Instant::now();
     served.core.pairing_revoke(device).expect("revokes");
-    // Within a ping or two: what came before it may still be read.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    // At once, as the core says the paired devices changed: long before the next ping.
     let mut next = lines.next(Duration::from_secs(5));
-    while matches!(next, Next::Line(_)) && Instant::now() < deadline {
+    while matches!(next, Next::Line(_)) {
         next = lines.next(Duration::from_secs(5));
     }
     assert_eq!(next, Next::Ended);
-    // The other device's goes on: it hears of the revoking, and is pinged after it.
-    let mut pings = 0;
-    while pings < 3 {
-        let next = others.next(Duration::from_secs(5));
-        let Next::Line(line) = next else {
-            panic!("the other stream ended: {next:?}");
-        };
-        pings += usize::from(line["ping"].is_u64());
-    }
+    assert!(
+        revoked.elapsed() < PING_EVERY / 5,
+        "{:?}",
+        revoked.elapsed()
+    );
+    // The other device's goes on: it hears of the revoking, and of what comes after it.
+    let changed = |next: &Next| matches!(next, Next::Line(line) if line["session"]["event"]["kind"] == DEVICES_CHANGED);
+    assert!(changed(&others.next_said(Duration::from_secs(5))));
+    served.paired();
+    assert!(changed(&others.next_said(Duration::from_secs(5))));
 }
 
 #[test]
@@ -212,4 +227,40 @@ fn no_path_reaches_outside_the_ui_and_no_body_is_taken_whole_however_long() {
         crowded = crowded.header("X-Filler", "x");
     }
     assert_eq!(served.send(&crowded).status, 431);
+}
+
+#[test]
+fn a_browser_not_yet_paired_is_given_a_few_kilobytes_to_pair_with() {
+    let served = served();
+    let code = served.core.pairing_start().expect("a code").code;
+    let long = json!({ "code": code, "name": "x".repeat(MAX_PAIR_BYTES) });
+    let answer = served.send(&Asked::new("POST", "/api/pair").json(&long));
+    assert_eq!(answer.status, 413, "{answer:?}");
+    assert!(answer.error().contains("4 KB"), "{answer:?}");
+    // Refused as it said how long it was, and read only to be dropped: the code is still good.
+    let pairing = json!({ "code": code, "name": "Phone" });
+    let answer = served.send(&Asked::new("POST", "/api/pair").json(&pairing));
+    assert_eq!(answer.status, 200, "{answer:?}");
+}
+
+#[test]
+fn past_the_most_connections_one_more_waits_until_another_closes() {
+    let served = served();
+    let mut held: Vec<TcpStream> = (0..MAX_CONNECTIONS)
+        .map(|_| TcpStream::connect(served.address).expect("connects"))
+        .collect();
+    let address = served.address;
+    let (answered, answer) = mpsc::channel();
+    std::thread::spawn(move || {
+        let status = Asked::new("GET", "/").send(address).status;
+        answered.send(status).ok();
+    });
+    let waited = answer.recv_timeout(Duration::from_millis(500));
+    assert!(
+        waited.is_err(),
+        "answered with every place taken: {waited:?}"
+    );
+    drop(held.pop());
+    let status = answer.recv_timeout(Duration::from_secs(5));
+    assert_eq!(status, Ok(200), "never answered once a place was free");
 }

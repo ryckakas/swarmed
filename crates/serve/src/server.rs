@@ -4,13 +4,17 @@
 //!   the server aborts those, and with them every connection and event stream, so turning
 //!   remote access off ends whatever a device had open. A command already running is not cut
 //!   short: it goes on in a task or thread of its own (`table.rs`).
-//! - **Limits before reading:** at most [`MAX_HEADERS`] headers of [`MAX_HEADER_BYTES`] in
-//!   all, sent within [`HEADER_TIMEOUT`], and a body of at most [`MAX_BODY_BYTES`]. HTTP/1.1
-//!   alone: a browser on the tailnet needs no more.
+//! - **Limits before reading:** at most [`MAX_CONNECTIONS`] open at once, at most
+//!   [`MAX_HEADERS`] headers of [`MAX_HEADER_BYTES`] in all, sent within [`HEADER_TIMEOUT`],
+//!   and a body of at most [`MAX_BODY_BYTES`], read only once the device is known. Before
+//!   that, pairing takes at most [`MAX_PAIR_BYTES`] within [`BODY_TIMEOUT`], and a body
+//!   nothing reads is dropped as it comes, never kept. HTTP/1.1 alone: a browser on the
+//!   tailnet needs no more.
 //! - **Every answer** says `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`;
-//!   the API's say `Cache-Control: no-store`, so no answer of it outlives the page; the UI's
-//!   files come under [`UI_POLICY`]. No CORS header is ever sent: only the page this server
-//!   served may call it.
+//!   the API's say `Cache-Control: no-store`, so no answer of it outlives the page, and the
+//!   UI's HTML says `no-cache`, so that after an update no page kept from before asks for
+//!   assets that are gone; the UI's files come under [`UI_POLICY`]. No CORS header is ever
+//!   sent: only the page this server served may call it.
 //! - **A path of the UI** is only letters, digits and `.`, `_`, `-` between slashes, never a
 //!   `..`: the app's assets are read from the disk in a development build.
 //! - **Nothing of a request is logged**, nor of its answer.
@@ -37,7 +41,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use swarmed_core::Core;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::broadcast;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::Assets;
@@ -67,6 +71,18 @@ pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 /// in base64.
 pub(crate) const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
+/// The largest body pairing takes, from a browser not yet paired: a code and a device's name.
+pub(crate) const MAX_PAIR_BYTES: usize = 4 * 1024;
+
+/// How long a browser not yet paired has to send the body of its pairing, and any request to
+/// send what is left of a body nothing reads.
+pub(crate) const BODY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The most connections open at once, across the server's addresses. A browser holds an event
+/// stream and a call or two: room for many devices and tabs. One more waits to be accepted
+/// until another has closed.
+pub(crate) const MAX_CONNECTIONS: usize = 32;
+
 /// How many hook lines wait for a slow event stream before the oldest are dropped.
 const HOOK_LINES_KEPT: usize = 256;
 
@@ -84,6 +100,8 @@ pub(crate) struct Server {
     hosts: Vec<String>,
     ordered: Ordered,
     hooks: Hooks,
+    /// A place for each connection open, at most [`MAX_CONNECTIONS`].
+    room: Arc<Semaphore>,
 }
 
 /// A server listening, until it is stopped.
@@ -129,6 +147,7 @@ impl Listening {
             hosts: guard::hosts(&bound),
             ordered,
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
+            room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         });
         let accepting = listeners
             .into_iter()
@@ -178,9 +197,9 @@ async fn accept(listener: TcpListener, server: Arc<Server>) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listener.accept() => {
-                if let Ok((stream, _)) = accepted {
-                    connections.spawn(connection(stream, Arc::clone(&server)));
+            accepted = admitted(&listener, &server.room) => {
+                if let Some((stream, place)) = accepted {
+                    connections.spawn(connection(stream, Arc::clone(&server), place));
                 }
             }
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
@@ -188,8 +207,19 @@ async fn accept(listener: TcpListener, server: Arc<Server>) {
     }
 }
 
-/// Serves one connection until it closes.
-async fn connection(stream: TcpStream, server: Arc<Server>) {
+/// The next connection on `listener`, once `room` has a place for it, with its place. Given
+/// up before it is accepted, the place is given back and the connection waits for the next.
+async fn admitted(
+    listener: &TcpListener,
+    room: &Arc<Semaphore>,
+) -> Option<(TcpStream, OwnedSemaphorePermit)> {
+    let place = Arc::clone(room).acquire_owned().await.ok()?;
+    let (stream, _) = listener.accept().await.ok()?;
+    Some((stream, place))
+}
+
+/// Serves one connection until it closes, and then gives its `place` back.
+async fn connection(stream: TcpStream, server: Arc<Server>, place: OwnedSemaphorePermit) {
     let service = service_fn(move |request| {
         let server = Arc::clone(&server);
         async move { Ok::<_, Infallible>(server.answer(request).await) }
@@ -203,6 +233,7 @@ async fn connection(stream: TcpStream, server: Arc<Server>) {
         .serve_connection(TokioIo::new(stream), service)
         .await
         .ok();
+    drop(place);
 }
 
 /// A request's body, until a part of the server takes it.
@@ -227,8 +258,7 @@ impl Server {
     }
 
     async fn routed(&self, asked: &Parts, unread: &mut Unread) -> Response<Body> {
-        let path = asked.uri.path();
-        if path != "/api" && !path.starts_with("/api/") {
+        if !of_api(asked.uri.path()) {
             return self.file(asked);
         }
         let mut response = match self.core.upgrade() {
@@ -253,11 +283,14 @@ impl Server {
         };
         let mut response = Response::new(whole(bytes));
         let headers = response.headers_mut();
-        if let Ok(mime) = HeaderValue::from_str(&mime) {
-            headers.insert(CONTENT_TYPE, mime);
+        if let Ok(value) = HeaderValue::from_str(&mime) {
+            headers.insert(CONTENT_TYPE, value);
         }
         let policy = HeaderValue::from_static(UI_POLICY);
         headers.insert(CONTENT_SECURITY_POLICY, policy);
+        if mime.starts_with("text/html") {
+            headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        }
         response
     }
 
@@ -287,8 +320,8 @@ impl Server {
         let Some(served) = table::served(command) else {
             return unserved(command);
         };
-        let Ok(bytes) = read(unread).await else {
-            return too_large();
+        let Ok(bytes) = read(unread, MAX_BODY_BYTES).await else {
+            return too_large(MAX_BODY_BYTES);
         };
         let arguments = match arguments(&bytes) {
             Ok(arguments) => arguments,
@@ -304,14 +337,24 @@ impl Server {
     }
 }
 
-/// `POST /api/pair`: a code redeemed for a token.
+/// Whether `path` is the API's, `/api` or under it, rather than one of the UI's files.
+pub(crate) fn of_api(path: &str) -> bool {
+    path == "/api" || path.starts_with("/api/")
+}
+
+/// `POST /api/pair`: a code redeemed for a token. Before any device is known: a small body,
+/// sent in time.
 async fn pairing(core: Arc<Core>, method: &Method, unread: &mut Unread) -> Response<Body> {
     if method != Method::POST {
         return only_allowed(&Method::POST);
     }
-    match read(unread).await {
-        Ok(pairing) => pair::redeem(core, pairing).await,
-        Err(TooLarge) => too_large(),
+    match tokio::time::timeout(BODY_TIMEOUT, read(unread, MAX_PAIR_BYTES)).await {
+        Ok(Ok(pairing)) => pair::redeem(core, pairing).await,
+        Ok(Err(TooLarge)) => too_large(MAX_PAIR_BYTES),
+        Err(_) => refusal(
+            StatusCode::REQUEST_TIMEOUT,
+            "The pairing took too long to come.",
+        ),
     }
 }
 
@@ -351,43 +394,63 @@ fn listing() -> Value {
     json!({ "version": env!("CARGO_PKG_VERSION"), "commands": commands })
 }
 
-/// Whether a body that says it is `length` bytes long is longer than [`MAX_BODY_BYTES`].
-fn too_long(length: u64) -> bool {
-    usize::try_from(length).map_or(true, |length| length > MAX_BODY_BYTES)
+/// Whether a body that says it is `length` bytes long is longer than `limit`.
+fn too_long(length: u64, limit: usize) -> bool {
+    usize::try_from(length).map_or(true, |length| length > limit)
 }
 
-/// A body longer than [`MAX_BODY_BYTES`], or one that could not be read whole.
+/// A body longer than its limit, or one that could not be read whole.
 struct TooLarge;
 
-/// The request's body, taken; refused when it is longer than [`MAX_BODY_BYTES`]: at once when
-/// it says so, else once that much was read.
-async fn read(unread: &mut Unread) -> Result<Bytes, TooLarge> {
-    let body = unread.take().ok_or(TooLarge)?;
-    if too_long(body.size_hint().lower()) {
+/// The request's body, taken; refused when it is longer than `limit`: at once when it says
+/// so, else once that much was read. A body refused is left in `unread`, for what is left of
+/// it to be drained before the refusal is sent.
+async fn read(unread: &mut Unread, limit: usize) -> Result<Bytes, TooLarge> {
+    let mut body = unread.take().ok_or(TooLarge)?;
+    let read = if too_long(body.size_hint().lower(), limit) {
+        None
+    } else {
+        Limited::new(&mut body, limit).collect().await.ok()
+    };
+    let Some(read) = read else {
+        *unread = Some(body);
         return Err(TooLarge);
-    }
-    let read = Limited::new(body, MAX_BODY_BYTES).collect().await;
-    read.map(http_body_util::Collected::to_bytes)
-        .map_err(|_| TooLarge)
+    };
+    Ok(read.to_bytes())
 }
 
-/// `413`: the body is more than [`MAX_BODY_BYTES`].
-fn too_large() -> Response<Body> {
-    let mb = MAX_BODY_BYTES / (1024 * 1024);
-    let said = format!("That is more than this server takes at once: {mb} MB.");
+/// `413`: the body is more than `limit` bytes.
+fn too_large(limit: usize) -> Response<Body> {
+    let size = if limit >= 1024 * 1024 {
+        format!("{} MB", limit / (1024 * 1024))
+    } else {
+        format!("{} KB", limit / 1024)
+    };
+    let said = format!("That is more than this server takes at once: {size}.");
     refusal(StatusCode::PAYLOAD_TOO_LARGE, &said)
 }
 
-/// Reads what is left of a body nothing took, and drops it, unless it says it is longer than
-/// [`MAX_BODY_BYTES`] or takes longer than [`HEADER_TIMEOUT`] to come: a connection closed
-/// with bytes of the request still unread is reset, and the browser could lose the answer,
-/// such as the `401` that has it pair again.
+/// Reads what is left of a body nothing took, dropping each part as it comes, unless it says
+/// it is longer than [`MAX_BODY_BYTES`], or is, or takes longer than [`BODY_TIMEOUT`] to
+/// come: a connection closed with bytes of the request still unread is reset, and the browser
+/// could lose the answer, such as the `401` that has it pair again.
 async fn drained(body: Incoming) {
-    if too_long(body.size_hint().lower()) {
+    if too_long(body.size_hint().lower(), MAX_BODY_BYTES) {
         return;
     }
-    let reading = Limited::new(body, MAX_BODY_BYTES).collect();
-    tokio::time::timeout(HEADER_TIMEOUT, reading).await.ok();
+    tokio::time::timeout(BODY_TIMEOUT, discarded(body))
+        .await
+        .ok();
+}
+
+/// Reads `body` and keeps nothing of it, until it ends or [`MAX_BODY_BYTES`] went by.
+async fn discarded(mut body: Incoming) {
+    let mut read = 0;
+    while read <= MAX_BODY_BYTES
+        && let Some(Ok(frame)) = body.frame().await
+    {
+        read += frame.data_ref().map_or(0, Bytes::len);
+    }
 }
 
 /// A command's arguments: a JSON object, `{}` when there is no body.

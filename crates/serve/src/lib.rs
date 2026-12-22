@@ -17,17 +17,22 @@
 //!   `GET /api` lists what is served; `POST /api/call/<command>` runs one (`table.rs`); and
 //!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
 //! - **Refused before anything else** (`guard.rs`): a `Host` the server does not listen on
-//!   (DNS rebinding), a foreign `Origin` and a cross-site fetch.
+//!   (DNS rebinding), anywhere; on the API, a foreign `Origin` and a cross-site fetch too. The
+//!   UI's files are anyone's who reaches the server, so that a pairing link opens from a mail.
 //! - **The token is the only credential**, in the `Authorization` header of every request but
 //!   pairing, never a cookie: a cookie would be sent to every port of the host, the origin
 //!   agents' HTML will have among them. It is checked at each request with
-//!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on,
-//!   and an event stream ends at its next ping.
+//!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on.
+//!   An event stream ends at once when it is revoked here, and at its next ping when it is
+//!   revoked by another Swarmed on the data.
+//! - **What stays on the Mac** (`kept.rs`): Claude Code's screens and an environment's
+//!   variable values are blanked before they leave.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
 mod events;
 mod guard;
+mod kept;
 mod ordered;
 mod pair;
 mod server;

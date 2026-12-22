@@ -380,9 +380,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::claude_terminal_close, commands::helper_terminal_open,
         commands::status_line, commands::account_usages, commands::session_usage_refresh, commands::session_rename, commands::session_set_parent, commands::roles, commands::session_set_role, commands::session_close, commands::session_descendants, commands::session_delete,
         commands::session_remote_control, commands::session_continue_at_reset,
-        commands::session_continue_cancel, commands::session_go_on,
-        commands::sessions_search, commands::find, commands::sessions_closed,
-        commands::session_reopen,
+        commands::session_continue_cancel, commands::session_go_on, commands::sessions_search,
+        commands::find, commands::sessions_closed, commands::session_reopen,
         commands::session_fork, commands::session_fork_into, commands::session_set_agent,
         commands::outside_sessions, commands::session_take_in,
         commands::session_side_question, commands::session_side_keep,
@@ -399,7 +398,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::device_stop, commands::session_window_open, commands::session_window_forward,
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
         commands::session_windows, commands::dictation_available, commands::dictation_languages,
-        commands::dictation_start, commands::dictation_stop, commands::remote_status, commands::pairing_start, commands::pairing_devices, commands::pairing_revoke,
+        commands::dictation_start, commands::dictation_stop, commands::remote_status,
+        commands::pairing_start, commands::pairing_devices, commands::pairing_revoke,
     ])
 }
 

@@ -4,6 +4,7 @@
 
 mod client;
 mod commands;
+mod kept;
 mod listed;
 mod security;
 mod working;

@@ -15,6 +15,9 @@
 //!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping
 //!   a turn, and starting a task or a session. A task's hook lines go to every event stream
 //!   (`events.rs`), as the app emits them to every window.
+//! - **One definition of a start.** What a session runs with and how a task is started
+//!   (`Running`, `Start`, `TaskChoice`) are the core's (`start_options.rs`), which the app's
+//!   commands take too: a field added there reaches both.
 //! - **Refused words:** arguments a command does not take are `400`; a command the core
 //!   refused is `422` with the core's words, which the window shows as it shows the app's
 //!   `CommandError`; one that failed outright is `500`.
@@ -29,13 +32,14 @@ use hyper::StatusCode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use swarmed_core::agent::{Auth, Effort, Supervision};
+use swarmed_core::agent::Auth;
 use swarmed_core::{
-    AccountChoice, Attached, Core, EnvironmentChoice, FirstSession, NewTaskOptions, ROLES,
-    SessionOptions, SessionSettings, SiteChoice, TrackerIssue, hooks,
+    AccountChoice, Attached, Core, EnvironmentChoice, ROLES, Running, SiteChoice, Start,
+    TaskChoice, hooks,
 };
 
 use crate::events::HookLine;
+use crate::kept;
 use crate::ordered::Ordered;
 use crate::server::Hooks;
 
@@ -361,77 +365,9 @@ struct StartTask {
     start: Start,
 }
 
-/// What a session runs with, as the UI chooses it: `Running` of the app's `commands.rs`, with
-/// its field names, which Tauri does not change inside an argument.
-#[derive(serde::Deserialize)]
-struct Running {
-    model: Option<String>,
-    supervision: Supervision,
-    effort: Option<Effort>,
-    #[serde(default)]
-    fast: bool,
-    #[serde(default)]
-    compact_window: Option<u64>,
-}
-
-/// How a task is started from a prompt: `Start` of the app's `commands.rs`.
-#[derive(serde::Deserialize)]
-struct Start {
-    branch: Option<String>,
-    environment: Option<EnvironmentChoice>,
-    #[serde(default)]
-    account: Option<AccountChoice>,
-    agent: Option<String>,
-    #[serde(default)]
-    role: Option<String>,
-    how: Running,
-    title: Option<String>,
-    prompt: String,
-    #[serde(default)]
-    files: Vec<PathBuf>,
-    #[serde(default)]
-    images: Vec<String>,
-    #[serde(default)]
-    sessions: Vec<i64>,
-    #[serde(default)]
-    github: Vec<u64>,
-    #[serde(default)]
-    issue: Option<u64>,
-    #[serde(default)]
-    tracker_issue: Option<TrackerIssue>,
-    #[serde(default)]
-    pull: Option<u64>,
-}
-
-impl Running {
-    fn settings(self) -> SessionSettings {
-        SessionSettings {
-            model: self.model,
-            supervision: self.supervision,
-            effort: self.effort,
-            fast: self.fast,
-            compact_window: self.compact_window,
-        }
-    }
-
-    fn options(self, agent: Option<String>, role: Option<String>) -> SessionOptions {
-        SessionOptions {
-            agent,
-            title: None,
-            model: self.model,
-            supervision: self.supervision,
-            effort: self.effort,
-            fast: self.fast,
-            role,
-            interactive: false,
-            account: AccountChoice::Default,
-        }
-    }
-}
-
 /// Makes a task as the app's `task_new` does: a name that is taken gives way to the first
-/// free one, which the task returned has, and no environment or account named is the project's
-/// default.
+/// free one, and no environment or account named is the project's default
+/// (`TaskChoice::options`).
 async fn task_new(core: Arc<Core>, hooks: Hooks, asked: NewTask) -> Answer {
     let NewTask {
         project,
@@ -440,19 +376,14 @@ async fn task_new(core: Arc<Core>, hooks: Hooks, asked: NewTask) -> Answer {
         environment,
         account,
     } = asked;
-    let options = NewTaskOptions {
-        existing_branch: branch.as_deref(),
-        from: None,
-        at: None,
-        environment: environment.unwrap_or_default(),
-        account: account.unwrap_or_default(),
-        free_name: true,
-        issue: None,
-        tracker_issue: None,
-        pull: None,
+    let task = TaskChoice {
+        branch,
+        environment,
+        account,
+        ..TaskChoice::default()
     };
     let sink = hook_sink(hooks, project.clone(), name.clone());
-    given(core.task_new(&project, &name, options, &sink).await)
+    given(core.task_new(&project, &name, task.options(), &sink).await)
 }
 
 /// Starts a task from a prompt as the app's `task_start` does: the task and its first session
@@ -463,46 +394,9 @@ async fn task_start(core: Arc<Core>, hooks: Hooks, asked: StartTask) -> Answer {
         name,
         start,
     } = asked;
-    let Start {
-        branch,
-        environment,
-        account,
-        agent,
-        role,
-        how,
-        title,
-        prompt,
-        files,
-        images,
-        sessions,
-        github,
-        issue,
-        tracker_issue,
-        pull,
-    } = start;
-    let options = NewTaskOptions {
-        existing_branch: branch.as_deref(),
-        from: None,
-        at: None,
-        environment: environment.unwrap_or_default(),
-        account: account.unwrap_or_default(),
-        free_name: true,
-        issue,
-        tracker_issue,
-        pull,
-    };
-    let first = FirstSession {
-        options: SessionOptions {
-            title,
-            ..how.options(agent, role)
-        },
-        prompt,
-        files,
-        sessions,
-        github,
-        images,
-    };
+    let (task, first) = start.split();
     let sink = hook_sink(hooks, project.clone(), name.clone());
+    let options = task.options();
     let starting = core.task_start(&project, &name, options, first, Auth::default(), &sink);
     given(starting.await.map(|(started, _going)| started))
 }
@@ -525,11 +419,11 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "account_usages", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.account_usages())) },
     Command { name: "effort_default", run: Run::Blocking(|core, a| answer(a, |a: EffortOf| core.effort_default(&a.agent, a.model.as_deref()))) },
     Command { name: "agent_setups", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.agent_setups())) },
-    Command { name: "environments", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environments(&a.project))) },
+    Command { name: "environments", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environments(&a.project).map(kept::without_values))) },
     Command { name: "environment_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environment_default(&a.project))) },
     Command { name: "branch_choices", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfProject| async move { core.branch_choices(&a.project).await })) },
     Command { name: "task_setup_log", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_setup_log(&a.project, &a.name))) },
-    Command { name: "session_events", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_events(a.id))) },
+    Command { name: "session_events", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_events(a.id).map(|events| events.into_iter().map(kept::blanked).collect::<Vec<_>>()))) },
     Command { name: "session_queue", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_queue(a.id))) },
     Command { name: "session_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_reachable(a.id))) },
     Command { name: "project_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.project_reachable(&a.project))) },

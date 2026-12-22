@@ -2,22 +2,31 @@
 //! browsers refuse pages (`browser/address.rs`): each rule refused is `403`, and a body sent
 //! with it is only read to be dropped (`server.rs`).
 //!
-//! - **`Host` is one of the server's own addresses**: an address it listens on with its port,
-//!   and for loopback `localhost` and `[::1]` with it. A page on another site whose name the
-//!   attacker points at `127.0.0.1` (DNS rebinding) sends its own name, and is refused. A
-//!   request line naming a host of its own (absolute form) is refused too: browsers send it
-//!   only to a proxy.
+//! - **`Host` is one of the server's own addresses**, on every request: an address it listens
+//!   on with its port, and for loopback `localhost` and `[::1]` with it. A page on another
+//!   site whose name the attacker points at `127.0.0.1` (DNS rebinding) sends its own name, and
+//!   is refused. A request line naming a host of its own (absolute form) is refused too:
+//!   browsers send it only to a proxy.
+//!
+//! On the API alone (`/api` and under it), what a page elsewhere could send is refused too:
+//!
 //! - **`Origin`, when there is one, is this server's**: `http://` and the `Host`. A page
 //!   elsewhere that posts here is refused whatever it sends.
 //! - **`Sec-Fetch-Site`, when there is one, is `same-origin` or `none`** (typed into the
 //!   address bar), so that a browser that says a request is cross-site is believed.
 //!
-//! No CORS header is ever sent, so no page elsewhere can read an answer either.
+//! The UI's files are anyone's who reaches the server: they hold nothing of the user's, and a
+//! pairing link opened from a mail or a chat is a navigation from another site, which has to
+//! reach the pairing screen. No frame of another site can hold them (`frame-ancestors 'none'`
+//! in their policy). No CORS header is ever sent, so no page elsewhere can read an answer
+//! either.
 
 use std::net::SocketAddr;
 
 use hyper::Uri;
 use hyper::header::{HOST, HeaderMap, HeaderName, ORIGIN};
+
+use crate::server;
 
 /// The `Sec-Fetch-Site` header, which `hyper` does not name.
 const SEC_FETCH_SITE: &str = "sec-fetch-site";
@@ -47,6 +56,9 @@ pub(crate) fn refused(uri: &Uri, headers: &HeaderMap, hosts: &[String]) -> Optio
     };
     if !hosts.contains(&host) {
         return Some("This server is not reached by that name.");
+    }
+    if !server::of_api(uri.path()) {
+        return None;
     }
     let origin = only(headers, &ORIGIN).map(str::to_ascii_lowercase);
     if headers.contains_key(ORIGIN) && origin != Some(format!("http://{host}")) {

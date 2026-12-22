@@ -23,10 +23,12 @@ fn the_ui_comes_under_its_policy_and_says_what_it_is() {
     assert_eq!(page.header("Content-Security-Policy"), Some(UI_POLICY));
     assert_eq!(page.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(page.header("Referrer-Policy"), Some("no-referrer"));
-    assert_eq!(page.header("Cache-Control"), None);
+    // Asked again each time, so that after an update no page asks for assets that are gone.
+    assert_eq!(page.header("Cache-Control"), Some("no-cache"));
     let script = served.send(&Asked::new("GET", "/app.js"));
     assert_eq!(script.header("Content-Type"), Some("text/javascript"));
     assert_eq!(script.header("Content-Security-Policy"), Some(UI_POLICY));
+    assert_eq!(script.header("Cache-Control"), None);
 }
 
 #[test]

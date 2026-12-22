@@ -10,9 +10,11 @@
 //!   noticed on both ends.
 //!
 //! A streamed answer rather than a WebSocket: the token goes in the `Authorization` header as
-//! for every request, and no other crate is needed. **The token is checked again at each
-//! ping**: a device revoked while its stream is open is cut off within [`PING_EVERY`]. The
-//! stream ends too when the core goes, or the server stops.
+//! for every request, and no other crate is needed. **The token is checked again** as soon as
+//! the paired devices change here (`ConfigChanged` of kind [`DEVICES_CHANGED`]), so a device
+//! revoked in Settings is cut off at once, and at each ping, for one revoked by another
+//! Swarmed on the data: within [`PING_EVERY`]. The stream ends too when the core goes, or the
+//! server stops. Claude Code's screens are blanked on their way out (`kept.rs`).
 
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -23,21 +25,18 @@ use hyper::body::{Bytes, Frame, SizeHint};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{Response, StatusCode};
 use serde::Serialize;
-use swarmed_core::{Core, SessionEvent};
+use swarmed_core::agent::AgentEvent;
+use swarmed_core::{Core, DEVICES_CHANGED, SessionEvent};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 
+use crate::kept;
 use crate::server::Body;
 
-/// How often a ping is sent, and the token checked again. More often in the tests, which
-/// wait for a stream to end.
-pub(crate) const PING_EVERY: Duration = if cfg!(test) {
-    Duration::from_millis(200)
-} else {
-    Duration::from_secs(15)
-};
+/// How often a ping is sent, and the token checked again.
+pub(crate) const PING_EVERY: Duration = Duration::from_secs(15);
 
 /// How many lines wait for a slow browser before the stream waits for it, and the core's
 /// events for the stream: then they lag, and the browser is told so.
@@ -111,7 +110,7 @@ impl Following {
     async fn next(&mut self, pings: &mut Interval) -> Option<Line> {
         tokio::select! {
             event = self.events.recv() => match event {
-                Ok(event) => Some(Line::Session(Box::new(event))),
+                Ok(event) => self.passed(event).await,
                 Err(RecvError::Lagged(_)) => Some(Line::Lagged(true)),
                 Err(RecvError::Closed) => None,
             },
@@ -121,12 +120,33 @@ impl Following {
         }
     }
 
+    /// The line of `event`, as a browser elsewhere is given it; none once it says the paired
+    /// devices changed and this one is no longer among them.
+    async fn passed(&self, mut event: SessionEvent) -> Option<Line> {
+        let devices = &event.event;
+        let changed =
+            matches!(devices, AgentEvent::ConfigChanged { kind } if kind == DEVICES_CHANGED);
+        if changed && !self.still_paired().await {
+            return None;
+        }
+        event.event = kept::blanked(event.event);
+        Some(Line::Session(Box::new(event)))
+    }
+
     /// A ping, if the token is still a paired device's.
     async fn ping(&self) -> Option<Line> {
-        let core = self.core.upgrade()?;
+        self.still_paired().await.then(|| Line::Ping(now_ms()))
+    }
+
+    /// Whether the token is still a paired device's: asked off the runtime, since it reads
+    /// the store. No when the core has gone.
+    async fn still_paired(&self) -> bool {
+        let Some(core) = self.core.upgrade() else {
+            return false;
+        };
         let token = self.token.clone();
         let paired = tokio::task::spawn_blocking(move || core.paired_device(&token).is_some());
-        paired.await.ok()?.then(|| Line::Ping(now_ms()))
+        paired.await.unwrap_or(false)
     }
 }
 

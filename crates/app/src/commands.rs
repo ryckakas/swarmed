@@ -16,9 +16,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
-use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
+use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     Account, AccountChoice, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown,
     Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
@@ -26,18 +26,18 @@ use swarmed_core::{
     CleanupRun, CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout,
     Descendant, DeviceChoices, DeviceKey, DevicePlatform, DeviceState, DeviceTouch, DeviceWheel,
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
-    FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail,
-    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened,
-    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
-    ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions,
-    PairedDevice, PairingStart, PickedElement, Project, ProjectOverview, Pull, PullDraft,
-    PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus,
-    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand,
-    Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig,
-    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
-    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    FileVersion, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList,
+    IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput,
+    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
+    MouseInput, NewSchedule, NewWatch, Older, OutsideSessions, PairedDevice, PairingStart,
+    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
+    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus, RemoveOptions, ReviewList,
+    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Running,
+    Schedule, SearchHit, Session, Settings, SetupLog, SiblingLink, SideAnswer, SideTurn,
+    SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Start, Stylesheet, Task, TaskChoice,
+    TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker,
+    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
+    VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -372,64 +372,18 @@ pub(crate) async fn task_new<R: Runtime>(
     environment: Option<EnvironmentChoice>,
     account: Option<AccountChoice>,
 ) -> Command<Task> {
-    // The window makes the name up, from the prompt or a branch: one that is taken, by a task
-    // or a branch here or on a remote, gives way to the first free one, which the task returned
-    // has. No environment or account named is the project's default.
-    let options = NewTaskOptions {
-        existing_branch: branch.as_deref(),
-        from: None,
-        at: None,
-        environment: environment.unwrap_or_default(),
-        account: account.unwrap_or_default(),
-        free_name: true,
-        issue: None,
-        tracker_issue: None,
-        pull: None,
+    // A name that is taken gives way to the first free one (`TaskChoice::options`). No
+    // environment or account named is the project's default.
+    let task = TaskChoice {
+        branch,
+        environment,
+        account,
+        ..TaskChoice::default()
     };
     let sink = hook_sink(&app, &project, &name);
-    Ok(core.task_new(&project, &name, options, &sink).await?)
-}
-
-/// How a task is started from a prompt, as the new-task view asks for it.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Start {
-    /// An existing branch to check out instead of making one.
-    branch: Option<String>,
-    environment: Option<EnvironmentChoice>,
-    /// The task's account; `None` is the project's default. The first session takes it when
-    /// it is for its agent.
-    #[serde(default)]
-    account: Option<AccountChoice>,
-    /// The first session's agent; `None` is Claude Code.
-    agent: Option<String>,
-    /// The name of the first session's role; `None` for no role.
-    #[serde(default)]
-    role: Option<String>,
-    how: Running,
-    /// The first session's title, if a model named the task.
-    title: Option<String>,
-    prompt: String,
-    #[serde(default)]
-    files: Vec<PathBuf>,
-    /// Images pasted into the prompt, each in base64.
-    #[serde(default)]
-    images: Vec<String>,
-    /// The sessions the prompt mentions, by id.
-    #[serde(default)]
-    sessions: Vec<i64>,
-    /// The pull requests and issues the prompt mentions, by number.
-    #[serde(default)]
-    github: Vec<u64>,
-    /// The number of the repository's GitHub issue the task is started for, if any.
-    #[serde(default)]
-    issue: Option<u64>,
-    /// The Linear or Jira issue the task is started for, by its key, if any.
-    #[serde(default)]
-    tracker_issue: Option<TrackerIssue>,
-    /// The number of the repository's pull request the task is made on, if any: its branch,
-    /// or a copy of a fork's.
-    #[serde(default)]
-    pull: Option<u64>,
+    Ok(core
+        .task_new(&project, &name, task.options(), &sink)
+        .await?)
 }
 
 /// Starts a task from a prompt: the task and its first session are made and returned while
@@ -444,39 +398,16 @@ pub(crate) async fn task_start<R: Runtime>(
     start: Start,
 ) -> Command<TaskStarted> {
     // A name that is taken gives way to the first free one, as with `task_new`.
-    let options = NewTaskOptions {
-        existing_branch: start.branch.as_deref(),
-        from: None,
-        at: None,
-        environment: start.environment.unwrap_or_default(),
-        account: start.account.unwrap_or_default(),
-        free_name: true,
-        issue: start.issue,
-        tracker_issue: start.tracker_issue,
-        pull: start.pull,
-    };
-    let first = FirstSession {
-        options: SessionOptions {
-            agent: start.agent,
-            title: start.title,
-            model: start.how.model,
-            supervision: start.how.supervision,
-            effort: start.how.effort,
-            fast: start.how.fast,
-            role: start.role,
-            interactive: false,
-            account: AccountChoice::Default,
-        },
-        prompt: start.prompt,
-        files: start.files,
-        sessions: start.sessions,
-        github: start.github,
-        images: start.images,
-    };
+    let (task, first) = start.split();
     let sink = hook_sink(&app, &project, &name);
-    let starting = core
-        .inner()
-        .task_start(&project, &name, options, first, Auth::default(), &sink);
+    let starting = core.inner().task_start(
+        &project,
+        &name,
+        task.options(),
+        first,
+        Auth::default(),
+        &sink,
+    );
     // The setup goes on without anybody waiting for it.
     let (started, _going) = starting.await?;
     Ok(started)
@@ -1885,22 +1816,6 @@ pub(crate) fn delete_project_secret(
     Ok(core.delete_project_secret(&project, &name)?)
 }
 
-/// What a session runs with, as the UI chooses it.
-#[derive(Debug, Deserialize)]
-pub(crate) struct Running {
-    model: Option<String>,
-    supervision: Supervision,
-    effort: Option<Effort>,
-    /// Absent from a front end that knows nothing of it, which is the same as off.
-    #[serde(default)]
-    fast: bool,
-    /// The compact window, in tokens, `None` for Claude Code's `auto` (`compacting.rs`). Read
-    /// only by `session_configure`: a new session starts on `auto`. Absent from a front end
-    /// that knows nothing of it, which is the same as `auto`.
-    #[serde(default)]
-    compact_window: Option<u64>,
-}
-
 #[tauri::command]
 pub(crate) fn session_new(
     core: CoreState<'_>,
@@ -1910,18 +1825,7 @@ pub(crate) fn session_new(
     role: Option<String>,
     how: Running,
 ) -> Command<Session> {
-    let options = SessionOptions {
-        agent,
-        title: None,
-        model: how.model,
-        supervision: how.supervision,
-        effort: how.effort,
-        fast: how.fast,
-        role,
-        interactive: false,
-        account: AccountChoice::Default,
-    };
-    Ok(core.session_new(&project, &task, &options)?)
+    Ok(core.session_new(&project, &task, &how.options(agent, role))?)
 }
 
 #[tauri::command(async)]
@@ -2415,14 +2319,7 @@ pub(crate) fn session_set_agent(core: CoreState<'_>, id: i64, agent: String) -> 
 
 #[tauri::command]
 pub(crate) fn session_configure(core: CoreState<'_>, id: i64, how: Running) -> Command<Session> {
-    let settings = SessionSettings {
-        model: how.model,
-        supervision: how.supervision,
-        effort: how.effort,
-        fast: how.fast,
-        compact_window: how.compact_window,
-    };
-    Ok(core.session_configure(id, &settings)?)
+    Ok(core.session_configure(id, &how.settings())?)
 }
 
 /// Pops session `id` out into a window of its own, its unsent `draft` handed over with it and
@@ -3031,14 +2928,15 @@ pub(crate) fn pairing_start(core: CoreState<'_>) -> Command<PairingStart> {
     Ok(core.pairing_start()?)
 }
 
-/// The browsers on other devices paired with Swarmed.
-#[tauri::command]
+/// The browsers on other devices paired with Swarmed. Off the main thread: it reads the store.
+#[tauri::command(async)]
 pub(crate) fn pairing_devices(core: CoreState<'_>) -> Command<Vec<PairedDevice>> {
     Ok(core.paired_devices()?)
 }
 
-/// Revokes paired device `id`, and returns the devices still paired.
-#[tauri::command]
+/// Revokes paired device `id`, and returns the devices still paired. Off the main thread: it
+/// writes and reads the store.
+#[tauri::command(async)]
 pub(crate) fn pairing_revoke(core: CoreState<'_>, id: i64) -> Command<Vec<PairedDevice>> {
     core.pairing_revoke(id)?;
     Ok(core.paired_devices()?)
