@@ -21,8 +21,8 @@
 //!   app's commands of those names (`Run::Shown` in `table.rs`); the server then hands the
 //!   browser a random 128-bit id in place of the core's, which for a view is a hash of its
 //!   document, the same for anyone who knows it. The map from random ids to the core's is held
-//!   in [`Views`], at most [`MAX_SHOWN`] with the oldest dropped, as the core keeps its own, and
-//!   goes when the server stops.
+//!   in [`Views`], at most [`MAX_SHOWN`] in all with the oldest dropped, and goes when the
+//!   server stops.
 //! - **The device's, while it is paired.** Each id is kept with the device that was handed it,
 //!   and its document is served only while `paired_devices` lists that device: revoking a
 //!   device ends its views too. The core's document is read again at each request, off the
@@ -50,8 +50,12 @@ use swarmed_core::{Core, VIEW_POLICY, remote_views_port};
 use crate::guard;
 use crate::server::{self, Body};
 
-/// How many documents are handed out at once, across devices, as many as the core keeps of
-/// views and of apps: each open transcript holds a few, and the oldest are dropped.
+/// How many documents are handed out at once, across every device and both kinds.
+///
+/// 200 in all, the oldest dropped first. Every put hands out a new id, so a view drawn again
+/// (as its frame mounts again, or the theme or text size changes) spends one. A frame that
+/// loads an id dropped since, as when it reloads, gets `404`; one drawn again puts its
+/// document again and gets a new id.
 pub(crate) const MAX_SHOWN: usize = 200;
 
 /// The length of an id handed out: 16 random bytes in lowercase hex.

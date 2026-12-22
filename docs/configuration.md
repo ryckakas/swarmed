@@ -1537,7 +1537,8 @@ and only a browser you paired gets in.
   permission requests. Below it, the addresses, or why there is none beyond this Mac (Tailscale
   not installed or not running), and what stands in the way, such as a port another program
   holds. Kept as `remote_access` in `settings.toml`, with the port as `remote_port`; a change
-  applies within a few seconds. Agents cannot turn it on or change its port through `configure`, not even as a proposal.
+  applies within a few seconds. Agents cannot turn it on or change its port through
+  `configure`, not even as a proposal.
 
 ### Pairing a device
 
@@ -1565,8 +1566,9 @@ The same window, in the browser, for what you do while away:
   origin of its own, under the same policy as in the window; an app's tool calls go through the
   session's agent, as they do from the window, and a permission request one brings is answered
   there too;
-- the images pasted into a conversation and those tools returned, and pasting an image into a
-  message, kept on the Mac in the session's folder (at most 8 MB a message over the network).
+- the images pasted into a conversation and those tools returned, and pasting images into a
+  message, kept on the Mac in the session's folder: about 6 MB of images a message (8 MB as
+  sent, in base64).
 
 ### What stays on the Mac
 
@@ -1656,7 +1658,7 @@ kept, and shown by its value.
 | `theme`, `palette`, `style`, `layout`, `text_scale` | system, swarm, colony, classic, 100 | how the app looks |
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 | `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). Shown as Remote access. Agents cannot change it, not even as a proposal |
-| `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on; 0 is read as `24287` and named as a problem. Agents cannot change it |
+| `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on. The next port must be one a browser opens too, or views and apps stay blank with no problem shown: not `80` (a browser leaves `:80` out of the address it asks for, which the server does not take as its own), nor one browsers block as unsafe, such as `6000`, `6665` to `6669`, `6697` or `10080`; so not `79`, `5999`, `6664` to `6668`, `6696` or `10079`. 0 is read as `24287` and named as a problem. Agents cannot change it |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
 not in `settings.toml`.

@@ -448,8 +448,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [Tailscale](https://tailscale.com) tailnet: the sidebar and every conversation as it goes,
   sending and the queue, permission requests and questions, stopping a turn, and starting a
   task, a session or a chat, whichever agent runs it. Agents' views, MCP servers' apps and the
-  images in a conversation show there as in the window, and you can paste an image into a
-  message, up to 8 MB a message. See [Remote access](configuration.md#remote-access).
+  images in a conversation show there as in the window, and you can paste images into a
+  message, about 6 MB of them a message (8 MB as sent, in base64). See
+  [Remote access](configuration.md#remote-access).
 - **Paired, never open.** A one-time code, valid for five minutes, or its QR code, pairs a
   browser under a name you give it. Settings lists each device with when it was last seen, and
   revokes it; `swarmed device` does the same. Nothing gets in without a device's token.

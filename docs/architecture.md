@@ -148,15 +148,15 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   the window does, and its own policy allows frames from the views port alone.
 - **Served or not, never forgotten.** `swarmed-serve` has a table of the commands it serves and
   a list of those it never serves, each group with its reason: what opens something on the Mac's
-  screen, terminals, the task's browser and devices, and what is the
-  user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers, settings,
-  notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless each is
-  in exactly one of them. What a served answer or event would carry of what stays on the Mac is
-  blanked on its way out (`kept.rs`): Claude Code's screens keep their command and title alone,
-  environments their variables' names alone.
+  screen, terminals, the task's browser and devices, and what is the user's alone or widens what
+  agents may do (keys, secrets, sign-ins, MCP servers, settings, notes, pairing itself). A test
+  reads every command `tauri.ts` invokes and fails unless each is in exactly one of them. What a
+  served answer or event would carry of what stays on the Mac is blanked on its way out
+  (`kept.rs`): Claude Code's screens keep their command and title alone, environments their
+  variables' names alone.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
-  views port, no forms), and answers to `/api` and the views port are never cached. The server logs nothing of what passes through it: no
-  body and no token.
+  views port, no forms), and answers to `/api` and the views port are never cached. The server
+  logs nothing of what passes through it: no body and no token.
 
 ## Math in replies
 
