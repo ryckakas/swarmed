@@ -4967,6 +4967,7 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
         core.set_tool_dirs(vec![kit.tools.clone()]);
         core.set_android_avd_home(kit.avds.clone());
+        core.set_android_discovery_dir(kit.sdk.join("fake-state/running"));
     });
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     let task = json!({ "project": "demo", "name": "one", "branch": null });
