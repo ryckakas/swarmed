@@ -250,7 +250,9 @@ import type {
 // or says why it was refused (`mockDevices.ts`), opening the task's Device pane as the start is
 // taken on while Settings show the emulator in a pane (`mockDevicePane.ts`), `device lost`
 // breaks the link to the task's Android emulator as a reset the core could not mend, its
-// pane's picture stopping, marked lost with why, until Show it again, `/compact` (or Compact
+// pane's picture stopping, marked lost with why, until Show it again, `device unread` makes
+// reads of how it runs fail for ten seconds, which hiding the Device pane and showing it again
+// asks, the pane saying so with Try again, `/compact` (or Compact
 // now in the context card, with what to keep) works about two seconds, the meter moving, then marks the compaction in
 // the transcript and reports less in use, or in a fresh session answers that there are no
 // messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
@@ -438,7 +440,8 @@ import type {
 //   forward, which the sample has none of. A device made already only boots. `max_devices` is 4 there, so one
 //   more starts and the next is refused with why. The emulator is shown in the Device pane
 //   (`android_display`, `mockDevicePane.ts`): the header's "Show the Android emulator in the
-//   pane" opens it, and a start from there opens it too. In `shop-142` it holds the screen's
+//   pane", offered by how the emulator started (its mark's `windowed`, never the settings now),
+//   opens it, and a start from there in pane display opens it too. In `shop-142` it holds the screen's
 //   room with a skeleton while the emulator boots, then draws a made-up phone: a tap on a home
 //   screen tile opens its app (Shop first) with a ripple, its field takes typing, a paste and
 //   its own keyboard's keys and filters its list, which a swipe or the wheel scrolls; Back,
@@ -4273,6 +4276,7 @@ class MockAgent {
             device: () => this.startDevice(id, "ios", done),
             "device android": () => this.startDevice(id, "android", done),
             "device lost": () => this.loseDevicePicture(id, done),
+            "device unread": () => this.unreadDevice(id, done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
@@ -4876,6 +4880,19 @@ class MockAgent {
         const task = (this.configure(id, {}) as Session).task_id;
         this.devicePane?.lost(task, "the link to the emulator reset and did not come back");
         const text = "The emulator's link dropped, so its picture in the pane stopped.";
+        this.later(id, { type: "text", text }, "working");
+        this.later(id, done, "idle", 2);
+    }
+
+    /**
+     * The task's Android emulator cannot be read for a while when its Device pane asks how it
+     * runs, which it does as it is shown: the pane says so, and Try again reads it once it can.
+     */
+    private unreadDevice(id: number, done: AgentEvent) {
+        const task = (this.configure(id, {}) as Session).task_id;
+        this.devices?.unreadable(task);
+        const text =
+            "The emulator's record cannot be read for ten seconds: hide the Device pane and show it again to see that said.";
         this.later(id, { type: "text", text }, "working");
         this.later(id, done, "idle", 2);
     }

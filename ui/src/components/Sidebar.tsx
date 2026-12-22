@@ -674,11 +674,12 @@ function TaskGroup({
 function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const repository = kind === "repository";
     const starting = useStore((state) => state.devicesStarting[task.id]);
+    const windowed = useStore((state) => state.settings?.android_display === "window");
     return (
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
             <BrowserBadge task={task} />
-            {devicesShown(task.devices, starting).map((mark) => (
+            {devicesShown(task.devices, starting, windowed).map((mark) => (
                 <DeviceBadge key={mark.platform} task={task} mark={mark} />
             ))}
             <MemberBadge task={task} />
@@ -1186,8 +1187,7 @@ function BrowserBadge({ task }: { task: Task }) {
 function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
     const words = useWords();
     const openDevice = useStore((state) => state.openDevice);
-    const inPane = useStore((state) => (state.settings?.android_display ?? "pane") === "pane");
-    const label = badgeLabel(mark, words.terms.task, inPane);
+    const label = badgeLabel(mark, words.terms.task);
     const icon = (
         <svg viewBox="0 0 16 16" aria-hidden="true">
             <RunningDeviceIcon platform={mark.platform} ready={mark.ready} />

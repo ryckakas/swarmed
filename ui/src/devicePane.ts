@@ -1,7 +1,8 @@
 // The Device pane's logic (`DevicePane.tsx`): where on the task's Android emulator a press on
-// its picture lands, which finger it is, which keys go to the emulator and which stay the
-// window's, how a scroll is passed on, what text cannot reach it, how the pane stands, when its
-// picture is no longer live, and when it opens by itself. Pure, so it can be tested.
+// its picture lands, which finger it is, which keys go to the emulator, as keys or as text, and
+// which stay the window's, what is let go once the pane can no longer hear it lift, how a scroll
+// is passed on, what text cannot reach it, how the pane stands, when its picture is no longer
+// live, and when it opens by itself. Pure, so it can be tested.
 
 import type {
     AndroidDisplay,
@@ -96,14 +97,19 @@ export function fractionAt(
 }
 
 /**
- * How many fingers the pane presses with at once, each in a slot of its own (0 to 8, the mouse
- * on 0 when it is the only pointer, as on a Mac). The emulator's tenth, 9, is the wheel's: the
- * core scrolls by dragging a finger there (`wheelOf`).
+ * How many fingers the pane presses with at once, each in a slot of its own (0 to 8), the lowest
+ * free taken by each press. The emulator's tenth, 9, is the wheel's: the core scrolls by
+ * dragging a finger there (`wheelOf`).
  */
 export const FINGERS = 9;
 
-/** The fingers on the picture: each pointer pressed, by its id, with its slot. */
-export type Fingers = ReadonlyMap<number, number>;
+/** A pointer pressed on the picture: its slot, and where it last pressed, as fractions. */
+export interface Finger extends Fraction {
+    slot: number;
+}
+
+/** The fingers on the picture: each pointer pressed, by its id. */
+export type Fingers = ReadonlyMap<number, Finger>;
 
 /** No finger is on the picture. */
 export const NO_FINGERS: Fingers = new Map();
@@ -112,6 +118,14 @@ export const NO_FINGERS: Fingers = new Map();
 export interface Touched {
     fingers: Fingers;
     touch: DeviceTouch | null;
+}
+
+/**
+ * Whether a pointer's press is a finger's: a touch's and a pen's, and only the mouse's main
+ * button. Its other buttons, the right one's menu and the middle one's, press nothing.
+ */
+export function pressesFinger(event: { pointerType: string; button: number }): boolean {
+    return event.pointerType !== "mouse" || event.button === 0;
 }
 
 /**
@@ -129,60 +143,114 @@ export function touchOf(
     where: { box: Box; picture: PictureSize },
     fingers: Fingers,
 ): Touched {
-    const slot = fingers.get(pointer);
+    const finger = fingers.get(pointer);
     const at = (clamped: boolean) =>
         fractionAt(point.clientX, point.clientY, where.box, where.picture, clamped);
     if (kind === "down") {
-        const free = [...Array(FINGERS).keys()].find((id) => ![...fingers.values()].includes(id));
+        const taken = [...fingers.values()].map((one) => one.slot);
+        const free = [...Array(FINGERS).keys()].find((slot) => !taken.includes(slot));
         const fraction = at(false);
-        if (slot !== undefined || free === undefined || fraction === null) {
+        if (finger !== undefined || free === undefined || fraction === null) {
             return { fingers, touch: null };
         }
         return {
-            fingers: new Map([...fingers, [pointer, free]]),
+            fingers: new Map([...fingers, [pointer, { slot: free, ...fraction }]]),
             touch: { id: free, ...fraction, down: true },
         };
     }
-    if (slot === undefined) {
+    if (finger === undefined) {
         return { fingers, touch: null };
     }
-    const fraction = at(true) ?? { x: 0, y: 0 };
+    const fraction = at(true) ?? { x: finger.x, y: finger.y };
     if (kind === "move") {
-        return { fingers, touch: { id: slot, ...fraction, down: true } };
+        const moved = new Map([...fingers, [pointer, { slot: finger.slot, ...fraction }]]);
+        return { fingers: moved, touch: { id: finger.slot, ...fraction, down: true } };
     }
     const left = new Map(fingers);
     left.delete(pointer);
-    return { fingers: left, touch: { id: slot, ...fraction, down: false } };
+    return { fingers: left, touch: { id: finger.slot, ...fraction, down: false } };
 }
 
 /**
- * Keys the emulator never gets that way: those an input method composes, whose text comes whole
- * once composed (`device_text`), and the Command key, which is the window's and means nothing
- * on Android.
+ * Every finger on the picture let go where it last pressed, for when the pane can no longer
+ * hear it lift: the emulator stopped, or the pane went. Left down, it would hold the emulator's
+ * screen pressed, and its slot.
  */
-const NEVER_SENT = new Set(["Process", "Dead", "Unidentified", "Meta", "OS"]);
+export function fingersLetGo(fingers: Fingers): DeviceTouch[] {
+    return [...fingers.values()].map(({ slot, x, y }) => ({ id: slot, x, y, down: false }));
+}
+
+/**
+ * Keys the emulator never gets as keys: those an input method composes, whose text comes whole
+ * once composed (`device_text`); the Command key, which is the window's and means nothing on
+ * Android; and Option (Alt), which on a Mac types characters: those go as text (`deviceKeyOf`).
+ */
+const NEVER_SENT = new Set(["Process", "Dead", "Unidentified", "Meta", "OS", "Alt", "AltGraph"]);
 
 /** A key event, as far as the emulator needs it, and whether the window acted on it already. */
-export interface DeviceKeyLike extends Pick<KeyLike, "key" | "metaKey" | "isComposing"> {
+export interface DeviceKeyLike
+    extends Pick<KeyLike, "key" | "code" | "altKey" | "metaKey" | "isComposing"> {
     defaultPrevented: boolean;
 }
 
 /**
- * A key on the picture as the emulator takes it, or `null` for one that stays the window's: one
- * of its shortcuts, which the window heard first and acted on (`defaultPrevented`), anything
- * with Command held (⌘V pastes the window's own clipboard as text instead), and a key that is
- * part of what an input method composes. Everything else goes, by the DOM's name for it: the
- * letters, Enter, Backspace, Tab, the arrows, Escape (Back, on Android) and Shift, Control and
- * Alt themselves.
+ * The keys sent down to the emulator and not let go yet: by the key pressed (its `code`), the
+ * name it was sent down by, which its up is sent by too, though Shift may have changed it since.
  */
-export function deviceKeyOf(kind: "down" | "up", event: DeviceKeyLike): DeviceKey | null {
+export type KeysDown = ReadonlyMap<string, string>;
+
+/** No key is down on the emulator. */
+export const NO_KEYS: KeysDown = new Map();
+
+/** What a key does on the emulator: pressed or let go, typed as text, or nothing. */
+export type KeySent = { key: DeviceKey } | { text: string } | null;
+
+/** What a key on the picture sends the emulator, and the keys down after it. */
+export interface KeyHeard {
+    sent: KeySent;
+    down: KeysDown;
+}
+
+/**
+ * A key on the picture as the emulator takes it. Down, it stays the window's when the window
+ * heard it first and acted on it (`defaultPrevented`), with Command held (⌘V pastes the window's
+ * own clipboard as text instead), and when it is part of what an input method composes; a
+ * character typed with Option, as a Mac types @ or [ on many layouts, goes as text; everything
+ * else goes down by the DOM's name for it: the letters, Enter, Backspace, Tab, the arrows,
+ * Escape (Back, on Android), Shift and Control. Up, a key sent down is always let go, whatever
+ * is held then, and one never sent down sends nothing.
+ */
+export function deviceKeyOf(kind: "down" | "up", event: DeviceKeyLike, down: KeysDown): KeyHeard {
+    const pressed = event.code === "" ? event.key : event.code;
+    if (kind === "up") {
+        const sentAs = down.get(pressed);
+        if (sentAs === undefined) {
+            return { sent: null, down };
+        }
+        const left = new Map(down);
+        left.delete(pressed);
+        return { sent: { key: { key: sentAs, down: false } }, down: left };
+    }
     if (event.defaultPrevented || event.isComposing || event.metaKey) {
-        return null;
+        return { sent: null, down };
     }
     if (NEVER_SENT.has(event.key)) {
-        return null;
+        return { sent: null, down };
     }
-    return { key: event.key, down: kind === "down" };
+    if (event.altKey && [...event.key].length === 1) {
+        return { sent: { text: event.key }, down };
+    }
+    // A key held repeats its down; its up goes by the name it was first sent down by.
+    const kept = down.has(pressed) ? down : new Map([...down, [pressed, event.key]]);
+    return { sent: { key: { key: event.key, down: true } }, down: kept };
+}
+
+/**
+ * Every key down on the emulator let go, for when the pane can no longer hear it lift: the
+ * picture or the window lost the keyboard, or the pane went. Left down, it would repeat there.
+ */
+export function keysLetGo(down: KeysDown): DeviceKey[] {
+    return [...down.values()].map((key) => ({ key, down: false }));
 }
 
 /** How far a line and a page of the wheel scroll, in CSS pixels, as the browser's do. */
@@ -206,6 +274,22 @@ export function wheelOf(event: WheelLike, box: Box, picture: PictureSize): Devic
         ...at,
         dx: fractionOf(event.deltaX * unit, drawn.width),
         dy: fractionOf(event.deltaY * unit, drawn.height),
+    };
+}
+
+/**
+ * The scrolls of one of the screen's frames as one, as a finger's moves are passed on at most
+ * so often: where the first was, and how far all of them went.
+ */
+export function addedWheel(was: DeviceWheel | null, wheel: DeviceWheel): DeviceWheel {
+    if (was === null) {
+        return wheel;
+    }
+    return {
+        x: was.x,
+        y: was.y,
+        dx: fractionOf(was.dx + wheel.dx, 1),
+        dy: fractionOf(was.dy + wheel.dy, 1),
     };
 }
 
@@ -249,6 +333,8 @@ export type DeviceStanding =
     | "stopped"
     /** Being made or booting, or how it runs not read yet: its picture's room is held. */
     | "booting"
+    /** How it runs could not be read: the pane says why, and offers to read it again. */
+    | "unread"
     /** It runs, or starts, in a window of its own, which the pane does not draw. */
     | "windowed"
     /** It has booted, without a window: its pictures are drawn and the user's input passed on. */
@@ -257,18 +343,23 @@ export type DeviceStanding =
 /**
  * How the task's emulator stands for the pane: from its mark in the tree (`mark`), a start from
  * this window that the tree does not show yet (`starting`), and whether it runs, or would
- * start, with a window of its own, as the core last said (`windowed`; `null` while not read).
+ * start, with a window of its own, as the core last said (`windowed`; `null` while not read,
+ * and once the latest read `failed`).
  */
 export function deviceStanding(
     mark: DeviceMark | undefined,
     starting: boolean,
     windowed: boolean | null,
+    failed = false,
 ): DeviceStanding {
     if (mark === undefined && !starting) {
         return "stopped";
     }
     if (windowed === true) {
         return "windowed";
+    }
+    if (windowed === null && failed) {
+        return "unread";
     }
     return mark?.ready === true && windowed === false ? "running" : "booting";
 }

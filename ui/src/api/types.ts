@@ -3419,6 +3419,11 @@ export interface DeviceMark {
     platform: DevicePlatform;
     /** Whether it has booted; it boots while not. */
     ready: boolean;
+    /**
+     * Whether it runs with a window of its own: the simulator always; the emulator as it was
+     * started (`android_display` then), whatever the settings say now.
+     */
+    windowed: boolean;
 }
 
 /** A device type or a runtime of the iOS Simulator. */

@@ -4,6 +4,7 @@ import {
     type PointerEvent,
     type ReactNode,
     type RefObject,
+    useLayoutEffect,
     useRef,
     useState,
 } from "react";
@@ -22,6 +23,7 @@ import {
 } from "../devicePane";
 import { useStore } from "../store";
 import {
+    type DeviceRead,
     type Pictures,
     useDeviceFrames,
     useDeviceInput,
@@ -82,14 +84,15 @@ export function DeviceColumn({
 }
 
 function DevicePane({ task }: { task: Task }) {
-    const { standing, state } = useDeviceStanding(task);
+    const read = useDeviceStanding(task);
+    const { standing, state } = read;
     const again = useRestart(task.id, state);
     const running = standing === "running";
     return (
         <aside className="device-pane" aria-label={`The Android emulator of ${task.name}`}>
             <Head task={task} standing={standing} state={state} />
             {again.to === "window" && <RestartBar again={again} />}
-            <Stage task={task} standing={standing} again={again} />
+            <Stage task={task} read={read} again={again} />
             <div className="device-nav">
                 {(["GoBack", "GoHome", "AppSwitch"] as const).map((button) => (
                     <HeldButton key={button} task={task.id} button={button} disabled={!running} />
@@ -152,7 +155,9 @@ const BUTTON_ICONS: Record<DeviceButtonKey, ReactNode> = {
 /**
  * One of the emulator's buttons, pressed for as long as it is held, as a phone's is: held, Power
  * opens its menu. From the keyboard it is pressed and let go at once. Pressing it leaves the
- * keyboard where it was, so that typing into the emulator goes on after Back.
+ * keyboard where it was, so that typing into the emulator goes on after Back. Held as the
+ * emulator stops running or the pane goes, it is let go then, before the pane asks for no more
+ * pictures, as the picture's fingers are (`useDeviceInput`).
  */
 function HeldButton(props: { task: number; button: DeviceButtonKey; disabled: boolean }) {
     const { task, button, disabled } = props;
@@ -160,6 +165,17 @@ function HeldButton(props: { task: number; button: DeviceButtonKey; disabled: bo
     const label = DEVICE_BUTTONS[button];
     const press = (down: boolean) =>
         void api.deviceKey(task, { key: button, down }).catch(() => {});
+    useLayoutEffect(() => {
+        if (disabled) {
+            return;
+        }
+        return () => {
+            if (held.current) {
+                held.current = false;
+                void api.deviceKey(task, { key: button, down: false }).catch(() => {});
+            }
+        };
+    }, [disabled, task, button]);
     const letGo = () => {
         if (held.current) {
             held.current = false;
@@ -211,11 +227,11 @@ interface Restart {
  */
 function useRestart(task: number, state: DeviceState | null): Restart {
     const display = useStore((store) => store.settings?.android_display ?? "pane");
-    const report = useStore((store) => store.report);
+    const stopDevice = useStore((store) => store.stopDevice);
     const openDevice = useStore((store) => store.openDevice);
     const to = deviceRestartTo(state, display);
     const restart = () =>
-        void api.deviceStop(task, "android").then(() => openDevice(api, task, "android"), report);
+        void stopDevice(api, task, "android").then(() => openDevice(api, task, "android"));
     return { to, restart };
 }
 
@@ -238,13 +254,15 @@ function RestartBar({ again }: { again: Restart }) {
 }
 
 /** Where the picture is: the emulator's screen, or what stands in for it. */
-function Stage(props: { task: Task; standing: DeviceStanding; again: Restart }) {
-    const { task, standing, again } = props;
+function Stage(props: { task: Task; read: DeviceRead; again: Restart }) {
+    const { task, read, again } = props;
+    const { standing } = read;
     const stage = useRef<HTMLDivElement>(null);
     const pictures = useDevicePictures(task.id, standing, stage);
     return (
         <div ref={stage} className="device-stage">
             {standing === "stopped" && <Stopped task={task.id} />}
+            {standing === "unread" && <Unread failed={read.failed ?? ""} again={read.again} />}
             {standing === "windowed" && <InItsWindow again={again} />}
             {(standing === "booting" || standing === "running") && (
                 <Screen task={task.id} running={standing === "running"} pictures={pictures} />
@@ -274,6 +292,24 @@ function Stopped({ task }: { task: number }) {
                 onClick={() => void openDevice(api, task, "android")}
             >
                 Start it
+            </button>
+        </div>
+    );
+}
+
+/**
+ * How the emulator runs could not be read, so the pane cannot tell whether to draw it: why, and
+ * a way to read it again.
+ */
+function Unread({ failed, again }: { failed: string; again: () => void }) {
+    const words = useWords();
+    return (
+        <div className="browser-standing" role="alert">
+            <p className="browser-said">
+                How this {words.terms.task}'s Android emulator runs could not be read: {failed}
+            </p>
+            <button type="button" className="button button-primary" onClick={again}>
+                Try again
             </button>
         </div>
     );
@@ -322,7 +358,7 @@ function Screen(props: { task: number; running: boolean; pictures: Pictures }) {
     const picture = useRef<HTMLImageElement>(null);
     const keys = useRef<HTMLTextAreaElement>(null);
     const lost = useDeviceFrames(task, picture, shapeNow, setShape);
-    const input = useDeviceInput(task, screen, shapeNow, keys);
+    const input = useDeviceInput(task, screen, shapeNow, keys, running);
     const style = { "--device-aspect": aspectOf(shape) } as CSSProperties;
     return (
         <div

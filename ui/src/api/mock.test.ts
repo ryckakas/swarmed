@@ -11,7 +11,13 @@ import type { Api } from "./client";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
-import { BOOTS_IN, CHOICES_READ_IN, MADE_IN, SAMPLE_BOOTED_AFTER } from "./mockDevices";
+import {
+    BOOTS_IN,
+    CHOICES_READ_IN,
+    MADE_IN,
+    SAMPLE_BOOTED_AFTER,
+    UNREADABLE_FOR,
+} from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
@@ -1545,16 +1551,16 @@ describe("the mock's devices", () => {
         vi.useFakeTimers();
         const api = createMockApi();
         const redirect = await named(api, "fix-login-redirect");
-        expect(redirect.devices).toEqual([{ platform: "ios", ready: true }]);
+        expect(redirect.devices).toEqual([{ platform: "ios", ready: true, windowed: true }]);
         const ios = await api.deviceState(redirect.id, "ios");
         expect(ios).toMatchObject({ made: true, running: true, ready: true });
         expect(ios.name).toBe("storefront/fix-login-redirect (Swarmed)");
         expect((await named(api, "shop-142")).devices).toEqual([
-            { platform: "android", ready: false },
+            { platform: "android", ready: false, windowed: false },
         ]);
         await vi.advanceTimersByTimeAsync(SAMPLE_BOOTED_AFTER);
         expect((await named(api, "shop-142")).devices).toEqual([
-            { platform: "android", ready: true },
+            { platform: "android", ready: true, windowed: false },
         ]);
     });
 
@@ -1570,7 +1576,7 @@ describe("the mock's devices", () => {
         // Written down as being made at once, as the core does: booting, not made, no id.
         await vi.advanceTimersByTimeAsync(0);
         expect((await named(api, "rule-engine")).devices).toEqual([
-            { platform: "android", ready: false },
+            { platform: "android", ready: false, windowed: false },
         ]);
         expect(told.at(-1)).toMatchObject({ session_id: 0, event: { type: "tree_changed" } });
         expect(await api.deviceState(idle.id, "android")).toMatchObject({
@@ -1587,7 +1593,7 @@ describe("the mock's devices", () => {
         await vi.advanceTimersByTimeAsync(BOOTS_IN);
         expect(await opened).toMatchObject({ running: true, ready: true, id: "emulator-5554" });
         expect((await named(api, "rule-engine")).devices).toEqual([
-            { platform: "android", ready: true },
+            { platform: "android", ready: true, windowed: false },
         ]);
 
         await api.deviceStop(idle.id, "android");
@@ -1629,7 +1635,7 @@ describe("the mock's devices", () => {
         expect(await first).toMatchObject({ ready: true });
         expect(await second).toMatchObject({ ready: true });
         expect((await named(api, "rule-engine")).devices).toEqual([
-            { platform: "ios", ready: true },
+            { platform: "ios", ready: true, windowed: true },
         ]);
     });
 
@@ -1692,7 +1698,7 @@ describe("the mock's devices", () => {
     it("say how each emulator runs: as it started while it runs, else as the settings say", async () => {
         const api = createMockApi();
         const windowed = await named(api, "invoice-export");
-        expect(windowed.devices).toEqual([{ platform: "android", ready: true }]);
+        expect(windowed.devices).toEqual([{ platform: "android", ready: true, windowed: true }]);
         expect(await api.deviceState(windowed.id, "android")).toMatchObject({
             running: true,
             windowed: true,
@@ -1706,6 +1712,49 @@ describe("the mock's devices", () => {
         await api.setSettings({ ...settings, android_display: "window" });
         expect((await api.deviceState(idle.id, "android")).windowed).toBe(true);
         expect((await api.deviceState(shop.id, "android")).windowed).toBe(false);
+        // Its mark in the tree says the same, whatever the settings say now.
+        expect((await named(api, "shop-142")).devices[0]?.windowed).toBe(false);
+    });
+
+    it("start an emulator with a window in window display, its mark saying so", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, android_display: "window" });
+        const idle = await named(api, "rule-engine");
+        const opened = api.deviceOpen(idle.id, "android");
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
+        await opened;
+        expect((await named(api, "rule-engine")).devices).toEqual([
+            { platform: "android", ready: true, windowed: true },
+        ]);
+        // Turned back to the pane, the one that runs keeps its window.
+        await api.setSettings({ ...settings, android_display: "pane" });
+        expect((await api.deviceState(idle.id, "android")).windowed).toBe(true);
+    });
+
+    it("fail to read an emulator for a while on `device unread`, then read it again", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const shop = await named(api, "shop-142");
+        const created = await api.sessionNew("storefront", "shop-142", {
+            agent: null,
+            model: null,
+            supervision: "auto",
+            effort: null,
+        });
+        await api.sessionSend(created.id, "device unread");
+        await vi.advanceTimersByTimeAsync(0);
+        const read = () =>
+            api.deviceState(shop.id, "android").then(
+                () => "read",
+                (error: unknown) => String(error),
+            );
+        // However often it is read meanwhile, as a pane shown again may read it twice.
+        expect(await read()).toContain("its record could not be read");
+        expect(await read()).toContain("its record could not be read");
+        await vi.advanceTimersByTimeAsync(UNREADABLE_FOR);
+        expect(await read()).toBe("read");
     });
 
     it("draw an emulator in the pane only between show and hide, and refuse as the core", async () => {

@@ -1,36 +1,45 @@
 // The Device pane's hooks: how the task's Android emulator stands, asking for its pictures while
 // the pane is on screen and the window shows, drawing each as it comes, and passing the user's
-// fingers, keys and scrolls on, saying when text did not all reach it. What they decide is in
-// `devicePane.ts`, where it is tested; here it is only acted on.
+// fingers, keys, text and scrolls on, saying when text did not all reach it, and letting go of
+// what is held when the pane can no longer hear it lift. What they decide is in `devicePane.ts`,
+// where it is tested; here it is only acted on.
 
 import {
     type ClipboardEvent,
     type CompositionEvent,
+    type FormEvent,
     type KeyboardEvent,
     type MouseEvent,
     type PointerEvent,
     type RefObject,
     useCallback,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
     type WheelEvent,
 } from "react";
 import { api } from "./api";
-import type { DeviceState, Task, Viewport } from "./api/types";
+import type { DeviceState, DeviceWheel, Task, Viewport } from "./api/types";
 import { type Box, sameViewport, viewportOf } from "./browser";
 import {
+    addedWheel,
     aspectOf,
     type DeviceStanding,
     deviceAskedFor,
     deviceKeyOf,
     deviceStanding,
     type Fingers,
+    fingersLetGo,
     frameOf,
+    type KeysDown,
+    keysLetGo,
     leftOutNote,
     NO_FINGERS,
+    NO_KEYS,
     type PictureSize,
     pictureLost,
+    pressesFinger,
     showsPictures,
     touchOf,
     wheelOf,
@@ -77,34 +86,80 @@ export function useDeviceAsked() {
     }, []);
 }
 
+/** How the task's emulator stands for the pane, as `useDeviceStanding` reads it. */
+export interface DeviceRead {
+    standing: DeviceStanding;
+    /** What the core last said of it; `null` while not read, and once a read failed. */
+    state: DeviceState | null;
+    /** Why the latest read failed; `null` once one did not. */
+    failed: string | null;
+    /** Reads it again. */
+    again(): void;
+}
+
 /**
  * How the task's emulator stands for the pane, and what the core last said of it: read again
- * whenever its mark in the tree or the display setting changes, only the latest answer taken.
+ * whenever its mark in the tree or the display setting changes, and when asked, only the latest
+ * answer taken. A read that failed says why, until one does not.
  */
-export function useDeviceStanding(task: Task): {
-    standing: DeviceStanding;
-    state: DeviceState | null;
-} {
+export function useDeviceStanding(task: Task): DeviceRead {
     const mark = task.devices.find((one) => one.platform === "android");
     const starting = useStore(
         (state) => state.devicesStarting[task.id]?.includes("android") ?? false,
     );
     const display = useStore((state) => state.settings?.android_display ?? "pane");
     const [state, setState] = useState<DeviceState | null>(null);
+    const [failed, setFailed] = useState<string | null>(null);
+    const [asked, setAsked] = useState(0);
     const runs = mark !== undefined;
     const ready = mark?.ready ?? false;
-    // biome-ignore lint/correctness/useExhaustiveDependencies: read again as it starts, boots or stops, and as the setting changes
+    // biome-ignore lint/correctness/useExhaustiveDependencies: read again as it starts, boots or stops, as the setting changes, and when asked
     useEffect(() => {
         let current = true;
         api.deviceState(task.id, "android").then(
-            (read) => current && setState(read),
-            () => {},
+            (read) => {
+                if (current) {
+                    setState(read);
+                    setFailed(null);
+                }
+            },
+            (error: unknown) => {
+                if (current) {
+                    setState(null);
+                    setFailed(String(error));
+                }
+            },
         );
         return () => {
             current = false;
         };
-    }, [task.id, runs, ready, starting, display]);
-    return { standing: deviceStanding(mark, starting, state?.windowed ?? null), state };
+    }, [task.id, runs, ready, starting, display, asked]);
+    const windowed = state?.windowed ?? null;
+    return {
+        standing: deviceStanding(mark, starting, windowed, failed !== null),
+        state,
+        failed,
+        again: () => setAsked((count) => count + 1),
+    };
+}
+
+/**
+ * Calls `changed` whenever the screen's density changes, as when the window moves to a display
+ * of another: that changes no size, so no `ResizeObserver` hears it. Returns how to stop.
+ */
+function onDensityChange(changed: () => void): () => void {
+    let media: MediaQueryList | null = null;
+    const watch = () => {
+        media?.removeEventListener("change", heard);
+        media = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        media.addEventListener("change", heard);
+    };
+    const heard = () => {
+        changed();
+        watch();
+    };
+    watch();
+    return () => media?.removeEventListener("change", heard);
 }
 
 /** Whether the window is shown: no pictures are asked for while it is hidden. */
@@ -118,7 +173,10 @@ function useWindowVisible(): boolean {
     return visible;
 }
 
-/** The room `stage` gives the picture once its size settles, at the screen's density. */
+/**
+ * The room `stage` gives the picture once its size settles, at the screen's density: measured
+ * again as its size changes, and as the density does.
+ */
 function useSettledRoom(stage: RefObject<HTMLElement | null>): Viewport | null {
     const [room, setRoom] = useState<Viewport | null>(null);
     useEffect(() => {
@@ -137,8 +195,10 @@ function useSettledRoom(stage: RefObject<HTMLElement | null>): Viewport | null {
         };
         const observer = new ResizeObserver(measure);
         observer.observe(element);
+        const stopWatching = onDensityChange(measure);
         return () => {
             observer.disconnect();
+            stopWatching();
             clearTimeout(timer);
         };
     }, [stage]);
@@ -254,51 +314,100 @@ function useLeftOutNote() {
 const ignore = () => {};
 
 /**
- * What the keys, a paste and an input method's text do on the picture, passed on to the
- * emulator, and what the pane says of text that did not all reach it.
+ * Text for the emulator other than its keys: a paste, an input method's text once composed, and
+ * text put in otherwise (dictation, the emoji picker, a text replacement); and what the pane
+ * says of text that did not all reach it, typed so or by a key.
  */
-function useDeviceKeyboard(task: number) {
+function useDeviceText(task: number) {
     const leftOut = useLeftOutNote();
-    const key = (kind: "down" | "up") => (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        const { key: name, metaKey, nativeEvent } = event;
-        const input = deviceKeyOf(kind, {
-            key: name,
-            metaKey,
-            isComposing: nativeEvent.isComposing,
-            defaultPrevented: nativeEvent.defaultPrevented,
-        });
-        if (input !== null) {
-            event.preventDefault();
-            void api.deviceKey(task, input).catch(ignore);
-            if (input.down && [...name].length === 1) {
-                leftOut.sent(name);
-            }
-        }
-    };
+    const composing = useRef(false);
     const typed = (text: string) => {
         leftOut.sent(text);
         return text && void api.deviceText(task, text).catch(ignore);
     };
-    const keyboard = {
-        onKeyDown: key("down"),
-        onKeyUp: key("up"),
+    const handlers = {
         onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => {
             event.preventDefault();
             typed(event.clipboardData.getData("text/plain"));
         },
+        onCompositionStart: () => {
+            composing.current = true;
+        },
         onCompositionEnd: (event: CompositionEvent<HTMLTextAreaElement>) => {
+            composing.current = false;
             typed(event.data);
             event.currentTarget.value = "";
         },
+        // What a key sent puts in is held back with its key: only text put in otherwise is here.
+        onInput: (event: FormEvent<HTMLTextAreaElement>) => {
+            const native = event.nativeEvent as Partial<InputEvent>;
+            if (composing.current || native.isComposing === true) {
+                return;
+            }
+            const text = event.currentTarget.value;
+            event.currentTarget.value = "";
+            typed(text);
+        },
     };
-    return { keyboard, note: leftOut.note };
+    return { handlers, typed, noted: leftOut.sent, note: leftOut.note };
 }
 
 /**
- * What the pointer, the wheel and the keys do on the picture, passed on to the emulator, and
- * what the pane says of text that did not all reach it.
+ * What the keys and text do on the picture, passed on to the emulator (`useDeviceText`); what
+ * the pane says of text that did not all reach it; and letting go of every key sent down, for
+ * when the picture can no longer hear them lift.
  */
-export function useDeviceInput(
+function useDeviceKeyboard(task: number) {
+    const text = useDeviceText(task);
+    const down = useRef<KeysDown>(NO_KEYS);
+    const letGo = useCallback(() => {
+        for (const key of keysLetGo(down.current)) {
+            void api.deviceKey(task, key).catch(ignore);
+        }
+        down.current = NO_KEYS;
+    }, [task]);
+    const key = (kind: "down" | "up") => (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        const { key: name, code, altKey, metaKey, nativeEvent } = event;
+        const like = { key: name, code, altKey, metaKey, isComposing: nativeEvent.isComposing };
+        const heard = deviceKeyOf(
+            kind,
+            { ...like, defaultPrevented: nativeEvent.defaultPrevented },
+            down.current,
+        );
+        down.current = heard.down;
+        if (heard.sent === null) {
+            return;
+        }
+        event.preventDefault();
+        if ("text" in heard.sent) {
+            text.typed(heard.sent.text);
+            return;
+        }
+        void api.deviceKey(task, heard.sent.key).catch(ignore);
+        if (heard.sent.key.down && [...name].length === 1) {
+            text.noted(name);
+        }
+    };
+    const keyboard = {
+        ...text.handlers,
+        onKeyDown: key("down"),
+        onKeyUp: key("up"),
+        onBlur: letGo,
+    };
+    return { keyboard, note: text.note, letGo };
+}
+
+/** Where the picture's room is on screen. */
+function boxOf(screen: RefObject<HTMLDivElement | null>): Box {
+    return screen.current?.getBoundingClientRect() ?? { left: 0, top: 0, width: 1, height: 1 };
+}
+
+/**
+ * What the pointer does on the picture, passed on as the emulator's fingers, and letting go of
+ * every finger pressed, for when the picture can no longer hear them lift. A press takes the
+ * keyboard for the picture; the mouse's other buttons than its main one press nothing.
+ */
+function useDevicePointer(
     task: number,
     screen: RefObject<HTMLDivElement | null>,
     shape: RefObject<PictureSize>,
@@ -306,21 +415,26 @@ export function useDeviceInput(
 ) {
     const fingers = useRef<Fingers>(NO_FINGERS);
     const moved = useRef(new Map<number, number>());
-    const { keyboard, note } = useDeviceKeyboard(task);
-    const box = (): Box => {
-        const rect = screen.current?.getBoundingClientRect();
-        return rect ?? { left: 0, top: 0, width: 1, height: 1 };
-    };
+    const letGo = useCallback(() => {
+        for (const touch of fingersLetGo(fingers.current)) {
+            void api.deviceTouch(task, touch).catch(ignore);
+        }
+        fingers.current = NO_FINGERS;
+        moved.current.clear();
+    }, [task]);
     const send = (kind: "down" | "move" | "up" | "cancel", event: PointerEvent<HTMLDivElement>) => {
-        const where = { box: box(), picture: shape.current };
+        const where = { box: boxOf(screen), picture: shape.current };
         const touched = touchOf(kind, event.pointerId, event, where, fingers.current);
         fingers.current = touched.fingers;
         if (touched.touch) {
             void api.deviceTouch(task, touched.touch).catch(ignore);
         }
     };
-    const pointer = {
+    const handlers = {
         onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+            if (!pressesFinger(event)) {
+                return;
+            }
             event.preventDefault();
             keys.current?.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -342,13 +456,80 @@ export function useDeviceInput(
             moved.current.delete(event.pointerId);
             send("cancel", event);
         },
-        onWheel: (event: WheelEvent<HTMLDivElement>) => {
-            const wheel = wheelOf(event, box(), shape.current);
-            if (wheel) {
-                void api.deviceWheel(task, wheel).catch(ignore);
-            }
-        },
         onContextMenu: (event: MouseEvent<HTMLDivElement>) => event.preventDefault(),
     };
-    return { pointer, keyboard, note };
+    return { handlers, letGo };
+}
+
+/**
+ * The wheel on the picture, passed on once per frame of the screen with the scrolls of that
+ * frame added up (`addedWheel`), as a finger's moves are passed on at most so often; and
+ * dropping a scroll not passed on yet, for when the picture goes.
+ */
+function useDeviceWheel(
+    task: number,
+    screen: RefObject<HTMLDivElement | null>,
+    shape: RefObject<PictureSize>,
+) {
+    const pending = useRef<DeviceWheel | null>(null);
+    const frame = useRef(0);
+    const letGo = useCallback(() => {
+        cancelAnimationFrame(frame.current);
+        pending.current = null;
+    }, []);
+    const onWheel = (event: WheelEvent<HTMLDivElement>) => {
+        const wheel = wheelOf(event, boxOf(screen), shape.current);
+        if (wheel === null) {
+            return;
+        }
+        const first = pending.current === null;
+        pending.current = addedWheel(pending.current, wheel);
+        if (first) {
+            frame.current = requestAnimationFrame(() => {
+                const scroll = pending.current;
+                pending.current = null;
+                if (scroll) {
+                    void api.deviceWheel(task, scroll).catch(ignore);
+                }
+            });
+        }
+    };
+    return { onWheel, letGo };
+}
+
+/**
+ * What the pointer, the wheel and the keys do on the picture, passed on to the emulator, and
+ * what the pane says of text that did not all reach it. Whatever is held on the emulator is let
+ * go when the picture can no longer hear it lift: the keys when the picture or the window loses
+ * the keyboard, and the keys and fingers when the emulator stops running or the pane goes.
+ * That is a layout effect's cleanup, so that it comes before the pane asks for no more pictures
+ * (`useDevicePictures`), whose effect is passive and so is cleaned up after it.
+ */
+export function useDeviceInput(
+    task: number,
+    screen: RefObject<HTMLDivElement | null>,
+    shape: RefObject<PictureSize>,
+    keys: RefObject<HTMLTextAreaElement | null>,
+    running: boolean,
+) {
+    const pointer = useDevicePointer(task, screen, shape, keys);
+    const wheel = useDeviceWheel(task, screen, shape);
+    const { keyboard, note, letGo: keysUp } = useDeviceKeyboard(task);
+    const fingersUp = pointer.letGo;
+    const wheelDropped = wheel.letGo;
+    useLayoutEffect(() => {
+        if (!running) {
+            return;
+        }
+        return () => {
+            fingersUp();
+            keysUp();
+            wheelDropped();
+        };
+    }, [running, fingersUp, keysUp, wheelDropped]);
+    useEffect(() => {
+        window.addEventListener("blur", keysUp);
+        return () => window.removeEventListener("blur", keysUp);
+    }, [keysUp]);
+    return { pointer: { ...pointer.handlers, onWheel: wheel.onWheel }, keyboard, note };
 }

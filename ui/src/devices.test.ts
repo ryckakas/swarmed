@@ -12,16 +12,20 @@ import {
     marksInOrder,
     menuChoice,
     missingSaid,
+    opensPane,
     pickedPlatforms,
     platformMissing,
     withDeviceStart,
     withoutDeviceStart,
 } from "./devices";
 
-const iosReady: DeviceMark = { platform: "ios", ready: true };
-const iosBooting: DeviceMark = { platform: "ios", ready: false };
-const androidReady: DeviceMark = { platform: "android", ready: true };
-const androidBooting: DeviceMark = { platform: "android", ready: false };
+const iosReady: DeviceMark = { platform: "ios", ready: true, windowed: true };
+const iosBooting: DeviceMark = { platform: "ios", ready: false, windowed: true };
+// The emulator started in pane display, without a window, and one started with a window.
+const androidReady: DeviceMark = { platform: "android", ready: true, windowed: false };
+const androidBooting: DeviceMark = { platform: "android", ready: false, windowed: false };
+const windowedReady: DeviceMark = { platform: "android", ready: true, windowed: true };
+const windowedBooting: DeviceMark = { platform: "android", ready: false, windowed: true };
 
 describe("devicesWithin", () => {
     it("keeps a count typed within what the core takes, rounded", () => {
@@ -83,6 +87,8 @@ describe("devicesShown", () => {
 
     it("draws a start the tree does not show yet booting, beside what it shows", () => {
         expect(devicesShown([], ["android"])).toEqual([androidBooting]);
+        // In window display, the emulator starts with a window of its own; the simulator always.
+        expect(devicesShown([], ["android", "ios"], true)).toEqual([iosBooting, windowedBooting]);
         expect(devicesShown([androidReady], ["ios"])).toEqual([iosBooting, androidReady]);
     });
 
@@ -151,22 +157,21 @@ describe("badgeLabel", () => {
     });
 
     it("says the emulator's window is its own, never offering to bring it forward", () => {
-        for (const mark of [androidReady, androidBooting]) {
+        for (const mark of [windowedReady, windowedBooting]) {
             const label = badgeLabel(mark, "hive");
             expect(label).toContain("its window is the emulator's own");
             expect(label).not.toContain(": bring");
         }
-        expect(badgeLabel(androidReady, "hive")).toContain("the hive is put away");
-        expect(badgeLabel(androidBooting, "hive")).toContain("is booting");
+        expect(badgeLabel(windowedReady, "hive")).toContain("the hive is put away");
+        expect(badgeLabel(windowedBooting, "hive")).toContain("is booting");
     });
 
-    it("says the emulator is drawn in the Device pane in pane display", () => {
+    it("says an emulator started without a window is drawn in the Device pane", () => {
         for (const mark of [androidReady, androidBooting]) {
-            const label = badgeLabel(mark, "hive", true);
+            const label = badgeLabel(mark, "hive");
             expect(label).toContain("drawn in the hive's Device pane, with no window of its own");
             expect(label).not.toContain("its window is the emulator's own");
         }
-        expect(badgeLabel(iosReady, "task", true)).toContain("bring its window forward");
     });
 });
 
@@ -201,14 +206,14 @@ describe("deviceMenu", () => {
         expect(ios?.options).toEqual([["stop:ios", "Stop the iOS Simulator"]]);
     });
 
-    it("offers only to stop a running emulator, whose window cannot be brought forward", () => {
-        const [android] = deviceMenu(["android"], [androidBooting]);
+    it("offers only to stop an emulator with a window, which cannot be brought forward", () => {
+        const [android] = deviceMenu(["android"], [windowedBooting]);
         expect(android?.label).toBe("Android emulator: booting");
         expect(android?.options).toEqual([["stop:android", "Stop the Android emulator"]]);
     });
 
     it("says a start the tree does not show yet is booting, offering nothing until it is made", () => {
-        expect(deviceMenu(["ios", "android"], [androidReady], ["ios"])).toEqual([
+        expect(deviceMenu(["ios", "android"], [windowedReady], ["ios"])).toEqual([
             { platform: "ios", label: "iOS Simulator: booting", options: [] },
             {
                 platform: "android",
@@ -242,6 +247,21 @@ describe("deviceMenu", () => {
         ]);
     });
 
+    it("offers the pane by how the running emulator started, the settings only for a start", () => {
+        // Started in a window, then the settings turned to the pane: it still has its window.
+        expect(deviceMenu(["android"], [windowedReady], [], true)[0]?.options).toEqual([
+            ["stop:android", "Stop the Android emulator"],
+        ]);
+        // Started in the pane, then the settings turned to a window: it is still drawn there.
+        expect(deviceMenu(["android"], [androidReady], [], false)[0]?.options).toEqual([
+            ["pane:android", "Show the Android emulator in the pane"],
+            ["stop:android", "Stop the Android emulator"],
+        ]);
+        expect(deviceMenu(["android"], [], [], false)[0]?.options).toEqual([
+            ["open:android", "Start the Android emulator"],
+        ]);
+    });
+
     it("leaves out a platform not picked, even with its device still running", () => {
         expect(deviceMenu(["android"], [iosReady]).map((group) => group.platform)).toEqual([
             "android",
@@ -258,6 +278,25 @@ describe("menuChoice", () => {
         expect(menuChoice("erase:ios")).toBeNull();
         expect(menuChoice("pane:android")).toEqual({ action: "pane", platform: "android" });
         expect(menuChoice("pane:ios")).toBeNull();
+    });
+});
+
+describe("opensPane", () => {
+    it("opens the pane to show the emulator there, whatever the settings say", () => {
+        for (const inPane of [true, false]) {
+            expect(opensPane({ action: "pane", platform: "android" }, inPane)).toBe(true);
+        }
+    });
+
+    it("opens the pane for a start only while the settings draw the emulator there", () => {
+        expect(opensPane({ action: "open", platform: "android" }, true)).toBe(true);
+        expect(opensPane({ action: "open", platform: "android" }, false)).toBe(false);
+    });
+
+    it("opens nothing for a stop, the simulator or the menu's title", () => {
+        expect(opensPane({ action: "stop", platform: "android" }, true)).toBe(false);
+        expect(opensPane({ action: "open", platform: "ios" }, true)).toBe(false);
+        expect(opensPane(null, true)).toBe(false);
     });
 });
 

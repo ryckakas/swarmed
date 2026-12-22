@@ -6,6 +6,7 @@ import {
     deviceMenu,
     devicesShown,
     menuChoice,
+    opensPane,
     pickedPlatforms,
 } from "../devices";
 import { useStore } from "../store";
@@ -20,9 +21,10 @@ import { PhoneIcon } from "./IconButton";
  * (`deviceMenu`). A start waits on the boot, and is drawn booting from the press, here and in the
  * sidebar, until a tree read shows it written down (`devicesStarting`); what was refused is said
  * as the browser's is, but for a start stopped from here while it was made. In pane display
- * (`android_display`), the emulator is drawn in the task's Device pane: a start opens the pane
- * too, and one that runs can be shown there. Nothing where no device is picked, and in a chat,
- * which has none. Marked while one runs, boots or is made.
+ * (`android_display`), the emulator starts drawn in the task's Device pane, and a start opens the
+ * pane too; one that runs can be shown there if it started without a window, whatever the
+ * settings say now. Nothing where no device is picked, and in a chat, which has none. Marked
+ * while one runs, boots or is made.
  */
 export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const words = useWords();
@@ -44,8 +46,7 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const label = deviceButtonLabel(shown, words.terms.task);
     const chosen = (value: string) => {
         const choice = menuChoice(value);
-        const toPane = choice?.platform === "android" && inPane && choice.action !== "stop";
-        if (toPane) {
+        if (opensPane(choice, inPane)) {
             toggleDevicePane(task.id, true);
         }
         if (choice?.action === "open") {

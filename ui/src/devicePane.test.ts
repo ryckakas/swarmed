@@ -1,23 +1,30 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceEvent } from "./api/types";
 import {
+    addedWheel,
     aspectOf,
     DEVICE_WIDTH,
+    type DeviceKeyLike,
     deviceAskedFor,
     deviceKeyOf,
     deviceRestartTo,
     deviceStanding,
     FINGERS,
     type Fingers,
+    fingersLetGo,
     fractionAt,
     frameOf,
+    type KeysDown,
+    keysLetGo,
     leftOut,
     leftOutNote,
     lostSaid,
     NO_FINGERS,
+    NO_KEYS,
     PHONE_SHAPE,
     pictureIn,
     pictureLost,
+    pressesFinger,
     showsPictures,
     touchOf,
     wheelOf,
@@ -86,7 +93,7 @@ describe("touchOf", () => {
     it("presses a finger on the picture, moves it while pressed and lifts it", () => {
         const down = touchOf("down", 7, at(200, 250), where, NO_FINGERS);
         expect(down.touch).toEqual({ id: 0, x: 0.5, y: 0.5, down: true });
-        expect(down.fingers.get(7)).toBe(0);
+        expect(down.fingers.get(7)?.slot).toBe(0);
         const moved = touchOf("move", 7, at(150, 150), where, down.fingers);
         expect(moved.touch).toEqual({ id: 0, x: 0.25, y: 0.25, down: true });
         const up = touchOf("up", 7, at(150, 150), where, moved.fingers);
@@ -125,10 +132,10 @@ describe("touchOf", () => {
         const third = touchOf("down", 13, at(200, 250), where, lifted.fingers);
         expect(third.touch?.id).toBe(0);
         expect(FINGERS).toBe(9);
-        const eight: Fingers = new Map([...Array(8).keys()].map((slot) => [slot, slot]));
-        expect(touchOf("down", 98, at(200, 250), where, eight).touch?.id).toBe(8);
-        const full: Fingers = new Map([...Array(FINGERS).keys()].map((slot) => [slot, slot]));
-        expect(touchOf("down", 99, at(200, 250), where, full).touch).toBeNull();
+        const pressed = (count: number): Fingers =>
+            new Map([...Array(count).keys()].map((slot) => [slot, { slot, x: 0.5, y: 0.5 }]));
+        expect(touchOf("down", 98, at(200, 250), where, pressed(8)).touch?.id).toBe(8);
+        expect(touchOf("down", 99, at(200, 250), where, pressed(FINGERS)).touch).toBeNull();
     });
 
     it("does not press twice for a pointer pressed already", () => {
@@ -140,32 +147,145 @@ describe("touchOf", () => {
     });
 });
 
+describe("pressesFinger", () => {
+    it("presses for a touch, a pen and the mouse's main button", () => {
+        expect(pressesFinger({ pointerType: "touch", button: 0 })).toBe(true);
+        expect(pressesFinger({ pointerType: "pen", button: 0 })).toBe(true);
+        expect(pressesFinger({ pointerType: "mouse", button: 0 })).toBe(true);
+    });
+
+    it("presses nothing for the mouse's other buttons", () => {
+        for (const button of [1, 2, 3, 4]) {
+            expect(pressesFinger({ pointerType: "mouse", button })).toBe(false);
+        }
+    });
+});
+
+describe("fingersLetGo", () => {
+    const where = { box, picture: same };
+    const at = (clientX: number, clientY: number) => ({ clientX, clientY });
+
+    it("lets every finger go where it last pressed, by its slot", () => {
+        const first = touchOf("down", 11, at(200, 250), where, NO_FINGERS);
+        const second = touchOf("down", 12, at(150, 150), where, first.fingers);
+        const moved = touchOf("move", 11, at(250, 350), where, second.fingers);
+        expect(fingersLetGo(moved.fingers)).toEqual([
+            { id: 0, x: 0.75, y: 0.75, down: false },
+            { id: 1, x: 0.25, y: 0.25, down: false },
+        ]);
+        expect(fingersLetGo(NO_FINGERS)).toEqual([]);
+    });
+
+    it("frees every slot once they are let go, so the next press is not swallowed", () => {
+        const down = touchOf("down", 1, at(200, 250), where, NO_FINGERS);
+        // The pane lost the finger's lift; once it is let go, the pointer presses again.
+        expect(touchOf("down", 1, at(200, 250), where, down.fingers).touch).toBeNull();
+        expect(touchOf("down", 1, at(200, 250), where, NO_FINGERS).touch).toEqual({
+            id: 0,
+            x: 0.5,
+            y: 0.5,
+            down: true,
+        });
+    });
+});
+
 describe("deviceKeyOf", () => {
-    const key = (over: Partial<Parameters<typeof deviceKeyOf>[1]> = {}) => ({
+    const key = (over: Partial<DeviceKeyLike> = {}): DeviceKeyLike => ({
         key: "a",
+        code: "KeyA",
+        altKey: false,
         metaKey: false,
         isComposing: false,
         defaultPrevented: false,
         ...over,
     });
+    /** What a key sends, the keys down before it being `down`. */
+    const sent = (kind: "down" | "up", over: Partial<DeviceKeyLike>, down = NO_KEYS) =>
+        deviceKeyOf(kind, key(over), down).sent;
+    /** The keys down once each key of `keys` has gone down, in turn. */
+    const pressed = (...keys: Partial<DeviceKeyLike>[]): KeysDown =>
+        keys.reduce((down, over) => deviceKeyOf("down", key(over), down).down, NO_KEYS);
 
-    it("sends letters, Enter, Backspace, Tab, Escape and the modifiers by the DOM's names", () => {
+    it("sends letters, Enter, Backspace, Tab, Escape, Shift and Control by the DOM's names", () => {
         for (const name of ["a", "A", "1", "Enter", "Backspace", "Tab", "Escape", "ArrowUp"]) {
-            expect(deviceKeyOf("down", key({ key: name }))).toEqual({ key: name, down: true });
+            expect(sent("down", { key: name, code: name })).toEqual({
+                key: { key: name, down: true },
+            });
         }
-        for (const name of ["Shift", "Control", "Alt"]) {
-            expect(deviceKeyOf("up", key({ key: name }))).toEqual({ key: name, down: false });
+        for (const name of ["Shift", "Control"]) {
+            const down = pressed({ key: name, code: `${name}Left` });
+            expect(sent("up", { key: name, code: `${name}Left` }, down)).toEqual({
+                key: { key: name, down: false },
+            });
         }
     });
 
     it("leaves the window its shortcuts, Command and what an input method composes", () => {
-        expect(deviceKeyOf("down", key({ defaultPrevented: true }))).toBeNull();
-        expect(deviceKeyOf("down", key({ key: "v", metaKey: true }))).toBeNull();
-        expect(deviceKeyOf("down", key({ key: "Meta", metaKey: true }))).toBeNull();
-        expect(deviceKeyOf("up", key({ key: "Meta" }))).toBeNull();
-        expect(deviceKeyOf("down", key({ isComposing: true }))).toBeNull();
-        expect(deviceKeyOf("down", key({ key: "Process" }))).toBeNull();
-        expect(deviceKeyOf("down", key({ key: "Dead" }))).toBeNull();
+        expect(sent("down", { defaultPrevented: true })).toBeNull();
+        expect(sent("down", { key: "v", metaKey: true })).toBeNull();
+        expect(sent("down", { key: "Meta", code: "MetaLeft", metaKey: true })).toBeNull();
+        expect(sent("up", { key: "Meta", code: "MetaLeft" })).toBeNull();
+        expect(sent("down", { isComposing: true })).toBeNull();
+        expect(sent("down", { key: "Process" })).toBeNull();
+        expect(sent("down", { key: "Dead" })).toBeNull();
+    });
+
+    it("keeps what it sent down, and sends each one's up whatever is held then", () => {
+        const down = pressed({ key: "a" });
+        expect(down).toEqual(new Map([["KeyA", "a"]]));
+        // Command pressed meanwhile, or the window acting on the up, keeps the up the emulator's.
+        for (const over of [{ metaKey: true }, { defaultPrevented: true }, { isComposing: true }]) {
+            const heard = deviceKeyOf("up", key(over), down);
+            expect(heard.sent).toEqual({ key: { key: "a", down: false } });
+            expect(heard.down).toEqual(NO_KEYS);
+        }
+    });
+
+    it("lets a key go by the name it went down by, though Shift changed it since", () => {
+        const down = pressed({ key: "a" }, { key: "Shift", code: "ShiftLeft" });
+        expect(sent("up", { key: "A" }, down)).toEqual({ key: { key: "a", down: false } });
+        // A held key repeats its down, its up still by the first name.
+        const repeated = deviceKeyOf("down", key({ key: "A" }), down);
+        expect(repeated.sent).toEqual({ key: { key: "A", down: true } });
+        expect(repeated.down.get("KeyA")).toBe("a");
+    });
+
+    it("sends no up for a key it never sent down", () => {
+        expect(deviceKeyOf("up", key(), NO_KEYS)).toEqual({ sent: null, down: NO_KEYS });
+        const kept = pressed({ key: "v", metaKey: true });
+        expect(kept).toEqual(NO_KEYS);
+        expect(sent("up", { key: "v" }, kept)).toBeNull();
+    });
+
+    it("sends what Option types as text, and never Option itself", () => {
+        for (const typed of ["@", "[", "]", "{", "}", "|", "\\", "€"]) {
+            expect(sent("down", { key: typed, code: "KeyL", altKey: true })).toEqual({
+                text: typed,
+            });
+            expect(pressed({ key: typed, code: "KeyL", altKey: true })).toEqual(NO_KEYS);
+        }
+        for (const option of ["Alt", "AltGraph"]) {
+            expect(sent("down", { key: option, code: "AltLeft", altKey: true })).toBeNull();
+            expect(sent("up", { key: option, code: "AltLeft" })).toBeNull();
+        }
+        // Option with a key that types nothing sends the key alone, as moving by a word does.
+        expect(sent("down", { key: "ArrowLeft", code: "ArrowLeft", altKey: true })).toEqual({
+            key: { key: "ArrowLeft", down: true },
+        });
+    });
+});
+
+describe("keysLetGo", () => {
+    it("lets every key sent down go, by the name each went down by", () => {
+        const down: KeysDown = new Map([
+            ["ShiftLeft", "Shift"],
+            ["KeyA", "A"],
+        ]);
+        expect(keysLetGo(down)).toEqual([
+            { key: "Shift", down: false },
+            { key: "A", down: false },
+        ]);
+        expect(keysLetGo(NO_KEYS)).toEqual([]);
     });
 });
 
@@ -198,6 +318,21 @@ describe("wheelOf", () => {
     });
 });
 
+describe("addedWheel", () => {
+    it("adds a frame's scrolls up where the first was, rounded as each is", () => {
+        const first = { x: 0.5, y: 0.5, dx: 0, dy: 0.1 };
+        expect(addedWheel(null, first)).toBe(first);
+        const both = addedWheel(first, { x: 0.6, y: 0.7, dx: 0.0001, dy: 0.2 });
+        expect(both).toEqual({ x: 0.5, y: 0.5, dx: 0.0001, dy: 0.3 });
+        expect(addedWheel(both, { x: 0.5, y: 0.5, dx: 0, dy: -0.3 })).toEqual({
+            x: 0.5,
+            y: 0.5,
+            dx: 0.0001,
+            dy: 0,
+        });
+    });
+});
+
 describe("leftOut", () => {
     it("is nothing for plain ASCII, the keys a US keyboard types", () => {
         expect(leftOut("Wool coat, 189 EUR!\n\t~`{}")).toBe("");
@@ -214,8 +349,8 @@ describe("leftOut", () => {
 });
 
 describe("deviceStanding", () => {
-    const booting = { platform: "android" as const, ready: false };
-    const booted = { platform: "android" as const, ready: true };
+    const booting = { platform: "android" as const, ready: false, windowed: false };
+    const booted = { platform: "android" as const, ready: true, windowed: false };
 
     it("is stopped with no mark and no start under way", () => {
         expect(deviceStanding(undefined, false, false)).toBe("stopped");
@@ -233,6 +368,15 @@ describe("deviceStanding", () => {
         expect(deviceStanding(booted, false, true)).toBe("windowed");
         expect(deviceStanding(booting, false, true)).toBe("windowed");
         expect(deviceStanding(undefined, true, true)).toBe("windowed");
+    });
+
+    it("says how it runs could not be read, until a read does not fail", () => {
+        expect(deviceStanding(booted, false, null, true)).toBe("unread");
+        expect(deviceStanding(booting, false, null, true)).toBe("unread");
+        expect(deviceStanding(undefined, true, null, true)).toBe("unread");
+        // Stopped needs no read, and a read that did not fail is what counts.
+        expect(deviceStanding(undefined, false, null, true)).toBe("stopped");
+        expect(deviceStanding(booted, false, false, false)).toBe("running");
     });
 });
 

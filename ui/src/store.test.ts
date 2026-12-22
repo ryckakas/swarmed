@@ -3011,7 +3011,7 @@ describe("a device started from the window", () => {
         // The tree read shows it being made, booting: its record takes over.
         await useStore.getState().refresh(api);
         expect(useStore.getState().devicesStarting).toEqual({});
-        expect(devices()).toEqual([{ platform: "android", ready: false }]);
+        expect(devices()).toEqual([{ platform: "android", ready: false, windowed: false }]);
         await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
         await opened;
         expect(useStore.getState().problem).toBeNull();
