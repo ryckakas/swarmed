@@ -4,6 +4,7 @@ import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
 import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
+import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
 import type {
     AccountUsage,
@@ -2955,6 +2956,68 @@ describe("the Browser pane", () => {
         expect(useStore.getState().browserOpen).toEqual([7]);
         forgetTasks([7]);
         expect(useStore.getState().browserOpen).toEqual([]);
+    });
+});
+
+describe("a device started from the window", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** The sample read, with nothing under way; and the id of a task with no device running. */
+    async function sample(api: Api) {
+        useStore.setState({ devicesStarting: {} });
+        await useStore.getState().refresh(api);
+        const tasks = useStore.getState().projects.flatMap((project) => project.tasks);
+        return tasks.find((task) => task.name === "rule-engine")?.id ?? -1;
+    }
+
+    it("is under way from the press until a tree read shows it, then drawn from its record", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const task = await sample(api);
+        const opened = useStore.getState().openDevice(api, task, "android");
+        expect(useStore.getState().devicesStarting).toEqual({ [task]: ["android"] });
+        // A tree read before it is made changes nothing.
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().devicesStarting).toEqual({ [task]: ["android"] });
+
+        await vi.advanceTimersByTimeAsync(MADE_IN);
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().devicesStarting).toEqual({});
+        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        await opened;
+        expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("asks once while under way, and goes with a refusal, which is said", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const task = await sample(api);
+        const asked = vi.spyOn(api, "deviceOpen");
+        const opened = useStore.getState().openDevice(api, task, "ios");
+        await useStore.getState().openDevice(api, task, "ios");
+        expect(asked).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
+        await opened;
+
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, android_avd: "" });
+        await useStore.getState().openDevice(api, task, "android");
+        expect(useStore.getState().devicesStarting).toEqual({});
+        expect(useStore.getState().problem).toContain("no device is picked for it");
+    });
+
+    it("is forgotten with its task, removed here or anywhere else", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const task = await sample(api);
+        void useStore.getState().openDevice(api, task, "android");
+        useStore.getState().forgetTasks([task]);
+        expect(useStore.getState().devicesStarting).toEqual({});
+
+        useStore.setState({ devicesStarting: { [task]: ["ios"], 9999: ["android"] } });
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().devicesStarting).toEqual({ [task]: ["ios"] });
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
     });
 });
 

@@ -1,6 +1,8 @@
 // The tasks' devices in the sample data, as the core runs them (`devices.rs`): an iOS Simulator
-// and an Android emulator per task, made on first use. Nothing runs: a start marks the device
-// booting in the sidebar, then booted `BOOTS_IN` later, as the core's records say it, and
+// and an Android emulator per task, made on first use. Nothing runs: a start is made for
+// `MADE_IN`, written down nowhere yet, as the core's `simctl create` or copy of the virtual
+// device is (the window draws it booting from the press meanwhile, `devicesStarting`), then
+// marks the device booting, then booted `BOOTS_IN` later, as the core's records say it, and
 // resolves then, as the core waits on the boot. `fix-login-redirect`'s simulator runs from the
 // start, and `shop-142`'s emulator boots until `SAMPLE_BOOTED_AFTER` after the window opens
 // (`SAMPLE_DEVICES`). The settings' choices are read after `CHOICES_READ_IN`, so their room is
@@ -35,7 +37,13 @@ export const SAMPLE_DEVICES: Record<string, DeviceMark[]> = {
     "shop-142": [{ platform: "android", ready: false }],
 };
 
-/** How long a sample device takes to boot once started. */
+/**
+ * How long a sample device takes to be made and written down once started, as the core asks
+ * `simctl` and makes it, or copies the virtual device, before its record says it boots.
+ */
+export const MADE_IN = 2500;
+
+/** How long a sample device takes to boot once written down. */
 export const BOOTS_IN = 4000;
 
 /** When `shop-142`'s emulator, booting from the start, has booted. */
@@ -201,8 +209,8 @@ export class MockDevices {
                 throw refusal;
             }
             this.idOf(task, platform);
-            task.devices = [...task.devices, { platform, ready: false }];
-            this.host.announce({ type: "tree_changed" });
+            await new Promise((done) => setTimeout(done, MADE_IN));
+            this.written(this.task(id), platform);
             await new Promise((done) => setTimeout(done, BOOTS_IN));
             this.booted(id, platform);
         } else if (!running.ready) {
@@ -210,6 +218,14 @@ export class MockDevices {
             this.booted(id, platform);
         }
         return this.state(id, platform);
+    }
+
+    /** The task's device is made and written down, booting, unless another start wrote it. */
+    private written(task: Task, platform: DevicePlatform) {
+        if (!task.devices.some((one) => one.platform === platform)) {
+            task.devices = [...task.devices, { platform, ready: false }];
+            this.host.announce({ type: "tree_changed" });
+        }
     }
 
     /** The task's device has booted, if it still boots. */

@@ -20,7 +20,7 @@ import type { CloudTask, DeviceMark, Mark, Project, Session, Task } from "../api
 import { sessionForBrowser } from "../browser";
 import { CHATS, chatsOf, placesOf, repositoriesOf } from "../chats";
 import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from "../cloud";
-import { badgeLabel, marksInOrder } from "../devices";
+import { badgeLabel, devicesShown } from "../devices";
 import { taskTooltip } from "../environments";
 import {
     GROUP_MEMBERS_AT_LEAST,
@@ -666,17 +666,19 @@ function TaskGroup({
 /**
  * What a task's row shows by itself, the least lasting first: a note that holds something, which
  * a narrow sidebar leaves to the pointer beside the badges (#500), so that the badges stay put
- * when it comes; the browser's badge while it runs, and each device's while it runs; then, on a
- * member task, the group task it belongs to; then the issue and the pull request, which only a
- * repository's task has; on a group's task, each member's pull request, by its repository.
+ * when it comes; the browser's badge while it runs, and each device's while it runs or boots,
+ * a start from this window counted from the press (`devicesStarting`); then, on a member task,
+ * the group task it belongs to; then the issue and the pull request, which only a repository's
+ * task has; on a group's task, each member's pull request, by its repository.
  */
 function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const repository = kind === "repository";
+    const starting = useStore((state) => state.devicesStarting[task.id]);
     return (
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
             <BrowserBadge task={task} />
-            {marksInOrder(task.devices).map((mark) => (
+            {devicesShown(task.devices, starting).map((mark) => (
                 <DeviceBadge key={mark.platform} task={task} mark={mark} />
             ))}
             <MemberBadge task={task} />
@@ -1182,7 +1184,7 @@ function BrowserBadge({ task }: { task: Task }) {
  */
 function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
     const words = useWords();
-    const report = useStore((state) => state.report);
+    const openDevice = useStore((state) => state.openDevice);
     const label = badgeLabel(mark, words.terms.task);
     const icon = (
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -1211,7 +1213,7 @@ function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
             data-ready={mark.ready}
             title={label}
             aria-label={label}
-            onClick={() => void api.deviceOpen(task.id, mark.platform).catch(report)}
+            onClick={() => void openDevice(api, task.id, mark.platform)}
         >
             {icon}
         </button>

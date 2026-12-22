@@ -11,7 +11,7 @@ import type { Api } from "./client";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
-import { BOOTS_IN, CHOICES_READ_IN, SAMPLE_BOOTED_AFTER } from "./mockDevices";
+import { BOOTS_IN, CHOICES_READ_IN, MADE_IN, SAMPLE_BOOTED_AFTER } from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
@@ -1557,7 +1557,7 @@ describe("the mock's devices", () => {
         ]);
     });
 
-    it("start one booting, said by the tree, resolve once it has booted, and stop it", async () => {
+    it("start one made, then booting, said by the tree, resolve once booted, and stop it", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
         const told: SessionEvent[] = [];
@@ -1566,7 +1566,10 @@ describe("the mock's devices", () => {
         expect((await api.deviceState(idle.id, "android")).made).toBe(false);
 
         const opened = api.deviceOpen(idle.id, "android");
-        await vi.advanceTimersByTimeAsync(0);
+        // Made first, as the core does, and written down nowhere meanwhile.
+        await vi.advanceTimersByTimeAsync(MADE_IN - 1);
+        expect((await named(api, "rule-engine")).devices).toEqual([]);
+        await vi.advanceTimersByTimeAsync(1);
         expect((await named(api, "rule-engine")).devices).toEqual([
             { platform: "android", ready: false },
         ]);
@@ -1588,7 +1591,7 @@ describe("the mock's devices", () => {
         const api = createMockApi();
         const one = await named(api, "rule-engine");
         const opened = api.deviceOpen(one.id, "ios");
-        await vi.advanceTimersByTimeAsync(BOOTS_IN);
+        await vi.advanceTimersByTimeAsync(MADE_IN + BOOTS_IN);
         await opened;
         const other = await named(api, "rust-support");
         await expect(api.deviceOpen(other.id, "ios")).rejects.toThrow(
@@ -1647,7 +1650,7 @@ describe("the mock's devices", () => {
         await api.sessionSend(session, "device");
         await expect
             .poll(() => said.some((event) => event.type === "turn_done"), {
-                timeout: BOOTS_IN + 5000,
+                timeout: MADE_IN + BOOTS_IN + 5000,
             })
             .toBe(true);
         const result = said.find((event) => event.type === "tool_result");

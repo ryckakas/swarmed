@@ -10,6 +10,7 @@ import type {
     CleanupKind,
     CleanupRun,
     CustomLayout,
+    DevicePlatform,
     DictationEvent,
     Guide,
     Issue,
@@ -47,6 +48,12 @@ import { CLAUDE } from "./claude";
 import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
+import {
+    type DevicesStarting,
+    deviceStartsUnseen,
+    withDeviceStart,
+    withoutDeviceStart,
+} from "./devices";
 import {
     asked,
     caretNoted,
@@ -632,6 +639,19 @@ interface State {
     browserAsked: BrowserAsked | null;
     /** Opens the pane on what an agent asked to show, or forgets it once gone to (`null`). */
     askBrowser(asked: BrowserAsked | null): void;
+    /**
+     * The tasks' devices started from this window that the tree does not show yet, by task id
+     * (`devices.ts`): drawn booting in the header and the sidebar meanwhile. In memory only; one
+     * goes once a tree read shows its device, once its start ends, booted or refused, and with
+     * its task.
+     */
+    devicesStarting: DevicesStarting;
+    /**
+     * Starts task `taskId`'s device on `platform`, or brings the simulator's window forward,
+     * drawn booting from the press until the tree shows it; why it was refused is said. A second
+     * press while one is under way asks nothing more: the core would wait on the first.
+     */
+    openDevice(api: Api, taskId: number, platform: DevicePlatform): Promise<void>;
     /** Changes some of the user's preferences and keeps the rest. */
     changeSettings(api: Api, change: Partial<Settings>): Promise<void>;
     /** The user's configuration of the terminal, once read. */
@@ -1515,6 +1535,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         snoozing:
             state.snoozing !== null && sessionIds.includes(state.snoozing) ? null : state.snoozing,
         browserOpen: withoutIds(state.browserOpen, taskIds),
+        devicesStarting: without(state.devicesStarting, taskIds),
     };
 }
 
@@ -1682,6 +1703,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
         browserOpen: stillListed(state.browserOpen, projects),
+        devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
         ...(gone.length > 0 ? leaving(state, gone) : {}),
     };
 }
@@ -2788,6 +2810,8 @@ export const useStore = create<State>((set, get) => ({
     browserAsked: null,
     askBrowser: (asked) =>
         set({ browserOpen: openedBy(asked, get().browserOpen), browserAsked: asked }),
+    devicesStarting: {},
+    openDevice: (api, taskId, platform) => reporting(() => openedDevice(api, taskId, platform)),
     changeSettings: (api, change) =>
         reporting(async () => {
             const current = get().settings ?? (await api.settings());
@@ -3389,6 +3413,26 @@ export interface CleanupAsk {
     keys: string[];
     /** Those of the keys shown as losing work. */
     atRisk: string[];
+}
+
+/**
+ * Starts a task's device as `openDevice` says: under way from the press, so that it is drawn
+ * booting before the core writes it down, until a tree read shows it or the start ends.
+ */
+async function openedDevice(api: Api, taskId: number, platform: DevicePlatform) {
+    if (useStore.getState().devicesStarting[taskId]?.includes(platform)) {
+        return;
+    }
+    useStore.setState((state) => ({
+        devicesStarting: withDeviceStart(state.devicesStarting, state.projects, taskId, platform),
+    }));
+    try {
+        await api.deviceOpen(taskId, platform);
+    } finally {
+        useStore.setState((state) => ({
+            devicesStarting: withoutDeviceStart(state.devicesStarting, taskId, platform),
+        }));
+    }
 }
 
 /**

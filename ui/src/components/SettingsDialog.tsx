@@ -30,7 +30,7 @@ import {
 import { Picker } from "./Picker";
 import { RoleDefaultsSettings } from "./RoleDefaultsSettings";
 import { SettingsMenu } from "./SettingsMenu";
-import { Row } from "./SettingsRow";
+import { CountInput, Row } from "./SettingsRow";
 import { ShortcutLists } from "./Shortcuts";
 import { SkillsSettings } from "./SkillsSettings";
 import { SwarmDictionary } from "./SwarmDictionary";
@@ -497,12 +497,13 @@ function PullRequestNews({ settings }: { settings: Settings }) {
                             void change(api, { fix_pull_requests: event.target.checked })
                         }
                     />
-                    <DaysInput
+                    <CountInput
                         label={`${label}: at most how many times an hour`}
-                        days={perHour}
-                        least={1}
-                        most={20}
-                        onDays={(kept) => void change(api, { fix_pull_requests_per_hour: kept })}
+                        value={perHour}
+                        min={1}
+                        max={20}
+                        within={(typed) => daysWithin(typed, 1, 20)}
+                        keep={(kept) => void change(api, { fix_pull_requests_per_hour: kept })}
                     />
                     <span className="rule-days-unit">an hour</span>
                 </span>
@@ -536,11 +537,13 @@ function RuleDays({ label, on, days, least, onOn, onDays }: RuleDaysProps) {
                 checked={on}
                 onChange={(event) => onOn(event.target.checked)}
             />
-            <DaysInput
+            <CountInput
                 label={`${label}: after how many days`}
-                days={days}
-                least={least}
-                onDays={onDays}
+                value={days}
+                min={least}
+                max={365}
+                within={(typed) => daysWithin(typed, least)}
+                keep={onDays}
             />
             <span className="rule-days-unit">{days === 1 ? "day" : "days"}</span>
         </span>
@@ -559,11 +562,13 @@ function RemoveDays({ settings }: { settings: Settings }) {
     return (
         <div className="remove-days">
             <span className="rule-days">
-                <DaysInput
+                <CountInput
                     label={`Remove ${words.terms.tasks} put away: after how many days, 0 for never`}
-                    days={days}
-                    least={0}
-                    onDays={(kept) => void change(api, { put_away_remove_days: kept })}
+                    value={days}
+                    min={0}
+                    max={365}
+                    within={(typed) => daysWithin(typed, 0)}
+                    keep={(kept) => void change(api, { put_away_remove_days: kept })}
                 />
                 <span className="rule-days-unit">{days === 1 ? "day" : "days"}</span>
             </span>
@@ -571,46 +576,6 @@ function RemoveDays({ settings }: { settings: Settings }) {
                 {removeWarning(days, words.terms.tasks)}
             </p>
         </div>
-    );
-}
-
-interface DaysInputProps {
-    label: string;
-    days: number;
-    /** The fewest days it takes. */
-    least: number;
-    /** The most it takes: 365 unless said, for a count of something else. */
-    most?: number;
-    onDays(days: number): void;
-}
-
-/**
- * A number of days, up to 365, or of something else up to `most`, kept once typed: on leaving
- * the field, or with Enter.
- */
-function DaysInput({ label, days, least, most = 365, onDays }: DaysInputProps) {
-    const [typed, setTyped] = useState(String(days));
-    const keep = () => {
-        const kept = daysWithin(typed, least, most);
-        setTyped(String(kept));
-        if (kept !== days) {
-            onDays(kept);
-        }
-    };
-    return (
-        <input
-            className="key-input mono rule-days-count"
-            aria-label={label}
-            type="number"
-            inputMode="numeric"
-            min={least}
-            max={most}
-            step={1}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            onBlur={keep}
-            onKeyDown={(event) => event.key === "Enter" && keep()}
-        />
     );
 }
 

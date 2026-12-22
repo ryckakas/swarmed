@@ -1,12 +1,14 @@
 // A task's own iOS Simulator and Android emulator (`devices.rs`), put into words: what the
 // sidebar's badges say, what the session's header offers for them, and what the settings pick
-// them from. Pure, so it can be tested.
+// them from; and what is drawn while a start from this window is under way, before the core has
+// written the device down. Pure, so it can be tested.
 
 import type {
     DeviceChoice,
     DeviceChoices,
     DeviceMark,
     DevicePlatform,
+    Project,
     Settings,
 } from "./api/types";
 
@@ -47,6 +49,92 @@ export function marksInOrder(marks: DeviceMark[]): DeviceMark[] {
 }
 
 /**
+ * The devices started from this window that the tree does not show yet, by task id. The core
+ * writes a device down only once it is made (`simctl create`, or the virtual device copied),
+ * some seconds after Start, and running work is never hidden, so each is drawn booting until
+ * then.
+ */
+export type DevicesStarting = Record<number, DevicePlatform[]>;
+
+/**
+ * What a task's devices are drawn as, iOS first: those the tree shows, and each start under way
+ * that it does not show yet, booting.
+ */
+export function devicesShown(marks: DeviceMark[], starting: DevicePlatform[] = []): DeviceMark[] {
+    const unseen = starting
+        .filter((platform) => !marks.some((mark) => mark.platform === platform))
+        .map((platform): DeviceMark => ({ platform, ready: false }));
+    return marksInOrder([...marks, ...unseen]);
+}
+
+/** Task `taskId`'s devices as the tree shows them; `null` where it lists no such task at work. */
+function marksOf(projects: Project[], taskId: number): DeviceMark[] | null {
+    const tasks = projects.flatMap((project) => project.tasks);
+    const task = tasks.find((one) => one.id === taskId && !one.archived);
+    return task?.devices ?? null;
+}
+
+/**
+ * The starts with task `taskId`'s device on `platform` under way too; the same object for one
+ * under way already, and for one the tree shows, booting or running, which draws itself.
+ */
+export function withDeviceStart(
+    starting: DevicesStarting,
+    projects: Project[],
+    taskId: number,
+    platform: DevicePlatform,
+): DevicesStarting {
+    const marks = marksOf(projects, taskId) ?? [];
+    const under = starting[taskId] ?? [];
+    if (under.includes(platform) || marks.some((mark) => mark.platform === platform)) {
+        return starting;
+    }
+    return { ...starting, [taskId]: [...under, platform] };
+}
+
+/** The starts without that one, which ended: booted or refused. The same object if it was not. */
+export function withoutDeviceStart(
+    starting: DevicesStarting,
+    taskId: number,
+    platform: DevicePlatform,
+): DevicesStarting {
+    const under = starting[taskId] ?? [];
+    if (!under.includes(platform)) {
+        return starting;
+    }
+    const left = under.filter((one) => one !== platform);
+    const kept = { ...starting };
+    if (left.length === 0) {
+        delete kept[taskId];
+    } else {
+        kept[taskId] = left;
+    }
+    return kept;
+}
+
+/**
+ * The starts the tree read now does not show yet: one goes once the tree shows its device,
+ * booting or running, from where its record draws it, and with its task, once that is no longer
+ * listed or is put away. The same object if none went.
+ */
+export function deviceStartsUnseen(
+    starting: DevicesStarting,
+    projects: Project[],
+): DevicesStarting {
+    let kept = starting;
+    for (const [id, platforms] of Object.entries(starting)) {
+        const taskId = Number(id);
+        const marks = marksOf(projects, taskId);
+        for (const platform of platforms) {
+            if (marks === null || marks.some((mark) => mark.platform === platform)) {
+                kept = withoutDeviceStart(kept, taskId, platform);
+            }
+        }
+    }
+    return kept;
+}
+
+/**
  * What a running device's badge says, in its title and to a screen reader. Only the
  * simulator's window can be brought forward: the emulator's is its own, which Swarmed cannot
  * raise, so its badge says where it is instead of offering to.
@@ -81,12 +169,21 @@ export interface DeviceMenuGroup {
 /**
  * What the session's header offers for each platform picked: to start the task's device, or
  * once it runs to bring the simulator's window forward, and to stop it. The emulator's window
- * cannot be brought forward, so a running one offers only to stop.
+ * cannot be brought forward, so a running one offers only to stop. A start under way that the
+ * tree does not show yet (`starting`) is booting and offers nothing: the core has no device to
+ * stop or bring forward until it is made.
  */
-export function deviceMenu(picked: DevicePlatform[], marks: DeviceMark[]): DeviceMenuGroup[] {
+export function deviceMenu(
+    picked: DevicePlatform[],
+    marks: DeviceMark[],
+    starting: DevicePlatform[] = [],
+): DeviceMenuGroup[] {
     return picked.map((platform) => {
         const mark = marks.find((one) => one.platform === platform);
         const name = deviceName(platform);
+        if (mark === undefined && starting.includes(platform)) {
+            return { platform, label: `${name}: booting`, options: [] };
+        }
         const options: [string, string][] = [];
         if (mark === undefined) {
             options.push([`open:${platform}`, `Start the ${name}`]);

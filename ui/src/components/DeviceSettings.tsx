@@ -13,7 +13,7 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Picker } from "./Picker";
-import { Row } from "./SettingsRow";
+import { ChangesRow, CountField, Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
 import { Switch } from "./Switch";
 
@@ -218,73 +218,6 @@ function SdkRow({ settings, found }: { settings: Settings; found: string | null 
     );
 }
 
-/**
- * A setting with what it changes listed under its name, as a trade-off is (`AskBeforeSites`),
- * beside its control.
- */
-function ChangesRow(props: {
-    label: string;
-    said: string;
-    changes: string[];
-    after?: string;
-    children: ReactNode;
-}) {
-    return (
-        <div className="settings-row">
-            <div>
-                <p className="settings-label">{props.label}</p>
-                <p className="settings-hint">{props.said} What this changes:</p>
-                <ul className="settings-hint device-changes">
-                    {props.changes.map((change) => (
-                        <li key={change}>{change}</li>
-                    ))}
-                </ul>
-                {props.after && <p className="settings-hint">{props.after}</p>}
-            </div>
-            {props.children}
-        </div>
-    );
-}
-
-/** A count typed into the settings, kept once typed: on leaving the field, or Enter. */
-function CountInput(props: {
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    step: number;
-    unit: string;
-    within(typed: string): number;
-    keep(count: number): void;
-}) {
-    const [typed, setTyped] = useState(String(props.value));
-    const keep = () => {
-        const kept = props.within(typed);
-        setTyped(String(kept));
-        if (kept !== props.value) {
-            props.keep(kept);
-        }
-    };
-    return (
-        <span className="rule-days">
-            <input
-                className="key-input mono rule-days-count"
-                aria-label={props.label}
-                type="number"
-                inputMode="numeric"
-                min={props.min}
-                max={props.max}
-                step={props.step}
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                onBlur={keep}
-                onKeyDown={(event) => event.key === "Enter" && keep()}
-            />
-            <span className="rule-days-unit">{props.unit}</span>
-        </span>
-    );
-}
-
 function AtOnceRow({ settings }: { settings: Settings }) {
     const words = useWords();
     const change = useStore((state) => state.changeSettings);
@@ -300,7 +233,7 @@ function AtOnceRow({ settings }: { settings: Settings }) {
             ]}
             after={`From ${DEVICE_LIMITS.min} to ${DEVICE_LIMITS.max}. ${capitalized(agents)} cannot change this.`}
         >
-            <CountInput
+            <CountField
                 label="How many devices may run at once"
                 value={settings.max_devices}
                 min={DEVICE_LIMITS.min}
@@ -324,13 +257,14 @@ function IdleRow({ settings }: { settings: Settings }) {
             said={`A device is stopped once none of its ${task}'s sessions did anything, and nobody started it or brought it forward, for this many minutes.`}
             changes={[
                 "Fewer minutes give its memory back sooner.",
+                "Testing by hand in its window does not count as use: one only tested by hand for that long is stopped under you. For a long test by hand, allow more minutes, or 0.",
                 `It starts again when started, by you or by ${agents}, and boots first, which takes a while.`,
                 "What was installed on it stays: stopping erases nothing.",
                 `0 never stops one for this: it runs until its ${task} is put away or Swarmed quits.`,
             ]}
             after={`${capitalized(agents)} cannot change this.`}
         >
-            <CountInput
+            <CountField
                 label="Stop a device unused for this many minutes"
                 value={settings.device_idle_minutes}
                 min={0}
