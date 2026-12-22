@@ -622,8 +622,9 @@ pub enum AgentEvent {
         /// watches (`watches.rs`), here, by a run or a look or in another Swarmed, is published
         /// with session id 0 too, and so are `models`, a change of the models Claude Code offers
         /// an account (`claude_models.rs`), `browser_sites`, a change of the sites agents
-        /// may open in a task's browser (`browser/sites.rs`), and `paired_devices`, a device
-        /// paired or revoked in this Swarmed (`pairing.rs`).
+        /// may open in a task's browser (`browser/sites.rs`), `paired_devices`, a device
+        /// paired or revoked in this Swarmed (`pairing.rs`), and `remote_access`, a change of
+        /// why the server for paired devices could not listen (`remote_access.rs`).
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was
@@ -681,7 +682,8 @@ pub enum AgentEvent {
     /// repositories, tasks or sessions, or started or stopped a stack, or a task was put away,
     /// brought back or removed by itself here (`put_away.rs`), or a task or a session was
     /// highlighted (`highlights.rs`), or a session was snoozed or woken (`snooze.rs`), or a
-    /// task was removed or a closed session reopened (`tasks.rs`, `sessions.rs`), or the
+    /// task was removed, a closed session reopened or an unread one read (`tasks.rs`,
+    /// `sessions.rs`), or the
     /// sessions left busy were settled, as this process arrived or took the house from one
     /// that went (`presence.rs`), so front ends read the tree again. It belongs to no session:
     /// published with session id 0, which no session has, and never recorded.

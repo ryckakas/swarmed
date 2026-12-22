@@ -14,8 +14,9 @@
 //!   busy sessions settled, a session closed or marked read, a fork's copy. A new session
 //!   starts it.
 //! - Front ends hear both on the events that change them (`SessionEvent::active_at`,
-//!   `SessionEvent::status_since`), so their copy stays right without a reading again; marking
-//!   read publishes nothing, and the window moves its own copy as it clears the flag.
+//!   `SessionEvent::status_since`), so their copy stays right without a reading again. Marking
+//!   read has no event of its own: the window that reads it moves its own copy as it clears
+//!   the flag, and every other front end reads the lists again (`TreeChanged`).
 //! - Several Swarmeds share the data directory, and an older one writes the status without the
 //!   time: it is then behind, or none for a session that one made. Front ends take none as not
 //!   known and fall back on `active_at`; neither is ever an error.
@@ -185,10 +186,10 @@ mod tests {
         assert_eq!(more.expect("records").status_since, None);
         assert_eq!(since(), Some(long_ago), "unread again is no change");
 
-        store.session_mark_read(id).expect("marks");
+        assert!(store.session_mark_read(id).expect("marks"), "it was unread");
         assert!(since().is_some_and(is_now), "reading it changes the flag");
         back_to(&store, id, long_ago);
-        store.session_mark_read(id).expect("marks");
+        assert!(!store.session_mark_read(id).expect("marks"), "it was read");
         assert_eq!(since(), Some(long_ago), "read again is no change");
     }
 

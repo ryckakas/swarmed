@@ -168,6 +168,30 @@ async fn a_finished_turn_is_unread_until_the_user_looks_or_writes() {
     ));
 }
 
+/// Whether `bus` holds, by now, an event that has front ends read the lists again.
+fn tree_told(bus: &mut Receiver<SessionEvent>) -> bool {
+    std::iter::from_fn(|| bus.try_recv().ok())
+        .any(|published| matches!(published.event, AgentEvent::TreeChanged))
+}
+
+#[tokio::test]
+async fn a_session_read_is_told_to_every_front_end_once() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let session = started_session(&core);
+    core.session_send(session.id, "hello").expect("sends");
+    turn(&mut bus, session.id).await;
+    assert!(core.session(session.id).expect("exists").unread);
+    assert!(!tree_told(&mut bus), "nothing was read yet");
+
+    // Read on a paired device, it has to be read in the window and the Dock's count too.
+    core.session_mark_read(session.id).expect("marks");
+    assert!(tree_told(&mut bus), "reading it is told");
+    core.session_mark_read(session.id).expect("marks");
+    assert!(!tree_told(&mut bus), "reading it again is no change");
+}
+
 #[tokio::test]
 async fn a_view_handed_to_the_tool_is_shown_when_the_call_returns() {
     let fx = fixture();

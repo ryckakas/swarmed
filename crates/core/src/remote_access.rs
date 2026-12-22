@@ -24,6 +24,9 @@
 //!   (`claim_run`). Any other says [`RemoteStatus::elsewhere`] when the house is held by
 //!   another process. The server says why it could not listen through
 //!   [`Core::remote_problem_set`], and the status passes that on.
+//! - **A change of the server's problem is told**, as a configuration event of kind
+//!   `remote_access` on session id 0, so that Settings, which shows the status, reads it again:
+//!   a port another program holds is said there as soon as the server finds it.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -33,7 +36,11 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::agent::AgentEvent;
 use crate::{Core, lock};
+
+/// The kind of [`AgentEvent::ConfigChanged`] that says how remote access stands changed.
+pub(crate) const REMOTE_CHANGED: &str = "remote_access";
 
 /// The port remote access listens on unless the user chose another.
 ///
@@ -284,8 +291,19 @@ impl Core {
 
     /// Says why the server could not listen, such as a port another program holds, or `None`
     /// once it listens again: [`Core::remote_status`] passes it on. For the server alone.
+    ///
+    /// A change is published as [`AgentEvent::ConfigChanged`] of kind `remote_access`, on
+    /// session id 0, so that Settings reads the status again; the same problem said again
+    /// publishes nothing, and the server says it at every look.
     pub fn remote_problem_set(&self, problem: Option<String>) {
-        *lock(&self.remote_problem.0) = problem;
+        let mut held = lock(&self.remote_problem.0);
+        if *held == problem {
+            return;
+        }
+        *held = problem;
+        drop(held);
+        let kind = REMOTE_CHANGED.to_string();
+        self.live.publish_apart(AgentEvent::ConfigChanged { kind });
     }
 }
 

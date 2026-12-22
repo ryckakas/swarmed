@@ -358,6 +358,39 @@ async fn the_status_follows_the_settings_and_says_what_the_server_said() {
     );
 }
 
+/// The kinds of configuration change `bus` holds by now, on session id 0.
+fn changes_told(
+    bus: &mut tokio::sync::broadcast::Receiver<swarmed_core::SessionEvent>,
+) -> Vec<String> {
+    std::iter::from_fn(|| bus.try_recv().ok())
+        .filter(|published| published.session_id == 0)
+        .filter_map(|published| match published.event {
+            AgentEvent::ConfigChanged { kind } => Some(kind),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_change_of_the_servers_problem_is_told_and_the_same_one_again_is_not() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let taken = || Some("port 24300 is taken".to_string());
+
+    core.remote_problem_set(None);
+    assert!(changes_told(&mut bus).is_empty(), "none was said before");
+    core.remote_problem_set(taken());
+    assert_eq!(changes_told(&mut bus), ["remote_access"]);
+    // The server says it at every look, and Settings reads it once.
+    core.remote_problem_set(taken());
+    assert!(changes_told(&mut bus).is_empty(), "the same problem again");
+    core.remote_problem_set(Some("port 24301 is taken".to_string()));
+    assert_eq!(changes_told(&mut bus), ["remote_access"]);
+    core.remote_problem_set(None);
+    assert_eq!(changes_told(&mut bus), ["remote_access"]);
+}
+
 #[tokio::test]
 async fn the_house_held_elsewhere_is_said() {
     let fx = fixture();
