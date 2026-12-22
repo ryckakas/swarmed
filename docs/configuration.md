@@ -1552,9 +1552,9 @@ and only a browser you paired gets in.
 ### Serving with no window
 
 `swarmed serve` serves remote access from the command line, for a machine where no app is open.
-It runs in the foreground until Ctrl-C, or until it is sent `SIGTERM`, so launchd, systemd or
-`ssh host swarmed serve` can run it, and `nohup swarmed serve &` keeps it running once the
-terminal closes. It takes no arguments: the port is `remote_port`.
+It runs in the foreground until Ctrl-C, `SIGTERM` or `SIGHUP`, so closing the terminal or the
+ssh session it runs in ends it. To keep it running, start it under launchd or systemd, or in
+tmux or screen. It takes no arguments: the port is `remote_port`.
 
 ```text
 $ swarmed serve
@@ -1581,9 +1581,12 @@ Serving remote access on http://127.0.0.1:24287, http://100.101.102.103:24287 (v
   [pull requests](#pull-requests) and sends their news, puts [finished tasks](#finished-tasks)
   away and removes them, stops browsers and devices that sat unused, and goes on with sessions
   when a usage limit resets. It shows no notification and no menu bar icon. Agents it starts
-  reach other sessions through Swarmed's tools, as in the app.
-- **Ending it** stops every stack, browser and device if it kept house, as quitting the app
-  does; otherwise only what it started.
+  reach other sessions and start tasks through Swarmed's tools, as in the app, but for an
+  [interactive helper](coding-agents.md#interactive-helpers-tools-claude-code-has-only-on-its-own-screen),
+  which needs a terminal you watch in the app's window, and is refused.
+- **Ending it,** with Ctrl-C, `SIGTERM` or by closing its terminal, stops every stack, browser
+  and device if it kept house, as quitting the app does; otherwise only what it started. A
+  second Ctrl-C while it does so ends it at once, without waiting for them.
 
 **It says how it stands,** looking every two seconds, and prints its lines again each time they
 change. `swarmed device pair` pairs a browser with it, as with the app.
