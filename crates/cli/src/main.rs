@@ -805,7 +805,13 @@ async fn main() -> Result<ExitCode> {
         swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock())?;
         return Ok(ExitCode::SUCCESS);
     }
-    let core = Arc::new(open_core()?);
+    let mut core = open_core()?;
+    // `swarmed serve` goes on after the turns it runs, as the app does: a session it runs may
+    // start a task, and it takes the house once that is free.
+    if matches!(cli.command, Command::Serve) {
+        core.set_stays();
+    }
+    let core = Arc::new(core);
     // What of the configuration could not be understood: said, and the command goes on with
     // the rest.
     for problem in core.config_problems().unwrap_or_default() {

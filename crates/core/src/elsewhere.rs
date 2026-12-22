@@ -495,7 +495,7 @@ impl Core {
     /// not, as settling publishes it: what only the house shows, such as the menu bar's icon
     /// (`inbox.rs`), shows here from then on, at once.
     fn house_if_free(&self) {
-        if !self.live.stays.load(Ordering::Relaxed) || lock(&self.house).is_some() {
+        if !self.stays || lock(&self.house).is_some() {
             return;
         }
         // One that cannot be taken now is tried again at the next look.
@@ -801,7 +801,7 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
             ""
         }
     };
-    let shows = said_if(&live.shows_notices, SHOWS_NOTICES);
+    let shows = said_if(&live.window, SHOWS_NOTICES);
     let follows = said_if(&live.follows_others, FOLLOWS_OTHERS);
     let said = format!("{}\n{shows}\n{follows}\n", std::process::id());
     // Nothing depends on the words but notices, which are shown twice at worst, and what a

@@ -446,9 +446,12 @@ impl Core {
         self.tool_server = Some(executable);
     }
 
-    /// Says that this process goes on after a turn it runs has ended, as the window does and a
-    /// command does not. Only then may a session start a task (`start_task`): its setup and
-    /// its agent run in the process that answers the call, and would end with a command.
+    /// Says that this process goes on after a turn it runs has ended, as the app and
+    /// `swarmed serve` do and another command does not. Only then may a session start a task
+    /// (`start_task`): its setup and its agent run in the process that answers the call, and
+    /// would end with a command. Only then does it take the house once that is free
+    /// (`presence.rs`), and ask the user about a site an agent's browser goes to
+    /// (`browser/hold.rs`), the app in its window and `swarmed serve` in its paired browsers.
     pub fn set_stays(&mut self) {
         self.stays = true;
     }

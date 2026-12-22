@@ -14,11 +14,12 @@
 //! [`AgentEvent::TreeChanged`](crate::agent::AgentEvent::TreeChanged), so that what only the
 //! house shows, such as the menu bar's icon ([`Core::house_here`]), shows there at once.
 //!
-//! Two kinds of front end stay: the app, which [`arrive`](Core::arrive)s and shows notices, and
-//! `swarmed serve`, which [`arrive_without_window`](Core::arrive_without_window)s and shows
-//! none. Each keeps house when it is first, and takes the house once it is free. Only one that
-//! shows notices says so in the locks of the agents it runs (`elsewhere.rs`), so that an app
-//! keeping house beside `swarmed serve` shows the notices of `serve`'s agents.
+//! Two kinds of front end stay ([`Core::set_stays`]): the app, which has a window and
+//! [`arrive`](Core::arrive)s, and `swarmed serve`, which has none and
+//! [`arrive_without_window`](Core::arrive_without_window)s. Each keeps house when it is first,
+//! and takes the house once it is free. Only one with a window shows notices, and says so in
+//! the locks of the agents it runs (`elsewhere.rs`), so that an app keeping house beside
+//! `swarmed serve` shows the notices of `serve`'s agents.
 
 use std::fs::{File, TryLockError};
 use std::sync::atomic::Ordering;
@@ -27,23 +28,24 @@ use crate::error::Result;
 use crate::{Core, lock};
 
 impl Core {
-    /// Says a front end that stays and shows notices, such as the app, has started: sessions
-    /// left busy by a Swarmed that ended in the middle of a turn are put back to idle, unless
-    /// another Swarmed is running on the same data, whose sessions they may be. Says how many
-    /// there were. Worktrees that removals moved aside and did not see deleted are deleted.
+    /// Says a front end with a window, such as the app, has started: sessions left busy by a
+    /// Swarmed that ended in the middle of a turn are put back to idle, unless another Swarmed
+    /// is running on the same data, whose sessions they may be. Says how many there were.
+    /// Worktrees that removals moved aside and did not see deleted are deleted.
     pub fn arrive(&self) -> Result<usize> {
-        // A front end that shows notices says so in the locks on the sessions it runs, so that
-        // another Swarmed does not show them too.
-        self.live.shows_notices.store(true, Ordering::Relaxed);
+        // A window shows notices, and says so in the locks on the sessions it runs, so that
+        // another Swarmed does not show them too; and it shows an interactive helper's terminal.
+        self.live.window.store(true, Ordering::Relaxed);
         self.arrive_without_window()
     }
 
-    /// Says a front end that stays but shows no notices, such as `swarmed serve`, has started:
-    /// as [`arrive`](Core::arrive), it keeps house if it is first, settling what was left busy,
-    /// and takes the house once it is free (`Core::notice_others`). The locks of the agents it
-    /// runs do not say it shows their notices, so an app that keeps house beside it shows them.
+    /// Says a front end with no window, such as `swarmed serve`, has started: as
+    /// [`arrive`](Core::arrive), it keeps house if it is first, settling what was left busy,
+    /// and, as one that stays ([`Core::set_stays`]), takes the house once it is free
+    /// (`Core::notice_others`). The locks of the agents it runs do not say it shows their
+    /// notices, so an app that keeps house beside it shows them. It starts no interactive
+    /// helper, having no terminal to show it in (`helpers.rs`).
     pub fn arrive_without_window(&self) -> Result<usize> {
-        self.live.stays.store(true, Ordering::Relaxed);
         if self.keeps_house()? {
             self.finish_removals();
             self.sessions_settle()
@@ -55,9 +57,10 @@ impl Core {
     /// Ends the setups, stacks, browsers and devices Swarmed leaves behind when it quits: the
     /// setups it runs, and every stack, browser and device if this Swarmed keeps house, and
     /// otherwise only the ones it started itself. The built-in repolore's page goes too, which
-    /// only the house starts, and so do the actions it runs in the background (`action_runs.rs`), which only the one that started them holds,
-    /// and the dictation it runs (`dictation.rs`). The agents' navigations it holds fail first,
-    /// which Chrome would let through once its connections go (`browser/hold.rs`).
+    /// only the house starts, and so do the actions it runs in the background
+    /// (`action_runs.rs`), which only the one that started them holds, and the dictation it
+    /// runs (`dictation.rs`). The agents' navigations it holds fail first, which Chrome would
+    /// let through once its connections go (`browser/hold.rs`).
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
         self.browsers_hold_leave().await;

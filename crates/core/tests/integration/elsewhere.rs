@@ -29,6 +29,15 @@ async fn two_cores(fx: &common::Fixture) -> (Core, Core) {
     (here, there)
 }
 
+/// Two front ends that stay on the same data, as the app and `swarmed serve` are opened, with a
+/// task: either takes the house once the other has quit.
+async fn two_front_ends(fx: &common::Fixture) -> (Core, Core) {
+    let (mut here, mut there) = two_cores(fx).await;
+    here.set_stays();
+    there.set_stays();
+    (here, there)
+}
+
 fn new_session(core: &Core) -> Session {
     core.session_new("demo", "one", &SessionOptions::default())
         .expect("creates")
@@ -609,7 +618,7 @@ async fn a_history_read_while_another_core_writes_holds_each_event_once_with_wha
 #[tokio::test]
 async fn the_app_left_over_shows_the_notices_once_the_first_has_quit() {
     let fx = fixture();
-    let (first, second) = two_cores(&fx).await;
+    let (first, second) = two_front_ends(&fx).await;
     first.arrive().expect("arrives");
     second.arrive().expect("arrives");
     let command =
@@ -646,7 +655,7 @@ async fn the_app_left_over_shows_the_notices_once_the_first_has_quit() {
 #[tokio::test]
 async fn the_app_left_over_takes_the_house_and_says_so_with_nothing_to_settle() {
     let fx = fixture();
-    let (first, second) = two_cores(&fx).await;
+    let (first, second) = two_front_ends(&fx).await;
     first.arrive().expect("arrives");
     second.arrive().expect("arrives");
     let command =
@@ -672,7 +681,7 @@ async fn the_app_left_over_takes_the_house_and_says_so_with_nothing_to_settle() 
 async fn only_the_house_shows_the_menu_bar_icon_and_the_one_left_over_shows_it_once_it_is_the_house()
  {
     let fx = fixture();
-    let (first, second) = two_cores(&fx).await;
+    let (first, second) = two_front_ends(&fx).await;
     // One settings file for both: the icon is on for each.
     let on = Settings {
         menu_bar_icon: true,
@@ -719,7 +728,7 @@ async fn busy_session(core: &Core) -> Session {
 #[tokio::test]
 async fn the_app_left_over_settles_what_the_first_left_busy_and_not_what_it_runs() {
     let fx = fixture();
-    let (first, second) = two_cores(&fx).await;
+    let (first, second) = two_front_ends(&fx).await;
     first.arrive().expect("arrives");
     second.arrive().expect("arrives");
     // Each app is in the middle of a turn of its own.
@@ -741,7 +750,7 @@ async fn the_app_left_over_settles_what_the_first_left_busy_and_not_what_it_runs
 #[tokio::test]
 async fn a_front_end_without_a_window_takes_the_house_once_it_is_free_and_settles() {
     let fx = fixture();
-    let (app, serving) = two_cores(&fx).await;
+    let (app, serving) = two_front_ends(&fx).await;
     app.arrive().expect("arrives");
     // `swarmed serve`, beside the app: it waits.
     assert_eq!(serving.arrive_without_window().expect("arrives"), 0);
@@ -763,7 +772,7 @@ async fn a_front_end_without_a_window_takes_the_house_once_it_is_free_and_settle
 #[tokio::test]
 async fn the_app_that_keeps_house_shows_the_notices_of_what_a_front_end_without_a_window_runs() {
     let fx = fixture();
-    let (app, serving) = two_cores(&fx).await;
+    let (app, serving) = two_front_ends(&fx).await;
     app.arrive().expect("arrives");
     serving.arrive_without_window().expect("arrives");
     let session = new_session(&app);
