@@ -78,7 +78,7 @@ mod proto;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -89,7 +89,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
-use super::android::Discovery;
+use super::android::{Discovery, Endpoint};
 use super::{DevicePlatform, records, refused};
 use crate::browser::{FRAMES_A_SECOND, Viewport};
 use crate::error::{Error, Result};
@@ -279,6 +279,7 @@ impl Panes {
     fn end(&self, task: i64) {
         // Dropped outside the lock: it cancels the stream and closes the connection.
         drop(self.shown.end(task));
+        self.shown.prune(task);
     }
 }
 
@@ -336,6 +337,23 @@ impl Shown {
             showing.pane.replace(pane)
         } else {
             Some(pane)
+        }
+    }
+
+    /// Forgets the task's gate and ends once no pane of its is shown and nothing holds its
+    /// gate, as nothing is under way that compares them: they go with the pane.
+    fn prune(&self, task: i64) {
+        let mut gates = lock(&self.gates);
+        let held = gates
+            .get(&task)
+            .is_some_and(|gate| Arc::strong_count(gate) > 1);
+        let mut tasks = lock(&self.tasks);
+        let shown = tasks
+            .get(&task)
+            .is_some_and(|showing| showing.pane.is_some());
+        if !held && !shown {
+            tasks.remove(&task);
+            gates.remove(&task);
         }
     }
 
@@ -417,14 +435,16 @@ enum Mend {
 fn mend(mender: Mender, broken: Broken) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     Box::pin(async move {
         let gate = mender.shown.gate(mender.task);
-        let Some(why) = tries(&mender, &broken, &gate).await else {
-            return;
-        };
-        let lost = DeviceEvent::Lost {
-            task_id: mender.task,
-            reason: why,
-        };
-        mender.bus.send(lost).ok();
+        let lost = tries(&mender, &broken, &gate).await;
+        drop(gate);
+        mender.shown.prune(mender.task);
+        if let Some(reason) = lost {
+            let lost = DeviceEvent::Lost {
+                task_id: mender.task,
+                reason,
+            };
+            mender.bus.send(lost).ok();
+        }
     })
 }
 
@@ -473,13 +493,29 @@ async fn tried_once(mender: &Mender, broken: &Broken) -> ControlFlow<Option<Stri
 
 /// A pane on a new link to the task's emulator, its discovery file read anew.
 async fn made_again(mender: &Mender) -> std::result::Result<Arc<Pane>, Mend> {
-    let running = records::running(&mender.data_dir, mender.task, DevicePlatform::Android);
-    let pid = running.and_then(|one| one.pid).ok_or(Mend::Gone)?;
-    let unsaid = || Mend::Failed("it no longer says where its gRPC listens".to_string());
-    let endpoint = mender.discovery.read(pid).ok_or_else(unsaid)?;
+    let (data_dir, task) = (mender.data_dir.clone(), mender.task);
+    let discovery = Arc::clone(&mender.discovery);
+    let reading = move || endpoint_of(&data_dir, task, &discovery);
+    let unread = |_| Mend::Failed("its record could not be read".to_string());
+    let endpoint = tokio::task::spawn_blocking(reading)
+        .await
+        .map_err(unread)??;
     pane_at(endpoint.port, &endpoint.token, mender.clone())
         .await
         .map_err(Mend::Failed)
+}
+
+/// Where the task's emulator's gRPC listens now, from its record and its discovery file: read
+/// off the runtime, as whether it runs is asked of `ps`.
+fn endpoint_of(
+    data_dir: &Path,
+    task: i64,
+    discovery: &Discovery,
+) -> std::result::Result<Endpoint, Mend> {
+    let running = records::running(data_dir, task, DevicePlatform::Android);
+    let pid = running.and_then(|one| one.pid).ok_or(Mend::Gone)?;
+    let unsaid = || Mend::Failed("it no longer says where its gRPC listens".to_string());
+    discovery.read(pid).ok_or_else(unsaid)
 }
 
 /// One task's pane: the link to its emulator, its pictures and its input.
@@ -700,8 +736,12 @@ impl Core {
         let gate = shown.gate(task_id);
         // Read before waiting at the gate: a hide while this show waits ends it too.
         let ends = shown.ends(task_id);
-        let _one_at_a_time = gate.lock().await;
-        self.pane_made(task_id, viewport, ends).await
+        let one_at_a_time = gate.lock().await;
+        let made = self.pane_made(task_id, viewport, ends).await;
+        drop(one_at_a_time);
+        drop(gate);
+        shown.prune(task_id);
+        made
     }
 
     /// The pane is off screen: no more pictures are sent, and its link is closed.
@@ -748,32 +788,8 @@ impl Core {
     pub fn device_wheel(&self, task_id: i64, input: &DeviceWheel) -> Result<()> {
         let pane = self.pane_shown(task_id)?;
         self.pane_used(task_id);
-        let room = Room {
-            sides: pane.sides(),
-            dp: pane.dp,
-        };
-        let (turned, turns) = {
-            let mut wheel = lock(&pane.wheel);
-            let turned = wheel.turned(input, room);
-            (turned, wheel.turns)
-        };
-        let lift = wheel_lift(Arc::clone(&pane), turns);
-        drop(pane.runtime.spawn(lift));
-        let finger =
-            |(x, y): (f64, f64), down| proto::touch_event(pane.touch(WHEEL_SLOT, x, y, down));
-        let sent: &[_] = match turned {
-            Turned::Gathering | Turned::Held => &[],
-            Turned::Pressed(from, grip) => &[(from, true), (grip, true)],
-            Turned::Moved(to) => &[(to, true)],
-            Turned::Lifted(to) => &[(to, true), (to, false)],
-        };
-        for &(at, down) in sent {
-            self.pane_send(task_id, &pane, &finger(at, down))?;
-        }
-        if matches!(turned, Turned::Pressed(..)) {
-            drop(pane.runtime.spawn(wheel_grip(Arc::clone(&pane))));
-        }
-        Ok(())
+        pane.wheel_turned(input)
+            .map_err(|why| self.pane_error(task_id, why))
     }
 
     /// The pictures of the Device panes, and agents' asks to show them, from now on.
@@ -910,6 +926,35 @@ impl Pane {
         }
     }
 
+    /// Takes a turn of the wheel, and sends what it does with the wheel's finger. Sent under the
+    /// wheel's lock, as the grip and the lift are, so that the finger's moves go in the order
+    /// they are made: a lift due never lands after the next scroll's press.
+    fn wheel_turned(self: &Arc<Self>, input: &DeviceWheel) -> std::result::Result<(), String> {
+        let room = Room {
+            sides: self.sides(),
+            dp: self.dp,
+        };
+        let mut wheel = lock(&self.wheel);
+        let turned = wheel.turned(input, room);
+        drop(
+            self.runtime
+                .spawn(wheel_lift(Arc::clone(self), wheel.turns)),
+        );
+        let sent: &[_] = match turned {
+            Turned::Gathering | Turned::Held => &[],
+            Turned::Pressed(from, grip) => &[(from, true), (grip, true)],
+            Turned::Moved(to) => &[(to, true)],
+            Turned::Lifted(to) => &[(to, true), (to, false)],
+        };
+        for &((x, y), down) in sent {
+            self.send(&proto::touch_event(self.touch(WHEEL_SLOT, x, y, down)))?;
+        }
+        if matches!(turned, Turned::Pressed(..)) {
+            drop(self.runtime.spawn(wheel_grip(Arc::clone(self))));
+        }
+        Ok(())
+    }
+
     /// Sends an input event, opening the input call first if it is not open, or open no more.
     fn send(&self, event: &[u8]) -> std::result::Result<(), String> {
         let mut input = lock(&self.input);
@@ -996,16 +1041,14 @@ async fn pictures_of(pane: &Arc<Pane>, mender: Mender) -> std::result::Result<()
 /// `turns`.
 async fn wheel_lift(pane: Arc<Pane>, turns: u64) {
     tokio::time::sleep(WHEEL_LIFT).await;
-    let lifted = {
-        let mut wheel = lock(&pane.wheel);
-        if wheel.turns != turns {
-            return;
-        }
-        wheel.ended()
-    };
-    if let Some((x, y)) = lifted {
-        let up = pane.touch(WHEEL_SLOT, x, y, false);
+    let mut wheel = lock(&pane.wheel);
+    if wheel.turns != turns {
+        return;
+    }
+    if let Some((x, y)) = wheel.ended() {
+        // Sent before the wheel is let go of, so that the next scroll's press comes after it.
         // Lifted even when the pane was hidden meanwhile, so that no finger stays down.
+        let up = pane.touch(WHEEL_SLOT, x, y, false);
         pane.send(&proto::touch_event(up)).ok();
     }
 }
@@ -1387,6 +1430,19 @@ mod tests {
             (gripped.0 - 0.36).abs() < 1e-9 && gripped.1.to_bits() == 0.5_f64.to_bits(),
             "{gripped:?}"
         );
+    }
+
+    #[test]
+    fn a_tasks_gate_and_ends_go_once_nothing_is_shown_or_under_way() {
+        let shown = Shown::default();
+        let gate = shown.gate(7);
+        drop(shown.end(7));
+        shown.prune(7);
+        assert_eq!(shown.ends(7), 1, "kept while a show holds the gate");
+        drop(gate);
+        shown.prune(7);
+        assert_eq!(shown.ends(7), 0);
+        assert!(lock(&shown.gates).is_empty() && lock(&shown.tasks).is_empty());
     }
 
     #[test]

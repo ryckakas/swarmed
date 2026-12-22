@@ -608,10 +608,6 @@ impl Core {
     /// The gRPC endpoint of the task's emulator while it runs: the port and token its discovery
     /// file names, read anew at each call. Why not, where it does not run, or has no gRPC: one
     /// started in a window of its own, or by an older Swarmed, has none.
-    #[allow(
-        dead_code,
-        reason = "the Device pane (pane.rs) reaches the emulator by it"
-    )]
     pub(in crate::devices) fn emulator_endpoint(
         &self,
         task_id: i64,
