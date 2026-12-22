@@ -666,9 +666,10 @@ impl Core {
     }
 
     /// Ends an emulator of the task's that runs unseen, or whose gRPC Swarmed cannot reach, by
-    /// its process, and forgets it.
+    /// its process, and forgets it, and its pane if one was opened on it meanwhile.
     async fn emulator_unseen(&self, task: &Task, pid: u32, child: Child) -> Result<()> {
         let platform = DevicePlatform::Android;
+        self.pane_forget(task.id);
         if !end_emulator(pid, Some(child), Duration::ZERO).await {
             return Err(refused(task, platform, would_not_end(pid)));
         }
@@ -680,9 +681,10 @@ impl Core {
     }
 
     /// Why the task's emulator `pid` would not start, with what it printed; forgotten if it is
-    /// `gone`.
+    /// `gone`, and its pane, if one was opened on it as it booted, ended either way.
     fn emulator_failed(&self, task: &Task, pid: u32, gone: bool, reason: &str) -> Error {
         let platform = DevicePlatform::Android;
+        self.pane_forget(task.id);
         if gone {
             process::forget(
                 &records::record(&self.paths.data_dir, task.id, platform),
