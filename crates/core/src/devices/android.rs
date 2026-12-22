@@ -80,7 +80,7 @@ use crate::store::Task;
 use crate::{Core, stacks};
 use avd::{copy_avd, keyboard_on, plain_name};
 pub(in crate::devices) use discovery::{Discovery, Endpoint};
-use ports::{answers_on_ipv6, grpc_port, port_for, scattered};
+use ports::{answers_on_ipv6, grpc_port, port_for, port_free, scattered};
 
 /// How long one `adb` command is given.
 const ADB_LIMIT: Duration = Duration::from_secs(10);
@@ -641,7 +641,8 @@ impl Core {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
         let seed = if tried.is_empty() { 0 } else { scattered() };
         let grpc = has_grpc(start.display);
-        let (port, taken) = port_for(&self.paths, task.id, tried, seed, grpc).map_err(refuse)?;
+        let free = |port| port_free(port, grpc);
+        let (port, taken) = port_for(&self.paths, task.id, tried, seed, free).map_err(refuse)?;
         if let Some(other) = taken {
             // Its sessions name the serial that is this task's now: they are started again
             // without it, here at once, and in other Swarmeds at their next look.

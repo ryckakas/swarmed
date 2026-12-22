@@ -66,21 +66,20 @@ struct Given {
 }
 
 /// The port the task's emulator takes, written in its `android/port`: the one there, unless
-/// another task is given it, it was `tried`, or something listens on it (or on its gRPC's, for
-/// a start with a `grpc`); else one picked ([`pick`]), each range gone round from `seed`: 0 for
-/// a first try, a random place for another ([`scattered`]). With it, the task whose pair it
-/// was, if it was another's.
+/// another task is given it, it was `tried`, or it is not `free` (for a start, [`port_free`]:
+/// nothing listens on its ports); else one picked ([`pick`]), each range gone round from
+/// `seed`: 0 for a first try, a random place for another ([`scattered`]). With it, the task
+/// whose pair it was, if it was another's.
 pub(super) fn port_for(
     paths: &Paths,
     task: i64,
     tried: &[u16],
     seed: u64,
-    grpc: bool,
+    free: impl Fn(u16) -> bool,
 ) -> Result<(u16, Option<i64>), String> {
     let file = records::port_file(paths, task);
     let given = given(paths, task);
     let given_another = |port: u16| given.iter().any(|one| one.port == port);
-    let free = |port: u16| port_free(port, grpc);
     let kept = records::read_port(&file)
         .filter(|port| !tried.contains(port) && !given_another(*port) && free(*port));
     if let Some(port) = kept {
@@ -357,26 +356,33 @@ mod tests {
 
     #[test]
     fn a_task_is_given_an_idle_tasks_pair_which_that_task_then_has_no_more() {
-        let _one_at_a_time = real_ports();
         let folder = tempfile::tempdir().expect("a folder");
         let paths = records::paths_in(folder.path());
-        let low = low();
-        for (task, port) in (1..).zip(&low) {
+        for (task, port) in (1..).zip(low()) {
             let file = records::port_file(&paths, task);
             records::write_id(&file, &port.to_string()).expect("writes");
         }
-        let (port, from) = port_for(&paths, 99, &[], 0, true).expect("a port");
-        let was = (1..).zip(&low).find(|(_, given)| **given == port);
-        let Some((task, _)) = was else {
-            // Every pair up to 5584 is in use on this machine: one above is taken.
-            assert!(port > DOCUMENTED_LAST);
-            assert_eq!(from, None);
-            return;
-        };
-        assert_eq!(from, Some(task), "says whose it was");
-        assert_eq!(records::read_port(&records::port_file(&paths, task)), None);
+        // Every pair up to 5584 given, none running, none ever run: the lowest is taken. Free
+        // as far as the test says, never meeting this machine's ports, which other emulators
+        // and tests hold.
+        let free = |_| true;
+        let (port, from) = port_for(&paths, 99, &[], 0, free).expect("a port");
+        assert_eq!((port, from), (5554, Some(1)), "says whose it was");
+        assert_eq!(records::read_port(&records::port_file(&paths, 1)), None);
         let own = records::read_port(&records::port_file(&paths, 99));
-        assert_eq!(own, Some(port));
-        assert_eq!(port_for(&paths, 99, &[], 0, true), Ok((port, None)), "kept");
+        assert_eq!(own, Some(5554));
+        assert_eq!(port_for(&paths, 99, &[], 0, free), Ok((5554, None)), "kept");
+        let taken = |port| port != 5554;
+        let (port, from) = port_for(&paths, 99, &[], 0, taken).expect("a port");
+        assert_eq!(
+            (port, from),
+            (5556, Some(2)),
+            "moved once something else listens on it"
+        );
+        assert_eq!(
+            port_for(&paths, 99, &[5556], 0, free),
+            Ok((5554, None)),
+            "tried"
+        );
     }
 }
