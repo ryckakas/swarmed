@@ -177,13 +177,18 @@ pub(super) fn scattered() -> u64 {
     std::collections::hash_map::RandomState::new().hash_one(Instant::now())
 }
 
-/// Whether nothing listens on `port`, nor on the one after it, which `adb` takes, nor, for a
-/// start with a `grpc`, on its gRPC's ([`grpc_port`]).
+/// Whether nothing listens on any of the ports of the pair on `port` ([`ports_of`]).
 pub(super) fn port_free(port: u16, grpc: bool) -> bool {
-    let mut ports = [port, port + 1]
+    ports_of(port, grpc)
+        .all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+}
+
+/// The ports a start on the console port `port` takes: that one, the one after it, which `adb`
+/// takes, and, for a start with a `grpc`, its gRPC's ([`grpc_port`]).
+fn ports_of(port: u16, grpc: bool) -> impl Iterator<Item = u16> {
+    [port, port + 1]
         .into_iter()
-        .chain(grpc.then(|| grpc_port(port)));
-    ports.all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+        .chain(grpc.then(|| grpc_port(port)))
 }
 
 /// Whether anything takes a connection on `port` of `[::1]`: where an emulator's gRPC listens
@@ -287,6 +292,16 @@ mod tests {
         assert!(scattered.iter().any(|seed| *seed != scattered[0]));
     }
 
+    /// The tests that listen on or pick real ports of the range, one at a time: one would find
+    /// another's listener on the pair it took.
+    static REAL_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn real_ports() -> std::sync::MutexGuard<'static, ()> {
+        REAL_PORTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// A listener on `address`, on a port that was free.
     fn listening_on(address: IpAddr) -> Option<(u16, TcpListener)> {
         let free = PORTS.step_by(2).filter(|port| port_free(*port, true));
@@ -302,6 +317,7 @@ mod tests {
             IpAddr::V6(Ipv6Addr::LOCALHOST),
             IpAddr::V6(Ipv6Addr::UNSPECIFIED),
         ];
+        let _one_at_a_time = real_ports();
         // A machine without IPv6 has nothing to listen there.
         for (port, listener) in addresses.into_iter().filter_map(listening_on) {
             assert!(!port_free(port, false), "{listener:?}");
@@ -312,7 +328,15 @@ mod tests {
     fn a_pair_is_not_free_for_the_panes_start_where_its_grpc_port_is_taken() {
         assert_eq!(grpc_port(5554), 8554);
         assert_eq!(grpc_port(*PORTS.end()), 8682);
-        let free = PORTS.step_by(2).filter(|port| port_free(*port, true));
+        let pane: Vec<u16> = ports_of(5554, true).collect();
+        assert_eq!(pane, [5554, 5555, 8554]);
+        let window: Vec<u16> = ports_of(5554, false).collect();
+        assert_eq!(window, [5554, 5555], "a start in a window asks for no gRPC");
+
+        let _one_at_a_time = real_ports();
+        // From the top of the range, away from the pairs emulators on this machine take first,
+        // as other tests' stand-ins do while these run.
+        let free = PORTS.step_by(2).rev().filter(|port| port_free(*port, true));
         let held = free.into_iter().find_map(|port| {
             Some((
                 port,
@@ -321,10 +345,6 @@ mod tests {
         });
         let (port, listener) = held.expect("a free pair");
         assert!(!port_free(port, true), "{listener:?}");
-        assert!(
-            port_free(port, false),
-            "a start in a window asks for no gRPC"
-        );
         assert!(!answers_on_ipv6(grpc_port(port)), "held on 127.0.0.1 alone");
         drop(listener);
         let on_ipv6 = TcpListener::bind(("::1", grpc_port(port)));
@@ -337,6 +357,7 @@ mod tests {
 
     #[test]
     fn a_task_is_given_an_idle_tasks_pair_which_that_task_then_has_no_more() {
+        let _one_at_a_time = real_ports();
         let folder = tempfile::tempdir().expect("a folder");
         let paths = records::paths_in(folder.path());
         let low = low();
