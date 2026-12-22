@@ -1,18 +1,19 @@
 //! A gRPC client for one server only: the gRPC of a task's Android emulator, on this machine.
 //!
 //! The emulator serves its `EmulatorController` (`lib/emulator_controller.proto`) over gRPC,
-//! which is HTTP/2 with a few rules on top. The Device pane makes three calls of it, of a handful
-//! of messages (`proto.rs`): `getStatus`, `streamScreenshot` and `streamInputEvent`. That much is
-//! written here over `h2` rather than taken from tonic and prost, which would bring a code
-//! generator run at build time, `protoc`, and a stack of services for one server on
-//! `127.0.0.1`.
+//! which is HTTP/2 with a few rules on top. The Device pane makes four calls of it, of a handful
+//! of messages (`proto.rs`): `getStatus`, `getScreenshot` only when the status does not say the
+//! panel's size, `streamScreenshot` and `streamInputEvent`. That much is written here over `h2`
+//! rather than taken from tonic and prost, which would bring a code generator run at build time,
+//! `protoc`, and a stack of services for one server on `127.0.0.1`.
 //!
 //! What gRPC asks of a client, and is done here:
 //!
 //! - **HTTP/2 with prior knowledge**, without TLS: the emulator listens on `127.0.0.1` alone.
 //! - **A request** is a `POST` to `/android.emulation.control.EmulatorController/<method>`,
 //!   with `content-type: application/grpc`, `te: trailers`, and `authorization: Bearer
-//!   <token>`: Swarmed starts every emulator with `-grpc-use-token`.
+//!   <token>`: Swarmed starts an emulator for the pane, the one kind with a gRPC, with
+//!   `-grpc-use-token`.
 //! - **Each message** is one byte saying whether it is compressed (never, here), its length in
 //!   four bytes, then the message.
 //! - **The outcome** is `grpc-status`: in the trailers, or in the head of an answer that ends at
@@ -29,9 +30,10 @@
 //! cancels its stream), retries, and the reflection and health services. Every call is given
 //! [`CALL_LIMIT`] to answer, a stream of answers to begin.
 //!
-//! **The token is the user's.** It is sent marked sensitive, so that HPACK never keeps it in a
-//! table, and it is never logged, never in a `Debug`, and never written down: it is read from
-//! the emulator's own file each time a link is made (`android/discovery.rs`).
+//! **The token is the user's.** It is read from the emulator's own file each time a link is
+//! made (`android/discovery.rs`) and held in memory only while the link is, to be sent with each
+//! call: marked sensitive, so that HPACK never keeps it in a table, and never logged, in a
+//! `Debug`, or written down.
 
 use std::fmt;
 use std::pin::Pin;

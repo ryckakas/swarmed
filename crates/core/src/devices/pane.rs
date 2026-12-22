@@ -2,10 +2,11 @@
 //! emulator's gRPC, and the user's input sent back the same way.
 //!
 //! - **Over the emulator's own gRPC** (`link.rs`, `proto.rs`), with the token it was started
-//!   with (`-grpc-use-token`), read from its discovery file each time a link is made: never
-//!   logged, in a `Debug`, written down or handed to an agent. Only an emulator that runs
-//!   without a window of its own (`android_display = "pane"`) is shown; one with a window draws
-//!   itself, and the pane is refused with why, as it is for a device that does not run.
+//!   with (`-grpc-use-token`), read from its discovery file each time a link is made and held in
+//!   memory only while the pane is connected: never logged, in a `Debug`, written down or
+//!   handed to an agent. Only an emulator that runs without a window of its own
+//!   (`android_display = "pane"`) is shown; one with a window draws itself, and the pane is
+//!   refused with why, as it is for a device that does not run.
 //! - **Pictures only while the pane is on screen**, between [`Core::device_show`] and
 //!   [`Core::device_hide`], as the browser's are. `streamScreenshot` sends one whenever the
 //!   screen changes, in RGB888, already scaled to fit the size asked for, the pane's times its
@@ -36,8 +37,9 @@
 //!   twice as far sideways, then sideways. A trackpad's drift then never moves the finger
 //!   sideways over a list that scrolls up and down, which would take it as a tap on a row. The
 //!   finger presses and moves only [`EDGE`] or more from the picture's edges, where gesture
-//!   navigation and the status bar would take it; a scroll that would take it nearer lifts it
-//!   there, and the scroll goes on with the finger pressed again where the pointer is.
+//!   navigation and the status bar would take it. A scroll that would take it nearer while it
+//!   grips keeps it there, and what is past is dropped; once it has gripped, such a scroll lifts
+//!   it there, and the scroll goes on with the finger pressed again where the pointer is.
 //! - **A known limit of the wheel:** it does what a finger's swipe would on a phone. A sideways
 //!   scroll pages a pager, and over a row of a list that scrolls only up and down it may open
 //!   the row; a scroll over a button, in a direction nothing behind it scrolls, presses the
