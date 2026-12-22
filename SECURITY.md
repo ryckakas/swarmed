@@ -69,7 +69,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   file, readable by you alone, so other programs that reach the port cannot drive the device
   without it. A start whose gRPC port something else holds is ended and moved to other ports,
   so the token is never sent to another program. Swarmed reads the token from that file each
-  time the pane connects, and never keeps it, logs it or hands it to an agent. The emulator's
+  time the pane connects, holds it in memory only while the pane is connected, and never writes
+  it down, logs it or hands it to an agent. The emulator's
   pictures are asked for only while the pane is on screen, and like the browser's are shown to
   you and never kept, logged or handed to an agent; your taps and keys go to the emulator alone.
   One in a window of its own is started with no gRPC at all. Agents cannot change where it is

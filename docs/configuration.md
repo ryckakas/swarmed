@@ -1435,8 +1435,9 @@ stays in a window of its own for now.
   ([The task's devices](coding-agents.md#the-tasks-devices)).
   A stopped emulator's pane offers to start it, and one booting holds the picture's room until
   its first picture comes. The pane's close button hides it and leaves the emulator running; its
-  stop button stops the emulator, and what was installed on it stays. If the pane cannot reach
-  the emulator, it says why and offers to try again.
+  stop button stops the emulator, and what was installed on it stays. A connection to the
+  emulator that breaks while the pane is shown is made again by itself, a few times; if the pane
+  cannot reach the emulator, it says why and offers to try again.
 - **Pictures only while you look.** They are asked for only while the pane is on screen and the
   window shows, and are never kept. The emulator sends one whenever its screen changes, already
   at the pane's size; Swarmed passes them on as JPEG, at most 30 a second. While the screen
@@ -1471,10 +1472,11 @@ stays in a window of its own for now.
   on `127.0.0.1`, at its console's port plus 3000. The emulator is started with
   `-grpc-use-token`, so every call must carry the token it writes into its own discovery file,
   on macOS `~/Library/Caches/TemporaryItems/avd/running/pid_<process id>.ini`, readable by you
-  alone and deleted as the emulator closes. Anyone holding the token drives the device, so
-  Swarmed reads it from that file each time the pane connects, and never keeps it, logs it or
-  hands it to an agent. An emulator in a window of its own is started with no gRPC at all, as
-  before the pane.
+  alone. The emulator deletes it as it closes; one killed outright can leave it behind, and a
+  file older than the emulator that runs is never read. Anyone holding the token drives the
+  device, so Swarmed reads it from that file each time the pane connects, holds it in memory
+  only while the pane is connected, and never writes it down, logs it or hands it to an agent.
+  An emulator in a window of its own is started with no gRPC at all, as before the pane.
 - **Use.** Showing the emulator in the pane, and every tap, key and scroll there, count as use,
   so an emulator you test by hand in the pane is not stopped for sitting unused while you do;
   watching it alone does not count.
