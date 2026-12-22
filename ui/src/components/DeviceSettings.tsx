@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
-import type { DeviceChoices, DevicePlatform, Settings } from "../api/types";
+import type { AndroidDisplay, DeviceChoices, DevicePlatform, Settings } from "../api/types";
 import { MAX_IDLE_MINUTES, minutesWithin } from "../browser";
 import {
     avdChoices,
@@ -45,12 +45,18 @@ function useDeviceChoices(sdk: string): Read {
     return read;
 }
 
+/** Where a task's Android emulator is shown, as the choice names each. */
+const ANDROID_DISPLAYS: [AndroidDisplay, string][] = [
+    ["pane", "In a pane beside the conversation"],
+    ["window", "In a window of its own"],
+];
+
 /**
  * A task's own iOS Simulator and Android emulator (`devices.rs`): what each is made as, picked
- * from what this Mac has, whether the emulator starts from a snapshot, then the Android SDK that
- * runs them, how many may run at once and when
- * an unused one stops. The pickers keep their room while what they offer is read; a platform
- * that offers nothing says why in their place.
+ * from what this Mac has, where the emulator is shown and whether it starts from a snapshot,
+ * then the Android SDK that runs them, how many may run at once and when an unused one stops.
+ * The pickers keep their room while what they offer is read; a platform that offers nothing
+ * says why in their place.
  */
 export function DeviceSettings({ settings }: { settings: Settings }) {
     const words = useWords();
@@ -60,11 +66,12 @@ export function DeviceSettings({ settings }: { settings: Settings }) {
         <section className="settings-group" aria-label="Devices">
             <h3>Devices</h3>
             <p className="aside">
-                Each {task} can have an iOS Simulator and an Android emulator of its own, each in a
-                window of its own, made the first time it is started: from a session's header, or by
-                its {agents}, whose tools are pointed at it and at no other. What is installed on
-                one stays with the {task}, and goes when it is removed. A platform with no device
-                picked gives {tasks} none.
+                Each {task} can have an iOS Simulator and an Android emulator of its own, made the
+                first time it is started: from a session's header, or by its {agents}, whose tools
+                are pointed at it and at no other. The simulator runs in a window of its own; the
+                emulator is drawn in the {task}'s Device pane, or in its own window, as set below.
+                What is installed on one stays with the {task}, and goes when it is removed. A
+                platform with no device picked gives {tasks} none.
             </p>
             <Row
                 label="iOS Simulator"
@@ -76,12 +83,13 @@ export function DeviceSettings({ settings }: { settings: Settings }) {
             </Row>
             <Row
                 label="Android emulator"
-                hint={`The virtual device a ${task}'s own is copied from: its settings, not its data, so what one ${task} installs never meets another's. Its window is the emulator's own, which Swarmed cannot bring forward.`}
+                hint={`The virtual device a ${task}'s own is copied from: its settings, not its data, so what one ${task} installs never meets another's.`}
             >
                 <Offered platform="android" read={read}>
                     <AvdPicker settings={settings} read={read} />
                 </Offered>
             </Row>
+            <AndroidDisplayRow settings={settings} />
             <QuickBootRow settings={settings} />
             <SdkRow settings={settings} found={read.choices?.android?.sdk ?? null} />
             <AtOnceRow settings={settings} />
@@ -159,6 +167,36 @@ function AvdPicker({ settings, read }: { settings: Settings; read: Read }) {
             options={choiceOptions(avds, settings.android_avd, "None")}
             className="device-picker"
         />
+    );
+}
+
+/**
+ * Where a task's emulator is shown: drawn in its Device pane, with no window of its own (the
+ * default), or in the emulator's own window. Each way says what it changes, and that a change
+ * waits for the emulator's next start, which boots it afresh.
+ */
+function AndroidDisplayRow({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const { task, agents } = words.terms;
+    return (
+        <ChangesRow
+            label="Show the Android emulator"
+            said={`Where a ${task}'s Android emulator is shown.`}
+            changes={[
+                `In a pane beside the conversation: it runs with no window of its own, and its screen is drawn in the ${task}'s Device pane, where you tap, swipe and type on it. Its pictures are made only while the pane is on screen and the window shows, and never kept.`,
+                "In a window of its own: the emulator draws its screen there itself, as Android Studio's does, and Swarmed cannot bring that window forward.",
+                `A change applies at the emulator's next start, which boots it afresh: one that runs keeps its way until then, and its pane offers to start it again. ${capitalized(agents)} reach it through adb either way.`,
+            ]}
+            after={`${capitalized(agents)} cannot change this.`}
+        >
+            <Picker
+                label={`Where a ${task}'s Android emulator is shown`}
+                value={settings.android_display}
+                onChange={(value) => void change(api, { android_display: value as AndroidDisplay })}
+                options={ANDROID_DISPLAYS}
+            />
+        </ChangesRow>
     );
 }
 

@@ -19,8 +19,10 @@ import { PhoneIcon } from "./IconButton";
  * it is written down to stop it, and once the simulator has booted to bring its window forward
  * (`deviceMenu`). A start waits on the boot, and is drawn booting from the press, here and in the
  * sidebar, until a tree read shows it written down (`devicesStarting`); what was refused is said
- * as the browser's is, but for a start stopped from here while it was made. Nothing where no
- * device is picked, and in a chat, which has none. Marked while one runs, boots or is made.
+ * as the browser's is, but for a start stopped from here while it was made. In pane display
+ * (`android_display`), the emulator is drawn in the task's Device pane: a start opens the pane
+ * too, and one that runs can be shown there. Nothing where no device is picked, and in a chat,
+ * which has none. Marked while one runs, boots or is made.
  */
 export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const words = useWords();
@@ -29,6 +31,8 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const starting = useStore((state) => state.devicesStarting[task.id]);
     const iosType = useStore((state) => state.settings?.ios_device_type ?? "");
     const avd = useStore((state) => state.settings?.android_avd ?? "");
+    const inPane = useStore((state) => (state.settings?.android_display ?? "pane") === "pane");
+    const toggleDevicePane = useStore((state) => state.toggleDevicePane);
     const picked = useMemo(
         () => pickedPlatforms({ ios_device_type: iosType, android_avd: avd }),
         [iosType, avd],
@@ -40,6 +44,10 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
     const label = deviceButtonLabel(shown, words.terms.task);
     const chosen = (value: string) => {
         const choice = menuChoice(value);
+        const toPane = choice?.platform === "android" && inPane && choice.action !== "stop";
+        if (toPane) {
+            toggleDevicePane(task.id, true);
+        }
         if (choice?.action === "open") {
             void openDevice(api, task.id, choice.platform);
         } else if (choice?.action === "stop") {
@@ -53,7 +61,7 @@ export function DeviceButton({ task, chat }: { task: Task; chat: boolean }) {
             </svg>
             <select aria-label={label} value="" onChange={(event) => chosen(event.target.value)}>
                 <option value="">The {words.terms.task}'s own devices:</option>
-                {deviceMenu(picked, task.devices, starting).map((group) => (
+                {deviceMenu(picked, task.devices, starting, inPane).map((group) => (
                     <optgroup key={group.platform} label={group.label}>
                         {group.options.map(([value, said]) => (
                             <option key={value} value={value}>

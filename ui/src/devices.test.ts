@@ -159,6 +159,15 @@ describe("badgeLabel", () => {
         expect(badgeLabel(androidReady, "hive")).toContain("the hive is put away");
         expect(badgeLabel(androidBooting, "hive")).toContain("is booting");
     });
+
+    it("says the emulator is drawn in the Device pane in pane display", () => {
+        for (const mark of [androidReady, androidBooting]) {
+            const label = badgeLabel(mark, "hive", true);
+            expect(label).toContain("drawn in the hive's Device pane, with no window of its own");
+            expect(label).not.toContain("its window is the emulator's own");
+        }
+        expect(badgeLabel(iosReady, "task", true)).toContain("bring its window forward");
+    });
 });
 
 describe("deviceMenu", () => {
@@ -213,6 +222,26 @@ describe("deviceMenu", () => {
         ]);
     });
 
+    it("starts the emulator in its pane in pane display, and shows one written down there", () => {
+        const [stopped] = deviceMenu(["android"], [], [], true);
+        expect(stopped?.options).toEqual([
+            ["open:android", "Start the Android emulator in the pane"],
+        ]);
+        for (const mark of [androidBooting, androidReady]) {
+            expect(deviceMenu(["android"], [mark], [], true)[0]?.options).toEqual([
+                ["pane:android", "Show the Android emulator in the pane"],
+                ["stop:android", "Stop the Android emulator"],
+            ]);
+        }
+        // A start the tree does not show yet still offers nothing.
+        expect(deviceMenu(["android"], [], ["android"], true)[0]?.options).toEqual([]);
+        // The simulator has a window of its own whatever the emulator's display.
+        expect(deviceMenu(["ios"], [iosReady], [], true)[0]?.options).toEqual([
+            ["open:ios", "Bring the iOS Simulator's window forward"],
+            ["stop:ios", "Stop the iOS Simulator"],
+        ]);
+    });
+
     it("leaves out a platform not picked, even with its device still running", () => {
         expect(deviceMenu(["android"], [iosReady]).map((group) => group.platform)).toEqual([
             "android",
@@ -227,6 +256,8 @@ describe("menuChoice", () => {
         expect(menuChoice("")).toBeNull();
         expect(menuChoice("open:windows")).toBeNull();
         expect(menuChoice("erase:ios")).toBeNull();
+        expect(menuChoice("pane:android")).toEqual({ action: "pane", platform: "android" });
+        expect(menuChoice("pane:ios")).toBeNull();
     });
 });
 

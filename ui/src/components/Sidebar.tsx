@@ -1186,7 +1186,8 @@ function BrowserBadge({ task }: { task: Task }) {
 function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
     const words = useWords();
     const openDevice = useStore((state) => state.openDevice);
-    const label = badgeLabel(mark, words.terms.task);
+    const inPane = useStore((state) => (state.settings?.android_display ?? "pane") === "pane");
+    const label = badgeLabel(mark, words.terms.task, inPane);
     const icon = (
         <svg viewBox="0 0 16 16" aria-hidden="true">
             <RunningDeviceIcon platform={mark.platform} ready={mark.ready} />
