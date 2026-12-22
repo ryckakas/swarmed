@@ -193,11 +193,15 @@ access rules allow.
 waiting is void after ten wrong tries in all. The code travels after `#` in the address its QR
 code holds, a part a browser never sends. Redeemed, it gives that browser a token of 32 random
 bytes, under a name you give the device. Swarmed keeps only the SHA-256 of each code and token,
-in `swarmed.db`, never the code or the token.
+in `swarmed.db`, never the code or the token. That keeps the tokens of paired devices out of a
+copy of the database, such as a backup: a token is too long to be found from its hash. It does
+not keep a waiting code secret: a code is 40 bits, few enough that its hash can be searched
+within its five minutes by whoever can read the database.
 
 **The token.** The browser keeps it in its own storage for the server's address, and sends it in
 a header with each request, never as a cookie: cookies are shared by every port of a host. A
-request without one, or with one unknown or revoked, is refused before anything is read.
+request without one, or with one unknown or revoked, is refused before anything of it is acted
+on.
 
 **What a paired device can do,** and so what a stolen token can do: read every conversation and
 the sidebar, of every repository and the chats; send messages to any session and queue them;
@@ -207,31 +211,43 @@ then run on this Mac as you, as an agent you started at the window would. Treat 
 you would the Mac's unlocked screen.
 
 **What it cannot do.** Nothing that is the Mac's screen or only yours is served: HTML views and
-MCP servers' apps, images tools returned, terminals and Claude Code's screens, the task's browser
-and devices, the task panel's files, changes and background, changing Settings, API keys,
-repository secrets, sign-ins, MCP servers, notes, and pairing or revoking devices. Each command
-the window calls is classified as served or not, and a test fails for one that is neither.
+MCP servers' apps, images tools returned, terminals, the task's browser and devices, the task
+panel's files, changes and background, changing Settings, API keys, repository secrets,
+sign-ins, MCP servers, notes, and pairing or revoking devices. What would carry some of it is
+blanked on its way out: Claude Code's screens, such as `/usage`, reach it by their command and
+title alone, in a conversation and as they are shown, and a repository's environments with their
+variables' names alone, every value empty. Each command the window calls is classified as served
+or not, and a test fails for one that is neither.
 
 **Requests from web pages are refused.** A request whose `Host` is not one of the server's own
-addresses (DNS rebinding), whose `Origin` is not the server's own, or that the browser marks as
-coming from another site (`Sec-Fetch-Site`), is refused before it is read. The server sends no
-CORS headers. The page it serves comes with a policy that loads nothing from elsewhere and is
-framed by nothing.
+addresses is refused, whatever it asks for (DNS rebinding): the server is reached by its address,
+never by a name such as the one Tailscale's MagicDNS gives the Mac. A request to the API (`/api`
+and under it) is refused too when its `Origin` is not the server's own, or when the browser marks
+it as coming from another site (`Sec-Fetch-Site`). The app's page and files are not held to those
+two rules: they hold nothing of yours, and a pairing link opened from a mail or a chat comes from
+another site. A refused request is refused before anything of it is acted on. The server sends no
+CORS headers, so no page elsewhere reads an answer. The page it serves comes with a policy that loads
+nothing from elsewhere and is framed by nothing.
 
 **Nothing is logged.** The server logs no request or answer body, and no token. A paired device is
 your eyes, as the window is: what passes reaches only it.
 
 **Revoking.** Settings → Remote access lists the paired devices, with when each was last seen,
 and **Revoke** beside each; `swarmed device revoke ID` does the same. A revoked device is refused
-from its next request, in every Swarmed on the data directory, and an open event stream ends
-within 15 seconds. Turning remote access off stops the server altogether. Revoke a device you
+from its next request, in every Swarmed on the data directory. Its open event stream ends at once
+when you revoke it in Settings, and within 15 seconds when you revoke it with
+`swarmed device revoke`. Turning remote access off stops the server altogether. Revoke a device you
 lost, and one whose browser storage someone else may have read.
 
-**Agents cannot reach it.** The `configure` tool cannot turn remote access on, change its port or
-pair a device, not even as a proposal, and `swarmed device pair` and `revoke` refuse to run in an
-agent's shell. A device an agent paired would answer that agent's own permission requests.
-Swarmed does not sandbox agents, though: one running as you can read `swarmed.db`, where it finds
-the hashes alone.
+**Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
+change its port or pair a device, not even as a proposal, and `swarmed device pair` and `revoke`
+refuse to run in an agent's shell. A device an agent paired would answer that agent's own
+permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a program
+running as you, an agent included, can do with Swarmed's files what you can. It can find a
+waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access` on in
+`settings.toml`, add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This
+is the trust Swarmed places in agents everywhere else: what runs as you can already act as you on
+this Mac, without remote access.
 
 ## What counts
 

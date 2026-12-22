@@ -455,8 +455,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **This Mac and the tailnet, never the local network.** It listens on this Mac and on its
   Tailscale address, which Tailscale encrypts, and on no other interface.
 - **What stays on the Mac says so.** Views, MCP servers' apps, images tools returned, terminals,
-  Claude Code's screens, the task's browser and devices, the task panel and Settings show "Open
-  on the Mac" in their place, which keeps its size.
+  Claude Code's screens, the task's browser and devices, the task panel and Settings say in
+  their place, at their size, that they are in Swarmed on the Mac, and a button that needs the
+  Mac is greyed out and says so under the pointer.
 - **Off until you turn it on.** Agents cannot turn it on, change it or pair a device, not even
   as a proposal.
 

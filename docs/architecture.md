@@ -117,13 +117,17 @@ keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
 | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
 | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
 
-- **Checked first, on every request:** the `Host` must be one of the server's own addresses (no
-  DNS rebinding), an `Origin`, when sent, must be the server's own, and a `Sec-Fetch-Site`, when
-  sent, must be `same-origin` or `none`. Anything else is refused with `403`, before the request
-  is read. The server sends no CORS headers.
+- **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
+  addresses (no DNS rebinding), so a MagicDNS name is refused; on the API (`/api` and under it),
+  an `Origin`, when sent, must be the server's own, and a `Sec-Fetch-Site`, when sent, must be
+  `same-origin` or `none`. The UI's files are not held to those two: they hold nothing of the
+  user's, and a pairing link opened from a mail is a navigation from another site, which has to
+  reach the pairing screen. Anything else is refused with `403`, before anything of it is acted
+  on. The server sends no CORS headers.
 - **The token** goes in the `Authorization` header (`Bearer`), never in a cookie, which every
   port of a host is sent. A missing, unknown or revoked one is refused with `401`. The event
-  stream checks its token again at each ping, and ends once it is revoked. Pairing and tokens
+  stream checks its token again as soon as a device is revoked in this process, and at each
+  ping for one revoked by another, and ends once it is revoked. Pairing and tokens
   are the core's (`pairing.rs`): a one-time code, and a token kept only as its SHA-256.
 - **Commands keep their order** where the app's do: a command the app runs on its main thread
   runs on one thread of the server's, one at a time in the order they come, and `http.ts` sends
@@ -133,7 +137,9 @@ keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
   screen, agents' HTML and images, terminals, the task's browser and devices, and what is the
   user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers, settings,
   notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless each is
-  in exactly one of them.
+  in exactly one of them. What a served answer or event would carry of what stays on the Mac is
+  blanked on its way out (`kept.rs`): Claude Code's screens keep their command and title alone,
+  environments their variables' names alone.
 - **The served page** comes with a policy of its own (`default-src 'self'`, no frames, no forms),
   and answers to `/api` are never cached. The server logs nothing of what passes through it: no
   body and no token.

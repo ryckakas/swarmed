@@ -13,9 +13,14 @@
 //!   base64url, handed once to the browser that redeemed the code, under a name the user gives
 //!   it. A front end sends it in a header, never as a cookie, which every port of the host
 //!   would be sent.
-//! - **Hashes only.** The store keeps a SHA-256 of each code and token, never either: the
-//!   database, a backup of it or another process reading it gives nothing to sign in with.
-//!   A token is looked up by its hash, so how long a lookup takes says nothing of the token.
+//! - **Hashes only.** The store keeps a SHA-256 of each code and token, never either. That
+//!   keeps paired devices' tokens out of a copy of the database, such as a backup: 32 random
+//!   bytes are not found from their hash. It keeps no waiting code from whoever reads the
+//!   database: a code is 40 bits, and its hash can be searched within its lifetime. Nor does it
+//!   keep out a program running as the user, which can write a device of its own into the store
+//!   and turn `remote_access` on in the settings: agents are not sandboxed, and the refusals
+//!   below are rails, not walls (`SECURITY.md`). A token is looked up by its hash, so how long
+//!   a lookup takes says nothing of the token.
 //! - **In the store**, `pairing_codes` and `paired_devices`, not in memory: the command line
 //!   makes a code (`swarmed device pair`) and the app's server redeems it.
 //! - **Seen, at most once a minute** ([`Core::paired_device`]): every request a server checks

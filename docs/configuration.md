@@ -1522,7 +1522,10 @@ and only a browser you paired gets in.
   token would cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
   address is what your `tailscale ip -4` says (or the Tailscale app's own program, when no
   `tailscale` is on your `PATH`), asked at most once a minute, and taken only inside
-  `100.64.0.0/10`, where tailnet addresses are.
+  `100.64.0.0/10`, where tailnet addresses are. Open it by the address Settings lists or the QR
+  code gives, not by a name such as the one Tailscale's MagicDNS gives the Mac
+  (`http://my-mac:24287`): the server answers only to its own addresses, so that no page
+  elsewhere can reach it under a name of its own.
 - **Who serves it.** The app, while it runs: the Mac has to be awake with Swarmed open. With two
   Swarmeds on one data directory, the one that keeps house serves, and the other says so. The
   command line pairs and revokes devices, but serves nothing.
@@ -1559,16 +1562,20 @@ The same window, in the browser, for what you do while away:
 ### What stays on the Mac
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
-stays there, and the paired browser shows "Open on the Mac" in its place, at its size: HTML views
-and MCP servers' apps, images tools returned, terminals and Claude Code's screens, the task's
-browser and devices, the task panel's files, changes and background, and Settings.
+stays there: HTML views and MCP servers' apps, images tools returned, terminals and Claude Code's
+screens, the task's browser and devices, the task panel's files, changes and background, and
+changing Settings. In the paired browser, each says so in its place, at its size, such as "This
+view shows in Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "On the
+Mac: open Swarmed there for this" under the pointer. A repository's environments come with their
+variables' names alone, never their values.
 
 ### Revoking a device
 
 Settings → Remote access lists the paired devices, each with when it was paired and last seen (to
 the minute), and **Revoke** beside it; `swarmed device list` and `swarmed device revoke ID` do the
 same. A revoked device is refused from its next request, and an open browser goes back to asking for
-a code. Turning remote access off stops the server; paired devices stay paired, and reach it again
+a code. Its open connection ends at once when you revoke it in Settings, and within 15 seconds
+with `swarmed device revoke`. Turning remote access off stops the server; paired devices stay paired, and reach it again
 once it is on.
 
 The devices are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are the
