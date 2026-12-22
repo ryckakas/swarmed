@@ -2,11 +2,14 @@
 //! (`fixtures/fake_emulator.py`) and an HTTP/2 server of the test's own standing in for its
 //! gRPC, which the stand-in names in its discovery file: pictures of the size asked, only while
 //! the pane is shown; fingers in the panel's natural pixels however the picture is turned; keys,
-//! text and the wheel; a wrong token refused with why; and refusals for an emulator that does
-//! not run or that has a window of its own.
+//! text and the wheel; a link that breaks made again, and one that stays broken said lost; a
+//! wrong token refused with why; and refusals for an emulator that does not run or that has a
+//! window of its own.
 
 mod real;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -64,6 +67,10 @@ struct Grpc {
     heard: mpsc::UnboundedReceiver<Heard>,
     /// Sends one more picture, turned as `Rotation.SkinRotation` says.
     turn: broadcast::Sender<u64>,
+    /// Closes every connection at once, as a reset of the emulator's does.
+    cut: broadcast::Sender<()>,
+    /// While set, a connection is closed as soon as it is made.
+    down: Arc<AtomicBool>,
 }
 
 impl Grpc {
@@ -78,14 +85,55 @@ async fn grpc(token: &'static str) -> Grpc {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
     let port = listener.local_addr().expect("has an address").port();
     let (told, heard) = mpsc::unbounded_channel();
-    let turn = broadcast::Sender::new(8);
-    let turns = turn.clone();
-    tokio::spawn(async move {
-        while let Ok((tcp, _)) = listener.accept().await {
-            tokio::spawn(connection(tcp, token, told.clone(), turns.clone()));
+    let grpc = Grpc {
+        port,
+        heard,
+        turn: broadcast::Sender::new(8),
+        cut: broadcast::Sender::new(8),
+        down: Arc::default(),
+    };
+    let serving = Serving {
+        token,
+        told,
+        turns: grpc.turn.clone(),
+        cut: grpc.cut.clone(),
+        down: Arc::clone(&grpc.down),
+    };
+    tokio::spawn(serve(listener, serving));
+    grpc
+}
+
+/// What the stand-in serves each connection with.
+struct Serving {
+    token: &'static str,
+    told: mpsc::UnboundedSender<Heard>,
+    turns: broadcast::Sender<u64>,
+    cut: broadcast::Sender<()>,
+    down: Arc<AtomicBool>,
+}
+
+/// Serves each connection made, until it is cut; one made while down is closed at once.
+async fn serve(listener: TcpListener, serving: Serving) {
+    while let Ok((tcp, _)) = listener.accept().await {
+        if serving.down.load(Ordering::SeqCst) {
+            continue;
         }
-    });
-    Grpc { port, heard, turn }
+        let served = connection(
+            tcp,
+            serving.token,
+            serving.told.clone(),
+            serving.turns.clone(),
+        );
+        tokio::spawn(cut_by(served, serving.cut.subscribe()));
+    }
+}
+
+/// Serves a connection until a cut comes, then closes it.
+async fn cut_by(served: impl Future<Output = ()>, mut cut: broadcast::Receiver<()>) {
+    tokio::select! {
+        () = served => {}
+        _ = cut.recv() => {}
+    }
 }
 
 async fn connection(
@@ -579,6 +627,83 @@ async fn hidden_and_stopped(core: &Core, grpc: &mut Grpc, task: i64) {
     assert_eq!(grpc.next().await, Heard::PicturesEnded);
     let refused = core.device_show(task, VIEW).await.expect_err("stopped");
     assert!(reason_of(refused).contains("it does not run"));
+}
+
+#[tokio::test]
+async fn a_link_that_breaks_is_made_again_and_one_that_stays_broken_is_said_lost() {
+    let fx = common::fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let mut grpc = grpc(TOKEN).await;
+    named(&kit, &grpc, TOKEN);
+    let core = core_on(&fx, &kit).await;
+    let task = started(&core).await;
+    let mut frames = core.subscribe_devices();
+    core.device_show(task, VIEW).await.expect("shown");
+    assert_eq!(grpc.next().await, Heard::Pictures(400, 800));
+    assert_eq!(next_frame(&mut frames, task).await, (360, 800));
+
+    // Its connection reset once: the link is made again, its pictures asked anew at the same
+    // size, and a finger goes over the new one.
+    grpc.cut.send(()).expect("cut");
+    assert_eq!(past_ended(&mut grpc).await, Heard::Pictures(400, 800));
+    assert_eq!(next_frame(&mut frames, task).await, (360, 800));
+    core.device_touch(task, &finger(0, 0.5, 0.25, true))
+        .expect("sent");
+    assert_eq!(past_ended(&mut grpc).await, touched(540, 600, 0, true));
+
+    // Down for good: the pane is said lost once, in Swarmed's words, and ends.
+    grpc.down.store(true, Ordering::SeqCst);
+    grpc.cut.send(()).expect("cut");
+    let reason = said_lost(&mut frames, task, WAIT).await.expect("said lost");
+    assert!(
+        reason.starts_with("its link broke and could not be made again ("),
+        "{reason}"
+    );
+    assert!(!reason.contains(TOKEN), "{reason}");
+    let refused = core
+        .device_touch(task, &finger(0, 0.5, 0.25, false))
+        .expect_err("ended");
+    assert!(reason_of(refused).contains("not shown in the pane"));
+    let again = said_lost(&mut frames, task, Duration::from_secs(3)).await;
+    assert_eq!(again, None, "said once");
+
+    // Shown again once it answers, on a new link; stopped, it is not said lost.
+    grpc.down.store(false, Ordering::SeqCst);
+    core.device_show(task, VIEW).await.expect("shown again");
+    assert_eq!(past_ended(&mut grpc).await, Heard::Pictures(400, 800));
+    core.device_stop(task, ANDROID).await.expect("stops");
+    let stopped = said_lost(&mut frames, task, Duration::from_secs(3)).await;
+    assert_eq!(stopped, None, "a stop is seen through the tree");
+}
+
+/// What the stand-in heard next, past the end of a call of pictures.
+async fn past_ended(grpc: &mut Grpc) -> Heard {
+    loop {
+        let heard = grpc.next().await;
+        if heard != Heard::PicturesEnded {
+            return heard;
+        }
+    }
+}
+
+/// Why the task's pane was said lost, if it is within `wait`.
+async fn said_lost(
+    frames: &mut broadcast::Receiver<DeviceEvent>,
+    task: i64,
+    wait: Duration,
+) -> Option<String> {
+    tokio::time::timeout(wait, lost(frames, task)).await.ok()
+}
+
+async fn lost(frames: &mut broadcast::Receiver<DeviceEvent>, task: i64) -> String {
+    loop {
+        if let Ok(DeviceEvent::Lost { task_id, reason }) = frames.recv().await
+            && task_id == task
+        {
+            return reason;
+        }
+    }
 }
 
 #[tokio::test]

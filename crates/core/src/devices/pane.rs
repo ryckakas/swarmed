@@ -53,6 +53,14 @@
 //!   the task's own copy of the AVD is given it.
 //! - **Ended** by [`Core::device_hide`], and when the emulator stops or is forgotten
 //!   ([`Core::pane_forget`]): the stream is cancelled and the connection closed.
+//! - **A link that breaks is made again.** Pictures that end by themselves while the pane is
+//!   shown are a link that broke: the emulator reset its connection, or ended. While its record
+//!   says it runs, the link is made anew from its discovery file read again, up to [`MENDS`]
+//!   times [`MEND_GAP`] apart, at the size last asked, and the pane's input goes over the new
+//!   one. Failing that, or once the emulator no longer runs, the pane ends and
+//!   [`DeviceEvent::Lost`] says why, in Swarmed's own words, never the emulator's;
+//!   [`Core::device_show`] makes the pane anew. A pane hidden or forgotten is neither made again
+//!   nor said lost: a stop is seen through the tree.
 //! - **An agent's start shows the pane.** `show_browser` with `device: "android"` publishes
 //!   [`DeviceEvent::Show`] for an emulator without a window (`agents.rs`), as the browser's
 //!   `Show` is.
@@ -61,7 +69,10 @@ mod link;
 mod proto;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::ops::ControlFlow;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -69,6 +80,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
+use super::android::Discovery;
 use super::{DevicePlatform, records, refused};
 use crate::browser::{FRAMES_A_SECOND, Viewport};
 use crate::error::{Error, Result};
@@ -81,6 +93,12 @@ const BUFFER: usize = 16;
 
 /// How long a link to the emulator's gRPC is given to be made.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
+
+/// How many times a pane's link that broke is made anew before the pane is said lost.
+const MENDS: u32 = 3;
+
+/// How long between the tries to make a broken link anew.
+const MEND_GAP: Duration = Duration::from_secs(1);
 
 /// The JPEG quality of a screen that stands still, from 0 to 100.
 const STILL: u8 = 90;
@@ -141,6 +159,14 @@ pub enum DeviceEvent {
         /// The session that asked.
         session_id: i64,
     },
+    /// The link to the task's emulator broke and could not be made again: its pictures have
+    /// ended until the pane is shown again ([`Core::device_show`]).
+    Lost {
+        /// The task whose emulator it is.
+        task_id: i64,
+        /// Why, in Swarmed's own words, never the emulator's: safe to show.
+        reason: String,
+    },
 }
 
 impl std::fmt::Debug for DeviceEvent {
@@ -166,6 +192,11 @@ impl std::fmt::Debug for DeviceEvent {
                 .debug_struct("Show")
                 .field("task_id", task_id)
                 .field("session_id", session_id)
+                .finish(),
+            Self::Lost { task_id, reason } => f
+                .debug_struct("Lost")
+                .field("task_id", task_id)
+                .field("reason", reason)
                 .finish(),
         }
     }
@@ -222,21 +253,17 @@ impl Drop for Aborting {
 #[derive(Debug)]
 pub(crate) struct Panes {
     bus: broadcast::Sender<DeviceEvent>,
-    shown: Mutex<HashMap<i64, Arc<Pane>>>,
+    shown: Arc<Shown>,
     /// One show at a time per task.
     gates: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
-    /// How many times each task's pane was hidden or forgotten: a show under way when it is
-    /// keeps nothing.
-    ends: Mutex<HashMap<i64, u64>>,
 }
 
 impl Default for Panes {
     fn default() -> Self {
         Self {
             bus: broadcast::Sender::new(BUFFER),
-            shown: Mutex::default(),
+            shown: Arc::default(),
             gates: Mutex::default(),
-            ends: Mutex::default(),
         }
     }
 }
@@ -247,20 +274,161 @@ impl Panes {
     }
 
     fn ends(&self, task: i64) -> u64 {
-        lock(&self.ends).get(&task).copied().unwrap_or_default()
+        self.shown.ends(task)
     }
 
     fn get(&self, task: i64) -> Option<Arc<Pane>> {
-        lock(&self.shown).get(&task).cloned()
+        lock(&self.shown.panes).get(&task).cloned()
     }
 
     /// Ends the task's pane: its pictures, its input and its link.
     fn end(&self, task: i64) {
-        *lock(&self.ends).entry(task).or_default() += 1;
-        let ended = lock(&self.shown).remove(&task);
+        *lock(&self.shown.ends).entry(task).or_default() += 1;
+        let ended = lock(&self.shown.panes).remove(&task);
         // Dropped outside the lock: it cancels the stream and closes the connection.
         drop(ended);
     }
+}
+
+/// The panes shown, shared with what makes a broken link anew ([`Mender`]).
+#[derive(Debug, Default)]
+struct Shown {
+    panes: Mutex<HashMap<i64, Arc<Pane>>>,
+    /// How many times each task's pane was hidden or forgotten: a show under way when it is
+    /// keeps nothing.
+    ends: Mutex<HashMap<i64, u64>>,
+}
+
+impl Shown {
+    fn ends(&self, task: i64) -> u64 {
+        lock(&self.ends).get(&task).copied().unwrap_or_default()
+    }
+
+    /// Whether the task's pane shown is still `broken`.
+    fn holds(&self, task: i64, broken: &Broken) -> bool {
+        let ends = self.ends(task);
+        ends == broken.ends
+            && lock(&self.panes)
+                .get(&task)
+                .is_some_and(|pane| broken.is(pane))
+    }
+
+    /// Puts `next` in the place of the task's pane if that is still `broken`, or takes it out
+    /// when `next` is `None`: whether it did. What it puts aside is dropped outside the lock,
+    /// as it cancels a stream and closes a connection.
+    fn replaced(&self, task: i64, broken: &Broken, next: Option<Arc<Pane>>) -> bool {
+        let ends = self.ends(task);
+        let aside = {
+            let mut panes = lock(&self.panes);
+            let held = ends == broken.ends && panes.get(&task).is_some_and(|pane| broken.is(pane));
+            match (held, next) {
+                (false, next) => Err(next),
+                (true, Some(next)) => Ok(panes.insert(task, next)),
+                (true, None) => Ok(panes.remove(&task)),
+            }
+        };
+        aside.is_ok()
+    }
+}
+
+/// A pane whose pictures ended by themselves, as it was then.
+struct Broken {
+    pane: Weak<Pane>,
+    /// Which ask of its pictures ended.
+    asked: u64,
+    /// How many times the task's pane had been hidden or forgotten.
+    ends: u64,
+}
+
+impl Broken {
+    /// Whether `pane` is this one, with the pictures that ended.
+    fn is(&self, pane: &Arc<Pane>) -> bool {
+        std::ptr::eq(Arc::as_ptr(pane), self.pane.as_ptr())
+            && lock(&pane.pictures)
+                .as_ref()
+                .is_some_and(|(asked, ..)| *asked == self.asked)
+    }
+}
+
+/// What makes the link of the task's pane anew should its pictures end by themselves, away
+/// from the core, at the size they were last asked at.
+#[derive(Clone)]
+struct Mender {
+    task: i64,
+    view: Viewport,
+    shown: Arc<Shown>,
+    bus: broadcast::Sender<DeviceEvent>,
+    data_dir: PathBuf,
+    discovery: Arc<Discovery>,
+}
+
+/// Why a try to make a broken link anew failed.
+enum Mend {
+    /// The emulator no longer runs: no more tries.
+    Gone,
+    /// This try failed, as said.
+    Failed(String),
+}
+
+/// Makes the broken pane's link anew, up to [`MENDS`] times [`MEND_GAP`] apart, and shows the
+/// new one in its place; failing that, ends it and says it was lost, and why. Boxed, as the
+/// new link's pictures are mended the same way in turn.
+fn mend(mender: Mender, broken: Broken) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+    Box::pin(async move {
+        let Some(why) = tries(&mender, &broken).await else {
+            return;
+        };
+        if mender.shown.replaced(mender.task, &broken, None) {
+            let lost = DeviceEvent::Lost {
+                task_id: mender.task,
+                reason: why,
+            };
+            mender.bus.send(lost).ok();
+        }
+    })
+}
+
+/// Tries to make the broken pane's link anew: `None` once it is, or once the pane is no longer
+/// the one shown; else why it could not be.
+async fn tries(mender: &Mender, broken: &Broken) -> Option<String> {
+    let mut why = String::new();
+    for tried in 0..MENDS {
+        tokio::time::sleep(MEND_GAP * u32::from(tried > 0)).await;
+        match tried_once(mender, broken).await {
+            ControlFlow::Break(lost) => return lost,
+            ControlFlow::Continue(said) => why = said,
+        }
+    }
+    Some(why)
+}
+
+/// One try: done with nothing to say once the link is made again or the pane is no longer
+/// shown, done with why once the emulator no longer runs, or why this try failed.
+async fn tried_once(mender: &Mender, broken: &Broken) -> ControlFlow<Option<String>, String> {
+    if !mender.shown.holds(mender.task, broken) {
+        return ControlFlow::Break(None);
+    }
+    match made_again(mender).await {
+        Ok(pane) => {
+            mender.shown.replaced(mender.task, broken, Some(pane));
+            ControlFlow::Break(None)
+        }
+        Err(Mend::Gone) => ControlFlow::Break(Some("the emulator no longer runs".to_string())),
+        Err(Mend::Failed(said)) => ControlFlow::Continue(format!(
+            "its link broke and could not be made again ({said})"
+        )),
+    }
+}
+
+/// A pane on a new link to the task's emulator, its discovery file read anew.
+async fn made_again(mender: &Mender) -> std::result::Result<Arc<Pane>, Mend> {
+    let running = records::running(&mender.data_dir, mender.task, DevicePlatform::Android);
+    let pid = running.and_then(|one| one.pid).ok_or(Mend::Gone)?;
+    let unsaid = || Mend::Failed("it no longer says where its gRPC listens".to_string());
+    let endpoint = mender.discovery.read(pid).ok_or_else(unsaid)?;
+    pane_at(endpoint.port, &endpoint.token, mender.clone())
+        .await
+        .map_err(Mend::Failed)
 }
 
 /// One task's pane: the link to its emulator, its pictures and its input.
@@ -274,8 +442,9 @@ struct Pane {
     dp: f64,
     /// Which way the latest picture shown is turned.
     rotation: Arc<Mutex<Rotation>>,
-    /// The stream of pictures, replaced when they are asked for at another size.
-    pictures: Mutex<Option<(Aborting, Aborting)>>,
+    /// The stream of pictures, replaced when they are asked for at another size: which ask it
+    /// is, counted from 1, its reader and its writer.
+    pictures: Mutex<Option<(u64, Aborting, Aborting)>>,
     /// The input call, opened with the first input.
     input: Mutex<Option<Outgoing>>,
     /// The wheel's finger, while it is down.
@@ -484,14 +653,19 @@ impl Core {
             .showable(task_id)
             .map_err(|why| self.pane_error(task_id, why))?;
         let view = within_limits(viewport);
+        let mender = self.mender(task_id, view);
         let reused = panes.get(task_id).filter(|pane| pane.port == port);
         let pane = match reused {
-            Some(pane) if self.pictured(&pane, task_id, view).await.is_ok() => pane,
+            Some(pane) if pictures_of(&pane, mender.clone()).await.is_ok() => pane,
             // Not shown yet, or its connection went: made anew.
-            _ => self.pane_made(task_id, port, &token, view).await?,
+            _ => pane_at(port, &token, mender)
+                .await
+                .map_err(|why| self.pane_error(task_id, why))?,
         };
         if panes.ends(task_id) == ends {
-            lock(&panes.shown).insert(task_id, pane);
+            let replaced = lock(&panes.shown.panes).insert(task_id, pane);
+            // Dropped outside the lock: it cancels the stream and closes the connection.
+            drop(replaced);
         }
         let record = records::record(&self.paths.data_dir, task_id, DevicePlatform::Android);
         records::touch(&record);
@@ -611,52 +785,18 @@ impl Core {
         Ok((endpoint.port, endpoint.token))
     }
 
-    /// Makes a link to the task's emulator, learns its panel's size, and asks for its pictures.
-    async fn pane_made(
-        &self,
-        task_id: i64,
-        port: u16,
-        token: &str,
-        view: Viewport,
-    ) -> Result<Arc<Pane>> {
-        let made = async {
-            let link = link::connect(port, token, CONNECT_LIMIT).await?;
-            let panel = panel_of(&link).await?;
-            Ok::<_, String>(Arc::new(Pane {
-                port,
-                link,
-                panel: (panel.width, panel.height),
-                dp: dp_of(panel),
-                rotation: Arc::default(),
-                pictures: Mutex::default(),
-                input: Mutex::default(),
-                wheel: Mutex::default(),
-                runtime: tokio::runtime::Handle::current(),
-            }))
-        };
-        let pane = made.await.map_err(|why| self.pane_error(task_id, why))?;
-        self.pictured(&pane, task_id, view)
-            .await
-            .map_err(|why| self.pane_error(task_id, why))?;
-        Ok(pane)
-    }
-
-    /// Asks for the pane's pictures at the size of `view`, ending those asked before.
-    async fn pictured(
-        &self,
-        pane: &Pane,
-        task_id: i64,
-        view: Viewport,
-    ) -> std::result::Result<(), String> {
-        let asked = proto::image_format(pixels(view, view.width), pixels(view, view.height));
-        let incoming = pane.link.server_stream("streamScreenshot", &asked).await?;
-        let (latest, seen) = watch::channel(None);
-        let reader = tokio::spawn(read_pictures(incoming, latest));
-        let bus = self.devices.panes.bus.clone();
-        let rotation = Arc::clone(&pane.rotation);
-        let writer = tokio::spawn(write_pictures(task_id, seen, bus, rotation));
-        *lock(&pane.pictures) = Some((Aborting(reader), Aborting(writer)));
-        Ok(())
+    /// What makes the link of the task's pane anew should its pictures, asked at the size of
+    /// `view`, end by themselves.
+    fn mender(&self, task_id: i64, view: Viewport) -> Mender {
+        let panes = &self.devices.panes;
+        Mender {
+            task: task_id,
+            view,
+            shown: Arc::clone(&panes.shown),
+            bus: panes.bus.clone(),
+            data_dir: self.paths.data_dir.clone(),
+            discovery: Arc::new(self.discovery()),
+        }
     }
 
     /// The task's pane, if it is shown; why not if it is not.
@@ -735,6 +875,58 @@ async fn wheel_grip(pane: Arc<Pane>) {
         let on = pane.touch(WHEEL_SLOT, x, y, true);
         pane.send(&proto::touch_event(on)).ok();
     }
+}
+
+/// Makes a link to the emulator's gRPC on `port`, with `token`, learns its panel's size, and
+/// asks for its pictures, made anew by `mender` should they end by themselves.
+async fn pane_at(port: u16, token: &str, mender: Mender) -> std::result::Result<Arc<Pane>, String> {
+    let link = link::connect(port, token, CONNECT_LIMIT).await?;
+    let panel = panel_of(&link).await?;
+    let pane = Arc::new(Pane {
+        port,
+        link,
+        panel: (panel.width, panel.height),
+        dp: dp_of(panel),
+        rotation: Arc::default(),
+        pictures: Mutex::default(),
+        input: Mutex::default(),
+        wheel: Mutex::default(),
+        runtime: tokio::runtime::Handle::current(),
+    });
+    pictures_of(&pane, mender).await?;
+    Ok(pane)
+}
+
+/// Asks for the pane's pictures at the size `mender` keeps, ending those asked before. Should
+/// they end by themselves, `mender` makes the link anew.
+async fn pictures_of(pane: &Arc<Pane>, mender: Mender) -> std::result::Result<(), String> {
+    let view = mender.view;
+    let format = proto::image_format(pixels(view, view.width), pixels(view, view.height));
+    let incoming = pane.link.server_stream("streamScreenshot", &format).await?;
+    let (latest, seen) = watch::channel(None);
+    let rotation = Arc::clone(&pane.rotation);
+    let writer = tokio::spawn(write_pictures(
+        mender.task,
+        seen,
+        mender.bus.clone(),
+        rotation,
+    ));
+    let mut pictures = lock(&pane.pictures);
+    let asked = pictures.as_ref().map_or(1, |(before, ..)| before + 1);
+    let broken = Arc::downgrade(pane);
+    let reader = tokio::spawn(async move {
+        read_pictures(incoming, latest).await;
+        // Ended by itself: had the pane been hidden or forgotten, this would have been aborted.
+        let ends = mender.shown.ends(mender.task);
+        let broken = Broken {
+            pane: broken,
+            asked,
+            ends,
+        };
+        drop(tokio::spawn(mend(mender, broken)));
+    });
+    *pictures = Some((asked, Aborting(reader), Aborting(writer)));
+    Ok(())
 }
 
 /// Lifts the wheel's finger after [`WHEEL_LIFT`], unless it was turned again since its turn

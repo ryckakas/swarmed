@@ -79,8 +79,7 @@ use crate::settings::{AndroidDisplay, Settings};
 use crate::store::Task;
 use crate::{Core, stacks};
 use avd::{copy_avd, keyboard_on, plain_name};
-use discovery::Discovery;
-pub(in crate::devices) use discovery::Endpoint;
+pub(in crate::devices) use discovery::{Discovery, Endpoint};
 use ports::{answers_on_ipv6, grpc_port, port_for, scattered};
 
 /// How long one `adb` command is given.
@@ -602,7 +601,7 @@ impl Core {
 
     /// Where the emulators' discovery files are: the folder a test named, else the emulator's
     /// own; read only where they are of whoever owns the data directory.
-    fn discovery(&self) -> Discovery {
+    pub(in crate::devices) fn discovery(&self) -> Discovery {
         let dirs = match &self.devices.discovery_dir {
             Some(dir) => vec![dir.clone()],
             None => discovery::dirs(),

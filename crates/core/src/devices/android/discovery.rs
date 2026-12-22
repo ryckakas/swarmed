@@ -62,7 +62,7 @@ impl fmt::Debug for Endpoint {
 
 /// Where discovery files are looked for, and whose they must be.
 #[derive(Debug, Clone)]
-pub(super) struct Discovery {
+pub(in crate::devices) struct Discovery {
     /// The folders, in the order they are looked through.
     pub(super) dirs: Vec<PathBuf>,
     /// The user a file must belong to, if known: whoever owns Swarmed's data directory.
@@ -74,7 +74,7 @@ impl Discovery {
     /// discovery file, the owner's, if that file names a gRPC port and a token and was written
     /// since the process started: one older was left by an emulator killed before this one
     /// was given its process id, and names that one's gRPC.
-    pub(super) fn read(&self, pid: u32) -> Option<Endpoint> {
+    pub(in crate::devices) fn read(&self, pid: u32) -> Option<Endpoint> {
         let name = format!("pid_{pid}.ini");
         let owned = |file: &PathBuf| {
             let meta = file.metadata().ok();
