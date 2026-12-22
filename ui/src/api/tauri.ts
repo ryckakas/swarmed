@@ -510,7 +510,8 @@ export const tauriApi: Api = {
     deviceKey: (taskId, input) => invoke("device_key", { taskId, input }),
     deviceText: (taskId, text) => invoke("device_text", { taskId, text }),
     deviceWheel: (taskId, input) => invoke("device_wheel", { taskId, input }),
-    onDeviceEvent: (listener) => listen<DeviceEvent>("device", (event) => listener(event.payload)),
+    onDeviceEvent: (listener) =>
+        listen<DeviceEvent>("device-event", (event) => listener(event.payload)),
     browserSites: () => invoke<BrowserSite[]>("browser_sites"),
     browserSiteAdd: (host, allowed, projectId, taskId) =>
         invoke<BrowserSite>("browser_site_add", { host, allowed, projectId, taskId }),
