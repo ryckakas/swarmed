@@ -1991,6 +1991,13 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["notify_sound"] = json!("default");
     expected["browser_sites"] = json!("open");
     expected["browser_local_network"] = json!("ask");
+    expected["ios_device_type"] = json!("");
+    expected["ios_runtime"] = json!("");
+    expected["android_avd"] = json!("");
+    expected["android_sdk"] = json!("");
+    expected["max_devices"] = json!(2);
+    expected["device_idle_minutes"] = json!(30);
+    expected["android_quick_boot"] = json!(false);
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
@@ -4893,6 +4900,132 @@ fn the_ui_can_open_a_tasks_browser_show_and_drive_a_tab_and_stop_it() {
     assert_eq!(app.ok("browser_state", which.clone())["running"], false);
     let gone = app.invoke("browser_text", json!({ "taskId": task_id, "text": "late" }));
     assert!(gone.is_err(), "nothing runs to type into");
+}
+
+/// The stand-ins of the core's device tests, beside each other in a folder of their own.
+struct DeviceKit {
+    /// `xcrun` and `open`, and what they keep and write.
+    tools: std::path::PathBuf,
+    /// The Android SDK, with the emulator and `adb`.
+    sdk: std::path::PathBuf,
+    /// The user's own Android virtual devices: `Pixel_9`.
+    avds: std::path::PathBuf,
+}
+
+/// Installs the stand-ins for `xcrun simctl`, `open`, the Android emulator and `adb` in `root`,
+/// with one AVD of the user's own, `Pixel_9`, to copy a task's from.
+fn stand_in_devices(root: &Path) -> DeviceKit {
+    let kit = DeviceKit {
+        tools: root.join("tools"),
+        sdk: root.join("sdk"),
+        avds: root.join("avd"),
+    };
+    let avd = kit.avds.join("Pixel_9.avd");
+    let emulators = kit.sdk.join("emulator");
+    let platform_tools = kit.sdk.join("platform-tools");
+    for folder in [&kit.tools, &emulators, &platform_tools, &avd] {
+        std::fs::create_dir_all(folder).expect("test setup");
+    }
+    let xcrun = include_str!("../../core/tests/fixtures/fake_xcrun.py");
+    executable(&kit.tools.join("xcrun"), xcrun);
+    let open = include_str!("../../core/tests/fixtures/fake_open.py");
+    executable(&kit.tools.join("open"), open);
+    let emulator = include_str!("../../core/tests/fixtures/fake_emulator.py");
+    executable(&emulators.join("emulator"), emulator);
+    let adb = include_str!("../../core/tests/fixtures/fake_adb.py");
+    executable(&platform_tools.join("adb"), adb);
+    let ini = format!(
+        "avd.ini.encoding=UTF-8\npath={}\npath.rel=avd/Pixel_9.avd\ntarget=android-36\n",
+        avd.display()
+    );
+    std::fs::write(kit.avds.join("Pixel_9.ini"), ini).expect("test setup");
+    let config = "AvdId=Pixel_9\navd.ini.displayname=Pixel 9\nhw.ramSize=4096\n\
+                  image.sysdir.1=system-images/android-36/google_apis/arm64-v8a/\n";
+    std::fs::write(avd.join("config.ini"), config).expect("test setup");
+    kit
+}
+
+/// The iPhone the stand-in `simctl` offers, picked for the tasks.
+const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
+
+/// What the settings can pick from, as the stand-ins list it.
+fn device_choices_listed(app: &App, kit: &DeviceKit) {
+    let choices = app.ok("device_choices", json!({}));
+    let types = choices["ios"]["device_types"].as_array().expect("a list");
+    assert!(types.iter().any(|kind| kind["id"] == IPHONE), "{choices}");
+    assert_eq!(choices["android"]["avds"], json!(["Pixel_9"]), "{choices}");
+    assert_eq!(choices["android"]["sdk"], json!(kit.sdk));
+    let missing = (&choices["ios_missing"], &choices["android_missing"]);
+    assert_eq!(missing, (&Value::Null, &Value::Null), "{choices}");
+}
+
+#[test]
+fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
+    let stand = TempDir::new().expect("temp dir");
+    let kit = stand_in_devices(&stand.path().canonicalize().expect("temp dir resolves"));
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_tool_dirs(vec![kit.tools.clone()]);
+        core.set_android_avd_home(kit.avds.clone());
+    });
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let task_id = app.ok("overview", json!({}))[0]["tasks"][0]["id"].clone();
+    let ios = json!({ "taskId": task_id, "platform": "ios" });
+    let android = json!({ "taskId": task_id, "platform": "android" });
+    // Nothing picked yet: no device, and why.
+    let refused = app.invoke("device_open", ios.clone());
+    assert!(says(
+        &refused.expect_err("none picked"),
+        "pick one in Settings"
+    ));
+    let picked = json!({ "settings": {
+        "ios_device_type": IPHONE, "android_avd": "Pixel_9", "android_sdk": kit.sdk,
+    } });
+    app.ok("set_settings", picked);
+    device_choices_listed(&app, &kit);
+
+    let before = app.ok("device_state", ios.clone());
+    let said = (&before["made"], &before["running"], &before["id"]);
+    assert_eq!(
+        said,
+        (&json!(false), &json!(false), &Value::Null),
+        "{before}"
+    );
+    let opened = app.ok("device_open", ios.clone());
+    let said = (&opened["platform"], &opened["running"], &opened["ready"]);
+    assert_eq!(
+        said,
+        (&json!("ios"), &json!(true), &json!(true)),
+        "{opened}"
+    );
+    assert_eq!(opened["name"], "demo/one (Swarmed)");
+    assert!(opened["id"].as_str().is_some_and(|udid| !udid.is_empty()));
+    assert_eq!(app.ok("device_state", ios.clone()), opened);
+    let marks = || app.ok("overview", json!({}))[0]["tasks"][0]["devices"].clone();
+    assert_eq!(marks(), json!([{ "platform": "ios", "ready": true }]));
+
+    let opened = app.ok("device_open", android.clone());
+    let serial = opened["id"].as_str().unwrap_or_default();
+    assert!(serial.starts_with("emulator-"), "{opened}");
+    let both = json!([
+        { "platform": "ios", "ready": true },
+        { "platform": "android", "ready": true },
+    ]);
+    assert_eq!(marks(), both);
+
+    for platform in [&ios, &android] {
+        assert_eq!(app.ok("device_stop", platform.clone()), Value::Null);
+        let stopped = app.ok("device_state", platform.clone());
+        let said = (&stopped["made"], &stopped["running"]);
+        assert_eq!(said, (&json!(true), &json!(false)), "{stopped}");
+    }
+    assert_eq!(marks(), json!([]));
+    let unknown = json!({ "taskId": task_id, "platform": "windows" });
+    assert!(
+        app.invoke("device_state", unknown).is_err(),
+        "no such platform"
+    );
 }
 
 #[test]

@@ -404,6 +404,19 @@ impl Paths {
         folders
     }
 
+    /// The folder that holds every task's devices, one each (`devices.rs`).
+    #[must_use]
+    pub fn devices_root(&self) -> PathBuf {
+        self.data_dir.join("devices")
+    }
+
+    /// The folder of the devices of the task with id `task`: which simulator is its own, and
+    /// its Android virtual device with what the emulator writes of it. What goes with the task.
+    #[must_use]
+    pub fn device(&self, task: i64) -> PathBuf {
+        self.devices_root().join(task.to_string())
+    }
+
     /// The worktree directory of `task` in `project`.
     #[must_use]
     pub fn worktree(&self, project: &str, task: &str) -> PathBuf {

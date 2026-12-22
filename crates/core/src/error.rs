@@ -341,6 +341,14 @@ pub enum Error {
         most = crate::FIX_LIMITS.end()
     )]
     FixesPerHourOutOfRange(u32),
+    /// A number of tasks' devices that may run at once outside what the settings take
+    /// ([`DEVICE_LIMITS`](crate::DEVICE_LIMITS)).
+    #[error(
+        "how many tasks' devices may run at once is from {fewest} to {most}, not {0}",
+        fewest = crate::DEVICE_LIMITS.start(),
+        most = crate::DEVICE_LIMITS.end()
+    )]
+    DevicesOutOfRange(usize),
     /// A role's default model in the settings that none of the agents offers.
     #[error(
         "no agent offers the model `{model}` chosen for the {role}'s sessions; the models \
@@ -755,6 +763,17 @@ pub enum Error {
     /// The task's browser does not run, or runs where this Swarmed is not connected to it.
     #[error("the browser of `{0}` is not running: open it first")]
     BrowserNotRunning(String),
+    /// A task's iOS Simulator or Android emulator could not do what was asked; the tools' own
+    /// words where they gave any (`devices.rs`).
+    #[error("the {platform} device of `{task}`: {reason}")]
+    Device {
+        /// The task whose device it is.
+        task: String,
+        /// Which of the task's devices.
+        platform: crate::DevicePlatform,
+        /// Why not.
+        reason: String,
+    },
     /// A site for the browser's lists cannot be kept as written; says why, and what to write
     /// instead (`browser/sites.rs`).
     #[error("{0}")]

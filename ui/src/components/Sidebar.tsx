@@ -16,10 +16,11 @@ import {
     snoozeSession,
 } from "../actions";
 import { api } from "../api";
-import type { CloudTask, Mark, Project, Session, Task } from "../api/types";
+import type { CloudTask, DeviceMark, Mark, Project, Session, Task } from "../api/types";
 import { sessionForBrowser } from "../browser";
 import { CHATS, chatsOf, placesOf, repositoriesOf } from "../chats";
 import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from "../cloud";
+import { badgeLabel, marksInOrder } from "../devices";
 import { taskTooltip } from "../environments";
 import {
     GROUP_MEMBERS_AT_LEAST,
@@ -80,6 +81,7 @@ import {
     GroupIcon,
     PlusIcon,
     PlusMinusIcon,
+    RunningDeviceIcon,
     SettingsIcon,
     SnoozeIcon,
     TerminalIcon,
@@ -664,9 +666,9 @@ function TaskGroup({
 /**
  * What a task's row shows by itself, the least lasting first: a note that holds something, which
  * a narrow sidebar leaves to the pointer beside the badges (#500), so that the badges stay put
- * when it comes; the browser's badge while it runs; then, on a member task, the group task it
- * belongs to; then the issue and the pull request, which only a repository's task has; on a
- * group's task, each member's pull request, by its repository.
+ * when it comes; the browser's badge while it runs, and each device's while it runs; then, on a
+ * member task, the group task it belongs to; then the issue and the pull request, which only a
+ * repository's task has; on a group's task, each member's pull request, by its repository.
  */
 function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const repository = kind === "repository";
@@ -674,6 +676,9 @@ function TaskShown({ project, task, kind }: { project: string; task: Task; kind:
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
             <BrowserBadge task={task} />
+            {marksInOrder(task.devices).map((mark) => (
+                <DeviceBadge key={mark.platform} task={task} mark={mark} />
+            ))}
             <MemberBadge task={task} />
             {repository && <IssueBadge project={project} task={task} />}
             {repository && <PullBadge project={project} task={task} />}
@@ -1165,6 +1170,50 @@ function BrowserBadge({ task }: { task: Task }) {
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <TurningGlobeIcon />
             </svg>
+        </button>
+    );
+}
+
+/**
+ * A task's device that runs is marked so, as anything left running is (`devices.rs`): its
+ * platform's phone, a bar filling on its screen while it boots, then a screen that glows. Pressing
+ * the simulator's brings its window forward; the emulator's window is its own, which Swarmed
+ * cannot raise, so its mark only says so, under the pointer.
+ */
+function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
+    const words = useWords();
+    const report = useStore((state) => state.report);
+    const label = badgeLabel(mark, words.terms.task);
+    const icon = (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+            <RunningDeviceIcon platform={mark.platform} ready={mark.ready} />
+        </svg>
+    );
+    if (mark.platform === "android") {
+        return (
+            <span
+                className="issue-badge device-badge"
+                data-platform={mark.platform}
+                data-ready={mark.ready}
+                role="img"
+                title={label}
+                aria-label={label}
+            >
+                {icon}
+            </span>
+        );
+    }
+    return (
+        <button
+            type="button"
+            className="issue-badge device-badge"
+            data-platform={mark.platform}
+            data-ready={mark.ready}
+            title={label}
+            aria-label={label}
+            onClick={() => void api.deviceOpen(task.id, mark.platform).catch(report)}
+        >
+            {icon}
         </button>
     );
 }

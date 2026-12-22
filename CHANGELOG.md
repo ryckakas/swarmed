@@ -15,6 +15,18 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **An iOS Simulator and an Android emulator for each task.** Pick a simulator and an Android
+  virtual device once in Settings → Sessions → Devices, and each task gets its own, made the
+  first time it is started, from the phone in a session's header, by its agents or with
+  `swarmed task device`, in a window of its own. What one task installs never meets another's.
+  Agents are given its id (`SWARMED_IOS_DEVICE`, `ANDROID_SERIAL`) and told to build and test on
+  it and on no other, and XcodeBuildMCP is pointed at the task's simulator. A device is stopped
+  when its task is put away, when Swarmed quits and once unused for a while; at most two run at
+  once unless you change it, and Clean up lists those of tasks that are gone. Android's quick
+  boot is a setting, off by default: about 15 seconds to boot, and nothing lost on a crash.
+
 ## [0.4.37] - 2026-12-21
 
 ### Added

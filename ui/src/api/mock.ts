@@ -41,6 +41,7 @@ import {
     mockRefusal,
     resetToWaitFor,
 } from "./mockContinuation";
+import { devicesApi, MockDevices, SAMPLE_DEVICES } from "./mockDevices";
 import { dictationApi } from "./mockDictation";
 import { openSampleFile, sampleFile, sampleFiles } from "./mockFiles";
 import { SAMPLE_BRANCHES, sampleFind } from "./mockFind";
@@ -155,6 +156,7 @@ import type {
     CloudTask,
     Costs,
     CustomLayout,
+    DevicePlatform,
     Environment,
     EnvironmentChoice,
     ExportFormat,
@@ -241,7 +243,10 @@ import type {
 // it is answered, and `site local` a page on the local network the same way (`mockSites.ts`:
 // with "Ask before agents open a new site" on in the sample, though off by default in the
 // core; turning it off lets what waits through, closing the tab or stopping the browser leaves
-// it gone, and a site on a list goes or fails without asking), `/compact` (or Compact now in the context card,
+// it gone, and a site on a list goes or fails without asking), `device` starts the task's own
+// iOS Simulator with `show_browser` as an agent does, its sidebar mark booting and then
+// booted, and answers with its UDID, and `device android` its Android emulator the same way,
+// or says why it was refused (`mockDevices.ts`), `/compact` (or Compact now in the context card,
 // with what to keep) works about two seconds, the meter moving, then marks the compaction in
 // the transcript and reports less in use, or in a fresh session answers that there are no
 // messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
@@ -418,6 +423,16 @@ import type {
 //   line, `alert` opens a dialog, `refused` fails, and a browser program with `missing` in it
 //   offers to install one. With `browser_display` set to window, a browser started from then
 //   on shows the window panel, and one already running offers to start again in a window.
+// - The tasks' devices (`mockDevices.ts`): `fix-login-redirect`'s iOS Simulator runs, its
+//   sidebar mark glowing, and `shop-142`'s Android emulator boots, its mark's bar filling, until
+//   a minute after the window opens. Both platforms are picked in the sample, so each session's
+//   header offers its task's devices: a start boots for four seconds, marked so, then brings the
+//   simulator's window forward, which the sample has none of. `max_devices` is 3 there, so one
+//   more starts and the next is refused with why. Settings → Sessions → Devices reads what to
+//   pick from for a second and a half, holding the pickers' room; an Android SDK folder with
+//   `missing` in it has no emulator, and one with `bare` stands for a Mac with neither Xcode nor
+//   the SDK, each said in place of its pickers. Clean up lists the devices of `old-checkout`,
+//   and Storage counts the devices' 3.4 GB in Swarmed's own.
 // - Sites agents may open in the tasks' browsers (`mockSites.ts`), in Settings → Sessions →
 //   Browser: github.com and *.npmjs.com allowed and ads.example.net refused everywhere,
 //   *.stripe.com allowed in storefront, auth.example.com in its `fix-login-redirect`, and docs.rs
@@ -865,6 +880,7 @@ function chat(id: number, projectId: number, name: string, sessions: Session[]):
         has_note: false,
         stack: null,
         browser: false,
+        devices: [],
     };
 }
 
@@ -926,6 +942,8 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         tracker_issue: SAMPLE_TRACKER_ISSUES[name] ?? null,
         // The task whose stack runs has its browser running too.
         browser: SAMPLE_STACKS[id] === "running",
+        // Two sample tasks have a device running, one booted and one booting (`mockDevices.ts`).
+        devices: structuredClone(SAMPLE_DEVICES[name] ?? []),
         // One sample task is highlighted, where it is.
         highlight: name === "shop-142" ? "yellow" : null,
     };
@@ -949,6 +967,7 @@ function doneTask(id: number, projectId: number, name: string, sessions: Session
         running: [],
         stack: null,
         browser: false,
+        devices: [],
         done_at: Math.floor(Date.now() / 1000) - PUT_AWAY_AGO,
         done_why: "merged",
     };
@@ -1193,6 +1212,19 @@ const SAMPLE_CLEANUP: Cleanup = {
             unmeasured: false,
         },
     ],
+    devices: [
+        {
+            key: "/data/devices/9",
+            project: "storefront",
+            name: "/data/devices/9",
+            task: "old-checkout",
+            reason: "its task is gone; its iOS Simulator and its Android virtual device go with it, with what was installed on them; the simulator's data is in /Users/you/Library/Developer/CoreSimulator/Devices/0D5C0009-7A3B-4C21-9E8F-1B2C3D4E5F60",
+            bytes: 2_900_000_000,
+            since: NOW_SECONDS - 9 * DAY,
+            at_risk: false,
+            unmeasured: false,
+        },
+    ],
     schedule_images: [
         {
             key: "/data/schedules/41",
@@ -1382,6 +1414,7 @@ const SAMPLE_USAGE: Usage = {
     images_bytes: 2_300_000,
     checkpoints_bytes: 12_600_000,
     browsers_bytes: 61_000_000,
+    devices_bytes: 3_400_000_000,
     repolore_bytes: 212_000_000,
     worktrees: [
         {
@@ -3348,6 +3381,8 @@ class MockAgent {
     browsers: MockBrowsers | null = null;
     /** The lists of sites, and the navigations held on one (`site`). */
     sites: MockSites | null = null;
+    /** The tasks' devices, which `device` starts as an agent's `show_browser` does. */
+    devices: MockDevices | null = null;
     /** What adding the sample group needs (`mockGroups.ts`), once the mock is put together. */
     groups: GroupHost | null = null;
     /** The repositories' secrets, by name (`mockSecrets.ts`). */
@@ -4213,6 +4248,8 @@ class MockAgent {
             site: () =>
                 this.visitSite(id, "https://docs.example.com/guide/install?from=readme", done),
             "site local": () => this.visitSite(id, "http://192.168.1.20/admin", done),
+            device: () => this.startDevice(id, "ios", done),
+            "device android": () => this.startDevice(id, "android", done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
@@ -4769,6 +4806,43 @@ class MockAgent {
                 this.later(id, done, "idle", 2);
             },
         });
+    }
+
+    /**
+     * Starts the task's own device as an agent does with `show_browser` and `device`
+     * (`mockDevices.ts`): the sidebar marks it booting, then booted, and the call returns once
+     * it has, with its id; or with why it could not start, which the agent says.
+     */
+    private startDevice(id: number, platform: DevicePlatform, done: AgentEvent) {
+        const task = (this.configure(id, {}) as Session).task_id;
+        const call = `device-${this.nextId++}`;
+        const name = "mcp__swarmed__show_browser";
+        this.later(
+            id,
+            { type: "tool_use", id: call, name, input: { device: platform } },
+            "working",
+        );
+        const answered = (said: string, failed: boolean) => {
+            const result: AgentEvent = {
+                type: "tool_result",
+                tool_use_id: call,
+                content: said,
+                is_error: failed,
+            };
+            this.publish(id, result, "working");
+            const text = failed
+                ? "The device did not start, so I'll go on without it."
+                : "The app builds and launches on the task's own device.";
+            this.later(id, { type: "text", text }, "working");
+            this.later(id, done, "idle", 2);
+        };
+        setTimeout(() => {
+            const started = this.devices?.forAgent(task, platform);
+            started?.then(
+                (said) => answered(said, false),
+                (error: unknown) => answered(String(error), true),
+            );
+        }, PACE * 2);
     }
 
     /** What a browser tool did, as its call's result: what it says, or why it could not. */
@@ -6105,6 +6179,14 @@ export function createMockApi(): Api {
         // On in the sample, though off by default in the core, so that `site` asks.
         browser_sites: "ask",
         browser_local_network: "ask",
+        ios_device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro",
+        ios_runtime: "",
+        android_avd: "Pixel_9_API_36",
+        android_sdk: "",
+        android_quick_boot: false,
+        // One more than the two that run in the sample, so one start goes and the next is refused.
+        max_devices: 3,
+        device_idle_minutes: 30,
         voice_input: true,
         voice_language: "",
     };
@@ -6124,6 +6206,12 @@ export function createMockApi(): Api {
     agent.sites = sites;
     const browsers = new MockBrowsers(browserHost);
     agent.browsers = browsers;
+    const devices = new MockDevices({
+        projects: () => agent.projects,
+        settings: () => settings,
+        announce: (event) => agent.announce(event),
+    });
+    agent.devices = devices;
     /** The message session `id` is sent for `text` with what is attached, as the core composes it. */
     const composed = (id: number, text: string, attached: Sent) => {
         const { files, sessions, github, elements } = attached;
@@ -6284,6 +6372,7 @@ export function createMockApi(): Api {
             fork: (id, after) => sampleFork(agent, tasks(), id, null, undefined, after),
         }),
         ...browserApi(browsers, browserHost),
+        ...devicesApi(devices),
         ...sitesApi(sites),
         ...putAway,
         // A member task goes away and comes back only with its group's task (`mockGroups.ts`).

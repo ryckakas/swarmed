@@ -82,7 +82,7 @@ mod input;
 mod pace;
 mod page;
 mod pick;
-mod process;
+pub(crate) mod process;
 mod reopen;
 mod servers;
 pub(crate) mod sites;
@@ -1473,11 +1473,18 @@ enum Absent {
 /// Waits until no other Swarmed is starting the task's Chrome, whose record is `record`, and
 /// holds that place; `None` if the other took too long.
 async fn start_lock(record: &Path) -> std::io::Result<Option<File>> {
-    if let Some(folder) = record.parent() {
+    lock_within(&record.with_extension("lock"), START_WAIT).await
+}
+
+/// Waits up to `wait` until no other process holds the lock on the file at `path`, and holds
+/// it; `None` if the other held it too long. A task's device is started under one the same way
+/// (`devices.rs`).
+pub(crate) async fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+    if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let file = File::create(record.with_extension("lock"))?;
-    let until = Instant::now() + START_WAIT;
+    let file = File::create(path)?;
+    let until = Instant::now() + wait;
     loop {
         if holds(&file)? {
             return Ok(Some(file));
@@ -1490,7 +1497,7 @@ async fn start_lock(record: &Path) -> std::io::Result<Option<File>> {
 }
 
 /// Whether this process holds the lock on `file` now, taking it if it is free.
-fn holds(file: &File) -> std::io::Result<bool> {
+pub(crate) fn holds(file: &File) -> std::io::Result<bool> {
     match file.try_lock() {
         Ok(()) => Ok(true),
         Err(TryLockError::WouldBlock) => Ok(false),

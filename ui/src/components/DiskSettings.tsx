@@ -194,10 +194,12 @@ function DiskFigures({ usage }: { usage: Usage }) {
     );
 }
 
-/** What Swarmed's own holds, in a few words: repolore only where it takes room. */
+/** What Swarmed's own holds, in a few words: devices and repolore only where they take room. */
 function ownDetail(usage: Usage): string {
     const parts = ["conversations", "checkpoints", "browsers", "images", "notes"];
-    return (usage.repolore_bytes > 0 ? [...parts, "repolore"] : parts).join(", ");
+    const devices = usage.devices_bytes > 0 ? ["devices"] : [];
+    const repolore = usage.repolore_bytes > 0 ? ["repolore"] : [];
+    return [...parts, ...devices, ...repolore].join(", ");
 }
 
 /**
@@ -270,6 +272,11 @@ function KeptFigures({ usage }: { usage: Usage }) {
         ["Checkpoints", `what each ${words.turn.toLowerCase()} changed`, usage.checkpoints_bytes],
         ["Browsers", `each ${words.terms.task}'s own Chrome`, usage.browsers_bytes],
     ];
+    // Only where a task has had one: most never run a simulator or an emulator.
+    if (usage.devices_bytes > 0) {
+        const detail = `each ${words.terms.task}'s own simulator and emulator`;
+        figures.push(["Devices", detail, usage.devices_bytes]);
+    }
     if (usage.repolore_bytes > 0) {
         figures.push(["repolore", "the built-in's settings and index", usage.repolore_bytes]);
     }

@@ -54,6 +54,7 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth, Effort, Supervision};
 use crate::chats::CHATS;
 use crate::cloud::{CloudOrigin, CloudProvider};
+use crate::devices::agents as device_agents;
 use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
@@ -1371,6 +1372,10 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
     let arguments = request.get("arguments").unwrap_or(&Value::Null);
     let called = match tool {
         DELEGATE_TO_CLOUD => core.peer_delegate(from, arguments).await,
+        // With `device`, the task's simulator or emulator instead (`devices/agents.rs`).
+        SHOW_BROWSER if device_agents::asked(arguments) => {
+            core.device_show_for(from, arguments).await
+        }
         SHOW_BROWSER => core.browser_show_for(from, arguments).await,
         START_TASK => core.peer_start_task_said(from, arguments).await,
         // Its terminal and the tasks that follow it run in this process, and need the core.

@@ -14,6 +14,7 @@ export const CLEANUP_KINDS: CleanupKind[] = [
     "snapshots",
     "checkpoints",
     "browsers",
+    "devices",
     "schedule_images",
 ];
 
@@ -81,6 +82,13 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
                 detail: "what was signed in to there",
                 title: `Delete the browsers of removed ${tasks}?`,
                 what: `Each held the cookies, logins, downloads and cache of a ${task}'s own Chrome. Their ${tasks} are gone, so nothing opens them any more. ${FOR_GOOD}`,
+            };
+        case "devices":
+            return {
+                label: `Devices of removed ${tasks}`,
+                detail: "their simulators and emulators",
+                title: `Delete the devices of removed ${tasks}?`,
+                what: `Each is a ${task}'s own iOS Simulator or Android virtual device, with the apps and data installed on it. Their ${tasks} are gone, so nothing starts them any more; one still running is stopped first. ${FOR_GOOD}`,
             };
         case "schedule_images":
             return {
@@ -435,6 +443,7 @@ export function itemTitle(kind: CleanupKind, item: CleanupItem): string {
         case "snapshots":
             return `${item.project} / ${item.name}`;
         case "checkpoints":
+        case "devices":
             return item.task === null ? item.name : `${item.project} / ${item.task}`;
         default:
             return item.name;
@@ -468,13 +477,14 @@ const SINCE: Record<CleanupKind, string> = {
     snapshots: "taken",
     checkpoints: "changed",
     browsers: "changed",
+    devices: "changed",
     schedule_images: "kept",
 };
 
 /** The task an item was, or was taken from. */
 function origin(kind: CleanupKind, item: CleanupItem): string | null {
     // Those named by their task in their title say it there.
-    const named: CleanupKind[] = ["put_away", "removed", "checkpoints", "browsers"];
+    const named: CleanupKind[] = ["put_away", "removed", "checkpoints", "browsers", "devices"];
     if (item.task === null || named.includes(kind)) {
         return null;
     }

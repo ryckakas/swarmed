@@ -8,15 +8,19 @@
 //!   elsewhere what the window shows. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
 //!   line's script, hiding tool calls, adding or removing a schedule or a watch, where a
-//!   repository's issues are read from, and how notices notify: each kind's level, the sound
-//!   and a repository's mute (listing any of them is done at once). These outlive the
+//!   repository's issues are read from, how notices notify: each kind's level, the sound
+//!   and a repository's mute, and which iOS Simulator and Android virtual device tasks' own
+//!   devices are made from (`ios_device_type`, `ios_runtime`, `android_avd`,
+//!   `configure/devices.rs`); listing any of them is done at once. These outlive the
 //!   session: a rule is given to every agent from then on, a command runs later, a schedule
 //!   starts agent work unattended later (`schedules.rs`), a watch starts it on text a stranger
 //!   wrote on GitHub (`watches.rs`), an issue source chooses which of the user's sign-ins
 //!   (`gh`, Linear, Atlassian) Swarmed reads with for the repository (`configure/issues.rs`),
 //!   with tool calls hidden no conversation shows what its agent does, and what notifies
 //!   decides what the user hears of agents' work (`configure/notifying.rs`): quietened, a
-//!   request an agent is about to make goes unheard. An agent that read something hostile on
+//!   request an agent is about to make goes unheard, and a device picked boots a simulator or
+//!   an emulator of gigabytes on the user's machine, made in their own set of simulators, for
+//!   every task an agent asks one for. An agent that read something hostile on
 //!   a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
 //!   permissions are. A repository's secret is proposed too, though it holds a value
@@ -63,7 +67,15 @@
 //!   on no list is asked about (`browser_sites`), whether one on the local network is
 //!   (`browser_local_network`), and the lists of sites allowed and refused
 //!   (`browser/sites.rs`). Allowing a site widens what an agent may do, and an agent that read
-//!   a hostile page would ask for exactly that. The
+//!   a hostile page would ask for exactly that. Nor how many tasks' devices may run at once
+//!   (`max_devices`) or how long an unused one is left running (`device_idle_minutes`,
+//!   `devices.rs`): they cap what runs, and so what agents use of the machine, as
+//!   `max_workers` caps how many agents run, and an agent must not raise its own ceiling. Nor
+//!   where the Android SDK is (`android_sdk`): it names the programs Swarmed runs for the
+//!   emulator, as `browser_program` names the browser, which is out of reach too. Nor whether
+//!   a task's emulator keeps a quick-boot snapshot (`android_quick_boot`): it decides what
+//!   Swarmed keeps on disk, some 4 GB a task, and whether a crash loses what a task wrote
+//!   since its emulator last stopped cleanly, which is the user's call. The
 //!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.
@@ -93,6 +105,7 @@ use crate::{
     TaskSetup, Template, lock,
 };
 
+mod devices;
 mod issues;
 mod notifying;
 mod secret;
@@ -156,6 +169,8 @@ enum Change {
     },
     /// How notices notify: kinds' levels, the sound, the session's repository's mute.
     Notify(notifying::Notifying),
+    /// What tasks' own devices are made from.
+    DevicesPick(devices::Picks),
 }
 
 /// How the button of an action that runs a command is said to run it.
@@ -186,6 +201,7 @@ impl Change {
             Self::SecretSave { .. } | Self::SecretRemove { .. } => "secret",
             Self::IssueSourceSet { .. } => "issues",
             Self::Notify(_) => "notifications",
+            Self::DevicesPick(_) => "devices",
         }
     }
 
@@ -243,6 +259,7 @@ impl Change {
                 project, source, ..
             } => format!("Read the issues of {project} from {}?", source.said()),
             Self::Notify(notifying) => notifying.title(),
+            Self::DevicesPick(picks) => picks.title(),
         }
     }
 
@@ -280,6 +297,7 @@ impl Change {
             ),
             Self::IssueSourceSet { was, source, .. } => Self::issue_source_detail(was, source),
             Self::Notify(notifying) => notifying.detail(),
+            Self::DevicesPick(picks) => picks.detail(),
         }
     }
 }
@@ -473,6 +491,7 @@ impl Core {
                 project, source, ..
             } => self.issue_source_set(project, source).map(drop),
             Change::Notify(notifying) => self.notify_apply(notifying),
+            Change::DevicesPick(picks) => self.devices_apply(picks),
         }
     }
 
@@ -952,16 +971,18 @@ impl Core {
             "secret" => self.configure_secret(from, op, &asked),
             "issues" => self.configure_issues(from, op, &asked),
             "notifications" => self.configure_notifications(from, op, &asked),
+            "devices" => self.configure_devices(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule, watch, secret, issues, notifications. \
-                 API keys, MCP servers, sign-ins, permissions, notes, voice input, how many \
-                 sessions may work for one, the roles' models, efforts and modes and the user's \
-                 own stylesheet cannot be changed by an agent.",
+                 terminal, environment, schedule, watch, secret, issues, notifications, \
+                 devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
+                 many devices run at once, how long they are left unused, the Android SDK and \
+                 its quick boot, how many sessions may work for one, the roles' models, \
+                 efforts and modes and the user's own stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.

@@ -30,6 +30,8 @@ import type {
     ConsoleLine,
     Costs,
     Descendant,
+    DeviceChoices,
+    DeviceState,
     DictationEvent,
     Environment,
     ExportFormat,
@@ -497,6 +499,10 @@ export const tauriApi: Api = {
     sessionElements: (id, numbers) => invoke<PickedElement[]>("session_elements", { id, numbers }),
     onBrowserEvent: (listener) =>
         listen<BrowserEvent>("browser-event", (event) => listener(event.payload)),
+    deviceChoices: () => invoke<DeviceChoices>("device_choices"),
+    deviceState: (taskId, platform) => invoke<DeviceState>("device_state", { taskId, platform }),
+    deviceOpen: (taskId, platform) => invoke<DeviceState>("device_open", { taskId, platform }),
+    deviceStop: (taskId, platform) => invoke("device_stop", { taskId, platform }),
     browserSites: () => invoke<BrowserSite[]>("browser_sites"),
     browserSiteAdd: (host, allowed, projectId, taskId) =>
         invoke<BrowserSite>("browser_site_add", { host, allowed, projectId, taskId }),

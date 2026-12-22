@@ -29,6 +29,7 @@ use crate::checkpoints;
 use crate::commands::SlashCommand;
 use crate::compacting;
 use crate::continuation;
+use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
 use crate::fork;
 use crate::git::Head;
@@ -490,6 +491,8 @@ const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model
 struct Guided<'a> {
     /// The task's browser, when the session has an address of it.
     browser: Option<&'a AgentBrowser>,
+    /// The task's devices, for a task that is no chat (`devices/agents.rs`).
+    devices: Option<&'a AgentDevices>,
     /// What the session is for and who works with it, when either is anything (`roles.rs`).
     team: Option<&'a str>,
     /// The session an interactive helper works for (`helpers.rs`); `None` for any other.
@@ -1589,6 +1592,9 @@ impl Core {
         // The user's own browser servers act on the task's browser, through the session's
         // address, which its agent and what it runs also find in a variable.
         let browser = self.browser_for_agent((&session, &claude), &task, &mut mcp_servers);
+        // Its simulator servers use the task's simulator, once it is made.
+        let devices =
+            self.devices_for_agent((&session, &claude), (&task, &settings), &mut mcp_servers);
         mcp_servers.extend(self.own_tools(session.id, spool));
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
         let env = self.agent_env(&session, &task, endpoint)?;
@@ -1606,6 +1612,7 @@ impl Core {
         let copied = outside::copy_guidance(taken_in.as_ref(), &task.worktree_path, chat);
         let told = Guided {
             browser: browser.as_ref(),
+            devices: devices.as_ref(),
             team: team.as_deref(),
             helper_of: session.parent.filter(|_| session.interactive),
             copied: copied.as_deref(),
@@ -1641,9 +1648,11 @@ impl Core {
 
     /// The variables the agent of `session`, which works in `task`, is started with: the stored
     /// API keys (not for Claude Code, which has its own sign-in), what the task's environment
-    /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is
-    /// and `browser`, the address of the task's browser. No secret takes the place of those
-    /// two: a secret's name never starts with `SWARMED_`.
+    /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is,
+    /// the task's devices already made (`devices/agents.rs`) and `browser`, the address of the
+    /// task's browser. No secret takes the place of the session or the browser: a secret's
+    /// name never starts with `SWARMED_`. The devices' take the place of any variable or secret
+    /// of their names (`ANDROID_SERIAL` is `adb`'s own), so that nothing names another device.
     fn agent_env(
         &self,
         session: &Session,
@@ -1668,6 +1677,10 @@ impl Core {
         if !self.is_chat(task) {
             env.0
                 .push((SESSION_ENV.to_string(), session.id.to_string()));
+            let devices = device_agents::env(&self.device_ids(task.id));
+            env.0
+                .retain(|(name, _)| devices.iter().all(|(device, _)| device != name));
+            env.0.extend(devices);
         }
         if let Some(browser) = browser {
             env.0
@@ -1708,8 +1721,9 @@ impl Core {
     /// it has neither; where a conversation it took in as a copy began (`outside.rs`); about
     /// the other sessions, when there is a tool server to reach them through; its role, and who
     /// of the others works with it; about the task's browser, when the session has an address
-    /// of it; about showing views, when the user has those switched on; and about interactive
-    /// helpers, being one or able to start one (`helpers.rs`).
+    /// of it; about the task's devices, for each platform the settings pick one for; about
+    /// showing views, when the user has those switched on; and about interactive helpers,
+    /// being one or able to start one (`helpers.rs`).
     fn guidance(
         &self,
         settings: &Settings,
@@ -1719,6 +1733,7 @@ impl Core {
     ) -> Result<String> {
         let Guided {
             browser,
+            devices,
             team,
             helper_of,
             copied,
@@ -1735,6 +1750,7 @@ impl Core {
         let helpers = self.helpers_guidance(agent, helper_of, settings.claude_artifacts);
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
         let browser = browser.map(|browser| browser::instructions(browser, settings.browser_sites));
+        let devices = devices.and_then(device_agents::instructions);
         let parts = [
             rules.as_deref(),
             Some(branch.as_str()),
@@ -1744,6 +1760,7 @@ impl Core {
             helpers.as_deref(),
             skills.as_deref(),
             browser.as_deref(),
+            devices.as_deref(),
             views,
         ];
         let parts: Vec<&str> = parts.into_iter().flatten().collect();

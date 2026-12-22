@@ -27,8 +27,8 @@ use std::sync::Arc;
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
     BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
-    follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
-    follow_watches, serve_tools,
+    follow_browsers, follow_devices, follow_others, follow_pulls, follow_put_away, follow_resets,
+    follow_schedules, follow_watches, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
@@ -334,8 +334,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::session_send_now, commands::session_message_now, commands::session_tell_now,
         commands::session_allow, commands::session_answer, commands::session_command_answer, commands::session_deny, commands::session_interrupt,
         commands::session_stop_background, commands::session_send_to_background,
-        commands::task_background,
-        commands::session_background_output,
+        commands::task_background, commands::session_background_output,
         commands::session_configure, commands::slash_commands,
         commands::view_put, commands::view_open, commands::app_put, commands::session_app_call,
         commands::terminal_open,
@@ -359,7 +358,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::browser_dialog, commands::browser_console, commands::browser_sites,
         commands::browser_site_add, commands::browser_site_remove, commands::browser_site_answer,
         commands::browser_pick, commands::browser_pick_end, commands::session_elements,
-        commands::session_window_open, commands::session_window_forward,
+        commands::device_choices, commands::device_state, commands::device_open,
+        commands::device_stop, commands::session_window_open, commands::session_window_forward,
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
         commands::session_windows, commands::dictation_available, commands::dictation_languages,
         commands::dictation_start, commands::dictation_stop,
@@ -434,6 +434,7 @@ fn main() {
     let pulling = Arc::downgrade(&core);
     let tidying = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
+    let devicing = Arc::downgrade(&core);
     let inboxing = Arc::downgrade(&core);
     let bus = core.subscribe();
     let terminals = core.subscribe_terminals();
@@ -480,6 +481,9 @@ fn main() {
             // The tasks' browsers that sat unused are stopped. Only the first Swarmed on the data
             // does this.
             drop(tauri::async_runtime::spawn(follow_browsers(browsing)));
+            // The tasks' devices that sat unused, or whose task is gone, are stopped. Only the
+            // first Swarmed on the data does this.
+            drop(tauri::async_runtime::spawn(follow_devices(devicing)));
             drop(tauri::async_runtime::spawn(forward_browsers(
                 browsers,
                 app.handle().clone(),

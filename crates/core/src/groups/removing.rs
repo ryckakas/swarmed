@@ -83,8 +83,9 @@ impl Core {
             .await
             .into_iter()
             .collect();
-        // Stopped now, its profile deleted once the task is gone, as a chat's.
+        // Stopped now, its profile and devices deleted once the task is gone, as a chat's.
         notes.extend(self.stop_browser(task.id).await);
+        notes.extend(self.stop_devices(task.id).await);
         let folder = &task.worktree_path;
         if folder.exists() {
             notes.extend(leftovers::end_in(folder, sink).await);
@@ -98,6 +99,7 @@ impl Core {
         self.schedules_forgotten(task.id)?;
         self.watches_forgotten(task.id)?;
         notes.extend(self.browser_forget(task.id).await);
+        notes.extend(self.device_forget(task.id).await);
         self.forget_note(&group.name, &task.name)?;
         self.forget_setup_files(task.id);
         // Its checkpoints of every member's worktree, as a task's go (`tasks.rs`).

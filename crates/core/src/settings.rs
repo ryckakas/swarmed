@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent::{Effort, Supervision};
 use crate::browser::MAX_IDLE_MINUTES;
+use crate::devices::{DEVICE_LIMITS, DEVICES_AT_ONCE};
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::notices::NoticeKind;
@@ -204,6 +205,45 @@ pub struct Settings {
     /// is, or allowed, while `browser_sites` asks. Not reachable through `configure`, not even
     /// as a proposal, as `browser_sites`.
     pub browser_local_network: LocalNetwork,
+    /// The kind of iOS Simulator a task's own is made as, by its device type's identifier, such
+    /// as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`; empty for no iOS device
+    /// (`devices.rs`). A task's simulator stays what it was made as. Proposed through
+    /// `configure`, never made at once (`configure/devices.rs`): it decides what boots on the
+    /// user's machine, and what every agent of a task is given.
+    pub ios_device_type: String,
+    /// The iOS runtime a task's simulator is made on, by its identifier; empty for the newest
+    /// one installed. Proposed through `configure`, as `ios_device_type`.
+    pub ios_runtime: String,
+    /// The Android virtual device a task's own is copied from, by the name the emulator lists
+    /// it under (`emulator -list-avds`); empty for no Android device. Proposed through
+    /// `configure`, as `ios_device_type`.
+    pub android_avd: String,
+    /// The folder of the Android SDK whose emulator and `adb` run the tasks' devices; empty to
+    /// find it: `ANDROID_HOME` or `ANDROID_SDK_ROOT` of the environment Swarmed was started
+    /// with (an app opened from the Finder has none of the shell's variables), then where
+    /// Android Studio puts it. Not reachable through `configure`: it names programs Swarmed
+    /// runs, as `browser_program`.
+    pub android_sdk: String,
+    /// Whether a task's emulator starts from the snapshot it saved as it last closed (quick
+    /// boot), or boots afresh each time (`devices/android.rs`). Off, the default: a start
+    /// takes 11 to 15 seconds, what the task installed and wrote survives even a crash or a
+    /// killed emulator, and a task's device takes about 1.4 GB of disk. On: a start takes 3 to
+    /// 4 seconds, each task's device keeps a snapshot of about 4 GB more (about 5.3 GB in
+    /// all), and after a crash or a kill everything written since it last closed cleanly is
+    /// lost, since loading the snapshot puts its disk back as it was then. A start with it off
+    /// deletes the snapshot the task's device saved while it was on, so that it is never
+    /// loaded later over what was written since. Not reachable through `configure`: it trades
+    /// the user's disk, and what a crash loses.
+    pub android_quick_boot: bool,
+    /// How many tasks' devices may run at once, within [`DEVICE_LIMITS`]: a booted device takes
+    /// gigabytes of memory. Past it a device is not started, and the user is told why. One out
+    /// of range in the file is read as the default, [`DEVICES_AT_ONCE`], and said. Not
+    /// reachable through `configure`: an agent must not raise its own ceiling.
+    pub max_devices: usize,
+    /// How many minutes a task's device may sit unused before it is stopped, up to a day; 0 to
+    /// leave it running until its task is put away or Swarmed quits. Not reachable through
+    /// `configure`: an agent must not keep devices of gigabytes running longer.
+    pub device_idle_minutes: u32,
     /// The hour, 0 to 23, a snooze until tomorrow morning or next Monday wakes a session at
     /// (`snooze.rs`). Not reachable through `configure`.
     pub snooze_morning_hour: u8,
@@ -494,6 +534,13 @@ impl Default for Settings {
             browser_display: BrowserDisplay::Pane,
             browser_sites: BrowserSites::Open,
             browser_local_network: LocalNetwork::Ask,
+            ios_device_type: String::new(),
+            ios_runtime: String::new(),
+            android_avd: String::new(),
+            android_sdk: String::new(),
+            android_quick_boot: false,
+            max_devices: DEVICES_AT_ONCE,
+            device_idle_minutes: 30,
             snooze_morning_hour: 9,
             snooze_evening_hour: 18,
         }
@@ -543,6 +590,7 @@ impl Settings {
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         problems.extend(settings.fixes_at_default_if_out_of_range());
+        problems.extend(settings.devices_at_default_if_out_of_range());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
@@ -604,6 +652,22 @@ impl Settings {
         ))
     }
 
+    /// Puts `max_devices` back at its default if it is out of range, and says so, as
+    /// [`Settings::workers_at_default_if_out_of_range`] does: it is a ceiling the user wrote by
+    /// hand.
+    fn devices_at_default_if_out_of_range(&mut self) -> Option<String> {
+        if DEVICE_LIMITS.contains(&self.max_devices) {
+            return None;
+        }
+        let written = std::mem::replace(&mut self.max_devices, DEVICES_AT_ONCE);
+        Some(format!(
+            "`max_devices` is {written}, but it takes {} to {}, so it is at its default, \
+             {DEVICES_AT_ONCE}.",
+            DEVICE_LIMITS.start(),
+            DEVICE_LIMITS.end()
+        ))
+    }
+
     /// The settings with every value brought into the range the app can show, and the branch
     /// prefix into the form it is kept in.
     fn within_limits(mut self) -> Self {
@@ -613,6 +677,15 @@ impl Settings {
         self.put_away_idle_days = self.put_away_idle_days.clamp(1, MAX_DAYS);
         self.put_away_remove_days = self.put_away_remove_days.min(MAX_DAYS);
         self.browser_idle_minutes = self.browser_idle_minutes.min(MAX_IDLE_MINUTES);
+        self.device_idle_minutes = self.device_idle_minutes.min(MAX_IDLE_MINUTES);
+        for picked in [
+            &mut self.ios_device_type,
+            &mut self.ios_runtime,
+            &mut self.android_avd,
+            &mut self.android_sdk,
+        ] {
+            *picked = picked.trim().to_string();
+        }
         self.snooze_morning_hour = self.snooze_morning_hour.min(LAST_HOUR);
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
@@ -653,8 +726,8 @@ impl Settings {
     /// what the user wrote there is not lost to the defaults that stood in for it.
     ///
     /// Refused, with nothing written, for rules longer than [`MAX_RULES_BYTES`], for a
-    /// `max_workers` out of [`WORKER_LIMITS`] and for a `fix_pull_requests_per_hour` out of
-    /// [`FIX_LIMITS`].
+    /// `max_workers` out of [`WORKER_LIMITS`], for a `fix_pull_requests_per_hour` out of
+    /// [`FIX_LIMITS`] and for a `max_devices` out of [`DEVICE_LIMITS`].
     pub(crate) fn save(&self, path: &Path) -> Result<()> {
         if self.rules.len() > MAX_RULES_BYTES {
             return Err(Error::RulesTooLong(MAX_RULES_BYTES));
@@ -666,6 +739,9 @@ impl Settings {
             return Err(Error::FixesPerHourOutOfRange(
                 self.fix_pull_requests_per_hour,
             ));
+        }
+        if !DEVICE_LIMITS.contains(&self.max_devices) {
+            return Err(Error::DevicesOutOfRange(self.max_devices));
         }
         let mut settings = self.clone().within_limits();
         let roles = std::mem::take(&mut settings.role_defaults);
@@ -1120,6 +1196,13 @@ mod tests {
             browser_display: BrowserDisplay::Window,
             browser_sites: BrowserSites::Ask,
             browser_local_network: LocalNetwork::Allow,
+            ios_device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro".to_string(),
+            ios_runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-0".to_string(),
+            android_avd: "Pixel_9_API_36".to_string(),
+            android_sdk: "/opt/android-sdk".to_string(),
+            android_quick_boot: true,
+            max_devices: 4,
+            device_idle_minutes: 45,
             snooze_morning_hour: 7,
             snooze_evening_hour: 20,
         };
@@ -1671,6 +1754,96 @@ mod tests {
         let (settings, problems) = Settings::read(&path).expect("reads");
         assert_eq!(settings.max_workers, 6);
         assert!(problems[0].contains("`max_workers`"), "{problems:?}");
+    }
+
+    #[test]
+    fn devices_are_two_unless_chosen_and_a_number_out_of_range_is_the_default_said() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert_eq!(
+            (defaults.max_devices, defaults.device_idle_minutes),
+            (2, 30)
+        );
+        assert!(defaults.ios_device_type.is_empty() && defaults.android_avd.is_empty());
+        for (written, read) in [(1, 1), (8, 8)] {
+            std::fs::write(&path, format!("max_devices = {written}")).expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            assert_eq!((settings.max_devices, problems), (read, vec![]));
+        }
+        for written in [0, 9, 64] {
+            std::fs::write(&path, format!("max_devices = {written}\ntheme = \"dark\""))
+                .expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            assert_eq!((settings.max_devices, settings.theme), (2, Theme::Dark));
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].contains(&format!("`max_devices` is {written}")),
+                "{problems:?}"
+            );
+            assert!(problems[0].contains("1 to 8"), "{problems:?}");
+            assert!(problems[0].contains("at its default, 2"), "{problems:?}");
+        }
+        std::fs::write(&path, "max_devices = -1").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(settings.max_devices, 2);
+        assert!(problems[0].contains("`max_devices`"), "{problems:?}");
+        std::fs::write(
+            &path,
+            "device_idle_minutes = 100000\nandroid_avd = \" Pixel \"\n",
+        )
+        .expect("writes");
+        let settings = Settings::load(&path).expect("loads");
+        assert_eq!(settings.device_idle_minutes, MAX_IDLE_MINUTES);
+        assert_eq!(settings.android_avd, "Pixel");
+    }
+
+    #[test]
+    fn an_emulator_boots_afresh_unless_quick_boot_is_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert!(
+            !defaults.android_quick_boot,
+            "a cold boot keeps what a crash would lose"
+        );
+        std::fs::write(&path, "android_quick_boot = true\n").expect("writes");
+        assert!(Settings::load(&path).expect("loads").android_quick_boot);
+        // A value it cannot be costs only its key.
+        std::fs::write(&path, "android_quick_boot = \"yes\"\nmax_devices = 3\n").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            (settings.android_quick_boot, settings.max_devices),
+            (false, 3)
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|said| said.contains("android_quick_boot")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn devices_out_of_range_are_not_saved() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let with = |max_devices| Settings {
+            max_devices,
+            ..Settings::default()
+        };
+        with(3).save(&path).expect("saves");
+        for refused in [0, 9] {
+            assert!(matches!(
+                with(refused).save(&path),
+                Err(Error::DevicesOutOfRange(n)) if n == refused
+            ));
+        }
+        assert_eq!(Settings::load(&path).expect("loads").max_devices, 3);
+        assert_eq!(
+            Error::DevicesOutOfRange(0).to_string(),
+            "how many tasks' devices may run at once is from 1 to 8, not 0"
+        );
     }
 
     #[test]

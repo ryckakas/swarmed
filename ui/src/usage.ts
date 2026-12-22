@@ -79,8 +79,8 @@ export function formatBytes(bytes: number): string {
 
 /**
  * Everything Swarmed keeps on disk: its database, the notes, the sessions' images, the turns'
- * checkpoints, the tasks' browsers, the built-in repolore's folder, every measured worktree,
- * and what is left of removed ones.
+ * checkpoints, the tasks' browsers and devices, the built-in repolore's folder, every measured
+ * worktree, and what is left of removed ones.
  */
 export function totalBytes(usage: Usage): number {
     return ownBytes(usage) + worktreeBytes(usage.worktrees) + usage.removed_bytes;
@@ -94,6 +94,7 @@ export function ownBytes(usage: Usage): number {
         usage.images_bytes +
         usage.checkpoints_bytes +
         usage.browsers_bytes +
+        usage.devices_bytes +
         usage.repolore_bytes
     );
 }

@@ -30,6 +30,7 @@ function measured(worktrees: Usage["worktrees"], removed = 40): Usage {
         images_bytes: 2000,
         checkpoints_bytes: 5,
         browsers_bytes: 300,
+        devices_bytes: 4000,
         repolore_bytes: 7000,
         worktrees,
         removed_bytes: removed,
@@ -49,7 +50,7 @@ describe("formatBytes", () => {
 });
 
 describe("totalBytes", () => {
-    it("adds up the database, the notes, the images, the checkpoints, the browsers, repolore, the measured worktrees and what removals left", () => {
+    it("adds up the database, the notes, the images, the checkpoints, the browsers, the devices, repolore, the measured worktrees and what removals left", () => {
         const worktree = (bytes: number | null) => ({
             project: "p",
             task: "t",
@@ -58,23 +59,29 @@ describe("totalBytes", () => {
             put_away: false,
         });
         const usage = measured([worktree(500), worktree(null)]);
-        expect(totalBytes(usage)).toBe(10_855);
-        expect(ownBytes(usage)).toBe(10_315);
+        expect(totalBytes(usage)).toBe(14_855);
+        expect(ownBytes(usage)).toBe(14_315);
     });
 });
 
 describe("diskParts", () => {
     it("shares what is on disk between the worktrees, what removals left and Swarmed's own", () => {
-        const one = { project: "p", task: "t", path: "/w", bytes: 9645, put_away: false };
+        const one = { project: "p", task: "t", path: "/w", bytes: 5645, put_away: false };
         const parts = diskParts(measured([one], 40));
-        expect(parts.worktrees).toBeCloseTo(9645 / 20_000);
+        expect(parts.worktrees).toBeCloseTo(5645 / 20_000);
         expect(parts.removed).toBeCloseTo(40 / 20_000);
-        expect(parts.own).toBeCloseTo(10_315 / 20_000);
+        expect(parts.own).toBeCloseTo(14_315 / 20_000);
     });
 
     it("shares nothing out of nothing", () => {
         const empty = { ...measured([], 0), database_bytes: 0, notes_bytes: 0, images_bytes: 0 };
-        const none = { ...empty, checkpoints_bytes: 0, browsers_bytes: 0, repolore_bytes: 0 };
+        const none = {
+            ...empty,
+            checkpoints_bytes: 0,
+            browsers_bytes: 0,
+            devices_bytes: 0,
+            repolore_bytes: 0,
+        };
         expect(diskParts(none)).toEqual({ worktrees: 0, removed: 0, own: 0 });
     });
 });

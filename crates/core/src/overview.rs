@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::Core;
 use crate::cloud::CloudTask;
+use crate::devices::DeviceMark;
 use crate::error::Result;
 use crate::pulls::Pull;
 use crate::sessions::Session;
@@ -58,6 +59,9 @@ pub struct TaskOverview {
     /// Whether the task's browser runs (`browser.rs`), here or in another Swarmed. The sidebar
     /// marks it: running work is never hidden.
     pub browser: bool,
+    /// The task's devices that run (`devices.rs`), here or in another Swarmed, read from what is
+    /// written down alone. The sidebar marks them, booting or booted.
+    pub devices: Vec<DeviceMark>,
 }
 
 impl Core {
@@ -98,6 +102,7 @@ impl Core {
                 setting_up: self.setting_up(&task),
                 pull: pulls.remove(&task.id),
                 browser: !task.archived && self.browser_running(task.id),
+                devices: self.devices_of(&task),
                 task,
             }
         };
@@ -135,6 +140,14 @@ impl Core {
         task.url = reach.urls.first().cloned();
         task.urls = reach.urls;
         task.stack = reach.state;
+    }
+
+    /// The task's devices that run; none for a removed task's.
+    fn devices_of(&self, task: &Task) -> Vec<DeviceMark> {
+        if task.archived {
+            return Vec::new();
+        }
+        self.device_marks(task.id)
     }
 
     /// Marks the tasks the user keeps a note on.

@@ -90,6 +90,7 @@ describe("cleanableBytes", () => {
             snapshots: [],
             checkpoints: [],
             browsers: [],
+            devices: [],
             schedule_images: [],
         };
         expect(cleanableBytes(none)).toBe(0);
@@ -199,6 +200,15 @@ describe("items", () => {
         expect(itemTitle("checkpoints", item(store, { project: "" }))).toBe(store);
         const done = item("shop:dark-mode", { name: "/w/shop/dark-mode", task: "dark-mode" });
         expect(itemTitle("put_away", done)).toBe("shop / dark-mode");
+    });
+
+    it("names a removed task's devices by their task where it is known, else by their folder", () => {
+        const folder = "/data/devices/9";
+        const devices = item(folder, { task: "checkout", reason: "its task is gone" });
+        expect(itemTitle("devices", devices)).toBe("shop / checkout");
+        expect(itemTitle("devices", item(folder, { project: "" }))).toBe(folder);
+        const since = { ...devices, since: NOW - 2 * DAY };
+        expect(itemDetail("devices", since, NOW)).toBe("its task is gone · changed 2 days ago");
     });
 
     it("says whose it was, why it is there and since when, and its size apart", () => {
@@ -456,6 +466,7 @@ describe("cleanupLeft", () => {
         snapshots: [],
         checkpoints: [],
         browsers: [],
+        devices: [],
         schedule_images: [],
     };
     const listed: Cleanup = {
@@ -493,6 +504,7 @@ describe("listingAfter", () => {
         snapshots: [],
         checkpoints: [],
         browsers: [],
+        devices: [],
         schedule_images: [],
     };
     const listed: Cleanup = {
@@ -603,6 +615,9 @@ describe("kindWording", () => {
         );
         expect(kindWording("put_away", wordsFor("plain")).label).toBe("Put-away tasks");
         expect(kindWording("put_away", wordsFor("colony")).title).toBe("Remove put-away broods?");
+        expect(kindWording("devices", wordsFor("plain")).title).toBe(
+            "Delete the devices of removed tasks?",
+        );
         const images = kindWording("schedule_images", wordsFor("plain"));
         expect(images.label).toBe("Pasted images of schedules that are gone");
         expect(images.detail).toBe("kept for new tasks never started");

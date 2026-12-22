@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import type { DeviceChoices, DeviceMark } from "./api/types";
+import {
+    avdChoices,
+    badgeLabel,
+    choiceOptions,
+    deviceButtonLabel,
+    deviceMenu,
+    devicesWithin,
+    marksInOrder,
+    menuChoice,
+    missingSaid,
+    pickedPlatforms,
+    platformMissing,
+} from "./devices";
+
+const iosReady: DeviceMark = { platform: "ios", ready: true };
+const iosBooting: DeviceMark = { platform: "ios", ready: false };
+const androidReady: DeviceMark = { platform: "android", ready: true };
+const androidBooting: DeviceMark = { platform: "android", ready: false };
+
+describe("devicesWithin", () => {
+    it("keeps a count typed within what the core takes, rounded", () => {
+        expect(devicesWithin("3")).toBe(3);
+        expect(devicesWithin("4.6")).toBe(5);
+    });
+
+    it("holds a count outside it to its nearest end, since the core refuses one outside", () => {
+        expect(devicesWithin("0")).toBe(1);
+        expect(devicesWithin("-2")).toBe(1);
+        expect(devicesWithin("20")).toBe(8);
+    });
+
+    it("takes the default for nothing, or what is no number", () => {
+        expect(devicesWithin("")).toBe(2);
+        expect(devicesWithin("  ")).toBe(2);
+        expect(devicesWithin("many")).toBe(2);
+    });
+});
+
+describe("pickedPlatforms", () => {
+    it("lists the platforms with a device picked, iOS first", () => {
+        expect(pickedPlatforms({ ios_device_type: "iPhone", android_avd: "Pixel" })).toEqual([
+            "ios",
+            "android",
+        ]);
+        expect(pickedPlatforms({ ios_device_type: "", android_avd: "Pixel" })).toEqual(["android"]);
+    });
+
+    it("lists none where nothing is picked, blanks included", () => {
+        expect(pickedPlatforms({ ios_device_type: " ", android_avd: "" })).toEqual([]);
+    });
+});
+
+describe("marksInOrder", () => {
+    it("puts the simulator before the emulator, whatever order they came in", () => {
+        expect(marksInOrder([androidBooting, iosReady])).toEqual([iosReady, androidBooting]);
+        expect(marksInOrder([])).toEqual([]);
+    });
+});
+
+describe("badgeLabel", () => {
+    it("offers to bring a running simulator's window forward", () => {
+        expect(badgeLabel(iosReady, "task")).toBe(
+            "Its iOS Simulator runs, until it sits unused for a while or the task is put away: bring its window forward",
+        );
+    });
+
+    it("says a booting simulator's window opens once it has booted", () => {
+        expect(badgeLabel(iosBooting, "task")).toBe(
+            "Its iOS Simulator is booting: its window opens once it has booted",
+        );
+    });
+
+    it("says the emulator's window is its own, never offering to bring it forward", () => {
+        for (const mark of [androidReady, androidBooting]) {
+            const label = badgeLabel(mark, "hive");
+            expect(label).toContain("its window is the emulator's own");
+            expect(label).not.toContain(": bring");
+        }
+        expect(badgeLabel(androidReady, "hive")).toContain("the hive is put away");
+        expect(badgeLabel(androidBooting, "hive")).toContain("is booting");
+    });
+});
+
+describe("deviceMenu", () => {
+    it("offers to start each platform picked whose device does not run", () => {
+        expect(deviceMenu(["ios", "android"], [])).toEqual([
+            {
+                platform: "ios",
+                label: "iOS Simulator: not running",
+                options: [["open:ios", "Start the iOS Simulator"]],
+            },
+            {
+                platform: "android",
+                label: "Android emulator: not running",
+                options: [["open:android", "Start the Android emulator"]],
+            },
+        ]);
+    });
+
+    it("offers to bring a running simulator forward and to stop it", () => {
+        const [ios] = deviceMenu(["ios"], [iosReady]);
+        expect(ios?.label).toBe("iOS Simulator: runs");
+        expect(ios?.options).toEqual([
+            ["open:ios", "Bring the iOS Simulator's window forward"],
+            ["stop:ios", "Stop the iOS Simulator"],
+        ]);
+        expect(deviceMenu(["ios"], [iosBooting])[0]?.label).toBe("iOS Simulator: booting");
+    });
+
+    it("offers only to stop a running emulator, whose window cannot be brought forward", () => {
+        const [android] = deviceMenu(["android"], [androidBooting]);
+        expect(android?.label).toBe("Android emulator: booting");
+        expect(android?.options).toEqual([["stop:android", "Stop the Android emulator"]]);
+    });
+
+    it("leaves out a platform not picked, even with its device still running", () => {
+        expect(deviceMenu(["android"], [iosReady]).map((group) => group.platform)).toEqual([
+            "android",
+        ]);
+    });
+});
+
+describe("menuChoice", () => {
+    it("reads what a choice asks for, and nothing of the menu's title", () => {
+        expect(menuChoice("open:ios")).toEqual({ action: "open", platform: "ios" });
+        expect(menuChoice("stop:android")).toEqual({ action: "stop", platform: "android" });
+        expect(menuChoice("")).toBeNull();
+        expect(menuChoice("open:windows")).toBeNull();
+        expect(menuChoice("erase:ios")).toBeNull();
+    });
+});
+
+describe("deviceButtonLabel", () => {
+    it("says what it offers, then which devices run, the simulator first", () => {
+        expect(deviceButtonLabel([], "task")).toBe(
+            "The task's own devices: start one, bring it forward or stop it",
+        );
+        expect(deviceButtonLabel([androidBooting, iosReady], "task")).toBe(
+            "The task's own devices: start one, bring it forward or stop it. Now the iOS Simulator runs and the Android emulator is booting",
+        );
+    });
+});
+
+describe("choiceOptions", () => {
+    const listed = [
+        { id: "com.apple.iPhone-17-Pro", name: "iPhone 17 Pro" },
+        { id: "com.apple.iPhone-Air", name: "iPhone Air" },
+    ];
+
+    it("puts none first, then what is listed, in its order", () => {
+        expect(choiceOptions(listed, "com.apple.iPhone-Air", "None")).toEqual([
+            ["", "None"],
+            ["com.apple.iPhone-17-Pro", "iPhone 17 Pro"],
+            ["com.apple.iPhone-Air", "iPhone Air"],
+        ]);
+    });
+
+    it("keeps one picked that is not listed, by its id", () => {
+        expect(choiceOptions([], "com.apple.iOS-26-0", "The newest")).toEqual([
+            ["", "The newest"],
+            ["com.apple.iOS-26-0", "com.apple.iOS-26-0"],
+        ]);
+    });
+});
+
+describe("avdChoices", () => {
+    it("names each virtual device with spaces, keeping its name as the emulator lists it", () => {
+        expect(avdChoices(["Pixel_9_API_36"])).toEqual([
+            { id: "Pixel_9_API_36", name: "Pixel 9 API 36" },
+        ]);
+    });
+});
+
+describe("missingSaid and platformMissing", () => {
+    const choices: DeviceChoices = {
+        ios: null,
+        android: { avds: [], sdk: "/sdk" },
+        ios_missing: "Xcode was not found: the iOS Simulator comes with it",
+        android_missing: null,
+    };
+
+    it("says the core's reason as a sentence", () => {
+        expect(missingSaid("xcode was not found")).toBe("Xcode was not found.");
+        expect(missingSaid("Done already.")).toBe("Done already.");
+    });
+
+    it("says why a platform offers nothing, and nothing for one that offers some", () => {
+        expect(platformMissing("ios", choices, null)).toBe(
+            "Xcode was not found: the iOS Simulator comes with it.",
+        );
+        expect(platformMissing("android", choices, null)).toBeNull();
+    });
+
+    it("says nothing while the choices are read", () => {
+        expect(platformMissing("ios", null, null)).toBeNull();
+    });
+
+    it("says the choices could not be listed, for both, when asking failed", () => {
+        for (const platform of ["ios", "android"] as const) {
+            expect(platformMissing(platform, null, "Error: refused")).toBe(
+                "The devices could not be listed: Error: refused.",
+            );
+        }
+    });
+});

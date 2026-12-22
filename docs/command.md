@@ -58,6 +58,8 @@ swarmed task pull shop fix-login --resume             # its news to the agent by
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
 swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
+swarmed task device shop fix-login --ios              # its own iOS Simulator, made on first use: prints its UDID
+swarmed task device shop fix-login --android --stop   # its Android emulator stopped; what was installed stays
 swarmed sites                                         # the sites agents may open in a task's browser, and those refused
 swarmed sites allow '*.stripe.com' --repository shop  # without asking, in shop's tasks (and --task: in one)
 swarmed sites refuse example.com                      # everywhere; `sites remove 3` takes one off by its id
@@ -156,6 +158,13 @@ DevTools endpoint answers (`http://127.0.0.1:<port>` and the browser's WebSocket
 where its downloads go. It runs on after the command ends, until `--stop`, the task is put away
 or removed, or the app stops it unused; see
 [The task's browser](configuration.md#the-tasks-browser).
+
+`task device` starts the task's own iOS Simulator (`--ios`) or Android emulator (`--android`), made
+on first use from what Settings picks, in a window of its own; it waits for it to boot and prints
+its id, the simulator's UDID or the emulator's serial (`emulator-5554`). It runs on after the
+command ends, until `--stop`, the task is put away or removed, or the app stops it unused. It is
+refused, with why, for a chat, for a platform with no device picked, and while as many devices run
+as Settings allows; see [The task's devices](configuration.md#the-tasks-devices).
 
 `sites` lists the sites agents may open in a task's browser and those they may not, one line
 each: its id, `allowed` or `refused`, the host, and where it counts, `everywhere`,
@@ -299,8 +308,9 @@ cleanup branches --delete` deletes every branch of a removed task that loses no 
 shop:jd/spike`. `swarmed cleanup put-away --delete` removes every task put away whose removal
 loses no work, as `task rm --force --delete-branch` does, and prints what a removal kept, such
 as a branch with commits found nowhere else. The kinds are `put-away`, `removed`, `branches`,
-`stale`, `snapshots`, `checkpoints`, `browsers` and `schedule-images`. `swarmed usage` marks the
-worktrees of tasks put away.
+`stale`, `snapshots`, `checkpoints`, `browsers`, `devices` and `schedule-images`. `swarmed usage`
+prints what each kind takes up, a line each (`devices` for the tasks' simulators and emulators),
+and marks the worktrees of tasks put away.
 
 `session run` and `session send` print the conversation as it happens and ask on the terminal
 when the agent wants permission (`[y/N]`). Ctrl-C stops the turn, not the session. Typing `bg`
@@ -351,7 +361,7 @@ on the role's defaults from the settings, if it has any
 | `inbox` | print what waits for you (Needs you, Failed, Unread) and what runs, across every repository and the chats, as the menu bar's icon lists them: one line each, the session's id first, then its title, repository and task, and how long it has waited, or what runs in the background; snoozed sessions are left out until they wake, unless they work |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--account NAME\|main] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age: of `main`, your own sign-in, or of the account named, or the refreshed session's; asks nothing unless `--refresh` explicitly requests new figures through that agent's session, which runs on that account |
-| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, and the images pasted for schedules that are gone |
+| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, devices of tasks that are gone, with their simulators' data, and the images pasted for schedules that are gone |
 | `sites` | list the sites agents may open in a task's browser and those they may not; allow, refuse or remove one, everywhere, in a repository or in a task, except from an agent's shell: [Sites agents may open](configuration.md#sites-agents-may-open) |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 

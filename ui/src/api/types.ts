@@ -182,6 +182,11 @@ export interface Task {
     tracker_issue: TrackerIssue | null;
     /** Whether the task's own Chrome runs, here or in another Swarmed. */
     browser: boolean;
+    /**
+     * The task's devices that run, booted or booting, here or in another Swarmed, as written
+     * down: none for a task archived.
+     */
+    devices: DeviceMark[];
     /** The colour the user highlighted it in, where it is; `null` for none. */
     highlight: MarkColour | null;
 }
@@ -1932,6 +1937,38 @@ export interface Settings {
      */
     browser_local_network: BrowserLocalNetwork;
     /**
+     * The kind of iOS Simulator a task's own is made as, by its device type's identifier, such
+     * as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`; empty for no iOS device. A task's
+     * simulator stays what it was made as.
+     */
+    ios_device_type: string;
+    /** The iOS runtime a task's simulator is made on, by its identifier; empty for the newest. */
+    ios_runtime: string;
+    /** The Android virtual device a task's own is copied from, by its name; empty for none. */
+    android_avd: string;
+    /**
+     * The folder of the Android SDK whose emulator and `adb` run the tasks' devices; empty to
+     * find it. Agents cannot change it: it names programs Swarmed runs.
+     */
+    android_sdk: string;
+    /**
+     * Whether a task's emulator starts from the snapshot it saved as it last stopped (quick
+     * boot), or boots afresh each time; off unless turned on. On, a start takes seconds, but each
+     * task's device keeps a snapshot of about 4 GB more, and a crash loses what was written since
+     * it last stopped cleanly. Agents cannot change it.
+     */
+    android_quick_boot: boolean;
+    /**
+     * How many devices may run at once, from 1 to 8 (`DEVICE_LIMITS`), two unless changed: a
+     * booted one takes gigabytes of memory. Past it a start is refused. Agents cannot change it.
+     */
+    max_devices: number;
+    /**
+     * Minutes a task's device may sit unused before it is stopped, up to 1440; 0 for never.
+     * Agents cannot change it.
+     */
+    device_idle_minutes: number;
+    /**
      * Whether the message box offers voice input: its microphone button and the key held to
      * talk. On unless turned off. Agents cannot change it.
      */
@@ -2308,6 +2345,8 @@ export interface Usage {
     checkpoints_bytes: number;
     /** The tasks' browsers: their profiles, what their pages downloaded, and their caches, also where Chrome keeps those apart. */
     browsers_bytes: number;
+    /** The tasks' devices: their folders, and each task's simulator where the iOS Simulator keeps it. */
+    devices_bytes: number;
     /** The built-in repolore's folder: its configuration and its index. */
     repolore_bytes: number;
     /**
@@ -2332,7 +2371,8 @@ export interface Usage {
 /**
  * A kind of thing a clean-up deletes: tasks put away, removed with their branch; removed
  * tasks' worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, the
- * checkpoints and browsers of tasks that are gone, and the pasted images of schedules that are.
+ * checkpoints, browsers and devices of tasks that are gone, and the pasted images of schedules
+ * that are.
  */
 export type CleanupKind =
     | "put_away"
@@ -2342,6 +2382,7 @@ export type CleanupKind =
     | "snapshots"
     | "checkpoints"
     | "browsers"
+    | "devices"
     | "schedule_images";
 
 /** One thing a clean-up can delete, as the core lists it. */
@@ -3335,6 +3376,50 @@ export interface RoleInfo {
     starts: string[];
     /** The role of a session it starts without naming one. */
     child: string | null;
+}
+
+/** One of the two kinds of device a task can have: an iOS Simulator, or an Android emulator. */
+export type DevicePlatform = "ios" | "android";
+
+/** How a task's device stands, as written down: nothing asks the simulator or the emulator. */
+export interface DeviceState {
+    task_id: number;
+    platform: DevicePlatform;
+    /** Whether the task's own has been made: a simulator of its own, or an AVD. */
+    made: boolean;
+    /** Whether it runs, booted or booting, here or in another Swarmed. */
+    running: boolean;
+    /** Whether it has booted. */
+    ready: boolean;
+    /** The simulator's UDID, or the emulator's serial (`emulator-<port>`), once made. */
+    id: string | null;
+    /** Its name, once made. */
+    name: string | null;
+}
+
+/** A running device, as the sidebar marks it: running work is never hidden. */
+export interface DeviceMark {
+    platform: DevicePlatform;
+    /** Whether it has booted; it boots while not. */
+    ready: boolean;
+}
+
+/** A device type or a runtime of the iOS Simulator. */
+export interface DeviceChoice {
+    /** What the settings keep, such as `com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro`. */
+    id: string;
+    /** What the user reads, such as `iPhone 17 Pro`. */
+    name: string;
+}
+
+/** The devices the user can pick, per platform, or why a platform offers none, in words. */
+export interface DeviceChoices {
+    /** What an iOS Simulator can be made of; `null` where `simctl` is not there. */
+    ios: { device_types: DeviceChoice[]; runtimes: DeviceChoice[] } | null;
+    /** The Android virtual devices, and the SDK whose emulator runs them; `null` without one. */
+    android: { avds: string[]; sdk: string } | null;
+    ios_missing: string | null;
+    android_missing: string | null;
 }
 
 /** The browser a task's Chrome runs on, or what would install one. */

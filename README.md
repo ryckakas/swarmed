@@ -34,7 +34,8 @@ desktop app and a `swarmed` command, over one Rust core.
   when checks fail or a review comes in. Review other people's pull requests in the window too,
   and turn their comments into a task.
 - **A browser per task.** Each task has a live Chrome beside its sessions, on a profile of its
-  own, where agents' Playwright and DevTools tools act while you watch.
+  own, where agents' Playwright and DevTools tools act while you watch; for a mobile app, an iOS
+  Simulator and an Android emulator of its own too.
 - **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, or carry a Claude Code
   session on from your phone with Remote Control.
 - **Made yours.** Palettes, layouts, your own stylesheet, the status line, actions and rules,

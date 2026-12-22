@@ -37,8 +37,8 @@ impl Core {
         }
     }
 
-    /// Ends the setups, stacks and browsers Swarmed leaves behind when it quits: the setups it
-    /// runs, and every stack and browser if this was the first Swarmed to
+    /// Ends the setups, stacks, browsers and devices Swarmed leaves behind when it quits: the
+    /// setups it runs, and every stack, browser and device if this was the first Swarmed to
     /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
     /// repolore's page goes too, which only that first one starts, and so do the actions it
     /// runs in the background (`action_runs.rs`), which only the one that started them holds,
@@ -57,12 +57,14 @@ impl Core {
             tokio::join!(
                 self.stacks_stop_all(),
                 self.browsers_stop_all(),
+                self.devices_stop_all(),
                 self.action_runs_stop_started()
             );
         } else {
             tokio::join!(
                 self.stacks_stop_started(),
                 self.browsers_stop_started(),
+                self.devices_stop_started(),
                 self.action_runs_stop_started()
             );
         }
