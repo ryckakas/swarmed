@@ -256,7 +256,9 @@ function unreadAfter(unread: boolean, published: SessionEvent): boolean {
 
 /**
  * The tree with one session marked as looked at, at `now` in seconds since 1970: the core notes
- * then as when it came to stand so, and publishes nothing of it.
+ * then as when it came to stand so. The window shows it at once; the core then publishes
+ * `tree_changed` for a session that was unread, so every front end, a paired device's too,
+ * reads the tree again and shows it read.
  */
 export function withRead(projects: Project[], sessionId: number, now: number): Project[] {
     return mapSession(projects, sessionId, (session) =>
