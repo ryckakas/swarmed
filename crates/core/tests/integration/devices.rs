@@ -1370,7 +1370,7 @@ async fn the_choices_are_what_simctl_and_the_emulator_list_or_why_there_are_none
     let choices = core.device_choices().await.expect("reads");
     assert!(choices.ios.is_none() && choices.android.is_none());
     let ios_missing = choices.ios_missing.expect("says why");
-    assert!(ios_missing.contains("Xcode was not found"), "{ios_missing}");
+    assert!(ios_missing.contains("iOS Simulator"), "{ios_missing}");
     let android_missing = choices.android_missing.expect("says why");
     assert!(
         android_missing.contains("no Android emulator"),
