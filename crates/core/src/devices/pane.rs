@@ -38,8 +38,9 @@
 //!   Alt as keys of their own.
 //! - **Text is ASCII alone.** [`Core::device_text`] goes as keys typed on a US keyboard, and the
 //!   emulator types only printable ASCII, `\n` and `\t`: anything else, `é` or an emoji, is
-//!   dropped without a word. Keys and text both reach only an AVD with `hw.keyboard = yes` on
-//!   API 29 and later; without it only the hardware buttons do.
+//!   dropped without a word. Keys, the hardware buttons too, and text reach only an AVD with
+//!   `hw.keyboard = yes`: without it the emulator passes none of them on (seen on API 37), so
+//!   the task's own copy of the AVD is given it.
 //! - **Ended** by [`Core::device_hide`], and when the emulator stops or is forgotten
 //!   ([`Core::pane_forget`]): the stream is cancelled and the connection closed.
 //! - **An agent's start shows the pane.** `show_browser` with `device: "android"` publishes
