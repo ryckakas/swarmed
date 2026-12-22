@@ -27,23 +27,24 @@
 //! - **Android** (`android.rs`): each task runs an AVD of its own, `swarmed_<task id>`, in
 //!   `devices/<task>/android/avd/`: the picked AVD's `.ini` and `config.ini` copied, not its
 //!   data, so its system image stays shared and what one task installs never meets another's.
-//!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -grpc <port + 3000>
-//!   -grpc-use-token -no-metrics`, with `-no-snapshot` unless `android_quick_boot` is on,
-//!   `-no-window` when `android_display` draws it in the Device pane (`pane.rs`), and
-//!   `ANDROID_AVD_HOME` on that folder; its output goes to `android/emulator.log`. Its serial is
-//!   `emulator-<port>`. Its gRPC, which the pane draws and drives it through, always asks for
-//!   the token the emulator writes in its discovery file, in a window or not: no emulator of
-//!   Swarmed's has a gRPC anyone who reaches its port drives. The token is read from that file
-//!   whenever it is needed, never kept, logged or handed to an agent (`android/discovery.rs`).
+//!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -no-metrics`, with
+//!   `-no-snapshot` unless `android_quick_boot` is on, and `ANDROID_AVD_HOME` on that folder;
+//!   its output goes to `android/emulator.log`. Its serial is `emulator-<port>`. Where
+//!   `android_display` draws it in the Device pane (`pane.rs`), it runs without a window, with
+//!   `-no-window -grpc <port + 3000> -grpc-use-token`: the pane draws and drives it through that
+//!   gRPC, which asks for the token the emulator writes in its discovery file, so that no
+//!   emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is read from
+//!   that file whenever it is needed, never kept, logged or handed to an agent
+//!   (`android/discovery.rs`). One in a window of its own has no gRPC, as before the pane.
 //!   How it is shown is decided at its start, kept beside its record, and told as
 //!   [`DeviceState::windowed`]; a change of the setting applies at its next start, which boots
 //!   it afresh. Its Device pane lets go of it as it is stopped or a start ends it, and at the
 //!   next look once it ended by itself or was stopped elsewhere (`Core::pane_forget`). The port
 //!   is the task's (`android/port`), an even one of 5554 to 5682, up to 5584 where it can be,
-//!   held only while its emulator runs (`android/ports.rs`), its gRPC's port free with it;
-//!   moved to another when something else took it, before the start or as it starts (one whose
-//!   ports are taken runs unseen, or with its gRPC out of reach, and is ended), or when another
-//!   task was given it while this one's did not run. It counts as ready when
+//!   held only while its emulator runs (`android/ports.rs`), the pane's with its gRPC's port
+//!   free; moved to another when something else took it, before the start or as it starts (one
+//!   whose ports are taken runs unseen, or with its gRPC out of reach, and is ended), or when
+//!   another task was given it while this one's did not run. It counts as ready when
 //!   `adb -s <serial> shell getprop sys.boot_completed` prints `1` and `/sdcard` takes a write.
 //!   It is stopped with `adb -s <serial> emu kill` once its console says it is
 //!   the task's, then by signals to its process alone: never to its group, where the first

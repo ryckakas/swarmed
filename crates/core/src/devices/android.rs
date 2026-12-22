@@ -16,30 +16,31 @@
 //!   changes is said there). Before a start without, the snapshot a quick-booted one saved is
 //!   deleted: loaded at a later quick boot, it would put the disk back as it was then. Never
 //!   `-no-snapshot-save`, whose writes the next loading of a snapshot throws away.
-//! - **Shown** as the `android_display` setting says at its start: `-no-window` for the
-//!   Device pane, which draws it over its gRPC, or a window of its own. A start shown otherwise
-//!   than the last deletes the snapshot too, so that it boots afresh: a snapshot saved without
-//!   a window failed to load with one. How it was started is kept beside its record
-//!   (`records.rs`).
-//! - **Its gRPC is always guarded.** Every start, in a window or not, has
-//!   `-grpc <console + 3000> -grpc-use-token`, so that no emulator of Swarmed's has a gRPC port
-//!   anyone who reaches it drives: every call needs the token the emulator writes in its
-//!   discovery file (`discovery.rs`), which is read from there whenever it is needed and never
-//!   kept, logged or handed to an agent. Without `-grpc`, an emulator listens on no gRPC.
+//! - **Shown** as the `android_display` setting says at its start: in a window of its own,
+//!   started just as before the Device pane, or drawn in the pane, with
+//!   `-no-window -grpc <console + 3000> -grpc-use-token`. A start shown otherwise than the last
+//!   deletes the snapshot too, so that it boots afresh: a snapshot saved without a window
+//!   failed to load with one. How it was started is kept beside its record (`records.rs`).
+//! - **Its gRPC is the pane's, and guarded.** Without `-grpc` an emulator listens on no gRPC,
+//!   so one in a window has none. The pane's, which the pane draws and drives it through, asks
+//!   every call for the token the emulator writes in its discovery file (`discovery.rs`), so
+//!   that no emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is
+//!   read from that file whenever it is needed, never kept, logged or handed to an agent.
 //! - **Its own, or none.** An emulator whose console port or the next one is taken does not
-//!   fail: it boots, binds neither, says nothing, and `adb` never sees it. Nor does one whose
-//!   gRPC port is taken: held on `127.0.0.1`, its gRPC listens on `[::1]` instead, where the
-//!   token would be sent to whatever holds `127.0.0.1`; held on both, it has no gRPC. So one
-//!   started is the task's only once its console names the task's AVD folder
-//!   (`adb emu avd path`), its discovery file names its gRPC's port and token, and nothing
-//!   answers on that port of `[::1]`: a good start does all three within a second. One that
-//!   does not is ended by its process and started on another free pair, looked for from a
-//!   place in the range picked at random so as not to meet again what took the last. Where
-//!   another emulator answers, it took the pair as this one started: that costs a moment, and
-//!   the start goes on through every free pair. Where nothing answers within [`CLAIM_LIMIT`],
-//!   something that is no emulator holds the pair, or the emulator cannot listen; where its
-//!   gRPC is not named within it, or is on `[::1]`, something holds its gRPC port: either costs
-//!   the wait, and [`UNHEARD_TRIES`] such pairs end the start.
+//!   fail: it boots, binds neither, says nothing, and `adb` never sees it. Nor does the pane's
+//!   whose gRPC port is taken: held on `127.0.0.1`, its gRPC listens on `[::1]` instead, where
+//!   the token would be sent to whatever holds `127.0.0.1`; held on both, it has no gRPC. So
+//!   one started is the task's only once its console names the task's AVD folder
+//!   (`adb emu avd path`), and, for the pane's, once its discovery file names its gRPC's port
+//!   and token and nothing answers on that port of `[::1]`: a good start does all of it within
+//!   a second. One that does not is ended by its process and started on another free pair,
+//!   looked for from a place in the range picked at random so as not to meet again what took
+//!   the last. Where another emulator answers, it took the pair as this one started: that
+//!   costs a moment, and the start goes on through every free pair. Where nothing answers
+//!   within [`CLAIM_LIMIT`], something that is no emulator holds the pair, or the emulator
+//!   cannot listen; where the pane's gRPC is not named within it, or is on `[::1]`, something
+//!   holds its gRPC port: either costs the wait, and [`UNHEARD_TRIES`] such pairs end the
+//!   start.
 //! - **Ready** once `getprop sys.boot_completed` says `1` (before it, `adb` says the device is
 //!   not found, then offline, then nothing), and once `/sdcard` takes a write, which on a cold
 //!   boot it refuses for a few seconds more; that is waited for only briefly.
@@ -263,7 +264,8 @@ async fn storage_ready(sdk: &Sdk, serial: &str) {
 /// What a started emulator's console and discovery file say of it.
 #[derive(Debug, PartialEq, Eq)]
 enum Claim {
-    /// Its console names the task's AVD, and its gRPC listens where Swarmed reaches it.
+    /// Its console names the task's AVD, and its gRPC, if it has one, listens where Swarmed
+    /// reaches it.
     Own,
     /// Its console names another's: another emulator took the ports as this one started, and
     /// this one runs unseen.
@@ -279,17 +281,18 @@ enum Claim {
 }
 
 /// Waits for the console of the emulator `child`, started on `port` as `start` has it, to say
-/// whether it is the one whose AVD is in `start`'s folder, and then for its gRPC to be where
-/// Swarmed reaches it.
+/// whether it is the one whose AVD is in `start`'s folder, and then, for the pane's, for its
+/// gRPC to be where Swarmed reaches it.
 async fn claim(start: &Start<'_>, port: u16, child: &mut Child) -> Claim {
     let (serial, until) = (records::serial(port), Instant::now() + CLAIM_LIMIT);
+    let grpc = has_grpc(start.display);
     loop {
         if let Some(how) = ended_how(child) {
             return Claim::Ended(format!("it ended before it booted{how}"));
         }
         if let Some(said) = start.sdk.avd_path(&serial).await {
             return match claim_of(&said, &start.folder) {
-                Claim::Own => grpc_claim(&start.discovery, child, until).await,
+                Claim::Own if grpc => grpc_claim(&start.discovery, child, until).await,
                 other => other,
             };
         }
@@ -421,27 +424,31 @@ struct Start<'a> {
     discovery: Discovery,
 }
 
-/// What the emulator is started with: the AVD `id` on `port`, its gRPC on the port above it
-/// and guarded by a token, never asking about metrics, without snapshots unless `quick_boot`,
-/// and without a window for the Device pane.
+/// What the emulator is started with: the AVD `id` on `port`, never asking about metrics,
+/// without snapshots unless `quick_boot`; and for the Device pane, without a window, with its
+/// gRPC on the port above it, guarded by a token.
 fn start_args(id: &str, port: u16, quick_boot: bool, display: AndroidDisplay) -> Vec<String> {
     let mut args = vec![
         "-avd".to_string(),
         id.to_string(),
         "-port".to_string(),
         port.to_string(),
-        "-grpc".to_string(),
-        grpc_port(port).to_string(),
-        "-grpc-use-token".to_string(),
         "-no-metrics".to_string(),
     ];
     if !quick_boot {
         args.push("-no-snapshot".to_string());
     }
-    if display == AndroidDisplay::Pane {
-        args.push("-no-window".to_string());
+    if has_grpc(display) {
+        let grpc = grpc_port(port).to_string();
+        args.extend(["-no-window", "-grpc", &grpc, "-grpc-use-token"].map(String::from));
     }
     args
+}
+
+/// Whether an emulator shown as `display` is started with a gRPC: only the Device pane's,
+/// which draws and drives it through it.
+fn has_grpc(display: AndroidDisplay) -> bool {
+    display == AndroidDisplay::Pane
 }
 
 /// The folder of the task's AVD, in its AVD home `avds`.
@@ -563,8 +570,8 @@ impl Core {
     }
 
     /// The gRPC endpoint of the task's emulator while it runs: the port and token its discovery
-    /// file names, read anew at each call. Why not, where it does not run, or names no gRPC (an
-    /// older Swarmed started it without one).
+    /// file names, read anew at each call. Why not, where it does not run, or has no gRPC: one
+    /// started in a window of its own, or by an older Swarmed, has none.
     #[allow(
         dead_code,
         reason = "the Device pane (pane.rs) reaches the emulator by it"
@@ -579,8 +586,8 @@ impl Core {
             .and_then(|one| one.pid)
             .ok_or("its emulator does not run")?;
         self.discovery().read(pid).ok_or_else(|| {
-            "its emulator names no gRPC: it was started without one, by an older Swarmed; stop \
-             it and start it again"
+            "its emulator has no gRPC: it was started in a window of its own, or by an older \
+             Swarmed; stop it and start it again to show it in the Device pane"
                 .to_string()
         })
     }
@@ -626,7 +633,8 @@ impl Core {
     ) -> Result<(Child, u16)> {
         let refuse = |reason: String| refused(task, DevicePlatform::Android, reason);
         let seed = if tried.is_empty() { 0 } else { scattered() };
-        let (port, taken) = port_for(&self.paths, task.id, tried, seed).map_err(refuse)?;
+        let grpc = has_grpc(start.display);
+        let (port, taken) = port_for(&self.paths, task.id, tried, seed, grpc).map_err(refuse)?;
         if let Some(other) = taken {
             // Its sessions name the serial that is this task's now: they are started again
             // without it, here at once, and in other Swarmeds at their next look.
@@ -831,8 +839,7 @@ mod tests {
     fn an_emulator_never_asks_about_metrics_and_boots_afresh_unless_quick_boot_is_on() {
         let window = AndroidDisplay::Window;
         let cold = start_args("swarmed_7", 5556, false, window);
-        let mut started = vec!["-avd", "swarmed_7", "-port", "5556"];
-        started.extend(["-grpc", "8556", "-grpc-use-token", "-no-metrics"]);
+        let started = vec!["-avd", "swarmed_7", "-port", "5556", "-no-metrics"];
         assert_eq!(cold, [started.clone(), vec!["-no-snapshot"]].concat());
         let quick = start_args("swarmed_7", 5556, true, window);
         assert_eq!(quick, started);
@@ -842,22 +849,26 @@ mod tests {
     }
 
     #[test]
-    fn its_grpc_is_guarded_by_a_token_in_a_window_or_not_and_the_pane_has_no_window() {
+    fn only_the_panes_emulator_has_a_grpc_guarded_by_a_token_and_no_window() {
         let started = |quick_boot, display| start_args("swarmed_7", 5600, quick_boot, display);
-        let both = [false, true].map(|quick_boot| {
+        let pane_only = ["-no-window", "-grpc", "8600", "-grpc-use-token"];
+        for quick_boot in [false, true] {
             let pane = started(quick_boot, AndroidDisplay::Pane);
-            (pane, started(quick_boot, AndroidDisplay::Window))
-        });
-        for args in both.iter().flat_map(|(pane, window)| [pane, window]) {
-            let at = args.iter().position(|arg| arg == "-grpc").expect("gRPC");
-            assert_eq!(args[at + 1], "8600", "the console's port plus 3000");
-            assert!(args.iter().any(|arg| arg == "-grpc-use-token"), "{args:?}");
-            assert!(!args.iter().any(|arg| arg == "-grpc-use-jwt"), "{args:?}");
-        }
-        for (pane, window) in &both {
-            assert_eq!(pane.last().map(String::as_str), Some("-no-window"));
+            let window = started(quick_boot, AndroidDisplay::Window);
+            // The window's is stage one's start, as it was before the pane.
+            assert_eq!(
+                pane,
+                [window.clone(), pane_only.map(String::from).to_vec()].concat()
+            );
+            assert!(
+                !window.iter().any(|arg| arg.starts_with("-grpc")),
+                "{window:?}"
+            );
             assert!(!window.iter().any(|arg| arg == "-no-window"), "{window:?}");
+            assert!(!pane.iter().any(|arg| arg == "-grpc-use-jwt"), "{pane:?}");
         }
+        assert!(has_grpc(AndroidDisplay::Pane));
+        assert!(!has_grpc(AndroidDisplay::Window));
     }
 
     #[test]

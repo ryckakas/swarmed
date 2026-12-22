@@ -239,8 +239,8 @@ pub struct Settings {
     /// window of its own (the default), or in the emulator's own window, as before the pane.
     /// A change applies at the emulator's next start, which is then a cold boot even with
     /// `android_quick_boot` on: a snapshot saved without a window failed to load with one.
-    /// Either way agents reach the device through `adb` and `ANDROID_SERIAL`, and the
-    /// emulator's gRPC asks for a token (`devices/android.rs`). Not reachable through
+    /// Either way agents reach the device through `adb` and `ANDROID_SERIAL`; only the pane's
+    /// emulator has a gRPC, which asks for a token (`devices/android.rs`). Not reachable through
     /// `configure`: it decides where the user watches, and costs a cold boot.
     pub android_display: AndroidDisplay,
     /// How many tasks' devices may run at once, within [`DEVICE_LIMITS`]: a booted device takes
@@ -414,10 +414,12 @@ pub enum BrowserDisplay {
 #[serde(rename_all = "snake_case")]
 pub enum AndroidDisplay {
     /// The emulator runs without a window (`-no-window`), and the Device pane draws its screen
-    /// and sends it the user's taps and keys, over the emulator's gRPC.
+    /// and sends it the user's taps and keys, over the emulator's gRPC, which only this start
+    /// has, guarded by a token.
     #[default]
     Pane,
-    /// The emulator runs in a window of its own, drawn and driven by the emulator itself.
+    /// The emulator runs in a window of its own, drawn and driven by the emulator itself, with
+    /// no gRPC: started as before the pane.
     Window,
 }
 

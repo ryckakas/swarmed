@@ -650,12 +650,12 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
         id,
         "-port",
         port.to_string(),
-        "-grpc",
-        (port + 3000).to_string(),
-        "-grpc-use-token",
         "-no-metrics",
         "-no-snapshot",
-        "-no-window"
+        "-no-window",
+        "-grpc",
+        (port + 3000).to_string(),
+        "-grpc-use-token"
     ]);
     assert_eq!(
         started[0]["args"], args,
@@ -1262,7 +1262,7 @@ fn args_of(kit: &Kit, nth: usize) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_emulator_is_drawn_in_the_pane_without_a_window_unless_one_is_chosen_its_grpc_guarded_either_way()
+async fn an_emulator_is_drawn_in_the_pane_with_a_guarded_grpc_unless_a_window_is_chosen_which_has_none()
  {
     let fx = fixture();
     let kit = kit(&fx);
@@ -1304,11 +1304,21 @@ async fn an_emulator_is_drawn_in_the_pane_without_a_window_unless_one_is_chosen_
         "as it would start"
     );
 
+    // A start in a window is stage one's: no gRPC, so no discovery file is waited for. One
+    // would never come: a start with a gRPC would take this count off and write none.
+    let failed = kit.sdk.join("fake-state/grpc-failed");
+    std::fs::create_dir_all(kit.sdk.join("fake-state")).expect("test setup");
+    std::fs::write(&failed, "1").expect("test setup");
     let windowed = open(&core, task, ANDROID).await.expect("opens");
-    assert!(windowed.windowed, "{windowed:?}");
+    assert!(windowed.windowed && windowed.ready, "{windowed:?}");
+    assert_eq!(started(&kit).len(), 2, "started once, and kept");
     let args = args_of(&kit, 1);
-    assert!(!args.contains(&"-no-window".to_string()), "{args:?}");
-    assert!(args.contains(&"-grpc-use-token".to_string()), "{args:?}");
+    for pane_only in ["-no-window", "-grpc", "-grpc-use-token"] {
+        assert!(!args.contains(&pane_only.to_string()), "{args:?}");
+    }
+    assert_eq!(std::fs::read_to_string(&failed).expect("reads").trim(), "1");
+    let pid = emulator_pid(&fx, task);
+    assert!(!discovery_dir(&kit).join(format!("pid_{pid}.ini")).exists());
     core.set_settings(&Settings {
         android_display: AndroidDisplay::Pane,
         ..window
@@ -1365,12 +1375,17 @@ async fn an_emulator_whose_grpc_is_out_of_reach_as_it_starts_is_ended_and_others
 }
 
 #[tokio::test]
-async fn a_pair_whose_grpc_port_something_else_took_is_moved_from_before_the_start() {
+async fn a_pair_whose_grpc_port_something_else_took_is_kept_in_a_window_and_left_for_the_pane() {
     let fx = fixture();
     let kit = kit(&fx);
     let _ends = ends_emulators(&kit);
     let core = core_on(&fx, &kit).await;
     let task = task_called(&core, "one").await;
+    let in_a_window = Settings {
+        android_display: AndroidDisplay::Window,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&in_a_window).expect("saves");
     let one_at_a_time = one_emulator_start().await;
     // The pair the task had is free but for its gRPC port, taken since by another program.
     let (port, taken) = (5554..=5682)
@@ -1389,10 +1404,23 @@ async fn a_pair_whose_grpc_port_something_else_took_is_moved_from_before_the_sta
     std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
     std::fs::write(&file, format!("{port}\n")).expect("test setup");
 
+    // In a window it asks for no gRPC: the pair is the task's as before the pane.
+    let kept = core.device_open(task, ANDROID).await.expect("opens");
+    assert_eq!(port_of(&kept.id.expect("a serial")), port);
+    core.device_stop(task, ANDROID).await.expect("stops");
+    core.set_settings(&Settings {
+        android_display: AndroidDisplay::Pane,
+        ..in_a_window
+    })
+    .expect("saves");
     let moved = core.device_open(task, ANDROID).await.expect("opens");
     drop(one_at_a_time);
     assert_ne!(port_of(&moved.id.expect("a serial")), port);
-    assert_eq!(started(&kit).len(), 1, "never started on the taken one");
+    assert_eq!(
+        started(&kit).len(),
+        2,
+        "never started in the pane on the taken one"
+    );
     core.device_stop(task, ANDROID).await.expect("stops");
     drop(taken);
 }

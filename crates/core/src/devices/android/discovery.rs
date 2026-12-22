@@ -1,15 +1,17 @@
 //! Where a task's emulator says its gRPC listens, and the token every call to it needs: its
 //! discovery file. What is said here was seen of emulator 37.3 (#716).
 //!
-//! - **The file.** Started with `-grpc <port> -grpc-use-token`, the emulator writes
-//!   `pid_<pid>.ini` (not `pid_<pid>_info.ini`, as its `-help-grpc-use-token` says), `<pid>`
-//!   being the process Swarmed started: the launcher becomes the emulator's process. It holds
-//!   `key=value` lines: the emulator's build and version, the AVD's id, name and folder, its
-//!   console and `adb` ports, its command line, `grpc.token`, `grpc.allowlist`, and last
-//!   `grpc.port`. It is written within a second of the start, as the console first answers,
-//!   only for the user (0600), and removed as the emulator ends by its console's `kill` or a
-//!   SIGTERM; a SIGKILL leaves it. Started without `-grpc`, or with its gRPC port taken on both
-//!   loopback addresses, it writes none.
+//! - **The file.** Started with `-grpc <port> -grpc-use-token`, as Swarmed starts it for the
+//!   Device pane alone, the emulator writes `pid_<pid>.ini`: not `pid_<pid>_info.ini`, the
+//!   name its `-help-grpc-use-token` gives, which 37.3 does not write. `<pid>` is the process
+//!   Swarmed started: the launcher becomes the emulator's process. It holds `key=value` lines:
+//!   the emulator's build and version, the AVD's id, name and folder, its console and `adb`
+//!   ports, its command line, `grpc.token`, `grpc.allowlist`, and last `grpc.port`. It is
+//!   written within a second of the start, as the console first answers, readable by the user
+//!   alone (0600) in a folder only the user can open (0700), and goes as the emulator ends by
+//!   its console's `kill` or a SIGTERM; a SIGKILL leaves it behind. Started without `-grpc`, as
+//!   in a window of its own, or with its gRPC port taken on both loopback addresses, it writes
+//!   none.
 //! - **Where.** On macOS `~/Library/Caches/TemporaryItems/avd/running` (seen). On Linux, from
 //!   the emulator's help and the tools that read it, not seen: `$XDG_RUNTIME_DIR/avd/running`,
 //!   else `/run/user/<uid>/avd/running`, else `~/.android/avd/running`, else
@@ -19,6 +21,8 @@
 //! - **The token is the user's.** Anyone holding it drives the device. It is never logged,
 //!   never in [`Endpoint`]'s `Debug`, never written into Swarmed's files and never handed to an
 //!   agent: it is read from the emulator's own file each time it is needed, and dropped after.
+//!   A call with a wrong token is refused (`grpc-status` 16) with the token it was sent
+//!   repeated in its `grpc-message`, so a refusal's words are never logged either.
 
 use std::fmt;
 use std::os::unix::fs::MetadataExt;
