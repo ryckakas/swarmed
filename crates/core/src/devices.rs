@@ -21,8 +21,9 @@
 //!   takes that address with `open -a Simulator --args -CurrentDeviceUDID <udid>`; for an
 //!   agent, it is opened all the same, behind what the user is doing (`open -g`). Its data
 //!   is in `~/Library/Developer/CoreSimulator/Devices/<udid>`. A simulator whose UDID is gone
-//!   (deleted by hand) is made again. Without an `xcrun` that answers, as on Linux, iOS is
-//!   refused with why.
+//!   (deleted by hand), or that can no longer run (its runtime removed), is made again; one
+//!   that can no longer run is deleted once the new one is made. Without an `xcrun` that
+//!   answers, as on Linux, iOS is refused with why.
 //! - **Android** (`android.rs`): each task runs an AVD of its own, `swarmed_<task id>`, in
 //!   `devices/<task>/android/avd/`: the picked AVD's `.ini` and `config.ini` copied, not its
 //!   data, so its system image stays shared and what one task installs never meets another's.
