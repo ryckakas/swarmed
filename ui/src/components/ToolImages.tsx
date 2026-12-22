@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { PREVIEW_PX, shrink, THUMBNAIL_PX } from "../thumbnails";
 import { fileName } from "../transcript";
 import { Dialog } from "./Dialog";
+import { OnTheMac, remoteWindow } from "./OnTheMac";
 
 interface Props {
     sessionId: number;
@@ -89,7 +90,17 @@ interface ThumbnailProps {
  * One image, drawn small. It takes its room at once, so that the transcript does not move once
  * it is read; one that is gone, deleted or kept on another machine, says so in its place.
  */
-function Thumbnail({ sessionId, path, most, large = false, onPress }: ThumbnailProps) {
+function Thumbnail(props: ThumbnailProps) {
+    if (remoteWindow()) {
+        // Images reach only the Mac's own window: held in their room, said in their place.
+        const kind = props.large ? "tool-image tool-image-large" : "tool-image";
+        return <OnTheMac said="On the Mac" className={`${kind} tool-image-gone`} />;
+    }
+    return <ThumbnailHere {...props} />;
+}
+
+/** One image, in the Mac's own window. */
+function ThumbnailHere({ sessionId, path, most, large = false, onPress }: ThumbnailProps) {
     const source = useThumbnail(sessionId, path, most);
     const name = fileName(path);
     const kind = large ? "tool-image tool-image-large" : "tool-image";

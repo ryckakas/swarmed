@@ -1192,9 +1192,9 @@ impl Store {
         Ok(usize::try_from(count).unwrap_or(0))
     }
 
-    pub(crate) fn session_mark_read(&self, id: i64) -> Result<()> {
-        self.session_set_standing(id, None, Some(false))?;
-        Ok(())
+    /// Marks session `id` read, and says whether it was unread.
+    pub(crate) fn session_mark_read(&self, id: i64) -> Result<bool> {
+        Ok(self.session_set_standing(id, None, Some(false))?.is_some())
     }
 
     /// Puts `mark` on a session, or takes its mark off.
@@ -2295,9 +2295,18 @@ impl Core {
     }
 
     /// Notes that the user has looked at the session, so it no longer counts as unread.
+    ///
+    /// One that was unread is told as [`AgentEvent::TreeChanged`], so that every front end
+    /// reads the lists again: a session read in one window or on a paired device is read in
+    /// every other and in the Dock's count. Read again, it tells nothing.
     pub fn session_mark_read(&self, id: i64) -> Result<()> {
         self.session(id)?;
-        self.store().session_mark_read(id)
+        let was_unread = self.store().session_mark_read(id)?;
+        if was_unread {
+            // No event of its own says so, as for a session reopened.
+            self.live.publish_apart(AgentEvent::TreeChanged);
+        }
+        Ok(())
     }
 
     /// A task's closed sessions, the one closed last first.

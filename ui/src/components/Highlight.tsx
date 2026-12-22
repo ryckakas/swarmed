@@ -14,6 +14,7 @@ import {
 } from "../highlights";
 import { useStore } from "../store";
 import { useDismiss } from "../useDismiss";
+import { macOnly } from "./OnTheMac";
 
 /**
  * The highlight on a task or a session: shown, in the row's colour if it has one, only while the
@@ -58,6 +59,7 @@ export function HighlightButton(props: {
                 aria-label={highlightLabel(colour, name)}
                 title={highlightTitle(colour)}
                 onClick={() => askToHighlight(open ? null : target)}
+                {...macOnly(`${target.kind}_highlight`)}
             >
                 {/* A drop of colour, apart from the round dot of an agent's mark. */}
                 <svg viewBox="0 0 16 16" aria-hidden="true">

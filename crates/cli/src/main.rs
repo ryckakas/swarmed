@@ -15,6 +15,7 @@ mod limits;
 mod link;
 mod merge;
 mod notify;
+mod pairing;
 mod pr;
 mod prompt;
 mod pull;
@@ -193,6 +194,10 @@ enum Command {
     /// Show or replace how the terminal looks and behaves: font, cursor, colours and more.
     #[command(subcommand)]
     Terminal(TerminalCommand),
+    /// Pair a browser on another device for remote access, list the paired devices or revoke
+    /// one. Not a task's iOS Simulator or Android emulator: `swarmed task device`.
+    #[command(subcommand)]
+    Device(pairing::DeviceCommand),
     /// Print what happens in every session as it happens, whichever Swarmed does it: the app,
     /// another command or this one. Ctrl-C ends it.
     Events,
@@ -874,6 +879,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Search { query } => search(core, &query),
         Command::Find { words } => find(core, &words.join(" ")),
         Command::Link(args) => link::run(core, args),
+        Command::Device(command) => pairing::run(core, &command),
         Command::Events => events::run(core).await,
         Command::Inbox => inbox::run(core),
         Command::Notify(args) => notify::run(core, args),
@@ -2161,6 +2167,39 @@ mod tests {
         assert!(device(&["--ios"]));
         assert!(device(&["--android", "--stop"]));
         assert!(!device(&[]), "one of the two is named");
+    }
+
+    #[test]
+    fn a_paired_device_is_a_command_of_its_own_beside_a_tasks_device() {
+        use pairing::DeviceCommand;
+        let device = |words: &[&str]| match parsed(words) {
+            Some(Command::Device(command)) => Some(command),
+            _ => None,
+        };
+        assert!(matches!(
+            device(&["device", "pair"]),
+            Some(DeviceCommand::Pair)
+        ));
+        assert!(matches!(
+            device(&["device", "list"]),
+            Some(DeviceCommand::List)
+        ));
+        assert!(matches!(
+            device(&["device", "revoke", "3"]),
+            Some(DeviceCommand::Revoke { id: 3 })
+        ));
+        assert!(device(&["device", "revoke"]).is_none(), "an id is named");
+        assert!(
+            device(&["device", "revoke", "phone"]).is_none(),
+            "by its id"
+        );
+        assert!(device(&["device"]).is_none(), "one of the three");
+        // A task's device is still the task's.
+        let words = ["task", "device", "demo", "one", "--ios"];
+        assert!(matches!(
+            parsed(&words),
+            Some(Command::Task(TaskCommand::Device(_)))
+        ));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use crate::notices::NoticeKind;
 use crate::peers::{MAX_SPAWNED, WORKER_LIMITS};
 use crate::pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR};
 use crate::put_away::MAX_DAYS;
+use crate::remote_access::REMOTE_PORT;
 use crate::statusline::StatusItem;
 
 /// The user's own preferences, one TOML file in the data directory.
@@ -258,6 +259,16 @@ pub struct Settings {
     /// The hour, 0 to 23, a snooze until this evening wakes a session at. Not reachable
     /// through `configure`.
     pub snooze_evening_hour: u8,
+    /// Whether a browser on another device can reach Swarmed, once paired (#714,
+    /// `remote_access.rs`): on loopback and the Mac's Tailscale address, served by the Swarmed
+    /// that keeps house. A paired device reads every conversation and answers permission
+    /// requests. Off by default. Not reachable through `configure`, not even as a proposal: it
+    /// widens what can reach the machine.
+    pub remote_access: bool,
+    /// The port remote access listens on, [`REMOTE_PORT`] unless the user chose another. One
+    /// of 0 in the file is read as the default, and said. Not reachable through `configure`,
+    /// as `remote_access` is not.
+    pub remote_port: u16,
 }
 
 /// The last hour of a day, as the snooze hours take it.
@@ -567,6 +578,8 @@ impl Default for Settings {
             device_idle_minutes: 30,
             snooze_morning_hour: 9,
             snooze_evening_hour: 18,
+            remote_access: false,
+            remote_port: REMOTE_PORT,
         }
     }
 }
@@ -615,6 +628,7 @@ impl Settings {
         problems.extend(settings.workers_at_default_if_out_of_range());
         problems.extend(settings.fixes_at_default_if_out_of_range());
         problems.extend(settings.devices_at_default_if_out_of_range());
+        problems.extend(settings.remote_port_at_default_if_none());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
@@ -692,6 +706,18 @@ impl Settings {
         ))
     }
 
+    /// Puts `remote_port` back at its default if it is 0, and says so: listening on port 0 is
+    /// listening wherever the system puts it, which no device could find.
+    fn remote_port_at_default_if_none(&mut self) -> Option<String> {
+        if self.remote_port != 0 {
+            return None;
+        }
+        self.remote_port = REMOTE_PORT;
+        Some(format!(
+            "`remote_port` is 0, but it takes 1 to 65535, so it is at its default, {REMOTE_PORT}."
+        ))
+    }
+
     /// The settings with every value brought into the range the app can show, and the branch
     /// prefix into the form it is kept in.
     fn within_limits(mut self) -> Self {
@@ -712,6 +738,9 @@ impl Settings {
         }
         self.snooze_morning_hour = self.snooze_morning_hour.min(LAST_HOUR);
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
+        if self.remote_port == 0 {
+            self.remote_port = REMOTE_PORT;
+        }
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
         self.voice_language = self.voice_language.trim().to_string();
         chosen_only(&mut self.role_defaults);
@@ -1230,6 +1259,8 @@ mod tests {
             device_idle_minutes: 45,
             snooze_morning_hour: 7,
             snooze_evening_hour: 20,
+            remote_access: true,
+            remote_port: 24_300,
         };
         chosen.save(&path).expect("saves");
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
@@ -1744,6 +1775,43 @@ mod tests {
         };
         late.save(&path).expect("saves");
         assert_eq!(hours(&Settings::load(&path).expect("loads")), (9, 23));
+    }
+
+    #[test]
+    fn remote_access_is_off_on_its_own_port_and_a_port_no_device_could_find_is_the_default() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let remote = |settings: &Settings| (settings.remote_access, settings.remote_port);
+        // A file written before the settings existed.
+        std::fs::write(&path, "theme = \"dark\"").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            (remote(&settings), problems.len()),
+            ((false, REMOTE_PORT), 0)
+        );
+        std::fs::write(&path, "remote_access = true\nremote_port = 8123\n").expect("writes");
+        assert_eq!(remote(&Settings::load(&path).expect("loads")), (true, 8123));
+        // A value it cannot take costs only itself, and is said.
+        let written = "remote_access = \"yes\"\nremote_port = 70000\ntheme = \"dark\"\n";
+        std::fs::write(&path, written).expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(remote(&settings), (false, REMOTE_PORT));
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        // Port 0 is wherever the system puts it: the default, said.
+        std::fs::write(&path, "remote_access = true\nremote_port = 0\n").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(remote(&settings), (true, REMOTE_PORT));
+        assert!(problems[0].contains("`remote_port` is 0"), "{problems:?}");
+        let nowhere = Settings {
+            remote_port: 0,
+            ..Settings::default()
+        };
+        nowhere.save(&path).expect("saves");
+        assert_eq!(
+            Settings::load(&path).expect("loads").remote_port,
+            REMOTE_PORT
+        );
     }
 
     #[test]

@@ -18074,3 +18074,253 @@ span.device-badge:hover {
 .settings-hint.device-missing[data-platform="ios"] {
     min-height: calc(2lh + 16px + var(--space-1));
 }
+
+/*
+ * Remote access. In a window in a browser elsewhere, what only Swarmed on the Mac shows (agents'
+ * views, images, terminals, the task's browser and device, the task panel's parts, Settings)
+ * is said in its place, in the room it would take (`OnTheMac`); the pairing screen comes first.
+ */
+.on-the-mac {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-align: center;
+    cursor: default;
+}
+
+.on-the-mac-icon {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* The room a view starts with before it says its own height (`INITIAL_FRAME`). */
+.view-on-the-mac {
+    min-height: 120px;
+    border-top: 1px solid var(--line);
+}
+
+/* An image keeps a thumbnail's room, its words small. */
+.tool-image.on-the-mac {
+    gap: var(--space-1);
+    padding: var(--space-1);
+    font-size: var(--text-xs);
+}
+
+.tool-image.on-the-mac .on-the-mac-icon {
+    width: 14px;
+    height: 14px;
+}
+
+.terminal-box.on-the-mac {
+    font-family: var(--font-ui);
+}
+
+.helper-on-the-mac {
+    flex: 1;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.pane-on-the-mac,
+.panel-on-the-mac {
+    flex: 1;
+    min-height: 0;
+}
+
+.settings-on-the-mac {
+    min-height: 100%;
+}
+
+.pair-screen {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    overflow: auto;
+    padding: var(--space-6) var(--space-4);
+    box-sizing: border-box;
+}
+
+.pair-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: min(100%, 26rem);
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    box-sizing: border-box;
+}
+
+.pair-card img {
+    align-self: center;
+    border-radius: 14px;
+}
+
+.pair-title {
+    font-size: var(--text-lg);
+    text-align: center;
+}
+
+.pair-hint {
+    color: var(--muted);
+}
+
+.pair-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    color: var(--muted);
+}
+
+/* At least 16 pixels, or a phone zooms the page in on the field. */
+.pair-field .key-input {
+    padding: var(--space-2);
+    font-size: max(1rem, var(--text-md));
+    user-select: text;
+}
+
+.pair-code {
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+}
+
+.pair-card .button {
+    justify-content: center;
+    min-height: 36px;
+}
+
+/* Two lines kept, so that the form does not move when the Mac answers. */
+.pair-said {
+    min-height: calc(2lh);
+    color: var(--muted);
+}
+
+.pair-said[data-refused="true"] {
+    color: var(--clay);
+}
+
+.remote-reach {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-1);
+    max-width: 60%;
+    text-align: right;
+}
+
+.remote-addresses {
+    list-style: none;
+    user-select: text;
+}
+
+.pairing-code {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    margin: var(--space-1) 0 var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.pairing-qr {
+    flex: none;
+    width: 168px;
+    height: 168px;
+    fill: #000;
+}
+
+/* A QR code is read dark on light, whatever the palette. */
+.pairing-qr-light {
+    fill: #fff;
+}
+
+.pairing-qr-none {
+    display: grid;
+    place-items: center;
+    padding: var(--space-3);
+    border: 1px dashed var(--line);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.skeleton.pairing-qr-skeleton {
+    flex: none;
+    width: 168px;
+    height: 168px;
+    border-radius: 6px;
+}
+
+.pairing-said {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.pairing-letters {
+    color: var(--text);
+    font-size: var(--text-xl);
+    letter-spacing: 0.25em;
+    user-select: text;
+}
+
+.pairing-url {
+    max-width: 100%;
+    padding-right: var(--space-6);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.pairing-said [data-expired="true"] {
+    color: var(--clay);
+}
+
+.remote-devices-row {
+    align-items: flex-start;
+}
+
+.remote-devices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 50%;
+    list-style: none;
+}
+
+.remote-device {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: var(--space-3);
+}
+
+.remote-device > .settings-hint {
+    grid-column: 1;
+}
+
+.remote-device > .button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+}
+
+.remote-device-name {
+    color: var(--text);
+}

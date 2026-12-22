@@ -1,0 +1,176 @@
+//! Swarmed's server for a browser on another device, on the same tailnet (#714): the window's
+//! UI, its commands by the names `ui/src/api/tauri.ts` sends, and the core's events, over
+//! HTTP/1.1 from one core.
+//!
+//! - **Its own crate**, so the core still links no server. The app runs it ([`follow_remote`]);
+//!   the command line's `swarmed serve` is to come.
+//! - **Off by default, the house's alone.** It serves only while the user turned
+//!   `remote_access` on and this process keeps house (`presence.rs`): one server per data
+//!   directory, and an agent started from a paired browser is never "elsewhere" for the window
+//!   (`claim_run`). It listens on what `remote_bind_addresses` gives, loopback and the Mac's
+//!   Tailscale address, never every interface. It looks again every [`LOOK_EVERY`] and at a
+//!   configuration event: saving the settings publishes none, and the Tailscale address and
+//!   the house change by themselves. Why it could not listen goes to `remote_problem_set`,
+//!   which the status shows.
+//! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
+//!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
+//!   `GET /api` lists what is served; `POST /api/call/<command>` runs one (`table.rs`); and
+//!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
+//! - **Refused before anything else** (`guard.rs`): a `Host` the server does not listen on
+//!   (DNS rebinding), anywhere; on the API, a foreign `Origin` and a cross-site fetch too. The
+//!   UI's files are anyone's who reaches the server, so that a pairing link opens from a mail.
+//! - **The token is the only credential**, in the `Authorization` header of every request but
+//!   pairing, never a cookie: a cookie would be sent to every port of the host, the origin
+//!   agents' HTML will have among them. It is checked at each request with
+//!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on.
+//!   An event stream ends at once when it is revoked here, and at its next ping when it is
+//!   revoked by another Swarmed on the data.
+//! - **What stays on the Mac** (`kept.rs`): Claude Code's screens and an environment's
+//!   variable values are blanked before they leave.
+//! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
+//!   not: it logs nothing of what passes through it, no request or answer body and no token.
+
+mod events;
+mod guard;
+mod kept;
+mod ordered;
+mod pair;
+mod server;
+mod table;
+#[cfg(test)]
+mod tests;
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use swarmed_core::agent::AgentEvent;
+use swarmed_core::{Core, SessionEvent, remote_bind_addresses};
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Interval, MissedTickBehavior};
+
+use crate::server::Listening;
+
+/// How often the server looks at whether it should serve, and where.
+pub const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// The UI's files, served to the browser: the app's own, as its webview is.
+pub trait Assets: Send + Sync {
+    /// The file at `path`, without its leading `/` (`index.html` for the root), with its MIME
+    /// type; none for a path that has no file.
+    fn get(&self, path: &str) -> Option<(Vec<u8>, String)>;
+}
+
+/// What the server should be doing, as last looked at.
+#[derive(Debug)]
+enum Serving {
+    /// Remote access is off, or another process keeps house.
+    Off,
+    /// Listening. Wanted but not listening, as when another program holds the port, counts as
+    /// off: listening is tried again at the next look.
+    On(Listening),
+}
+
+/// Serves remote access while the user has it on and this process keeps house.
+///
+/// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
+/// settings, the house and the Tailscale address change.
+pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
+    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+        return;
+    };
+    let mut looks = tokio::time::interval(LOOK_EVERY);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut serving = Serving::Off;
+    while next_look(&mut looks, &mut heard).await {
+        let Some(strong) = core.upgrade() else {
+            break;
+        };
+        let wanted = tokio::task::spawn_blocking(move || wanted(&strong))
+            .await
+            .unwrap_or_default();
+        serving = moved(serving, wanted, &core, &assets).await;
+    }
+    if let Serving::On(listening) = serving {
+        listening.stop().await;
+    }
+}
+
+/// Waits for the next look: the next tick, or an event that could change what is wanted. Says
+/// `false` once the core has gone.
+async fn next_look(looks: &mut Interval, heard: &mut Receiver<SessionEvent>) -> bool {
+    loop {
+        let event = tokio::select! {
+            _ = looks.tick() => return true,
+            event = heard.recv() => event,
+        };
+        match event {
+            Ok(event) if !may_change_serving(&event.event) => {}
+            Err(RecvError::Closed) => return false,
+            Ok(_) | Err(RecvError::Lagged(_)) => return true,
+        }
+    }
+}
+
+/// Whether `event` could change whether or where the server listens: a configuration changed,
+/// here or in another process, or the tree, which a process taking the house says.
+fn may_change_serving(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::ConfigChanged { .. } | AgentEvent::TreeChanged
+    )
+}
+
+/// The addresses to listen on now, or none. Blocks while Tailscale is asked, at most once a
+/// minute (`remote_access.rs`).
+fn wanted(core: &Core) -> Option<Vec<SocketAddr>> {
+    let settings = core.settings().ok()?;
+    (settings.remote_access && core.house_here())
+        .then(|| remote_bind_addresses(settings.remote_port))
+}
+
+/// Goes from `serving` to what is `wanted`, saying through the core why it could not.
+async fn moved(
+    serving: Serving,
+    wanted: Option<Vec<SocketAddr>>,
+    core: &Weak<Core>,
+    assets: &Arc<dyn Assets>,
+) -> Serving {
+    let Some(wanted) = wanted else {
+        stopped(serving).await;
+        said(core, None);
+        return Serving::Off;
+    };
+    if let Serving::On(listening) = &serving
+        && listening.addresses() == wanted.as_slice()
+    {
+        return serving;
+    }
+    // Its addresses are let go of before they are listened on again.
+    stopped(serving).await;
+    match Listening::start(core, &wanted, Arc::clone(assets)) {
+        Ok(listening) => {
+            said(core, None);
+            Serving::On(listening)
+        }
+        Err(problem) => {
+            said(core, Some(problem));
+            Serving::Off
+        }
+    }
+}
+
+/// Stops listening, if it was.
+async fn stopped(serving: Serving) {
+    if let Serving::On(listening) = serving {
+        listening.stop().await;
+    }
+}
+
+/// Tells the core why the server could not listen, or that it does.
+fn said(core: &Weak<Core>, problem: Option<String>) {
+    if let Some(core) = core.upgrade() {
+        core.remote_problem_set(problem);
+    }
+}

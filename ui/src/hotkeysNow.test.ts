@@ -29,6 +29,7 @@ const EMPTY: HotkeysNow = {
     guide: null,
     textScale: 100,
     dictates: false,
+    serves: () => true,
 };
 
 /** One session open alone, as after clicking it in the sidebar. */
@@ -38,6 +39,18 @@ const does = (id: HotkeyId, change: Partial<HotkeysNow> = {}, from = EMPTY) =>
     doesSomethingNow(id, { ...from, ...change });
 
 describe("doesSomethingNow", () => {
+    it("leaves to the Mac, in a window elsewhere, what that window is not served", () => {
+        const row = { session: true, pinnable: true, highlightable: true };
+        const elsewhere = (command: string) => command === "session_send";
+        expect(does("pin", { row })).toBe(true);
+        expect(does("pin", { row, serves: elsewhere })).toBe(false);
+        expect(does("close-session", { serves: elsewhere }, ONE_OPEN)).toBe(false);
+        expect(does("add-repository", { serves: elsewhere })).toBe(false);
+        // What only changes the window, or what it is served, it does all the same.
+        expect(does("new-task", { serves: elsewhere })).toBe(true);
+        expect(does("toggle-panel", { serves: elsewhere })).toBe(true);
+    });
+
     it("always holds for shortcuts whose action has no guard", () => {
         const unguarded: HotkeyId[] = [
             "new-task",
@@ -206,6 +219,7 @@ describe("doesSomethingNow", () => {
             guide: { at: 1, count: 3 },
             textScale: 110,
             dictates: true,
+            serves: () => true,
         };
         for (const { id } of HOTKEYS) {
             expect(doesSomethingNow(id, everything), id).toBe(true);
@@ -242,6 +256,7 @@ describe("hotkeysRead", () => {
             guide: reader("guide"),
             textScale: reader("textScale"),
             dictates: reader("dictates"),
+            serves: reader("serves"),
         };
         return { now: hotkeysRead(readers), reads };
     };

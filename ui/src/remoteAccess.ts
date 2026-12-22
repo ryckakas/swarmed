@@ -1,0 +1,124 @@
+import type { RemoteLink } from "./api/client";
+import type { PairedDevice, RemoteStatus } from "./api/types";
+import { whenSaid } from "./schedules";
+
+// Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
+// devices paired, where the Mac listens, and what a window elsewhere leaves to the Mac. Pure,
+// so it can be tested.
+
+/** What a control that the Mac alone does says in a window elsewhere, under the pointer. */
+export const ON_THE_MAC_TITLE = "On the Mac: open Swarmed there for this";
+
+/** The letters a pairing code is made of: none that reads as another, such as 0 and O. */
+const CODE_LETTERS = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g;
+
+/**
+ * The pairing code an address carries in its fragment, `#pair=<code>`, which is never sent in a
+ * request; `null` when it carries none.
+ */
+export function pairCodeIn(hash: string): string | null {
+    const found = /(?:^#|&)pair=([^&]*)/.exec(hash);
+    if (!found?.[1]) {
+        return null;
+    }
+    const code = typedCode(decodeURIComponent(found[1]));
+    return code === "" ? null : code;
+}
+
+/** A pairing code as typed, as the Mac reads it: capitals, with spaces and dashes left out. */
+export function typedCode(typed: string): string {
+    return typed.toUpperCase().replace(CODE_LETTERS, "");
+}
+
+/**
+ * A name to offer for this device, from what the browser says it runs on; the user can give
+ * any other.
+ */
+export function deviceNameGuess(userAgent: string): string {
+    const known: [RegExp, string][] = [
+        [/iPhone/, "iPhone"],
+        [/iPad/, "iPad"],
+        [/Android.*Mobile/, "Android phone"],
+        [/Android/, "Android tablet"],
+        [/Macintosh/, "Mac"],
+        [/Windows/, "Windows PC"],
+        [/Linux|CrOS/, "Computer"],
+    ];
+    return known.find(([pattern]) => pattern.test(userAgent))?.[1] ?? "Browser";
+}
+
+/** Whole seconds left before `expiresAt`, in seconds since 1970, at `now` in milliseconds. */
+export function secondsLeft(expiresAt: number, now: number): number {
+    return Math.max(0, Math.ceil(expiresAt - now / 1000));
+}
+
+/** Time left as a countdown shows it: "4:59", "0:07". */
+export function countdown(seconds: number): string {
+    const whole = Math.max(0, Math.floor(seconds));
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** The dark modules of a QR code given row by row in `1`s and `0`s, as squares to draw. */
+export function qrModules(rows: readonly string[]): { x: number; y: number }[] {
+    return rows.flatMap((row, y) =>
+        [...row].flatMap((module, x) => (module === "1" ? [{ x, y }] : [])),
+    );
+}
+
+/** How wide a QR code given row by row is, in modules: its widest row. */
+export function qrWidth(rows: readonly string[]): number {
+    return rows.reduce((widest, row) => Math.max(widest, row.length), 0);
+}
+
+/**
+ * What the Remote access section says of where remote access reaches, beside its addresses:
+ * why it serves nothing, or why only this Mac can reach it; `null` when other devices can.
+ */
+export function reachSaid(status: RemoteStatus): string | null {
+    if (status.problem !== null) {
+        return status.problem;
+    }
+    if (status.elsewhere) {
+        return "Another Swarmed on this Mac keeps house, and serves in this one's place while it runs.";
+    }
+    if (!status.on) {
+        return null;
+    }
+    switch (status.tailscale) {
+        case "found":
+            return null;
+        case "not_running":
+            return "Tailscale is not running, so only this Mac can reach it. Start Tailscale to reach it from your other devices.";
+        case "no_command":
+            return "Tailscale is not installed, so only this Mac can reach it. Remote access reaches other devices on your tailnet only, never the local network.";
+    }
+}
+
+/** When a device was paired and when it last reached the Mac, on one line. */
+export function deviceSaid(device: PairedDevice, now: Date): string {
+    const paired = `Paired ${whenSaid(device.paired_at, now)}`;
+    const seen =
+        device.last_seen_at === null
+            ? "never seen since"
+            : `last seen ${whenSaid(device.last_seen_at, now)}`;
+    return `${paired} · ${seen}`;
+}
+
+/**
+ * Whether the window must leave what needs `command` to the Mac: in a window elsewhere, for a
+ * command the Mac does not serve over the network. Never in the app's own windows.
+ */
+export function leftToMac(link: RemoteLink | undefined, command: string): boolean {
+    return link !== undefined && !link.offers(command);
+}
+
+/**
+ * What makes a control that needs `command` inert where the Mac does not serve it: disabled,
+ * saying under the pointer that it is on the Mac. Nothing in the app's own windows.
+ */
+export function inertProps(
+    link: RemoteLink | undefined,
+    command: string,
+): { disabled?: true; title?: string } {
+    return leftToMac(link, command) ? { disabled: true, title: ON_THE_MAC_TITLE } : {};
+}

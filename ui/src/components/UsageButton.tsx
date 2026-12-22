@@ -21,6 +21,7 @@ import { useAccountUsage } from "../useAccountUsage";
 import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
 import { CoinsIcon } from "./IconButton";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import { ProgressBar } from "./ProgressBar";
 import { UsageSections } from "./UsageSections";
 
@@ -48,7 +49,7 @@ export function UsageButton({
     useDismiss(wrap, open, setOpen);
 
     const toggle = () => {
-        if (!(open || underWay(asked))) {
+        if (!(open || underWay(asked) || onMacOnly("session_usage_refresh"))) {
             ask();
         }
         setOpen(!open);
@@ -87,7 +88,7 @@ export function UsageButton({
                     session={session}
                     events={events}
                     shows={shown.shows}
-                    asked={asked ?? { state: "asking" }}
+                    asked={asked ?? (onMacOnly("session_usage_refresh") ? ON_MAC : ASKING)}
                     same={before !== null && figuresKey(usage) === before}
                     onAsk={ask}
                 />
@@ -95,6 +96,12 @@ export function UsageButton({
         </div>
     );
 }
+
+/** Where asking stands before the first answer: asking, as the coins ask when opened. */
+const ASKING: Asked = { state: "asking" };
+
+/** Where it stands in a window elsewhere, where the coins ask nothing: the latest figures heard. */
+const ON_MAC: Asked = { state: "failed", error: "Refreshing them is for Swarmed on the Mac" };
 
 /**
  * The overview the coins open: where asking stands, the figures, and a button to ask again.
@@ -156,7 +163,13 @@ function UsageOverview({
                 />
             </div>
             <div className="usage-overview-foot">
-                <button type="button" className="button" disabled={busy} onClick={onAsk}>
+                <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={onAsk}
+                    {...macOnly("session_usage_refresh")}
+                >
                     {busy ? words.asking : words.askAgain}
                 </button>
             </div>

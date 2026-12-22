@@ -10,6 +10,7 @@ import {
     NO_PARTS,
 } from "../exportFile";
 import { Dialog } from "./Dialog";
+import { macOnly } from "./OnTheMac";
 
 /** What the control says to the pointer resting on it, and to a screen reader. */
 const EXPORT_LABEL = "Export: save this conversation as a Markdown or HTML file";
@@ -27,6 +28,7 @@ export function ExportButton({ session }: { session: Session }) {
                 className="picker picker-plain"
                 title={EXPORT_LABEL}
                 onClick={() => setAsking(true)}
+                {...macOnly("session_export")}
             >
                 Export…
             </button>

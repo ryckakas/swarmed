@@ -155,7 +155,12 @@ advisory is published with credit to you, unless you'd rather not be named.
   when you ask for the update. There is no telemetry. The programs it
   runs for you, such as the agents, `git`, `gh` and a task's Chrome, make their own, and so
   does an MCP server's app you chose to show, from the window, to the addresses its server
-  declared.
+  declared. It listens on no address another machine can reach unless you turn on remote
+  access.
+- **Remote access is off unless you turn it on, and reaches only browsers you paired.** Turned
+  on, Swarmed listens on this Mac and on its Tailscale address, never on the local network or
+  any other interface, and serves nothing of yours without a paired device's token. What it
+  exposes, and what a stolen token can do, is in [Remote access](#remote-access) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
   an older release presented as newer goes in. It is installed as Swarmed quits, never while it
@@ -165,6 +170,85 @@ advisory is published with credit to you, unless you'd rather not be named.
 Swarmed does not sandbox the agents. An agent runs as you, in its task's worktree, and what it may
 do is decided by the session's supervision and the agent itself.
 
+## Remote access
+
+Remote access (Settings → Remote access, off by default) lets a browser on a phone or another
+computer read and answer your sessions. [Remote access](docs/configuration.md#remote-access)
+says how to use it.
+
+**Where it listens.** Only the app serves it, while it runs, and only the Swarmed that keeps
+house on the data directory. It listens on `127.0.0.1` and on the Mac's Tailscale address, taken
+from your `tailscale ip -4` and only inside `100.64.0.0/10`, at one port (`remote_port`, 24287
+unless you chose another). Never on `0.0.0.0`, the local network or any other interface: plain
+HTTP there would carry the token in the clear, so without Tailscale only this Mac reaches it.
+Between devices, Tailscale's WireGuard encrypts it; on `127.0.0.1` it never leaves the Mac.
+
+**To whom.** Anyone who can reach the port gets the app's page and the pairing request, and
+nothing else: every other request needs a paired device's token. Every program on this Mac can
+reach `127.0.0.1`, and every device on your tailnet the Tailscale address, as your tailnet's
+access rules allow.
+
+**Pairing.** A device is paired with a one-time code you make in Settings or with
+`swarmed device pair`: eight characters from 32, valid for five minutes, used once. Every code
+waiting is void after ten wrong tries in all. The code travels after `#` in the address its QR
+code holds, a part a browser never sends. Redeemed, it gives that browser a token of 32 random
+bytes, under a name you give the device. Swarmed keeps only the SHA-256 of each code and token,
+in `swarmed.db`, never the code or the token. That keeps the tokens of paired devices out of a
+copy of the database, such as a backup: a token is too long to be found from its hash. It does
+not keep a waiting code secret: a code is 40 bits, few enough that its hash can be searched
+within its five minutes by whoever can read the database.
+
+**The token.** The browser keeps it in its own storage for the server's address, and sends it in
+a header with each request, never as a cookie: cookies are shared by every port of a host. A
+request without one, or with one unknown or revoked, is refused before anything of it is acted
+on.
+
+**What a paired device can do,** and so what a stolen token can do: read every conversation and
+the sidebar, of every repository and the chats; send messages to any session and queue them;
+answer permission requests, questions, agents' proposals and their requests to open a site; stop a
+turn; change a session's model and supervision; and start tasks, sessions and chats, whose agents
+then run on this Mac as you, as an agent you started at the window would. Treat a paired device as
+you would the Mac's unlocked screen.
+
+**What it cannot do.** Nothing that is the Mac's screen or only yours is served: HTML views and
+MCP servers' apps, images tools returned, terminals, the task's browser and devices, the task
+panel's files, changes and background, changing Settings, API keys, repository secrets,
+sign-ins, MCP servers, notes, and pairing or revoking devices. What would carry some of it is
+blanked on its way out: Claude Code's screens, such as `/usage`, reach it by their command and
+title alone, in a conversation and as they are shown, and a repository's environments with their
+variables' names alone, every value empty. Each command the window calls is classified as served
+or not, and a test fails for one that is neither.
+
+**Requests from web pages are refused.** A request whose `Host` is not one of the server's own
+addresses is refused, whatever it asks for (DNS rebinding): the server is reached by its address,
+never by a name such as the one Tailscale's MagicDNS gives the Mac. A request to the API (`/api`
+and under it) is refused too when its `Origin` is not the server's own, or when the browser marks
+it as coming from another site (`Sec-Fetch-Site`). The app's page and files are not held to those
+two rules: they hold nothing of yours, and a pairing link opened from a mail or a chat comes from
+another site. A refused request is refused before anything of it is acted on. The server sends no
+CORS headers, so no page elsewhere reads an answer. The page it serves comes with a policy that loads
+nothing from elsewhere and is framed by nothing.
+
+**Nothing is logged.** The server logs no request or answer body, and no token. A paired device is
+your eyes, as the window is: what passes reaches only it.
+
+**Revoking.** Settings → Remote access lists the paired devices, with when each was last seen,
+and **Revoke** beside each; `swarmed device revoke ID` does the same. A revoked device is refused
+from its next request, in every Swarmed on the data directory. Its open event stream ends at once
+when you revoke it in Settings, and within 15 seconds when you revoke it with
+`swarmed device revoke`. Turning remote access off stops the server altogether. Revoke a device you
+lost, and one whose browser storage someone else may have read.
+
+**Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
+change its port or pair a device, not even as a proposal, and `swarmed device pair` and `revoke`
+refuse to run in an agent's shell. A device an agent paired would answer that agent's own
+permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a program
+running as you, an agent included, can do with Swarmed's files what you can. It can find a
+waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access` on in
+`settings.toml`, add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This
+is the trust Swarmed places in agents everywhere else: what runs as you can already act as you on
+this Mac, without remote access.
+
 ## What counts
 
 Anything that breaks one of the promises above is in scope, for example:
@@ -173,6 +257,9 @@ Anything that breaks one of the promises above is in scope, for example:
   reaching a log, a file, a notification or an agent the promises above keep it from.
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared.
+- Remote access serving anything of yours without a paired device's token, a token reaching a
+  log, a cookie or a page of another origin, a paired browser reaching what stays on the Mac,
+  or the server listening beyond this Mac and its Tailscale address.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

@@ -29,6 +29,7 @@ import { issuesRepository } from "./issues";
 import { memoriesRepository } from "./memories";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { promptBox } from "./promptBox";
+import { leftToMac } from "./remoteAccess";
 import { draftKey } from "./reviewing";
 import { awakeSessions, snoozed } from "./snooze";
 import { useStore } from "./store";
@@ -302,6 +303,7 @@ function readings(): Readings {
         guide: guideAt,
         textScale: () => useStore.getState().settings?.text_scale ?? TEXT_NORMAL,
         dictates: dictatesNow,
+        serves: () => (command) => !leftToMac(api.remote, command),
     });
     return { now, requests };
 }

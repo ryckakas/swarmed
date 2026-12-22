@@ -114,9 +114,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **One prompt, several agents.** Send the same prompt to several agents or models at once, each
   in a task of its own, and compare what two tasks changed.
 - **Cloud and phone.** Hand work to a Codex cloud agent or a Claude Code cloud session, from a
-  session too, as a brief its agent writes or with the whole conversation. Carry a Claude Code
-  session on from your phone with
-  [Remote Control](coding-agents.md#remote-control-carry-on-from-your-phone).
+  session too, as a brief its agent writes or with the whole conversation. Read and answer any
+  agent's sessions from a phone on your tailnet with
+  [Remote access](configuration.md#remote-access), or carry a Claude Code session on through
+  claude.ai with [Remote Control](coding-agents.md#remote-control-carry-on-from-your-phone).
 
 ## Sessions
 
@@ -439,6 +440,26 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Copy link.** **Copy link** in a session's header, beside **Export…**, and on a task's row
   in the sidebar, puts its link on the clipboard. `swarmed link` writes and reads them too: see
   [Links](command.md#links) in the command's guide.
+
+## From your phone
+
+- **Every agent's sessions, in a browser away from the Mac.** Turned on in Settings, Swarmed
+  serves its window to a browser you paired, on a phone or another computer on your
+  [Tailscale](https://tailscale.com) tailnet: the sidebar and every conversation as it goes,
+  sending and the queue, permission requests and questions, stopping a turn, and starting a
+  task, a session or a chat, whichever agent runs it. See
+  [Remote access](configuration.md#remote-access).
+- **Paired, never open.** A one-time code, valid for five minutes, or its QR code, pairs a
+  browser under a name you give it. Settings lists each device with when it was last seen, and
+  revokes it; `swarmed device` does the same. Nothing gets in without a device's token.
+- **This Mac and the tailnet, never the local network.** It listens on this Mac and on its
+  Tailscale address, which Tailscale encrypts, and on no other interface.
+- **What stays on the Mac says so.** Views, MCP servers' apps, images tools returned, terminals,
+  Claude Code's screens, the task's browser and devices, the task panel and Settings say in
+  their place, at their size, that they are in Swarmed on the Mac, and a button that needs the
+  Mac is greyed out and says so under the pointer.
+- **Off until you turn it on.** Agents cannot turn it on, change it or pair a device, not even
+  as a proposal.
 
 ## The `swarmed` command
 

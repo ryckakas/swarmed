@@ -70,6 +70,7 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
 import { outsideApi } from "./mockOutside";
+import { asRemote, MockPairing, pairingApi, SAMPLE_REMOTE_PORT } from "./mockPairing";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import {
     MockPullFixes,
@@ -571,6 +572,14 @@ import type {
 //   lists fsum under Muted repositories, sets each kind of notice to Sound, Quiet or Off, and
 //   lists the sounds after `SOUNDS_READ`, the menu showing the one chosen meanwhile; Try sends
 //   nothing in a browser.
+// - Remote access (`mockPairing.ts`), in Settings → Remote access: on, listening on loopback and
+//   the sample's Tailscale address, `100.101.12.34`; Pair a device shows the code `K7PQ3MWX`
+//   with its QR code and a five-minute countdown; an iPhone and an iPad are paired, each with
+//   Revoke. `?remote` in the address makes the window one in a browser elsewhere, paired: what
+//   the Mac does not serve over the network shows as on the Mac (views, images, terminals, the
+//   browser and device panes, the task panel's tabs, Settings), and an entry to it is inert,
+//   saying so under the pointer. `?remote=pair` starts it unpaired, on the pairing screen, which
+//   takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
@@ -6163,8 +6172,13 @@ function claudeTerminalsApi(
     };
 }
 
-export function createMockApi(): Api {
+/**
+ * The sample, as the address `search` asks for it: `?remote` makes it a window in a browser
+ * elsewhere (`mockPairing.ts`).
+ */
+export function createMockApi(search = ""): Api {
     const agent = new MockAgent();
+    const pairing = new MockPairing(Date.now(), (event) => agent.announce(event));
     const tasks = () => agent.projects.flatMap((project) => project.tasks);
     const setups = new MockSetups((event) => agent.announce(event));
     const hookListeners = new Set<(output: HookOutput) => void>();
@@ -6246,6 +6260,9 @@ export function createMockApi(): Api {
         device_idle_minutes: 30,
         voice_input: true,
         voice_language: "",
+        // On in the sample, off by default in the core, so Settings shows where it listens.
+        remote_access: true,
+        remote_port: SAMPLE_REMOTE_PORT,
     };
     const browserHost = {
         projects: () => agent.projects,
@@ -6346,9 +6363,10 @@ export function createMockApi(): Api {
         sessionState: (id) => agent.sessionState(id),
         announce: (event) => agent.announce(event),
     });
-    return {
+    const sample: Api = {
         overview: async () => structuredClone(agent.projects),
         ...images,
+        ...pairingApi(pairing, () => settings),
         ...mcpApi(),
         ...builtinMcpApi(hookListeners),
         ...templatesApi(),
@@ -6513,6 +6531,7 @@ export function createMockApi(): Api {
         ...dictationApi(() => settings),
         setSettings: async (changed) => {
             sites.settingsChanging(settings, changed);
+            pairing.settingsChanging(settings, changed);
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
             agent.switchAccountAfterLimit = changed.switch_account_after_limit;
@@ -6649,4 +6668,5 @@ export function createMockApi(): Api {
         onMenu: async () => () => undefined,
         ...windowsApi(),
     };
+    return asRemote(sample, search, pairing);
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { useWords } from "../useWords";
+import { macOnly } from "./OnTheMac";
 
 /**
  * Go on, for a session whose agent stopped with an error: the core starts its agent again and
@@ -30,6 +31,7 @@ export function GoOnButton(props: {
             disabled={going}
             title="Starts the agent again and tells it “Continue where you stopped.”"
             onClick={goOn}
+            {...macOnly("session_go_on")}
         >
             {words.goOn}
         </button>

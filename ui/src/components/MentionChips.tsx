@@ -8,6 +8,7 @@ import type { Mentioned } from "../mentions";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { Dialog } from "./Dialog";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import { SaidText } from "./SaidText";
 
 /**
@@ -100,7 +101,8 @@ export function ElementChip({ element, sessionId }: { element: ListedElement; se
 function usePicture(sessionId: number, path: string | null): string | null {
     const [source, setSource] = useState<string | null>(null);
     useEffect(() => {
-        if (path === null) {
+        // A window elsewhere is not handed the Mac's images.
+        if (path === null || onMacOnly("session_image")) {
             return;
         }
         let current = true;
@@ -138,7 +140,12 @@ function ElementDialog(props: {
             closeOnBackdrop
             actions={
                 open && (
-                    <button type="button" className="button" onClick={open}>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={open}
+                        {...macOnly("session_image_open")}
+                    >
                         Open in the viewer
                     </button>
                 )
@@ -147,7 +154,11 @@ function ElementDialog(props: {
             {picture ? (
                 <img className="element-picture" src={picture} alt={element.label} />
             ) : (
-                <p className="aside">No picture was taken of it.</p>
+                <p className="aside">
+                    {!onMacOnly("session_image")
+                        ? "No picture was taken of it."
+                        : "Its picture is in Swarmed on the Mac."}
+                </p>
             )}
             <dl className="facts element-said">
                 <ElementField name="Address" value={element.url} mono />
@@ -191,6 +202,9 @@ function ElementField(props: { name: string; value: string | null; mono?: boolea
 function useKeptElement(sessionId: number, number: number): PickedElement | null {
     const [kept, setKept] = useState<PickedElement | null>(null);
     useEffect(() => {
+        if (onMacOnly("session_elements")) {
+            return;
+        }
         let current = true;
         api.sessionElements(sessionId, [number]).then(
             ([found]) => current && setKept(found ?? null),

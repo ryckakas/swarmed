@@ -26,6 +26,7 @@ import {
 } from "../mcpApps";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
+import { OnTheMac, remoteWindow } from "./OnTheMac";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
 const STILL_RUNNING_EVERY = 20_000;
@@ -417,6 +418,24 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * One that reaches the network loads only once the user says so.
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
+    if (remoteWindow()) {
+        return (
+            <div className="html-view mcp-app">
+                <div className="html-view-head">
+                    <span className="html-view-name">App from the {item.server} server</span>
+                </div>
+                <OnTheMac
+                    said="This app shows in Swarmed on the Mac."
+                    className="view-on-the-mac"
+                />
+            </div>
+        );
+    }
+    return <AppHere item={item} sessionId={sessionId} />;
+}
+
+/** An MCP app in the Mac's own window. */
+function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
     const [shown, setShown] = useState<(AppShown & { address: string }) | null>(null);

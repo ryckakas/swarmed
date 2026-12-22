@@ -61,6 +61,7 @@ import {
     PowerIcon,
     ReloadIcon,
 } from "./IconButton";
+import { OnTheMac, remoteWindow } from "./OnTheMac";
 import { Resizer } from "./Resizer";
 
 /** How often the pointer's moves are passed on at most: enough for hovering, not a flood. */
@@ -125,7 +126,16 @@ export function BrowserColumn({
                 onResize={onResize}
             />
             {/* Each task its own: its tabs, its console, what was typed in its address bar. */}
-            <BrowserPane key={task.id} task={task} />
+            {remoteWindow() ? (
+                <aside className="browser-pane" aria-label={`The browser of ${task.name}`}>
+                    <OnTheMac
+                        said="The task's browser is in Swarmed on the Mac."
+                        className="pane-on-the-mac"
+                    />
+                </aside>
+            ) : (
+                <BrowserPane key={task.id} task={task} />
+            )}
         </>
     );
 }

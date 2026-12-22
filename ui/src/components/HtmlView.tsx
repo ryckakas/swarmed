@@ -21,6 +21,7 @@ import {
 } from "../htmlview";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { OnTheMac, remoteWindow } from "./OnTheMac";
 import { Spawning } from "./Spawning";
 
 /**
@@ -210,9 +211,33 @@ interface ViewProps {
  * from an origin of its own and sandboxed, so it cannot call the app, read the page around it,
  * open windows, submit forms or use the network. The data the agent sends it is posted into it,
  * where its script redraws it; new HTML loads beside the frame shown and takes its place once
- * it has loaded, keeping its height until the new one says its own.
+ * it has loaded, keeping its height until the new one says its own. A window elsewhere shows
+ * only that it is on the Mac: agents' HTML is never run in its origin.
  */
 export function HtmlView(props: ViewProps) {
+    if (remoteWindow()) {
+        return <ViewOnTheMac {...props} />;
+    }
+    return <ViewHere {...props} />;
+}
+
+/** A view in a window elsewhere: its head, then, in the room a view starts with, where it shows. */
+function ViewOnTheMac({ label, title = null }: ViewProps) {
+    const words = useWords();
+    return (
+        <div className="html-view">
+            <div className="html-view-head">
+                <span className="html-view-name">
+                    {viewHeading(label, title, words.terms.agent)}
+                </span>
+            </div>
+            <OnTheMac said="This view shows in Swarmed on the Mac." className="view-on-the-mac" />
+        </div>
+    );
+}
+
+/** A view in the Mac's own window. */
+function ViewHere(props: ViewProps) {
     const { html, label, title = null, data = null, dataKey = null, preview = false } = props;
     const words = useWords();
     const holder = useRef<HTMLDivElement>(null);

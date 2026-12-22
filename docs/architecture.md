@@ -7,6 +7,7 @@ crates/
 ├── core/       swarmed-core: projects, tasks, worktrees, agents, sessions, the store; no UI
 ├── cli/        swarmed: the command, a thin front end over the core
 ├── app/        swarmed-app: the desktop app, a Tauri shell over the core
+├── serve/      swarmed-serve: the HTTP server over the core for paired browsers
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
 ```
@@ -21,7 +22,8 @@ the menu bar's icon with its menu, from the same (`crates/app/src/tray.rs`, `gly
 
 The UI reaches the app through one interface, `Api` (`ui/src/api/client.ts`). `tauri.ts` calls
 the app; `mock.ts` serves sample data, so `pnpm dev` runs the whole UI in a browser with a
-scripted agent.
+scripted agent; `http.ts` calls `swarmed-serve`, for a browser paired for
+[remote access](#remote-access).
 
 ## Sessions
 
@@ -97,6 +99,50 @@ worktree is handed over as a view and drawn in the same frame, under the same po
 the app's origin. Whatever the branch holds runs there as an agent's view would, and loads
 nothing. The file is read, as it was and as it is, by `versions.rs`, which hands the window an
 image only as a `data:` address.
+
+## Remote access
+
+`swarmed-serve` serves the same UI, `ui/dist` as the app carries it, to browsers paired for
+[remote access](configuration.md#remote-access), over the same core as the window: an agent
+started from a phone runs in the app, so it is never "elsewhere" for the window. It is a crate of
+its own so that the core links no server. The app runs it while `remote_access` is on and it
+keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
+(`remote_access.rs`), and starts, stops or moves it as the setting and the address change.
+
+| Request | Token | Answer |
+| --- | --- | --- |
+| `GET /`, `GET /<file>` | none | a file of `ui/dist` |
+| `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
+| `GET /api` | yes | the version, and the commands it serves, each with whether its calls keep their order |
+| `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
+| `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
+
+- **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
+  addresses (no DNS rebinding), so a MagicDNS name is refused; on the API (`/api` and under it),
+  an `Origin`, when sent, must be the server's own, and a `Sec-Fetch-Site`, when sent, must be
+  `same-origin` or `none`. The UI's files are not held to those two: they hold nothing of the
+  user's, and a pairing link opened from a mail is a navigation from another site, which has to
+  reach the pairing screen. Anything else is refused with `403`, before anything of it is acted
+  on. The server sends no CORS headers.
+- **The token** goes in the `Authorization` header (`Bearer`), never in a cookie, which every
+  port of a host is sent. A missing, unknown or revoked one is refused with `401`. The event
+  stream checks its token again as soon as a device is revoked in this process, and at each
+  ping for one revoked by another, and ends once it is revoked. Pairing and tokens
+  are the core's (`pairing.rs`): a one-time code, and a token kept only as its SHA-256.
+- **Commands keep their order** where the app's do: a command the app runs on its main thread
+  runs on one thread of the server's, one at a time in the order they come, and `http.ts` sends
+  the next only once the last has answered.
+- **Served or not, never forgotten.** `swarmed-serve` has a table of the commands it serves and
+  a list of those it never serves, each group with its reason: what opens something on the Mac's
+  screen, agents' HTML and images, terminals, the task's browser and devices, and what is the
+  user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers, settings,
+  notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless each is
+  in exactly one of them. What a served answer or event would carry of what stays on the Mac is
+  blanked on its way out (`kept.rs`): Claude Code's screens keep their command and title alone,
+  environments their variables' names alone.
+- **The served page** comes with a policy of its own (`default-src 'self'`, no frames, no forms),
+  and answers to `/api` are never cached. The server logs nothing of what passes through it: no
+  body and no token.
 
 ## Math in replies
 

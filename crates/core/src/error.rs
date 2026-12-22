@@ -781,6 +781,16 @@ pub enum Error {
     /// No site on the browser's lists has this id (`browser/sites.rs`).
     #[error("site {0} not found: list the sites to see which there are")]
     SiteNotFound(i64),
+    /// A pairing code that pairs nothing: wrong, used, expired, or past the tries every code
+    /// has together (`pairing.rs`). Which of them is not said, to whoever is guessing.
+    #[error("that code pairs nothing: it is wrong, used or expired. Make a new one on the Mac")]
+    PairingRefused,
+    /// A paired device's name that cannot be kept as written; says why (`pairing.rs`).
+    #[error("{0}")]
+    DeviceNameInvalid(String),
+    /// No paired device has this id (`pairing.rs`).
+    #[error("device {0} is not paired: list the paired devices to see which there are")]
+    DeviceNotPaired(i64),
     /// A stored or outgoing event could not be converted to or from JSON.
     #[error(transparent)]
     Json(#[from] serde_json::Error),

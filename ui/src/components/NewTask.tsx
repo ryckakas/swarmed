@@ -75,6 +75,7 @@ import { type LinkNoted, LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import {
     CLAUDE,
     SUPERVISION_LABELS,
@@ -628,6 +629,7 @@ function SendLaterButton({ later, kind }: { later: (() => void) | undefined; kin
             title={title}
             disabled={later === undefined}
             onClick={later}
+            {...macOnly("schedule_add")}
         >
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <ClockIcon />
@@ -689,7 +691,7 @@ function variantSetup(variant: Variant, how: VariantsHow): SessionSetup {
 function useSendLater(offered: boolean, chosen: Chosen): (() => void) | undefined {
     const askToSchedule = useStore((state) => state.askToSchedule);
     const { repository } = chosen;
-    if (!offered || repository === null) {
+    if (!offered || repository === null || onMacOnly("schedule_add")) {
         return undefined;
     }
     return () => {

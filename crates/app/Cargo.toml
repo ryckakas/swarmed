@@ -21,6 +21,8 @@ tauri-build = { workspace = true }
 
 [dependencies]
 swarmed-core = { workspace = true }
+# Remote access's server, which the app runs while the user has it on (`main.rs`).
+swarmed-serve = { workspace = true }
 serde = { workspace = true }
 # `tauri::generate_context!` writes the plugins' configuration out as `serde_json` values.
 serde_json = { workspace = true }

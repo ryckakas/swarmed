@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)) (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), by a hash of their tokens alone (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -1509,6 +1509,79 @@ stays in a window of its own for now.
   with one: what runs on it is closed, and what is installed on it stays. How it was last
   started is kept beside its virtual device, in `devices/<task id>/android/display`.
 
+## Remote access
+
+Away from the Mac, a browser on a phone or another computer can read and answer your sessions,
+whatever agent runs them: Claude Code, Codex, OpenCode or any other. It is off until you turn it on,
+and only a browser you paired gets in.
+
+- **Where it listens.** On this Mac (`127.0.0.1`), and on the Mac's
+  [Tailscale](https://tailscale.com) address when Tailscale runs: a phone or computer on the same
+  tailnet reaches it at `http://<the Mac's Tailscale address>:24287`, or the port you chose. Never
+  on the local network or any other interface: without Tailscale, the requests and the device's
+  token would cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
+  address is what your `tailscale ip -4` says (or the Tailscale app's own program, when no
+  `tailscale` is on your `PATH`), asked at most once a minute, and taken only inside
+  `100.64.0.0/10`, where tailnet addresses are. Open it by the address Settings lists or the QR
+  code gives, not by a name such as the one Tailscale's MagicDNS gives the Mac
+  (`http://my-mac:24287`): the server answers only to its own addresses, so that no page
+  elsewhere can reach it under a name of its own.
+- **Who serves it.** The app, while it runs: the Mac has to be awake with Swarmed open. With two
+  Swarmeds on one data directory, the one that keeps house serves, and the other says so. The
+  command line pairs and revokes devices, but serves nothing.
+- **Turning it on.** Settings → Remote access. The switch lists what it opens: the addresses it
+  listens on, and that a paired device reads every conversation and answers permission requests.
+  Below it, the addresses, or why there is none beyond this Mac (Tailscale not installed or not
+  running), and what stands in the way, such as a port another program holds. Kept as
+  `remote_access` in `settings.toml`, with the port as `remote_port`; a change applies within a few
+  seconds. Agents cannot turn it on or change its port through `configure`, not even as a proposal.
+
+### Pairing a device
+
+**Pair a device** in Settings → Remote access, or `swarmed device pair`, makes a one-time code:
+eight letters and digits, valid for five minutes, used once. With Tailscale, it comes with an
+address and its QR code: open it on the phone, by its camera, and the code is filled in. The code is
+in the part of the address after `#`, which a browser never sends, so it is in no request. Without
+Tailscale, type the code into a browser on this Mac, at the address Settings lists.
+
+The browser asks for the code and a name for the device, such as "Phone", to know it by in Settings.
+Once paired, it keeps the device's token in its own storage for that address, and sends it with
+every request, never as a cookie. A code typed wrong counts against every code waiting: after ten
+wrong tries in all, they pair nothing, and you make a new one.
+
+### What a paired device can do
+
+The same window, in the browser, for what you do while away:
+
+- the sidebar, and every conversation as it goes;
+- sending, and the queue of a session at work;
+- permission requests and questions, answered there;
+- stopping a turn;
+- starting a task, a session or a chat.
+
+### What stays on the Mac
+
+What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
+stays there: HTML views and MCP servers' apps, images tools returned, terminals and Claude Code's
+screens, the task's browser and devices, the task panel's files, changes and background, and
+changing Settings. In the paired browser, each says so in its place, at its size, such as "This
+view shows in Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "On the
+Mac: open Swarmed there for this" under the pointer. A repository's environments come with their
+variables' names alone, never their values.
+
+### Revoking a device
+
+Settings → Remote access lists the paired devices, each with when it was paired and last seen (to
+the minute), and **Revoke** beside it; `swarmed device list` and `swarmed device revoke ID` do the
+same. A revoked device is refused from its next request, and an open browser goes back to asking for
+a code. Its open connection ends at once when you revoke it in Settings, and within 15 seconds
+with `swarmed device revoke`. Turning remote access off stops the server; paired devices stay paired, and reach it again
+once it is on.
+
+The devices are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are the
+codes waiting. The server logs nothing of what passes through it, and no token.
+[SECURITY.md](../SECURITY.md) says what is exposed and to whom.
+
 ## Settings
 
 Set in the app's Settings, kept in `settings.toml`. Its tabs are grouped by how the app looks,
@@ -1573,6 +1646,8 @@ kept, and shown by its value.
 | `status_items`, `status_command` | branch, changes, model, context, cost | the status line: built-in pieces (also agent, worktree, duration, tokens), or a script whose first line is shown |
 | `theme`, `palette`, `style`, `layout`, `text_scale` | system, swarm, colony, classic, 100 | how the app looks |
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
+| `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). Shown as Remote access. Agents cannot change it, not even as a proposal |
+| `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; 0 is read as `24287` and named as a problem. Agents cannot change it |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
 not in `settings.toml`.

@@ -1,0 +1,312 @@
+import { typedCode } from "../remoteAccess";
+import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
+import { AWAY } from "./http";
+import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
+
+// Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
+// devices paired. With `?remote` in the address, the sample is a window in a browser elsewhere,
+// paired with the Mac, and what the Mac does not serve over the network is refused as it is
+// there; with `?remote=pair`, that window is not paired yet and asks for the code first.
+
+/** The port the sample listens on: the core's default for `remote_port`. */
+export const SAMPLE_REMOTE_PORT = 24_287;
+
+/** The longest name a device may have, as the core takes it. */
+const NAME_LONGEST = 60;
+
+/** The Mac's address on the sample tailnet. */
+const SAMPLE_TAILSCALE = "100.101.12.34";
+
+/** The code the sample hands out, and the one it pairs with. */
+export const SAMPLE_PAIRING_CODE = "K7PQ3MWX";
+
+/** How long a code is good for, as the core keeps it. */
+const CODE_SECONDS = 5 * 60;
+
+/** The sample QR code's width in modules: a version 3 code's, as an address of this length takes. */
+const QR_WIDTH = 29;
+
+/**
+ * The commands step 1 of remote access serves (`swarmed-serve`'s table): the sidebar,
+ * transcripts, sending and the queue, permission requests and questions, stopping a turn, and
+ * starting a task or a chat.
+ */
+export const SERVED: readonly string[] = [
+    "overview",
+    "agents",
+    "roles",
+    "accounts",
+    "account_default",
+    "settings",
+    "config_problems",
+    "custom_layout",
+    "stylesheet",
+    "terminal_config",
+    "templates",
+    "account_usages",
+    "effort_default",
+    "agent_setups",
+    "environments",
+    "environment_default",
+    "branch_choices",
+    "task_setup_log",
+    "session_events",
+    "session_queue",
+    "session_reachable",
+    "project_reachable",
+    "slash_commands",
+    "status_line",
+    "sessions_search",
+    "find",
+    "sessions_closed",
+    "session_descendants",
+    "session_send",
+    "session_enqueue",
+    "session_queue_edit",
+    "session_queue_hold",
+    "session_queue_let_go",
+    "session_send_queued",
+    "session_send_now",
+    "session_message_now",
+    "session_tell_now",
+    "session_mark_read",
+    "session_allow",
+    "session_deny",
+    "session_answer",
+    "session_command_answer",
+    "config_answer",
+    "browser_site_answer",
+    "session_interrupt",
+    "session_configure",
+    "session_new",
+    "task_name_for",
+    "task_new",
+    "task_start",
+    "task_setup",
+    "task_setup_stop",
+    "task_start_anyway",
+];
+
+/** The sample's paired devices and the code it hands out, shared by Settings and `?remote`. */
+export class MockPairing {
+    devices: PairedDevice[];
+    private nextId = 3;
+    /** Tells what belongs to no session, as the core does on session 0. */
+    private readonly announce: (event: AgentEvent) => void;
+
+    constructor(now: number, announce: (event: AgentEvent) => void = () => undefined) {
+        this.announce = announce;
+        const seconds = Math.floor(now / 1000);
+        // Oldest first, as the core lists them.
+        this.devices = [
+            {
+                id: 1,
+                name: "iPad",
+                paired_at: seconds - 20 * 86_400,
+                last_seen_at: seconds - 6 * 86_400,
+            },
+            { id: 2, name: "iPhone", paired_at: seconds - 3 * 86_400, last_seen_at: seconds - 120 },
+        ];
+    }
+
+    /**
+     * Pairs a device by the sample's code; any other is refused with the one message the core
+     * gives for a wrong, used or expired code, which says none of them. A name is refused as the
+     * core refuses it: empty, longer than 60 characters, or with a control character.
+     */
+    redeem(code: string, name: string, now: number): PairedDevice {
+        if (typedCode(code) !== SAMPLE_PAIRING_CODE) {
+            throw "That code is not valid: it may have expired or been used. Make a new one in Settings on the Mac.";
+        }
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+        const refused = /[\u0000-\u001f\u007f]/.test(name);
+        if (name.trim() === "" || [...name.trim()].length > NAME_LONGEST || refused) {
+            throw `Give this device a name of at most ${NAME_LONGEST} characters, to know it by in Settings.`;
+        }
+        const seconds = Math.floor(now / 1000);
+        const device = {
+            id: this.nextId,
+            name: name.trim(),
+            paired_at: seconds,
+            last_seen_at: seconds,
+        };
+        this.nextId += 1;
+        this.devices = [...this.devices, device];
+        this.announce({ type: "config_changed", kind: "paired_devices" });
+        return device;
+    }
+
+    /**
+     * Tells that how remote access stands changed when settings turn it on or off or move it, as
+     * the core does when its server starts, stops or moves (`remote_access`).
+     */
+    settingsChanging(before: Settings, after: Settings) {
+        if (
+            before.remote_access !== after.remote_access ||
+            before.remote_port !== after.remote_port
+        ) {
+            this.announce({ type: "config_changed", kind: "remote_access" });
+        }
+    }
+
+    revoke(id: number): PairedDevice[] {
+        if (!this.devices.some((device) => device.id === id)) {
+            throw `no paired device ${id}`;
+        }
+        this.devices = this.devices.filter((device) => device.id !== id);
+        this.announce({ type: "config_changed", kind: "paired_devices" });
+        return structuredClone(this.devices);
+    }
+}
+
+/** Remote access's commands on the sample: where it listens, a code, and the devices. */
+export function pairingApi(
+    pairing: MockPairing,
+    settings: () => Settings,
+): Pick<Api, "remoteStatus" | "pairingStart" | "pairingDevices" | "pairingRevoke"> {
+    return {
+        remoteStatus: async () => sampleStatus(settings()),
+        pairingStart: async () => sampleCode(Date.now()),
+        pairingDevices: async () => structuredClone(pairing.devices),
+        pairingRevoke: async (id) => pairing.revoke(id),
+    };
+}
+
+/** How remote access stands in the sample: on loopback and the tailnet while it is on. */
+function sampleStatus(settings: Settings): RemoteStatus {
+    const port = settings.remote_port;
+    const on = settings.remote_access;
+    return {
+        on,
+        port,
+        addresses: on ? [`http://127.0.0.1:${port}`, `http://${SAMPLE_TAILSCALE}:${port}`] : [],
+        tailscale: "found",
+        elsewhere: false,
+        problem: null,
+    };
+}
+
+/** A code as the core makes one, good for five minutes from `now`, with its QR code. */
+function sampleCode(now: number): PairingStart {
+    return {
+        code: SAMPLE_PAIRING_CODE,
+        url: `http://${SAMPLE_TAILSCALE}:${SAMPLE_REMOTE_PORT}/#pair=${SAMPLE_PAIRING_CODE}`,
+        expires_at: Math.floor(now / 1000) + CODE_SECONDS,
+        qr: sampleQr(QR_WIDTH),
+    };
+}
+
+/**
+ * A QR code's look, `width` modules wide, row by row: its three finders, its timing lines and
+ * an alignment square in their places, and made-up modules elsewhere. It reads as a QR code;
+ * no scanner would take it.
+ */
+export function sampleQr(width: number): string[] {
+    let seed = 714;
+    const noise = () => {
+        seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+        return seed % 7 < 3;
+    };
+    return Array.from({ length: width }, (_, y) =>
+        Array.from({ length: width }, (_, x) => {
+            const fixed = fixedModule(x, y, width);
+            return (fixed ?? noise()) ? "1" : "0";
+        }).join(""),
+    );
+}
+
+/** A module a QR code always has where it is, dark or light; `null` where data goes. */
+function fixedModule(x: number, y: number, width: number): boolean | null {
+    const corners = [
+        [0, 0],
+        [width - 7, 0],
+        [0, width - 7],
+    ] as const;
+    for (const [left, top] of corners) {
+        // Each finder, with the light line around it that sets it apart.
+        if (x >= left - 1 && x <= left + 7 && y >= top - 1 && y <= top + 7) {
+            return ringed(x - left, y - top, 7);
+        }
+    }
+    const align = width - 7;
+    if (Math.abs(x - align) <= 2 && Math.abs(y - align) <= 2) {
+        return ringed(x - align + 2, y - align + 2, 5);
+    }
+    if (x === 6 || y === 6) {
+        return (x + y) % 2 === 0;
+    }
+    return null;
+}
+
+/** Whether a square `size` wide of rings, at `x`, `y` within it, is dark there. */
+function ringed(x: number, y: number, size: number): boolean {
+    if (x < 0 || y < 0 || x >= size || y >= size) {
+        return false;
+    }
+    const ring = Math.min(x, y, size - 1 - x, size - 1 - y);
+    return ring !== 1;
+}
+
+/**
+ * The command a method of `Api` calls, by the app's naming: its name in snake case, but for the
+ * two that hand over a document first.
+ */
+export function commandOf(method: string): string {
+    const named: Record<string, string> = { viewUrl: "view_put", appUrl: "app_put" };
+    return named[method] ?? method.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
+/** What the sample's events reach a window elsewhere by: the Mac's events, not its screen's. */
+const HEARD = new Set(["onSessionEvent", "onHookOutput", "onEventsLagged"]);
+
+/** What a window elsewhere does itself: it reads the version from the listing, opens links in its own tabs. */
+const OWN = new Set(["version", "openLink"]);
+
+/**
+ * The sample as a window in a browser elsewhere when the address asks for it (`?remote`, or
+ * `?remote=pair` to start unpaired): `remote` is set, what the Mac does not serve over the
+ * network is refused with the words a window elsewhere says, and what only the Mac's own window
+ * does answers as it does there (`AWAY`). Otherwise the sample as it is.
+ */
+export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
+    const asked = new URLSearchParams(search).get("remote");
+    if (asked === null) {
+        return api;
+    }
+    const remote = sampleLink(pairing, asked !== "pair");
+    const away: Partial<Record<string, unknown>> = AWAY;
+    const entries = Object.entries(api).map(([method, call]): [string, unknown] => {
+        if (method in away) {
+            return [method, away[method]];
+        }
+        if (OWN.has(method) || HEARD.has(method) || SERVED.includes(commandOf(method))) {
+            return [method, call];
+        }
+        return [method, () => Promise.reject(ON_THE_MAC)];
+    });
+    return { ...(Object.fromEntries(entries) as unknown as Api), remote };
+}
+
+/** The sample's link to the Mac: paired from the start unless asked not to be. */
+function sampleLink(pairing: MockPairing, paired: boolean): RemoteLink {
+    let holds = paired;
+    const listeners = new Set<(paired: boolean) => void>();
+    return {
+        paired: () => holds,
+        connect: async () => undefined,
+        pair: async (code, name) => {
+            // As long as the Mac takes to answer.
+            await new Promise((done) => setTimeout(done, 400));
+            pairing.redeem(code, name, Date.now());
+            holds = true;
+            for (const listener of listeners) {
+                listener(true);
+            }
+        },
+        offers: (command) => SERVED.includes(command),
+        onPaired: (listener) => {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+}

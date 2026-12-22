@@ -72,6 +72,11 @@ export interface HotkeysNow {
      * a message box on screen to put the words in (`promptBox`).
      */
     dictates: boolean;
+    /**
+     * Whether the Mac serves `command` to this window: always in Swarmed's own, and in a browser
+     * elsewhere only what it lists (`RemoteLink.offers`).
+     */
+    serves: (command: string) => boolean;
 }
 
 /** How each field of `HotkeysNow` is read from the window. */
@@ -111,6 +116,7 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
     const guide = readOnce(reads.guide);
     const textScale = readOnce(reads.textScale);
     const dictates = readOnce(reads.dictates);
+    const serves = readOnce(reads.serves);
     return {
         get open() {
             return open();
@@ -166,6 +172,9 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
         get dictates() {
             return dictates();
         },
+        get serves() {
+            return serves();
+        },
     };
 }
 
@@ -214,10 +223,36 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
 };
 
 /**
+ * The command each shortcut that changes something on the Mac asks it for. A window elsewhere
+ * that is not served it leaves the shortcut to the Mac: it does nothing there, and the palette
+ * does not offer it. Those that only change what this window shows need nothing.
+ */
+const NEEDS: Partial<Record<HotkeyId, string>> = {
+    "add-repository": "project_add",
+    "close-session": "session_close",
+    "rename-session": "session_rename",
+    "move-up": "session_move",
+    "move-down": "session_move",
+    pin: "session_pin",
+    highlight: "session_highlight",
+    snooze: "session_snooze",
+    "side-chat": "session_side_question",
+    "open-editor": "task_open_editor",
+    "open-browser": "task_open_url",
+    "pick-element": "browser_pick",
+    "open-note": "note",
+    issues: "project_issues",
+    pulls: "project_review_list",
+    memories: "memories",
+};
+
+/**
  * Whether pressing shortcut `id` now would do something, as `now` has the window. A shortcut
- * whose action has no guard always does; `session-1` to `session-9`, `send-now` and
- * `send-later` say so too, which the palette does not offer.
+ * whose action has no guard always does, if this window is served what it needs (`NEEDS`);
+ * `session-1` to `session-9`, `send-now` and `send-later` say so too, which the palette does
+ * not offer.
  */
 export function doesSomethingNow(id: HotkeyId, now: HotkeysNow): boolean {
-    return GUARDS[id]?.(now) ?? true;
+    const needs = NEEDS[id];
+    return (GUARDS[id]?.(now) ?? true) && (needs === undefined || now.serves(needs));
 }

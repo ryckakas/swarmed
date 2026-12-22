@@ -6,6 +6,7 @@ import { keptImage } from "../keptImages";
 import { useStore } from "../store";
 import { fileName } from "../transcript";
 import { useImageFolder } from "../usePastedImages";
+import { onMacOnly } from "./OnTheMac";
 
 interface Props {
     files: string[];
@@ -38,7 +39,9 @@ export function FileChips(props: Props) {
         return null;
     }
     const drawOn = (file: string) =>
-        onDraw && drawableFile(file, props.worktree ?? null, folder)
+        onDraw &&
+        !onMacOnly("session_worktree_image") &&
+        drawableFile(file, props.worktree ?? null, folder)
             ? () => onDraw({ file, kept: isPastedImage(file, folder) })
             : undefined;
     return (

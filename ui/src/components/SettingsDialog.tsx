@@ -19,6 +19,7 @@ import { Dialog } from "./Dialog";
 import { JsonEditor } from "./JsonEditor";
 import { McpSettings } from "./McpSettings";
 import { NotificationSettings } from "./NotificationSettings";
+import { OnTheMac, remoteWindow } from "./OnTheMac";
 import {
     editorChoices,
     MATH_SHOWN,
@@ -28,6 +29,7 @@ import {
     WORKER_CHOICES,
 } from "./options";
 import { Picker } from "./Picker";
+import { RemoteSettings } from "./RemoteSettings";
 import { RoleDefaultsSettings } from "./RoleDefaultsSettings";
 import { SettingsMenu } from "./SettingsMenu";
 import { CountInput, Row } from "./SettingsRow";
@@ -82,7 +84,15 @@ export function SettingsDialog() {
                     id="settings-panel"
                     aria-labelledby={`settings-tab-${tab}`}
                 >
-                    <Panel tab={tab} settings={settings} />
+                    {/* A window elsewhere never sees or changes settings or pairing. */}
+                    {remoteWindow() ? (
+                        <OnTheMac
+                            said="Settings are changed in Swarmed on the Mac."
+                            className="settings-on-the-mac"
+                        />
+                    ) : (
+                        <Panel tab={tab} settings={settings} />
+                    )}
                 </div>
             </div>
         </Dialog>
@@ -129,6 +139,8 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
                     <IssueTrackers />
                 </>
             );
+        case "remote":
+            return <RemoteSettings settings={settings} />;
         case "usage":
             return <UsageSettings settings={settings} />;
         case "shortcuts":
