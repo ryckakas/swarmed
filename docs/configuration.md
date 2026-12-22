@@ -1343,16 +1343,22 @@ forward.
   Hub and Safari's Web Inspector look for one, named `<repository>/<task> (Swarmed)`. Its window
   opens in Device Hub (`devices://device/open?id=<UDID>`), or in the Simulator app where no app
   takes that address. Its data is where Xcode keeps every simulator's,
-  `~/Library/Developer/CoreSimulator/Devices/<UDID>`. One deleted by hand is made again.
-  Without Xcode, iOS is refused with why.
+  `~/Library/Developer/CoreSimulator/Devices/<UDID>`. One deleted by hand is made again, and so
+  is one that can no longer run because its iOS was removed from Xcode, which is deleted once
+  the new one is made. On a Mac without Xcode, with only the command line tools or with another
+  Xcode chosen (`xcode-select`), Settings and a refused start say so plainly: the iOS Simulator
+  comes with Xcode.
 - **Android**: each task runs an Android virtual device of its own, `swarmed_<task id>`, in
   `devices/<task id>/android/avd/`, made from the configuration of the one picked, not from its
   data: the system image stays shared, and what one task installs never meets another's. It
   takes about 1.4 GB of disk, and is readable by you alone, as a browser's profile is: its data
   holds what the app under test stored, a login among it. The emulator's serial is
-  `emulator-<port>`, on an even console port from 5554 to 5682 kept for the task, with the one
-  after it for `adb`; a port something else holds is passed over, before the start or as it
-  starts. A start waits until Android has booted and its storage takes a write. Its window is
+  `emulator-<port>`, on an even console port from 5554 to 5682 with the one after it for `adb`:
+  the pairs up to 5584, which `adb` looks through as it starts, are taken first. A task's pair
+  is written down for it but held only while its emulator runs: when no other pair is free,
+  another task's start may take it. This task's sessions are then started again at once, since
+  the serial they were given is the other task's now, and its next start takes another pair. A
+  port something else holds is passed over, before the start or as it starts. A start waits until Android has booted and its storage takes a write. Its window is
   the emulator's own, which Swarmed cannot bring forward. It is stopped through its console,
   then by signals to its own process alone, never to its process group, where the first
   emulator started keeps the one `netsimd` that carries every emulator's Wi-Fi.
@@ -1371,25 +1377,36 @@ forward.
   never loaded later over what was written since. Each emulator also writes
   `~/.android/modem-nv-ram-<port>`, the emulator's own file in your `~/.android`, beside your
   own emulators': it belongs to the port, not the task, and stays when the task goes.
+- **Drawn booting from the first moment** of its start, while it is still being made (the
+  simulator created, the virtual device copied), and counted toward `max_devices` from then.
+  Stopping it then cancels the start.
 - **At most `max_devices` at once**, two unless you change it: a booted device takes gigabytes
   of memory, an Android emulator 6 to 7 GB. Past it a start is refused with why, and none that
   runs is stopped for it.
+- **Booted by an agent's own tools.** `xcodebuild` and XcodeBuildMCP boot the task's simulator
+  themselves when it is not running. Swarmed writes one it finds up down within 30 seconds, so
+  that it is marked, counted toward `max_devices` and stopped as any other; it is shut down with
+  its task and as Swarmed quits even before that.
 - **Stopped** when its task is put away or removed (and deleted, with a removed one), when
-  Swarmed quits, and once it sat unused for `device_idle_minutes`: none of the task's sessions did
-  anything, and nobody started it or brought it forward, for that long. What you do in its
-  window yourself is not seen, and an emulator's window cannot be brought forward: a device you
-  test by hand while no session works is stopped all the same once that time is up. Set it to 0
-  to leave devices running while you do. `swarmed task device … --stop` stops it at once. One the command line started runs on after the command ends,
-  until one of those happens. Stopping erases nothing: what was installed stays.
-- **A new device means new variables.** A device made, made again, or moved to another port
-  has another id than the task's sessions were started with: those running are started again
+  Swarmed quits (every device at once, as an emulator can take 40 seconds), and once it sat
+  unused for `device_idle_minutes`: none of the task's sessions did anything, and nobody started
+  it or brought it forward, for that long. What you do in its window yourself is not seen, and
+  an emulator's window cannot be brought forward: a device you test by hand while no session
+  works is stopped all the same once that time is up. Set it to 0 to leave devices running
+  while you do. `swarmed task device … --stop` stops it at once. One the command line started
+  runs on after the command ends, until one of those happens. Stopping erases nothing: what was
+  installed stays.
+- **A new device means new variables.** A device made, made again, or moved to another port,
+  like a task whose port pair another task took, has another id than the task's sessions were
+  started with: those running are started again
   between turns, with the new id in their [variables](#variables) and their simulator servers
   and guidance worked out again, wherever the device was made. The Swarmed that made it starts
   its sessions again at once; any other, such as the app when the `swarmed` command made it,
   within 30 seconds, when it next looks at the devices.
-- **Storage and activity** counts each task's devices, the simulator's data included, and
-  **Clean up** lists the devices of tasks that are gone, stopping one that still runs before
-  deleting it.
+- **Storage and activity** counts each task's devices, the simulator's data included, and what
+  runs now counts every device and browser that runs, whoever started it, a simulator by the
+  `launchd_sim` the system runs it under. **Clean up** lists the devices of tasks that are gone,
+  stopping one that still runs before deleting it.
 
 ## Settings
 

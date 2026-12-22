@@ -1144,7 +1144,8 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
   `SWARMED_IOS_DEVICE`, the simulator's UDID, and `ANDROID_SERIAL`, the emulator's serial,
   which `adb` follows by itself. They take the place of a variable of the same name from the
   environment or a secret. A device made, made again or moved to another port after a session
-  started has the session started again between turns, with the new id and with its servers
+  started, like a task whose emulator's port pair another task took, has the session started
+  again between turns, with the new id and with its servers
   and guidance worked out again; a message waiting for the turn's end goes to the agent started
   again. That holds wherever the device was made, in this Swarmed, another one on the same data
   or with the `swarmed` command: each Swarmed keeps the ids each session it runs was started
@@ -1173,6 +1174,9 @@ its agents are told to use it and no other. Swarmed adds no device tool of its o
   simulator wherever a call names none, and reads no variable that could choose another, so
   agents are told to pass the UDID as its `udid`. mobile-mcp and appium-mcp choose a device at
   each call: agents are told to name the task's.
+- **A simulator the agent's own tools boot**, as `xcodebuild test` and XcodeBuildMCP do when
+  it is not running, is written down within 30 seconds: marked in the sidebar, counted toward
+  `max_devices`, and shut down with its task and as Swarmed quits, even before that.
 - **`show_browser` with `device`**, `"ios"` or `"android"`, starts the task's device, made on
   first use, without bringing its window forward: an agent's tools never take the focus from
   what you are doing. It answers with the device's id and how to build for it and act on it.
