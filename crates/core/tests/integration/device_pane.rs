@@ -2,15 +2,16 @@
 //! (`fixtures/fake_emulator.py`) and an HTTP/2 server of the test's own standing in for its
 //! gRPC, which the stand-in names in its discovery file: pictures of the size asked, only while
 //! the pane is shown; fingers in the panel's natural pixels however the picture is turned; keys,
-//! text and the wheel; a link that breaks made again, and one that stays broken said lost; a
-//! hide that ends a show waiting for another too; a wrong token refused with why; and refusals
+//! text and the wheel; a link that breaks made again, and one that stays broken, or whose
+//! pictures end as soon as they begin, said lost; a hide that ends a show waiting for another
+//! too; a wrong token refused with why; and refusals
 //! for an emulator that does not run or that has a window of its own.
 
 mod real;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use h2::RecvStream;
@@ -76,6 +77,8 @@ struct Grpc {
     /// While set, `getStatus` says it was asked ([`Heard::Held`]) and answers once it is unset:
     /// an emulator slow to answer.
     held: watch::Sender<bool>,
+    /// While set, a call of pictures ends as soon as it is answered, before its first picture.
+    at_once: Arc<AtomicBool>,
 }
 
 impl Grpc {
@@ -97,6 +100,7 @@ async fn grpc(token: &'static str) -> Grpc {
         cut: broadcast::Sender::new(8),
         down: Arc::default(),
         held: watch::Sender::new(false),
+        at_once: Arc::default(),
     };
     let serving = Serving {
         token,
@@ -105,6 +109,7 @@ async fn grpc(token: &'static str) -> Grpc {
         cut: grpc.cut.clone(),
         down: Arc::clone(&grpc.down),
         held: grpc.held.subscribe(),
+        at_once: Arc::clone(&grpc.at_once),
     };
     tokio::spawn(serve(listener, serving));
     grpc
@@ -119,6 +124,7 @@ struct Serving {
     cut: broadcast::Sender<()>,
     down: Arc<AtomicBool>,
     held: watch::Receiver<bool>,
+    at_once: Arc<AtomicBool>,
 }
 
 /// Serves each connection made, until it is cut; one made while down is closed at once.
@@ -176,7 +182,7 @@ async fn answer(
     let body = request.into_body();
     match method.as_str() {
         "getStatus" => status(body, respond, &serving).await,
-        "streamScreenshot" => pictures(body, respond, told, turns).await,
+        "streamScreenshot" => pictures(body, respond, &serving, turns).await,
         "streamInputEvent" => input(body, told).await,
         _ => {}
     }
@@ -208,13 +214,15 @@ async fn status(mut body: RecvStream, mut respond: SendResponse<Bytes>, serving:
     send.send_trailers(ok()).expect("ends");
 }
 
-/// Sends a picture at once and one more for each turn asked for, until the call ends.
+/// Sends a picture at once and one more for each turn asked for, until the call ends; or,
+/// while the stand-in says so, ends it at once.
 async fn pictures(
     mut body: RecvStream,
     mut respond: SendResponse<Bytes>,
-    told: &mpsc::UnboundedSender<Heard>,
-    mut turns: broadcast::Receiver<u64>,
+    serving: &Serving,
+    turns: broadcast::Receiver<u64>,
 ) {
+    let told = &serving.told;
     let asked = messages(&mut body).await.pop().unwrap_or_default();
     let width = varint_of(&asked, 3);
     let height = varint_of(&asked, 4);
@@ -223,18 +231,33 @@ async fn pictures(
     let mut send = respond
         .send_response(Response::new(()), false)
         .expect("answers");
+    if serving.at_once.load(Ordering::SeqCst) {
+        send.send_trailers(ok()).ok();
+    } else {
+        streamed(&mut send, (narrow(width), narrow(height)), turns).await;
+    }
+    told.send(Heard::PicturesEnded).ok();
+}
+
+/// Sends a picture of `asked` at once and one more for each turn, until the call ends.
+async fn streamed(
+    send: &mut h2::SendStream<Bytes>,
+    asked: (u32, u32),
+    mut turns: broadcast::Receiver<u64>,
+) {
     let mut rotation = 0;
     loop {
-        let picture = picture((narrow(width), narrow(height)), rotation);
-        if send.send_data(framed(&picture), false).is_err() {
+        if send
+            .send_data(framed(&picture(asked, rotation)), false)
+            .is_err()
+        {
             break;
         }
-        let Some(turned) = next_turn(&mut turns, &mut send).await else {
+        let Some(turned) = next_turn(&mut turns, send).await else {
             break;
         };
         rotation = turned;
     }
-    told.send(Heard::PicturesEnded).ok();
 }
 
 /// The next turn asked for; `None` once the call ended, cancelled or with its connection.
@@ -647,11 +670,14 @@ async fn a_link_that_breaks_is_made_again_and_one_that_stays_broken_is_said_lost
     assert_eq!(grpc.next().await, Heard::Pictures(400, 800));
     assert_eq!(next_frame(&mut frames, task).await, (360, 800));
 
-    // Its connection reset once: the link is made again, its pictures asked anew at the same
-    // size, and a finger goes over the new one.
-    grpc.cut.send(()).expect("cut");
-    assert_eq!(past_ended(&mut grpc).await, Heard::Pictures(400, 800));
-    assert_eq!(next_frame(&mut frames, task).await, (360, 800));
+    // Its connection reset, more times than a link is tried anew: as a picture came since the
+    // last, the link is made again each time, its pictures asked anew at the same size, and a
+    // finger goes over the new one.
+    for _ in 0..4 {
+        grpc.cut.send(()).expect("cut");
+        assert_eq!(past_ended(&mut grpc).await, Heard::Pictures(400, 800));
+        assert_eq!(next_frame(&mut frames, task).await, (360, 800));
+    }
     core.device_touch(task, &finger(0, 0.5, 0.25, true))
         .expect("sent");
     assert_eq!(past_ended(&mut grpc).await, touched(540, 600, 0, true));
@@ -679,6 +705,45 @@ async fn a_link_that_breaks_is_made_again_and_one_that_stays_broken_is_said_lost
     core.device_stop(task, ANDROID).await.expect("stops");
     let stopped = said_lost(&mut frames, task, Duration::from_secs(3)).await;
     assert_eq!(stopped, None, "a stop is seen through the tree");
+}
+
+// On every worker, so that the first pictures may end before the show keeps the pane.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pictures_that_end_as_soon_as_they_begin_are_tried_a_second_apart_then_said_lost() {
+    let fx = common::fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let mut grpc = grpc(TOKEN).await;
+    named(&kit, &grpc, TOKEN);
+    let core = core_on(&fx, &kit).await;
+    let task = started(&core).await;
+    let mut frames = core.subscribe_devices();
+
+    // Its pictures end as soon as they are answered, on each link made again too: three tries,
+    // each a second after the last, then the pane is said lost.
+    grpc.at_once.store(true, Ordering::SeqCst);
+    let shown = Instant::now();
+    core.device_show(task, VIEW).await.expect("shown");
+    for _ in 0..4 {
+        assert_eq!(past_ended(&mut grpc).await, Heard::Pictures(400, 800));
+    }
+    let reason = said_lost(&mut frames, task, WAIT).await.expect("said lost");
+    assert_eq!(
+        reason,
+        "its pictures ended each time its link was made again"
+    );
+    assert!(
+        shown.elapsed() >= Duration::from_secs(3),
+        "{:?}",
+        shown.elapsed()
+    );
+    let more = tokio::time::timeout(Duration::from_secs(2), past_ended(&mut grpc)).await;
+    assert!(more.is_err(), "no more tries: {more:?}");
+    let refused = core
+        .device_touch(task, &finger(0, 0.5, 0.25, true))
+        .expect_err("ended");
+    assert!(reason_of(refused).contains("not shown in the pane"));
+    core.device_stop(task, ANDROID).await.expect("stops");
 }
 
 /// What the stand-in heard next, past the end of a call of pictures.

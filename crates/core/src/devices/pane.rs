@@ -58,12 +58,15 @@
 //!   keeps the pane, under the one lock an end takes.
 //! - **A link that breaks is made again.** Pictures that end by themselves while the pane is
 //!   shown are a link that broke: the emulator reset its connection, or ended. While its record
-//!   says it runs, the link is made anew from its discovery file read again, up to [`MENDS`]
-//!   times [`MEND_GAP`] apart, at the size last asked, and the pane's input goes over the new
-//!   one. Failing that, or once the emulator no longer runs, the pane ends and
-//!   [`DeviceEvent::Lost`] says why, in Swarmed's own words, never the emulator's;
-//!   [`Core::device_show`] makes the pane anew. A pane hidden or forgotten is neither made again
-//!   nor said lost: a stop is seen through the tree.
+//!   says it runs, the link is made anew from its discovery file read again, at the size last
+//!   asked, and the pane's input goes over the new one. Each try comes [`MEND_GAP`] after the
+//!   last, and there are [`MENDS`] of them until a picture comes again, counted across the
+//!   links made anew: pictures that end as soon as they begin are not tried for ever. A try
+//!   takes the task's gate as a show does, so that one whose pictures end before its show has
+//!   kept the pane is looked at once it has. Failing that, or once the emulator no longer runs,
+//!   the pane ends and [`DeviceEvent::Lost`] says why, in Swarmed's own words, never the
+//!   emulator's; [`Core::device_show`] makes the pane anew. A pane hidden or forgotten is
+//!   neither made again nor said lost: a stop is seen through the tree.
 //! - **An agent's start shows the pane.** `show_browser` with `device: "android"` publishes
 //!   [`DeviceEvent::Show`] for an emulator without a window (`agents.rs`), as the browser's
 //!   `Show` is.
@@ -75,6 +78,7 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -389,6 +393,10 @@ struct Mender {
     bus: broadcast::Sender<DeviceEvent>,
     data_dir: PathBuf,
     discovery: Arc<Discovery>,
+    /// How many tries to make the link anew there have been since a picture last came: shared
+    /// by the links made anew, so that pictures that end as soon as they begin are not tried
+    /// for ever.
+    tried: Arc<AtomicU32>,
 }
 
 /// Why a try to make a broken link anew failed.
@@ -399,36 +407,48 @@ enum Mend {
     Failed(String),
 }
 
-/// Makes the broken pane's link anew, up to [`MENDS`] times [`MEND_GAP`] apart, and shows the
-/// new one in its place; failing that, ends it and says it was lost, and why. Boxed, as the
-/// new link's pictures are mended the same way in turn.
+/// Makes the broken pane's link anew, each try [`MEND_GAP`] after the last, until [`MENDS`]
+/// tries since a picture last came, and shows the new one in its place; failing that, ends it
+/// and says it was lost, and why. Each try takes the task's gate, so that a show under way
+/// keeps its pane, or not, before it is looked at. Boxed, as the new link's pictures are
+/// mended the same way in turn.
 fn mend(mender: Mender, broken: Broken) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     Box::pin(async move {
-        let Some(why) = tries(&mender, &broken).await else {
+        let gate = mender.shown.gate(mender.task);
+        let Some(why) = tries(&mender, &broken, &gate).await else {
             return;
         };
-        if mender.shown.replaced(mender.task, &broken, None) {
-            let lost = DeviceEvent::Lost {
-                task_id: mender.task,
-                reason: why,
-            };
-            mender.bus.send(lost).ok();
-        }
+        let lost = DeviceEvent::Lost {
+            task_id: mender.task,
+            reason: why,
+        };
+        mender.bus.send(lost).ok();
     })
 }
 
-/// Tries to make the broken pane's link anew: `None` once it is, or once the pane is no longer
-/// the one shown; else why it could not be.
-async fn tries(mender: &Mender, broken: &Broken) -> Option<String> {
-    let mut why = String::new();
-    for tried in 0..MENDS {
-        tokio::time::sleep(MEND_GAP * u32::from(tried > 0)).await;
+/// Tries to make the broken pane's link anew, one show at a time: `None` once it is, or once
+/// the pane is no longer the one shown; else why it could not be, the pane ended.
+async fn tries(mender: &Mender, broken: &Broken, gate: &tokio::sync::Mutex<()>) -> Option<String> {
+    let mut why = "its pictures ended each time its link was made again".to_string();
+    while mender.tried.fetch_add(1, Ordering::Relaxed) < MENDS {
+        tokio::time::sleep(MEND_GAP).await;
+        let _one_at_a_time = gate.lock().await;
         match tried_once(mender, broken).await {
-            ControlFlow::Break(lost) => return lost,
+            ControlFlow::Break(None) => return None,
+            ControlFlow::Break(Some(gone)) => return ended(mender, broken, gone),
             ControlFlow::Continue(said) => why = said,
         }
     }
-    Some(why)
+    let _one_at_a_time = gate.lock().await;
+    ended(mender, broken, why)
+}
+
+/// Ends the broken pane if it is still the one shown: `why`, to say it was lost, if it did.
+fn ended(mender: &Mender, broken: &Broken, why: String) -> Option<String> {
+    mender
+        .shown
+        .replaced(mender.task, broken, None)
+        .then_some(why)
 }
 
 /// One try: done with nothing to say once the link is made again or the pane is no longer
@@ -833,6 +853,7 @@ impl Core {
             bus: panes.bus.clone(),
             data_dir: self.paths.data_dir.clone(),
             discovery: Arc::new(self.discovery()),
+            tried: Arc::default(),
         }
     }
 
@@ -952,7 +973,7 @@ async fn pictures_of(pane: &Arc<Pane>, mender: Mender) -> std::result::Result<()
     let asked = pictures.as_ref().map_or(1, |(before, ..)| before + 1);
     let broken = Arc::downgrade(pane);
     let reader = tokio::spawn(async move {
-        read_pictures(incoming, latest).await;
+        read_pictures(incoming, latest, &mender.tried).await;
         // Ended by itself: had the pane been hidden or forgotten, this would have been aborted.
         let ends = mender.shown.ends(mender.task);
         let broken = Broken {
@@ -1018,12 +1039,18 @@ fn dp_of(panel: Panel) -> f64 {
     }
 }
 
-/// Reads the pictures as they come, keeping only the latest whole one for the writer.
-async fn read_pictures(mut incoming: link::Incoming, latest: watch::Sender<Option<Arc<Image>>>) {
+/// Reads the pictures as they come, keeping only the latest whole one for the writer. Each
+/// that comes says the link works: the tries to make it anew are counted afresh.
+async fn read_pictures(
+    mut incoming: link::Incoming,
+    latest: watch::Sender<Option<Arc<Image>>>,
+    tried: &AtomicU32,
+) {
     while let Ok(Some(message)) = incoming.next().await {
         let Ok(image) = proto::image(&message) else {
             continue;
         };
+        tried.store(0, Ordering::Relaxed);
         // An empty one is a screen that is off: the last one stays shown.
         if is_whole(&image) {
             latest.send_replace(Some(Arc::new(image)));
