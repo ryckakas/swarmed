@@ -121,6 +121,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 pub use choices::{AndroidChoices, DeviceChoice, DeviceChoices, IosChoices};
+pub use pane::{DeviceEvent, DeviceKey, DeviceTouch, DeviceWheel};
 pub(crate) use records::{emulator_pids, simulators_named};
 
 use crate::account_usage::seconds_now;

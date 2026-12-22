@@ -29,8 +29,10 @@
 //!   makes it, and says never to boot, create, erase or delete another, nor to use `booted`.
 //! - **`show_browser` with `device`** starts the task's device without bringing its window
 //!   forward (`Core::device_for_agent`): an agent's tools never take the focus from what the
-//!   user is doing. It answers with the device's id and how to use it, and refuses with the
-//!   core's reason (nothing picked, a chat, past `max_devices`). An id other than the one the
+//!   user is doing. An Android emulator without a window of its own (`android_display =
+//!   "pane"`) is opened in the task's Device pane instead, as the browser's pane is for
+//!   `show_browser` (`pane.rs`, [`super::DeviceEvent::Show`]). It answers with the device's id
+//!   and how to use it, and refuses with the core's reason (nothing picked, a chat, past `max_devices`). An id other than the one the
 //!   session's agent was started with, wherever it was made, is said to reach its variables
 //!   only from its next turn on, when it is started again.
 
@@ -282,6 +284,10 @@ impl Core {
         // Read before the start, which may start the session again between turns.
         let started = self.devices_started_with(from);
         let state = self.device_for_agent(task.id, platform).await?;
+        if platform == DevicePlatform::Android && !state.windowed {
+            // Without a window of its own, it is seen in the Device pane: opened for the user.
+            self.pane_asked(task.id, from);
+        }
         let new_to_it = started.is_some_and(|ids| id_on(&ids, platform) != state.id.as_deref());
         if new_to_it {
             self.restart_task_on_new_devices(task.id);
@@ -366,10 +372,12 @@ fn told(state: &DeviceState, new_to_it: bool) -> String {
              ${ANDROID_ENV} by itself. Never start, create, wipe or delete another emulator."
         ),
     };
-    format!(
-        "The task's {kind}{name} runs in a window of its own on the user's screen; it is not \
-         brought forward for you.{booting}\n\nIts {word}: {id}, {also}.\n\n{how}"
-    )
+    let shown = if state.windowed {
+        "runs in a window of its own on the user's screen; it is not brought forward for you"
+    } else {
+        "runs without a window, shown to the user in the Device pane beside the conversation"
+    };
+    format!("The task's {kind}{name} {shown}.{booting}\n\nIts {word}: {id}, {also}.\n\n{how}")
 }
 
 #[cfg(test)]
@@ -525,6 +533,7 @@ mod tests {
             ready: true,
             id: Some(UDID.into()),
             name: Some("demo/one (Swarmed)".into()),
+            windowed: true,
         };
         let said = told(&state, false);
         assert!(
@@ -554,5 +563,14 @@ mod tests {
         assert!(said.contains("It is still booting."), "{said}");
         assert!(said.contains("Its serial: emulator-5554, also in $ANDROID_SERIAL."));
         assert!(said.contains("`adb -s emulator-5554 …`"), "{said}");
+        let in_the_pane = DeviceState {
+            windowed: false,
+            ..emulator
+        };
+        let said = told(&in_the_pane, false);
+        assert!(
+            said.contains("runs without a window, shown to the user in the Device pane"),
+            "{said}"
+        );
     }
 }

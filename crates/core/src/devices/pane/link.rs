@@ -1,0 +1,570 @@
+//! A gRPC client for one server only: the gRPC of a task's Android emulator, on this machine.
+//!
+//! The emulator serves its `EmulatorController` (`lib/emulator_controller.proto`) over gRPC,
+//! which is HTTP/2 with a few rules on top. The Device pane makes three calls of it, of a handful
+//! of messages (`proto.rs`): `getStatus`, `streamScreenshot` and `streamInputEvent`. That much is
+//! written here over `h2` rather than taken from tonic and prost, which would bring a code
+//! generator run at build time, `protoc`, and a stack of services for one server on
+//! `127.0.0.1`.
+//!
+//! What gRPC asks of a client, and is done here:
+//!
+//! - **HTTP/2 with prior knowledge**, without TLS: the emulator listens on `127.0.0.1` alone.
+//! - **A request** is a `POST` to `/android.emulation.control.EmulatorController/<method>`,
+//!   with `content-type: application/grpc`, `te: trailers`, and `authorization: Bearer
+//!   <token>`: Swarmed starts every emulator with `-grpc-use-token`.
+//! - **Each message** is one byte saying whether it is compressed (never, here), its length in
+//!   four bytes, then the message.
+//! - **The outcome** is `grpc-status`: in the trailers, or in the head of an answer that ends at
+//!   once without a message (a refused token). Its `grpc-message` is never read: the emulator
+//!   says in it the token it was sent (``The token `Bearer …` is invalid``), so what went wrong
+//!   is told by the status's name alone.
+//! - **A large flow-control window.** A picture in RGB888 is megabytes; at HTTP/2's default
+//!   window of 64 KiB, each would wait a round trip every 64 KiB.
+//!
+//! What a client against servers it does not know needs is left out on purpose: compression,
+//! deadlines sent to the server (`grpc-timeout`; a call here is given up by dropping it, which
+//! cancels its stream), retries, and the reflection and health services.
+//!
+//! **The token is the user's.** It is sent marked sensitive, so that HPACK never keeps it in a
+//! table, and it is never logged, never in a `Debug`, and never written down: it is read from
+//! the emulator's own file each time a link is made (`android/discovery.rs`).
+
+use std::fmt;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+use std::time::Duration;
+
+use bytes::{Buf, BufMut, Bytes, BytesMut};
+use h2::client::{self, ResponseFuture, SendRequest};
+use h2::{RecvStream, SendStream};
+use http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
+use tokio::net::TcpStream;
+
+use super::Aborting;
+
+/// Where the emulator's service is, before each method's name.
+const SERVICE: &str = "/android.emulation.control.EmulatorController/";
+
+/// How much of one call's answer may be on its way unread: a few pictures at the pane's size.
+const STREAM_WINDOW: u32 = 16 << 20;
+
+/// How much of every call's answers together may be on its way unread.
+const CONNECTION_WINDOW: u32 = 32 << 20;
+
+/// The largest frame the emulator may send, HTTP/2's own limit: a picture in few frames.
+const MAX_FRAME: u32 = (1 << 24) - 1;
+
+/// The largest message taken: a picture of a large panel, uncompressed, with room to spare.
+const MAX_MESSAGE: usize = 64 << 20;
+
+/// How long a call with one answer is given.
+const CALL_LIMIT: Duration = Duration::from_secs(10);
+
+/// A connection to the emulator's gRPC. The connection ends as this is dropped.
+pub(super) struct Link {
+    port: u16,
+    send: SendRequest<Bytes>,
+    bearer: HeaderValue,
+    /// What drives the connection, which ends with it.
+    _driver: Aborting,
+}
+
+impl fmt::Debug for Link {
+    // Never the token.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Link")
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Connects to the gRPC on `127.0.0.1:<port>` with `token`, within `limit`: an emulator that
+/// runs and does not answer would otherwise hold whoever connects.
+pub(super) async fn connect(port: u16, token: &str, limit: Duration) -> Result<Link, String> {
+    tokio::time::timeout(limit, connected(port, token))
+        .await
+        .map_err(|_| late())?
+}
+
+async fn connected(port: u16, token: &str) -> Result<Link, String> {
+    let mut bearer = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| "its gRPC token is not one a header can carry".to_string())?;
+    bearer.set_sensitive(true);
+    let tcp = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .map_err(|error| format!("its gRPC could not be reached: {error}"))?;
+    tcp.set_nodelay(true).ok();
+    let (send, connection) = client::Builder::new()
+        .initial_window_size(STREAM_WINDOW)
+        .initial_connection_window_size(CONNECTION_WINDOW)
+        .max_frame_size(MAX_FRAME)
+        .handshake::<_, Bytes>(tcp)
+        .await
+        .map_err(|error| broken(&error))?;
+    let driver = tokio::spawn(async move {
+        // An error ends the connection, which every call on it then says.
+        connection.await.ok();
+    });
+    Ok(Link {
+        port,
+        send,
+        bearer,
+        _driver: Aborting(driver),
+    })
+}
+
+impl Link {
+    /// Calls `method` with `message` and returns its one answer.
+    pub(super) async fn unary(&self, method: &str, message: &[u8]) -> Result<Bytes, String> {
+        tokio::time::timeout(CALL_LIMIT, self.answered(method, message))
+            .await
+            .map_err(|_| late())?
+    }
+
+    async fn answered(&self, method: &str, message: &[u8]) -> Result<Bytes, String> {
+        let mut answers = self.server_stream(method, message).await?;
+        let answer = answers.next().await?;
+        if answers.next().await?.is_some() {
+            return Err("its gRPC answered more than once".to_string());
+        }
+        answer.ok_or_else(|| "its gRPC answered nothing".to_string())
+    }
+
+    /// Calls `method` with `message` and returns its answers as they come. Dropped, the call is
+    /// cancelled.
+    pub(super) async fn server_stream(
+        &self,
+        method: &str,
+        message: &[u8],
+    ) -> Result<Incoming, String> {
+        let (answer, mut send) = self.open(method)?;
+        send.send_data(framed(message), true)
+            .map_err(|error| broken(&error))?;
+        let (head, body) = answer.await.map_err(|error| broken(&error))?.into_parts();
+        if head.status != StatusCode::OK {
+            return Err(format!("its gRPC answered HTTP {}", head.status));
+        }
+        status(&head.headers)?;
+        Ok(Incoming {
+            body,
+            buffer: BytesMut::new(),
+        })
+    }
+
+    /// Calls `method`, to send it messages as they come. Without waiting: whatever is sent
+    /// goes in the order sent.
+    pub(super) fn client_stream(&self, method: &str) -> Result<Outgoing, String> {
+        let (answer, send) = self.open(method)?;
+        Ok(Outgoing { send, answer })
+    }
+
+    /// Opens a call of `method`. Only the handful of calls of one pane share the connection, so
+    /// the server's limit on calls at once is never reached and nothing waits for room.
+    fn open(&self, method: &str) -> Result<(ResponseFuture, SendStream<Bytes>), String> {
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(format!("http://127.0.0.1:{}{SERVICE}{method}", self.port))
+            .header("content-type", "application/grpc")
+            .header("te", "trailers")
+            .header("authorization", self.bearer.clone())
+            .body(())
+            .map_err(|error| error.to_string())?;
+        self.send
+            .clone()
+            .send_request(request, false)
+            .map_err(|error| broken(&error))
+    }
+}
+
+/// The answers of a call, as they come.
+pub(super) struct Incoming {
+    body: RecvStream,
+    /// What came of the next message so far.
+    buffer: BytesMut,
+}
+
+impl Incoming {
+    /// The next answer; `None` once the call ended well.
+    pub(super) async fn next(&mut self) -> Result<Option<Bytes>, String> {
+        let mut message = self.whole()?;
+        while message.is_none() && self.more().await? {
+            message = self.whole()?;
+        }
+        match message {
+            Some(message) => Ok(Some(message)),
+            None => self.ended().await,
+        }
+    }
+
+    /// Takes in what came next of the answers; `false` once nothing more comes.
+    async fn more(&mut self) -> Result<bool, String> {
+        let Some(chunk) = self.body.data().await else {
+            return Ok(false);
+        };
+        let chunk = chunk.map_err(|error| broken(&error))?;
+        // Taken off the window at once: what is kept is bounded by the message's length.
+        let flow = self.body.flow_control();
+        flow.release_capacity(chunk.len())
+            .map_err(|error| broken(&error))?;
+        self.buffer.extend_from_slice(&chunk);
+        Ok(true)
+    }
+
+    /// The next message, once all of it came.
+    fn whole(&mut self) -> Result<Option<Bytes>, String> {
+        let Some(head) = self.buffer.get(..5) else {
+            return Ok(None);
+        };
+        if head[0] != 0 {
+            return Err("its gRPC sent a compressed message, which was not asked for".to_string());
+        }
+        let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]);
+        let length = usize::try_from(length).unwrap_or(usize::MAX);
+        if length > MAX_MESSAGE {
+            return Err(format!("its gRPC sent a message of {length} bytes"));
+        }
+        let wanted = 5 + length;
+        if self.buffer.len() < wanted {
+            // A picture is gathered into one allocation, not grown into.
+            self.buffer.reserve(wanted - self.buffer.len());
+            return Ok(None);
+        }
+        self.buffer.advance(5);
+        Ok(Some(self.buffer.split_to(length).freeze()))
+    }
+
+    /// The call ended: whether it ended well, as its trailers say.
+    async fn ended(&mut self) -> Result<Option<Bytes>, String> {
+        if !self.buffer.is_empty() {
+            return Err("its gRPC ended in the middle of a message".to_string());
+        }
+        let trailers = self.body.trailers().await.map_err(|error| broken(&error))?;
+        status(&trailers.unwrap_or_default())?;
+        Ok(None)
+    }
+}
+
+/// A call that is sent messages as they come. Dropped, it ends, and what it still had to send
+/// with it.
+pub(super) struct Outgoing {
+    send: SendStream<Bytes>,
+    answer: ResponseFuture,
+}
+
+impl fmt::Debug for Outgoing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Outgoing").finish_non_exhaustive()
+    }
+}
+
+impl Outgoing {
+    /// Sends `message`, after those sent before. Says why not when the call ended: as the
+    /// server said, if it did.
+    pub(super) fn send(&mut self, message: &[u8]) -> Result<(), String> {
+        match self.send.send_data(framed(message), false) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(self.refusal().unwrap_or_else(|| broken(&error))),
+        }
+    }
+
+    /// Why the server ended the call, if it answered already.
+    fn refusal(&mut self) -> Option<String> {
+        let mut looked = Context::from_waker(Waker::noop());
+        match Pin::new(&mut self.answer).poll(&mut looked) {
+            Poll::Ready(Ok(answer)) => status(answer.headers()).err(),
+            Poll::Ready(Err(error)) => Some(broken(&error)),
+            Poll::Pending => None,
+        }
+    }
+}
+
+impl Drop for Outgoing {
+    fn drop(&mut self) {
+        // Ends the call as the client does when it has no more to send; one that ended already
+        // refuses, which is all the same.
+        self.send.send_data(Bytes::new(), true).ok();
+    }
+}
+
+/// A message with gRPC's prefix: not compressed, and its length.
+fn framed(message: &[u8]) -> Bytes {
+    let mut out = BytesMut::with_capacity(5 + message.len());
+    out.put_u8(0);
+    out.put_u32(u32::try_from(message.len()).unwrap_or(u32::MAX));
+    out.put_slice(message);
+    out.freeze()
+}
+
+/// Whether `headers`, a head or trailers, say the call ended well; why not, by the status's
+/// name alone, if they do not: never with `grpc-message`, where the emulator repeats the token.
+/// Headers without a `grpc-status` say nothing.
+fn status(headers: &HeaderMap) -> Result<(), String> {
+    let Some(code) = headers.get("grpc-status") else {
+        return Ok(());
+    };
+    let code: u32 = code
+        .to_str()
+        .ok()
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(2);
+    if code == 0 {
+        return Ok(());
+    }
+    let name = code_name(code);
+    Err(match code {
+        7 | 16 => format!("the emulator refused Swarmed's token ({name})"),
+        _ => format!("its gRPC answered {name}"),
+    })
+}
+
+/// gRPC's name for a status code.
+fn code_name(code: u32) -> String {
+    let name = match code {
+        1 => "CANCELLED",
+        3 => "INVALID_ARGUMENT",
+        4 => "DEADLINE_EXCEEDED",
+        5 => "NOT_FOUND",
+        7 => "PERMISSION_DENIED",
+        8 => "RESOURCE_EXHAUSTED",
+        9 => "FAILED_PRECONDITION",
+        12 => "UNIMPLEMENTED",
+        13 => "INTERNAL",
+        14 => "UNAVAILABLE",
+        16 => "UNAUTHENTICATED",
+        2 => "UNKNOWN",
+        other => return format!("status {other}"),
+    };
+    name.to_string()
+}
+
+fn broken(error: &h2::Error) -> String {
+    format!("its gRPC connection failed: {error}")
+}
+
+fn late() -> String {
+    "its gRPC did not answer in time".to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use h2::server::SendResponse;
+    use http::Response;
+    use tokio::net::TcpListener;
+    use tokio::sync::mpsc;
+
+    const TOKEN: &str = "a-made-up-token"; // gitleaks:allow
+
+    /// Another token, of letters no refusal's words have.
+    const ANOTHER: &str = "Qz7xVw9KpJ"; // gitleaks:allow
+
+    /// What the test server was asked: each call's method and the messages it was sent.
+    type Heard = mpsc::UnboundedSender<(String, Vec<u8>)>;
+
+    /// A server standing in for the emulator's gRPC: it refuses another token, saying it back
+    /// as the emulator does, answers
+    /// `getStatus` with one message, `streamScreenshot` with two cut across odd frames, and
+    /// tells of every message `streamInputEvent` is sent.
+    async fn serve(heard: Heard) -> u16 {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
+        let port = listener.local_addr().expect("has an address").port();
+        tokio::spawn(calls(listener, heard));
+        port
+    }
+
+    /// Answers every call of the first connection made to `listener`.
+    async fn calls(listener: TcpListener, heard: Heard) {
+        let (tcp, _) = listener.accept().await.expect("accepts");
+        let mut connection = h2::server::handshake(tcp).await.expect("shakes hands");
+        while let Some(call) = connection.accept().await {
+            let (request, respond) = call.expect("a call");
+            tokio::spawn(answer(request, respond, heard.clone()));
+        }
+    }
+
+    /// Tells of each whole message at the front of `buffer`, and takes it out.
+    fn whole_messages(buffer: &mut Vec<u8>, method: &str, heard: &Heard) {
+        while let Some(end) = message_end(buffer) {
+            heard
+                .send((method.to_string(), buffer[5..end].to_vec()))
+                .ok();
+            buffer.drain(..end);
+        }
+    }
+
+    /// Where the message at the front of `buffer` ends, if all of it is there.
+    fn message_end(buffer: &[u8]) -> Option<usize> {
+        let length = u32::from_be_bytes(buffer.get(1..5)?.try_into().ok()?);
+        let end = 5 + usize::try_from(length).ok()?;
+        (buffer.len() >= end).then_some(end)
+    }
+
+    /// The next `count` messages the server tells of.
+    async fn told_of(
+        told: &mut mpsc::UnboundedReceiver<(String, Vec<u8>)>,
+        count: usize,
+    ) -> Vec<(String, Vec<u8>)> {
+        let mut got = Vec::new();
+        while got.len() < count {
+            got.push(told.recv().await.expect("heard"));
+        }
+        got
+    }
+
+    /// Whether `told` holds three characters in a row of `token`.
+    fn holds_part(told: &str, token: &str) -> bool {
+        (0..=token.len() - 3).any(|at| told.contains(&token[at..at + 3]))
+    }
+
+    async fn answer(request: Request<RecvStream>, mut respond: SendResponse<Bytes>, heard: Heard) {
+        let method = request.uri().path().trim_start_matches(SERVICE).to_string();
+        let bearer = request
+            .headers()
+            .get("authorization")
+            .and_then(|bearer| bearer.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        if bearer != format!("Bearer {TOKEN}") {
+            let said = format!("The token `{bearer}` is invalid").replace(' ', "%20");
+            let refused = Response::builder()
+                .header("grpc-status", "16")
+                .header("grpc-message", said)
+                .body(())
+                .expect("a response");
+            respond.send_response(refused, true).expect("refuses");
+            return;
+        }
+        let mut body = request.into_body();
+        let mut buffer = Vec::new();
+        while let Some(chunk) = body.data().await {
+            let chunk = chunk.expect("data");
+            body.flow_control().release_capacity(chunk.len()).ok();
+            buffer.extend_from_slice(&chunk);
+            whole_messages(&mut buffer, &method, &heard);
+        }
+        let mut send = respond
+            .send_response(Response::new(()), false)
+            .expect("answers");
+        let answers: Vec<&[u8]> = match method.as_str() {
+            "getStatus" => vec![b"status"],
+            "streamScreenshot" => vec![b"first", b"second picture"],
+            _ => vec![],
+        };
+        let mut all = Vec::new();
+        for answer in answers {
+            all.extend_from_slice(&framed(answer));
+        }
+        // Cut across messages' boundaries, as frames may be.
+        for piece in all.chunks(3) {
+            send.send_data(Bytes::copy_from_slice(piece), false)
+                .expect("sends");
+        }
+        let mut trailers = HeaderMap::new();
+        trailers.insert("grpc-status", HeaderValue::from_static("0"));
+        send.send_trailers(trailers).expect("ends");
+    }
+
+    #[tokio::test]
+    async fn a_call_is_answered_and_a_stream_comes_whole_across_frames() {
+        let (heard, mut told) = mpsc::unbounded_channel();
+        let port = serve(heard).await;
+        let link = connect(port, TOKEN, Duration::from_secs(5))
+            .await
+            .expect("connects");
+        assert_eq!(
+            link.unary("getStatus", b"").await.expect("answers"),
+            &b"status"[..]
+        );
+        let mut pictures = link
+            .server_stream("streamScreenshot", b"format")
+            .await
+            .expect("streams");
+        assert_eq!(
+            pictures.next().await.expect("one"),
+            Some(Bytes::from_static(b"first"))
+        );
+        assert_eq!(
+            pictures.next().await.expect("two"),
+            Some(Bytes::from_static(b"second picture"))
+        );
+        assert_eq!(pictures.next().await.expect("ends well"), None);
+        let mut input = link.client_stream("streamInputEvent").expect("opens");
+        input.send(b"down").expect("sends");
+        input.send(b"up").expect("sends");
+        let got = told_of(&mut told, 4).await;
+        // Kept until heard: dropped, a call is reset, and what it still had to send goes with it.
+        drop(input);
+        let said = |method: &str, message: &[u8]| (method.to_string(), message.to_vec());
+        assert_eq!(
+            got,
+            [
+                said("getStatus", b""),
+                said("streamScreenshot", b"format"),
+                said("streamInputEvent", b"down"),
+                said("streamInputEvent", b"up"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn another_token_is_refused_with_why_and_never_shown() {
+        let (heard, _told) = mpsc::unbounded_channel();
+        let port = serve(heard).await;
+        let link = connect(port, ANOTHER, Duration::from_secs(5))
+            .await
+            .expect("connects");
+        let refused = link.unary("getStatus", b"").await.expect_err("refused");
+        assert_eq!(
+            refused,
+            "the emulator refused Swarmed's token (UNAUTHENTICATED)"
+        );
+        // Not a part of it, though the emulator said it back.
+        let streamed = link.server_stream("streamScreenshot", b"").await.err();
+        let streamed = streamed.expect("refused too");
+        assert!(!holds_part(&refused, ANOTHER), "{refused}");
+        assert!(!holds_part(&streamed, ANOTHER), "{streamed}");
+        assert!(!holds_part(&format!("{link:?}"), ANOTHER));
+    }
+
+    #[tokio::test]
+    async fn nothing_listening_is_said() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
+        let port = listener.local_addr().expect("has an address").port();
+        drop(listener);
+        let failed = connect(port, TOKEN, Duration::from_secs(5))
+            .await
+            .expect_err("nothing there");
+        assert!(
+            failed.starts_with("its gRPC could not be reached"),
+            "{failed}"
+        );
+    }
+
+    #[test]
+    fn messages_are_prefixed_with_their_length() {
+        assert_eq!(framed(b"ab").as_ref(), [0, 0, 0, 0, 2, b'a', b'b']);
+    }
+
+    #[test]
+    fn a_status_says_why_in_words() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(status(&headers), Ok(()));
+        headers.insert("grpc-status", HeaderValue::from_static("0"));
+        assert_eq!(status(&headers), Ok(()));
+        headers.insert("grpc-status", HeaderValue::from_static("14"));
+        headers.insert(
+            "grpc-message",
+            HeaderValue::from_static("the%20token%20sent"),
+        );
+        assert_eq!(
+            status(&headers),
+            Err("its gRPC answered UNAVAILABLE".to_string())
+        );
+        headers.insert("grpc-status", HeaderValue::from_static("7"));
+        assert_eq!(
+            status(&headers),
+            Err("the emulator refused Swarmed's token (PERMISSION_DENIED)".to_string())
+        );
+    }
+}

@@ -368,8 +368,10 @@ fn show_browser_tool() -> Value {
             shows: clicking, typing, reading the page and screenshots are for browser tools \
             connected to its address (Playwright MCP, Chrome DevTools MCP), or for a script \
             that connects to it; the address is in SWARMED_BROWSER. With `device`, it starts \
-            the task's own iOS Simulator or Android emulator instead, in a window of its own, \
-            and answers with its id: build and test on that one, never on whichever is booted.",
+            the task's own iOS Simulator instead, in a window of its own, or its Android \
+            emulator, shown beside the conversation or in a window of its own as the user's \
+            settings say, and answers with its id: build and test on that one, never on \
+            whichever is booted.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -382,7 +384,8 @@ fn show_browser_tool() -> Value {
                     "type": "string",
                     "enum": ["ios", "android"],
                     "description": "The task's device to start instead of the browser, made \
-                        on first use; `url` is then ignored.",
+                        on first use; `url` is then ignored. Android's is shown in the Device \
+                        pane, or in a window of its own, as the settings say.",
                 },
             },
         },

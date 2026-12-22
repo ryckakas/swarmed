@@ -1,14 +1,1062 @@
 //! A task's Android emulator drawn in the Device pane (#716): its pictures streamed over the
-//! emulator's gRPC, and the user's input sent back.
+//! emulator's gRPC, and the user's input sent back the same way.
+//!
+//! - **Over the emulator's own gRPC** (`link.rs`, `proto.rs`), with the token it was started
+//!   with (`-grpc-use-token`), read from its discovery file each time a link is made: never
+//!   logged, in a `Debug`, written down or handed to an agent. Only an emulator that runs
+//!   without a window of its own (`android_display = "pane"`) is shown; one with a window draws
+//!   itself, and the pane is refused with why, as it is for a device that does not run.
+//! - **Pictures only while the pane is on screen**, between [`Core::device_show`] and
+//!   [`Core::device_hide`], as the browser's are. `streamScreenshot` sends one whenever the
+//!   screen changes, in RGB888, already scaled to fit the size asked for, the pane's times its
+//!   scale; the emulator keeps the device's aspect. Asked again at another size, the stream starts
+//!   again at it. Each is written as a JPEG off the runtime (`spawn_blocking`), only the latest
+//!   kept, never queued, at most [`FRAMES_A_SECOND`] a second, and only while a front end
+//!   listens. Two qualities, as the browser's: [`MOVING`] while pictures keep coming, then the
+//!   last one again at [`STILL`] once the screen has been still for [`SETTLE`].
+//! - **Published on a channel of their own** ([`Core::subscribe_devices`]), never stored,
+//!   logged or handed to an agent: they are what the user's device shows.
+//! - **Input as fractions of the picture as shown.** The core maps them to the panel's natural,
+//!   unrotated pixels, which is what the emulator takes, by the latest picture's rotation and
+//!   the panel's size (`hw.lcd.width` and `hw.lcd.height` of `getStatus`, else a full-size
+//!   picture). One `streamInputEvent` call per pane shown, opened with the first input; what is
+//!   sent goes in the order front ends call, without waiting. Fingers use the emulator's slots
+//!   0 to 8, shared by every client of it; the last of its ten, [`WHEEL_SLOT`], is the wheel's.
+//! - **The wheel is a finger.** The emulator drops wheel events on a phone or tablet (only Wear
+//!   OS and desktop devices take them), so a wheel's turns, as fractions of the picture with the
+//!   DOM's sign, drag a finger on [`WHEEL_SLOT`] against them, lifted once the wheel has been
+//!   still for [`WHEEL_LIFT`], by when Android takes the finger as stopped: no fling. A scroll is
+//!   added up until it goes past Android's touch slop with a margin ([`WHEEL_SLOP`], by the
+//!   panel's `hw.lcd.density`), then the finger presses where it started and moves by all of it
+//!   at once, so that a drag never taps; a scroll that never goes that far is dropped. The
+//!   finger presses and moves only [`EDGE`] or more from the picture's edges, where gesture
+//!   navigation and the status bar would take it; a scroll that would take it nearer lifts it
+//!   there, and the scroll goes on with the finger pressed again where the pointer is.
+//! - **Keys by their DOM `KeyboardEvent.key` names**, which the emulator reads itself: the
+//!   hardware buttons as `GoBack`, `GoHome`, `AppSwitch`, `Power`, `AudioVolumeUp` and
+//!   `AudioVolumeDown`; a printable key as its character (`a`, `A`, `1`), and Shift, Control and
+//!   Alt as keys of their own.
+//! - **Text is ASCII alone.** [`Core::device_text`] goes as keys typed on a US keyboard, and the
+//!   emulator types only printable ASCII, `\n` and `\t`: anything else, `é` or an emoji, is
+//!   dropped without a word. Keys and text both reach only an AVD with `hw.keyboard = yes` on
+//!   API 29 and later; without it only the hardware buttons do.
+//! - **Ended** by [`Core::device_hide`], and when the emulator stops or is forgotten
+//!   ([`Core::pane_forget`]): the stream is cancelled and the connection closed.
+//! - **An agent's start shows the pane.** `show_browser` with `device: "android"` publishes
+//!   [`DeviceEvent::Show`] for an emulator without a window (`agents.rs`), as the browser's
+//!   `Show` is.
 
-/// The panes shown, by task: each its picture's stream and its input.
+mod link;
+mod proto;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinHandle;
+
+use super::{DevicePlatform, records, refused};
+use crate::browser::{FRAMES_A_SECOND, Viewport};
+use crate::error::{Error, Result};
+use crate::{Core, lock};
+use link::{Link, Outgoing};
+use proto::{Image, Panel, Rotation, Touch};
+
+/// How many events a slow window may fall behind; pictures it missed are not sent again.
+const BUFFER: usize = 16;
+
+/// How long a link to the emulator's gRPC is given to be made.
+const CONNECT_LIMIT: Duration = Duration::from_secs(5);
+
+/// The JPEG quality of a screen that stands still, from 0 to 100.
+const STILL: u8 = 90;
+
+/// The JPEG quality of a screen that moves.
+const MOVING: u8 = 60;
+
+/// How long the screen must not have changed to be sent at [`STILL`] again.
+const SETTLE: Duration = Duration::from_millis(200);
+
+/// The emulator's slot the wheel's finger takes: the last of its ten.
+const WHEEL_SLOT: u8 = 9;
+
+/// How long after the wheel's last turn its finger lifts.
+const WHEEL_LIFT: Duration = Duration::from_millis(150);
+
+/// How far a scroll goes, in density-independent pixels, before the wheel's finger presses:
+/// past Android's touch slop of 8, with a margin, so that the drag never taps.
+const WHEEL_SLOP: f64 = 20.0;
+
+/// How far from each edge of the picture the wheel's finger stays, in density-independent
+/// pixels: past gesture navigation's (back on the sides, home at the bottom, about 30) and the
+/// status bar at the top, from which a drag would be theirs.
+const EDGE: f64 = 64.0;
+
+/// How many density-independent pixels across a panel is taken to be when it does not say its
+/// density: the narrowest phone's, so that the slop is never short.
+const NARROWEST: f64 = 360.0;
+
+/// The largest side of a picture the pane may ask for, in CSS pixels.
+const MAX_SIDE: u32 = 4096;
+
+/// What front ends follow of the tasks' Device panes.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DeviceEvent {
+    /// A picture of the task's emulator's screen.
+    Frame {
+        /// The task whose emulator it is.
+        task_id: i64,
+        /// A JPEG, in base64.
+        data: String,
+        /// The picture's width in pixels: at most the pane's times its scale.
+        width: u32,
+        /// The picture's height in pixels.
+        height: u32,
+    },
+    /// A session's agent started the task's emulator, which runs without a window of its own,
+    /// for the user to see it (`show_browser`).
+    Show {
+        /// The task whose emulator it is.
+        task_id: i64,
+        /// The session that asked.
+        session_id: i64,
+    },
+}
+
+impl std::fmt::Debug for DeviceEvent {
+    // Never a picture: it is what the user's device shows.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Frame {
+                task_id,
+                data,
+                width,
+                height,
+            } => f
+                .debug_struct("Frame")
+                .field("task_id", task_id)
+                .field("bytes", &data.len())
+                .field("width", width)
+                .field("height", height)
+                .finish(),
+            Self::Show {
+                task_id,
+                session_id,
+            } => f
+                .debug_struct("Show")
+                .field("task_id", task_id)
+                .field("session_id", session_id)
+                .finish(),
+        }
+    }
+}
+
+/// A finger on the picture, down or lifted.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DeviceTouch {
+    /// Its slot, 0 to 8: the emulator's, shared by all its clients. 9 is the wheel's.
+    pub id: u8,
+    /// Where, from the picture's left, as a fraction of its width.
+    pub x: f64,
+    /// Where, from the picture's top, as a fraction of its height.
+    pub y: f64,
+    /// Whether it is down, or moves down; lifted otherwise.
+    pub down: bool,
+}
+
+/// A key pressed or let go of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceKey {
+    /// A DOM `KeyboardEvent.key` name; the hardware buttons as `GoBack`, `GoHome`, `AppSwitch`,
+    /// `Power`, `AudioVolumeUp` and `AudioVolumeDown`.
+    pub key: String,
+    /// Whether it goes down; up otherwise.
+    pub down: bool,
+}
+
+/// A turn of the wheel over the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct DeviceWheel {
+    /// Where the pointer is, from the picture's left, as a fraction of its width.
+    pub x: f64,
+    /// Where the pointer is, from the picture's top, as a fraction of its height.
+    pub y: f64,
+    /// How far it turned across, as a fraction of the picture's width, as DOM's `deltaX` is
+    /// signed: more than 0 shows what is further right.
+    pub dx: f64,
+    /// How far it turned down, as a fraction of the picture's height, as DOM's `deltaY` is
+    /// signed: more than 0 shows what is further down.
+    pub dy: f64,
+}
+
+/// A task that is ended as this is dropped.
+struct Aborting(JoinHandle<()>);
+
+impl Drop for Aborting {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The Device panes shown, by task, and the channel their pictures go on.
+#[derive(Debug)]
+pub(crate) struct Panes {
+    bus: broadcast::Sender<DeviceEvent>,
+    shown: Mutex<HashMap<i64, Arc<Pane>>>,
+    /// One show at a time per task.
+    gates: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// How many times each task's pane was hidden or forgotten: a show under way when it is
+    /// keeps nothing.
+    ends: Mutex<HashMap<i64, u64>>,
+}
+
+impl Default for Panes {
+    fn default() -> Self {
+        Self {
+            bus: broadcast::Sender::new(BUFFER),
+            shown: Mutex::default(),
+            gates: Mutex::default(),
+            ends: Mutex::default(),
+        }
+    }
+}
+
+impl Panes {
+    fn gate(&self, task: i64) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(lock(&self.gates).entry(task).or_default())
+    }
+
+    fn ends(&self, task: i64) -> u64 {
+        lock(&self.ends).get(&task).copied().unwrap_or_default()
+    }
+
+    fn get(&self, task: i64) -> Option<Arc<Pane>> {
+        lock(&self.shown).get(&task).cloned()
+    }
+
+    /// Ends the task's pane: its pictures, its input and its link.
+    fn end(&self, task: i64) {
+        *lock(&self.ends).entry(task).or_default() += 1;
+        let ended = lock(&self.shown).remove(&task);
+        // Dropped outside the lock: it cancels the stream and closes the connection.
+        drop(ended);
+    }
+}
+
+/// One task's pane: the link to its emulator, its pictures and its input.
+struct Pane {
+    /// The emulator's gRPC port, which another start of it may change.
+    port: u16,
+    link: Link,
+    /// The panel's natural size, in pixels.
+    panel: (u32, u32),
+    /// The panel's pixels a density-independent pixel.
+    dp: f64,
+    /// Which way the latest picture shown is turned.
+    rotation: Arc<Mutex<Rotation>>,
+    /// The stream of pictures, replaced when they are asked for at another size.
+    pictures: Mutex<Option<(Aborting, Aborting)>>,
+    /// The input call, opened with the first input.
+    input: Mutex<Option<Outgoing>>,
+    /// The wheel's finger, while it is down.
+    wheel: Mutex<Wheel>,
+    /// The runtime the wheel's finger is lifted on, from where input comes without one.
+    runtime: tokio::runtime::Handle,
+}
+
+impl std::fmt::Debug for Pane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pane")
+            .field("port", &self.port)
+            .field("panel", &self.panel)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The wheel's finger.
 #[derive(Debug, Default)]
-pub(crate) struct Panes {}
+struct Wheel {
+    /// A scroll too short yet for the finger to press.
+    gathered: Option<DeviceWheel>,
+    /// Where it is, as fractions of the picture, while it is down.
+    at: Option<(f64, f64)>,
+    /// How many turns it was given: a lift due after an earlier one is not made.
+    turns: u64,
+}
 
-impl crate::Core {
-    /// Ends the task's picture stream and input, for an emulator that stops or is forgotten.
-    #[allow(dead_code, reason = "a stub until the stop paths call it")]
+/// What a turn of the wheel does with its finger, as fractions of the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Turned {
+    /// Nothing yet: the scroll is still within the slop.
+    Gathering,
+    /// The finger presses at the first and moves to the second at once.
+    Pressed((f64, f64), (f64, f64)),
+    /// The finger, down, moves there.
+    Moved((f64, f64)),
+    /// The finger moves there, as near an edge as it may go, and lifts.
+    Lifted((f64, f64)),
+}
+
+/// Where the wheel's finger may go on the picture as shown.
+#[derive(Debug, Clone, Copy)]
+struct Room {
+    /// The picture's sides, in the panel's pixels.
+    sides: (f64, f64),
+    /// The panel's pixels a density-independent pixel.
+    dp: f64,
+}
+
+impl Room {
+    /// Whether a scroll of `dx` and `dy` goes past [`WHEEL_SLOP`].
+    fn beyond(self, dx: f64, dy: f64) -> bool {
+        (dx * self.sides.0).hypot(dy * self.sides.1) > WHEEL_SLOP * self.dp
+    }
+
+    /// `point` kept [`EDGE`] from the picture's edges, and whether it had to be moved there.
+    fn inside(self, (x, y): (f64, f64)) -> ((f64, f64), bool) {
+        let (x, x_out) = within(x, EDGE * self.dp / self.sides.0);
+        let (y, y_out) = within(y, EDGE * self.dp / self.sides.1);
+        ((x, y), x_out || y_out)
+    }
+}
+
+/// `value` kept `inset` from 0 and 1, and whether it had to be; what is not a number had to.
+fn within(value: f64, inset: f64) -> (f64, bool) {
+    let inset = if inset.is_finite() {
+        inset.clamp(0.0, 0.5)
+    } else {
+        0.5
+    };
+    let room = inset..=1.0 - inset;
+    if room.contains(&value) {
+        (value, false)
+    } else {
+        (clamped(value).clamp(inset, 1.0 - inset), true)
+    }
+}
+
+impl Wheel {
+    /// Takes a turn: the finger dragged against it (up for content to come up from below),
+    /// pressed only once the scroll goes past the slop, and lifted where `room` ends.
+    fn turned(&mut self, input: &DeviceWheel, room: Room) -> Turned {
+        self.turns += 1;
+        if let Some(at) = self.at {
+            return self.dragged(at, input, room);
+        }
+        let was = self.gathered.take().unwrap_or(DeviceWheel {
+            dx: 0.0,
+            dy: 0.0,
+            ..*input
+        });
+        let total = DeviceWheel {
+            dx: was.dx + input.dx,
+            dy: was.dy + input.dy,
+            ..was
+        };
+        if !room.beyond(total.dx, total.dy) {
+            self.gathered = Some(total);
+            return Turned::Gathering;
+        }
+        let (from, _) = room.inside((total.x, total.y));
+        let (to, _) = room.inside((from.0 - total.dx, from.1 - total.dy));
+        self.at = Some(to);
+        Turned::Pressed(from, to)
+    }
+
+    /// The finger, down at `at`, dragged by a turn: lifted where `room` ends.
+    fn dragged(&mut self, (x, y): (f64, f64), input: &DeviceWheel, room: Room) -> Turned {
+        let (to, out) = room.inside((x - input.dx, y - input.dy));
+        self.at = (!out).then_some(to);
+        if out {
+            Turned::Lifted(to)
+        } else {
+            Turned::Moved(to)
+        }
+    }
+
+    /// The scroll is over: what was gathered is dropped, and where the finger is, if it is down.
+    fn ended(&mut self) -> Option<(f64, f64)> {
+        self.gathered = None;
+        self.at.take()
+    }
+}
+
+impl Core {
+    /// Shows the task's Android emulator in the Device pane, at the size of `viewport`: its
+    /// pictures are sent from now on, at that size, and asked again at another size. Refused
+    /// for an emulator that does not run or that has a window of its own.
+    pub async fn device_show(&self, task_id: i64, viewport: Viewport) -> Result<()> {
+        let panes = &self.devices.panes;
+        let gate = panes.gate(task_id);
+        let _one_at_a_time = gate.lock().await;
+        let ends = panes.ends(task_id);
+        let (port, token) = self
+            .showable(task_id)
+            .map_err(|why| self.pane_error(task_id, why))?;
+        let view = within_limits(viewport);
+        let reused = panes.get(task_id).filter(|pane| pane.port == port);
+        let pane = match reused {
+            Some(pane) if self.pictured(&pane, task_id, view).await.is_ok() => pane,
+            // Not shown yet, or its connection went: made anew.
+            _ => self.pane_made(task_id, port, &token, view).await?,
+        };
+        if panes.ends(task_id) == ends {
+            lock(&panes.shown).insert(task_id, pane);
+        }
+        let record = records::record(&self.paths.data_dir, task_id, DevicePlatform::Android);
+        records::touch(&record);
+        Ok(())
+    }
+
+    /// The pane is off screen: no more pictures are sent, and its link is closed.
+    pub fn device_hide(&self, task_id: i64) {
+        self.devices.panes.end(task_id);
+    }
+
+    /// Passes a finger on the picture on to the task's emulator. Sent in the order front ends
+    /// call this, without waiting for the emulator.
+    pub fn device_touch(&self, task_id: i64, input: &DeviceTouch) -> Result<()> {
+        let pane = self.pane_shown(task_id)?;
+        if input.id >= WHEEL_SLOT {
+            let last = WHEEL_SLOT - 1;
+            let why = format!("a finger's slot is 0 to {last}, not {}", input.id);
+            return Err(self.pane_error(task_id, why));
+        }
+        if input.down {
+            self.pane_used(task_id);
+        }
+        let touch = pane.touch(input.id, input.x, input.y, input.down);
+        self.pane_send(task_id, &pane, &proto::touch_event(touch))
+    }
+
+    /// Passes a key on to the task's emulator, as [`Core::device_touch`] does a finger.
+    pub fn device_key(&self, task_id: i64, input: &DeviceKey) -> Result<()> {
+        let pane = self.pane_shown(task_id)?;
+        if input.down {
+            self.pane_used(task_id);
+        }
+        let event = proto::key_event(&input.key, input.down);
+        self.pane_send(task_id, &pane, &event)
+    }
+
+    /// Types `text` into the task's emulator, where its focus is: what the user pasted, or what
+    /// an input method composed. The emulator types ASCII alone.
+    pub fn device_text(&self, task_id: i64, text: &str) -> Result<()> {
+        let pane = self.pane_shown(task_id)?;
+        self.pane_used(task_id);
+        self.pane_send(task_id, &pane, &proto::text_event(text))
+    }
+
+    /// Scrolls the task's emulator by a turn of the wheel: a finger dragged from where the
+    /// scroll started once it goes past a tap's slop, lifted once the wheel is still.
+    pub fn device_wheel(&self, task_id: i64, input: &DeviceWheel) -> Result<()> {
+        let pane = self.pane_shown(task_id)?;
+        self.pane_used(task_id);
+        let room = Room {
+            sides: pane.sides(),
+            dp: pane.dp,
+        };
+        let (turned, turns) = {
+            let mut wheel = lock(&pane.wheel);
+            let turned = wheel.turned(input, room);
+            (turned, wheel.turns)
+        };
+        let lift = wheel_lift(Arc::clone(&pane), turns);
+        drop(pane.runtime.spawn(lift));
+        let finger =
+            |(x, y): (f64, f64), down| proto::touch_event(pane.touch(WHEEL_SLOT, x, y, down));
+        let sent: &[_] = match turned {
+            Turned::Gathering => &[],
+            Turned::Pressed(from, to) => &[(from, true), (to, true)],
+            Turned::Moved(to) => &[(to, true)],
+            Turned::Lifted(to) => &[(to, true), (to, false)],
+        };
+        for &(at, down) in sent {
+            self.pane_send(task_id, &pane, &finger(at, down))?;
+        }
+        Ok(())
+    }
+
+    /// The pictures of the Device panes, and agents' asks to show them, from now on.
+    #[must_use]
+    pub fn subscribe_devices(&self) -> broadcast::Receiver<DeviceEvent> {
+        self.devices.panes.bus.subscribe()
+    }
+
+    /// Ends the task's pane, its pictures and its input, for an emulator that stops or is
+    /// forgotten.
     pub(crate) fn pane_forget(&self, task: i64) {
-        let _: (&Panes, i64) = (&self.devices.panes, task);
+        self.devices.panes.end(task);
+    }
+
+    /// Asks every front end to show the task's emulator in the Device pane, for the session
+    /// whose agent started it.
+    pub(crate) fn pane_asked(&self, task_id: i64, session_id: i64) {
+        let shown = DeviceEvent::Show {
+            task_id,
+            session_id,
+        };
+        self.devices.panes.bus.send(shown).ok();
+    }
+
+    /// Where the task's emulator's gRPC is and its token, if its emulator can be shown in the
+    /// pane; why not if it cannot.
+    fn showable(&self, task_id: i64) -> std::result::Result<(u16, String), String> {
+        let task = self
+            .device_task(task_id, DevicePlatform::Android)
+            .map_err(|error| error.to_string())?;
+        let state = self.device_state_of(&task, DevicePlatform::Android);
+        if !state.running {
+            return Err("it does not run: start it first".to_string());
+        }
+        if state.windowed {
+            return Err(
+                "it runs in a window of its own: start it again to show it in the pane".to_string(),
+            );
+        }
+        let endpoint = self.emulator_endpoint(task_id)?;
+        Ok((endpoint.port, endpoint.token))
+    }
+
+    /// Makes a link to the task's emulator, learns its panel's size, and asks for its pictures.
+    async fn pane_made(
+        &self,
+        task_id: i64,
+        port: u16,
+        token: &str,
+        view: Viewport,
+    ) -> Result<Arc<Pane>> {
+        let made = async {
+            let link = link::connect(port, token, CONNECT_LIMIT).await?;
+            let panel = panel_of(&link).await?;
+            Ok::<_, String>(Arc::new(Pane {
+                port,
+                link,
+                panel: (panel.width, panel.height),
+                dp: dp_of(panel),
+                rotation: Arc::default(),
+                pictures: Mutex::default(),
+                input: Mutex::default(),
+                wheel: Mutex::default(),
+                runtime: tokio::runtime::Handle::current(),
+            }))
+        };
+        let pane = made.await.map_err(|why| self.pane_error(task_id, why))?;
+        self.pictured(&pane, task_id, view)
+            .await
+            .map_err(|why| self.pane_error(task_id, why))?;
+        Ok(pane)
+    }
+
+    /// Asks for the pane's pictures at the size of `view`, ending those asked before.
+    async fn pictured(
+        &self,
+        pane: &Pane,
+        task_id: i64,
+        view: Viewport,
+    ) -> std::result::Result<(), String> {
+        let asked = proto::image_format(pixels(view, view.width), pixels(view, view.height));
+        let incoming = pane.link.server_stream("streamScreenshot", &asked).await?;
+        let (latest, seen) = watch::channel(None);
+        let reader = tokio::spawn(read_pictures(incoming, latest));
+        let bus = self.devices.panes.bus.clone();
+        let rotation = Arc::clone(&pane.rotation);
+        let writer = tokio::spawn(write_pictures(task_id, seen, bus, rotation));
+        *lock(&pane.pictures) = Some((Aborting(reader), Aborting(writer)));
+        Ok(())
+    }
+
+    /// The task's pane, if it is shown; why not if it is not.
+    fn pane_shown(&self, task_id: i64) -> Result<Arc<Pane>> {
+        if let Some(pane) = self.devices.panes.get(task_id) {
+            return Ok(pane);
+        }
+        let why = match self.showable(task_id) {
+            Err(why) => why,
+            Ok(_) => "it is not shown in the pane".to_string(),
+        };
+        Err(self.pane_error(task_id, why))
+    }
+
+    fn pane_send(&self, task_id: i64, pane: &Pane, event: &[u8]) -> Result<()> {
+        pane.send(event)
+            .map_err(|why| self.pane_error(task_id, why))
+    }
+
+    /// The user acted on the task's emulator: it is in use, and not to be stopped as unused.
+    fn pane_used(&self, task_id: i64) {
+        let record = records::record(&self.paths.data_dir, task_id, DevicePlatform::Android);
+        records::touch(&record);
+    }
+
+    /// Why the task's emulator's pane could not do what was asked.
+    fn pane_error(&self, task_id: i64, why: String) -> Error {
+        match self.device_task(task_id, DevicePlatform::Android) {
+            Ok(task) => refused(&task, DevicePlatform::Android, why),
+            Err(error) => error,
+        }
+    }
+}
+
+impl Pane {
+    /// A finger at fractions `x` and `y` of the picture as shown, on the panel.
+    fn touch(&self, slot: u8, x: f64, y: f64, down: bool) -> Touch {
+        let rotation = *lock(&self.rotation);
+        let (x, y) = on_panel(x, y, rotation, self.panel);
+        Touch { x, y, slot, down }
+    }
+
+    /// The sides of the picture as shown, in the panel's pixels: the panel's, swapped when the
+    /// picture is turned sideways.
+    fn sides(&self) -> (f64, f64) {
+        let (width, height) = (f64::from(self.panel.0), f64::from(self.panel.1));
+        if lock(&self.rotation).sideways() {
+            (height, width)
+        } else {
+            (width, height)
+        }
+    }
+
+    /// Sends an input event, opening the input call first if it is not open, or open no more.
+    fn send(&self, event: &[u8]) -> std::result::Result<(), String> {
+        let mut input = lock(&self.input);
+        if let Some(open) = input.as_mut()
+            && open.send(event).is_ok()
+        {
+            return Ok(());
+        }
+        let mut open = self.link.client_stream("streamInputEvent")?;
+        let sent = open.send(event);
+        *input = Some(open);
+        sent
+    }
+}
+
+/// Lifts the wheel's finger after [`WHEEL_LIFT`], unless it was turned again since its turn
+/// `turns`.
+async fn wheel_lift(pane: Arc<Pane>, turns: u64) {
+    tokio::time::sleep(WHEEL_LIFT).await;
+    let lifted = {
+        let mut wheel = lock(&pane.wheel);
+        if wheel.turns != turns {
+            return;
+        }
+        wheel.ended()
+    };
+    if let Some((x, y)) = lifted {
+        let up = pane.touch(WHEEL_SLOT, x, y, false);
+        // Lifted even when the pane was hidden meanwhile, so that no finger stays down.
+        pane.send(&proto::touch_event(up)).ok();
+    }
+}
+
+/// The panel: from `getStatus`, else its size from a picture at full size.
+async fn panel_of(link: &Link) -> std::result::Result<Panel, String> {
+    let status = link.unary("getStatus", &[]).await?;
+    if let Some(panel) = proto::panel(&status)? {
+        return Ok(panel);
+    }
+    let full = link
+        .unary("getScreenshot", &proto::image_format(0, 0))
+        .await?;
+    let image = proto::image(&full)?;
+    let (width, height) = if image.rotation.sideways() {
+        (image.height, image.width)
+    } else {
+        (image.width, image.height)
+    };
+    if width == 0 || height == 0 {
+        return Err("its screen's size could not be read".to_string());
+    }
+    Ok(Panel {
+        width,
+        height,
+        density: None,
+    })
+}
+
+/// The panel's pixels a density-independent pixel: by its density, else as if it were
+/// [`NARROWEST`] across.
+fn dp_of(panel: Panel) -> f64 {
+    match panel.density {
+        Some(density) => f64::from(density) / 160.0,
+        None => f64::from(panel.width.min(panel.height)) / NARROWEST,
+    }
+}
+
+/// Reads the pictures as they come, keeping only the latest whole one for the writer.
+async fn read_pictures(mut incoming: link::Incoming, latest: watch::Sender<Option<Arc<Image>>>) {
+    while let Ok(Some(message)) = incoming.next().await {
+        let Ok(image) = proto::image(&message) else {
+            continue;
+        };
+        // An empty one is a screen that is off: the last one stays shown.
+        if is_whole(&image) {
+            latest.send_replace(Some(Arc::new(image)));
+        }
+    }
+}
+
+/// Whether a picture has as many pixels as its size says, in RGB888.
+fn is_whole(image: &Image) -> bool {
+    let wanted = u64::from(image.width) * u64::from(image.height) * 3;
+    wanted > 0 && image.pixels.len() as u64 == wanted
+}
+
+/// Writes the latest picture as a JPEG and publishes it, at most [`FRAMES_A_SECOND`] a second:
+/// at [`MOVING`] while pictures keep coming, then once more at [`STILL`] once they stop.
+async fn write_pictures(
+    task_id: i64,
+    mut seen: watch::Receiver<Option<Arc<Image>>>,
+    bus: broadcast::Sender<DeviceEvent>,
+    rotation: Arc<Mutex<Rotation>>,
+) {
+    let gap = Duration::from_secs(1) / FRAMES_A_SECOND;
+    let mut pace = Pace::default();
+    let mut next = tokio::time::Instant::now();
+    loop {
+        let came = if pace.sharp_due {
+            tokio::time::timeout(SETTLE, seen.changed()).await
+        } else {
+            Ok(seen.changed().await)
+        };
+        let quality = match came {
+            // The reader ended: the stream did.
+            Ok(Err(_)) => return,
+            Ok(Ok(())) => pace.came(Instant::now()),
+            Err(_) => pace.settled(),
+        };
+        tokio::time::sleep_until(next).await;
+        next = tokio::time::Instant::now() + gap;
+        let image = seen.borrow_and_update().clone();
+        let Some(image) = image else {
+            continue;
+        };
+        *lock(&rotation) = image.rotation;
+        if bus.receiver_count() == 0 {
+            continue;
+        }
+        if let Some(frame) = framed(task_id, image, quality).await {
+            bus.send(frame).ok();
+        }
+    }
+}
+
+/// Which quality the next picture is written at.
+#[derive(Debug, Default)]
+struct Pace {
+    /// When the last picture came.
+    last: Option<Instant>,
+    /// Whether the last one was sent at [`MOVING`], to be sent again at [`STILL`] once still.
+    sharp_due: bool,
+}
+
+impl Pace {
+    /// A picture came at `now`: at [`MOVING`] if another came shortly before.
+    fn came(&mut self, now: Instant) -> u8 {
+        let moving = self
+            .last
+            .is_some_and(|last| now.duration_since(last) < SETTLE);
+        self.last = Some(now);
+        self.sharp_due = moving;
+        if moving { MOVING } else { STILL }
+    }
+
+    /// No picture came for [`SETTLE`]: the last one again, at [`STILL`].
+    fn settled(&mut self) -> u8 {
+        self.sharp_due = false;
+        STILL
+    }
+}
+
+/// The picture as a JPEG at `quality`, written off the runtime.
+async fn framed(task_id: i64, image: Arc<Image>, quality: u8) -> Option<DeviceEvent> {
+    let (width, height) = (image.width, image.height);
+    let data = tokio::task::spawn_blocking(move || jpeg(&image, quality))
+        .await
+        .ok()??;
+    Some(DeviceEvent::Frame {
+        task_id,
+        data,
+        width,
+        height,
+    })
+}
+
+/// An RGB888 picture as a JPEG at `quality`, in base64.
+fn jpeg(image: &Image, quality: u8) -> Option<String> {
+    let width = u16::try_from(image.width).ok()?;
+    let height = u16::try_from(image.height).ok()?;
+    let mut out = Vec::with_capacity(image.pixels.len() / 8);
+    let encoder = jpeg_encoder::Encoder::new(&mut out, quality);
+    encoder
+        .encode(&image.pixels, width, height, jpeg_encoder::ColorType::Rgb)
+        .ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
+/// Where fractions `x` and `y` of a picture turned by `rotation` land on a panel of `panel`
+/// natural pixels: the picture is the panel turned, so its sides are the panel's swapped when
+/// it is sideways.
+fn on_panel(x: f64, y: f64, rotation: Rotation, panel: (u32, u32)) -> (i32, i32) {
+    let (x, y) = (clamped(x), clamped(y));
+    let (across, down) = match rotation {
+        Rotation::Portrait => (x, y),
+        Rotation::Landscape => (1.0 - y, x),
+        Rotation::ReversePortrait => (1.0 - x, 1.0 - y),
+        Rotation::ReverseLandscape => (y, 1.0 - x),
+    };
+    (on_side(across, panel.0), on_side(down, panel.1))
+}
+
+/// A fraction of a side of `side` pixels, as a pixel on it.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a fraction from 0 to 1 of a panel's side is a few thousand pixels"
+)]
+fn on_side(fraction: f64, side: u32) -> i32 {
+    let last = f64::from(side.saturating_sub(1));
+    (fraction * f64::from(side)).round().min(last) as i32
+}
+
+/// `value` within 0 to 1; 0 for what is not a number.
+fn clamped(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// `viewport` within what the pane may ask for, as the browser's is.
+fn within_limits(viewport: Viewport) -> Viewport {
+    let scale = if viewport.scale.is_finite() {
+        viewport.scale.clamp(1.0, 3.0)
+    } else {
+        1.0
+    };
+    Viewport {
+        width: viewport.width.clamp(100, MAX_SIDE),
+        height: viewport.height.clamp(100, MAX_SIDE),
+        scale,
+    }
+}
+
+/// A side of `view`, in the screen's pixels, which pictures are asked for at.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a side and a scale within their limits give a few thousand pixels"
+)]
+fn pixels(view: Viewport, side: u32) -> u32 {
+    (f64::from(side) * view.scale).round() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_on_the_picture_lands_on_the_panel_however_it_is_turned() {
+        let panel = (1080, 2400);
+        // The top right corner of the picture, a little inside.
+        let (x, y) = (0.9, 0.1);
+        assert_eq!(on_panel(x, y, Rotation::Portrait, panel), (972, 240));
+        // Turned a quarter: the picture's top right is the panel's bottom right.
+        assert_eq!(on_panel(x, y, Rotation::Landscape, panel), (972, 2160));
+        assert_eq!(
+            on_panel(x, y, Rotation::ReversePortrait, panel),
+            (108, 2160)
+        );
+        assert_eq!(
+            on_panel(x, y, Rotation::ReverseLandscape, panel),
+            (108, 240)
+        );
+        // The edges stay on the panel, and what is not a number is its corner.
+        assert_eq!(on_panel(1.0, 1.0, Rotation::Portrait, panel), (1079, 2399));
+        assert_eq!(on_panel(f64::NAN, -2.0, Rotation::Portrait, panel), (0, 0));
+    }
+
+    /// A picture of 1000 by 2000 pixels, at 2.5 a dp: a slop of 50 pixels, edges of 160.
+    const ROOM: Room = Room {
+        sides: (1000.0, 2000.0),
+        dp: 2.5,
+    };
+
+    #[test]
+    fn the_wheel_presses_only_past_a_taps_slop_and_then_drags_by_all_of_it() {
+        let scroll = DeviceWheel {
+            x: 0.5,
+            y: 0.6,
+            dx: 0.0,
+            dy: 0.01,
+        };
+        let mut wheel = Wheel::default();
+        assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
+        assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
+        // Elsewhere, the scroll goes on from where it started.
+        let elsewhere = DeviceWheel {
+            x: 0.3,
+            y: 0.3,
+            ..scroll
+        };
+        let Turned::Pressed(from, to) = wheel.turned(&elsewhere, ROOM) else {
+            panic!("pressed past the slop");
+        };
+        assert_eq!(from, (0.5, 0.6));
+        assert!((to.1 - 0.57).abs() < 1e-9, "dragged by all of it: {to:?}");
+        let Turned::Moved(to) = wheel.turned(&scroll, ROOM) else {
+            panic!("moved while down");
+        };
+        assert!((to.1 - 0.56).abs() < 1e-9, "{to:?}");
+        assert_eq!(wheel.turns, 4);
+        assert!(wheel.ended().is_some(), "lifted where it was dragged to");
+        // A scroll too short to press is dropped as it ends, and the next starts afresh.
+        assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
+        assert_eq!(wheel.ended(), None);
+        assert_eq!(wheel.turned(&elsewhere, ROOM), Turned::Gathering);
+        assert_eq!(wheel.gathered.map(|at| (at.x, at.y)), Some((0.3, 0.3)));
+    }
+
+    #[test]
+    fn the_wheels_finger_stays_off_the_edges_and_grips_again_on_a_long_scroll() {
+        // From the bottom edge, where a drag up would go home, it presses above it.
+        let up = DeviceWheel {
+            x: 0.01,
+            y: 0.99,
+            dx: 0.0,
+            dy: 0.1,
+        };
+        let mut wheel = Wheel::default();
+        let Turned::Pressed(from, to) = wheel.turned(&up, ROOM) else {
+            panic!("pressed past the slop");
+        };
+        assert!(
+            (from.0 - 0.16).abs() < 1e-9 && (from.1 - 0.92).abs() < 1e-9,
+            "{from:?}"
+        );
+        assert!((to.1 - 0.82).abs() < 1e-9, "{to:?}");
+        // Dragged on to the top's edge, it lifts there, and the next turn gathers afresh.
+        let long = DeviceWheel { dy: 0.8, ..up };
+        let Turned::Lifted(at) = wheel.turned(&long, ROOM) else {
+            panic!("lifted at the edge");
+        };
+        assert!((at.1 - 0.08).abs() < 1e-9, "{at:?}");
+        assert_eq!(wheel.at, None);
+        assert_eq!(
+            wheel.turned(&DeviceWheel { dy: 0.01, ..up }, ROOM),
+            Turned::Gathering
+        );
+        // What is not a number lifts the finger rather than sending it to a corner.
+        let mut wheel = Wheel::default();
+        assert!(matches!(wheel.turned(&up, ROOM), Turned::Pressed(..)));
+        let wild = DeviceWheel { dy: f64::NAN, ..up };
+        assert!(matches!(wheel.turned(&wild, ROOM), Turned::Lifted(..)));
+    }
+
+    #[test]
+    fn the_wheels_room_follows_the_panels_density() {
+        let panel = Panel {
+            width: 1080,
+            height: 2400,
+            density: Some(420),
+        };
+        assert!((dp_of(panel) - 2.625).abs() < 1e-9);
+        let unsaid = Panel {
+            density: None,
+            ..panel
+        };
+        assert!((dp_of(unsaid) - 3.0).abs() < 1e-9, "as if 360 across");
+    }
+
+    #[test]
+    fn pictures_come_sharp_unless_they_keep_coming() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut pace = Pace::default();
+        assert_eq!(pace.came(at(0)), STILL, "one picture is a still screen");
+        assert!(!pace.sharp_due);
+        assert_eq!(pace.came(at(33)), MOVING);
+        assert!(pace.sharp_due, "sent again sharp once still");
+        assert_eq!(pace.settled(), STILL);
+        assert!(!pace.sharp_due);
+        assert_eq!(
+            pace.came(at(1000)),
+            STILL,
+            "long after, a change on its own"
+        );
+    }
+
+    #[test]
+    fn the_pane_asks_within_its_limits_at_its_scale() {
+        let asked = within_limits(Viewport {
+            width: 400,
+            height: 9000,
+            scale: f64::NAN,
+        });
+        assert_eq!((asked.width, asked.height), (400, MAX_SIDE));
+        let view = Viewport {
+            width: 412,
+            height: 915,
+            scale: 2.0,
+        };
+        assert_eq!(
+            (pixels(view, view.width), pixels(view, view.height)),
+            (824, 1830)
+        );
+    }
+
+    #[test]
+    fn a_picture_is_written_as_a_jpeg_of_its_size_and_never_shown_in_debug() {
+        let image = Image {
+            width: 16,
+            height: 8,
+            rotation: Rotation::Portrait,
+            pixels: bytes::Bytes::from(vec![200u8; 16 * 8 * 3]),
+        };
+        assert!(is_whole(&image));
+        let written = jpeg(&image, STILL).expect("writes");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(written)
+            .expect("base64");
+        assert_eq!(&bytes[..2], [0xff, 0xd8], "a JPEG");
+        let short = Image {
+            pixels: bytes::Bytes::from(vec![0u8; 10]),
+            ..image
+        };
+        assert!(!is_whole(&short));
+        let frame = DeviceEvent::Frame {
+            task_id: 1,
+            data: "c2VjcmV0".to_string(),
+            width: 16,
+            height: 8,
+        };
+        assert!(!format!("{frame:?}").contains("c2VjcmV0"));
+    }
+
+    #[test]
+    fn events_are_written_as_front_ends_read_them() {
+        let shown = DeviceEvent::Show {
+            task_id: 3,
+            session_id: 7,
+        };
+        assert_eq!(
+            serde_json::to_value(shown).expect("serialises"),
+            serde_json::json!({ "kind": "show", "task_id": 3, "session_id": 7 })
+        );
+        let frame = DeviceEvent::Frame {
+            task_id: 3,
+            data: "AA==".to_string(),
+            width: 2,
+            height: 4,
+        };
+        assert_eq!(
+            serde_json::to_value(frame).expect("serialises"),
+            serde_json::json!({ "kind": "frame", "task_id": 3, "data": "AA==", "width": 2, "height": 4 })
+        );
     }
 }

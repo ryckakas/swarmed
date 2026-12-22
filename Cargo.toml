@@ -39,6 +39,15 @@ clap = { version = "4.6.8", features = ["derive"] }
 # or `GHOSTTY_RELEASE_DIR` pointing at the downloaded files. Its `kitty-graphics` feature, which
 # adds no dependency, only so that a screen can be told to keep none of kitty's images.
 ghostty-vt = { version = "=0.9.0", default-features = false, features = ["kitty-graphics"] }
+# The emulator's gRPC, spoken by hand over HTTP/2 to the one server there is, a task's emulator on
+# 127.0.0.1 (`devices/pane/link.rs`): no tonic, prost or protoc. `http` and `bytes` are what its
+# requests and bodies are made of.
+h2 = "0.4.21"
+http = "1.5.0"
+bytes = "1.12.2"
+# The emulator's pictures, written as JPEG for the Device pane (`devices/pane.rs`). Pure Rust, no
+# dependencies; its IJG licence is allowed for it alone in `deny.toml`.
+jpeg-encoder = "0.7.1"
 # Local times: the command line reads the times and durations a snooze or a schedule is given
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
 jiff = "1.0.3"

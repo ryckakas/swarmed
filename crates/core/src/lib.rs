@@ -186,6 +186,7 @@ pub use devices::{
     AndroidChoices, DEVICE_LIMITS, DEVICES_AT_ONCE, DeviceChoice, DeviceChoices, DeviceMark,
     DevicePlatform, DeviceState, IosChoices, follow_devices,
 };
+pub use devices::{DeviceEvent, DeviceKey, DeviceTouch, DeviceWheel};
 pub use dictation::{
     DICTATION_PROGRAM, DictationEvent, DictationPermission, DictationSink, child as dictation_child,
 };
