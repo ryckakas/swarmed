@@ -487,8 +487,9 @@ fn configure_tool() -> Value {
             the devices tasks get, a command for an action and a script for the status line \
             are not made at once: they are proposed to the user, who accepts or declines them \
             in the conversation. API keys, MCP servers, sign-ins, permissions, notes, how many \
-            devices run, how long they stay unused, Android's quick boot and the Android SDK \
-            cannot be changed this way. List before you change something you have not seen.",
+            devices run, how long they stay unused, Android's quick boot, where the emulator is \
+            shown and the Android SDK cannot be changed this way. List before you change \
+            something you have not seen.",
         "inputSchema": {
             "type": "object",
             "properties": configure_properties(),
