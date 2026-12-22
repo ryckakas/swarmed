@@ -127,7 +127,8 @@
     .context-meter-track,
     .diff-author-dot,
     .draw-tool-icon,
-    .draw-swatch
+    .draw-swatch,
+    .device-pane-mark
 ) {
     zoom: var(--icon-zoom, 1);
 }

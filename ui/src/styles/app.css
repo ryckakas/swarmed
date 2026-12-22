@@ -17791,6 +17791,220 @@ span.device-badge:hover {
     }
 }
 
+/* The device's edge is in the flow, between what is beside it and the device. */
+.resizer.resizer-device {
+    position: relative;
+    flex: none;
+    margin: calc(var(--titlebar-height) * -1) -4px 0 -3px;
+}
+
+/*
+ * The Device pane (`DevicePane.tsx`): the task's Android emulator, its screen in its own shape as
+ * large as the pane allows, its buttons above and below it. Alone, it is sized as the browser is.
+ */
+.device-pane {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: max(280px, min(var(--device-width), 100% - 360px));
+    min-height: 0;
+    margin-top: calc(var(--titlebar-height) * -1);
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+}
+
+/*
+ * Beside the browser, each as wide as asked for while there is room. Short of it, the two give
+ * way first, each in its measure down to a narrower floor, and only then the conversation below
+ * the readable width it starts from: its shrink factor is tiny, so it gives almost nothing while
+ * either pane can still give, and all that is missing once neither can. Nothing is pushed under
+ * the task panel.
+ */
+.main-body:has(> .device-pane):has(> .browser-pane) > .main-column {
+    flex: 1 0.001 360px;
+}
+
+.main-body:has(> .browser-pane) > .device-pane {
+    flex: 0 1 auto;
+    min-width: 220px;
+}
+
+.main-body:has(> .device-pane) > .browser-pane {
+    flex: 0 1 auto;
+    min-width: 240px;
+}
+
+/* Its head: the emulator and its serial, then its buttons, which are always there. */
+.device-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: var(--titlebar-height);
+    padding: var(--space-1) var(--space-2) 0;
+}
+
+/* The emulator, drawn moving while it boots or runs as the sidebar's mark is (`device-badge`). */
+.device-pane-mark {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0 var(--space-1);
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.device-name {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+}
+
+/* In a narrow pane the serial gives way first, then the name, each cut with an ellipsis. */
+.device-what {
+    flex: 0 1 auto;
+    min-width: 4ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.device-serial {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--faint);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+}
+
+/* Where the screen is: in the middle of all the room the pane has, which it measures. */
+.device-stage {
+    position: relative;
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    container-type: size;
+}
+
+/*
+ * The emulator's screen, in its own shape (`--device-aspect`, width over height), as large as
+ * the stage allows with a margin around it. It keeps that room from the first moment: a skeleton
+ * while it boots and until its first picture, its pictures over it after.
+ */
+.device-display {
+    position: relative;
+    width: min(100cqw - 2 * var(--space-3), (100cqh - 2 * var(--space-3)) * var(--device-aspect));
+    aspect-ratio: var(--device-aspect);
+    overflow: hidden;
+    border-radius: 12px;
+    background: #000000;
+    cursor: default;
+    touch-action: none;
+}
+
+.device-display[aria-busy="true"] {
+    background: none;
+}
+
+.skeleton.device-skeleton {
+    position: absolute;
+    inset: 0;
+    display: block;
+    height: auto;
+    border-radius: inherit;
+}
+
+.device-display img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    pointer-events: none;
+}
+
+/* `display: block` above outweighs the attribute's own rule: hidden until the first picture. */
+.device-display img[hidden] {
+    display: none;
+}
+
+.device-booting {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* Takes the keys and what is pasted or composed for the emulator, out of sight. */
+.device-keys {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    resize: none;
+    pointer-events: none;
+}
+
+/* While the screen has the keyboard, what is typed goes to the emulator: it is ringed. */
+.device-display:has(.device-keys:focus) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+/* Why the core gave no pictures, over the screen's foot, with a way to ask again. */
+.device-problem {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    left: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--clay);
+    font-size: var(--text-sm);
+}
+
+.device-problem-said {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* Back, Home and Recent apps, under the screen as on a phone. */
+.device-nav {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    gap: var(--space-6);
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    border-top: 1px solid var(--line);
+}
+
 /* A folder's path: room for one beside a long hint, which gives way first. */
 .android-sdk {
     flex: 0 1 28ch;

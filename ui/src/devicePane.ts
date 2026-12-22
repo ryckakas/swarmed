@@ -1,0 +1,287 @@
+// The Device pane's logic (`DevicePane.tsx`): where on the task's Android emulator a press on
+// its picture lands, which finger it is, which keys go to the emulator and which stay the
+// window's, how a scroll is passed on, how the pane stands, and when it opens by itself. Pure,
+// so it can be tested.
+
+import type {
+    AndroidDisplay,
+    DeviceEvent,
+    DeviceKey,
+    DeviceMark,
+    DeviceState,
+    DeviceTouch,
+    DeviceWheel,
+} from "./api/types";
+import type { Box, KeyLike, WheelLike } from "./browser";
+import type { WidthLimits } from "./resize";
+
+/**
+ * The pane may be dragged wide; the stylesheet keeps the conversation readable beside it. Its
+ * picture keeps the emulator's shape, so a phone's is narrower than the browser's page.
+ */
+export const DEVICE_WIDTH: WidthLimits = { initial: 400, min: 280, max: 1600 };
+
+/** A picture's size, in its own pixels: only its shape counts here. */
+export interface PictureSize {
+    width: number;
+    height: number;
+}
+
+/**
+ * The shape the picture's room keeps until the emulator's first picture says its own: a phone
+ * upright, 1080 by 2400, as most of Android Studio's phones are.
+ */
+export const PHONE_SHAPE: PictureSize = { width: 1080, height: 2400 };
+
+/** The shape of a picture of `size` as one number, its width over its height. */
+export function aspectOf(size: PictureSize): number {
+    return size.width > 0 && size.height > 0 ? size.width / size.height : aspectOf(PHONE_SHAPE);
+}
+
+/**
+ * Where the picture is drawn in its box: whole, at one scale both ways, in the middle, as
+ * `object-fit: contain` draws it. A box of the picture's own shape is the picture.
+ */
+export function pictureIn(box: Box, picture: PictureSize): Box {
+    const aspect = aspectOf(picture);
+    const width = Math.min(box.width, box.height * aspect);
+    const height = width / aspect;
+    return {
+        left: box.left + (box.width - width) / 2,
+        top: box.top + (box.height - height) / 2,
+        width,
+        height,
+    };
+}
+
+/** A point on the picture, as fractions of its width and height from its top left. */
+export interface Fraction {
+    x: number;
+    y: number;
+}
+
+/** One fraction of the picture, rounded to a ten-thousandth and kept between 0 and 1. */
+function within(part: number, whole: number): number {
+    const fraction = whole > 0 ? part / whole : 0;
+    return Math.round(Math.min(1, Math.max(0, fraction)) * 10_000) / 10_000;
+}
+
+/**
+ * Where a point on screen is on the picture, as fractions of it; `null` beside it, where the
+ * room around a picture of another shape shows. `clamped` takes a point beside it to its edge:
+ * a finger that slides off the picture goes on along its edge until it lifts.
+ */
+export function fractionAt(
+    clientX: number,
+    clientY: number,
+    box: Box,
+    picture: PictureSize,
+    clamped = false,
+): Fraction | null {
+    const drawn = pictureIn(box, picture);
+    const x = clientX - drawn.left;
+    const y = clientY - drawn.top;
+    const inside = x >= 0 && y >= 0 && x <= drawn.width && y <= drawn.height;
+    if (!(inside || clamped)) {
+        return null;
+    }
+    return { x: within(x, drawn.width), y: within(y, drawn.height) };
+}
+
+/** How many fingers the emulator takes at once, each in a slot of its own (0 to 9). */
+export const FINGERS = 10;
+
+/** The fingers on the picture: each pointer pressed, by its id, with its slot. */
+export type Fingers = ReadonlyMap<number, number>;
+
+/** No finger is on the picture. */
+export const NO_FINGERS: Fingers = new Map();
+
+/** What a pointer did on the picture, as the emulator takes it, and the fingers after it. */
+export interface Touched {
+    fingers: Fingers;
+    touch: DeviceTouch | null;
+}
+
+/**
+ * What a pointer did on the picture as a finger of the emulator's: pressed on the picture, it
+ * takes the lowest slot free and presses there; moved while pressed, it presses where it is
+ * now, kept to the picture's edges; lifted (or taken away, `cancel`), it lets go there and frees
+ * its slot. A pointer that moves without pressing, as a mouse does, is no finger: nothing is
+ * sent. Pressed beside the picture, or with every slot taken, nothing is sent either, and the
+ * pointer stays no finger until it presses again.
+ */
+export function touchOf(
+    kind: "down" | "move" | "up" | "cancel",
+    pointer: number,
+    point: { clientX: number; clientY: number },
+    where: { box: Box; picture: PictureSize },
+    fingers: Fingers,
+): Touched {
+    const slot = fingers.get(pointer);
+    const at = (clamped: boolean) =>
+        fractionAt(point.clientX, point.clientY, where.box, where.picture, clamped);
+    if (kind === "down") {
+        const free = [...Array(FINGERS).keys()].find((id) => ![...fingers.values()].includes(id));
+        const fraction = at(false);
+        if (slot !== undefined || free === undefined || fraction === null) {
+            return { fingers, touch: null };
+        }
+        return {
+            fingers: new Map([...fingers, [pointer, free]]),
+            touch: { id: free, ...fraction, down: true },
+        };
+    }
+    if (slot === undefined) {
+        return { fingers, touch: null };
+    }
+    const fraction = at(true) ?? { x: 0, y: 0 };
+    if (kind === "move") {
+        return { fingers, touch: { id: slot, ...fraction, down: true } };
+    }
+    const left = new Map(fingers);
+    left.delete(pointer);
+    return { fingers: left, touch: { id: slot, ...fraction, down: false } };
+}
+
+/**
+ * Keys the emulator never gets that way: those an input method composes, whose text comes whole
+ * once composed (`device_text`), and the Command key, which is the window's and means nothing
+ * on Android.
+ */
+const NEVER_SENT = new Set(["Process", "Dead", "Unidentified", "Meta", "OS"]);
+
+/** A key event, as far as the emulator needs it, and whether the window acted on it already. */
+export interface DeviceKeyLike extends Pick<KeyLike, "key" | "metaKey" | "isComposing"> {
+    defaultPrevented: boolean;
+}
+
+/**
+ * A key on the picture as the emulator takes it, or `null` for one that stays the window's: one
+ * of its shortcuts, which the window heard first and acted on (`defaultPrevented`), anything
+ * with Command held (⌘V pastes the window's own clipboard as text instead), and a key that is
+ * part of what an input method composes. Everything else goes, by the DOM's name for it: the
+ * letters, Enter, Backspace, Tab, the arrows, Escape (Back, on Android) and Shift, Control and
+ * Alt themselves.
+ */
+export function deviceKeyOf(kind: "down" | "up", event: DeviceKeyLike): DeviceKey | null {
+    if (event.defaultPrevented || event.isComposing || event.metaKey) {
+        return null;
+    }
+    if (NEVER_SENT.has(event.key)) {
+        return null;
+    }
+    return { key: event.key, down: kind === "down" };
+}
+
+/** How far a line and a page of the wheel scroll, in CSS pixels, as the browser's do. */
+const LINE = 40;
+const PAGE = 800;
+
+/**
+ * A scroll of the wheel or the trackpad on the picture as the emulator takes it: where, and how
+ * far in CSS pixels; `null` beside the picture.
+ */
+export function wheelOf(event: WheelLike, box: Box, picture: PictureSize): DeviceWheel | null {
+    const at = fractionAt(event.clientX, event.clientY, box, picture);
+    if (at === null) {
+        return null;
+    }
+    const unit = [1, LINE, PAGE][event.deltaMode] ?? 1;
+    return { ...at, dx: event.deltaX * unit, dy: event.deltaY * unit };
+}
+
+/** The emulator's buttons, by the key the core takes for each, in the order the pane has them. */
+export type DeviceButtonKey =
+    | "Power"
+    | "AudioVolumeUp"
+    | "AudioVolumeDown"
+    | "GoBack"
+    | "GoHome"
+    | "AppSwitch";
+
+/** What each of the emulator's buttons is called, on its button in the pane. */
+export const DEVICE_BUTTONS: Record<DeviceButtonKey, string> = {
+    Power: "Power",
+    AudioVolumeUp: "Volume up",
+    AudioVolumeDown: "Volume down",
+    GoBack: "Back",
+    GoHome: "Home",
+    AppSwitch: "Recent apps",
+};
+
+/** How the pane's emulator stands, and so what the pane shows. */
+export type DeviceStanding =
+    /** It does not run, and no start is under way: the pane offers one. */
+    | "stopped"
+    /** Being made or booting, or how it runs not read yet: its picture's room is held. */
+    | "booting"
+    /** It runs, or starts, in a window of its own, which the pane does not draw. */
+    | "windowed"
+    /** It has booted, without a window: its pictures are drawn and the user's input passed on. */
+    | "running";
+
+/**
+ * How the task's emulator stands for the pane: from its mark in the tree (`mark`), a start from
+ * this window that the tree does not show yet (`starting`), and whether it runs, or would
+ * start, with a window of its own, as the core last said (`windowed`; `null` while not read).
+ */
+export function deviceStanding(
+    mark: DeviceMark | undefined,
+    starting: boolean,
+    windowed: boolean | null,
+): DeviceStanding {
+    if (mark === undefined && !starting) {
+        return "stopped";
+    }
+    if (windowed === true) {
+        return "windowed";
+    }
+    return mark?.ready === true && windowed === false ? "running" : "booting";
+}
+
+/**
+ * Whether the pane asks for pictures: only while the emulator runs without a window, the pane
+ * is on screen (it is, while it is drawn) and the window is not hidden. Pictures are never
+ * kept, and none are made while nobody looks.
+ */
+export function showsPictures(standing: DeviceStanding, windowVisible: boolean): boolean {
+    return standing === "running" && windowVisible;
+}
+
+/**
+ * Where to start the task's emulator again so that it is shown as the settings say, when the
+ * one that runs was started the other way: the setting applies to an emulator as it starts, and
+ * one that runs keeps its window, or its lack of one, until then. A start again boots it
+ * afresh. `null` when they agree, and for one that does not run.
+ */
+export function deviceRestartTo(
+    state: Pick<DeviceState, "running" | "windowed"> | null,
+    display: AndroidDisplay,
+): AndroidDisplay | null {
+    if (state === null || !state.running) {
+        return null;
+    }
+    const runs: AndroidDisplay = state.windowed ? "window" : "pane";
+    return runs === display ? null : display;
+}
+
+/**
+ * The task whose Device pane opens on an agent's `show_browser` for its Android emulator: the
+ * task on screen, if it is the one asked for; `null` otherwise, since the pane shows the
+ * emulator of the task on screen.
+ */
+export function deviceAskedFor(event: DeviceEvent, shownTask: number | null): number | null {
+    return event.kind === "show" && event.task_id === shownTask ? event.task_id : null;
+}
+
+/** The picture's size an event brings for `task`, with its JPEG, if it brings one. */
+export function frameOf(
+    event: DeviceEvent,
+    task: number,
+): { data: string; size: PictureSize } | null {
+    if (event.kind !== "frame" || event.task_id !== task) {
+        return null;
+    }
+    return { data: event.data, size: { width: event.width, height: event.height } };
+}

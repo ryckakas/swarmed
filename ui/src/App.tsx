@@ -9,6 +9,7 @@ import { CloudDialog } from "./components/CloudDialog";
 import { CloudDiffDialog } from "./components/CloudDiffDialog";
 import { CommandPaletteDialog } from "./components/CommandPaletteDialog";
 import { CompareDialog } from "./components/CompareDialog";
+import { DeviceColumn, useDeviceAsked } from "./components/DevicePane";
 import { EnvironmentsDialog } from "./components/EnvironmentsDialog";
 import { InboxDialog } from "./components/InboxDialog";
 import { IssuesDialog } from "./components/IssuesDialog";
@@ -32,6 +33,7 @@ import { TaskPanel } from "./components/TaskPanel";
 import { UsageNotice } from "./components/UsageNotice";
 import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
+import { DEVICE_WIDTH } from "./devicePane";
 import { PANEL_WIDTH, sidebarOf, widestPanel } from "./resize";
 import { connect, useStore } from "./store";
 import { useAppearance } from "./useAppearance";
@@ -42,6 +44,7 @@ export function App() {
     useEffect(() => connect(api), []);
     useHotkeys();
     useBrowserAsked();
+    useDeviceAsked();
     useSnoozeWakes();
     useAppearance();
     const load = useStore((state) => state.load);
@@ -51,7 +54,11 @@ export function App() {
     const [sidebarWidth, setSidebarWidth] = useStoredWidth(sidebar.key, sidebar.limits);
     const [panelWidth, setPanelWidth] = useStoredWidth("swarmed.panel-width", PANEL_WIDTH);
     const [browserShown, setBrowserWidth] = useStoredWidth("swarmed.browser-width", BROWSER_WIDTH);
-    const browserWidth = { "--browser-width": `${browserShown}px` } as CSSProperties;
+    const [deviceShown, setDeviceWidth] = useStoredWidth("swarmed.device-width", DEVICE_WIDTH);
+    const besideWidths = {
+        "--browser-width": `${browserShown}px`,
+        "--device-width": `${deviceShown}px`,
+    } as CSSProperties;
     const widths = {
         "--sidebar-width": `${sidebarWidth}px`,
         "--panel-width": `${panelWidth}px`,
@@ -76,11 +83,12 @@ export function App() {
                 {load === "ready" && <UsageNotice />}
                 {load === "loading" && <Splash />}
                 {load === "ready" && (
-                    <div className="main-body" style={browserWidth}>
+                    <div className="main-body" style={besideWidths}>
                         <div className="main-column">
                             <SessionPane />
                         </div>
                         <BrowserColumn width={browserShown} onResize={setBrowserWidth} />
+                        <DeviceColumn width={deviceShown} onResize={setDeviceWidth} />
                     </div>
                 )}
                 {typeof load === "object" && <LoadError message={load.error} />}

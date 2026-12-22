@@ -2959,6 +2959,32 @@ describe("the Browser pane", () => {
     });
 });
 
+describe("the Device pane", () => {
+    it("is open for the tasks it was opened in only, apart from the browser's", () => {
+        useStore.setState({ devicePaneOpen: [], browserOpen: [] });
+        const { toggleDevicePane, forgetTasks } = useStore.getState();
+        toggleDevicePane(4);
+        toggleDevicePane(7, true);
+        toggleDevicePane(7, true);
+        expect(useStore.getState().devicePaneOpen).toEqual([4, 7]);
+        expect(useStore.getState().browserOpen).toEqual([]);
+        toggleDevicePane(4);
+        expect(useStore.getState().devicePaneOpen).toEqual([7]);
+        forgetTasks([7]);
+        expect(useStore.getState().devicePaneOpen).toEqual([]);
+    });
+
+    it("goes with a task the tree no longer lists", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        const listed = useStore.getState().projects.flatMap((project) => project.tasks);
+        const kept = listed.find((task) => !task.archived)?.id ?? -1;
+        useStore.setState({ devicePaneOpen: [kept, 9_999] });
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().devicePaneOpen).toEqual([kept]);
+    });
+});
+
 describe("a device started from the window", () => {
     afterEach(() => vi.useRealTimers());
 
