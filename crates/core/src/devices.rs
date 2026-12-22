@@ -46,8 +46,11 @@
 //!   snapshot. The emulator also writes `~/.android/modem-nv-ram-<port>` for each console port:
 //!   it belongs to the port, not the task, and whichever emulator next takes the port reads it.
 //! - **A new device means new variables.** Made, or made again, or moved to another port, a
-//!   device has another id than the task's sessions were started with: those running here are
-//!   started again between turns (`Core::restart_with_new_environment`), as a new secret does.
+//!   device has another id than the task's sessions were started with, as has a task whose
+//!   port pair another task took: those running in any Swarmed are started again between turns
+//!   with everything a start works out anew, their variables, servers and guidance
+//!   (`Core::restart_with_new_environment`), as for a new secret. The Swarmed that made, moved
+//!   or took it does so at once, every other at its next look (`agents.rs`).
 //! - **Written down as a stack is** (`records.rs`), under `run/devices/`: `<task>-ios` holds
 //!   the UDID and whether it is `booting` or `ready`; `<task>-android.pid` the emulator's
 //!   process, when it started (`process::keep`), its port, and the same word. A Swarmed that
@@ -76,14 +79,15 @@
 //!   at once, as an emulator can take 40 seconds), and after sitting unused for
 //!   `device_idle_minutes`: none of the task's sessions recorded anything, and nobody started
 //!   it or brought it forward (which touch its record), for that long.
-//! - **Looked after every 30 seconds** ([`follow_devices`]). Every Swarmed tells its front ends
-//!   when the devices written down as running differ from its last look: one that ended by
-//!   itself (its window closed, a crash) is forgotten as its record is read, which says
-//!   nothing. The first Swarmed, besides, forgets what is written of a simulator no longer
-//!   running, writes down a task's simulator found up, settles a record left booting that no
-//!   start holds (by a Swarmed that went as it waited: ready once the device has booted,
-//!   stopped once it has had longer than a boot is given), and stops the devices of tasks that
-//!   are gone and those left unused.
+//! - **Looked after every 30 seconds** ([`follow_devices`]). Every Swarmed starts its sessions
+//!   again whose agents name other ids of their task's devices than it has now (`agents.rs`),
+//!   and tells its front ends when the devices written down as running differ from its last
+//!   look: one that ended by itself (its window closed, a crash) is forgotten as its record is
+//!   read, which says nothing. The first Swarmed, besides, forgets what is written of a
+//!   simulator no longer running, writes down a task's simulator found up, settles a record
+//!   left booting that no start holds (by a Swarmed that went as it waited: ready once the
+//!   device has booted, stopped once it has had longer than a boot is given), and stops the
+//!   devices of tasks that are gone and those left unused.
 //! - **Chats get no device**: they build no app. A group's task does.
 
 pub(crate) mod agents;
@@ -381,12 +385,14 @@ impl Core {
         .await;
     }
 
-    /// Looks after the devices: every Swarmed tells its front ends when those written down as
-    /// running changed since its last look, and the one that keeps house tends them
-    /// (`Core::devices_tended`).
+    /// Looks after the devices: every Swarmed starts its sessions again for a device made or
+    /// moved elsewhere and tells its front ends when those written down as running changed
+    /// since its last look, and the one that keeps house tends them (`Core::devices_tended`).
     pub async fn devices_look(&self) -> Result<()> {
         // Every Swarmed forgets what it started that was stopped elsewhere.
         let reaped = self.devices.reap(&self.paths.data_dir);
+        // And starts its sessions again for a device made or moved elsewhere (`agents.rs`).
+        self.restart_all_on_new_devices();
         let tended = self.devices_tended().await;
         self.devices_seen(reaped);
         tended
@@ -880,13 +886,11 @@ impl Core {
         project.ok_or_else(|| Error::ProjectNotFound(format!("project {}", task.project_id)))
     }
 
-    /// Restarts the task's sessions that run here between turns, with variables naming its
-    /// devices as they are now.
+    /// Restarts the task's sessions that run here between turns, those whose agents name other
+    /// ids of its devices than it has now, with everything a start works out anew
+    /// (`agents.rs`).
     fn restart_task_sessions(&self, task: i64) {
-        let ids = self.store().session_ids(task).unwrap_or_default();
-        for id in ids {
-            self.restart_with_new_environment(id);
-        }
+        self.restart_task_on_new_devices(task);
     }
 
     /// Tells every front end that a device started, booted or stopped.
@@ -910,8 +914,10 @@ fn unused(last: i64, now: i64, minutes: u32) -> bool {
     minutes > 0 && now - last >= i64::from(minutes) * 60
 }
 
-/// Looks after the devices for as long as the core is there: only the first Swarmed to arrive
-/// on the data does ([`Core::devices_look`]).
+/// Looks after the devices for as long as the core is there ([`Core::devices_look`]).
+///
+/// Every Swarmed starts its sessions again for a device made or moved elsewhere and tells its
+/// front ends what changed; only the first to arrive on the data tends them.
 pub async fn follow_devices(core: Weak<Core>) {
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
