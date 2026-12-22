@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use swarmed_core::agent::{FakeBackend, ModelsAsking, ModelsOffered, Naming};
+use swarmed_core::agent::{AgentEvent, FakeBackend, ModelsAsking, ModelsOffered, Naming};
 use swarmed_core::{Core, Paths};
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
@@ -3883,9 +3883,11 @@ fn poked(app: &App) -> bool {
     })
 }
 
-/// Saving the settings and marking a session read change the Dock's count or the menu bar's
-/// icon without an event, so each pokes the inbox. Nothing follows it here, and no icon is
-/// built: the tests run no setup.
+/// Saving the settings changes the Dock's count or the menu bar's icon without an event, so it
+/// pokes the inbox. Marking a session read pokes nothing itself: the core tells an unread one
+/// read as `TreeChanged`, from a paired device too, and what `forward_events` hands
+/// `inbox::heard` of it has the inbox read again. Nothing follows the inbox here, and no icon
+/// is built: the tests run no setup.
 #[test]
 fn the_settings_and_a_session_read_have_the_inbox_read_again_without_a_tray() {
     let app = app();
@@ -3903,8 +3905,23 @@ fn the_settings_and_a_session_read_have_the_inbox_read_again_without_a_tray() {
     assert_eq!(app.ok("settings", json!({}))["menu_bar_icon"], true);
     assert!(poked(&app), "saving the settings pokes");
 
+    app.ok("session_send", json!({ "id": id, "text": "hello" }));
+    app.wait_for_event(&id, "turn_done");
+    let listed = || app.ok("overview", json!({}))[0]["tasks"][0]["sessions"][0].clone();
+    assert_eq!(listed()["unread"], true);
+    let mut bus = app.window.state::<Arc<Core>>().subscribe();
     app.ok("session_mark_read", json!({ "id": id }));
-    assert!(poked(&app), "marking a session read pokes");
+    assert_eq!(listed()["unread"], false);
+    assert!(!poked(&app), "marking a session read pokes nothing itself");
+    let told = std::iter::from_fn(|| bus.try_recv().ok())
+        .find(|event| matches!(event.event, AgentEvent::TreeChanged))
+        .expect("an unread session marked read is told");
+    crate::inbox::heard(app.window.app_handle(), &told);
+    assert!(
+        poked(&app),
+        "what the core tells of it has the inbox read again"
+    );
+
     app.invoke("session_mark_read", json!({ "id": 999 }))
         .expect_err("no such session");
     assert!(!poked(&app), "a session that is not there changes nothing");

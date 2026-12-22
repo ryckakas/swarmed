@@ -3,11 +3,11 @@
 //! from `Core::inbox`, as `swarmed inbox` is, so none of them can say otherwise.
 //!
 //! - **Read again whenever it could have changed:** `forward_events` pokes for each event that
-//!   could change it ([`changes_inbox`]). Only two commands change it without an event, and
-//!   they poke themselves: `set_settings`, whose settings say whether the menu bar's icon is
-//!   shown, and `session_mark_read`. Everything else that changes it publishes one, removing a
-//!   task or reopening a session included (`TreeChanged`). A burst of pokes is gathered for a
-//!   moment and read once.
+//!   could change it ([`changes_inbox`]). Only one command changes it without an event, and
+//!   pokes itself: `set_settings`, whose settings say whether the menu bar's icon is shown.
+//!   Everything else that changes it publishes one, removing a task, reopening a session or
+//!   marking an unread one read included (`TreeChanged`), on a paired device too. A burst of
+//!   pokes is gathered for a moment and read once.
 //! - **And when the inbox says to** ([`Inbox::look_again_at`]): a snooze ends, or the ages it
 //!   shows move on, though nothing happened.
 //! - **The count is every Swarmed's,** on its own icon in the Dock. **The menu bar's icon is

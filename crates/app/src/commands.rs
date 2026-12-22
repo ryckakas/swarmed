@@ -2153,17 +2153,11 @@ pub(crate) fn session_reopen(core: CoreState<'_>, id: i64) -> Command<Session> {
     Ok(core.session_reopen(id)?)
 }
 
-/// Marks session `id` read, and has the Dock's count and the menu bar's icon read again: the
-/// core publishes nothing for it.
+/// Marks session `id` read. One that was unread is told as `TreeChanged`, which every front
+/// end, the Dock's count and the menu bar's icon follow (`inbox.rs`).
 #[tauri::command]
-pub(crate) fn session_mark_read<R: Runtime>(
-    app: AppHandle<R>,
-    core: CoreState<'_>,
-    id: i64,
-) -> Command<()> {
-    core.session_mark_read(id)?;
-    inbox::poke(&app);
-    Ok(())
+pub(crate) fn session_mark_read(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.session_mark_read(id)?)
 }
 
 /// The user's answer to a change of Swarmed's configuration that an agent proposed.
