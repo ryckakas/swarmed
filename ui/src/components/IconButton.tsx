@@ -344,6 +344,31 @@ export function RunningDeviceIcon({
     );
 }
 
+/** A triangle pointing left: an Android phone's Back button. */
+export function DeviceBackIcon() {
+    return <path d="M11 3.5v9L4.5 8z" />;
+}
+
+/** A circle: an Android phone's Home button. */
+export function DeviceHomeIcon() {
+    return <circle cx="8" cy="8" r="4.5" />;
+}
+
+/** A square: an Android phone's button for its recent apps. */
+export function DeviceRecentsIcon() {
+    return <rect x="4" y="4" width="8" height="8" rx="1" />;
+}
+
+/** A speaker and a plus: a phone's volume turned up. */
+export function VolumeUpIcon() {
+    return <path d="M2 6h2.25L7 3.25v9.5L4.25 10H2zM10 8h4.5M12.25 5.75v4.5" />;
+}
+
+/** A speaker and a minus: a phone's volume turned down. */
+export function VolumeDownIcon() {
+    return <path d="M2 6h2.25L7 3.25v9.5L4.25 10H2zM10 8h4.5" />;
+}
+
 /** An arrow to the left: back. */
 export function BackIcon() {
     return <path d="M13 8H3M7 4L3 8l4 4" />;

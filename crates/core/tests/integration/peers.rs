@@ -2493,12 +2493,14 @@ async fn how_many_devices_run_how_long_and_on_what_is_out_of_an_agents_reach() {
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
     let socket = core.serve_session_tools().expect("serves");
-    // How many run, how long one is left unused, the SDK and its quick boot, even beside a pick.
+    // How many run, how long one is left unused, the SDK, its quick boot and where an emulator
+    // is shown, even beside a pick.
     let out_of_reach = [
         "max_devices",
         "device_idle_minutes",
         "android_sdk",
         "android_quick_boot",
+        "android_display",
     ];
     for key in out_of_reach {
         let asked =

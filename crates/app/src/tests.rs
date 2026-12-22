@@ -1998,6 +1998,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["max_devices"] = json!(2);
     expected["device_idle_minutes"] = json!(30);
     expected["android_quick_boot"] = json!(false);
+    expected["android_display"] = json!("pane");
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
@@ -4966,6 +4967,7 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
         core.set_tool_dirs(vec![kit.tools.clone()]);
         core.set_android_avd_home(kit.avds.clone());
+        core.set_android_discovery_dir(kit.sdk.join("fake-state/running"));
     });
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     let task = json!({ "project": "demo", "name": "one", "branch": null });
@@ -5003,14 +5005,16 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
     assert!(opened["id"].as_str().is_some_and(|udid| !udid.is_empty()));
     assert_eq!(app.ok("device_state", ios.clone()), opened);
     let marks = || app.ok("overview", json!({}))[0]["tasks"][0]["devices"].clone();
-    assert_eq!(marks(), json!([{ "platform": "ios", "ready": true }]));
+    // A simulator always has a window of its own; the emulator runs in the pane, as set.
+    let ios_mark = json!({ "platform": "ios", "ready": true, "windowed": true });
+    assert_eq!(marks(), json!([ios_mark]));
 
     let opened = app.ok("device_open", android.clone());
     let serial = opened["id"].as_str().unwrap_or_default();
     assert!(serial.starts_with("emulator-"), "{opened}");
     let both = json!([
-        { "platform": "ios", "ready": true },
-        { "platform": "android", "ready": true },
+        ios_mark,
+        { "platform": "android", "ready": true, "windowed": false },
     ]);
     assert_eq!(marks(), both);
 
@@ -5026,6 +5030,39 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
         app.invoke("device_state", unknown).is_err(),
         "no such platform"
     );
+}
+
+#[test]
+fn the_ui_can_ask_for_a_tasks_emulator_in_the_device_pane_and_drive_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let task_id = app.ok("overview", json!({}))[0]["tasks"][0]["id"].clone();
+    let viewport = json!({ "width": 412, "height": 915, "scale": 2.0 });
+    let finger = json!({ "id": 0, "x": 0.5, "y": 0.5, "down": true });
+    let key = json!({ "key": "GoHome", "down": true });
+    let wheel = json!({ "x": 0.5, "y": 0.5, "dx": 0.0, "dy": 0.1 });
+    // Each as `tauri.ts` sends it: refused for what it says, not for its arguments.
+    let calls = [
+        (
+            "device_show",
+            json!({ "taskId": task_id, "viewport": viewport }),
+        ),
+        (
+            "device_touch",
+            json!({ "taskId": task_id, "input": finger }),
+        ),
+        ("device_key", json!({ "taskId": task_id, "input": key })),
+        ("device_text", json!({ "taskId": task_id, "text": "hi" })),
+        ("device_wheel", json!({ "taskId": task_id, "input": wheel })),
+    ];
+    for (command, arguments) in calls {
+        let refused = app.invoke(command, arguments).expect_err("it does not run");
+        assert!(says(&refused, "it does not run"), "{command}: {refused}");
+    }
+    let hidden = app.ok("device_hide", json!({ "taskId": task_id }));
+    assert_eq!(hidden, Value::Null);
 }
 
 #[test]

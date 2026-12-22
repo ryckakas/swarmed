@@ -1,4 +1,6 @@
-//! The ports of a task's emulator: its console's, even, and `adb`'s, the next one up.
+//! The ports of a task's emulator: its console's, even, `adb`'s, the next one up, and, for the
+//! Device pane's, which draws it through its gRPC, the gRPC's, the console's plus 3000 (8554 to
+//! 8682). One in a window of its own has no gRPC (`android.rs`).
 //!
 //! - **Up to 5584 first.** 5554 to 5584 are the console ports the emulator's help gives, and
 //!   the ones `adb` looks through for emulators as its server starts (to 5585): 16 pairs. Past
@@ -12,10 +14,16 @@
 //!   now; its next start takes another pair. Only running emulators hold their
 //!   pairs, and no more run than `max_devices` allows: tasks without number never run out of
 //!   ports, and seldom go past 5584.
-//! - **Free** means that nothing listens on either port, on `127.0.0.1`, where the emulator
-//!   listens, nor where a bind of `127.0.0.1` passes beside a listener on macOS: on the wildcard
-//!   address or on `::1`. So the port is bound, and a connection to it tried on both loopback
-//!   addresses.
+//! - **Free** means that nothing listens on any of the start's ports, on `127.0.0.1`, where the
+//!   emulator listens, nor where a bind of `127.0.0.1` passes beside a listener on macOS: on the
+//!   wildcard address or on `::1`. So each port is bound, and a connection to it tried on both
+//!   loopback addresses. The gRPC port counts only for a start that asks for a gRPC: where
+//!   something holds it on `127.0.0.1`, the emulator listens on `[::1]` instead, and says
+//!   nothing of it but its log line, so that what holds `127.0.0.1` would be handed the token;
+//!   where both are held, it starts no gRPC, writes no discovery file, and hangs and ends by
+//!   itself some 25 seconds later. A start that meets either as it starts moves to another pair
+//!   (`android.rs`). A start in a window keeps a pair whose gRPC port is another's, as before
+//!   the pane.
 
 use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -38,6 +46,14 @@ const DOCUMENTED_LAST: u16 = 5584;
 /// loopback addresses, one is taken or refused at once.
 const KNOCK: Duration = Duration::from_millis(200);
 
+/// How far above its console's port an emulator's gRPC is.
+const GRPC_ABOVE: u16 = 3000;
+
+/// The port of the gRPC of the emulator whose console is on `console`.
+pub(super) fn grpc_port(console: u16) -> u16 {
+    console + GRPC_ABOVE
+}
+
 /// Another task's pair, as its `android/port` gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Given {
@@ -50,24 +66,26 @@ struct Given {
 }
 
 /// The port the task's emulator takes, written in its `android/port`: the one there, unless
-/// another task is given it, it was `tried`, or something listens on it; else one picked
-/// ([`pick`]), each range gone round from `seed`: 0 for a first try, a random place for
-/// another ([`scattered`]). With it, the task whose pair it was, if it was another's.
+/// another task is given it, it was `tried`, or it is not `free` (for a start, [`port_free`]:
+/// nothing listens on its ports); else one picked ([`pick`]), each range gone round from
+/// `seed`: 0 for a first try, a random place for another ([`scattered`]). With it, the task
+/// whose pair it was, if it was another's.
 pub(super) fn port_for(
     paths: &Paths,
     task: i64,
     tried: &[u16],
     seed: u64,
+    free: impl Fn(u16) -> bool,
 ) -> Result<(u16, Option<i64>), String> {
     let file = records::port_file(paths, task);
     let given = given(paths, task);
     let given_another = |port: u16| given.iter().any(|one| one.port == port);
     let kept = records::read_port(&file)
-        .filter(|port| !tried.contains(port) && !given_another(*port) && port_free(*port));
+        .filter(|port| !tried.contains(port) && !given_another(*port) && free(*port));
     if let Some(port) = kept {
         return Ok((port, None));
     }
-    let (port, from) = pick(&given, tried, seed, port_free).ok_or_else(|| {
+    let (port, from) = pick(&given, tried, seed, free).ok_or_else(|| {
         format!(
             "every port an emulator can take ({} to {}) is in use",
             PORTS.start(),
@@ -158,11 +176,25 @@ pub(super) fn scattered() -> u64 {
     std::collections::hash_map::RandomState::new().hash_one(Instant::now())
 }
 
-/// Whether nothing listens on `port`, nor on the one after it, which `adb` takes.
-pub(super) fn port_free(port: u16) -> bool {
+/// Whether nothing listens on any of the ports of the pair on `port` ([`ports_of`]).
+pub(super) fn port_free(port: u16, grpc: bool) -> bool {
+    ports_of(port, grpc)
+        .all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+}
+
+/// The ports a start on the console port `port` takes: that one, the one after it, which `adb`
+/// takes, and, for a start with a `grpc`, its gRPC's ([`grpc_port`]).
+fn ports_of(port: u16, grpc: bool) -> impl Iterator<Item = u16> {
     [port, port + 1]
         .into_iter()
-        .all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+        .chain(grpc.then(|| grpc_port(port)))
+}
+
+/// Whether anything takes a connection on `port` of `[::1]`: where an emulator's gRPC listens
+/// when something else holds it on `127.0.0.1`.
+pub(super) fn answers_on_ipv6(port: u16) -> bool {
+    let address = SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port);
+    TcpStream::connect_timeout(&address, KNOCK).is_ok()
 }
 
 /// Whether anything takes a connection on `port`, on either loopback address.
@@ -259,9 +291,19 @@ mod tests {
         assert!(scattered.iter().any(|seed| *seed != scattered[0]));
     }
 
+    /// The tests that listen on or pick real ports of the range, one at a time: one would find
+    /// another's listener on the pair it took.
+    static REAL_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn real_ports() -> std::sync::MutexGuard<'static, ()> {
+        REAL_PORTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// A listener on `address`, on a port that was free.
     fn listening_on(address: IpAddr) -> Option<(u16, TcpListener)> {
-        let free = PORTS.step_by(2).filter(|port| port_free(*port));
+        let free = PORTS.step_by(2).filter(|port| port_free(*port, true));
         free.into_iter()
             .find_map(|port| Some((port, TcpListener::bind((address, port)).ok()?)))
     }
@@ -274,9 +316,41 @@ mod tests {
             IpAddr::V6(Ipv6Addr::LOCALHOST),
             IpAddr::V6(Ipv6Addr::UNSPECIFIED),
         ];
+        let _one_at_a_time = real_ports();
         // A machine without IPv6 has nothing to listen there.
         for (port, listener) in addresses.into_iter().filter_map(listening_on) {
-            assert!(!port_free(port), "{listener:?}");
+            assert!(!port_free(port, false), "{listener:?}");
+        }
+    }
+
+    #[test]
+    fn a_pair_is_not_free_for_the_panes_start_where_its_grpc_port_is_taken() {
+        assert_eq!(grpc_port(5554), 8554);
+        assert_eq!(grpc_port(*PORTS.end()), 8682);
+        let pane: Vec<u16> = ports_of(5554, true).collect();
+        assert_eq!(pane, [5554, 5555, 8554]);
+        let window: Vec<u16> = ports_of(5554, false).collect();
+        assert_eq!(window, [5554, 5555], "a start in a window asks for no gRPC");
+
+        let _one_at_a_time = real_ports();
+        // From the top of the range, away from the pairs emulators on this machine take first,
+        // as other tests' stand-ins do while these run.
+        let free = PORTS.step_by(2).rev().filter(|port| port_free(*port, true));
+        let held = free.into_iter().find_map(|port| {
+            Some((
+                port,
+                TcpListener::bind(("127.0.0.1", grpc_port(port))).ok()?,
+            ))
+        });
+        let (port, listener) = held.expect("a free pair");
+        assert!(!port_free(port, true), "{listener:?}");
+        assert!(!answers_on_ipv6(grpc_port(port)), "held on 127.0.0.1 alone");
+        drop(listener);
+        let on_ipv6 = TcpListener::bind(("::1", grpc_port(port)));
+        // A machine without IPv6 has nothing to listen there.
+        if let Ok(listener) = on_ipv6 {
+            assert!(answers_on_ipv6(grpc_port(port)), "{listener:?}");
+            assert!(!port_free(port, true));
         }
     }
 
@@ -284,23 +358,31 @@ mod tests {
     fn a_task_is_given_an_idle_tasks_pair_which_that_task_then_has_no_more() {
         let folder = tempfile::tempdir().expect("a folder");
         let paths = records::paths_in(folder.path());
-        let low = low();
-        for (task, port) in (1..).zip(&low) {
+        for (task, port) in (1..).zip(low()) {
             let file = records::port_file(&paths, task);
             records::write_id(&file, &port.to_string()).expect("writes");
         }
-        let (port, from) = port_for(&paths, 99, &[], 0).expect("a port");
-        let was = (1..).zip(&low).find(|(_, given)| **given == port);
-        let Some((task, _)) = was else {
-            // Every pair up to 5584 is in use on this machine: one above is taken.
-            assert!(port > DOCUMENTED_LAST);
-            assert_eq!(from, None);
-            return;
-        };
-        assert_eq!(from, Some(task), "says whose it was");
-        assert_eq!(records::read_port(&records::port_file(&paths, task)), None);
+        // Every pair up to 5584 given, none running, none ever run: the lowest is taken. Free
+        // as far as the test says, never meeting this machine's ports, which other emulators
+        // and tests hold.
+        let free = |_| true;
+        let (port, from) = port_for(&paths, 99, &[], 0, free).expect("a port");
+        assert_eq!((port, from), (5554, Some(1)), "says whose it was");
+        assert_eq!(records::read_port(&records::port_file(&paths, 1)), None);
         let own = records::read_port(&records::port_file(&paths, 99));
-        assert_eq!(own, Some(port));
-        assert_eq!(port_for(&paths, 99, &[], 0), Ok((port, None)), "kept");
+        assert_eq!(own, Some(5554));
+        assert_eq!(port_for(&paths, 99, &[], 0, free), Ok((5554, None)), "kept");
+        let taken = |port| port != 5554;
+        let (port, from) = port_for(&paths, 99, &[], 0, taken).expect("a port");
+        assert_eq!(
+            (port, from),
+            (5556, Some(2)),
+            "moved once something else listens on it"
+        );
+        assert_eq!(
+            port_for(&paths, 99, &[5556], 0, free),
+            Ok((5554, None)),
+            "tried"
+        );
     }
 }

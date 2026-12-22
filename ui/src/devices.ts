@@ -58,12 +58,23 @@ export type DevicesStarting = Record<number, DevicePlatform[]>;
 
 /**
  * What a task's devices are drawn as, iOS first: those the tree shows, and each start under way
- * that it does not show yet, booting.
+ * that it does not show yet, booting, with a window of its own as it will start: the simulator
+ * always, the emulator as the settings say (`androidWindowed`).
  */
-export function devicesShown(marks: DeviceMark[], starting: DevicePlatform[] = []): DeviceMark[] {
+export function devicesShown(
+    marks: DeviceMark[],
+    starting: DevicePlatform[] = [],
+    androidWindowed = false,
+): DeviceMark[] {
     const unseen = starting
         .filter((platform) => !marks.some((mark) => mark.platform === platform))
-        .map((platform): DeviceMark => ({ platform, ready: false }));
+        .map(
+            (platform): DeviceMark => ({
+                platform,
+                ready: false,
+                windowed: platform === "ios" || androidWindowed,
+            }),
+        );
     return marksInOrder([...marks, ...unseen]);
 }
 
@@ -137,7 +148,8 @@ export function deviceStartsUnseen(
 /**
  * What a running device's badge says, in its title and to a screen reader. Only the
  * simulator's window can be brought forward: the emulator's is its own, which Swarmed cannot
- * raise, so its badge says where it is instead of offering to.
+ * raise, so its badge says where it is instead of offering to: for one started without a window
+ * (`windowed`), the task's Device pane.
  */
 export function badgeLabel(mark: DeviceMark, task: string): string {
     const name = deviceName(mark.platform);
@@ -147,7 +159,9 @@ export function badgeLabel(mark: DeviceMark, task: string): string {
             ? `Its ${name} runs, ${until}: bring its window forward`
             : `Its ${name} is booting: its window opens once it has booted`;
     }
-    const own = "its window is the emulator's own, which Swarmed cannot bring forward";
+    const own = !mark.windowed
+        ? `it is drawn in the ${task}'s Device pane, with no window of its own`
+        : "its window is the emulator's own, which Swarmed cannot bring forward";
     return mark.ready ? `Its ${name} runs, ${until}; ${own}` : `Its ${name} is booting; ${own}`;
 }
 
@@ -172,12 +186,15 @@ export interface DeviceMenuGroup {
  * forward. One booting, or still being made (written down as booting, with no id yet), has no
  * window to bring forward; and the emulator's never can be, so it offers only to stop. A start
  * under way that the tree does not show yet (`starting`) is booting and offers nothing: the core
- * has nothing written down to stop until then.
+ * has nothing written down to stop until then. In pane display (`androidInPane`), the emulator
+ * starts in its Device pane; one written down, booting or running, can be shown there if it was
+ * started without a window of its own (`windowed`), whatever the settings say now.
  */
 export function deviceMenu(
     picked: DevicePlatform[],
     marks: DeviceMark[],
     starting: DevicePlatform[] = [],
+    androidInPane = false,
 ): DeviceMenuGroup[] {
     return picked.map((platform) => {
         const mark = marks.find((one) => one.platform === platform);
@@ -185,28 +202,60 @@ export function deviceMenu(
         if (mark === undefined && starting.includes(platform)) {
             return { platform, label: `${name}: booting`, options: [] };
         }
-        const options: [string, string][] = [];
-        if (mark === undefined) {
-            options.push([`open:${platform}`, `Start the ${name}`]);
-        } else if (platform === "ios" && mark.ready) {
-            options.push([`open:${platform}`, `Bring the ${name}'s window forward`]);
-        }
-        if (mark !== undefined) {
-            options.push([`stop:${platform}`, `Stop the ${name}`]);
-        }
+        const options = menuOptions(platform, mark, platform === "android" && androidInPane);
         return { platform, label: `${name}: ${standing(mark)}`, options };
     });
 }
 
+/**
+ * What the header's menu offers for a platform's device, written down as `mark` or not: a start
+ * goes as the settings say (`startsInPane`), and one that runs is shown in the pane only if it
+ * was started without a window, whatever the settings say now.
+ */
+function menuOptions(
+    platform: DevicePlatform,
+    mark: DeviceMark | undefined,
+    startsInPane: boolean,
+): [string, string][] {
+    const name = deviceName(platform);
+    if (mark === undefined) {
+        return [[`open:${platform}`, `Start the ${name}${startsInPane ? " in the pane" : ""}`]];
+    }
+    const stop: [string, string] = [`stop:${platform}`, `Stop the ${name}`];
+    if (platform === "ios" && mark.ready) {
+        return [[`open:${platform}`, `Bring the ${name}'s window forward`], stop];
+    }
+    return mark.windowed ? [stop] : [[`pane:${platform}`, `Show the ${name} in the pane`], stop];
+}
+
+/** What the header's menu can ask for: a start, a stop, or the emulator shown in its pane. */
+export type MenuAction = "open" | "stop" | "pane";
+
 /** What a choice in the header's menu asks for; `null` for the menu's title. */
-export function menuChoice(
-    value: string,
-): { action: "open" | "stop"; platform: DevicePlatform } | null {
+export function menuChoice(value: string): { action: MenuAction; platform: DevicePlatform } | null {
     const [action, platform] = value.split(":");
-    if (!(action === "open" || action === "stop")) {
+    if (!(action === "open" || action === "stop" || action === "pane")) {
         return null;
     }
+    if (action === "pane") {
+        // Only the emulator is drawn in a pane.
+        return platform === "android" ? { action, platform } : null;
+    }
     return platform === "ios" || platform === "android" ? { action, platform } : null;
+}
+
+/**
+ * Whether a choice in the header's menu opens the Device pane: showing the emulator there, and
+ * starting it while the settings draw it there (`androidInPane`); never a stop.
+ */
+export function opensPane(
+    choice: { action: MenuAction; platform: DevicePlatform } | null,
+    androidInPane: boolean,
+): boolean {
+    if (choice === null || choice.platform !== "android") {
+        return false;
+    }
+    return choice.action === "pane" || (choice.action === "open" && androidInPane);
 }
 
 /** The header button's name: what it offers, and which devices run. */

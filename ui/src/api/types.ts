@@ -1959,6 +1959,12 @@ export interface Settings {
      */
     android_quick_boot: boolean;
     /**
+     * Where a task's Android emulator is shown: drawn in the Device pane beside the conversation,
+     * with no window of its own (`pane`, the default), or in the emulator's own window. A change
+     * applies at the emulator's next start, which boots afresh. Agents cannot change it.
+     */
+    android_display: AndroidDisplay;
+    /**
      * How many devices may run at once, from 1 to 8 (`DEVICE_LIMITS`), two unless changed: a
      * booted one takes gigabytes of memory. Past it a start is refused. Agents cannot change it.
      */
@@ -2003,6 +2009,12 @@ export type DictationEvent =
  * agents' browser tools act in it.
  */
 export type BrowserDisplay = "pane" | "window";
+
+/**
+ * Where a task's Android emulator is shown: drawn in the Device pane, or in a window of its own.
+ * Either way agents reach it through `adb`.
+ */
+export type AndroidDisplay = "pane" | "window";
 
 /** Whether agents' navigations to a new site go through (`open`) or wait for the user (`ask`). */
 export type BrowserSites = "open" | "ask";
@@ -3395,6 +3407,11 @@ export interface DeviceState {
     id: string | null;
     /** Its name, once made. */
     name: string | null;
+    /**
+     * Whether it runs, or would start, with a window of its own: always for the iOS Simulator;
+     * for the Android emulator as it was started while it runs, else as the settings say.
+     */
+    windowed: boolean;
 }
 
 /** A running device, as the sidebar marks it: running work is never hidden. */
@@ -3402,6 +3419,11 @@ export interface DeviceMark {
     platform: DevicePlatform;
     /** Whether it has booted; it boots while not. */
     ready: boolean;
+    /**
+     * Whether it runs with a window of its own: the simulator always; the emulator as it was
+     * started (`android_display` then), whatever the settings say now.
+     */
+    windowed: boolean;
 }
 
 /** A device type or a runtime of the iOS Simulator. */
@@ -3547,6 +3569,65 @@ export interface Viewport {
     height: number;
     scale: number;
 }
+
+/**
+ * One finger on the picture of a task's Android emulator, in the Device pane: where, as
+ * fractions of the picture as shown, and whether it presses. `id` is its slot, 0 to 8 (the
+ * mouse's 0), the same from its press until it lifts; 9 is the wheel's (`DeviceWheel`).
+ */
+export interface DeviceTouch {
+    id: number;
+    x: number;
+    y: number;
+    down: boolean;
+}
+
+/**
+ * A key on the emulator's picture, or one of its buttons, by the DOM's name for it
+ * (`KeyboardEvent.key`); the buttons as `GoBack`, `GoHome`, `AppSwitch`, `Power`,
+ * `AudioVolumeUp` and `AudioVolumeDown`. Each is a press, then a release.
+ */
+export interface DeviceKey {
+    key: string;
+    down: boolean;
+}
+
+/**
+ * A scroll of the wheel or the trackpad on the emulator's picture, all as fractions of the
+ * picture as shown: where, and how far (`deltaX` and `deltaY` over its width and height, a line
+ * counted as 40 CSS pixels and a page as 800), with the DOM's sign: a positive `dy` scrolls the
+ * content down. Phones drop the emulator's wheel, so the core drags a finger that far in slot 9,
+ * lifting it 150 ms after the last.
+ */
+export interface DeviceWheel {
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+}
+
+/** What the tasks' Android emulators shown in the Device pane send, as the core publishes it. */
+export type DeviceEvent =
+    | {
+          kind: "frame";
+          task_id: number;
+          /** A JPEG, in base64. */
+          data: string;
+          /**
+           * The picture's size, in its own pixels as the emulator sent it: at most the room asked
+           * for times its scale, in the device's shape (turned with it).
+           */
+          width: number;
+          height: number;
+      }
+    /** A session's agent asked for the task's Android emulator to be shown (`show_browser`). */
+    | { kind: "show"; task_id: number; session_id: number }
+    /**
+     * The link to the task's emulator broke and could not be mended after a few tries: its
+     * pictures have ended until it is shown again (`deviceShow`). `reason` is the core's few
+     * words, safe to show.
+     */
+    | { kind: "lost"; task_id: number; reason: string };
 
 /** The keys held down with a click or a key. */
 export interface Modifiers {

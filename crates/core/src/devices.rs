@@ -29,13 +29,26 @@
 //!   data, so its system image stays shared and what one task installs never meets another's.
 //!   The emulator runs as `emulator -avd swarmed_<id> -port <port> -no-metrics`, with
 //!   `-no-snapshot` unless `android_quick_boot` is on, and `ANDROID_AVD_HOME` on that folder;
-//!   its output goes to `android/emulator.log`. Its serial is `emulator-<port>`. The port is
-//!   the task's (`android/port`), an even one of 5554 to 5682, up to 5584 where it can be,
-//!   held only while its emulator runs (`android/ports.rs`); moved to another when something
-//!   else took it, before the start or as it starts (one whose ports are taken runs unseen,
-//!   and is ended), or when another task was given it while this one's did not run. It counts as
-//!   ready when `adb -s <serial> shell getprop sys.boot_completed` prints `1` and `/sdcard`
-//!   takes a write. It is stopped with `adb -s <serial> emu kill` once its console says it is
+//!   its output goes to `android/emulator.log`. Its serial is `emulator-<port>`. Where
+//!   `android_display` draws it in the Device pane (`pane.rs`), it runs without a window, with
+//!   `-no-window -grpc <port + 3000> -grpc-use-token`: the pane draws and drives it through that
+//!   gRPC, which asks for the token the emulator writes in its discovery file, so that no
+//!   emulator of Swarmed's has a gRPC anyone who reaches its port drives. The token is read from
+//!   the emulator's file each time, held in memory only while the pane is connected, never
+//!   written, logged or given to an agent (`android/discovery.rs`). One in a window of its own
+//!   has no gRPC, as before the pane.
+//!   How it is shown is decided at its start, kept beside its AVD (`records.rs`), and told as
+//!   [`DeviceState::windowed`] and on its sidebar mark ([`DeviceMark::windowed`]), which the
+//!   header's menu follows; a change of the setting applies at its next start, which boots it
+//!   afresh. Its Device pane lets go of it as it is stopped or a start ends it, and at the
+//!   next look once it ended by itself or was stopped elsewhere (`Core::pane_forget`). The port
+//!   is the task's (`android/port`), an even one of 5554 to 5682, up to 5584 where it can be,
+//!   held only while its emulator runs (`android/ports.rs`), the pane's with its gRPC's port
+//!   free; moved to another when something else took it, before the start or as it starts (one
+//!   whose ports are taken runs unseen, or with its gRPC out of reach, and is ended), or when
+//!   another task was given it while this one's did not run. It counts as ready when
+//!   `adb -s <serial> shell getprop sys.boot_completed` prints `1` and `/sdcard` takes a write.
+//!   It is stopped with `adb -s <serial> emu kill` once its console says it is
 //!   the task's, then by signals to its process alone: never to its group, where the first
 //!   emulator keeps the one `netsimd` that carries every emulator's Wi-Fi. The SDK is the
 //!   `android_sdk` setting, else `ANDROID_HOME` or `ANDROID_SDK_ROOT` of the environment
@@ -94,6 +107,7 @@ pub(crate) mod agents;
 mod android;
 mod choices;
 mod ios;
+mod pane;
 mod records;
 pub(crate) mod run;
 mod servers;
@@ -109,12 +123,14 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 pub use choices::{AndroidChoices, DeviceChoice, DeviceChoices, IosChoices};
+pub use pane::{DeviceEvent, DeviceKey, DeviceTouch, DeviceWheel};
 pub(crate) use records::{emulator_pids, simulators_named};
 
 use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::browser::lock_within;
 use crate::error::{Error, Result};
+use crate::settings::AndroidDisplay;
 use crate::store::Task;
 use crate::{Core, lock};
 use records::{Running, Stage};
@@ -183,6 +199,10 @@ impl fmt::Display for DevicePlatform {
 /// How a task's device stands, as written down: nothing here asks the simulator or the
 /// emulator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "what front ends read of a device, each fact apart from the others"
+)]
 pub struct DeviceState {
     /// The task it belongs to.
     pub task_id: i64,
@@ -198,6 +218,10 @@ pub struct DeviceState {
     pub id: Option<String>,
     /// Its name, once made.
     pub name: Option<String>,
+    /// Whether it runs, or would start, in a window of its own rather than in the Device pane:
+    /// an iOS Simulator always; an Android emulator as it was started while it runs, else as
+    /// the settings say (`android_display`).
+    pub windowed: bool,
 }
 
 /// A running device, as the sidebar marks it: running work is never hidden.
@@ -207,6 +231,10 @@ pub struct DeviceMark {
     pub platform: DevicePlatform,
     /// Whether it has booted; it boots while not.
     pub ready: bool,
+    /// Whether it runs in a window of its own rather than in the Device pane, as
+    /// [`DeviceState::windowed`] says: an emulator as it was started, whatever the settings
+    /// say since; one still being made as the settings would start it.
+    pub windowed: bool,
 }
 
 /// The ids of a task's devices already made, for its sessions' variables: `None` for a
@@ -242,12 +270,16 @@ pub(crate) struct Devices {
     /// Where the user's own Android virtual devices are, when not where the emulator keeps
     /// them (tests).
     avd_home: Option<PathBuf>,
+    /// Where emulators write their discovery files, when not where the emulator does (tests).
+    discovery_dir: Option<PathBuf>,
     /// The devices written down as running, and as being made, at the last look, to tell front
     /// ends when that changes.
     seen: Mutex<Seen>,
     /// The devices this process writes down as being made, until the start counts them again
     /// to boot them ([`Core::counted`]).
     making: Mutex<HashSet<(i64, DevicePlatform)>>,
+    /// The Android emulators drawn in the Device pane: their pictures and input (`pane.rs`).
+    panes: pane::Panes,
 }
 
 /// A start's device written down as being made. Forgotten as the start ends, however it ends
@@ -297,18 +329,17 @@ impl Devices {
     /// Forgets the devices this process started that are no longer what it started: an
     /// emulator whose process ended, reaped; and any device whose record in `data_dir` is gone
     /// or written anew, stopped by whoever, and perhaps started again since by another
-    /// Swarmed, whose it is then. Says whether it forgot any.
-    fn reap(&self, data_dir: &Path) -> bool {
+    /// Swarmed, whose it is then. Returns those it forgot.
+    fn reap(&self, data_dir: &Path) -> Vec<(i64, DevicePlatform)> {
         let mut started = lock(&self.started);
-        let before = started.len();
-        started.retain(|&(task, platform), ours| {
+        let gone = started.extract_if(|&(task, platform), ours| {
             let record = records::record(data_dir, task, platform);
             let runs = |child: &mut Child| matches!(child.try_wait(), Ok(None));
-            ours.child.as_mut().is_none_or(runs)
+            !(ours.child.as_mut().is_none_or(runs)
                 && record.exists()
-                && records::made_at(&record) == ours.record_made
+                && records::made_at(&record) == ours.record_made)
         });
-        started.len() != before
+        gone.map(|(key, _)| key).collect()
     }
 }
 
@@ -317,6 +348,12 @@ impl Core {
     /// keeps them (`ANDROID_AVD_HOME`, else `~/.android/avd`).
     pub fn set_android_avd_home(&mut self, dir: PathBuf) {
         self.devices.avd_home = Some(dir);
+    }
+
+    /// Looks for the emulators' discovery files, which name their gRPC's port and token, in
+    /// `dir` alone, instead of where the emulator writes them (`android/discovery.rs`).
+    pub fn set_android_discovery_dir(&mut self, dir: PathBuf) {
+        self.devices.discovery_dir = Some(dir);
     }
 
     /// How the task's device stands, as written down, without starting or asking it.
@@ -375,7 +412,7 @@ impl Core {
         for (task, platform) in making {
             records::forget_making(&records::record(&self.paths.data_dir, task, platform));
         }
-        self.devices.reap(&self.paths.data_dir);
+        self.panes_gone(self.devices.reap(&self.paths.data_dir));
         let started = self.devices.started_here();
         together(
             started
@@ -394,20 +431,31 @@ impl Core {
         // And starts its sessions again for a device made or moved elsewhere (`agents.rs`).
         self.restart_all_on_new_devices();
         let tended = self.devices_tended().await;
-        self.devices_seen(reaped);
+        self.devices_seen(&reaped);
         tended
     }
 
     /// Tells every front end that the devices written down as running changed since the last
     /// look, or that this process `reaped` one: an emulator that ended by itself (its window
-    /// closed, a crash) is forgotten as its record is next read, which tells nobody.
-    fn devices_seen(&self, reaped: bool) {
+    /// closed, a crash) is forgotten as its record is next read, which tells nobody. The Device
+    /// pane of an emulator reaped, or gone since the last look, is ended.
+    fn devices_seen(&self, reaped: &[(i64, DevicePlatform)]) {
         let data = &self.paths.data_dir;
         let now = (records::all_running(data), records::all_making(data));
         let before = std::mem::replace(&mut *lock(&self.devices.seen), now.clone());
-        if reaped || before != now {
+        self.panes_gone(reaped.iter().copied().chain(gone(&before.0, &now.0)));
+        if !reaped.is_empty() || before != now {
             self.devices_changed();
         }
+    }
+
+    /// Ends the Device panes of the emulators among `devices`, which stop, ended, or are
+    /// forgotten: no pane holds on to an emulator that is not there.
+    fn panes_gone(&self, devices: impl IntoIterator<Item = (i64, DevicePlatform)>) {
+        devices
+            .into_iter()
+            .filter(|&(_, platform)| platform == DevicePlatform::Android)
+            .for_each(|(task, _)| self.pane_forget(task));
     }
 
     /// Tends the devices, for the Swarmed that keeps house: one written down as being made that
@@ -496,12 +544,18 @@ impl Core {
     /// The task's device on `platform` as the sidebar marks it, if it runs or is being made.
     fn device_mark(&self, task: i64, platform: DevicePlatform) -> Option<DeviceMark> {
         let data = &self.paths.data_dir;
-        let ready = match records::running(data, task, platform) {
+        let running = records::running(data, task, platform);
+        let ready = match &running {
             Some(one) => one.stage == Stage::Ready,
             None if records::is_making(&records::record(data, task, platform)) => false,
             None => return None,
         };
-        Some(DeviceMark { platform, ready })
+        let windowed = self.windowed(task, platform, running.is_some());
+        Some(DeviceMark {
+            platform,
+            ready,
+            windowed,
+        })
     }
 
     /// The ids of the task's devices already made, from what is written in its folder.
@@ -784,6 +838,8 @@ impl Core {
     /// Stops the task's device on `platform`, wherever it was started; its simulator also with
     /// nothing written of it. Says why not if it would not stop.
     async fn stop_device(&self, task: i64, platform: DevicePlatform) -> Option<String> {
+        // Its pane lets go of it before it closes, and of one that ended by itself meanwhile.
+        self.panes_gone([(task, platform)]);
         let record = records::record(&self.paths.data_dir, task, platform);
         if records::forget_making(&record) {
             // Its start, which is making it, is refused as it comes to boot it.
@@ -831,6 +887,7 @@ impl Core {
         let making = records::is_making(&records::record(data, task.id, platform));
         let made = self.made_id(task.id, platform);
         let name = made.is_some().then(|| self.device_name(task));
+        let windowed = self.windowed(task.id, platform, running.is_some());
         DeviceState {
             task_id: task.id,
             platform,
@@ -841,7 +898,21 @@ impl Core {
                 .is_some_and(|one| one.stage == Stage::Ready),
             id: running.map(|one| one.id).or(made),
             name,
+            windowed,
         }
+    }
+
+    /// Whether the task's device on `platform` has a window of its own: a simulator always; an
+    /// emulator as it was started if it `runs`, else as it would start now.
+    fn windowed(&self, task: i64, platform: DevicePlatform, runs: bool) -> bool {
+        let display = match platform {
+            DevicePlatform::Ios => return true,
+            DevicePlatform::Android if runs => records::running_display(&self.paths, task),
+            DevicePlatform::Android => self
+                .settings()
+                .map_or_default(|settings| settings.android_display),
+        };
+        display == AndroidDisplay::Window
     }
 
     /// The id of the task's device on `platform`, if it is made: the simulator's UDID, or the
@@ -908,6 +979,19 @@ fn refused(task: &Task, platform: DevicePlatform, reason: String) -> Error {
     }
 }
 
+/// The devices running at the last look, `before`, that run no longer: gone, or another
+/// process in their place.
+fn gone<'a>(
+    before: &'a [Running],
+    now: &'a [Running],
+) -> impl Iterator<Item = (i64, DevicePlatform)> + 'a {
+    let which = |one: &Running| (one.task, one.platform, one.pid);
+    before
+        .iter()
+        .filter(move |one| !now.iter().any(|other| which(other) == which(one)))
+        .map(|one| (one.task, one.platform))
+}
+
 /// Whether a device last used at `last` has sat unused for `minutes` by `now`, all in seconds
 /// since 1970 but the minutes. Never at 0 minutes, which is how the settings say never.
 fn unused(last: i64, now: i64, minutes: u32) -> bool {
@@ -944,6 +1028,38 @@ mod tests {
     }
 
     #[test]
+    fn an_emulator_is_gone_once_it_runs_no_longer_or_another_process_runs_in_its_place() {
+        let one = |task, platform, pid| Running {
+            task,
+            platform,
+            id: format!("device-{task}"),
+            stage: Stage::Ready,
+            pid,
+        };
+        let android = DevicePlatform::Android;
+        let mut booting = one(1, android, Some(10));
+        booting.stage = Stage::Booting;
+        let before = [
+            booting,
+            one(2, android, Some(20)),
+            one(3, android, Some(30)),
+            one(4, DevicePlatform::Ios, None),
+        ];
+        let now = [
+            one(1, android, Some(10)),
+            one(3, android, Some(31)),
+            one(4, DevicePlatform::Ios, None),
+        ];
+        let left: Vec<_> = gone(&before, &now).collect();
+        assert_eq!(
+            left,
+            [(2, android), (3, android)],
+            "ended, and started again"
+        );
+        assert_eq!(gone(&now, &now).count(), 0, "nothing changed");
+    }
+
+    #[test]
     fn platforms_are_written_as_the_front_ends_read_them() {
         let written = serde_json::to_string(&DevicePlatform::ALL).expect("serialises");
         assert_eq!(written, r#"["ios","android"]"#);
@@ -951,10 +1067,11 @@ mod tests {
         let mark = DeviceMark {
             platform: DevicePlatform::Android,
             ready: false,
+            windowed: false,
         };
         assert_eq!(
             serde_json::to_value(mark).expect("serialises"),
-            serde_json::json!({ "platform": "android", "ready": false })
+            serde_json::json!({ "platform": "android", "ready": false, "windowed": false })
         );
     }
 }

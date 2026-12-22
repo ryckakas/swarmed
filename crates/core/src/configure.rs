@@ -75,7 +75,10 @@
 //!   emulator, as `browser_program` names the browser, which is out of reach too. Nor whether
 //!   a task's emulator keeps a quick-boot snapshot (`android_quick_boot`): it decides what
 //!   Swarmed keeps on disk, some 4 GB a task, and whether a crash loses what a task wrote
-//!   since its emulator last stopped cleanly, which is the user's call. The
+//!   since its emulator last stopped cleanly, which is the user's call. Nor whether a task's
+//!   emulator is drawn in the Device pane or runs in a window of its own (`android_display`): it
+//!   decides where the user watches, and a change costs the emulator a cold boot; agents reach
+//!   the device through `adb` either way. The
 //!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.

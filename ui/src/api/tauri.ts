@@ -31,6 +31,7 @@ import type {
     Costs,
     Descendant,
     DeviceChoices,
+    DeviceEvent,
     DeviceState,
     DictationEvent,
     Environment,
@@ -503,6 +504,14 @@ export const tauriApi: Api = {
     deviceState: (taskId, platform) => invoke<DeviceState>("device_state", { taskId, platform }),
     deviceOpen: (taskId, platform) => invoke<DeviceState>("device_open", { taskId, platform }),
     deviceStop: (taskId, platform) => invoke("device_stop", { taskId, platform }),
+    deviceShow: (taskId, viewport) => invoke("device_show", { taskId, viewport }),
+    deviceHide: (taskId) => invoke("device_hide", { taskId }),
+    deviceTouch: (taskId, input) => invoke("device_touch", { taskId, input }),
+    deviceKey: (taskId, input) => invoke("device_key", { taskId, input }),
+    deviceText: (taskId, text) => invoke("device_text", { taskId, text }),
+    deviceWheel: (taskId, input) => invoke("device_wheel", { taskId, input }),
+    onDeviceEvent: (listener) =>
+        listen<DeviceEvent>("device-event", (event) => listener(event.payload)),
     browserSites: () => invoke<BrowserSite[]>("browser_sites"),
     browserSiteAdd: (host, allowed, projectId, taskId) =>
         invoke<BrowserSite>("browser_site_add", { host, allowed, projectId, taskId }),

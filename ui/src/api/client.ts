@@ -32,8 +32,12 @@ import type {
     CustomLayout,
     Descendant,
     DeviceChoices,
+    DeviceEvent,
+    DeviceKey,
     DevicePlatform,
     DeviceState,
+    DeviceTouch,
+    DeviceWheel,
     DictationEvent,
     Environment,
     EnvironmentChoice,
@@ -1158,6 +1162,27 @@ export interface Api {
     deviceOpen(taskId: number, platform: DevicePlatform): Promise<DeviceState>;
     /** Stops a task's device. It stays the task's, with what was installed on it. */
     deviceStop(taskId: number, platform: DevicePlatform): Promise<void>;
+    /**
+     * The Device pane shows the task's Android emulator at the room it gives: its pictures come
+     * from now on, as `onDeviceEvent`'s frames, at that size. Refused for one that does not run
+     * or runs in a window of its own, with why.
+     */
+    deviceShow(taskId: number, viewport: Viewport): Promise<void>;
+    /** The Device pane is off screen: no more pictures. */
+    deviceHide(taskId: number): Promise<void>;
+    /** A finger on the emulator's picture, passed on to it. */
+    deviceTouch(taskId: number, input: DeviceTouch): Promise<void>;
+    /** A key on the emulator's picture, or one of its buttons, passed on to it. */
+    deviceKey(taskId: number, input: DeviceKey): Promise<void>;
+    /**
+     * Text pasted or composed on the emulator's picture, typed into it as on a US keyboard: only
+     * plain ASCII reaches it, the emulator drops the rest.
+     */
+    deviceText(taskId: number, text: string): Promise<void>;
+    /** A scroll on the emulator's picture, passed on to it as a finger's drag. */
+    deviceWheel(taskId: number, input: DeviceWheel): Promise<void>;
+    /** Calls `listener` for the pictures of every task's emulator shown, and agents' asking. */
+    onDeviceEvent(listener: (event: DeviceEvent) => void): Promise<Unsubscribe>;
     /** The sites allowed and refused in the tasks' browsers: everywhere, per repository, per task. */
     browserSites(): Promise<BrowserSite[]>;
     /**

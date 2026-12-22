@@ -640,6 +640,14 @@ interface State {
     /** Opens the pane on what an agent asked to show, or forgets it once gone to (`null`). */
     askBrowser(asked: BrowserAsked | null): void;
     /**
+     * The tasks whose Device pane, their Android emulator drawn live, is shown beside their
+     * sessions' conversations. Kept per task, as `browserOpen` is, and on this machine: going to
+     * another task's session neither opens its pane nor starts its emulator.
+     */
+    devicePaneOpen: number[];
+    /** Shows task `task`'s Device pane, or hides it; `open` says which, else it is turned over. */
+    toggleDevicePane(task: number, open?: boolean): void;
+    /**
      * The tasks' devices started from this window that the tree does not show yet, by task id
      * (`devices.ts`): drawn booting in the header and the sidebar meanwhile. In memory only; one
      * goes once a tree read shows its device, once its start ends, booted or refused, and with
@@ -1314,6 +1322,7 @@ function countEdit(state: State, published: SessionEvent): Record<number, number
 
 const PANEL_OPEN = "swarmed.panel-open";
 const BROWSER_OPEN = "swarmed.browser-open-tasks";
+const DEVICE_PANE_OPEN = "swarmed.device-open-tasks";
 const STATUS_OPEN = "swarmed.status-open";
 const STATUS_IN_SPLIT = "swarmed.status-in-split";
 const ARRANGEMENT = "swarmed.pane-arrangement";
@@ -1541,6 +1550,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         snoozing:
             state.snoozing !== null && sessionIds.includes(state.snoozing) ? null : state.snoozing,
         browserOpen: withoutIds(state.browserOpen, taskIds),
+        devicePaneOpen: withoutIds(state.devicePaneOpen, taskIds),
         devicesStarting: without(state.devicesStarting, taskIds),
     };
 }
@@ -1709,6 +1719,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
         browserOpen: stillListed(state.browserOpen, projects),
+        devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
         ...(gone.length > 0 ? leaving(state, gone) : {}),
     };
@@ -2816,6 +2827,9 @@ export const useStore = create<State>((set, get) => ({
     browserAsked: null,
     askBrowser: (asked) =>
         set({ browserOpen: openedBy(asked, get().browserOpen), browserAsked: asked }),
+    devicePaneOpen: readIds(DEVICE_PANE_OPEN),
+    toggleDevicePane: (task, open) =>
+        set({ devicePaneOpen: paneOpenFor(get().devicePaneOpen, task, open) }),
     devicesStarting: {},
     openDevice: (api, taskId, platform) => reporting(() => openedDevice(api, taskId, platform)),
     stopDevice: (api, taskId, platform) => reporting(() => stoppedDevice(api, taskId, platform)),
@@ -3218,15 +3232,18 @@ export const useStore = create<State>((set, get) => ({
     dismissProblem: () => set({ problem: null }),
 }));
 
-// Folding, opening a session and a task going all change which tasks are folded; the pane, an
-// agent asking and a task going, which tasks show their browser. Whichever it was, what is left
-// is remembered on this machine from here.
+// Folding, opening a session and a task going all change which tasks are folded; the panes, an
+// agent asking and a task going, which tasks show their browser and their Android emulator.
+// Whichever it was, what is left is remembered on this machine from here.
 useStore.subscribe((state, before) => {
     if (state.foldedTasks !== before.foldedTasks) {
         writeStored(FOLDED_TASKS, JSON.stringify(state.foldedTasks));
     }
     if (state.browserOpen !== before.browserOpen) {
         writeStored(BROWSER_OPEN, JSON.stringify(state.browserOpen));
+    }
+    if (state.devicePaneOpen !== before.devicePaneOpen) {
+        writeStored(DEVICE_PANE_OPEN, JSON.stringify(state.devicePaneOpen));
     }
 });
 

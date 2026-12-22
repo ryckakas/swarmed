@@ -305,9 +305,20 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 - **An iOS Simulator and an Android emulator of each task's own,** for a mobile app: pick a
   simulator and an Android virtual device once in Settings, and each task gets its own, made the
-  first time it is started, in a window of its own. What one task installs never meets
-  another's, and stays with its task until the task is removed. See
-  [The task's devices](configuration.md#the-tasks-devices).
+  first time it is started. What one task installs never meets another's, and stays with its
+  task until the task is removed. See [The task's devices](configuration.md#the-tasks-devices).
+- **The Android emulator beside the conversation.** The **Device** pane, beside the Browser
+  pane, draws the task's emulator live, run with no window of its own: tap and swipe on its
+  screen, scroll with the wheel or the trackpad, and type into it. Back, Home and Recent apps
+  sit under the screen, Power and the volume in the pane's head. It opens from the phone in a
+  session's header, and by itself when an agent of the task on screen starts the emulator. Its
+  pictures are made only while the pane is on screen, and never kept. Only plain ASCII text
+  reaches the emulator: the pane says what did not. See
+  [The Device pane](configuration.md#the-device-pane).
+- **Or in a window of its own,** if you choose so in Settings: the emulator draws itself there,
+  as before the pane. A change applies at its next start, and an emulator that runs the other
+  way offers to start again, booting afresh. The iOS Simulator stays in a window of its own for
+  now.
 - **Started from where you work:** the phone in a session's header, or
   `swarmed task device <repository> <task> --ios` (or `--android`). A running one is marked in
   the sidebar, booting from the moment it is started, and so is a simulator an agent's own

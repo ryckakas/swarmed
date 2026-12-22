@@ -674,11 +674,12 @@ function TaskGroup({
 function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const repository = kind === "repository";
     const starting = useStore((state) => state.devicesStarting[task.id]);
+    const windowed = useStore((state) => state.settings?.android_display === "window");
     return (
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
             <BrowserBadge task={task} />
-            {devicesShown(task.devices, starting).map((mark) => (
+            {devicesShown(task.devices, starting, windowed).map((mark) => (
                 <DeviceBadge key={mark.platform} task={task} mark={mark} />
             ))}
             <MemberBadge task={task} />

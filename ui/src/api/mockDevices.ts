@@ -6,12 +6,16 @@
 // booting at once. Either is booted `BOOTS_IN` later, as the core's records say it, and its start
 // resolves then, as the core waits on the boot; one start of a device at a time, as the core's
 // gate holds it. `fix-login-redirect`'s simulator runs from the
-// start, and `shop-142`'s emulator boots until `SAMPLE_BOOTED_AFTER` after the window opens
-// (`SAMPLE_DEVICES`). The settings' choices are read after `CHOICES_READ_IN`, so their room is
+// start, `shop-142`'s emulator boots until `SAMPLE_BOOTED_AFTER` after the window opens, and
+// `invoice-export`'s runs in a window of its own, started so before the settings said to draw it
+// in the pane (`SAMPLE_DEVICES`). An emulator keeps the display it started with, on its mark
+// (`windowed`), as the core's record does; one that does not run says the setting's. The
+// settings' choices are read after `CHOICES_READ_IN`, so their room is
 // held meanwhile. An Android SDK folder with `missing` in it has no emulator, and one with `bare`
 // stands for a Mac with neither Xcode nor the SDK, so that each reason shows in the settings.
 // A start is refused as the core refuses it: for a chat, a platform with nothing picked, and
-// past `max_devices`, which the sample sets one above the two that run.
+// past `max_devices`, which the sample sets one above the three that run. An agent's start of
+// the emulator in pane display opens its Device pane (`mockDevicePane.ts`) once taken on.
 
 import type { Api } from "./client";
 import type {
@@ -31,12 +35,17 @@ export interface DeviceHost {
     settings(): Settings;
     /** Says something apart from any session, such as that the tree changed. */
     announce(event: AgentEvent): void;
+    /** An agent asked for the task's emulator, which is drawn in its Device pane. */
+    paneAsked(task: number, session: number): void;
+    /** The task's device stopped: its Device pane shows it no more. */
+    stopped(task: number, platform: DevicePlatform): void;
 }
 
 /** The devices that run in the sample from the start, by their task's name. */
 export const SAMPLE_DEVICES: Record<string, DeviceMark[]> = {
-    "fix-login-redirect": [{ platform: "ios", ready: true }],
-    "shop-142": [{ platform: "android", ready: false }],
+    "fix-login-redirect": [{ platform: "ios", ready: true, windowed: true }],
+    "shop-142": [{ platform: "android", ready: false, windowed: false }],
+    "invoice-export": [{ platform: "android", ready: true, windowed: true }],
 };
 
 /**
@@ -44,6 +53,9 @@ export const SAMPLE_DEVICES: Record<string, DeviceMark[]> = {
  * `simctl` and makes it, or copies the virtual device, before its record says it boots.
  */
 export const MADE_IN = 2500;
+
+/** How long the task's emulator cannot be read after `device unread`. */
+export const UNREADABLE_FOR = 10_000;
 
 /** How long a sample device takes to boot once written down. */
 export const BOOTS_IN = 4000;
@@ -79,7 +91,7 @@ const SAMPLE_CHOICES: DeviceChoices = {
 };
 
 /** The task's device as the core says it in an error: by its platform's name, then why. */
-function refused(task: Task, platform: DevicePlatform, reason: string): Error {
+export function refused(task: Task, platform: DevicePlatform, reason: string): Error {
     const name = platform === "ios" ? "iOS" : "Android";
     return new Error(`the ${name} device of \`${task.name}\`: ${reason}`);
 }
@@ -101,6 +113,8 @@ export class MockDevices {
     private starts = new Map<string, Promise<DeviceState>>();
     /** The emulators' ports, by task: the lowest even one free, kept, as the core does. */
     private ports = new Map<number, number>();
+    /** Until when each task's emulator cannot be read (`device unread`), by task. */
+    private unreadableUntil = new Map<number, number>();
 
     constructor(private host: DeviceHost) {
         setTimeout(() => {
@@ -148,6 +162,22 @@ export class MockDevices {
         return port;
     }
 
+    /**
+     * The task's emulator cannot be read for `UNREADABLE_FOR`, as a record unreadable: long
+     * enough to show its pane again, however often it reads, and short enough to read it again.
+     */
+    unreadable(id: number) {
+        this.unreadableUntil.set(id, Date.now() + UNREADABLE_FOR);
+    }
+
+    /** How the task's device stands, as `deviceState` reads it, unless it cannot be read now. */
+    read(id: number, platform: DevicePlatform): DeviceState {
+        if (platform === "android" && (this.unreadableUntil.get(id) ?? 0) > Date.now()) {
+            throw refused(this.task(id), platform, "its record could not be read");
+        }
+        return this.state(id, platform);
+    }
+
     state(id: number, platform: DevicePlatform): DeviceState {
         const task = this.task(id);
         const mark = task.devices.find((one) => one.platform === platform);
@@ -163,7 +193,16 @@ export class MockDevices {
             ready: mark?.ready ?? false,
             id: made ? this.idOf(task, platform) : null,
             name: made ? this.nameOf(task, platform) : null,
+            windowed: mark?.windowed ?? this.startsWindowed(platform),
         };
+    }
+
+    /**
+     * Whether a device would start with a window of its own: the simulator always, the emulator
+     * as the settings say. One that runs keeps what it started with, on its mark.
+     */
+    private startsWindowed(platform: DevicePlatform): boolean {
+        return platform === "ios" || this.host.settings().android_display === "window";
     }
 
     private nameOf(task: Task, platform: DevicePlatform): string {
@@ -247,7 +286,8 @@ export class MockDevices {
     /** The task's device written down, booting: being made, or made already. */
     private written(task: Task, platform: DevicePlatform) {
         if (!task.devices.some((one) => one.platform === platform)) {
-            task.devices = [...task.devices, { platform, ready: false }];
+            const windowed = this.startsWindowed(platform);
+            task.devices = [...task.devices, { platform, ready: false, windowed }];
             this.host.announce({ type: "tree_changed" });
         }
     }
@@ -275,7 +315,7 @@ export class MockDevices {
         const mark = task?.devices.find((one) => one.platform === platform);
         if (task && mark && !mark.ready) {
             task.devices = task.devices.map((one) =>
-                one.platform === platform ? { platform, ready: true } : one,
+                one.platform === platform ? { ...one, ready: true } : one,
             );
             this.host.announce({ type: "tree_changed" });
         }
@@ -291,6 +331,7 @@ export class MockDevices {
         }
         if (task.devices.some((one) => one.platform === platform)) {
             task.devices = task.devices.filter((one) => one.platform !== platform);
+            this.host.stopped(id, platform);
             this.host.announce({ type: "tree_changed" });
         }
     }
@@ -314,10 +355,19 @@ export class MockDevices {
 
     /**
      * What an agent's `show_browser` with `device` answers, once the device has booted (the
-     * core's `device_for_agent`): its id and how to use it. Throws why it could not start.
+     * core's `device_for_agent`): its id and how to use it. Throws why it could not start. The
+     * emulator in pane display opens its Device pane for the task on screen as its start is
+     * taken on (`session` asked), as the core publishes `show`.
      */
-    async forAgent(id: number, platform: DevicePlatform): Promise<string> {
-        const state = await this.open(id, platform);
+    async forAgent(id: number, platform: DevicePlatform, session: number): Promise<string> {
+        const opening = this.open(id, platform);
+        const inPane = platform === "android" && this.host.settings().android_display === "pane";
+        // Taken on at once, unless refused or waiting on a start under way.
+        const task = this.tasks().find((one) => one.id === id);
+        if (inPane && task?.devices.some((one) => one.platform === platform)) {
+            this.host.paneAsked(id, session);
+        }
+        const state = await opening;
         const device = state.id ?? "";
         if (platform === "ios") {
             return `The task's own iOS Simulator runs: ${state.name}, UDID ${device}. Build for it with \`xcodebuild -destination id=${device}\`, and use \`xcrun simctl <command> ${device}\`, never \`booted\`. Do not boot, create or erase another simulator.`;
@@ -331,7 +381,7 @@ export type DeviceApi = Pick<Api, "deviceChoices" | "deviceState" | "deviceOpen"
 export function devicesApi(devices: MockDevices): DeviceApi {
     return {
         deviceChoices: () => devices.choices(),
-        deviceState: async (id, platform) => devices.state(id, platform),
+        deviceState: async (id, platform) => devices.read(id, platform),
         deviceOpen: (id, platform) => devices.open(id, platform),
         deviceStop: async (id, platform) => devices.stop(id, platform),
     };

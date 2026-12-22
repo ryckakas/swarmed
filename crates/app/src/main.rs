@@ -26,9 +26,9 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
-    BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
-    follow_browsers, follow_devices, follow_others, follow_pulls, follow_put_away, follow_resets,
-    follow_schedules, follow_watches, serve_tools,
+    BrowserEvent, Core, DeviceEvent, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput,
+    VIEW_POLICY, follow_browsers, follow_devices, follow_others, follow_pulls, follow_put_away,
+    follow_resets, follow_schedules, follow_watches, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
@@ -47,6 +47,9 @@ const TERMINAL_OUTPUT: &str = "terminal-output";
 const CLAUDE_TERMINAL_OUTPUT: &str = "claude-terminal-output";
 /// What the tasks' browsers show: pictures of the tab in the pane, its tabs, what it logged.
 const BROWSER_EVENT: &str = "browser-event";
+
+/// The event the Device panes' pictures, and agents' asks to show them, go to the window as.
+const DEVICE_EVENT: &str = "device-event";
 /// The label of the app's main window. Sessions popped out of it have windows of their own
 /// (`windows.rs`).
 const MAIN_WINDOW: &str = "main";
@@ -188,6 +191,22 @@ async fn forward_browsers<R: Runtime>(mut bus: Receiver<BrowserEvent>, app: AppH
     loop {
         match bus.recv().await {
             Ok(event) => app.emit(BROWSER_EVENT, event).ok(),
+            Err(RecvError::Lagged(_)) => None,
+            Err(RecvError::Closed) => return,
+        };
+    }
+}
+
+/// Passes on the Device panes' pictures and agents' asks to show them, from now on. Pictures a
+/// slow window missed are not sent again: the next one draws the whole screen.
+fn forward_devices<R: Runtime>(bus: Receiver<DeviceEvent>, app: AppHandle<R>) {
+    drop(tauri::async_runtime::spawn(devices_forwarded(bus, app)));
+}
+
+async fn devices_forwarded<R: Runtime>(mut bus: Receiver<DeviceEvent>, app: AppHandle<R>) {
+    loop {
+        match bus.recv().await {
+            Ok(event) => app.emit(DEVICE_EVENT, event).ok(),
             Err(RecvError::Lagged(_)) => None,
             Err(RecvError::Closed) => return,
         };
@@ -358,7 +377,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::browser_dialog, commands::browser_console, commands::browser_sites,
         commands::browser_site_add, commands::browser_site_remove, commands::browser_site_answer,
         commands::browser_pick, commands::browser_pick_end, commands::session_elements,
-        commands::device_choices, commands::device_state, commands::device_open,
+        commands::device_choices, commands::device_state, commands::device_open, commands::device_show, commands::device_hide, commands::device_touch, commands::device_key, commands::device_text, commands::device_wheel,
         commands::device_stop, commands::session_window_open, commands::session_window_forward,
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
         commands::session_windows, commands::dictation_available, commands::dictation_languages,
@@ -440,6 +459,7 @@ fn main() {
     let terminals = core.subscribe_terminals();
     let claude_terminals = core.subscribe_claude_terminals();
     let browsers = core.subscribe_browsers();
+    let devices = core.subscribe_devices();
     // The dialog plugin is the native folder picker, for adding a repository, and the save
     // dialog, for where an exported conversation goes; the updater fetches and checks new
     // versions (`update.rs`).
@@ -489,6 +509,7 @@ fn main() {
                 browsers,
                 app.handle().clone(),
             )));
+            forward_devices(devices, app.handle().clone());
             // Sessions that had Remote Control on can be reached from claude.ai again, without
             // anyone writing to them here first. Only the first Swarmed on the data does this.
             drop(tauri::async_runtime::spawn(async move {

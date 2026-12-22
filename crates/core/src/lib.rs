@@ -186,6 +186,7 @@ pub use devices::{
     AndroidChoices, DEVICE_LIMITS, DEVICES_AT_ONCE, DeviceChoice, DeviceChoices, DeviceMark,
     DevicePlatform, DeviceState, IosChoices, follow_devices,
 };
+pub use devices::{DeviceEvent, DeviceKey, DeviceTouch, DeviceWheel};
 pub use dictation::{
     DICTATION_PROGRAM, DictationEvent, DictationPermission, DictationSink, child as dictation_child,
 };
@@ -262,8 +263,8 @@ pub use sessions::{
     EVENT_BUFFER, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
 };
 pub use settings::{
-    BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown, NotifyLevel,
-    Palette, RoleDefault, Settings, Style, Theme, ToolCalls, UpdateMode,
+    AndroidDisplay, BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown,
+    NotifyLevel, Palette, RoleDefault, Settings, Style, Theme, ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
 pub use side::{SideAnswer, SideTurn};

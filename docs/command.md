@@ -160,8 +160,10 @@ or removed, or the app stops it unused; see
 [The task's browser](configuration.md#the-tasks-browser).
 
 `task device` starts the task's own iOS Simulator (`--ios`) or Android emulator (`--android`), made
-on first use from what Settings picks, in a window of its own; it waits for it to boot and prints
-its id, the simulator's UDID or the emulator's serial (`emulator-5554`). It runs on after the
+on first use from what Settings picks: the simulator in a window of its own, the emulator without
+one, shown in the app's [Device pane](configuration.md#the-device-pane), or in a window of its own
+with `android_display = "window"`. It waits for it to boot and prints its id, the simulator's UDID
+or the emulator's serial (`emulator-5554`). It runs on after the
 command ends, until `--stop`, the task is put away or removed, or the app stops it unused. It is
 refused, with why, for a chat, for a platform with no device picked, and while as many devices run
 as Settings allows; see [The task's devices](configuration.md#the-tasks-devices).

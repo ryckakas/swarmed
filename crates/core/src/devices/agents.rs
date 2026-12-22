@@ -25,28 +25,33 @@
 //!   already is not handed over twice. Its own defaults come before that one: the guidance
 //!   says how to give it the task's simulator then.
 //! - **Guidance**: a section only for a platform the settings pick a device for, so that users
-//!   without mobile work pay nothing for it. It names the device, or says that `show_browser`
-//!   makes it, and says never to boot, create, erase or delete another, nor to use `booted`.
+//!   without mobile work pay nothing for it. It says where the user sees each device (the
+//!   simulator in a window of its own; the emulator there or in the Device pane, as it runs or
+//!   would start), names the device, or says that `show_browser` makes it, and says never to
+//!   boot, create, erase or delete another, nor to use `booted`.
 //! - **`show_browser` with `device`** starts the task's device without bringing its window
 //!   forward (`Core::device_for_agent`): an agent's tools never take the focus from what the
-//!   user is doing. It answers with the device's id and how to use it, and refuses with the
-//!   core's reason (nothing picked, a chat, past `max_devices`). An id other than the one the
-//!   session's agent was started with, wherever it was made, is said to reach its variables
-//!   only from its next turn on, when it is started again.
+//!   user is doing. An Android emulator without a window of its own (`android_display =
+//!   "pane"`) is opened in the task's Device pane instead, as the browser's pane is for
+//!   `show_browser` (`pane.rs`, [`super::DeviceEvent::Show`]). It answers with the device's id
+//!   and how to use it, and refuses with the core's reason (nothing picked, a chat, past
+//!   `max_devices`). An id other than the one the session's agent was started with, wherever it
+//!   was made, is said to reach its variables only from its next turn on, when it is started
+//!   again.
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::servers;
 use super::{DeviceIds, DevicePlatform, DeviceState};
+use super::{records, servers};
 use crate::Core;
 use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::mcp::McpServer;
 use crate::paths::ClaudeDirs;
 use crate::sessions::Session;
-use crate::settings::Settings;
+use crate::settings::{AndroidDisplay, Settings};
 use crate::store::Task;
 
 /// The variable an agent and its processes find the task's simulator's UDID in.
@@ -66,6 +71,9 @@ pub(crate) struct AgentDevices {
     pub(crate) pointed: Vec<String>,
     /// Whether the agent has `show_browser`, which makes and starts a device.
     pub(crate) show: bool,
+    /// Whether the task's Android emulator runs, or would start, in a window of its own rather
+    /// than in the Device pane.
+    pub(crate) android_windowed: bool,
 }
 
 /// The variables naming the task's devices already made.
@@ -91,14 +99,32 @@ pub(crate) fn instructions(devices: &AgentDevices) -> Option<String> {
     Some(format!(
         "# The task's devices
 
-This task has a device of its own for each mobile platform the user picked, in a window of its \
-own on the user's screen while it runs. Build, install and test on it, and on no other: never \
-boot, create, erase or delete another simulator or emulator, which may be another task's or the \
-user's.
+This task has a device of its own for each mobile platform the user picked{}. Build, install and \
+test on it, and on no other: never boot, create, erase or delete another simulator or emulator, \
+which may be another task's or the user's.
 
 {}",
+        seen(devices),
         lines.join("\n")
     ))
+}
+
+/// Where the user sees the task's devices while they run, as the guidance says it.
+fn seen(devices: &AgentDevices) -> &'static str {
+    let ios = devices.picked.contains(&DevicePlatform::Ios);
+    let in_pane = devices.picked.contains(&DevicePlatform::Android) && !devices.android_windowed;
+    match (ios, in_pane) {
+        (_, false) => ", in a window of its own on the user's screen while it runs",
+        (false, true) => {
+            ", shown to the user in the Device pane beside the conversation while it runs, \
+             without a window of its own"
+        }
+        (true, true) => {
+            ": the simulator in a window of its own on the user's screen while it runs, the \
+             emulator shown to the user in the Device pane beside the conversation, without a \
+             window of its own"
+        }
+    }
 }
 
 /// The id of the task's device on `platform` among `ids`, if it is made.
@@ -247,7 +273,20 @@ impl Core {
             ids,
             pointed,
             show: self.tool_server.is_some(),
+            android_windowed: self.android_windowed(task.id, settings),
         })
+    }
+
+    /// Whether the task's emulator has a window of its own: as it was started while it runs,
+    /// else as `settings` would start it, as [`DeviceState::windowed`] says.
+    fn android_windowed(&self, task: i64, settings: &Settings) -> bool {
+        let runs = records::running(&self.paths.data_dir, task, DevicePlatform::Android).is_some();
+        let display = if runs {
+            records::running_display(&self.paths, task)
+        } else {
+            settings.android_display
+        };
+        display == AndroidDisplay::Window
     }
 
     /// Adds to `servers` Claude Code's own servers for a session in `task` that would be given
@@ -282,6 +321,10 @@ impl Core {
         // Read before the start, which may start the session again between turns.
         let started = self.devices_started_with(from);
         let state = self.device_for_agent(task.id, platform).await?;
+        if platform == DevicePlatform::Android && !state.windowed {
+            // Without a window of its own, it is seen in the Device pane: opened for the user.
+            self.pane_asked(task.id, from);
+        }
         let new_to_it = started.is_some_and(|ids| id_on(&ids, platform) != state.id.as_deref());
         if new_to_it {
             self.restart_task_on_new_devices(task.id);
@@ -366,10 +409,12 @@ fn told(state: &DeviceState, new_to_it: bool) -> String {
              ${ANDROID_ENV} by itself. Never start, create, wipe or delete another emulator."
         ),
     };
-    format!(
-        "The task's {kind}{name} runs in a window of its own on the user's screen; it is not \
-         brought forward for you.{booting}\n\nIts {word}: {id}, {also}.\n\n{how}"
-    )
+    let shown = if state.windowed {
+        "runs in a window of its own on the user's screen; it is not brought forward for you"
+    } else {
+        "runs without a window, shown to the user in the Device pane beside the conversation"
+    };
+    format!("The task's {kind}{name} {shown}.{booting}\n\nIts {word}: {id}, {also}.\n\n{how}")
 }
 
 #[cfg(test)]
@@ -393,6 +438,7 @@ mod tests {
             },
             pointed: vec![],
             show: true,
+            android_windowed: false,
         }
     }
 
@@ -477,6 +523,40 @@ mod tests {
     }
 
     #[test]
+    fn the_guidance_says_where_the_user_sees_each_device() {
+        let mut both = devices(
+            vec![DevicePlatform::Ios, DevicePlatform::Android],
+            None,
+            None,
+        );
+        let said = instructions(&both).expect("said");
+        assert!(
+            said.contains(
+                "picked: the simulator in a window of its own on the user's screen while it \
+                 runs, the emulator shown to the user in the Device pane beside the \
+                 conversation, without a window of its own."
+            ),
+            "{said}"
+        );
+        let android = devices(vec![DevicePlatform::Android], None, None);
+        let said = instructions(&android).expect("said");
+        assert!(
+            said.contains(
+                "picked, shown to the user in the Device pane beside the conversation while it \
+                 runs, without a window of its own."
+            ),
+            "{said}"
+        );
+        both.android_windowed = true;
+        let said = instructions(&both).expect("said");
+        assert!(
+            said.contains("picked, in a window of its own on the user's screen while it runs."),
+            "{said}"
+        );
+        assert!(!said.contains("Device pane"), "{said}");
+    }
+
+    #[test]
     fn a_device_not_made_yet_is_made_by_show_browser_or_by_the_user() {
         let mut ios = devices(vec![DevicePlatform::Ios], None, Some("emulator-5554"));
         let said = instructions(&ios).expect("said");
@@ -525,6 +605,7 @@ mod tests {
             ready: true,
             id: Some(UDID.into()),
             name: Some("demo/one (Swarmed)".into()),
+            windowed: true,
         };
         let said = told(&state, false);
         assert!(
@@ -554,5 +635,14 @@ mod tests {
         assert!(said.contains("It is still booting."), "{said}");
         assert!(said.contains("Its serial: emulator-5554, also in $ANDROID_SERIAL."));
         assert!(said.contains("`adb -s emulator-5554 …`"), "{said}");
+        let in_the_pane = DeviceState {
+            windowed: false,
+            ..emulator
+        };
+        let said = told(&in_the_pane, false);
+        assert!(
+            said.contains("runs without a window, shown to the user in the Device pane"),
+            "{said}"
+        );
     }
 }

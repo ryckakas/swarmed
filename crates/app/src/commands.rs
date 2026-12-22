@@ -24,19 +24,20 @@ use swarmed_core::{
     Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
     BrowserSite, BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind,
     CleanupRun, CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout,
-    Descendant, DeviceChoices, DevicePlatform, DeviceState, Environment, EnvironmentChoice,
-    ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FileVersion, FirstSession, Found,
-    GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, IssueRef,
-    IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput, McpServerView,
-    Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList, MouseInput, NewSchedule,
-    NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview,
-    Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
-    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand,
-    Snapshot, Stylesheet, Task, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig,
-    TerminalOpened, Tracker, TrackerIssue, TrackerSignIn, Turn, TurnChanges, TurnStats,
-    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    Descendant, DeviceChoices, DeviceKey, DevicePlatform, DeviceState, DeviceTouch, DeviceWheel,
+    Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
+    FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail,
+    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened,
+    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
+    ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions,
+    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
+    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
+    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
+    Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer,
+    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile,
+    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
+    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
+    VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -2931,6 +2932,50 @@ pub(crate) async fn device_stop(
     platform: DevicePlatform,
 ) -> Command<()> {
     Ok(core.device_stop(task_id, platform).await?)
+}
+
+/// Shows a task's Android emulator in the Device pane, at the room the pane gives it: its
+/// pictures come from now on, at that size.
+#[tauri::command]
+pub(crate) async fn device_show(
+    core: CoreState<'_>,
+    task_id: i64,
+    viewport: Viewport,
+) -> Command<()> {
+    Ok(core.device_show(task_id, viewport).await?)
+}
+
+/// The Device pane is off screen: no more pictures. Not `async`, as the input is not: in order
+/// with it. It cannot fail, and answers nothing.
+#[tauri::command]
+pub(crate) fn device_hide(core: CoreState<'_>, task_id: i64) {
+    core.device_hide(task_id);
+}
+
+/// A finger on the Device pane's picture. Not `async`: fingers and keys go in the order they
+/// came.
+#[tauri::command]
+pub(crate) fn device_touch(core: CoreState<'_>, task_id: i64, input: DeviceTouch) -> Command<()> {
+    Ok(core.device_touch(task_id, &input)?)
+}
+
+/// A key on the Device pane's picture, or one of the device's buttons, in order with the
+/// fingers.
+#[tauri::command]
+pub(crate) fn device_key(core: CoreState<'_>, task_id: i64, input: DeviceKey) -> Command<()> {
+    Ok(core.device_key(task_id, &input)?)
+}
+
+/// Text pasted or composed on the Device pane's picture, in order with the keys.
+#[tauri::command]
+pub(crate) fn device_text(core: CoreState<'_>, task_id: i64, text: String) -> Command<()> {
+    Ok(core.device_text(task_id, &text)?)
+}
+
+/// A turn of the wheel over the Device pane's picture, in order with the fingers.
+#[tauri::command]
+pub(crate) fn device_wheel(core: CoreState<'_>, task_id: i64, input: DeviceWheel) -> Command<()> {
+    Ok(core.device_wheel(task_id, &input)?)
 }
 
 /// The event a dictation run's events go to the window that started it as.
