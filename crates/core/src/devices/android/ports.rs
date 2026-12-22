@@ -42,7 +42,7 @@ const KNOCK: Duration = Duration::from_millis(200);
 struct Given {
     task: i64,
     port: u16,
-    /// Whether that task's emulator runs, which holds the pair.
+    /// Whether that task's emulator runs, or is being made, which holds the pair.
     runs: bool,
     /// When that task's emulator last printed anything, if it ever ran.
     used: Option<SystemTime>,
@@ -55,9 +55,9 @@ struct Given {
 pub(super) fn port_for(paths: &Paths, task: i64, tried: &[u16], seed: u64) -> Result<u16, String> {
     let file = records::port_file(paths, task);
     let given = given(paths, task);
-    let anothers = |port: u16| given.iter().any(|one| one.port == port);
+    let given_another = |port: u16| given.iter().any(|one| one.port == port);
     let kept = records::read_port(&file)
-        .filter(|port| !tried.contains(port) && !anothers(*port) && port_free(*port));
+        .filter(|port| !tried.contains(port) && !given_another(*port) && port_free(*port));
     if let Some(port) = kept {
         return Ok(port);
     }
@@ -79,7 +79,9 @@ pub(super) fn port_for(paths: &Paths, task: i64, tried: &[u16], seed: u64) -> Re
 fn given(paths: &Paths, except: i64) -> Vec<Given> {
     let given = records::ports_given(paths, except);
     let given = given.into_iter().map(|(task, port)| {
-        let runs = records::running(&paths.data_dir, task, DevicePlatform::Android).is_some();
+        let record = records::record(&paths.data_dir, task, DevicePlatform::Android);
+        let runs = records::is_making(&record)
+            || records::running(&paths.data_dir, task, DevicePlatform::Android).is_some();
         let printed = std::fs::metadata(records::emulator_output(paths, task));
         let used = printed.and_then(|printed| printed.modified()).ok();
         Given {

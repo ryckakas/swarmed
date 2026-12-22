@@ -9,6 +9,11 @@
 //!   simulator's UDID and how far it booted, `<task>-android.pid` the emulator's process, when
 //!   it started, its port and how far it booted. The record's time of change is when the
 //!   device was last started or brought forward, which the idle rule counts as use.
+//! - **Which one is being made**: from a start's first moment until something of the device
+//!   runs, its record holds `making` alone, with no UDID or process yet (making a simulator
+//!   with `simctl create`, or copying an AVD, takes a while, and the device is drawn booting
+//!   meanwhile). Such a record is never read as running ([`running`]): what is written of a
+//!   device being made is told apart ([`is_making`]).
 //! - **What they take up on disk** is the task's folder and its simulator's data, which the
 //!   default device set keeps in `~/Library/Developer/CoreSimulator/Devices/<udid>`
 //!   ([`Paths::devices_kept`]): the storage counts both, and the clean-up lists both as one
@@ -23,6 +28,9 @@ use crate::Paths;
 use crate::browser::{holds, process};
 use crate::pasted::private_folder;
 use crate::stacks;
+
+/// What a record holds while the task's device is being made: nothing of it runs yet.
+const MAKING: &str = "making";
 
 /// How far a running device is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +119,9 @@ pub(super) fn busy(data_dir: &Path, task: i64, platform: DevicePlatform) -> bool
 /// emulator that is no longer that process, or that ended, is forgotten ([`emulator_runs`]).
 pub(super) fn running(data_dir: &Path, task: i64, platform: DevicePlatform) -> Option<Running> {
     let path = record(data_dir, task, platform);
+    if is_making(&path) {
+        return None;
+    }
     let (pid, skip) = match platform {
         DevicePlatform::Ios => (None, 0),
         DevicePlatform::Android => (Some(emulator_runs(&path)?), 2),
@@ -181,6 +192,39 @@ fn named(name: &str) -> Option<(i64, DevicePlatform)> {
     }
     let task = name.strip_suffix("-android.pid")?;
     Some((task.parse().ok()?, DevicePlatform::Android))
+}
+
+/// Writes down, at `path`, that the task's device is being made.
+pub(super) fn keep_making(path: &Path) {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).ok();
+    }
+    std::fs::write(path, format!("{MAKING}\n")).ok();
+}
+
+/// Whether the record at `path` says that its device is being made.
+pub(super) fn is_making(path: &Path) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|written| written.trim() == MAKING)
+}
+
+/// Forgets the record at `path` if it still says that its device is being made. Says whether
+/// it did.
+pub(super) fn forget_making(path: &Path) -> bool {
+    is_making(path) && std::fs::remove_file(path).is_ok()
+}
+
+/// Every device written down as being made, of any task.
+pub(super) fn all_making(data_dir: &Path) -> Vec<(i64, DevicePlatform)> {
+    let Ok(entries) = std::fs::read_dir(records(data_dir)) else {
+        return vec![];
+    };
+    let mut found: Vec<(i64, DevicePlatform)> = entries
+        .flatten()
+        .filter(|entry| is_making(&entry.path()))
+        .filter_map(|entry| named(&entry.file_name().to_string_lossy()))
+        .collect();
+    found.sort_unstable();
+    found
 }
 
 /// Writes down that the simulator `udid` runs as the task's.
@@ -433,6 +477,29 @@ mod tests {
             start_lock(data, 7, DevicePlatform::Ios),
             Path::new("/data/run/devices/7-ios.lock")
         );
+    }
+
+    #[test]
+    fn a_device_being_made_is_never_read_as_running_and_is_forgotten_only_as_such() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let data = folder.path();
+        for platform in DevicePlatform::ALL {
+            let path = record(data, 6, platform);
+            keep_making(&path);
+            assert!(is_making(&path));
+            assert_eq!(running(data, 6, platform), None);
+            assert!(path.exists(), "not taken for a record gone stale");
+        }
+        assert_eq!(all_running(data), vec![]);
+        assert_eq!(emulator_pids(data), Vec::<u32>::new());
+        let both = vec![(6, DevicePlatform::Ios), (6, DevicePlatform::Android)];
+        assert_eq!(all_making(data), both);
+        let ios = record(data, 6, DevicePlatform::Ios);
+        keep_simulator(&ios, "AAAA", Stage::Booting);
+        assert!(!forget_making(&ios), "made since: its record stays");
+        assert!(ios.exists());
+        assert!(forget_making(&record(data, 6, DevicePlatform::Android)));
+        assert_eq!(all_making(data), vec![]);
     }
 
     #[test]

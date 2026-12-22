@@ -277,10 +277,23 @@ async fn gone(pid: u32) -> bool {
     false
 }
 
-/// Waits, for a few seconds at most, until `path` is written.
+/// Waits, for a few seconds at most, until the record at `path` names the device: written down
+/// as running, not only as being made.
 async fn written_down(path: &Path) {
+    let named = || std::fs::read_to_string(path).is_ok_and(|written| written.trim() != "making");
+    written_as(named).await;
+}
+
+/// Waits, for a few seconds at most, until the record at `path` says that its device is being
+/// made.
+async fn making_written_down(path: &Path) {
+    let making = || std::fs::read_to_string(path).is_ok_and(|written| written.trim() == "making");
+    written_as(making).await;
+}
+
+async fn written_as(done: impl Fn() -> bool) {
     let until = std::time::Instant::now() + Duration::from_secs(3);
-    while !path.exists() && std::time::Instant::now() < until {
+    while !done() && std::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -328,6 +341,26 @@ fn left_booting(fx: &common::Fixture, task: i64, platform: DevicePlatform) {
     let left = written.replace("\nready\n", "\nbooting\n");
     assert_ne!(left, written);
     std::fs::write(&path, left).expect("test setup");
+}
+
+/// Has the stand-in `simctl` take `seconds` before it makes a simulator, as the real one may,
+/// with nothing of the call written down meanwhile: a script in front of it, as `xcrun`.
+fn slow_create(kit: &Kit, seconds: &str) {
+    let fake = kit.tools.join("xcrun-fake");
+    std::fs::rename(kit.tools.join("xcrun"), &fake).expect("test setup");
+    let slow = format!(
+        "#!/bin/sh\nif [ \"$2\" = create ]; then sleep {seconds}; fi\n\
+         exec \"$(dirname \"$0\")/xcrun-fake\" \"$@\"\n"
+    );
+    common::executable(&kit.tools.join("xcrun"), &slow);
+}
+
+/// The sidebar's marks of the task's devices.
+fn marks_of(core: &Core, task: i64) -> Vec<DeviceMark> {
+    let projects = core.overview().expect("reads");
+    let tasks = projects.iter().flat_map(|project| &project.tasks);
+    let found = tasks.into_iter().find(|one| one.task.id == task);
+    found.expect("listed").devices.clone()
 }
 
 fn reason_of(error: Error) -> String {
@@ -462,6 +495,85 @@ async fn a_simulator_stopped_while_it_boots_is_shut_down_and_its_start_refused()
 }
 
 #[tokio::test]
+async fn a_device_being_made_is_drawn_booting_counted_and_stopped_before_anything_of_it_runs() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    core.arrive().expect("arrives");
+    let settings = Settings {
+        max_devices: 1,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+    let (one, two) = (
+        task_called(&core, "one").await,
+        task_called(&core, "two").await,
+    );
+    slow_create(&kit, "2");
+    let mut heard = core.subscribe();
+    let written = record(&fx, one, IOS);
+    let meanwhile = async {
+        making_written_down(&written).await;
+        assert_eq!(made_count(&kit), 0, "still being made");
+        assert!(tree_told(&mut heard));
+        let booting = DeviceMark {
+            platform: IOS,
+            ready: false,
+        };
+        assert_eq!(marks_of(&core, one), [booting]);
+        let state = core.device_state(one, IOS).expect("reads");
+        assert!(state.running && !state.ready && !state.made, "{state:?}");
+        assert_eq!(state.id, None);
+        // It takes the one place the settings allow.
+        let refused = core.device_open(two, IOS).await.expect_err("one at once");
+        let reason = reason_of(refused);
+        assert!(reason.contains("the settings allow 1 at once"), "{reason}");
+        // Neither the house's look nor another Swarmed's takes it for left over.
+        core.devices_look().await.expect("looks");
+        another_core(&fx, &kit).devices_look().await.expect("looks");
+        assert_eq!(marks_of(&core, one), [booting]);
+        core.device_stop(one, IOS).await
+    };
+
+    let (opened, stopped) = tokio::join!(core.device_open(one, IOS), meanwhile);
+    stopped.expect("stops");
+    let refused = opened.expect_err("refused");
+    assert_eq!(reason_of(refused), "it was stopped while it was made");
+    assert_eq!(made_count(&kit), 1, "made, and never booted");
+    let state = core.device_state(one, IOS).expect("reads");
+    assert!(state.made && !state.running, "{state:?}");
+    let udid = state.id.expect("a UDID");
+    assert_eq!(simulator_state(&kit, &udid).as_deref(), Some("Shutdown"));
+    assert!(!written.exists());
+    assert_eq!(marks_of(&core, one), []);
+    core.device_open(two, IOS).await.expect("room again");
+    core.device_stop(two, IOS).await.expect("stops");
+}
+
+#[tokio::test]
+async fn a_device_that_could_not_be_made_is_written_down_as_nothing() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    let settings = Settings {
+        ios_device_type: "com.apple.CoreSimulator.SimDeviceType.Nothing".to_string(),
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+    let task = task_called(&core, "one").await;
+    let mut heard = core.subscribe();
+
+    let refused = core.device_open(task, IOS).await.expect_err("not made");
+    let reason = reason_of(refused);
+    assert!(reason.contains("Invalid device type"), "{reason}");
+    assert!(tree_told(&mut heard), "drawn booting, then not");
+    assert!(!record(&fx, task, IOS).exists());
+    let state = core.device_state(task, IOS).expect("reads");
+    assert!(!state.made && !state.running, "{state:?}");
+    assert_eq!(marks_of(&core, task), []);
+}
+
+#[tokio::test]
 async fn a_simulator_deleted_by_hand_is_made_again() {
     let fx = fixture();
     let kit = kit(&fx);
@@ -578,7 +690,7 @@ async fn an_emulator_that_ends_by_itself_is_no_longer_running_and_every_swarmed_
     let process = emulator_pid(&fx, task);
     let other = another_core(&fx, &kit);
     other.devices_look().await.expect("looks");
-    let (mut heard_here, mut heard_there) = (core.subscribe(), other.subscribe());
+    let (mut heard_by_its_own, mut heard_by_another) = (core.subscribe(), other.subscribe());
 
     // Its window closed by the user: it ends, and is this process's child, not yet reaped.
     let killed = std::process::Command::new("kill")
@@ -595,11 +707,11 @@ async fn an_emulator_that_ends_by_itself_is_no_longer_running_and_every_swarmed_
     // Every Swarmed's next look tells its front ends: the one that started it, which reaps it,
     // and another, whose last look found it running.
     core.devices_look().await.expect("looks");
-    assert!(tree_told(&mut heard_here));
+    assert!(tree_told(&mut heard_by_its_own));
     other.devices_look().await.expect("looks");
-    assert!(tree_told(&mut heard_there));
+    assert!(tree_told(&mut heard_by_another));
     other.devices_look().await.expect("looks");
-    assert!(!tree_told(&mut heard_there), "told once");
+    assert!(!tree_told(&mut heard_by_another), "told once");
 }
 
 #[tokio::test]
@@ -692,6 +804,29 @@ async fn the_house_settles_a_device_a_swarmed_that_went_left_booting() {
     assert!(gone(process).await);
     assert!(!record(&fx, task, ANDROID).exists());
     core.device_stop(task, IOS).await.expect("stops");
+}
+
+#[tokio::test]
+async fn the_house_forgets_a_device_a_swarmed_that_went_left_being_made() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    core.arrive().expect("arrives");
+    let task = task_called(&core, "one").await;
+    let written = record(&fx, task, IOS);
+    std::fs::create_dir_all(written.parent().expect("a folder")).expect("test setup");
+    std::fs::write(&written, "making\n").expect("test setup");
+    let booting = DeviceMark {
+        platform: IOS,
+        ready: false,
+    };
+    assert_eq!(marks_of(&core, task), [booting]);
+    let mut heard = core.subscribe();
+
+    core.devices_look().await.expect("looks");
+    assert!(!written.exists(), "no start holds it");
+    assert!(tree_told(&mut heard));
+    assert_eq!(marks_of(&core, task), []);
 }
 
 #[tokio::test]

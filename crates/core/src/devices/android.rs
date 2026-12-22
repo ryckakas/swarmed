@@ -494,7 +494,7 @@ impl Core {
     }
 
     /// The SDK the settings name, or else is found.
-    fn sdk(&self) -> std::result::Result<Sdk, String> {
+    pub(super) fn sdk(&self) -> std::result::Result<Sdk, String> {
         let chosen = self.settings().map_err(|error| error.to_string())?;
         Sdk::find(&chosen.android_sdk)
     }

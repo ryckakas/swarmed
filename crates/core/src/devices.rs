@@ -39,8 +39,8 @@
 //!   emulator keeps the one `netsimd` that carries every emulator's Wi-Fi. The SDK is the
 //!   `android_sdk` setting, else `ANDROID_HOME` or `ANDROID_SDK_ROOT` of the environment
 //!   Swarmed was started with (an app opened from the Finder has none of the shell's), else
-//!   where Android Studio puts it. Its window cannot be brought forward without `unsafe` code or the
-//!   Accessibility permission, so only the simulator's is. A running emulator takes 6 to 7 GB
+//!   where Android Studio puts it. Its window cannot be brought forward without `unsafe` code or
+//!   the Accessibility permission, so only the simulator's is. A running emulator takes 6 to 7 GB
 //!   of memory. A task's AVD takes about 1.4 GB of disk, about 5.3 GB with a quick-boot
 //!   snapshot. The emulator also writes `~/.android/modem-nv-ram-<port>` for each console port:
 //!   it belongs to the port, not the task, and whichever emulator next takes the port reads it.
@@ -55,6 +55,12 @@
 //!   ([`AgentEvent::TreeChanged`]). One start of a task's device at a time, across Swarmeds:
 //!   under `run/devices/<task>-<platform>.lock`, as a browser's, deleted as the task goes
 //!   unless a start holds it at that moment.
+//! - **Drawn booting from the first moment.** Making a device (`simctl create`, the AVD's
+//!   copy) takes a while before anything of it runs: its record says `making` meanwhile, counted
+//!   toward `max_devices` and marked as booting, and is forgotten as the start ends, however it
+//!   ends, unless the device was written down as running (`Making`). Stopped while it is
+//!   made, the start is refused. One that no start holds any more is forgotten at the house's
+//!   next look.
 //! - **At most `max_devices` run at once**, counted from the records under
 //!   `run/devices/start.lock`, where the emulator's port is picked too: a booted device takes
 //!   gigabytes of memory. Past it a start is refused with why, never by stopping another.
@@ -87,7 +93,7 @@ mod records;
 pub(crate) mod run;
 mod servers;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -134,6 +140,9 @@ const NOT_PICKED: &str = "no device is picked for it: pick one in Settings";
 /// Every simulator `simctl` lists, by UDID, with its state.
 type States = HashMap<String, String>;
 
+/// What a look saw: the devices written down as running, and those being made.
+type Seen = (Vec<Running>, Vec<(i64, DevicePlatform)>);
+
 /// One of the two kinds of device a task can have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -176,7 +185,7 @@ pub struct DeviceState {
     pub platform: DevicePlatform,
     /// Whether the task's device has been made: a simulator of its own, or an AVD.
     pub made: bool,
-    /// Whether it runs, booted or booting, here or in another Swarmed.
+    /// Whether it runs, booted or booting, here or in another Swarmed; or is being made, to boot.
     pub running: bool,
     /// Whether it has booted.
     pub ready: bool,
@@ -228,9 +237,32 @@ pub(crate) struct Devices {
     /// Where the user's own Android virtual devices are, when not where the emulator keeps
     /// them (tests).
     avd_home: Option<PathBuf>,
-    /// The devices written down as running at the last look, to tell front ends when that
-    /// changes.
-    seen: Mutex<Vec<Running>>,
+    /// The devices written down as running, and as being made, at the last look, to tell front
+    /// ends when that changes.
+    seen: Mutex<Seen>,
+    /// The devices this process writes down as being made, until the start counts them again
+    /// to boot them ([`Core::counted`]).
+    making: Mutex<HashSet<(i64, DevicePlatform)>>,
+}
+
+/// A start's device written down as being made. Forgotten as the start ends, however it ends
+/// (refused, failed, or given up by whoever asked), unless the device was written down as
+/// running meanwhile; and before the start's lock is let go of, which goes after it.
+struct Making<'a> {
+    core: &'a Core,
+    task: i64,
+    platform: DevicePlatform,
+}
+
+impl Drop for Making<'_> {
+    fn drop(&mut self) {
+        let key = (self.task, self.platform);
+        lock(&self.core.devices.making).remove(&key);
+        let record = records::record(&self.core.paths.data_dir, self.task, self.platform);
+        if records::forget_making(&record) {
+            self.core.devices_changed();
+        }
+    }
 }
 
 impl Devices {
@@ -334,6 +366,10 @@ impl Core {
     /// Stops the devices this process started, and no others: not one stopped since, by
     /// whoever, nor one another Swarmed started again in its place. All at once.
     pub async fn devices_stop_started(&self) {
+        let making: Vec<_> = lock(&self.devices.making).drain().collect();
+        for (task, platform) in making {
+            records::forget_making(&records::record(&self.paths.data_dir, task, platform));
+        }
         self.devices.reap(&self.paths.data_dir);
         let started = self.devices.started_here();
         together(
@@ -346,7 +382,7 @@ impl Core {
 
     /// Looks after the devices: every Swarmed tells its front ends when those written down as
     /// running changed since its last look, and the one that keeps house tends them
-    /// ([`Core::devices_tended`]).
+    /// (`Core::devices_tended`).
     pub async fn devices_look(&self) -> Result<()> {
         // Every Swarmed forgets what it started that was stopped elsewhere.
         let reaped = self.devices.reap(&self.paths.data_dir);
@@ -359,22 +395,24 @@ impl Core {
     /// look, or that this process `reaped` one: an emulator that ended by itself (its window
     /// closed, a crash) is forgotten as its record is next read, which tells nobody.
     fn devices_seen(&self, reaped: bool) {
-        let now = records::all_running(&self.paths.data_dir);
+        let data = &self.paths.data_dir;
+        let now = (records::all_running(data), records::all_making(data));
         let before = std::mem::replace(&mut *lock(&self.devices.seen), now.clone());
         if reaped || before != now {
             self.devices_changed();
         }
     }
 
-    /// Tends the devices, for the Swarmed that keeps house: a task's simulator found up with
-    /// nothing written of it is written down; what is written of one no longer running is
-    /// forgotten; one written down as booting that no start holds is settled; and one whose
-    /// task is gone, or that sat unused longer than the settings allow, is stopped. One being
-    /// started is left.
+    /// Tends the devices, for the Swarmed that keeps house: one written down as being made that
+    /// no start holds is forgotten; a task's simulator found up with nothing written of it is
+    /// written down; what is written of one no longer running is forgotten; one written down as
+    /// booting that no start holds is settled; and one whose task is gone, or that sat unused
+    /// longer than the settings allow, is stopped. One being started is left.
     async fn devices_tended(&self) -> Result<()> {
         if lock(&self.house).is_none() {
             return Ok(());
         }
+        self.making_left();
         let minutes = self.settings()?.device_idle_minutes;
         let named = simulators_named(&self.paths);
         let mut running = records::all_running(&self.paths.data_dir);
@@ -394,6 +432,23 @@ impl Core {
         let stops = settled.iter().zip(due).filter(|(_, due)| *due);
         together(stops.map(|(one, _)| self.stop_device(one.task, one.platform))).await;
         Ok(())
+    }
+
+    /// Forgets what is written of a device being made that no start holds: one left by a
+    /// Swarmed that went as it made it.
+    fn making_left(&self) {
+        let data = &self.paths.data_dir;
+        let left = records::all_making(data)
+            .into_iter()
+            .filter(|&(task, platform)| !records::busy(data, task, platform));
+        let forgot = left
+            .filter(|&(task, platform)| {
+                records::forget_making(&records::record(data, task, platform))
+            })
+            .count();
+        if forgot > 0 {
+            self.devices_changed();
+        }
     }
 
     /// Stops both of the task's devices, at once, as it is put away or removed. Returns what
@@ -423,16 +478,23 @@ impl Core {
         notes
     }
 
-    /// The task's running devices, as written down, for the sidebar.
+    /// The task's running devices, as written down, for the sidebar: one being made is booting.
     pub(crate) fn device_marks(&self, task: i64) -> Vec<DeviceMark> {
         DevicePlatform::ALL
             .into_iter()
-            .filter_map(|platform| records::running(&self.paths.data_dir, task, platform))
-            .map(|one| DeviceMark {
-                platform: one.platform,
-                ready: one.stage == Stage::Ready,
-            })
+            .filter_map(|platform| self.device_mark(task, platform))
             .collect()
+    }
+
+    /// The task's device on `platform` as the sidebar marks it, if it runs or is being made.
+    fn device_mark(&self, task: i64, platform: DevicePlatform) -> Option<DeviceMark> {
+        let data = &self.paths.data_dir;
+        let ready = match records::running(data, task, platform) {
+            Some(one) => one.stage == Stage::Ready,
+            None if records::is_making(&records::record(data, task, platform)) => false,
+            None => return None,
+        };
+        Some(DeviceMark { platform, ready })
     }
 
     /// The ids of the task's devices already made, from what is written in its folder.
@@ -462,6 +524,7 @@ impl Core {
             let reason = "another Swarmed is still starting it".to_string();
             refused(&task, platform, reason)
         })?;
+        let _making = self.device_making(&task, platform).await?;
         match platform {
             DevicePlatform::Ios => self.simulator_up(&task, raise).await?,
             DevicePlatform::Android => self.emulator_up(&task).await?,
@@ -472,26 +535,89 @@ impl Core {
         Ok(self.device_state_of(&task, platform))
     }
 
-    /// Takes the count of the devices that run, and does `then` if one more may: under one
-    /// lock across Swarmeds, so that two starts never both take the last place, nor one port.
+    /// Writes the task's device down as being made, if it is not made yet and can be, once
+    /// there is room for one more: drawn booting, and counted, until it is written down as
+    /// running. What forgets it again as the start ends.
+    async fn device_making(
+        &self,
+        task: &Task,
+        platform: DevicePlatform,
+    ) -> Result<Option<Making<'_>>> {
+        let data = &self.paths.data_dir;
+        let made = match platform {
+            DevicePlatform::Ios => {
+                records::read_id(&records::udid_file(&self.paths, task.id)).is_some()
+            }
+            DevicePlatform::Android => android::made(
+                &records::avd_home(&self.paths, task.id),
+                &android::avd_id(task.id),
+            ),
+        };
+        if made
+            || records::running(data, task.id, platform).is_some()
+            || !self.device_makeable(platform)?
+        {
+            return Ok(None);
+        }
+        let record = records::record(data, task.id, platform);
+        let written = || {
+            records::keep_making(&record);
+            Ok(())
+        };
+        self.counted(task, platform, written).await?;
+        lock(&self.devices.making).insert((task.id, platform));
+        self.devices_changed();
+        Ok(Some(Making {
+            core: self,
+            task: task.id,
+            platform,
+        }))
+    }
+
+    /// Whether a device can be made on `platform`: one is picked, and its tools are found.
+    /// Otherwise the start is refused with why, before anything is written.
+    fn device_makeable(&self, platform: DevicePlatform) -> Result<bool> {
+        let settings = self.settings()?;
+        Ok(match platform {
+            DevicePlatform::Ios => {
+                !settings.ios_device_type.is_empty() && ios::Simctl::find(&self.tool_dirs).is_some()
+            }
+            DevicePlatform::Android => !settings.android_avd.is_empty() && self.sdk().is_ok(),
+        })
+    }
+
+    /// Takes the count of the devices that run, and of those being made, and does `then` if
+    /// one more may: under one lock across Swarmeds, so that two starts never both take the
+    /// last place, nor one port. A start whose device was stopped while it was made is refused.
     async fn counted<T>(
         &self,
         task: &Task,
         platform: DevicePlatform,
         then: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
-        let held = records::count_lock(&self.paths.data_dir);
+        let data = &self.paths.data_dir;
+        let held = records::count_lock(data);
         let _counting = lock_within(&held, COUNT_WAIT).await?.ok_or_else(|| {
             let reason = "another Swarmed is still starting a device".to_string();
             refused(task, platform, reason)
         })?;
+        let key = (task.id, platform);
+        let made = lock(&self.devices.making).remove(&key);
+        if made && !records::is_making(&records::record(data, task.id, platform)) {
+            let reason = "it was stopped while it was made".to_string();
+            return Err(refused(task, platform, reason));
+        }
         let most = self.settings()?.max_devices;
-        let others = self
+        let running = self
             .live_devices()
             .await
-            .iter()
-            .filter(|one| (one.task, one.platform) != (task.id, platform))
-            .count();
+            .into_iter()
+            .map(|one| (one.task, one.platform));
+        // One whose start is gone is not counted: the house forgets it.
+        let making = records::all_making(data)
+            .into_iter()
+            .filter(|&(task, platform)| records::busy(data, task, platform));
+        let others = running.chain(making).filter(|&one| one != key).count();
         if others >= most {
             let reason = format!(
                 "the settings allow {most} at once, and as many run already: stop one, or allow \
@@ -651,6 +777,12 @@ impl Core {
     /// Stops the task's device on `platform`, wherever it was started; its simulator also with
     /// nothing written of it. Says why not if it would not stop.
     async fn stop_device(&self, task: i64, platform: DevicePlatform) -> Option<String> {
+        let record = records::record(&self.paths.data_dir, task, platform);
+        if records::forget_making(&record) {
+            // Its start, which is making it, is refused as it comes to boot it.
+            self.devices_changed();
+            return None;
+        }
         let Some(one) = records::running(&self.paths.data_dir, task, platform) else {
             return match platform {
                 DevicePlatform::Ios => self.simulator_stop_unwritten(task).await,
@@ -687,14 +819,16 @@ impl Core {
 
     /// How the task's device stands, from what is written down.
     fn device_state_of(&self, task: &Task, platform: DevicePlatform) -> DeviceState {
-        let running = records::running(&self.paths.data_dir, task.id, platform);
+        let data = &self.paths.data_dir;
+        let running = records::running(data, task.id, platform);
+        let making = records::is_making(&records::record(data, task.id, platform));
         let made = self.made_id(task.id, platform);
         let name = made.is_some().then(|| self.device_name(task));
         DeviceState {
             task_id: task.id,
             platform,
             made: made.is_some(),
-            running: running.is_some(),
+            running: running.is_some() || making,
             ready: running
                 .as_ref()
                 .is_some_and(|one| one.stage == Stage::Ready),
