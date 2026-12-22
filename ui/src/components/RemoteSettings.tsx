@@ -9,8 +9,8 @@ import { ChangesRow, Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
 import { Switch } from "./Switch";
 
-/** How often the devices are read again while a code waits to be used, to show one paired. */
-const DEVICES_AGAIN = 3000;
+/** The light modules around a QR code, which the core leaves out and a scanner needs. */
+const QUIET_ZONE = 4;
 
 /**
  * Remote access, in Settings: the switch, with all it opens listed beside it; where it listens,
@@ -24,7 +24,7 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
     const port = settings.remote_port;
     const status = useRemoteStatus(on, port);
     const [code, setCode] = useState<PairingStart | "asking" | null>(null);
-    const devices = useDevices(code !== null && code !== "asking");
+    const devices = useDevices();
     return (
         <section className="settings-group" aria-label="Remote access">
             <h3>Remote access</h3>
@@ -171,10 +171,10 @@ function PairingCode({ code, onDone }: { code: PairingStart | "asking"; onDone()
     );
 }
 
-/** A QR code drawn as squares from its rows of `1`s and `0`s, with its quiet margin. */
+/** A QR code drawn as squares from its rows of `1`s and `0`s, in its quiet zone. */
 function QrCode({ rows, label }: { rows: string[]; label: string }) {
     const width = qrWidth(rows);
-    const margin = 2;
+    const margin = QUIET_ZONE;
     const side = width + 2 * margin;
     return (
         <svg
@@ -193,24 +193,24 @@ function QrCode({ rows, label }: { rows: string[]; label: string }) {
 }
 
 /**
- * The devices paired, read when shown and every few seconds while a code waits to be used, and
- * a revoke of one; `null` until first read.
+ * The devices paired, read when shown and again whenever the core says one was paired or revoked
+ * (`pairedDevicesChanged`), so a code redeemed shows its device at once; and a revoke of one.
+ * `null` until first read.
  */
-function useDevices(waiting: boolean) {
+function useDevices() {
+    const changed = useStore((state) => state.pairedDevicesChanged);
     const [list, setList] = useState<PairedDevice[] | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a change told means read again
     useEffect(() => {
         let current = true;
-        const read = () =>
-            api
-                .pairingDevices()
-                .then((devices) => current && setList(devices), useStore.getState().report);
-        void read();
-        const timer = waiting ? setInterval(read, DEVICES_AGAIN) : undefined;
+        api.pairingDevices().then(
+            (devices) => current && setList(devices),
+            useStore.getState().report,
+        );
         return () => {
             current = false;
-            clearInterval(timer);
         };
-    }, [waiting]);
+    }, [changed]);
     const revoke = (id: number) => {
         api.pairingRevoke(id).then(setList, useStore.getState().report);
     };

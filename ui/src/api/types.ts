@@ -2002,7 +2002,7 @@ export interface RemoteStatus {
     /** Whether the setting is on. */
     on: boolean;
     port: number;
-    /** What it listens on, each in full, such as `http://100.64.1.2:47120`. */
+    /** What it listens on, each in full, such as `http://100.64.1.2:24287`. */
     addresses: string[];
     /** Whether the Mac's Tailscale address could be read: its command line, and it running. */
     tailscale: "found" | "not_running" | "no_command";

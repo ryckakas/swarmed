@@ -1,15 +1,18 @@
 import { typedCode } from "../remoteAccess";
 import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
 import { AWAY } from "./http";
-import type { PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
+import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
 // devices paired. With `?remote` in the address, the sample is a window in a browser elsewhere,
 // paired with the Mac, and what the Mac does not serve over the network is refused as it is
 // there; with `?remote=pair`, that window is not paired yet and asks for the code first.
 
-/** The port the sample listens on, as a fixed default in the unassigned range would be. */
-export const SAMPLE_REMOTE_PORT = 47_120;
+/** The port the sample listens on: the core's default for `remote_port`. */
+export const SAMPLE_REMOTE_PORT = 24_287;
+
+/** The longest name a device may have, as the core takes it. */
+const NAME_LONGEST = 60;
 
 /** The Mac's address on the sample tailnet. */
 const SAMPLE_TAILSCALE = "100.101.12.34";
@@ -88,8 +91,11 @@ export const SERVED: readonly string[] = [
 export class MockPairing {
     devices: PairedDevice[];
     private nextId = 3;
+    /** Tells what belongs to no session, as the core does on session 0. */
+    private readonly announce: (event: AgentEvent) => void;
 
-    constructor(now: number) {
+    constructor(now: number, announce: (event: AgentEvent) => void = () => undefined) {
+        this.announce = announce;
         const seconds = Math.floor(now / 1000);
         this.devices = [
             { id: 2, name: "iPhone", paired_at: seconds - 3 * 86_400, last_seen_at: seconds - 120 },
@@ -102,13 +108,19 @@ export class MockPairing {
         ];
     }
 
-    /** Pairs a device by the sample's code; any other is refused, as an expired one is. */
+    /**
+     * Pairs a device by the sample's code; any other is refused with the one message the core
+     * gives for a wrong, used or expired code, which says none of them. A name is refused as the
+     * core refuses it: empty, longer than 60 characters, or with a control character.
+     */
     redeem(code: string, name: string, now: number): PairedDevice {
         if (typedCode(code) !== SAMPLE_PAIRING_CODE) {
             throw "That code is not valid: it may have expired or been used. Make a new one in Settings on the Mac.";
         }
-        if (name.trim() === "") {
-            throw "Give this device a name, to know it by in Settings.";
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+        const refused = /[\u0000-\u001f\u007f]/.test(name);
+        if (name.trim() === "" || [...name.trim()].length > NAME_LONGEST || refused) {
+            throw `Give this device a name of at most ${NAME_LONGEST} characters, to know it by in Settings.`;
         }
         const seconds = Math.floor(now / 1000);
         const device = {
@@ -119,6 +131,7 @@ export class MockPairing {
         };
         this.nextId += 1;
         this.devices = [device, ...this.devices];
+        this.announce({ type: "config_changed", kind: "paired_devices" });
         return device;
     }
 
@@ -127,6 +140,7 @@ export class MockPairing {
             throw `no paired device ${id}`;
         }
         this.devices = this.devices.filter((device) => device.id !== id);
+        this.announce({ type: "config_changed", kind: "paired_devices" });
         return structuredClone(this.devices);
     }
 }

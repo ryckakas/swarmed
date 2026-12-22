@@ -6178,7 +6178,7 @@ function claudeTerminalsApi(
  */
 export function createMockApi(search = ""): Api {
     const agent = new MockAgent();
-    const pairing = new MockPairing(Date.now());
+    const pairing = new MockPairing(Date.now(), (event) => agent.announce(event));
     const tasks = () => agent.projects.flatMap((project) => project.tasks);
     const setups = new MockSetups((event) => agent.announce(event));
     const hookListeners = new Set<(output: HookOutput) => void>();

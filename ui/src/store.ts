@@ -880,6 +880,12 @@ interface State {
     browserSitesChanged: number;
     noteBrowserSitesChanged(): void;
     /**
+     * Goes up whenever a device was paired or revoked (`paired_devices`), here, from the command
+     * line or by a browser elsewhere redeeming a code, so Remote access reads its list again.
+     */
+    pairedDevicesChanged: number;
+    notePairedDevicesChanged(): void;
+    /**
      * The actions offered in each repository, by its name, as last read (`readActions`): those
      * for every repository, then its own. What the action bar shows and the palette lists, so
      * that the palette has them as it opens. In memory, and forgotten with the repository.
@@ -3004,6 +3010,9 @@ export const useStore = create<State>((set, get) => ({
     browserSitesChanged: 0,
     noteBrowserSitesChanged: () =>
         set((state) => ({ browserSitesChanged: state.browserSitesChanged + 1 })),
+    pairedDevicesChanged: 0,
+    notePairedDevicesChanged: () =>
+        set((state) => ({ pairedDevicesChanged: state.pairedDevicesChanged + 1 })),
     actionsOf: {},
     readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
@@ -3604,7 +3613,8 @@ function heardApart(api: Api, event: SessionEvent): boolean {
  * The configuration changed: the schedules alone, read again, for a change of them or a run,
  * here or in another Swarmed (`schedule`), the watches alone for theirs or a look (`watch`),
  * a repository's secrets' names alone for a secret kept or removed (`secret`), the lists of
- * sites alone for a site allowed or refused (`browser_sites`), and the agents alone for an
+ * sites alone for a site allowed or refused (`browser_sites`), the paired devices alone for one
+ * paired or revoked (`paired_devices`), and the agents alone for an
  * account's list of Claude Code's models read again (`models`), so that every menu of models
  * lists it; anything else, the configuration and the actions.
  */
@@ -3627,6 +3637,10 @@ function heardOfChange(api: Api, kind: string) {
     }
     if (kind === "browser_sites") {
         useStore.getState().noteBrowserSitesChanged();
+        return;
+    }
+    if (kind === "paired_devices") {
+        useStore.getState().notePairedDevicesChanged();
         return;
     }
     readConfiguration(api);

@@ -29,8 +29,8 @@ function linkServing(...served: string[]): RemoteLink {
 
 const ON: RemoteStatus = {
     on: true,
-    port: 47_120,
-    addresses: ["http://127.0.0.1:47120", "http://100.101.12.34:47120"],
+    port: 24_287,
+    addresses: ["http://127.0.0.1:24287", "http://100.101.12.34:24287"],
     tailscale: "found",
     elsewhere: false,
     problem: null,
@@ -124,9 +124,15 @@ describe("reachSaid", () => {
         expect(reachSaid({ ...ON, elsewhere: true })).toMatch(/Another Swarmed/);
     });
 
+    it("says why a Tailscale address found is not used", () => {
+        const outside =
+            "The Tailscale address 192.0.2.7 is outside 100.64.0.0/10, so it is not used.";
+        expect(reachSaid({ ...ON, problem: outside })).toBe(outside);
+    });
+
     it("says what went wrong before anything else", () => {
-        expect(reachSaid({ ...ON, elsewhere: true, problem: "port 47120 is taken" })).toBe(
-            "port 47120 is taken",
+        expect(reachSaid({ ...ON, elsewhere: true, problem: "port 24287 is taken" })).toBe(
+            "port 24287 is taken",
         );
     });
 });

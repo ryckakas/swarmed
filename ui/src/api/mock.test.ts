@@ -19,7 +19,7 @@ import {
     UNREADABLE_FOR,
 } from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
-import { commandOf, SAMPLE_PAIRING_CODE, SAMPLE_REMOTE_PORT } from "./mockPairing";
+import { commandOf, MockPairing, SAMPLE_PAIRING_CODE, SAMPLE_REMOTE_PORT } from "./mockPairing";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
@@ -27,6 +27,7 @@ import { SITE_WAIT } from "./mockSites";
 import { VERSION_READS_IN } from "./mockVersions";
 import type {
     AccountChoice,
+    AgentEvent,
     BrowserEvent,
     Changes,
     DeviceEvent,
@@ -3235,6 +3236,29 @@ describe("the mock's remote access", () => {
         expect(await api.pickFolder()).toBeNull();
         expect((await api.updateState()).state).toBe("unknown");
         await expect(api.pickSavePath("conversation.md", "markdown")).rejects.toBe(ON_THE_MAC);
+    });
+});
+
+describe("MockPairing", () => {
+    it("refuses a name as the core does: empty, over 60 characters, or with a control character", () => {
+        const pairing = new MockPairing(Date.now());
+        for (const name of ["  ", "x".repeat(61), "Phone\u0007"]) {
+            expect(() => pairing.redeem(SAMPLE_PAIRING_CODE, name, Date.now())).toThrow();
+        }
+        expect(pairing.redeem(SAMPLE_PAIRING_CODE, "x".repeat(60), Date.now()).name).toHaveLength(
+            60,
+        );
+    });
+
+    it("tells a device paired or revoked, as the core does on session 0", () => {
+        const told: AgentEvent[] = [];
+        const pairing = new MockPairing(Date.now(), (event) => told.push(event));
+        const device = pairing.redeem(SAMPLE_PAIRING_CODE, "Phone", Date.now());
+        pairing.revoke(device.id);
+        expect(told).toEqual([
+            { type: "config_changed", kind: "paired_devices" },
+            { type: "config_changed", kind: "paired_devices" },
+        ]);
     });
 });
 
