@@ -90,8 +90,9 @@ into one feature's details has them moved to that module.
 - **`crates/app/src/tests.rs` calls every command** as the UI does: a new or changed one gets a
   call there, with the argument names `ui/src/api/tauri.ts` sends.
 - **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`): the updater
-  plugin's own commands are in no capability, and the core's one HTTP client is the trackers'
-  MCP client (`trackers.rs`), which downloads nothing.
+  plugin's own commands are in no capability, and the core's one HTTP client that leaves this
+  machine is the trackers' MCP client (`trackers.rs`), which downloads nothing; the Device
+  pane's HTTP/2 (`devices/pane/link.rs`) talks only to the task's emulator on `127.0.0.1`.
 - **Nothing is written into a user's repository.** Config and state live in the data directory
   (`Paths`), worktrees under `~/swarmed/<project>/<task>`. The one exception: an empty first
   commit for a repository with none (`git::ensure_first_commit`). Checkpoints write nothing there

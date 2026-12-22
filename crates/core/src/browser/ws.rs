@@ -4,7 +4,8 @@
 //! Chrome speaks its DevTools protocol over a WebSocket on the port it writes into its
 //! profile. The protocol needs little of WebSocket: text messages both ways, a ping now and
 //! then, and a close. That much is written here rather than taken from a crate: the core links
-//! no network client, and this one only ever talks to `127.0.0.1`.
+//! no client that leaves this machine but the trackers' (`trackers.rs`), and this one, like the
+//! Device pane's gRPC over `h2` (`devices/pane/link.rs`), only ever talks to `127.0.0.1`.
 //!
 //! What the standard asks of a client against servers it does not know is left out on
 //! purpose. The server's `Sec-WebSocket-Accept` is not checked, which needs SHA-1 and guards
