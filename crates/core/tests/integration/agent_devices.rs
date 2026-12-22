@@ -1,7 +1,8 @@
 //! What the agents have of a task's devices (#716), against the stand-ins `devices.rs` uses
 //! (`fixtures/fake_*.py`): the variables a session starts with, the user's simulator servers
-//! handed over pointed or left as they are, what Swarmed's guidance says of the devices, and
-//! `show_browser` with `device`, which starts one without bringing its window forward.
+//! handed over pointed or left as they are, what Swarmed's guidance says of the devices,
+//! `show_browser` with `device`, which starts one without bringing its window forward, and
+//! sessions started again with all of that once a device is made, here or elsewhere.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -97,6 +98,18 @@ fn kit(fx: &common::Fixture) -> Kit {
     Kit { tools, sdk, avds }
 }
 
+/// Another Swarmed on the same data, with the same stand-ins: one the command line has too.
+fn another_core(fx: &common::Fixture, kit: &Kit) -> Core {
+    let mut core = Core::with_backend(
+        fx.paths.clone(),
+        Arc::new(swarmed_core::agent::FakeBackend::default()),
+    )
+    .expect("opens");
+    core.set_tool_dirs(vec![kit.tools.clone()]);
+    core.set_android_avd_home(kit.avds.clone());
+    core
+}
+
 /// A core whose tools are the stand-ins, with both platforms picked, and the task `one`.
 async fn core_on(fx: &common::Fixture, kit: &Kit) -> Core {
     let mut core = core_with_project(fx).await;
@@ -142,6 +155,15 @@ async fn said(core: &Core, session: i64, text: &str) -> String {
     let events = turn(&mut bus, session).await;
     let words = events.into_iter().filter_map(|event| match event {
         AgentEvent::Text { text } => Some(text),
+        _ => None,
+    });
+    words.collect()
+}
+
+/// What the agent said in `events`, one turn's.
+fn words(events: &[AgentEvent]) -> String {
+    let words = events.iter().filter_map(|event| match event {
+        AgentEvent::Text { text } => Some(text.as_str()),
         _ => None,
     });
     words.collect()
@@ -321,7 +343,10 @@ async fn claude_codes_own_simulator_servers_are_handed_back_given_the_simulator_
     }
     let told = said(&core, session, "instructions").await;
     assert!(
-        told.contains("Your `xcode` server already uses it where a call names no simulator."),
+        told.contains(
+            "Your `xcode` server already uses it where a call names no simulator, unless a call \
+             of `session_set_defaults` or the repository's `.xcodebuildmcp/config.yaml`"
+        ),
         "{told}"
     );
     core.device_stop(task_id(&core), IOS).await.expect("stops");
@@ -440,4 +465,118 @@ async fn show_browser_refuses_a_device_it_cannot_start_with_why() {
         !kit.tools.join("xcrun-calls").exists(),
         "simctl was never asked"
     );
+}
+
+#[tokio::test]
+async fn a_message_waiting_as_a_device_is_made_goes_to_an_agent_started_with_its_servers_and_guidance()
+ {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let config = json!({ "mcpServers": {
+        "xcode": { "command": "npx", "args": ["-y", "xcodebuildmcp@latest", "mcp"] },
+    }});
+    std::fs::write(&fx.paths.claude_config, config.to_string()).expect("writes");
+    let core = core_on(&fx, &kit).await;
+    let session = started(&core);
+    assert_eq!(said(&core, session, "mcp: xcode").await, "none");
+    let mut bus = core.subscribe();
+    core.session_send(session, "slow").expect("sends");
+    core.session_enqueue(session, "instructions")
+        .expect("queues");
+
+    // Made in the middle of the turn: the agent is not stopped before the turn is over.
+    core.device_open(task_id(&core), IOS).await.expect("opens");
+    let udid = id_of(&core, IOS);
+    assert_eq!(core.running_sessions(), [session]);
+    core.session_interrupt(session).expect("interrupts");
+    turn(&mut bus, session).await;
+
+    // The message that waited goes to an agent started again with everything a start works out
+    // now: guidance that names the simulator and the server pointed at it, never what the
+    // agent before was started with.
+    let told = words(&turn(&mut bus, session).await);
+    let named = format!("- iOS: the simulator `{udid}`, also in `SWARMED_IOS_DEVICE`.");
+    assert!(told.contains(&named), "{told}");
+    assert!(
+        told.contains("Your `xcode` server already uses it"),
+        "{told}"
+    );
+    assert_eq!(
+        said(&core, session, "mcp: xcode").await,
+        "npx -y xcodebuildmcp@latest mcp"
+    );
+    assert_eq!(said(&core, session, "env: SWARMED_IOS_DEVICE").await, udid);
+    core.device_stop(task_id(&core), IOS).await.expect("stops");
+}
+
+#[tokio::test]
+async fn a_device_made_by_another_swarmed_starts_the_sessions_here_again_at_the_next_look() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    let idle = started(&core);
+    let busy = started(&core);
+    let mut bus = core.subscribe();
+    core.session_send(busy, "slow").expect("sends");
+    core.session_enqueue(busy, "env: SWARMED_IOS_DEVICE")
+        .expect("queues");
+
+    // Another Swarmed, or the command line, makes the simulator: it starts only its own
+    // sessions again.
+    let elsewhere = another_core(&fx, &kit);
+    elsewhere
+        .device_open(task_id(&core), IOS)
+        .await
+        .expect("opens");
+    let udid = id_of(&core, IOS);
+    assert_eq!(core.running_sessions(), [idle, busy]);
+
+    // This one hears of it at its next look: a session between turns is started again at
+    // once, one in the middle of a turn once it is over, with the message that waited.
+    core.devices_look().await.expect("looks");
+    assert_eq!(core.running_sessions(), [busy]);
+    core.session_interrupt(busy).expect("interrupts");
+    turn(&mut bus, busy).await;
+    assert_eq!(words(&turn(&mut bus, busy).await), udid);
+
+    // Started with it, a session is left as it is.
+    core.devices_look().await.expect("looks");
+    assert_eq!(core.running_sessions(), [busy]);
+    elsewhere
+        .device_stop(task_id(&core), IOS)
+        .await
+        .expect("stops");
+}
+
+#[tokio::test]
+async fn show_browser_says_a_device_made_elsewhere_is_new_to_a_session_started_before_it() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = Arc::new(core_on(&fx, &kit).await);
+    let socket = core.serve_session_tools().expect("serves");
+    let session = started(&core);
+    let elsewhere = another_core(&fx, &kit);
+    elsewhere
+        .device_open(task_id(&core), IOS)
+        .await
+        .expect("opens");
+    let udid = id_of(&core, IOS);
+
+    // Made before this call, but after the session started: not in its variables yet, and
+    // the session is started again for it, here between turns at once.
+    let (ok, answer) = tool(&socket, session, json!({ "device": "ios" })).await;
+    assert!(ok, "{answer}");
+    let later = format!("Its UDID: {udid}, in $SWARMED_IOS_DEVICE from your next turn on");
+    assert!(answer.contains(&later), "{answer}");
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+
+    core.session_start(session, Auth::Subscription)
+        .expect("starts");
+    assert_eq!(said(&core, session, "env: SWARMED_IOS_DEVICE").await, udid);
+    let (ok, answer) = tool(&socket, session, json!({ "device": "ios" })).await;
+    assert!(ok, "{answer}");
+    let also = format!("Its UDID: {udid}, also in $SWARMED_IOS_DEVICE.");
+    assert!(answer.contains(&also), "{answer}");
+    assert_eq!(core.running_sessions(), [session]);
+    core.device_stop(task_id(&core), IOS).await.expect("stops");
 }

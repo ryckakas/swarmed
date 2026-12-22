@@ -9,19 +9,32 @@
 //! - **Variables**, once the device is made: `SWARMED_IOS_DEVICE` holds the simulator's UDID,
 //!   `ANDROID_SERIAL` the emulator's serial, which `adb` follows by itself. They come after the
 //!   task's environment and the repository's secrets, in place of any of their names, so that
-//!   nothing else names another device. A device made, made again or moved to another port
-//!   since a session started has the session started again with them (`devices.rs`).
+//!   nothing else names another device.
+//! - **Started again for a new device.** Each Swarmed keeps, for each session it runs, the ids
+//!   of the task's devices its agent was started with (`sessions.rs`). A device made, made
+//!   again or moved to another port since, by this Swarmed, another or the command line, has
+//!   the session started again between turns with everything a start works out anew, its
+//!   variables, its servers and the guidance (`Core::restart_with_new_environment`): a waiting
+//!   message goes to the agent started again, never to one that names the old device. The
+//!   Swarmed that made it does so at once; every other, at its next look at the devices
+//!   (`Core::devices_look`, every 30 seconds), and at once for a session whose agent calls
+//!   `show_browser` with `device`.
 //! - **Servers** (`servers.rs`): the user's own `XcodeBuildMCP` is given the simulator as its
 //!   default. Claude Code is handed a pointed copy of its own under the same name, which takes
 //!   the place of its own, as with the browser's servers; one the browser's step handed over
-//!   already is not handed over twice.
+//!   already is not handed over twice. Its own defaults come before that one: the guidance
+//!   says how to give it the task's simulator then.
 //! - **Guidance**: a section only for a platform the settings pick a device for, so that users
 //!   without mobile work pay nothing for it. It names the device, or says that `show_browser`
 //!   makes it, and says never to boot, create, erase or delete another, nor to use `booted`.
 //! - **`show_browser` with `device`** starts the task's device without bringing its window
 //!   forward (`Core::device_for_agent`): an agent's tools never take the focus from what the
 //!   user is doing. It answers with the device's id and how to use it, and refuses with the
-//!   core's reason (nothing picked, a chat, past `max_devices`).
+//!   core's reason (nothing picked, a chat, past `max_devices`). An id other than the one the
+//!   session's agent was started with, wherever it was made, is said to reach its variables
+//!   only from its next turn on, when it is started again.
+
+use std::collections::HashMap;
 
 use serde_json::Value;
 
@@ -88,12 +101,17 @@ user's.
     ))
 }
 
+/// The id of the task's device on `platform` among `ids`, if it is made.
+fn id_on(ids: &DeviceIds, platform: DevicePlatform) -> Option<&str> {
+    match platform {
+        DevicePlatform::Ios => ids.ios.as_deref(),
+        DevicePlatform::Android => ids.android.as_deref(),
+    }
+}
+
 /// The guidance's line on the task's device for `platform`.
 fn platform_line(platform: DevicePlatform, devices: &AgentDevices) -> String {
-    let id = match platform {
-        DevicePlatform::Ios => devices.ids.ios.as_deref(),
-        DevicePlatform::Android => devices.ids.android.as_deref(),
-    };
+    let id = id_on(&devices.ids, platform);
     let asked = format!("`show_browser` with `device: \"{}\"`", platform.key());
     let (article, kind, word, unknown) = match platform {
         DevicePlatform::Ios => ("a", "simulator", "UDID", "<udid>"),
@@ -146,6 +164,8 @@ fn usage(platform: DevicePlatform, id: &str) -> String {
 }
 
 /// The guidance's words on the servers given the simulator as their default; nothing for none.
+/// Their own defaults come before it (`servers.rs`): a simulator chosen with
+/// `session_set_defaults`, or in the repository's file, which Swarmed does not read.
 fn servers_using(pointed: &[String]) -> String {
     if pointed.is_empty() {
         return String::new();
@@ -153,7 +173,11 @@ fn servers_using(pointed: &[String]) -> String {
     let names: Vec<String> = pointed.iter().map(|name| format!("`{name}`")).collect();
     let one = names.len() == 1;
     format!(
-        " Your {} server{} already use{} it where a call names no simulator.",
+        " Your {} server{} already use{} it where a call names no simulator, unless a call of \
+         `session_set_defaults` or the repository's `.xcodebuildmcp/config.yaml` \
+         (`.mobilebuildmcp/config.yaml` since its rename) chose another, which comes first: \
+         then set this one with `session_set_defaults` and `simulatorId`, without `persist`, \
+         which would write it into the repository.",
         names.join(" and "),
         if one { "" } else { "s" },
         if one { "s" } else { "" }
@@ -248,23 +272,64 @@ impl Core {
 
     /// `show_browser` with `device`, called by session `from`'s agent: starts the task's device
     /// on that platform, making it first if it is not, without bringing its window forward, and
-    /// says which it is and how to use it.
+    /// says which it is and how to use it. An id other than the one the agent was started with
+    /// is new to it, however long ago and wherever it was made: the session is started again
+    /// with it once this turn is over, as the answer says.
     pub(crate) async fn device_show_for(&self, from: i64, arguments: &Value) -> Result<String> {
         let platform = platform_asked(arguments)?;
         let session = self.session(from)?;
         let task = self.task_of(&session)?;
-        let before = self.made_id(task.id, platform);
+        // Read before the start, which may start the session again between turns.
+        let started = self.devices_started_with(from);
         let state = self.device_for_agent(task.id, platform).await?;
-        let made_now = state.id != before;
-        Ok(told(&state, made_now))
+        let new_to_it = started.is_some_and(|ids| id_on(&ids, platform) != state.id.as_deref());
+        if new_to_it {
+            self.restart_task_on_new_devices(task.id);
+        }
+        Ok(told(&state, new_to_it))
+    }
+
+    /// Starts the task's sessions that run here again, between turns, where their agents name
+    /// other ids of its devices than it has now ([`Core::restart_with_new_environment`]).
+    pub(crate) fn restart_task_on_new_devices(&self, task: i64) {
+        self.restart_on_new_devices(|of| of == task);
+    }
+
+    /// Starts every session that runs here again, between turns, whose agent names other ids
+    /// of its task's devices than the task has now: made, made again or moved since by another
+    /// Swarmed or the command line, which start only their own sessions again.
+    pub(crate) fn restart_all_on_new_devices(&self) {
+        self.restart_on_new_devices(|_| true);
+    }
+
+    /// Starts each session that runs here in a task `of` takes again, between turns, whose
+    /// agent names other ids of the task's devices than it has now. One already to be started
+    /// again with them is left, as is a chat's.
+    fn restart_on_new_devices(&self, of: impl Fn(i64) -> bool) {
+        // Each task's devices read once, however many of its sessions run.
+        let mut now: HashMap<i64, DeviceIds> = HashMap::new();
+        let mut differ = |task: i64, known: &DeviceIds| {
+            let ids = now.entry(task).or_insert_with(|| self.device_ids(task));
+            known != ids
+        };
+        let stale: Vec<i64> = self
+            .running_sessions()
+            .into_iter()
+            .filter_map(|id| Some((id, self.session(id).ok()?.task_id, self.devices_known(id)?)))
+            .filter(|(_, task, known)| of(*task) && differ(*task, known))
+            .map(|(id, _, _)| id)
+            .collect();
+        for id in stale {
+            self.restart_with_new_environment(id);
+        }
     }
 }
 
 /// What `show_browser` with `device` answers: which device runs, that its window is not brought
 /// forward for the agent (it may open behind what the user is doing), its id and where else it
-/// is, and how to build for it and act on it. `made_now` says the id is new to the session,
-/// whose variables then have it only once it starts again.
-fn told(state: &DeviceState, made_now: bool) -> String {
+/// is, and how to build for it and act on it. `new_to_it` says the id is not the one the
+/// session's agent was started with, whose variables then have it only once it starts again.
+fn told(state: &DeviceState, new_to_it: bool) -> String {
     let id = state.id.as_deref().unwrap_or_default();
     let (kind, word, variable) = match state.platform {
         DevicePlatform::Ios => ("iOS Simulator", "UDID", IOS_ENV),
@@ -279,7 +344,7 @@ fn told(state: &DeviceState, made_now: bool) -> String {
     } else {
         " It is still booting."
     };
-    let also = if made_now {
+    let also = if new_to_it {
         format!(
             "in ${variable} from your next turn on: your session is started again with it once \
              this turn is over"
@@ -380,7 +445,19 @@ mod tests {
         );
         assert!(said.contains("Never `booted` with `simctl`"), "{said}");
         assert!(
-            said.contains("Your `xcode` server already uses it where a call names no simulator."),
+            said.contains(
+                "Your `xcode` server already uses it where a call names no simulator, unless a \
+                 call of `session_set_defaults` or the repository's `.xcodebuildmcp/config.yaml` \
+                 (`.mobilebuildmcp/config.yaml` since its rename) chose another, which comes \
+                 first: then set this one with `session_set_defaults` and `simulatorId`, without \
+                 `persist`"
+            ),
+            "{said}"
+        );
+        both.pointed = vec!["xcode".into(), "mobile".into()];
+        let said = instructions(&both).expect("said");
+        assert!(
+            said.contains("Your `xcode` and `mobile` servers already use it where"),
             "{said}"
         );
         assert!(

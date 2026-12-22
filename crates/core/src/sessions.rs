@@ -29,6 +29,7 @@ use crate::checkpoints;
 use crate::commands::SlashCommand;
 use crate::compacting;
 use crate::continuation;
+use crate::devices::DeviceIds;
 use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
 use crate::fork;
@@ -1545,7 +1546,11 @@ impl Core {
         // configuration and the keychain takes a while, and nobody else's message, answer or
         // stop is to wait for that.
         let on = (session.agent.clone(), session.account.clone());
-        let (spec, repolore) = self.spec_for(session, task, &spool, auth)?;
+        let Worked {
+            spec,
+            repolore,
+            devices,
+        } = self.worked_out(session, task, &spool, auth)?;
         let reread = self.reread_for(on, &spec.auth);
         let shared = Shared {
             store: Arc::clone(&self.store),
@@ -1556,6 +1561,7 @@ impl Core {
             backend,
             spec,
             repolore,
+            devices,
             reread,
         };
         launch(shared, id, Launch::UnlessRunning)?;
@@ -1568,8 +1574,7 @@ impl Core {
     }
 
     /// Everything the agent of `session`, which works in `task`, is started with, and which
-    /// repolore that gives it (`builtin_mcp.rs`). The sign-in `auth` asks for is the session's
-    /// account's, where it has one (`accounts.rs`); one whose account was removed is refused.
+    /// repolore that gives it (`builtin_mcp.rs`), as [`Core::worked_out`] has them.
     pub(crate) fn spec_for(
         &self,
         session: Session,
@@ -1577,6 +1582,15 @@ impl Core {
         spool: &Path,
         auth: Auth,
     ) -> Result<(SessionSpec, RepoloreUse)> {
+        let worked = self.worked_out(session, task, spool, auth)?;
+        Ok((worked.spec, worked.repolore))
+    }
+
+    /// Everything the agent of `session`, which works in `task`, is started with, which
+    /// repolore that gives it (`builtin_mcp.rs`), and which of the task's devices it names. The
+    /// sign-in `auth` asks for is the session's account's, where it has one (`accounts.rs`);
+    /// one whose account was removed is refused.
+    fn worked_out(&self, session: Session, task: Task, spool: &Path, auth: Auth) -> Result<Worked> {
         let auth = self.auth_of_session(&session, auth)?;
         // What is read of Claude Code's files: those of the Claude Code it starts, its
         // account's directory for an account's login, else `~/.claude` (`accounts.rs`).
@@ -1597,7 +1611,9 @@ impl Core {
             self.devices_for_agent((&session, &claude), (&task, &settings), &mut mcp_servers);
         mcp_servers.extend(self.own_tools(session.id, spool));
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
-        let env = self.agent_env(&session, &task, endpoint)?;
+        // The variables name the devices the servers and the guidance do: one reading of them.
+        let ids = devices.as_ref().map(|devices| &devices.ids);
+        let env = self.agent_env(&session, &task, endpoint, ids)?;
         // What it is for and who works with it; the others only where it can reach them.
         let relations = self.store().relations(session.id)?;
         let reach = self.tool_server.is_some().then_some(&relations);
@@ -1643,21 +1659,27 @@ impl Core {
             cost_before: self.store().latest_cost(session.id)?,
             ..SessionSpec::default()
         };
-        Ok((spec, repolore))
+        Ok(Worked {
+            spec,
+            repolore,
+            devices: devices.map(|devices| devices.ids),
+        })
     }
 
     /// The variables the agent of `session`, which works in `task`, is started with: the stored
     /// API keys (not for Claude Code, which has its own sign-in), what the task's environment
     /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is,
-    /// the task's devices already made (`devices/agents.rs`) and `browser`, the address of the
-    /// task's browser. No secret takes the place of the session or the browser: a secret's
-    /// name never starts with `SWARMED_`. The devices' take the place of any variable or secret
-    /// of their names (`ANDROID_SERIAL` is `adb`'s own), so that nothing names another device.
+    /// `devices`, the ids of the task's devices already made (`devices/agents.rs`), and
+    /// `browser`, the address of the task's browser. No secret takes the place of the session
+    /// or the browser: a secret's name never starts with `SWARMED_`. The devices' take the
+    /// place of any variable or secret of their names (`ANDROID_SERIAL` is `adb`'s own), so
+    /// that nothing names another device.
     fn agent_env(
         &self,
         session: &Session,
         task: &Task,
         browser: Option<&str>,
+        devices: Option<&DeviceIds>,
     ) -> Result<SecretEnv> {
         let mut env = if session.agent == CLAUDE {
             SecretEnv::default()
@@ -1677,7 +1699,9 @@ impl Core {
         if !self.is_chat(task) {
             env.0
                 .push((SESSION_ENV.to_string(), session.id.to_string()));
-            let devices = device_agents::env(&self.device_ids(task.id));
+        }
+        if let Some(ids) = devices {
+            let devices = device_agents::env(ids);
             env.0
                 .retain(|(name, _)| devices.iter().all(|(device, _)| device != name));
             env.0.extend(devices);
@@ -1689,25 +1713,44 @@ impl Core {
         Ok(env)
     }
 
-    /// Starts session `id`'s agent again with the variables it has now, in place of those it
-    /// was started with, if it runs here: at once if it is between turns, else when its turn is
-    /// over (`Restart::Environment`). For the session that asked for a repository's secret
-    /// once the user kept or removed it: a process takes its variables only when it starts.
+    /// Starts session `id`'s agent again, if it runs here, with the variables, MCP servers and
+    /// guidance a start works out now ([`Core::worked_out`]) in place of those it was started
+    /// with: at once if it is between turns, else when its turn is over (`Restart::Renewed`).
+    /// For the session that asked for a repository's secret once the user kept or removed it,
+    /// and for a task's sessions once one of its devices is made, made again or moved, which
+    /// the variables, the simulator servers and the guidance name (`devices/agents.rs`): a
+    /// process takes them only when it starts.
     pub(crate) fn restart_with_new_environment(&self, id: i64) {
-        if !self.live.is_running(id) {
+        // The sign-in it runs with, which says whose Claude Code files are read.
+        let Some(auth) = self.live.auth_of(id) else {
             return;
-        }
+        };
         let Ok(session) = self.session(id) else {
             return;
         };
         let status = session.status;
-        let env = self.task_of(&session).and_then(|task| {
-            // The address it runs with: it already has one, so none is made here.
-            let browser = self.browser_address(session.id, task.id);
-            self.agent_env(&session, &task, browser.as_deref())
+        let renewed = self.task_of(&session).and_then(|task| {
+            let spool = self.paths.view_spool(id);
+            self.worked_out(session, task, &spool, auth)
         });
-        let restart = env.map_or(Restart::Afresh, Restart::Environment);
+        let restart = renewed.map_or(Restart::Afresh, |worked| {
+            Restart::Renewed(Renewed::from(worked))
+        });
         self.live.restart_when_idle(id, status, restart);
+    }
+
+    /// The ids of the task's devices the agent of session `id` was started with, if it runs
+    /// here in a task, which a chat is not.
+    pub(crate) fn devices_started_with(&self, id: i64) -> Option<DeviceIds> {
+        self.live.devices_started_with(id)
+    }
+
+    /// The ids of the task's devices the agent of session `id` names: those it was started
+    /// with, or those it is to be started again with once its turn is over. `None` if it does
+    /// not run here, runs in a chat, or is to start afresh, through everything a start works
+    /// out.
+    pub(crate) fn devices_known(&self, id: i64) -> Option<DeviceIds> {
+        self.live.devices_known(id)
     }
 
     /// The folder for what the agent of session `id` is handed as a file.
@@ -2706,6 +2749,13 @@ struct Run {
     /// Which repolore its agent was started with: one other than the built-in keeps the old
     /// server running (`builtin_mcp.rs`).
     repolore: RepoloreUse,
+    /// The sign-in its agent was started with, for working out a start anew
+    /// ([`Core::restart_with_new_environment`]). Its `Debug` never prints a key.
+    auth: Auth,
+    /// The ids of the task's devices its agent was started with; `None` in a chat. Another
+    /// Swarmed or the command line may make or move a device: what differs from these is what
+    /// it has not heard of (`devices/agents.rs`).
+    devices: Option<DeviceIds>,
     /// Tells the task following the run that the session's last site question closed
     /// ([`sites_settled`]).
     sites_settled: mpsc::UnboundedSender<()>,
@@ -2821,23 +2871,59 @@ enum Restart {
     /// Its effort, fast mode or compact window changed: a message waiting as the turn ends
     /// goes to an agent started again with the rest as it was.
     Settings,
-    /// Its variables changed (a repository's secret, `secrets.rs`): these are the ones it had
-    /// when the change was accepted, which a message waiting as the turn ends goes to an agent
-    /// started with. A secret changed in Settings or with `swarmed key` after that is not among
-    /// them until the agent's next start. Its `Debug` prints their names only.
-    Environment(SecretEnv),
-    /// Its variables changed, but could not be read: it is only stopped, and starts with the
-    /// next message through everything a start works out (`spec_for`), never with the old ones.
+    /// What a start works out changed: a repository's secret (`secrets.rs`), or one of the
+    /// task's devices (`devices/agents.rs`). These are what a start worked out when the change
+    /// came, which a message waiting as the turn ends goes to an agent started with. A secret
+    /// changed in Settings or with `swarmed key` after that is not among them until the
+    /// agent's next start.
+    Renewed(Renewed),
+    /// What a start works out changed, but could not be worked out: it is only stopped, and
+    /// starts with the next message through everything a start works out (`spec_for`), never
+    /// with the old.
     Afresh,
 }
 
 impl Restart {
-    /// What a restart already asked for and `later` come to: new variables win over new
-    /// settings, which a start with them takes too, and of two changes of variables the
-    /// later one, which was read last.
+    /// What a restart already asked for and `later` come to: a start worked out anew wins over
+    /// new settings, which it takes too, and of two starts worked out anew the later one,
+    /// which was read last.
     fn then(self, later: Self) -> Self {
         if later == Self::Settings { self } else { later }
     }
+}
+
+/// What an agent started again in place of the one running takes from a start worked out
+/// anew ([`Core::worked_out`]), where they changed: its variables, its MCP servers and
+/// Swarmed's guidance, which name the repository's secrets and the task's devices. Everything
+/// else stays as it was started with. Its `Debug` prints the variables' names only, and the
+/// servers' without what they hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Renewed {
+    env: SecretEnv,
+    mcp_servers: Vec<McpServer>,
+    guidance: Option<String>,
+    /// The ids of the task's devices these name; `None` in a chat.
+    devices: Option<DeviceIds>,
+}
+
+impl From<Worked> for Renewed {
+    fn from(worked: Worked) -> Self {
+        Self {
+            env: worked.spec.env,
+            mcp_servers: worked.spec.mcp_servers,
+            guidance: worked.spec.append_system_prompt,
+            devices: worked.devices,
+        }
+    }
+}
+
+/// Everything a session's agent is started with, as a start works it out ([`Core::worked_out`]).
+struct Worked {
+    spec: SessionSpec,
+    /// Which repolore `spec` gives it (`builtin_mcp.rs`).
+    repolore: RepoloreUse,
+    /// The ids of the task's devices `spec` names; `None` in a chat.
+    devices: Option<DeviceIds>,
 }
 
 /// The sessions whose agent is running, and the channel their events are published on.
@@ -3102,6 +3188,31 @@ impl Live {
 
     pub(crate) fn is_running(&self, id: i64) -> bool {
         self.commands().contains_key(&id)
+    }
+
+    /// The sign-in session `id`'s agent was started with, if it runs here.
+    fn auth_of(&self, id: i64) -> Option<Auth> {
+        self.commands().get(&id).map(|run| run.auth.clone())
+    }
+
+    /// The ids of the task's devices session `id`'s agent was started with, if it runs here
+    /// in a task.
+    fn devices_started_with(&self, id: i64) -> Option<DeviceIds> {
+        self.commands().get(&id)?.devices.clone()
+    }
+
+    /// The ids of the task's devices session `id`'s agent names: those it was started with, or
+    /// those of a start worked out anew that waits for its turn's end. `None` if it does not
+    /// run here, runs in a chat, or is to start afresh. The lock on the restarts is taken
+    /// under the one on the running sessions, as [`Live::restart_when_idle`] takes it.
+    fn devices_known(&self, id: i64) -> Option<DeviceIds> {
+        let commands = self.commands();
+        let run = commands.get(&id)?;
+        match lock(&self.restarts).get(&id) {
+            Some(Restart::Renewed(renewed)) => renewed.devices.clone(),
+            Some(Restart::Afresh) => None,
+            Some(Restart::Settings) | None => run.devices.clone(),
+        }
     }
 
     /// Tells session `id`'s agent, if it runs here, what of the settings `stored` reads it does
@@ -3560,6 +3671,8 @@ struct Shared {
     spec: SessionSpec,
     /// Which repolore `spec` gives the agent.
     repolore: RepoloreUse,
+    /// The ids of the task's devices `spec` names; `None` in a chat.
+    devices: Option<DeviceIds>,
     /// What has the models of the session's account read again when its agent reports a new
     /// Claude Code: only for a session on Claude Code on a subscription sign-in
     /// (`claude_models.rs`).
@@ -3651,6 +3764,8 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
         _stop: stop,
         told,
         repolore: shared.repolore,
+        auth: shared.spec.auth.clone(),
+        devices: shared.devices.clone(),
         sites_settled,
     };
     running.insert(id, run);
@@ -3678,13 +3793,16 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
 }
 
 /// Starts the session's agent again, in place of the one running, with the settings the
-/// session has now, and `env` in place of its variables if it is given. Everything else it is
-/// started with stays as it was.
-fn relaunch(shared: &Shared, id: i64, env: Option<SecretEnv>) -> Result<()> {
+/// session has now, and what `renewed` holds in place of what it was started with, if it is
+/// given. Everything else it is started with stays as it was.
+fn relaunch(shared: &Shared, id: i64, renewed: Option<Renewed>) -> Result<()> {
     let session = lock(&shared.store).session_by_id(id)?;
     let mut next = shared.clone();
-    if let Some(env) = env {
-        next.spec.env = env;
+    if let Some(renewed) = renewed {
+        next.spec.env = renewed.env;
+        next.spec.mcp_servers = renewed.mcp_servers;
+        next.spec.append_system_prompt = renewed.guidance;
+        next.devices = renewed.devices;
     }
     next.spec.model = session.model;
     next.spec.supervision = session.supervision;
@@ -4043,19 +4161,20 @@ fn sites_settled(shared: &Shared, id: i64) {
 /// now over, so that it starts again with them. With nothing to send, it starts with the next
 /// message, through everything a start works out. A message waiting in the queue that is sent
 /// as this turn ends is to be answered with what the user wants now: the agent is started
-/// again here, before the message goes, with the variables `why` holds if it holds any. An
-/// agent whose new variables could not be read is only stopped, and the message waits.
+/// again here, before the message goes, with the variables, servers and guidance `why` holds
+/// if it holds any. An agent whose start could not be worked out anew is only stopped, and
+/// the message waits.
 fn restart(shared: &Shared, id: i64, sends: bool, why: Restart) {
     let waiting = sends && shared.live.queues.is_waiting(id);
-    let env = match why {
+    let renewed = match why {
         Restart::Settings => None,
-        Restart::Environment(env) => Some(env),
+        Restart::Renewed(renewed) => Some(renewed),
         Restart::Afresh => {
             shared.live.stop(id);
             return;
         }
     };
-    if !(waiting && relaunch(shared, id, env).is_ok()) {
+    if !(waiting && relaunch(shared, id, renewed).is_ok()) {
         shared.live.stop(id);
     }
 }
@@ -4120,11 +4239,21 @@ mod tests {
         assert!(!dropped_when_late(&report));
     }
 
+    /// A start worked out anew whose variables are `env`.
+    fn renewed(env: SecretEnv) -> Restart {
+        Restart::Renewed(Renewed {
+            env,
+            mcp_servers: vec![],
+            guidance: Some("# The task's devices".into()),
+            devices: Some(DeviceIds::default()),
+        })
+    }
+
     #[test]
     fn a_restart_kept_for_a_turn_s_end_goes_with_an_agent_that_went_before_it() {
         let live = Live::default();
         let env = SecretEnv(vec![("KEY".into(), "made up".into())]);
-        lock(&live.restarts).insert(7, Restart::Environment(env));
+        lock(&live.restarts).insert(7, renewed(env));
         lock(&live.restarts).insert(8, Restart::Settings);
         live.forget(7, 1);
         let kept: Vec<i64> = lock(&live.restarts).keys().copied().collect();
@@ -4132,10 +4261,10 @@ mod tests {
     }
 
     #[test]
-    fn new_variables_win_over_new_settings_and_the_later_variables_over_the_earlier() {
+    fn a_start_worked_out_anew_wins_over_new_settings_and_the_later_over_the_earlier() {
         let env = |value: &str| SecretEnv(vec![("KEY".into(), value.into())]);
-        let first = Restart::Environment(env("one"));
-        let second = Restart::Environment(env("two"));
+        let first = renewed(env("one"));
+        let second = renewed(env("two"));
         assert_eq!(Restart::Settings.then(Restart::Settings), Restart::Settings);
         assert_eq!(Restart::Settings.then(first.clone()), first);
         assert_eq!(first.clone().then(Restart::Settings), first);
@@ -4158,10 +4287,9 @@ mod tests {
         assert!(!live.was_sent(7, "hello"));
     }
 
-    #[test]
-    fn a_message_heard_is_recorded_as_typed_whatever_was_told_before_it() {
-        let live = Live::default();
-        let (commands, _agent) = mpsc::unbounded_channel();
+    /// A run started with `devices`, and what its agent is told.
+    fn run_with(devices: Option<DeviceIds>) -> (Run, mpsc::UnboundedReceiver<AgentCommand>) {
+        let (commands, agent) = mpsc::unbounded_channel();
         let (stop, _stopped) = oneshot::channel();
         let run = Run {
             number: 1,
@@ -4169,8 +4297,50 @@ mod tests {
             _stop: stop,
             told: SessionSettings::default(),
             repolore: RepoloreUse::None,
+            auth: Auth::Subscription,
+            devices,
             sites_settled: mpsc::unbounded_channel().0,
         };
+        (run, agent)
+    }
+
+    #[test]
+    fn an_agent_names_the_devices_it_started_with_or_those_it_is_to_start_again_with() {
+        let live = Live::default();
+        let ids = |ios: &str| DeviceIds {
+            ios: Some(ios.into()),
+            android: None,
+        };
+        assert_eq!(live.devices_known(7), None, "not running here");
+        live.commands().insert(7, run_with(Some(ids("old"))).0);
+        live.commands().insert(8, run_with(None).0);
+        assert_eq!(live.devices_known(7), Some(ids("old")));
+        assert_eq!(live.devices_known(8), None, "a chat names none");
+
+        lock(&live.restarts).insert(7, Restart::Settings);
+        assert_eq!(live.devices_known(7), Some(ids("old")));
+        let anew = Renewed {
+            env: SecretEnv::default(),
+            mcp_servers: vec![],
+            guidance: None,
+            devices: Some(ids("new")),
+        };
+        lock(&live.restarts).insert(7, Restart::Renewed(anew));
+        assert_eq!(live.devices_known(7), Some(ids("new")));
+        // What it was started with stays until it is started again.
+        assert_eq!(live.devices_started_with(7), Some(ids("old")));
+        lock(&live.restarts).insert(7, Restart::Afresh);
+        assert_eq!(
+            live.devices_known(7),
+            None,
+            "it starts with what holds then"
+        );
+    }
+
+    #[test]
+    fn a_message_heard_is_recorded_as_typed_whatever_was_told_before_it() {
+        let live = Live::default();
+        let (run, _agent) = run_with(None);
         live.commands().insert(7, run);
         let told = |sent: &str, typed: &str, from_session: Option<i64>| Told {
             sent: sent.to_string(),
