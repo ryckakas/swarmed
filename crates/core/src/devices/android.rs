@@ -7,10 +7,13 @@
 //!   holds placeholders the emulator fills from the `.ini`'s name (`avd.id=<build>`). The
 //!   task's `.ini` is the picked one's with its own folder, and a `path.rel` that names no
 //!   other AVD's. Its `config.ini` is the picked one's as it is, but for its id and shown name
-//!   where it has them (Android Studio writes them, `avdmanager` does not), and without any
-//!   line naming a file in the picked one's folder, such as an SD card's image, which the
-//!   task's would write into. The emulator makes the rest of the folder (its data, its
-//!   snapshots) as it first boots.
+//!   where it has them (Android Studio writes them, `avdmanager` does not), without any line
+//!   naming a file in the picked one's folder, such as an SD card's image, which the task's
+//!   would write into, and with `hw.keyboard=yes`, also for one copied before, at its next
+//!   start: Android Studio makes a phone without a hardware keyboard, and on Android 10 and
+//!   later such an emulator drops every letter it is sent, from the Device pane or from the
+//!   Mac's keyboard in its window (`avd.rs`). The emulator makes the rest of the folder (its
+//!   data, its snapshots) as it first boots.
 //! - **Started** with `-no-metrics`, which a future emulator will otherwise ask about and wait
 //!   for, and with `-no-snapshot` unless the `android_quick_boot` setting is on (what that
 //!   changes is said there). Before a start without, the snapshot a quick-booted one saved is
@@ -72,7 +75,7 @@ use crate::error::{Error, Result};
 use crate::settings::{AndroidDisplay, Settings};
 use crate::store::Task;
 use crate::{Core, stacks};
-use avd::{copy_avd, plain_name};
+use avd::{copy_avd, keyboard_on, plain_name};
 use discovery::Discovery;
 pub(in crate::devices) use discovery::Endpoint;
 use ports::{answers_on_ipv6, grpc_port, port_for, scattered};
@@ -533,6 +536,8 @@ impl Core {
             self.emulator_made(task, &settings, &avds).map_err(refuse)?;
         }
         let folder = avd_folder(&avds, task.id);
+        // One copied before Swarmed gave a task's AVD a keyboard gets it now (`avd.rs`).
+        keyboard_on(&folder).map_err(refuse)?;
         let display = settings.android_display;
         let shown_otherwise = records::last_display(&self.paths, task.id) != display;
         if !settings.android_quick_boot || shown_otherwise {

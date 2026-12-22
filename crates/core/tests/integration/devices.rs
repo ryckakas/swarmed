@@ -22,10 +22,11 @@ use crate::common::{self, core_with_project, fixture, turn};
 const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
 const PICKED_AVD: &str = "Pixel_9_API_37.2";
 /// The picked AVD's `config.ini` as `avdmanager` writes it: no absolute path, and placeholders
-/// the emulator fills from the `.ini`'s name.
+/// the emulator fills from the `.ini`'s name; and no hardware keyboard, as Android Studio makes
+/// a phone.
 const PICKED_CONFIG: &str = "PlayStore.enabled=false\nabi.type=arm64-v8a\navd.id=<build>\n\
                              avd.ini.encoding=UTF-8\navd.name=<build>\n\
-                             disk.dataPartition.path=<temp>\nhw.ramSize=4096\n\
+                             disk.dataPartition.path=<temp>\nhw.keyboard=no\nhw.ramSize=4096\n\
                              image.sysdir.1=system-images/android-37.2/google_apis/arm64-v8a/\n\
                              target=android-37.2\n";
 const IOS: DevicePlatform = DevicePlatform::Ios;
@@ -636,7 +637,16 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     );
     assert!(ini.contains(&format!("path.rel=avd/{id}.avd\n")), "{ini}");
     let config = std::fs::read_to_string(folder.join("config.ini")).expect("copied");
-    assert_eq!(config, PICKED_CONFIG, "copied as it is");
+    assert_eq!(
+        config,
+        PICKED_CONFIG.replace("hw.keyboard=no", "hw.keyboard=yes"),
+        "copied as it is, but for a keyboard to type with"
+    );
+    assert_eq!(
+        picked_config(&kit),
+        PICKED_CONFIG,
+        "the user's own, untouched"
+    );
     let started = started(&kit);
     assert_eq!(started.len(), 1);
     assert_eq!(started[0]["avd"], id.as_str());
@@ -699,6 +709,45 @@ async fn an_emulator_runs_an_avd_of_the_tasks_own_on_a_port_of_its_own() {
     let adb = adb_calls(&kit);
     assert!(adb.contains(&told_to_close(&serial)), "{adb:?}");
     assert!(!core.device_state(task, ANDROID).expect("reads").running);
+}
+
+/// The `config.ini` of the user's own AVD, the picked one.
+fn picked_config(kit: &Kit) -> String {
+    let folder = kit.avds.join(format!("{PICKED_AVD}.avd"));
+    std::fs::read_to_string(folder.join("config.ini")).expect("the user's")
+}
+
+#[tokio::test]
+async fn a_tasks_avd_copied_before_it_had_a_keyboard_is_given_one_at_its_next_start() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let _ends = ends_emulators(&kit);
+    let core = core_on(&fx, &kit).await;
+    let task = task_called(&core, "one").await;
+    open(&core, task, ANDROID).await.expect("opens");
+    core.device_stop(task, ANDROID).await.expect("stops");
+    // As a Swarmed before the keyboard copied it: the picked one's as it is.
+    let config = fx
+        .paths
+        .device(task)
+        .join(format!("android/avd/swarmed_{task}.avd/config.ini"));
+    std::fs::write(&config, PICKED_CONFIG).expect("test setup");
+
+    open(&core, task, ANDROID).await.expect("opens");
+    let written = std::fs::read_to_string(&config).expect("reads");
+    assert!(written.contains("\nhw.keyboard=yes\n"), "{written}");
+    assert!(!written.contains("hw.keyboard=no"), "{written}");
+    assert_eq!(written.matches("hw.keyboard").count(), 1, "{written}");
+    assert_eq!(
+        picked_config(&kit),
+        PICKED_CONFIG,
+        "the user's own, untouched"
+    );
+    core.device_stop(task, ANDROID).await.expect("stops");
+    open(&core, task, ANDROID).await.expect("opens");
+    let again = std::fs::read_to_string(&config).expect("reads");
+    assert_eq!(again, written, "as it was");
+    core.device_stop(task, ANDROID).await.expect("stops");
 }
 
 #[tokio::test]

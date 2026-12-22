@@ -1,7 +1,20 @@
 //! The task's own Android virtual device, made from the picked one's two files (`android.rs`
 //! says what they hold and why only they are copied).
+//!
+//! - **It has a hardware keyboard** (`hw.keyboard=yes`), whatever the picked one says. Android
+//!   Studio makes a phone with `hw.keyboard=no`, and on Android 10 (API 29) and later an
+//!   emulator without one drops every key it is sent but Home, Back, Power, the app switcher
+//!   and the volume: neither the Device pane, over the emulator's gRPC, nor the Mac's keyboard
+//!   in its window could type a letter into it. With one, Android hides its soft keyboard by
+//!   default, which suits both. Written as the AVD is copied, and made sure of at each start
+//!   for one copied before ([`keyboard_on`]): its `config.ini` is written again only where it
+//!   says otherwise. The user's own AVD is never touched.
 
 use std::path::{Path, PathBuf};
+
+/// The line of a task's AVD's `config.ini` that lets its emulator take every key it is sent
+/// (see the module's doc).
+const KEYBOARD: &str = "hw.keyboard=yes";
 
 /// Whether `name` can be an AVD's: letters, digits, `.`, `_` and `-`, not starting with a dot.
 pub(super) fn plain_name(name: &str) -> bool {
@@ -10,6 +23,11 @@ pub(super) fn plain_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// The key a line of an AVD's `.ini` or `config.ini` sets, if it sets one.
+fn key_of(line: &str) -> Option<&str> {
+    line.split_once('=').map(|(key, _)| key.trim())
 }
 
 /// The value of `key` in an AVD's `.ini` or `config.ini`.
@@ -77,8 +95,8 @@ fn ini_for(picked: &str, folder: &Path, id: &str) -> String {
 }
 
 /// The `config.ini` of the AVD `id`, from the picked one's, whose folder is `picked_folder`:
-/// the same, but for its own id and shown name where it has them, and without any line that
-/// names a file in the picked one's folder.
+/// the same, but for its own id and shown name where it has them, without any line that names
+/// a file in the picked one's folder, and with a hardware keyboard ([`with_keyboard`]).
 fn config_for(picked: &str, picked_folder: &Path, id: &str, display: &str) -> String {
     let theirs = picked_folder.to_string_lossy();
     let own = |line: &str| -> Option<String> {
@@ -93,7 +111,41 @@ fn config_for(picked: &str, picked_folder: &Path, id: &str, display: &str) -> St
         }
     };
     let lines: Vec<String> = picked.lines().filter_map(own).collect();
+    with_keyboard(&(lines.join("\n") + "\n"))
+}
+
+/// `config` with a hardware keyboard: [`KEYBOARD`] in place of its first `hw.keyboard` line,
+/// any other left out, or last where it has none.
+fn with_keyboard(config: &str) -> String {
+    let mut lines = Vec::new();
+    let mut said = false;
+    for line in config.lines() {
+        if key_of(line) != Some("hw.keyboard") {
+            lines.push(line);
+        } else if !said {
+            lines.push(KEYBOARD);
+            said = true;
+        }
+    }
+    if !said {
+        lines.push(KEYBOARD);
+    }
     lines.join("\n") + "\n"
+}
+
+/// Makes sure the task's AVD in `folder` has a hardware keyboard, for one copied before Swarmed
+/// gave it one: its `config.ini` is written again only where it says otherwise.
+pub(super) fn keyboard_on(folder: &Path) -> Result<(), String> {
+    let path = folder.join("config.ini");
+    let failed = |error: std::io::Error| {
+        format!("its virtual device could not be given a keyboard to type with: {error}")
+    };
+    let config = std::fs::read_to_string(&path).map_err(failed)?;
+    let keyed = with_keyboard(&config);
+    if keyed == config {
+        return Ok(());
+    }
+    std::fs::write(&path, keyed).map_err(failed)
 }
 
 #[cfg(test)]
@@ -113,16 +165,19 @@ mod tests {
         let display = "demo/one (Swarmed)";
         assert_eq!(
             config_for(config, picked_folder, "swarmed_7", display),
-            config,
-            "the same, byte for byte"
+            format!("{config}hw.keyboard=yes\n"),
+            "the same, byte for byte, but for a keyboard"
         );
-        // As Android Studio writes them: its own id and name, and perhaps a card of its own.
-        let studio = "AvdId=Pixel_9\nhw.ramSize=4096\navd.ini.displayname=Pixel 9\n\
+        // As Android Studio writes them: its own id and name, no keyboard, and perhaps a card of
+        // its own.
+        let studio = "AvdId=Pixel_9\nhw.keyboard=no\nhw.ramSize=4096\n\
+                      avd.ini.displayname=Pixel 9\n\
                       sdcard.path=/Users/a/.android/avd/Pixel_9_API_37.2.avd/sdcard.img\n";
         let own = config_for(studio, picked_folder, "swarmed_7", display);
         assert_eq!(
             own,
-            "AvdId=swarmed_7\nhw.ramSize=4096\navd.ini.displayname=demo/one (Swarmed)\n"
+            "AvdId=swarmed_7\nhw.keyboard=yes\nhw.ramSize=4096\n\
+             avd.ini.displayname=demo/one (Swarmed)\n"
         );
 
         let ini = "avd.ini.encoding=UTF-8\npath=/Users/a/.android/avd/Pixel_9_API_37.2.avd\n\
@@ -133,6 +188,38 @@ mod tests {
             "avd.ini.encoding=UTF-8\npath=/data/devices/7/android/avd/swarmed_7.avd\n\
              path.rel=avd/swarmed_7.avd\ntarget=android-37.2\n"
         );
+    }
+
+    #[test]
+    fn a_tasks_avd_has_a_keyboard_written_once_and_left_as_it_is_since() {
+        assert_eq!(with_keyboard("a=1\n"), "a=1\nhw.keyboard=yes\n");
+        assert_eq!(
+            with_keyboard("a=1\nhw.keyboard = no\nb=2\nhw.keyboard=no\n"),
+            "a=1\nhw.keyboard=yes\nb=2\n",
+            "in place of the first, once"
+        );
+        let keyed = "a=1\nhw.keyboard=yes\n";
+        assert_eq!(with_keyboard(keyed), keyed);
+        assert_eq!(with_keyboard(""), "hw.keyboard=yes\n");
+
+        // A task's AVD copied before: given one at its next start, then left alone.
+        let folder = tempfile::tempdir().expect("a folder");
+        let config = folder.path().join("config.ini");
+        std::fs::write(&config, "hw.keyboard=no\nhw.ramSize=4096\n").expect("writes");
+        keyboard_on(folder.path()).expect("given one");
+        let written = std::fs::read_to_string(&config).expect("reads");
+        assert_eq!(written, "hw.keyboard=yes\nhw.ramSize=4096\n");
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let file = std::fs::File::options()
+            .write(true)
+            .open(&config)
+            .expect("opens");
+        file.set_modified(long_ago).expect("dates it");
+        keyboard_on(folder.path()).expect("has one");
+        let modified = config.metadata().and_then(|meta| meta.modified());
+        assert_eq!(modified.expect("dated"), long_ago, "not written again");
+        let gone = folder.path().join("gone");
+        assert!(keyboard_on(&gone).is_err(), "no settings to give it one in");
     }
 
     #[test]
