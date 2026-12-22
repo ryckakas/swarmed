@@ -5030,6 +5030,39 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
 }
 
 #[test]
+fn the_ui_can_ask_for_a_tasks_emulator_in_the_device_pane_and_drive_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let task_id = app.ok("overview", json!({}))[0]["tasks"][0]["id"].clone();
+    let viewport = json!({ "width": 412, "height": 915, "scale": 2.0 });
+    let finger = json!({ "id": 0, "x": 0.5, "y": 0.5, "down": true });
+    let key = json!({ "key": "GoHome", "down": true });
+    let wheel = json!({ "x": 0.5, "y": 0.5, "dx": 0.0, "dy": 0.1 });
+    // Each as `tauri.ts` sends it: refused for what it says, not for its arguments.
+    let calls = [
+        (
+            "device_show",
+            json!({ "taskId": task_id, "viewport": viewport }),
+        ),
+        (
+            "device_touch",
+            json!({ "taskId": task_id, "input": finger }),
+        ),
+        ("device_key", json!({ "taskId": task_id, "input": key })),
+        ("device_text", json!({ "taskId": task_id, "text": "hi" })),
+        ("device_wheel", json!({ "taskId": task_id, "input": wheel })),
+    ];
+    for (command, arguments) in calls {
+        let refused = app.invoke(command, arguments).expect_err("it does not run");
+        assert!(says(&refused, "it does not run"), "{command}: {refused}");
+    }
+    let hidden = app.ok("device_hide", json!({ "taskId": task_id }));
+    assert_eq!(hidden, Value::Null);
+}
+
+#[test]
 fn sites_are_listed_kept_and_removed_and_an_answer_to_no_question_is_refused() {
     let app = app();
     assert_eq!(app.ok("browser_sites", json!({})), json!([]));
