@@ -537,13 +537,25 @@ async fn driven_by_the_wheel(core: &Core, grpc: &mut Grpc, task: i64) {
         .expect("sent");
     assert_eq!(grpc.next().await, touched(540, 600, 0, false));
 
-    // Past it, the wheel's finger presses where the scroll started, is dragged by all of it,
-    // and lifts once the wheel is still.
+    // Past it, the wheel's finger presses where the scroll started and moves just past the
+    // slop, where a list takes it over, then a moment later on by all of the scroll, 240
+    // pixels, and lifts once the wheel is still.
     let wheel = DeviceWheel { dy: 0.1, ..short };
     core.device_wheel(task, &wheel).expect("sent");
     assert_eq!(grpc.next().await, touched(540, 1200, 9, true));
-    assert_eq!(grpc.next().await, touched(540, 960, 9, true));
-    assert_eq!(grpc.next().await, touched(540, 960, 9, false));
+    let gripped = grpc.next().await;
+    assert!(wheel_at(&gripped, 1147..=1148, true), "{gripped:?}");
+    let moved = grpc.next().await;
+    assert!(wheel_at(&moved, 907..=908, true), "{moved:?}");
+    let lifted = grpc.next().await;
+    assert!(wheel_at(&lifted, 907..=908, false), "{lifted:?}");
+}
+
+/// Whether `heard` is the wheel's finger, in the middle across and `ys` down: 52.5 pixels, the
+/// slop at 420 dpi, rounds either way.
+fn wheel_at(heard: &Heard, ys: std::ops::RangeInclusive<u64>, down: bool) -> bool {
+    matches!(heard, Heard::Touch { x: 540, y, slot: 9, pressure }
+        if ys.contains(y) && (*pressure > 0) == down)
 }
 
 async fn hidden_and_stopped(core: &Core, grpc: &mut Grpc, task: i64) {

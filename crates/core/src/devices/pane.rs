@@ -27,8 +27,11 @@
 //!   DOM's sign, drag a finger on [`WHEEL_SLOT`] against them, lifted once the wheel has been
 //!   still for [`WHEEL_LIFT`], by when Android takes the finger as stopped: no fling. A scroll is
 //!   added up until it goes past Android's touch slop with a margin ([`WHEEL_SLOP`], by the
-//!   panel's `hw.lcd.density`), then the finger presses where it started and moves by all of it
-//!   at once, so that a drag never taps; a scroll that never goes that far is dropped. The
+//!   panel's `hw.lcd.density`), so that a drag never taps; a scroll that never goes that far is
+//!   dropped. Then the finger presses where the scroll started and moves just past the slop,
+//!   and only [`GRIP`] later on by all of the scroll: a list takes a finger over on the move that
+//!   goes past its slop and scrolls nothing for that move, so a finger pressed and moved by all
+//!   of it at once, as one notch of a mouse's wheel is, would scroll nothing. The
 //!   finger presses and moves only [`EDGE`] or more from the picture's edges, where gesture
 //!   navigation and the status bar would take it; a scroll that would take it nearer lifts it
 //!   there, and the scroll goes on with the finger pressed again where the pointer is.
@@ -86,6 +89,11 @@ const WHEEL_SLOT: u8 = 9;
 
 /// How long after the wheel's last turn its finger lifts.
 const WHEEL_LIFT: Duration = Duration::from_millis(150);
+
+/// How long the wheel's finger stays just past the slop before it moves on: a few of the
+/// screen's frames, so that the move a list takes the finger over on and the moves that scroll
+/// it reach the app apart, and not as one.
+const GRIP: Duration = Duration::from_millis(50);
 
 /// How far a scroll goes, in density-independent pixels, before the wheel's finger presses:
 /// past Android's touch slop of 8, with a margin, so that the drag never taps.
@@ -283,8 +291,11 @@ impl std::fmt::Debug for Pane {
 struct Wheel {
     /// A scroll too short yet for the finger to press.
     gathered: Option<DeviceWheel>,
-    /// Where it is, as fractions of the picture, while it is down.
+    /// Where it is, as fractions of the picture, while it is down; while it grips, where it goes
+    /// once the grip is over.
     at: Option<(f64, f64)>,
+    /// Pressed and moved just past the slop, it waits there for [`GRIP`].
+    gripping: bool,
     /// How many turns it was given: a lift due after an earlier one is not made.
     turns: u64,
 }
@@ -294,8 +305,11 @@ struct Wheel {
 enum Turned {
     /// Nothing yet: the scroll is still within the slop.
     Gathering,
-    /// The finger presses at the first and moves to the second at once.
+    /// The finger presses at the first and moves at once to the second, just past the slop,
+    /// where it grips: it goes on only once [`GRIP`] is over.
     Pressed((f64, f64), (f64, f64)),
+    /// The finger grips: where it goes once the grip is over has moved, and nothing is sent.
+    Held,
     /// The finger, down, moves there.
     Moved((f64, f64)),
     /// The finger moves there, as near an edge as it may go, and lifts.
@@ -315,6 +329,13 @@ impl Room {
     /// Whether a scroll of `dx` and `dy` goes past [`WHEEL_SLOP`].
     fn beyond(self, dx: f64, dy: f64) -> bool {
         (dx * self.sides.0).hypot(dy * self.sides.1) > WHEEL_SLOP * self.dp
+    }
+
+    /// `from` moved against a scroll of `dx` and `dy` by [`WHEEL_SLOP`], for a scroll
+    /// [`Room::beyond`] it: as far as a finger goes before a list takes it over.
+    fn past_slop(self, from: (f64, f64), dx: f64, dy: f64) -> (f64, f64) {
+        let along = WHEEL_SLOP * self.dp / (dx * self.sides.0).hypot(dy * self.sides.1);
+        (from.0 - dx * along, from.1 - dy * along)
     }
 
     /// `point` kept [`EDGE`] from the picture's edges, and whether it had to be moved there.
@@ -345,8 +366,14 @@ impl Wheel {
     /// pressed only once the scroll goes past the slop, and lifted where `room` ends.
     fn turned(&mut self, input: &DeviceWheel, room: Room) -> Turned {
         self.turns += 1;
-        if let Some(at) = self.at {
-            return self.dragged(at, input, room);
+        match self.at {
+            // Kept from the edges rather than lifted: the move past the slop has yet to land.
+            Some(at) if self.gripping => {
+                self.at = Some(room.inside((at.0 - input.dx, at.1 - input.dy)).0);
+                return Turned::Held;
+            }
+            Some(at) => return self.dragged(at, input, room),
+            None => {}
         }
         let was = self.gathered.take().unwrap_or(DeviceWheel {
             dx: 0.0,
@@ -363,9 +390,18 @@ impl Wheel {
             return Turned::Gathering;
         }
         let (from, _) = room.inside((total.x, total.y));
-        let (to, _) = room.inside((from.0 - total.dx, from.1 - total.dy));
+        let (grip, _) = room.inside(room.past_slop(from, total.dx, total.dy));
+        // On by all of the scroll from there: the move to the grip scrolls nothing.
+        let (to, _) = room.inside((grip.0 - total.dx, grip.1 - total.dy));
         self.at = Some(to);
-        Turned::Pressed(from, to)
+        self.gripping = true;
+        Turned::Pressed(from, grip)
+    }
+
+    /// The grip is over: where the finger, still down, goes now.
+    fn gripped(&mut self) -> Option<(f64, f64)> {
+        let gripping = std::mem::take(&mut self.gripping);
+        self.at.filter(|_| gripping)
     }
 
     /// The finger, down at `at`, dragged by a turn: lifted where `room` ends.
@@ -382,6 +418,7 @@ impl Wheel {
     /// The scroll is over: what was gathered is dropped, and where the finger is, if it is down.
     fn ended(&mut self) -> Option<(f64, f64)> {
         self.gathered = None;
+        self.gripping = false;
         self.at.take()
     }
 }
@@ -471,13 +508,16 @@ impl Core {
         let finger =
             |(x, y): (f64, f64), down| proto::touch_event(pane.touch(WHEEL_SLOT, x, y, down));
         let sent: &[_] = match turned {
-            Turned::Gathering => &[],
-            Turned::Pressed(from, to) => &[(from, true), (to, true)],
+            Turned::Gathering | Turned::Held => &[],
+            Turned::Pressed(from, grip) => &[(from, true), (grip, true)],
             Turned::Moved(to) => &[(to, true)],
             Turned::Lifted(to) => &[(to, true), (to, false)],
         };
         for &(at, down) in sent {
             self.pane_send(task_id, &pane, &finger(at, down))?;
+        }
+        if matches!(turned, Turned::Pressed(..)) {
+            drop(pane.runtime.spawn(wheel_grip(Arc::clone(&pane))));
         }
         Ok(())
     }
@@ -634,6 +674,18 @@ impl Pane {
         let sent = open.send(event);
         *input = Some(open);
         sent
+    }
+}
+
+/// Moves the wheel's finger on from just past the slop once [`GRIP`] is over, by all the scroll
+/// since it pressed.
+async fn wheel_grip(pane: Arc<Pane>) {
+    tokio::time::sleep(GRIP).await;
+    let mut wheel = lock(&pane.wheel);
+    if let Some((x, y)) = wheel.gripped() {
+        // Sent before the wheel is let go of, so that a turn after it is sent after it too.
+        let on = pane.touch(WHEEL_SLOT, x, y, true);
+        pane.send(&proto::touch_event(on)).ok();
     }
 }
 
@@ -899,22 +951,29 @@ mod tests {
         let mut wheel = Wheel::default();
         assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
         assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
-        // Elsewhere, the scroll goes on from where it started.
+        // Elsewhere, the scroll goes on from where it started: pressed there, the finger moves
+        // just past the slop, 50 pixels up, where a list takes it over.
         let elsewhere = DeviceWheel {
             x: 0.3,
             y: 0.3,
             ..scroll
         };
-        let Turned::Pressed(from, to) = wheel.turned(&elsewhere, ROOM) else {
+        let Turned::Pressed(from, grip) = wheel.turned(&elsewhere, ROOM) else {
             panic!("pressed past the slop");
         };
         assert_eq!(from, (0.5, 0.6));
-        assert!((to.1 - 0.57).abs() < 1e-9, "dragged by all of it: {to:?}");
+        assert!((grip.1 - 0.575).abs() < 1e-9, "{grip:?}");
+        // While it grips, a turn sends nothing; once the grip is over, the finger goes on by
+        // all of the scroll, the 60 pixels gathered and the 20 since.
+        assert_eq!(wheel.turned(&scroll, ROOM), Turned::Held);
+        let gripped = wheel.gripped().expect("down");
+        assert!((gripped.1 - 0.535).abs() < 1e-9, "{gripped:?}");
+        assert_eq!(wheel.gripped(), None, "once");
         let Turned::Moved(to) = wheel.turned(&scroll, ROOM) else {
             panic!("moved while down");
         };
-        assert!((to.1 - 0.56).abs() < 1e-9, "{to:?}");
-        assert_eq!(wheel.turns, 4);
+        assert!((to.1 - 0.525).abs() < 1e-9, "{to:?}");
+        assert_eq!(wheel.turns, 5);
         assert!(wheel.ended().is_some(), "lifted where it was dragged to");
         // A scroll too short to press is dropped as it ends, and the next starts afresh.
         assert_eq!(wheel.turned(&scroll, ROOM), Turned::Gathering);
@@ -933,16 +992,20 @@ mod tests {
             dy: 0.1,
         };
         let mut wheel = Wheel::default();
-        let Turned::Pressed(from, to) = wheel.turned(&up, ROOM) else {
+        let Turned::Pressed(from, grip) = wheel.turned(&up, ROOM) else {
             panic!("pressed past the slop");
         };
         assert!(
             (from.0 - 0.16).abs() < 1e-9 && (from.1 - 0.92).abs() < 1e-9,
             "{from:?}"
         );
-        assert!((to.1 - 0.82).abs() < 1e-9, "{to:?}");
-        // Dragged on to the top's edge, it lifts there, and the next turn gathers afresh.
+        assert!((grip.1 - 0.895).abs() < 1e-9, "{grip:?}");
+        // While it grips, a turn past the top's edge keeps it off the edge, down.
         let long = DeviceWheel { dy: 0.8, ..up };
+        assert_eq!(wheel.turned(&long, ROOM), Turned::Held);
+        let gripped = wheel.gripped().expect("down");
+        assert!((gripped.1 - 0.08).abs() < 1e-9, "{gripped:?}");
+        // Dragged on past the top's edge, it lifts there, and the next turn gathers afresh.
         let Turned::Lifted(at) = wheel.turned(&long, ROOM) else {
             panic!("lifted at the edge");
         };
@@ -955,6 +1018,7 @@ mod tests {
         // What is not a number lifts the finger rather than sending it to a corner.
         let mut wheel = Wheel::default();
         assert!(matches!(wheel.turned(&up, ROOM), Turned::Pressed(..)));
+        assert!(wheel.gripped().is_some());
         let wild = DeviceWheel { dy: f64::NAN, ..up };
         assert!(matches!(wheel.turned(&wild, ROOM), Turned::Lifted(..)));
     }
