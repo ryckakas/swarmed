@@ -4,15 +4,21 @@
 //! the app beside a command. To the second, a session that counts as busy and a stack it did
 //! not start are the first one's work, not leftovers. So only the first to arrive settles
 //! sessions when it starts and ends stacks it finds when it quits. It is known by a lock on a
-//! file, which the system lets go of when the process ends, however it ends. An app that
-//! arrived second takes the lock once it is free (`Core::notice_others`): from then on it ends
-//! every stack when it quits, and shows the notices of what other processes run. It also
-//! settles then what the first one left busy, as arriving first would have: the first one,
-//! opened again, finds its place taken and settles nothing. The sessions whose agent runs, here
-//! or in another Swarmed, are passed over. So is settled an action run in the background that a
-//! Swarmed that went left un-ended (`action_runs.rs`). Taking the lock is published as
+//! file, which the system lets go of when the process ends, however it ends. A front end that
+//! stays and arrived second takes the lock once it is free (`Core::notice_others`): from then on
+//! it ends every stack when it quits, and an app shows the notices of what other processes run.
+//! It also settles then what the first one left busy, as arriving first would have: the first
+//! one, opened again, finds its place taken and settles nothing. The sessions whose agent runs,
+//! here or in another Swarmed, are passed over. So is settled an action run in the background
+//! that a Swarmed that went left un-ended (`action_runs.rs`). Taking the lock is published as
 //! [`AgentEvent::TreeChanged`](crate::agent::AgentEvent::TreeChanged), so that what only the
 //! house shows, such as the menu bar's icon ([`Core::house_here`]), shows there at once.
+//!
+//! Two kinds of front end stay: the app, which [`arrive`](Core::arrive)s and shows notices, and
+//! `swarmed serve`, which [`arrive_without_window`](Core::arrive_without_window)s and shows
+//! none. Each keeps house when it is first, and takes the house once it is free. Only one that
+//! shows notices says so in the locks of the agents it runs (`elsewhere.rs`), so that an app
+//! keeping house beside `swarmed serve` shows the notices of `serve`'s agents.
 
 use std::fs::{File, TryLockError};
 use std::sync::atomic::Ordering;
@@ -21,14 +27,23 @@ use crate::error::Result;
 use crate::{Core, lock};
 
 impl Core {
-    /// Says a front end that stays, such as the app, has started: sessions left busy by a
-    /// Swarmed that ended in the middle of a turn are put back to idle, unless another Swarmed
-    /// is running on the same data, whose sessions they may be. Says how many there were.
-    /// Worktrees that removals moved aside and did not see deleted are deleted.
+    /// Says a front end that stays and shows notices, such as the app, has started: sessions
+    /// left busy by a Swarmed that ended in the middle of a turn are put back to idle, unless
+    /// another Swarmed is running on the same data, whose sessions they may be. Says how many
+    /// there were. Worktrees that removals moved aside and did not see deleted are deleted.
     pub fn arrive(&self) -> Result<usize> {
-        // A front end that stays shows notices, and says so in the locks on the sessions it
-        // runs, so that another Swarmed does not show them too.
+        // A front end that shows notices says so in the locks on the sessions it runs, so that
+        // another Swarmed does not show them too.
         self.live.shows_notices.store(true, Ordering::Relaxed);
+        self.arrive_without_window()
+    }
+
+    /// Says a front end that stays but shows no notices, such as `swarmed serve`, has started:
+    /// as [`arrive`](Core::arrive), it keeps house if it is first, settling what was left busy,
+    /// and takes the house once it is free (`Core::notice_others`). The locks of the agents it
+    /// runs do not say it shows their notices, so an app that keeps house beside it shows them.
+    pub fn arrive_without_window(&self) -> Result<usize> {
+        self.live.stays.store(true, Ordering::Relaxed);
         if self.keeps_house()? {
             self.finish_removals();
             self.sessions_settle()
@@ -38,10 +53,9 @@ impl Core {
     }
 
     /// Ends the setups, stacks, browsers and devices Swarmed leaves behind when it quits: the
-    /// setups it runs, and every stack, browser and device if this was the first Swarmed to
-    /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
-    /// repolore's page goes too, which only that first one starts, and so do the actions it
-    /// runs in the background (`action_runs.rs`), which only the one that started them holds,
+    /// setups it runs, and every stack, browser and device if this Swarmed keeps house, and
+    /// otherwise only the ones it started itself. The built-in repolore's page goes too, which
+    /// only the house starts, and so do the actions it runs in the background (`action_runs.rs`), which only the one that started them holds,
     /// and the dictation it runs (`dictation.rs`). The agents' navigations it holds fail first,
     /// which Chrome would let through once its connections go (`browser/hold.rs`).
     pub async fn leave(&self) {
@@ -79,8 +93,8 @@ impl Core {
 
     /// Whether this process keeps house now, without taking that place if nobody does: what
     /// only the house shows, such as the menu bar's icon ([`Core::menu_bar_icon_shown`]),
-    /// shows here. An app that
-    /// arrived second takes the house at a look once the first has gone, and says so with
+    /// shows here. A front end that stays and arrived second takes the house at a look once
+    /// the first has gone, and says so with
     /// [`AgentEvent::TreeChanged`](crate::agent::AgentEvent::TreeChanged)
     /// (`Core::notice_others`).
     #[must_use]

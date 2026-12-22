@@ -738,6 +738,68 @@ async fn the_app_left_over_settles_what_the_first_left_busy_and_not_what_it_runs
     assert_eq!(status(own.id), SessionStatus::Working);
 }
 
+#[tokio::test]
+async fn a_front_end_without_a_window_takes_the_house_once_it_is_free_and_settles() {
+    let fx = fixture();
+    let (app, serving) = two_cores(&fx).await;
+    app.arrive().expect("arrives");
+    // `swarmed serve`, beside the app: it waits.
+    assert_eq!(serving.arrive_without_window().expect("arrives"), 0);
+    assert!(!serving.house_here(), "the app keeps it");
+    assert!(serving.house_kept(), "kept, elsewhere");
+    let theirs = busy_session(&app).await;
+    serving.notice_others().expect("looks");
+    let status = |id: i64| serving.session(id).expect("reads").status;
+    assert_eq!(status(theirs.id), SessionStatus::Working);
+
+    // The app ends without a word: its session stays busy until the house is taken.
+    drop(app);
+    let mut bus = serving.subscribe();
+    noticed(&serving, &mut bus, tree_changed).await;
+    assert!(serving.house_here());
+    assert_eq!(status(theirs.id), SessionStatus::Idle);
+}
+
+#[tokio::test]
+async fn the_app_that_keeps_house_shows_the_notices_of_what_a_front_end_without_a_window_runs() {
+    let fx = fixture();
+    let (app, serving) = two_cores(&fx).await;
+    app.arrive().expect("arrives");
+    serving.arrive_without_window().expect("arrives");
+    let session = new_session(&app);
+    app.notice_others().expect("looks");
+    let mut bus = app.subscribe();
+    serving
+        .session_message(
+            session.id,
+            "run: ls",
+            &Attached::default(),
+            Auth::Subscription,
+        )
+        .expect("sends");
+    let seen = noticed(&app, &mut bus, |event| {
+        matches!(event.event, AgentEvent::PermissionRequest { .. })
+    })
+    .await;
+    // The lock on the session's run does not say that `serve` shows its notices itself.
+    let lock = fx
+        .paths
+        .data_dir
+        .join("run/sessions")
+        .join(format!("{}.lock", session.id));
+    let said = std::fs::read_to_string(lock).expect("reads the lock");
+    assert!(
+        !said.lines().any(|line| line == "shows notices"),
+        "{said:?}"
+    );
+    let asked = seen
+        .iter()
+        .find(|event| matches!(event.event, AgentEvent::PermissionRequest { .. }))
+        .expect("the request");
+    let notice = app.notice_for(asked).expect("reads");
+    assert!(notice.is_some(), "the app shows it");
+}
+
 /// What session `id`'s agent says it runs on, asked of `core` between turns.
 async fn runs_on(core: &Core, id: i64) -> String {
     let mut bus = core.subscribe();

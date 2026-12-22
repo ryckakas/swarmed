@@ -37,8 +37,9 @@
 //!   (`Network.setBypassServiceWorker`, which needs `Network` on), and the user's tabs keep
 //!   theirs. A tab's first navigation can come before Swarmed has attached to it, so one a
 //!   service worker answers there is not held.
-//! - **Nobody to ask.** A Swarmed that has not arrived, such as the command line, fails such a
-//!   navigation at once, and the conversation says why.
+//! - **Nobody to ask.** A Swarmed that has not arrived as a front end that stays (the app, or
+//!   `swarmed serve`, whose paired browsers answer), such as the rest of the command line,
+//!   fails such a navigation at once, and the conversation says why.
 //! - **Every question closes** with an [`AgentEvent::SiteAnswered`]: the user's answer; not
 //!   answered in time; gone, when its tab closes, its browser stops or the connection ends, a
 //!   newer navigation of the tab takes its place, or Chrome no longer knows its request; or the
@@ -508,7 +509,7 @@ fn paused(browser: &Arc<Browser>, browsers: &Arc<Browsers>, params: &Value) {
     let core = home(browsers);
     let can_ask = core
         .as_ref()
-        .is_some_and(|core| core.live.shows_notices.load(Ordering::Relaxed));
+        .is_some_and(|core| core.live.stays.load(Ordering::Relaxed));
     // Read only when a navigation is judged, not for every document of every tab.
     let verdict = |url: &str| {
         let Some(core) = &core else {
