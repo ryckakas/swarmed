@@ -243,7 +243,14 @@ async fn a_session_starts_only_the_roles_its_own_may() {
     turn(&mut bus, reviewer.id).await;
     let refused = core.peer_spawn(planner.id, "shape it all", None, Some("architect"));
     assert!(
-        matches!(&refused, Err(Error::Peers(why)) if why.contains("may start only implementer or reviewer")),
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("may start only implementer, reviewer or planner")),
+        "{refused:?}"
+    );
+    // A planner it starts only in a task of its own: beside it, the two would plan over each
+    // other, and the refusal says how.
+    let refused = core.peer_spawn(planner.id, "plan the fix", None, Some("planner"));
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("a planner only in a task of its own, with start_task")),
         "{refused:?}"
     );
     let refused = core.peer_spawn(planner.id, "anything", None, Some("boss"));
@@ -866,26 +873,42 @@ async fn a_role_that_starts_sessions_may_though_it_was_started_by_one_up_to_a_de
         "{refused:?}"
     );
 
-    // Sessions with a role work one for another at most MAX_DEPTH in a row.
+    // Sessions with a role work one for another at most MAX_DEPTH in a row: an architect, its
+    // planner, a planner that one started for work outside its part, and its implementers.
     let top = new_session(&core, Some("architect"));
     let middle = new_session(&core, Some("planner"));
+    let lower = new_session(&core, Some("planner"));
     let low = new_session(&core, Some("architect"));
     core.session_set_parent(middle.id, Some(top.id))
         .expect("works for it");
-    core.session_set_parent(low.id, Some(middle.id))
+    core.session_set_parent(lower.id, Some(middle.id))
         .expect("works for it");
-    assert_eq!(MAX_DEPTH, 3);
+    let implementer = core
+        .peer_spawn(lower.id, "build the fix", None, None)
+        .expect("fourth in a row");
+    assert_eq!(implementer.role.as_deref(), Some("implementer"));
+    turn(&mut bus, implementer.id).await;
+    core.session_set_parent(low.id, Some(lower.id))
+        .expect("works for it");
+    assert_eq!(MAX_DEPTH, 4);
     let refused = core.peer_spawn(low.id, "plan a part", None, None);
     assert!(
-        matches!(&refused, Err(Error::Peers(why)) if why.contains("at most 3 in a row")),
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("at most 4 in a row")),
         "{refused:?}"
     );
-    // One with no role above does not count.
+    // One with no role above does not count: third in a row, it starts a reviewer as the
+    // fourth, but no planner, which as the last could start no implementers.
     core.session_set_parent(top.id, Some(user_s.id))
         .expect("works for it");
     core.session_set_role(top.id, None).expect("takes it off");
-    let planner = core
-        .peer_spawn(low.id, "plan a part", None, None)
-        .expect("third in a row");
-    assert_eq!(planner.role.as_deref(), Some("planner"));
+    let refused = core.peer_spawn(low.id, "plan a part", None, None);
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("whose role is planner started here would be the last of 4")),
+        "{refused:?}"
+    );
+    let reviewer = core
+        .peer_spawn(low.id, "review a part", None, Some("reviewer"))
+        .expect("fourth in a row");
+    assert_eq!(reviewer.role.as_deref(), Some("reviewer"));
+    turn(&mut bus, reviewer.id).await;
 }

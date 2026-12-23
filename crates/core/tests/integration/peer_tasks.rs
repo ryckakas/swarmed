@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Auth, Supervision};
 use swarmed_core::{
-    CHATS, Core, Error, MAX_SPAWNED, NewTaskOptions, PeerTask, Session, SessionOptions,
+    CHATS, Core, Delivery, Error, MAX_SPAWNED, NewTaskOptions, PeerTask, Session, SessionOptions,
     SessionStatus, Settings, SetupStatus, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -422,6 +422,90 @@ async fn a_task_s_session_has_the_role_its_starter_may_start() {
         .await;
     assert!(
         matches!(&refused, Err(Error::Peers(why)) if why.contains("starts no sessions")),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_planner_starts_a_planner_in_a_task_of_its_own_for_work_outside_its_part() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let options = SessionOptions {
+        role: Some("architect".into()),
+        ..SessionOptions::default()
+    };
+    let architect = core.session_new("demo", "one", &options).expect("creates");
+    let asked = |name, role| PeerTask {
+        name,
+        prompt: "Plan your part.",
+        role,
+        ..PeerTask::default()
+    };
+    let planner = core
+        .peer_start_task(architect.id, asked("export", None))
+        .await
+        .expect("starts")
+        .session;
+    assert_eq!(planner.role.as_deref(), Some("planner"));
+
+    // Work outside its part goes to a planner in a task of its own, which works for it and
+    // plans first, as any planner does.
+    let started = core
+        .peer_start_task(planner.id, asked("export-fix", Some("planner")))
+        .await
+        .expect("a planner starts a planner in a task");
+    let fixing = started.session;
+    assert_eq!(fixing.role.as_deref(), Some("planner"));
+    assert_eq!(fixing.parent, Some(planner.id));
+    assert!(!fixing.spawned);
+    assert_ne!(fixing.task_id, planner.task_id);
+    assert_eq!(fixing.supervision, Supervision::Plan);
+    // Beside itself, never: the refusal says to start a task.
+    let refused = core.peer_spawn(planner.id, "Plan the fix.", None, Some("planner"));
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("only in a task of its own, with start_task")),
+        "{refused:?}"
+    );
+    // And no architect, in a task or not.
+    let refused = core
+        .peer_start_task(planner.id, asked("whole", Some("architect")))
+        .await;
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("may start only implementer, reviewer or planner")),
+        "{refused:?}"
+    );
+
+    // Closed once it is idle, it is the planner's to reopen, in its task, as it was started.
+    soon(|| set_up(&core, "export-fix")).await;
+    let waiting = || core.session(fixing.id).expect("reads").status == SessionStatus::Waiting;
+    soon(waiting).await;
+    core.session_interrupt(fixing.id).expect("interrupts");
+    turn(&mut bus, fixing.id).await;
+    core.peer_close(planner.id, fixing.id).expect("closes it");
+    let listed = core.peer_sessions(planner.id).expect("lists");
+    let closed = format!("{}\tclosed", fixing.id);
+    assert!(
+        listed.lines().any(|line| line.starts_with(&closed)),
+        "listed as one to reopen: {listed}"
+    );
+    let reopened = core.peer_reopen(planner.id, fixing.id, "The fix is wanted after all.");
+    assert_eq!(reopened.expect("reopens"), Delivery::Reopened);
+
+    // Third in a row under the architect, it still starts its implementers, the fourth.
+    let implementer = core
+        .peer_spawn(fixing.id, "Build the fix.", None, None)
+        .expect("starts its implementer");
+    assert_eq!(implementer.role.as_deref(), Some("implementer"));
+    assert_eq!(implementer.task_id, fixing.task_id);
+    turn(&mut bus, implementer.id).await;
+    // But no planner of its own: the fourth could start no implementers, so it is refused
+    // here, where its starter can still ask whom it works for.
+    let refused = core
+        .peer_start_task(fixing.id, asked("export-fix-more", Some("planner")))
+        .await;
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("would be the last of 4")),
         "{refused:?}"
     );
 }

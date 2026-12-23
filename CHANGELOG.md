@@ -55,6 +55,14 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **A planner starts a planner for work outside its part.** When a planner finds work that
+  needs a branch of its own, such as a separate fix or a follow-up that stacks on its pull
+  request, it starts a task with a planner in it, which works for it and reports back to it:
+  at once when you asked for that work, and after asking you when it is only its own idea. It
+  starts that planner only in a task of its own, never beside itself, where the two would plan
+  over each other. Sessions with a role may now work for one another four in a row, so that
+  planner can start its implementers under an architect too. See
+  [Roles](docs/coding-agents.md#roles).
 - **A pull request's failed checks fold away.** When many checks fail, the card listed every
   one of them and what each reported, pushing the rest of the task panel out of sight. Press
   the "checks failed" headline to fold the list down to that line, with Send to this session

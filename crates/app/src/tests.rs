@@ -962,7 +962,10 @@ fn the_ui_can_give_a_session_a_role_at_its_start_and_after() {
         .filter_map(|role| role["name"].as_str())
         .collect();
     assert_eq!(names, ["architect", "planner", "implementer", "reviewer"]);
-    assert_eq!(roles[1]["starts"], json!(["implementer", "reviewer"]));
+    assert_eq!(
+        roles[1]["starts"],
+        json!(["implementer", "reviewer", "planner"])
+    );
     assert_eq!(roles[1]["child"], "implementer");
     assert_eq!(roles[1]["changes_files"], false);
     assert_eq!(roles[1]["approved_supervision"], "auto");

@@ -406,14 +406,16 @@ impl Core {
     ///
     /// It is that agent's doing, not the user's choice, so it is also held to what
     /// `spawn_session` is: refused unless `parent` may start a session with this one's role
-    /// (`may_start`), and while as many work for it as may (`room_for_another`). Taken, the
-    /// session counts as one that agent started, which it may close (`peer_close`).
+    /// where it works, in `parent`'s task or a task of its own (`may_start`), and while as many
+    /// work for it as may (`room_for_another`). Taken, the session counts as one that agent
+    /// started, which it may close (`peer_close`).
     pub fn session_parent_from_start(&self, id: i64, parent: i64) -> Result<Session> {
         let child = self.session(id)?;
         if child.parent != Some(parent)
             && let Ok(starter) = self.session(parent)
         {
-            self.may_start(&starter, child.role.as_deref(), Starting::Session)?;
+            let what = Starting::of(&starter, &child);
+            self.may_start(&starter, child.role.as_deref(), what)?;
             self.room_for_another(parent)?;
         }
         let said = self.session_events(id)?;

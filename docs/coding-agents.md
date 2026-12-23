@@ -1635,7 +1635,7 @@ many, the agent is refused one more, with the setting's name, until one is close
 those it started that are done (`close_session`), or ask you to close some or to allow more.
 Lowering it closes nothing; it only stops new ones until fewer are open. A runaway agent stops
 there instead of filling your machine, so `configure` cannot change it: an agent must not raise
-its own ceiling. How many sessions with a role may work one for another in a row (three, see
+its own ceiling. How many sessions with a role may work one for another in a row (four, see
 [Roles](#roles)) is fixed: it stops a chain of roles starting one another, which has nothing to
 do with how much the machine holds.
 
@@ -1749,9 +1749,9 @@ start a planner and no architect.
 | --- | --- | --- |
 | Works on | the whole feature, across tasks | one part, inside one task |
 | Decides | the shape: boundaries, data model, interfaces between parts, trade-offs, which pull request stacks on which | the steps: which files, which tests, in what order |
-| Hands work to | planners, each in a task of its own (`start_task`) | implementers in its own worktree (`spawn_session`) |
+| Hands work to | planners, each in a task of its own (`start_task`) | implementers in its own worktree (`spawn_session`), and work outside its part to a planner in a task of its own (`start_task`) |
 | Checks | that the parts fit together and land in order | that each implementer's report matches the plan |
-| Reports to | the user | its architect, or the user |
+| Reports to | the user | the architect or planner that started it, or the user |
 
 Choose a role in the new-task view, beside the supervision, or in a session's header, where you
 can change it while the session runs; from the command line, `--role` on `swarmed session run`
@@ -1764,12 +1764,18 @@ apply, along with your next message.
 Every agent is given the same table, so it knows which role a piece of work belongs to. A
 session with a role starts only the roles its own may: an architect starts planners (a task for
 each part, with `start_task`) and reviewers, a planner starts implementers (with
-`spawn_session`, in its own worktree) and reviewers, and an implementer and a reviewer start
-nobody. A reviewer reports its findings, each with the fix to make, to the session it works for,
-or to you, and a planner hands the fixes its reviewer reports to implementers. Without a role
-asked for, an architect's session is a planner, and a planner's an implementer. A session with
-no role may start any role, or none. A fork keeps its session's role. Only you choose a role:
-`configure` cannot set one.
+`spawn_session`, in its own worktree), reviewers and planners, and an implementer and a reviewer
+start nobody. A planner starts a planner only in a task of its own, with `start_task`, for work
+outside its part that needs a branch of its own, such as a separate fix or a follow-up that
+stacks on its pull request: at once when you asked for that work, and after asking you when it
+is only its own idea. That planner works for it and reports to it. A planner that asks
+`spawn_session` for a planner is refused: beside it in its own task, the two would plan over
+each other. A planner starts no architect: a finding that is a whole feature it tells its
+architect, or you. A reviewer reports its findings, each with the fix
+to make, to the session it works for, or to you, and a planner hands the fixes its reviewer
+reports to implementers. Without a role asked for, an architect's session is a planner, and a
+planner's an implementer, with `start_task` too. A session with no role may start any role, or
+none. A fork keeps its session's role. Only you choose a role: `configure` cannot set one.
 
 #### A role's model, effort and mode
 
@@ -1853,8 +1859,11 @@ they plan Swarmed keeps them from it, not only tells them:
 
 A session with a role may start sessions and tasks if its role starts any, even one another
 session started: a planner an architect or another session started starts its implementers.
-Sessions with a role work for one another at most three in a row (an architect, its planner and
-the planner's implementers), and while as many open sessions work for a session as
+Sessions with a role work for one another at most four in a row (an architect, its planner, a
+planner that one started in a task of its own for work outside its part, and that planner's
+implementers). A session whose role starts others is never started as the last of the four,
+where it could start none: the session that would start it is refused instead, and asks whom it
+works for. While as many open sessions work for a session as
 [Workers per session](#how-many-may-work-for-one) allows, six unless you change it, its agent
 starts no more, in its own task or as new tasks. A session with no role that another session
 started starts nothing, as before, and a session with no role counts for nothing in a row, so a
