@@ -269,6 +269,15 @@ pub struct Settings {
     /// of 0 in the file is read as the default, and said. Not reachable through `configure`,
     /// as `remote_access` is not.
     pub remote_port: u16,
+    /// Whether paired browsers also reach what is a shell or a screen of this machine (#714),
+    /// while `remote_access` is on too: the session's terminal, Claude Code opened in a
+    /// terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and
+    /// the task's Android emulator in the Device pane. A paired device then types into a shell
+    /// as the user, and a stolen token is that shell. Off by default. Only the user turns it on,
+    /// in Settings → Remote access or with `remote_shell = true` in `settings.toml`; `swarmed
+    /// serve` has no flag for it. Not reachable through `configure`, not even as a proposal, as
+    /// `remote_access` is not.
+    pub remote_shell: bool,
 }
 
 /// The last hour of a day, as the snooze hours take it.
@@ -580,6 +589,7 @@ impl Default for Settings {
             snooze_evening_hour: 18,
             remote_access: false,
             remote_port: REMOTE_PORT,
+            remote_shell: false,
         }
     }
 }
@@ -1261,6 +1271,7 @@ mod tests {
             snooze_evening_hour: 20,
             remote_access: true,
             remote_port: 24_300,
+            remote_shell: true,
         };
         chosen.save(&path).expect("saves");
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
@@ -1812,6 +1823,28 @@ mod tests {
             Settings::load(&path).expect("loads").remote_port,
             REMOTE_PORT
         );
+    }
+
+    #[test]
+    fn terminals_and_the_tasks_browser_stay_on_this_machine_unless_the_user_writes_otherwise() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        assert!(!Settings::load(&path).expect("defaults").remote_shell);
+        // A file written before the setting existed.
+        std::fs::write(&path, "remote_access = true\n").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((settings.remote_shell, problems.len()), (false, 0));
+        std::fs::write(&path, "remote_access = true\nremote_shell = true\n").expect("writes");
+        let settings = Settings::load(&path).expect("loads");
+        assert!(settings.remote_access && settings.remote_shell);
+        // A value it cannot take costs only itself, and is said.
+        let written = "remote_access = true\nremote_shell = \"yes\"\ntheme = \"dark\"\n";
+        std::fs::write(&path, written).expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert!(settings.remote_access && !settings.remote_shell);
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("remote_shell"), "{problems:?}");
     }
 
     #[test]

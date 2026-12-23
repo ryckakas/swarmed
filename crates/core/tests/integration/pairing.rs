@@ -431,7 +431,7 @@ async fn configure(
 }
 
 #[tokio::test]
-async fn an_agent_can_neither_turn_remote_access_on_nor_propose_it() {
+async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose_them() {
     let fx = fixture();
     let core = core_with_project(&fx).await;
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
@@ -446,15 +446,17 @@ async fn an_agent_can_neither_turn_remote_access_on_nor_propose_it() {
 
     // Given among the looks, it is not one of them.
     let among = serde_json::json!({ "kind": "appearance", "op": "save",
-        "remote_access": true, "remote_port": 80 });
+        "remote_access": true, "remote_port": 80, "remote_shell": true });
     let (_, said) = configure(&socket, session.id, among).await;
     assert!(!said.contains("remote_access"), "{said}");
+    assert!(!said.contains("remote_shell"), "{said}");
 
     // Nor is there a kind of its own, to save, list or propose, and the refusal says why.
     let kinds = [
         "remote",
         "remote_access",
         "remote_port",
+        "remote_shell",
         "pairing",
         "paired_devices",
     ];
@@ -463,7 +465,7 @@ async fn an_agent_can_neither_turn_remote_access_on_nor_propose_it() {
         .flat_map(|kind| ["save", "list", "remove"].map(|op| (kind, op)))
     {
         let asked = serde_json::json!({ "kind": kind, "op": op, "remote_access": true,
-            "on": true, "port": 80, "id": 1 });
+            "remote_shell": true, "on": true, "port": 80, "id": 1 });
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(
@@ -471,6 +473,7 @@ async fn an_agent_can_neither_turn_remote_access_on_nor_propose_it() {
             "{said}"
         );
         assert!(said.contains("widen what can reach this machine"), "{said}");
+        assert!(said.contains("types into a shell"), "{said}");
     }
     // A kind it does not know names it among what is out of reach.
     let (_, said) = configure(
@@ -483,8 +486,12 @@ async fn an_agent_can_neither_turn_remote_access_on_nor_propose_it() {
 
     let settings = core.settings().expect("reads");
     assert_eq!(
-        (settings.remote_access, settings.remote_port),
-        (false, REMOTE_PORT)
+        (
+            settings.remote_access,
+            settings.remote_port,
+            settings.remote_shell
+        ),
+        (false, REMOTE_PORT, false)
     );
     // Nothing was put to the user either.
     while let Ok(event) = bus.try_recv() {

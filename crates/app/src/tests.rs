@@ -2001,6 +2001,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["android_display"] = json!("pane");
     expected["remote_access"] = json!(false);
     expected["remote_port"] = json!(24287);
+    expected["remote_shell"] = json!(false);
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
