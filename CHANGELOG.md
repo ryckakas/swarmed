@@ -42,6 +42,10 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **An issue's tasks no longer squeeze its title.** In the Issues view, the tasks started for an
+  issue stood beside it, so a few long task names left its title a word wide and very tall. They
+  now take a line of their own under the issue, led by "Tasks" so they are not taken for its
+  labels, and show their whole names.
 - **Searching a Jira source's issues finds the start of a word, a key or an address.** Typing
   `ephe`, an issue's key such as `TEAM-123`, or its address
   (`https://acme.atlassian.net/browse/TEAM-123`) into the Issues view's search showed the

@@ -42,6 +42,7 @@ import {
 import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { capitalized } from "../wording";
 import { Dialog } from "./Dialog";
 import { FindBox } from "./FindBox";
 import { IconButton, OpenOutIcon, ReloadIcon } from "./IconButton";
@@ -427,7 +428,11 @@ interface RowProps {
     onPick(ref: IssueRef): void;
 }
 
-/** One issue of the list: picking it shows it whole; a task started for it is a press away. */
+/**
+ * One issue of the list: picking it shows it whole; a task started for it is a press away. The
+ * tasks take a line of their own under the issue, never room beside it: beside it, a few long
+ * names left the title a word's width and as tall as the list.
+ */
 function IssueRow({ issue, current, tasks, onPick }: RowProps) {
     return (
         <li className="issue-item" data-current={current || undefined}>
@@ -443,10 +448,25 @@ function IssueRow({ issue, current, tasks, onPick }: RowProps) {
                     <IssueRowLine issue={issue} className="issue-row-line" />
                 </span>
             </button>
+            {tasks.length > 0 && <IssueTasks tasks={tasks} />}
+        </li>
+    );
+}
+
+/**
+ * The tasks started for an issue, led by a word that says they are tasks: by their names alone,
+ * in outlines, they read as the issue's labels.
+ */
+function IssueTasks({ tasks }: { tasks: Task[] }) {
+    const words = useWords();
+    const said = tasks.length === 1 ? words.terms.task : words.terms.tasks;
+    return (
+        <div className="issue-tasks">
+            <span className="issue-tasks-said">{capitalized(said)}</span>
             {tasks.map((task) => (
                 <IssueTask key={task.id} task={task} />
             ))}
-        </li>
+        </div>
     );
 }
 
