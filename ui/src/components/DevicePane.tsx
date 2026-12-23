@@ -46,7 +46,7 @@ import {
     VolumeDownIcon,
     VolumeUpIcon,
 } from "./IconButton";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { OnTheMac, onMacOnly } from "./OnTheMac";
 import { Resizer } from "./Resizer";
 import { Skeleton } from "./Skeleton";
 
@@ -79,7 +79,7 @@ export function DeviceColumn({
                 onResize={onResize}
             />
             {/* Each task its own: its emulator, its picture's shape, its fingers. */}
-            {remoteWindow() ? (
+            {onMacOnly("device_show") ? (
                 <aside className="device-pane" aria-label={`The Android emulator of ${task.name}`}>
                     <OnTheMac
                         said="The task's device is in Swarmed on the Mac."

@@ -1,5 +1,6 @@
-//! What stays on the Mac never reaches the wire: Claude Code's screens, in what
-//! `session_events` answers and in the event stream, and an environment's variable values.
+//! What stays on the Mac never reaches the wire: Claude Code's screens while `remote_shell` is
+//! off, as the server starts, in what `session_events` answers and in the event stream (whole
+//! with it on: `shell.rs`), and an environment's variable values, always.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

@@ -31,7 +31,7 @@ import { ClockIcon } from "./IconButton";
 import { MessageQueue } from "./MessageQueue";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker, TerminalIcon } from "./ModePicker";
-import { macOnly, OnTheMac, onMacOnly, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import {
     CLAUDE,
     takesEffort,
@@ -77,7 +77,7 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
     };
     return (
         <div className="terminal-pane">
-            {remoteWindow() ? (
+            {onMacOnly(claude === undefined ? "terminal_open" : "claude_terminal_open") ? (
                 <OnTheMac
                     said={
                         claude === undefined

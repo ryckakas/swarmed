@@ -1,22 +1,30 @@
 //! What stays on the Mac, blanked before an answer or an event leaves for a browser elsewhere.
 //!
 //! - **Claude Code's screens** (`AgentEvent::Screen`, such as `/usage`): what the user asked
-//!   to look at on the Mac, never handed to an agent. A browser is told that a screen was shown,
-//!   by its command and title, and nothing of what was on it: in this step the screens stay on
-//!   the Mac. Both ways a browser hears of one are blanked: `session_events` (`table.rs`) and
-//!   the event stream (`events.rs`).
+//!   to look at on the Mac, never handed to an agent. While the user has `remote_shell` off, a
+//!   browser is told that a screen was shown, by its command and title, and nothing of what was
+//!   on it; with it on, it is given the screen whole, as it is given the terminals and the
+//!   task's browser (`table.rs`). Both ways a browser hears of one go through [`passed`]:
+//!   `session_events` (`table.rs`, [`Run::Screens`](crate::table::Run::Screens)) and the event
+//!   stream (`events.rs`), each told whether the setting is on.
 //! - **An environment's variable values** (`Environment::env`): no agent is ever told them,
 //!   only their names, and a browser choosing an environment for a task needs no more than
-//!   that either. Each value is sent empty.
+//!   that either. Each value is sent empty, whatever the settings.
 
 use std::collections::BTreeMap;
 
 use swarmed_core::Environment;
 use swarmed_core::agent::AgentEvent;
 
-/// `event` as a browser elsewhere is given it: a screen keeps its command and title, and
-/// loses its note and sections, even inside a sub-agent's event.
-pub(crate) fn blanked(event: AgentEvent) -> AgentEvent {
+/// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
+/// `shell` (`remote_shell`), else with every screen in it blanked.
+pub(crate) fn passed(event: AgentEvent, shell: bool) -> AgentEvent {
+    if shell { event } else { blanked(event) }
+}
+
+/// `event` with its screen blanked: it keeps its command and title, and loses its note and
+/// sections, even inside a sub-agent's event.
+fn blanked(event: AgentEvent) -> AgentEvent {
     match event {
         AgentEvent::Screen { command, title, .. } => AgentEvent::Screen {
             command,
@@ -83,5 +91,12 @@ mod tests {
             text: "Resets at noon".to_owned(),
         };
         assert_eq!(blanked(text.clone()), text);
+    }
+
+    #[test]
+    fn a_screen_passes_whole_only_while_shells_are_served() {
+        assert_eq!(passed(screen(), true), screen());
+        assert_eq!(passed(screen(), false), blanked(screen()));
+        assert_ne!(passed(screen(), false), screen());
     }
 }

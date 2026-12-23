@@ -411,6 +411,15 @@ export function frameOf(
 }
 
 /**
+ * Whether a pane that shows pictures of `task`'s emulator (`showing`) asks for them again on
+ * hearing `event`: another window hid it (one elsewhere, or the Mac's), which ended its pictures
+ * for all. Its own hide never brings them back: it hides only once it no longer shows them.
+ */
+export function asksAgainAfter(event: DeviceEvent, task: number, showing: boolean): boolean {
+    return showing && event.kind === "hidden" && event.task_id === task;
+}
+
+/**
  * Why the pane's picture of `task` is no longer live, after `event`: the core's reason once it
  * lost the link to the emulator for good, and nothing once a picture of it comes again; what
  * else comes, or comes of another task, leaves it as it was (`lost`).

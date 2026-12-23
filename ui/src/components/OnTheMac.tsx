@@ -1,5 +1,5 @@
 import { api } from "../api";
-import { inertProps, leftToMac } from "../remoteAccess";
+import { inertProps, leftToMac, shellsServed } from "../remoteAccess";
 
 /** Whether this window is in a browser elsewhere, reaching the Mac over the network. */
 export function remoteWindow(): boolean {
@@ -9,6 +9,15 @@ export function remoteWindow(): boolean {
 /** Whether this window leaves what needs `command` to the Mac: one elsewhere that is not served it. */
 export function onMacOnly(command: string): boolean {
     return leftToMac(api.remote, command);
+}
+
+/**
+ * Whether this window shows terminals and Claude Code's screens: the Mac's own windows always,
+ * one elsewhere while the Mac serves them (`remote_shell`). Otherwise the server sends a window
+ * elsewhere none of what a screen holds.
+ */
+export function shellsShown(): boolean {
+    return shellsServed(api.remote);
 }
 
 /**
@@ -22,8 +31,8 @@ export function macOnly(command: string): { disabled?: true; title?: string } {
 
 /**
  * Stands in, in a window elsewhere, for what only Swarmed on the Mac shows (a terminal, the
- * task's browser, a Claude Code screen, or a view or an image a Mac does not serve), saying so
- * in its place. `className` gives it the room of what it stands for, so nothing around it moves.
+ * task's browser, a Claude Code screen, or a view or an image, while the Mac does not serve
+ * it), saying so in its place. `className` gives it the room of what it stands for, so nothing around it moves.
  */
 export function OnTheMac({ said, className }: { said: string; className?: string }) {
     return (

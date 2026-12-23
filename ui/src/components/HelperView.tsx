@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import type { AgentEvent, Session } from "../api/types";
 import { helperNote } from "../interactive";
 import { useWords } from "../useWords";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { OnTheMac, onMacOnly } from "./OnTheMac";
 
 // The terminal emulator is a large library; it is only fetched when a terminal is first shown.
 const TerminalBox = lazy(async () => {
@@ -20,7 +20,7 @@ export function HelperView({ session, events }: { session: Session; events: Agen
     return (
         <section className="helper-view" aria-label="Interactive helper">
             <p className="helper-note">{helperNote(session, events, words.session)}</p>
-            {remoteWindow() ? (
+            {onMacOnly("helper_terminal_open") ? (
                 <OnTheMac
                     said="The helper's terminal is in Swarmed on the Mac."
                     className="terminal-box helper-on-the-mac"

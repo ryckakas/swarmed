@@ -6,7 +6,9 @@ import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } f
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
 // devices paired. With `?remote` in the address, the sample is a window in a browser elsewhere,
 // paired with the Mac, and what the Mac does not serve over the network is refused as it is
-// there; with `?remote=pair`, that window is not paired yet and asks for the code first.
+// there; with `?remote=pair`, that window is not paired yet and asks for the code first; with
+// `?remote=shell`, it is paired with a Mac that serves terminals and the task's browser too
+// (`remote_shell`), so they are live there.
 
 /** The port the sample listens on: the core's default for `remote_port`. */
 export const SAMPLE_REMOTE_PORT = 24_287;
@@ -92,6 +94,54 @@ export const SERVED: readonly string[] = [
     "session_images_keep",
     "attachments_root",
 ];
+
+/**
+ * What remote access serves besides while terminals and the task's browser are on
+ * (`remote_shell`, `swarmed-serve`'s `SHELL`): the session's terminal, Claude Code opened in one,
+ * interactive helpers' terminals, the task's browser and its Android emulator. Installing a
+ * browser, raising its window, its sites and the emulators to choose from stay on the Mac.
+ */
+export const SHELL: readonly string[] = [
+    "terminal_open",
+    "terminal_write",
+    "terminal_resize",
+    "claude_terminal_open",
+    "claude_terminal_write",
+    "claude_terminal_resize",
+    "claude_terminal_close",
+    "helper_terminal_open",
+    "browser_setup",
+    "browser_state",
+    "browser_open",
+    "browser_stop",
+    "browser_show",
+    "browser_hide",
+    "browser_mouse",
+    "browser_key",
+    "browser_text",
+    "browser_go",
+    "browser_tab_new",
+    "browser_tab_close",
+    "browser_dialog",
+    "browser_console",
+    "browser_pick",
+    "browser_pick_end",
+    "session_elements",
+    "device_state",
+    "device_open",
+    "device_stop",
+    "device_show",
+    "device_hide",
+    "device_touch",
+    "device_key",
+    "device_text",
+    "device_wheel",
+];
+
+/** Whether the address asks for a window elsewhere whose Mac serves terminals (`?remote=shell`). */
+export function shellAsked(search: string): boolean {
+    return new URLSearchParams(search).get("remote") === "shell";
+}
 
 /** The sample's paired devices and the code it hands out, shared by Settings and `?remote`. */
 export class MockPairing {
@@ -266,27 +316,46 @@ export function commandOf(method: string): string {
 /** What the sample's events reach a window elsewhere by: the Mac's events, not its screen's. */
 const HEARD = new Set(["onSessionEvent", "onHookOutput", "onEventsLagged"]);
 
+/** What a window elsewhere hears of terminals, browsers and emulators, while the Mac serves them. */
+const SHELL_HEARD = new Set([
+    "onTerminalOutput",
+    "onClaudeTerminalOutput",
+    "onBrowserEvent",
+    "onDeviceEvent",
+]);
+
+/** Listens until stopped, hearing nothing: what a Mac that serves no terminals streams of them. */
+async function nothingHeard(): Promise<() => void> {
+    return () => undefined;
+}
+
 /** What a window elsewhere does itself: it reads the version from the listing, opens links in its own tabs. */
 const OWN = new Set(["version", "openLink"]);
 
 /**
- * The sample as a window in a browser elsewhere when the address asks for it (`?remote`, or
- * `?remote=pair` to start unpaired): `remote` is set, what the Mac does not serve over the
- * network is refused with the words a window elsewhere says, and what only the Mac's own window
- * does answers as it does there (`AWAY`). Otherwise the sample as it is.
+ * The sample as a window in a browser elsewhere when the address asks for it (`?remote`,
+ * `?remote=pair` to start unpaired, or `?remote=shell` for a Mac that serves terminals and the
+ * task's browser too): `remote` is set, what the Mac does not serve over the network is refused
+ * with the words a window elsewhere says, and what only the Mac's own window does answers as it
+ * does there (`AWAY`). Otherwise the sample as it is.
  */
 export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
     const asked = new URLSearchParams(search).get("remote");
     if (asked === null) {
         return api;
     }
-    const remote = sampleLink(pairing, asked !== "pair");
+    const shell = asked === "shell";
+    const served = shell ? [...SERVED, ...SHELL] : SERVED;
+    const remote = sampleLink(pairing, asked !== "pair", served);
     const away: Partial<Record<string, unknown>> = AWAY;
     const entries = Object.entries(api).map(([method, call]): [string, unknown] => {
         if (method in away) {
             return [method, away[method]];
         }
-        if (OWN.has(method) || HEARD.has(method) || SERVED.includes(commandOf(method))) {
+        if (SHELL_HEARD.has(method)) {
+            return [method, shell ? call : nothingHeard];
+        }
+        if (OWN.has(method) || HEARD.has(method) || served.includes(commandOf(method))) {
             return [method, call];
         }
         return [method, () => Promise.reject(ON_THE_MAC)];
@@ -294,8 +363,11 @@ export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
     return { ...(Object.fromEntries(entries) as unknown as Api), remote };
 }
 
-/** The sample's link to the Mac: paired from the start unless asked not to be. */
-function sampleLink(pairing: MockPairing, paired: boolean): RemoteLink {
+/**
+ * The sample's link to the Mac, which serves `served`: paired from the start unless asked not
+ * to be. What it serves never changes, so it never tells of offers changed.
+ */
+function sampleLink(pairing: MockPairing, paired: boolean, served: readonly string[]): RemoteLink {
     let holds = paired;
     const listeners = new Set<(paired: boolean) => void>();
     return {
@@ -310,10 +382,11 @@ function sampleLink(pairing: MockPairing, paired: boolean): RemoteLink {
                 listener(true);
             }
         },
-        offers: (command) => SERVED.includes(command),
+        offers: (command) => served.includes(command),
         onPaired: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
+        onOffersChanged: () => () => undefined,
     };
 }

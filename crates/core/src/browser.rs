@@ -25,6 +25,9 @@
 //!   is on screen (`Page.startScreencast`), at most [`FRAMES_A_SECOND`] a second. They are
 //!   published on a channel of their own ([`Core::subscribe_browsers`]) and never stored. The
 //!   user's clicks and keys go back as input events. No page ever runs in Swarmed's window.
+//!   The pictures are one per task, whichever front end asked for them last: a hide that ends
+//!   them says so ([`Core::browser_hide`]), so that a pane another front end still has on
+//!   screen asks for them again.
 //! - **What a page shows or logs** is the user's: shown in the pane, never logged.
 //! - **Agents act on it with their own browser tools** (#384), through an address of their
 //!   session's own that starts it on the first connection (`address.rs`, `agents.rs`). The pane
@@ -957,7 +960,10 @@ impl Core {
         Ok(())
     }
 
-    /// The pane is off screen: no more pictures are asked for.
+    /// The pane is off screen: no more pictures are asked for. Once a tab shown is hidden,
+    /// every front end is told, so that a pane still on screen in another (the Mac's window,
+    /// while a paired phone hid its own) can show it again. Nothing is said when nothing was
+    /// shown or the browser does not run.
     pub async fn browser_hide(&self, task_id: i64) -> Result<()> {
         let Some(browser) = self.browsers.get(task_id) else {
             return Ok(());
@@ -967,6 +973,7 @@ impl Core {
         lock(&browser.pane).show(None);
         if let Some(tab) = shown {
             browser.uncast(&tab).await;
+            self.browsers.publish(BrowserEvent::State(browser.state()));
         }
         Ok(())
     }

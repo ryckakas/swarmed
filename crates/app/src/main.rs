@@ -198,8 +198,9 @@ async fn forward_browsers<R: Runtime>(mut bus: Receiver<BrowserEvent>, app: AppH
     }
 }
 
-/// Passes on the Device panes' pictures and agents' asks to show them, from now on. Pictures a
-/// slow window missed are not sent again: the next one draws the whole screen.
+/// Passes on what the Device panes say (pictures, agents' asks to show them, links lost, panes
+/// hidden), from now on. Pictures a slow window missed are not sent again: the next one draws
+/// the whole screen.
 fn forward_devices<R: Runtime>(bus: Receiver<DeviceEvent>, app: AppHandle<R>) {
     drop(tauri::async_runtime::spawn(devices_forwarded(bus, app)));
 }

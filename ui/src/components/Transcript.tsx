@@ -63,7 +63,7 @@ import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
-import { macOnly, OnTheMac, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, shellsShown } from "./OnTheMac";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
@@ -1006,13 +1006,16 @@ function MemoriesButton({ sessionId }: { sessionId: number }) {
  */
 const ScreenView = memo(
     function ScreenView({ item }: { item: Extract<Item, { kind: "screen" }> }) {
-        return remoteWindow() ? <ScreenOnTheMac item={item} /> : <ScreenHere item={item} />;
+        return shellsShown() ? <ScreenHere item={item} /> : <ScreenOnTheMac item={item} />;
     },
     (before, after) =>
         before.item.sections === after.item.sections && before.item.note === after.item.note,
 );
 
-/** Claude Code's screen, drawn as a view in the Mac's own window. */
+/**
+ * Claude Code's screen, drawn as a view: in the Mac's own window, and in one elsewhere while the
+ * Mac serves terminals, which sends it whole.
+ */
 function ScreenHere({ item }: { item: Extract<Item, { kind: "screen" }> }) {
     const html = useMemo(
         () => screenHtml({ note: item.note, sections: item.sections }),
@@ -1022,9 +1025,9 @@ function ScreenHere({ item }: { item: Extract<Item, { kind: "screen" }> }) {
 }
 
 /**
- * Claude Code's screen in a window elsewhere: its command and title, and that it shows on the
- * Mac, in the room a view takes. A screen is the user's eyes on the Mac alone; the server sends
- * a window elsewhere none of what it holds.
+ * Claude Code's screen in a window elsewhere whose Mac serves no terminals: its command and
+ * title, and that it shows on the Mac, in the room a view takes. A screen is then the user's
+ * eyes on the Mac alone; the server sends a window elsewhere none of what it holds.
  */
 function ScreenOnTheMac({ item }: { item: Extract<Item, { kind: "screen" }> }) {
     return (

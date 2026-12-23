@@ -61,7 +61,7 @@ import {
     PowerIcon,
     ReloadIcon,
 } from "./IconButton";
-import { OnTheMac, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Resizer } from "./Resizer";
 
 /** How often the pointer's moves are passed on at most: enough for hovering, not a flood. */
@@ -126,7 +126,7 @@ export function BrowserColumn({
                 onResize={onResize}
             />
             {/* Each task its own: its tabs, its console, what was typed in its address bar. */}
-            {remoteWindow() ? (
+            {onMacOnly("browser_show") ? (
                 <aside className="browser-pane" aria-label={`The browser of ${task.name}`}>
                     <OnTheMac
                         said="The task's browser is in Swarmed on the Mac."
@@ -151,10 +151,11 @@ function BrowserPane({ task }: { task: Task }) {
     const windowed = state?.windowed ?? false;
     const again = useRestart(task.id, state, retry);
     const report = useStore((store) => store.report);
-    // A tab chosen here is brought forward in a window of its own, where the user sees it.
+    // A tab chosen here is brought forward in a window of its own, where the user sees it: on
+    // the Mac's own screen, which a window elsewhere leaves be.
     const showTab = (id: string) => {
         show(id);
-        if (windowed) {
+        if (windowed && !onMacOnly("browser_raise")) {
             void api.browserRaise(task.id, id).catch(report);
         }
     };
@@ -257,6 +258,7 @@ function InItsWindow(props: { task: number; tab: string | null; again: Restart }
                 type="button"
                 className="button button-primary"
                 onClick={() => void api.browserRaise(task, tab).catch(report)}
+                {...macOnly("browser_raise")}
             >
                 Show its window
             </button>
@@ -360,6 +362,7 @@ function Missing({ setup, retry }: { setup: BrowserSetup | null; retry(): void }
                         className="button"
                         disabled={installing}
                         onClick={install}
+                        {...macOnly("browser_install")}
                     >
                         {installing ? "Installing…" : "Install Google Chrome"}
                     </button>

@@ -297,7 +297,7 @@ fn a_views_port_another_program_holds_keeps_the_ui_port_from_being_listened_on_t
     let start = |ui: SocketAddr| {
         served
             .runtime
-            .block_on(async { Listening::start(&core, &[ui], Arc::new(Files)) })
+            .block_on(async { Listening::start(&core, &[ui], false, Arc::new(Files)) })
     };
     // A loopback pair whose second port another program holds; tried again should the first
     // be taken too, which is said otherwise.

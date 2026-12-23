@@ -1,13 +1,16 @@
 import type { RemoteLink } from "./api/client";
-import type { PairedDevice, RemoteStatus } from "./api/types";
+import type { PairedDevice, RemoteStatus, Settings } from "./api/types";
 import { whenSaid } from "./schedules";
 
 // Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
 // devices paired, where the Mac listens, and what a window elsewhere leaves to the Mac. Pure,
 // so it can be tested.
 
-/** What a control that the Mac alone does says in a window elsewhere, under the pointer. */
-export const ON_THE_MAC_TITLE = "On the Mac: open Swarmed there for this";
+/**
+ * What a control that the Mac alone does says in a window elsewhere, under the pointer: never
+ * "open Swarmed there", since `swarmed serve` serves with no window to open.
+ */
+export const ON_THE_MAC_TITLE = "Only on the Mac itself";
 
 /** The letters a pairing code is made of: none that reads as another, such as 0 and O. */
 const CODE_LETTERS = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g;
@@ -130,6 +133,40 @@ export function deviceSaid(device: PairedDevice, now: Date): string {
  */
 export function leftToMac(link: RemoteLink | undefined, command: string): boolean {
     return link !== undefined && !link.offers(command);
+}
+
+/**
+ * Whether the window shows terminals and Claude Code's screens: the app's own windows always,
+ * one elsewhere while the Mac serves them (`remote_shell`), as its offering a terminal says.
+ */
+export function shellsServed(link: RemoteLink | undefined): boolean {
+    return !leftToMac(link, "terminal_open");
+}
+
+/**
+ * Whether a pane that shows a picture of the task's browser or emulator (`showing`: on screen,
+ * in a visible window) asks for it again as the window hears it may have missed what was said
+ * (`onEventsLagged`), which each new link to the Mac says: the Mac hides a device's browser and
+ * emulator once that device's last link ends, and the `state` or `hidden` saying so went by
+ * while there was none. Only where the Mac serves showing it (`command`).
+ */
+export function showsAgainOnLink(
+    link: RemoteLink | undefined,
+    command: string,
+    showing: boolean,
+): boolean {
+    return showing && !leftToMac(link, command);
+}
+
+/**
+ * Whether the switch for terminals and the task's browser (`remote_shell`) is inert: only for
+ * turning them on while remote access is off. Once on, it can always be turned off, so that
+ * turning remote access on again need not serve them at once.
+ */
+export function shellSwitchLocked(
+    settings: Pick<Settings, "remote_access" | "remote_shell">,
+): boolean {
+    return !(settings.remote_access || settings.remote_shell);
 }
 
 /**

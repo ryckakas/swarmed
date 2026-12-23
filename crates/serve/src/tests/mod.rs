@@ -6,7 +6,9 @@ mod client;
 mod commands;
 mod kept;
 mod listed;
+mod panes;
 mod security;
+mod shell;
 mod views;
 mod working;
 
@@ -25,6 +27,7 @@ use tokio::runtime::Runtime;
 
 use crate::Assets;
 use crate::server::Listening;
+use crate::watched::Watched;
 use client::{Answer, Asked};
 
 /// How long a wait for something the agent does may take: the whole suite runs at once.
@@ -108,7 +111,9 @@ fn served() -> Served {
         .expect("adds the repository");
     let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
     let listening = runtime
-        .block_on(async { Listening::start(&Arc::downgrade(&core), &[loopback], Arc::new(Files)) })
+        .block_on(async {
+            Listening::start(&Arc::downgrade(&core), &[loopback], false, Arc::new(Files))
+        })
         .expect("listens");
     let address = listening.bound()[0];
     let views = listening.views_bound()[0];
@@ -133,6 +138,18 @@ impl Drop for Served {
 }
 
 impl Served {
+    /// Serves terminals, Claude Code's screens and the tasks' browsers and emulators too, or no
+    /// longer, as the look in `lib.rs` says it to the server (`remote_shell`).
+    fn shells(&self, shell: bool) {
+        let listening = self.listening.as_ref().expect("listening");
+        listening.shells_served(shell);
+    }
+
+    /// What each paired device shows, as the server noted it.
+    fn watched(&self) -> &Watched {
+        self.listening.as_ref().expect("listening").watched()
+    }
+
     /// Sends `asked` to the server.
     fn send(&self, asked: &Asked<'_>) -> Answer {
         asked.send(self.address)

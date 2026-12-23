@@ -471,7 +471,10 @@ are started only by Swarmed's window, which shows their terminal; this Swarmed h
   permission prompts and questions there; in a new worktree it first asks whether to trust the
   folder. Its row shows it working, waiting for you, or done, as any session's does, and a
   helper that waits for you is in the inbox and its notice. Once its Claude Code has ended, its
-  last screen stays until you close the session.
+  last screen stays until you close the session. A browser paired for
+  [remote access](configuration.md#remote-access) shows its terminal, to watch and answer, only
+  while [Terminals and the task's browser](configuration.md#terminals-and-the-tasks-browser)
+  is on; otherwise it says "The helper's terminal is in Swarmed on the Mac."
 - **The agent gets only its report.** The helper sends its result to the session that started
   it with `send_message`. Nothing of its screen is given to any agent. If its turn ends, its
   Claude Code ends, or you close it before it has reported, Swarmed tells that session so, so

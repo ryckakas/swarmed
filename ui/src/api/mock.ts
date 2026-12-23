@@ -70,7 +70,7 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
 import { outsideApi } from "./mockOutside";
-import { asRemote, MockPairing, pairingApi, SAMPLE_REMOTE_PORT } from "./mockPairing";
+import { asRemote, MockPairing, pairingApi, SAMPLE_REMOTE_PORT, shellAsked } from "./mockPairing";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import {
     MockPullFixes,
@@ -576,14 +576,20 @@ import type {
 // - Remote access (`mockPairing.ts`), in Settings → Remote access: on, listening on loopback and
 //   the sample's Tailscale address, `100.101.12.34`; Pair a device shows the code `K7PQ3MWX`
 //   with its QR code and a five-minute countdown; an iPhone and an iPad are paired, each with
-//   Revoke; the switch's list names the views port, 24288. `?remote` in the address makes the
-//   window one in a browser elsewhere, paired: agents' views, MCP apps and images show as on the
-//   Mac and an image can be pasted, but what the Mac does not serve over the network shows as on
-//   the Mac (terminals, Claude Code's screens, the browser and device panes, the task panel's
-//   tabs, Settings), and an entry to it is inert, saying so under the pointer, as Open in browser
-//   on a view and Open on an image are. `?remote=pair` starts it unpaired, on the pairing
-//   screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in) and refuses any other code in
-//   the Mac's words.
+//   Revoke; the switch's list names the views port, 24288. Terminals and the task's browser
+//   (`remote_shell`) are off, their switch below it turned on and off; while remote access is
+//   off it can be turned off but not on, greyed out and saying why under the pointer.
+//   `?remote` in the address makes the window one in a browser elsewhere, paired: agents'
+//   views, MCP apps and images show as on the Mac and an image can be pasted, but what the Mac
+//   does not serve over the network shows as on the Mac (terminals, Claude Code's screens,
+//   helpers' terminals, the browser and device panes, the task panel's tabs, Settings), and an
+//   entry to it is inert, saying so under the pointer, as Open in browser on a view and Open on
+//   an image are. `?remote=shell` is that window with terminals and the task's
+//   browser served: the session's terminal, Claude Code's screens, a helper's terminal (`helper`)
+//   and the browser and device panes are live there, while installing a browser and raising
+//   its window stay inert; the task panel and Settings stay on the Mac. `?remote=pair` starts
+//   it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
+//   and refuses any other code in the Mac's words.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
@@ -6267,6 +6273,8 @@ export function createMockApi(search = ""): Api {
         // On in the sample, off by default in the core, so Settings shows where it listens.
         remote_access: true,
         remote_port: SAMPLE_REMOTE_PORT,
+        // Off, as in the core; on for a window elsewhere whose Mac serves terminals.
+        remote_shell: shellAsked(search),
     };
     const browserHost = {
         projects: () => agent.projects,

@@ -189,7 +189,7 @@ fn a_command_not_served_is_not_found_and_runs_nothing() {
     let refused = served.call(&token, "set_settings", &settings);
     assert_eq!(refused.status, 404, "{refused:?}");
     assert!(
-        refused.error().contains("open Swarmed on the Mac"),
+        refused.error().contains("done only on the Mac itself"),
         "{refused:?}"
     );
     assert!(!served.core.settings().expect("settings").remote_access);

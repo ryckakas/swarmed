@@ -334,6 +334,17 @@ export function leftUnshown(state: BrowserState): boolean {
     return state.running && state.shown === null && state.tabs.length > 0;
 }
 
+/**
+ * Whether a pane on screen shows a tab again on hearing `state`, in a window whose visibility is
+ * `visibility`: once the browser runs with tabs and shows none (`leftUnshown`), as when an
+ * agent's tools started it, its shown tab closed, or another window hid it (one elsewhere, or
+ * the Mac's), and only while this window is visible. Its own hide never brings it back: it
+ * hides only once the window is hidden or the pane is gone, and no longer listens then.
+ */
+export function showsAgain(state: BrowserState, visibility: DocumentVisibilityState): boolean {
+    return leftUnshown(state) && visibility === "visible";
+}
+
 /** The state an event brings for `task`, if it brings one. */
 export function stateOf(event: BrowserEvent, task: number): BrowserState | null {
     if (event.kind !== "state" || event.task_id !== task) {

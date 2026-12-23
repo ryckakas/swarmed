@@ -106,6 +106,39 @@ function serving(then: Answer): Answer {
     return (url, init) => (url === "/api" ? json(LISTING) : then(url, init));
 }
 
+/** The listing with terminals among the commands, as while `remote_shell` is on. */
+const WITH_SHELL = {
+    ...LISTING,
+    commands: [...LISTING.commands, { name: "terminal_open", ordered: true }],
+};
+
+/** What a Mac whose offers change answers its listing with: `now`, or a refusal with a status. */
+interface Listed {
+    now: unknown;
+    refused: number | null;
+}
+
+/**
+ * A Mac whose listing is what `listed` holds when read; a call answers as a terminal opened
+ * does, and each link to its events is a stream of its own, kept in `streams`.
+ */
+function changing(listed: Listed) {
+    const streams: ReturnType<typeof eventStream>[] = [];
+    const answer: Answer = (url, init) => {
+        if (url === "/api") {
+            const { now, refused } = listed;
+            return refused === null ? json(now) : json({ error: "busy" }, refused);
+        }
+        if (url !== "/api/events") {
+            return json({ replay: "", end: 0, run: 0, ended: false });
+        }
+        const stream = eventStream(init);
+        streams.push(stream);
+        return stream.response;
+    };
+    return { answer, streams };
+}
+
 function header(init: RequestInit | undefined, name: string): string | undefined {
     return (init?.headers as Record<string, string> | undefined)?.[name];
 }
@@ -487,6 +520,120 @@ describe("a window elsewhere", () => {
         });
         await vi.waitFor(() => expect(lagged).toBeGreaterThanOrEqual(2));
         expect(streams.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("hears terminals, Claude Code's terminals, browsers and emulators over the events", async () => {
+        const stream = { current: null as ReturnType<typeof eventStream> | null };
+        const { api } = elsewhere(
+            serving((_url, init) => {
+                stream.current = eventStream(init);
+                return stream.current.response;
+            }),
+        );
+        const heard: string[] = [];
+        await api.onTerminalOutput((output) => heard.push(`terminal ${output.data}`));
+        await api.onClaudeTerminalOutput((output) => heard.push(`claude ${output.data}`));
+        await api.onBrowserEvent((event) => heard.push(`browser ${event.kind}`));
+        await api.onDeviceEvent((event) => heard.push(`device ${event.kind}`));
+        await vi.waitFor(() => expect(stream.current).not.toBeNull());
+        const output = (data: string) => ({ session_id: 4, data, offset: 0, ended: false, run: 0 });
+        const lines = [
+            { terminal: output("ls") },
+            { claude_terminal: output("/model") },
+            { browser: { kind: "console", task_id: 2, tab: "t1", line: null } },
+            { device: { kind: "hidden", task_id: 2 } },
+        ];
+        stream.current?.write(lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+        await vi.waitFor(() =>
+            expect(heard).toEqual([
+                "terminal ls",
+                "claude /model",
+                "browser console",
+                "device hidden",
+            ]),
+        );
+    });
+
+    it("reads what the Mac serves again on each link made, before the window reads again", async () => {
+        const streams: ReturnType<typeof eventStream>[] = [];
+        const { api, asked } = elsewhere(
+            serving((_url, init) => {
+                const stream = eventStream(init);
+                streams.push(stream);
+                return stream.response;
+            }),
+        );
+        await api.remote?.connect();
+        const urls = () => asked.map(({ url }) => url);
+        const readBefore: string[][] = [];
+        await api.onEventsLagged(() => readBefore.push(urls()));
+        await vi.waitFor(() => expect(readBefore).toHaveLength(1));
+        expect(readBefore[0]).toEqual(["/api", "/api/events", "/api"]);
+        streams[0]?.end();
+        await vi.waitFor(() => expect(readBefore).toHaveLength(2));
+        expect(readBefore[1]?.slice(-2)).toEqual(["/api/events", "/api"]);
+    });
+
+    it("tells of what the Mac serves changed, and only then, as terminals are turned on", async () => {
+        const listed: Listed = { now: LISTING, refused: null };
+        const { answer, streams } = changing(listed);
+        const { api } = elsewhere(answer);
+        await api.remote?.connect();
+        let changed = 0;
+        api.remote?.onOffersChanged(() => {
+            changed += 1;
+        });
+        let lagged = 0;
+        await api.onEventsLagged(() => {
+            lagged += 1;
+        });
+        // The same as before: nothing to tell.
+        await vi.waitFor(() => expect(lagged).toBe(1));
+        expect(changed).toBe(0);
+        expect(api.remote?.offers("terminal_open")).toBe(false);
+        // Turned on, the Mac ends the link; the next one reads it.
+        listed.now = WITH_SHELL;
+        streams[0]?.end();
+        await vi.waitFor(() => expect(lagged).toBe(2));
+        expect(changed).toBe(1);
+        expect(api.remote?.offers("terminal_open")).toBe(true);
+        await expect(api.terminalOpen(1, 80, 24)).resolves.toBeDefined();
+        // And off again.
+        listed.now = LISTING;
+        streams[1]?.end();
+        await vi.waitFor(() => expect(lagged).toBe(3));
+        expect(changed).toBe(2);
+        await expect(api.terminalOpen(1, 80, 24)).rejects.toBe(ON_THE_MAC);
+    });
+
+    it("tells of what the Mac serves changed when a call reads it, its read after a link failed", async () => {
+        const listed: Listed = { now: LISTING, refused: null };
+        const { answer, streams } = changing(listed);
+        const { api } = elsewhere(answer);
+        let changed = 0;
+        api.remote?.onOffersChanged(() => {
+            changed += 1;
+        });
+        // The first read since pairing tells nothing.
+        await api.remote?.connect();
+        expect(changed).toBe(0);
+        let lagged = 0;
+        await api.onEventsLagged(() => {
+            lagged += 1;
+        });
+        await vi.waitFor(() => expect(lagged).toBe(1));
+        // Turned on, but the next link's read fails: nothing is known of it yet.
+        listed.now = WITH_SHELL;
+        listed.refused = 503;
+        streams[0]?.end();
+        await vi.waitFor(() => expect(lagged).toBe(2));
+        expect(changed).toBe(0);
+        expect(api.remote?.offers("terminal_open")).toBe(false);
+        // The next call reads it, and says so.
+        listed.refused = null;
+        await expect(api.terminalOpen(1, 80, 24)).resolves.toBeDefined();
+        expect(changed).toBe(1);
+        expect(api.remote?.offers("terminal_open")).toBe(true);
     });
 
     it("stops following the events once the Mac refuses the token", async () => {

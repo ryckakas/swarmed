@@ -19,7 +19,14 @@ import {
     UNREADABLE_FOR,
 } from "./mockDevices";
 import { FILE_READS_IN } from "./mockFiles";
-import { commandOf, MockPairing, SAMPLE_PAIRING_CODE, SAMPLE_REMOTE_PORT } from "./mockPairing";
+import {
+    commandOf,
+    MockPairing,
+    SAMPLE_PAIRING_CODE,
+    SAMPLE_REMOTE_PORT,
+    SERVED,
+    SHELL,
+} from "./mockPairing";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
@@ -1479,7 +1486,15 @@ describe("the mock's browsers", () => {
         // Hidden and shown again, the pane is on the tab it was on, not back on the first.
         const second = await api.browserTabNew(idle.id, null);
         await api.browserShow(idle.id, second, view);
+        heard.length = 0;
         await api.browserHide(idle.id);
+        // Said once it hid the tab, so that a pane in another window shows it again.
+        expect(heard).toEqual([
+            expect.objectContaining({ kind: "state", task_id: idle.id, shown: null }),
+        ]);
+        heard.length = 0;
+        await api.browserHide(idle.id);
+        expect(heard).toEqual([]);
         expect((await api.browserShow(idle.id, null, view)).shown).toBe(second);
 
         await api.browserStop(idle.id);
@@ -1860,6 +1875,18 @@ describe("the mock's devices", () => {
         expect(frames.length).toBe(drawn);
         await vi.advanceTimersByTimeAsync(60);
         expect(frames.length).toBeGreaterThan(drawn);
+    });
+
+    it("say an emulator's pictures were hidden, once there were some, for another window to ask again", async () => {
+        const api = createMockApi();
+        const said: DeviceEvent[] = [];
+        await api.onDeviceEvent((event) => event.kind !== "frame" && said.push(event));
+        const shop = await named(api, "shop-142");
+        await api.deviceHide(shop.id);
+        expect(said).toEqual([]);
+        await api.deviceShow(shop.id, { width: 360, height: 800, scale: 1 });
+        await api.deviceHide(shop.id);
+        expect(said).toEqual([{ kind: "hidden", task_id: shop.id }]);
     });
 
     it("lose an emulator's picture on `device lost`, until it is shown again", async () => {
@@ -3270,6 +3297,64 @@ describe("the mock's remote access", () => {
             reaches: [],
         });
         await expect(api.sessionImageOpen(3, "/tmp/a.png")).rejects.toBe(ON_THE_MAC);
+    });
+
+    it("keeps terminals and the task's browser off, the switch turning them on and off", async () => {
+        const api = createMockApi();
+        const settings = await api.settings();
+        expect(settings.remote_shell).toBe(false);
+        await api.setSettings({ ...settings, remote_shell: true });
+        expect((await api.settings()).remote_shell).toBe(true);
+        await api.setSettings({ ...settings, remote_shell: false });
+        expect((await api.settings()).remote_shell).toBe(false);
+    });
+
+    it("leaves terminals, screens' Claude Code, the browser and the device to the Mac under ?remote", async () => {
+        const api = createMockApi("?remote");
+        expect(SHELL.filter((command) => api.remote?.offers(command))).toEqual([]);
+        expect((await api.settings()).remote_shell).toBe(false);
+        await expect(api.terminalOpen(1, 80, 24)).rejects.toBe(ON_THE_MAC);
+        await expect(api.helperTerminalOpen(1, 80, 24)).rejects.toBe(ON_THE_MAC);
+        await expect(api.browserShow(1, null, { width: 640, height: 480, scale: 1 })).rejects.toBe(
+            ON_THE_MAC,
+        );
+        await expect(api.deviceShow(1, { width: 360, height: 800, scale: 1 })).rejects.toBe(
+            ON_THE_MAC,
+        );
+        // Heard over the events, which carry none of them: listening hears nothing.
+        const printed: string[] = [];
+        const stop = await api.onTerminalOutput((output) => printed.push(output.data));
+        for (const listen of [api.onClaudeTerminalOutput, api.onBrowserEvent, api.onDeviceEvent]) {
+            (await listen(() => undefined))();
+        }
+        await api.terminalWrite(1, "ls\r").catch(() => undefined);
+        expect(printed).toEqual([]);
+        stop();
+    });
+
+    it("serves terminals and the task's browser under ?remote=shell, and nothing more", async () => {
+        const api = createMockApi("?remote=shell");
+        expect(api.remote?.paired()).toBe(true);
+        expect([...SERVED, ...SHELL].filter((command) => !api.remote?.offers(command))).toEqual([]);
+        expect((await api.settings()).remote_shell).toBe(true);
+        // What stays on the Mac all the same: Homebrew, its screen, Settings and the task panel.
+        for (const command of [
+            "browser_install",
+            "browser_raise",
+            "browser_sites",
+            "device_choices",
+            "terminal_config_save",
+            "session_close",
+            "task_changes",
+        ]) {
+            expect(api.remote?.offers(command)).toBe(false);
+        }
+        await expect(api.browserInstall()).rejects.toBe(ON_THE_MAC);
+        await expect(api.browserRaise(1, null)).rejects.toBe(ON_THE_MAC);
+        const printed: string[] = [];
+        await api.onTerminalOutput((output) => printed.push(output.data));
+        await api.terminalOpen(1, 80, 24);
+        await expect.poll(() => printed.join("")).not.toBe("");
     });
 
     it("answers under ?remote what a window elsewhere does without the Mac", async () => {

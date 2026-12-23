@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RemoteLink } from "./api/client";
+import { ON_THE_MAC, type RemoteLink } from "./api/client";
 import type { PairedDevice, RemoteStatus } from "./api/types";
 import {
     countdown,
@@ -14,6 +14,9 @@ import {
     qrWidth,
     reachSaid,
     secondsLeft,
+    shellSwitchLocked,
+    shellsServed,
+    showsAgainOnLink,
     typedCode,
     viewsPortOf,
 } from "./remoteAccess";
@@ -26,6 +29,7 @@ function linkServing(...served: string[]): RemoteLink {
         connect: async () => undefined,
         offers: (command) => served.includes(command),
         onPaired: () => () => undefined,
+        onOffersChanged: () => () => undefined,
     };
 }
 
@@ -200,5 +204,58 @@ describe("what a window elsewhere leaves to the Mac", () => {
         const link = linkServing("session_send");
         expect(leftToMac(link, "session_send")).toBe(false);
         expect(inertProps(link, "session_send")).toEqual({});
+    });
+
+    it("says it is done on the Mac itself, never to open Swarmed there, which serve has none of", () => {
+        expect(ON_THE_MAC_TITLE).toBe("Only on the Mac itself");
+        expect(ON_THE_MAC).toBe("This is done only on the Mac itself.");
+        for (const said of [ON_THE_MAC_TITLE, ON_THE_MAC]) {
+            expect(said).not.toMatch(/open Swarmed/i);
+        }
+    });
+});
+
+describe("terminals and Claude Code's screens", () => {
+    it("are shown in Swarmed's own window", () => {
+        expect(shellsServed(undefined)).toBe(true);
+    });
+
+    it("are shown elsewhere only while the Mac serves terminals", () => {
+        expect(shellsServed(linkServing("session_send"))).toBe(false);
+        expect(shellsServed(linkServing("session_send", "terminal_open"))).toBe(true);
+    });
+});
+
+describe("a pane on screen as a new link to the Mac is made", () => {
+    it("asks for its picture again while it shows one, the Mac serving it", () => {
+        const link = linkServing("browser_show", "device_show");
+        expect(showsAgainOnLink(link, "browser_show", true)).toBe(true);
+        expect(showsAgainOnLink(link, "device_show", true)).toBe(true);
+    });
+
+    it("asks for none while it shows none: the window hidden, or nothing drawn", () => {
+        const link = linkServing("browser_show", "device_show");
+        expect(showsAgainOnLink(link, "browser_show", false)).toBe(false);
+        expect(showsAgainOnLink(link, "device_show", false)).toBe(false);
+    });
+
+    it("asks for none where the Mac does not serve it", () => {
+        expect(showsAgainOnLink(linkServing("session_send"), "browser_show", true)).toBe(false);
+    });
+
+    it("asks again in Swarmed's own window, where a lag may have dropped what was said", () => {
+        expect(showsAgainOnLink(undefined, "device_show", true)).toBe(true);
+    });
+});
+
+describe("the switch for terminals and the task's browser", () => {
+    it("turns them on only while remote access is on", () => {
+        expect(shellSwitchLocked({ remote_access: true, remote_shell: false })).toBe(false);
+        expect(shellSwitchLocked({ remote_access: false, remote_shell: false })).toBe(true);
+    });
+
+    it("turns them off at any time, so turning remote access on serves none at once", () => {
+        expect(shellSwitchLocked({ remote_access: false, remote_shell: true })).toBe(false);
+        expect(shellSwitchLocked({ remote_access: true, remote_shell: true })).toBe(false);
     });
 });

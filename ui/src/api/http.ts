@@ -1,6 +1,6 @@
 import { type Api, ON_THE_MAC, type RemoteLink, type Unsubscribe } from "./client";
 import { commandsOver, type Invoke } from "./tauri";
-import type { HookOutput, SessionEvent } from "./types";
+import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutput } from "./types";
 
 // The window in a browser elsewhere, on the tailnet: `Api` over the Mac's own server
 // (`swarmed-serve`), on the page's own origin.
@@ -9,7 +9,10 @@ import type { HookOutput, SessionEvent } from "./types";
 //   which this browser keeps in its origin's storage and sends as `Authorization: Bearer`
 //   with every other request. Never a cookie: a cookie would reach every port of the host.
 // - `GET /api` says what the Mac serves, each command with whether it runs in order, and the
-//   port agents' documents come from (`views`).
+//   port agents' documents come from (`views`). Terminals, the task's browser and its emulator
+//   are among them only while the Mac serves them (`remote_shell`), which can change while the
+//   window is open: the listing is read again with each link to the events made, and a change
+//   is told to `RemoteLink.onOffersChanged`, which draws the window again.
 // - A view or an MCP app handed over (`view_put`, `app_put`) gets a random id, and its frame
 //   loads `http://<this page's host>:<views>/<id>`: sandboxed into an origin of its own by the
 //   Mac's headers, as in the app, so it never reaches this origin's storage, where the token is.
@@ -20,11 +23,14 @@ import type { HookOutput, SessionEvent } from "./types";
 //   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing, and
 //   so is a call larger than the Mac takes at once (`max_body_bytes` in the listing): the Mac
 //   would refuse it unread and cut the upload off, which a browser reports as a network error.
-// - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds.
-//   A link gone quiet for longer counts as dead; it is made again, a little later each time.
-//   Each link made, the first too, has the window read everything again (`onEventsLagged`), as
-//   for events dropped: what was published before it, after the window's first reads, would
-//   be missed otherwise.
+// - `GET /api/events` streams the Mac's events as lines of JSON, with a ping every 15 seconds:
+//   sessions' events and hooks' output, and while the Mac serves them, what terminals print and
+//   the browsers' and emulators' events, whose pictures it may drop for a slow link. A link
+//   gone quiet for longer counts as dead; it is made again, a little later each time. Each link
+//   made, the first too, has the listing read again, then the window read everything again
+//   (`onEventsLagged`), as for events dropped: what was published before it, after the
+//   window's first reads, would be missed otherwise. The Mac ends every link when what it
+//   serves changes, so that this happens.
 // - A token the Mac refuses, anywhere, is forgotten: the window asks to be paired again.
 
 /** Where this browser keeps the device token the Mac gave it. */
@@ -94,7 +100,8 @@ async function nothingHeard(): Promise<Unsubscribe> {
  * What a window elsewhere answers itself for what only the Mac's own window does, so that its
  * start stays quiet: nothing to dictate, no update, no link or window waiting, nothing chosen
  * from the Mac's disk; and what the Mac's own screen hears never comes. Saving a file of an
- * export is refused, as everything else the Mac does not serve is.
+ * export is refused, as everything else the Mac does not serve is. Terminals, browsers and
+ * emulators are heard over the events instead, while the Mac serves them.
  */
 export const AWAY = {
     dictationAvailable: async () => false,
@@ -108,10 +115,6 @@ export const AWAY = {
     configurationSaved: async () => undefined,
     onFilesDropped: nothingHeard,
     onUpdateState: nothingHeard,
-    onTerminalOutput: nothingHeard,
-    onBrowserEvent: nothingHeard,
-    onDeviceEvent: nothingHeard,
-    onClaudeTerminalOutput: nothingHeard,
     onNoticeOpened: nothingHeard,
     onLinkWaiting: nothingHeard,
     onDictation: nothingHeard,
@@ -208,11 +211,26 @@ export function viewsAddress(hostname: string, port: number, id: string): string
     return `http://${host}:${port}/${encodeURIComponent(id)}`;
 }
 
-/** The listeners of what the Mac's events say, by kind. */
+/** The listeners of what the Mac's events say, by the key of the line that carries it. */
 interface Heard {
     session: Set<(event: SessionEvent) => void>;
     hook: Set<(output: HookOutput) => void>;
+    terminal: Set<(output: TerminalOutput) => void>;
+    claude_terminal: Set<(output: TerminalOutput) => void>;
+    browser: Set<(event: BrowserEvent) => void>;
+    device: Set<(event: DeviceEvent) => void>;
     lagged: Set<() => void>;
+}
+
+/** The keys of the lines that carry something to hand on: all but `lagged` and the pings. */
+const CARRIED = ["session", "hook", "terminal", "claude_terminal", "browser", "device"] as const;
+
+/** Whether the Mac serves the same commands, each run in the same order, as said before. */
+function sameCommands(before: Map<string, boolean>, now: Map<string, boolean>): boolean {
+    return (
+        before.size === now.size &&
+        [...before].every(([command, ordered]) => now.get(command) === ordered)
+    );
 }
 
 /** The link to the Mac: the token, what it serves, the calls in order, and its events. */
@@ -223,10 +241,19 @@ class Link {
     /** The last call that runs in order, which the next waits for. */
     private chain: Promise<unknown> = Promise.resolve();
     private readonly pairedListeners = new Set<(paired: boolean) => void>();
+    private readonly offersListeners = new Set<() => void>();
     /** Those waiting for pairing, to go on with. */
     private waiting: (() => void)[] = [];
     private following = false;
-    readonly heard: Heard = { session: new Set(), hook: new Set(), lagged: new Set() };
+    readonly heard: Heard = {
+        session: new Set(),
+        hook: new Set(),
+        terminal: new Set(),
+        claude_terminal: new Set(),
+        browser: new Set(),
+        device: new Set(),
+        lagged: new Set(),
+    };
 
     constructor(private readonly transport: Transport) {
         this.token = transport.storage.getItem(TOKEN_KEY);
@@ -242,6 +269,10 @@ class Link {
         onPaired: (listener) => {
             this.pairedListeners.add(listener);
             return () => this.pairedListeners.delete(listener);
+        },
+        onOffersChanged: (listener) => {
+            this.offersListeners.add(listener);
+            return () => this.offersListeners.delete(listener);
         },
     };
 
@@ -307,6 +338,24 @@ class Link {
         return this.listed;
     }
 
+    /**
+     * Reads what the Mac serves again, as each link to its events is made: it may have changed
+     * while there was none, and the Mac ends every link when it does.
+     */
+    private async listAgain(): Promise<void> {
+        this.listed = null;
+        try {
+            await this.listing();
+        } catch {
+            // Read again by the next call or link; a token refused has lost pairing meanwhile.
+        }
+    }
+
+    /**
+     * Reads what the Mac serves, and tells `onOffersChanged` when its commands are no longer
+     * those read before, however it came to be read again: after a link, or by the next call
+     * once reading it after a link failed. Nothing is told of the first read since pairing.
+     */
     private async readListing(): Promise<Listing> {
         try {
             const response = await this.request("/api");
@@ -314,7 +363,13 @@ class Link {
                 throw await refusal(response);
             }
             const listing = listingOf(await response.json());
+            const before = this.known;
             this.known = listing;
+            if (before !== null && !sameCommands(before.commands, listing.commands)) {
+                for (const listener of this.offersListeners) {
+                    listener();
+                }
+            }
             return listing;
         } catch (error) {
             // Read again next time: the Mac may be back by then.
@@ -403,8 +458,9 @@ class Link {
 
     /**
      * One link to the events, until it ends, fails or goes quiet. Says whether it was made. Each
-     * link made tells the window to read everything again, for what was published before it:
-     * between the window's first reads and the first link, or while the link was down.
+     * link made reads what the Mac serves again, then tells the window to read everything again,
+     * for what was published before it: between the window's first reads and the first link, or
+     * while the link was down.
      */
     private async stream(): Promise<boolean> {
         const ended = new AbortController();
@@ -423,6 +479,7 @@ class Link {
             }
             made = true;
             heardFrom();
+            await this.listAgain();
             this.said({ lagged: true });
             await this.read(response.body, heardFrom);
         } catch {
@@ -467,20 +524,19 @@ class Link {
         if (typeof message !== "object" || message === null) {
             return;
         }
-        if ("session" in message) {
-            const event = message.session as SessionEvent;
-            for (const listener of this.heard.session) {
-                listener(event);
-            }
-        } else if ("hook" in message) {
-            const output = message.hook as HookOutput;
-            for (const listener of this.heard.hook) {
-                listener(output);
-            }
-        } else if ("lagged" in message) {
+        if ("lagged" in message) {
             for (const listener of this.heard.lagged) {
                 listener();
             }
+            return;
+        }
+        const key = CARRIED.find((carried) => carried in message);
+        if (key === undefined) {
+            return;
+        }
+        const carried: unknown = (message as Record<string, unknown>)[key];
+        for (const listener of this.heard[key] as Set<(carried: unknown) => void>) {
+            listener(carried);
         }
     }
 }
@@ -517,6 +573,10 @@ export function createHttpApi(transport: Transport): Api {
         onSessionEvent: (listener) => link.listen(link.heard.session, listener),
         onHookOutput: (listener) => link.listen(link.heard.hook, listener),
         onEventsLagged: (listener) => link.listen(link.heard.lagged, listener),
+        onTerminalOutput: (listener) => link.listen(link.heard.terminal, listener),
+        onClaudeTerminalOutput: (listener) => link.listen(link.heard.claude_terminal, listener),
+        onBrowserEvent: (listener) => link.listen(link.heard.browser, listener),
+        onDeviceEvent: (listener) => link.listen(link.heard.device, listener),
         openLink: (url) => openHere(transport, url),
         remote: link.remote,
     };

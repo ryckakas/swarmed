@@ -24,6 +24,7 @@ import {
     sessionForBrowser,
     shownAddress,
     shownTab,
+    showsAgain,
     standingOf,
     stateOf,
     tabLabel,
@@ -128,6 +129,25 @@ describe("where a click on the picture lands on the page", () => {
         expect(leftUnshown({ ...base, ...state, shown: "a" })).toBe(false);
         expect(leftUnshown({ ...base, ...state, tabs: [] })).toBe(false);
         expect(leftUnshown({ ...base, ...state, running: false })).toBe(false);
+    });
+
+    it("shows a tab again once another window hid it, but only while this one is visible", () => {
+        const hidden: BrowserState = {
+            task_id: 1,
+            running: true,
+            name: "Google Chrome",
+            endpoint: null,
+            websocket: null,
+            tabs: [tab("a", "https://example.com")],
+            shown: null,
+            downloads: "/tmp/downloads",
+            windowed: false,
+        };
+        expect(showsAgain(hidden, "visible")).toBe(true);
+        // Its own hide, as the window was hidden: never shown again by itself.
+        expect(showsAgain(hidden, "hidden")).toBe(false);
+        expect(showsAgain({ ...hidden, shown: "a" }, "visible")).toBe(false);
+        expect(showsAgain({ ...hidden, running: false }, "visible")).toBe(false);
     });
 
     it("says which button, which click in a row, and what was held", () => {

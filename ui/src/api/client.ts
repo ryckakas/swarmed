@@ -141,8 +141,11 @@ import type {
 /** Stops a subscription. */
 export type Unsubscribe = () => void;
 
-/** What a window says when it is asked for something only the Mac's own window does. */
-export const ON_THE_MAC = "Open Swarmed on the Mac for this.";
+/**
+ * What a window says when it is asked for something only the Mac does itself: never "open
+ * Swarmed there", since `swarmed serve` serves with no window to open.
+ */
+export const ON_THE_MAC = "This is done only on the Mac itself.";
 
 /**
  * A window in a browser that reaches the Mac over the network (`http.ts`), paired with it by a
@@ -169,6 +172,12 @@ export interface RemoteLink {
      * once the device was revoked.
      */
     onPaired(listener: (paired: boolean) => void): Unsubscribe;
+    /**
+     * Calls `listener` whenever the commands the Mac serves are no longer those `offers` said
+     * before, as once terminals and the task's browser were turned on or off there
+     * (`remote_shell`): read again with each link to its events made.
+     */
+    onOffersChanged(listener: () => void): Unsubscribe;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

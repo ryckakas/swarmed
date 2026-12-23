@@ -24,8 +24,9 @@ notice adds its line under Unreleased.
   permission requests and questions, stop a turn, and start a task, a session or a chat, for
   Claude Code, Codex, OpenCode and every other agent alike. Agents' views, MCP servers' apps and
   the images in a conversation show there too, each view and app sandboxed in an origin of its
-  own from a second port, and you can paste an image into a message. Terminals, the task's
-  browser and devices, the task panel and Settings stay on the Mac and say so. It listens only
+  own from a second port, and you can paste an image into a message. The task panel and
+  Settings stay on the Mac and say so, and so do terminals, the task's browser and devices
+  unless you turn them on too (below). It listens only
   on this Mac and its Tailscale address, never on your local network, and nothing gets in
   without a paired device's token. Settings lists the devices with when each was last seen, and
   revokes them. `swarmed device pair`, `list` and `revoke` do the same from the command line.
@@ -39,6 +40,18 @@ notice adds its line under Unreleased.
   and takes over once the app quits. It needs the `swarmed` that Swarmed's release installs: one
   from `cargo install` carries none of the window's files. Agents cannot run it. See
   [Serving with no window](docs/configuration.md#serving-with-no-window).
+- **Terminals and the task's browser from your phone, if you turn them on.** A second switch
+  under Settings → Remote access, Terminals and the task's browser, serves them to your paired
+  browsers too: type into a session's terminal, open Claude Code in one and see its screens such
+  as `/usage`, watch and answer interactive helpers, drive the task's browser with what you are
+  signed in to there, and start the task's devices and use its Android emulator in the Device
+  pane. Shown on the Mac and a phone at once, they are one: the last to show or size them sets
+  their size. A paired device can then type into a shell on your Mac, so a lost one is to be
+  revoked at once; turning the switch off takes them back from every device within a few
+  seconds. Off by default, kept as `remote_shell` in `settings.toml`, and agents cannot turn it
+  on. `swarmed serve` says which way it is. See
+  [Terminals and the task's browser](docs/configuration.md#terminals-and-the-tasks-browser) and
+  [SECURITY.md](SECURITY.md).
 
 ### Changed
 

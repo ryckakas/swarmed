@@ -4,6 +4,8 @@ interface Props {
     checked: boolean;
     onChange(checked: boolean): void;
     disabled?: boolean;
+    /** Said under the pointer, as why it cannot be flipped while disabled. */
+    title?: string | undefined;
 }
 
 /**
@@ -11,7 +13,7 @@ interface Props {
  * at the end of the state it is in. A button to the keyboard, so Space and Enter flip it, and a
  * switch to a screen reader. A choice that is only saved with a form's button stays a tick box.
  */
-export function Switch({ label, checked, onChange, disabled }: Props) {
+export function Switch({ label, checked, onChange, disabled, title }: Props) {
     return (
         <button
             type="button"
@@ -20,6 +22,7 @@ export function Switch({ label, checked, onChange, disabled }: Props) {
             aria-label={label}
             aria-checked={checked}
             disabled={disabled}
+            title={title}
             onClick={() => onChange(!checked)}
         >
             <span className="switch-knob" aria-hidden="true" />
