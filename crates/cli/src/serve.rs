@@ -26,10 +26,13 @@
 //!   tasks' browsers and devices), the server, and Remote Control resumed. No inbox, Dock,
 //!   updates, notifications, menus, or terminal and browser forwarding.
 //! - **It says how it stands** each time that changes, looking every [`LOOK_EVERY`]: serving
-//!   and where once the server listens (`Core::remote_serving`), on but not served when it
-//!   could not listen, another Swarmed keeping house, or the setting off, then any problem as
-//!   the status says it. Nothing is said while the server has yet to try. Nothing of what
-//!   passes through the server is printed, as it logs nothing.
+//!   and where once the server listens (`Core::remote_serving`), with whether terminals,
+//!   Claude Code's screens, the tasks' browsers and their emulators are served too
+//!   (`remote_shell`) and how to change that; on but not served when it could not listen,
+//!   another Swarmed keeping house, or the setting off; then any problem as the status says
+//!   it. Nothing is said while the server has yet to try. Nothing of what passes through the
+//!   server is printed, as it logs nothing. `remote_shell` is the user's alone, in Settings or
+//!   in `settings.toml`: `serve` neither turns it on nor has a flag for it.
 //! - **Ending** leaves as the app does (`Core::leave`): every stack, browser and device if this
 //!   process kept house, otherwise only what it started. SIGHUP ends it too, so closing its
 //!   terminal or ssh session leaves cleanly, and `nohup` does not keep it: to run it in the
@@ -71,6 +74,18 @@ const ELSEWHERE: &str = "Another Swarmed keeps house on this data and serves in 
 
 /// Said while the setting is off.
 const OFF: &str = "Remote access is off: serving nothing until it is on again.";
+
+/// Said while serving with `remote_shell` on.
+const SHELL_SERVED: &str = "Terminals, Claude Code's screens, the tasks' browsers and their \
+                            emulators are served to paired browsers too: a paired device can \
+                            type into a shell here. Turn that off in Settings → Remote access, \
+                            or with remote_shell = false in settings.toml.";
+
+/// Said while serving with `remote_shell` off.
+const SHELL_KEPT: &str = "Terminals, Claude Code's screens, the tasks' browsers and their \
+                          emulators stay on this machine. Serve them to paired browsers too in \
+                          Settings → Remote access, or with remote_shell = true in \
+                          settings.toml.";
 
 /// Said while the setting is on and this Swarmed keeps house, but the server could not listen.
 const NOT_SERVED: &str = "Remote access is on, but nothing is served: listening is tried again \
@@ -205,7 +220,9 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
         let Ok(status) = tokio::task::spawn_blocking(move || reading.remote_status()).await else {
             continue;
         };
-        let said = standing(&status, core.remote_serving());
+        // Settings that cannot be read count as off, as they do for remote access.
+        let shell = core.settings().is_ok_and(|settings| settings.remote_shell);
+        let said = standing(&status, core.remote_serving(), shell);
         if said.is_empty() || said == last {
             continue;
         }
@@ -216,24 +233,28 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
     }
 }
 
-/// How remote access stands, in lines for the user: serving, on but not served, another
-/// Swarmed serving, or off; then the problem, if there is one. Nothing while the server, which
-/// `serving` says of, has yet to try.
-fn standing(status: &RemoteStatus, serving: RemoteServing) -> Vec<String> {
+/// How remote access stands, in lines for the user: serving, with whether `shell` serves
+/// terminals and the tasks' browsers too, on but not served, another Swarmed serving, or off;
+/// then the problem, if there is one. Nothing while the server, which `serving` says of, has
+/// yet to try.
+fn standing(status: &RemoteStatus, serving: RemoteServing, shell: bool) -> Vec<String> {
     let state = if !status.on {
-        OFF.to_string()
+        vec![OFF.to_string()]
     } else if status.elsewhere {
-        ELSEWHERE.to_string()
+        vec![ELSEWHERE.to_string()]
     } else {
         match serving {
-            RemoteServing::Listening => served_at(status),
-            RemoteServing::CouldNot => NOT_SERVED.to_string(),
+            RemoteServing::Listening => vec![served_at(status), shells(shell).to_string()],
+            RemoteServing::CouldNot => vec![NOT_SERVED.to_string()],
             RemoteServing::Idle => return Vec::new(),
         }
     };
-    std::iter::once(state)
-        .chain(status.problem.clone())
-        .collect()
+    state.into_iter().chain(status.problem.clone()).collect()
+}
+
+/// Whether terminals and the tasks' browsers are served too, and how to change that.
+const fn shells(served: bool) -> &'static str {
+    if served { SHELL_SERVED } else { SHELL_KEPT }
 }
 
 /// Where remote access is served, and how to pair a browser.

@@ -76,36 +76,55 @@ fn how_it_stands_is_said_in_a_line_then_any_problem() {
         elsewhere: false,
         problem: None,
     };
+    let serving = "Serving remote access on http://127.0.0.1:24287, http://100.64.0.7:24287 \
+                   (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends \
+                   it.";
+    // Serving, it says whether terminals and the tasks' browsers are served too, and how to
+    // change that.
     assert_eq!(
-        standing(&status, RemoteServing::Listening),
-        [
-            "Serving remote access on http://127.0.0.1:24287, http://100.64.0.7:24287 \
-             (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends it."
-        ]
+        standing(&status, RemoteServing::Listening, false),
+        [serving, SHELL_KEPT]
     );
+    assert_eq!(
+        standing(&status, RemoteServing::Listening, true),
+        [serving, SHELL_SERVED]
+    );
+    assert!(SHELL_KEPT.contains("remote_shell = true in settings.toml"));
+    assert!(SHELL_SERVED.contains("remote_shell = false in settings.toml"));
     let taken = RemoteStatus {
         problem: Some("port 24287 is taken".to_string()),
         ..status.clone()
     };
+    // Served by no one here, nothing is said of terminals.
+    for shell in [false, true] {
+        assert_eq!(
+            standing(&taken, RemoteServing::CouldNot, shell),
+            [NOT_SERVED, "port 24287 is taken"]
+        );
+    }
+    let listening_with_a_problem = standing(&taken, RemoteServing::Listening, true);
     assert_eq!(
-        standing(&taken, RemoteServing::CouldNot),
-        [NOT_SERVED, "port 24287 is taken"]
+        listening_with_a_problem[1..],
+        [SHELL_SERVED, "port 24287 is taken"]
     );
     // Until the server has tried, nothing is said: neither serving nor not.
-    assert_eq!(standing(&status, RemoteServing::Idle), Vec::<String>::new());
+    assert_eq!(
+        standing(&status, RemoteServing::Idle, true),
+        Vec::<String>::new()
+    );
     let elsewhere = RemoteStatus {
         elsewhere: true,
         ..taken
     };
     assert_eq!(
-        standing(&elsewhere, RemoteServing::Idle),
+        standing(&elsewhere, RemoteServing::Idle, true),
         [ELSEWHERE, "port 24287 is taken"]
     );
     let off = RemoteStatus {
         on: false,
         ..status
     };
-    assert_eq!(standing(&off, RemoteServing::Idle), [OFF]);
+    assert_eq!(standing(&off, RemoteServing::Idle, true), [OFF]);
 }
 
 /// The UI's files, as the test has them.
@@ -223,6 +242,58 @@ async fn serve_turns_remote_access_on_keeps_house_and_serves_the_ui_until_stoppe
         "{told:?}"
     );
     assert_eq!(told.last().map(String::as_str), Some(LEAVING), "{told:?}");
+}
+
+/// Waits until `line` was told, and says where among what was told.
+async fn told_at(told: &Mutex<Vec<String>>, line: &str) -> usize {
+    let until = Instant::now() + WAIT_LIMIT;
+    loop {
+        let at = told
+            .lock()
+            .expect("told")
+            .iter()
+            .position(|said| said == line);
+        if let Some(at) = at {
+            return at;
+        }
+        assert!(Instant::now() < until, "{line} was not said");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_says_whether_terminals_are_served_once_it_serves_and_again_when_that_changes() {
+    let dir = TempDir::new().expect("temp dir");
+    let (core, port) = serving_core(&dir.path().canonicalize().expect("temp dir resolves"));
+    let stopped = Mutex::new(None);
+    let (stop, first) = tokio::sync::oneshot::channel::<()>();
+    *stopped.lock().expect("held") = Some(first);
+    let ending = || once(stopped.lock().expect("held").take());
+    let told = Mutex::new(Vec::<String>::new());
+    let tell = |line: &str| told.lock().expect("told").push(line.to_string());
+    let serving = serve_until(Arc::clone(&core), Arc::new(Files), ending, tell);
+    let checking = async {
+        served_page(port).await;
+        let kept = told_at(&told, SHELL_KEPT).await;
+        // `serve` turned remote access on, and left the terminals as they were.
+        assert!(!core.settings().expect("reads").remote_shell);
+        let shell = Settings {
+            remote_shell: true,
+            ..core.settings().expect("reads")
+        };
+        core.set_settings(&shell).expect("saves");
+        let served = told_at(&told, SHELL_SERVED).await;
+        stop.send(()).expect("stops");
+        (kept, served)
+    };
+    let (ended, (kept, served)) = tokio::join!(serving, checking);
+    assert_eq!(ended.expect("ends well"), Ended::Left);
+    let told = told.lock().expect("told").clone();
+    // Each said once, after the line that says where it serves.
+    let serving_line = |at: usize| told[at - 1].starts_with("Serving remote access on ");
+    assert!(serving_line(kept) && serving_line(served), "{told:?}");
+    let times = |line: &str| told.iter().filter(|said| *said == line).count();
+    assert_eq!((times(SHELL_KEPT), times(SHELL_SERVED)), (1, 1), "{told:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
