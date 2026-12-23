@@ -23,6 +23,10 @@
 //!   settings, and hands it to the server listening, even when where it listens stays the
 //!   same: the server lists, runs and streams them by it, and a change ends every event stream
 //!   open, so that each browser reads what is served again (`server.rs`).
+//! - **Pictures to the device that shows them, and nothing cast for nobody** (`watched.rs`):
+//!   a browser's or an emulator's picture goes only to a device that showed that task's pane,
+//!   and what a device showed is hidden once its last event stream ends, once shells are no
+//!   longer served, or once the server stops.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
 //!   `GET /api` lists what is served, the views port as `views` and the largest body a call
@@ -59,6 +63,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 mod views;
+mod watched;
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Weak};

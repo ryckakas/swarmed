@@ -17,7 +17,7 @@ use super::client::{Asked, Lines, Next};
 use super::{Files, Served, WAIT_LIMIT, served};
 use crate::events::{Line, sent};
 use crate::table::{SERVED, SHELL};
-use crate::{Assets, Serving, Wanted, moved, stopped};
+use crate::{Assets, Serving, Wanted, moved, stopped, wanted};
 
 /// What the scripted agent's screens hold.
 const ON_THE_SCREEN: &str = "Scripted";
@@ -29,7 +29,7 @@ fn listed(served: &Served, token: &str) -> Vec<Value> {
 }
 
 /// An event stream for the device with `token`, open.
-fn stream(served: &Served, token: &str) -> Lines {
+pub(super) fn stream(served: &Served, token: &str) -> Lines {
     let (answer, lines) = Asked::new("GET", "/api/events")
         .token(token)
         .stream(served.address);
@@ -141,15 +141,36 @@ fn with_shells_off_what_a_terminal_prints_never_reaches_the_stream() {
     served.ok(&token, "session_send", json!({ "id": id, "text": "after" }));
     let answered = last(|line| line["session"]["event"]["type"] == "turn_done");
     let heard = until(&mut lines, answered).expect("the answer came");
-    assert!(
-        heard.iter().all(|line| line.get("terminal").is_none()),
-        "{heard:?}"
-    );
+    assert!(heard.iter().all(|line| !of_shells(line)), "{heard:?}");
     let quiet = lines.next(Duration::from_millis(300));
     assert!(
-        !matches!(&quiet, Next::Line(line) if line.get("terminal").is_some()),
+        !matches!(&quiet, Next::Line(line) if of_shells(line)),
         "{quiet:?}"
     );
+}
+
+/// Whether `line` is one only sent while shells are served.
+fn of_shells(line: &Value) -> bool {
+    ["terminal", "claude_terminal", "browser", "device"]
+        .iter()
+        .any(|key| line.get(key).is_some())
+}
+
+#[test]
+fn a_look_wants_shells_served_as_the_saved_settings_say_on_a_core_that_keeps_house() {
+    let served = served();
+    served.core.arrive_without_window().expect("arrives");
+    assert!(served.core.house_here());
+    let mut settings = served.core.settings().expect("settings");
+    settings.remote_access = true;
+    settings.remote_shell = true;
+    served.core.set_settings(&settings).expect("saves");
+    let looked = wanted(&served.core).expect("serving is wanted");
+    assert!(looked.shell, "{looked:?}");
+    settings.remote_shell = false;
+    served.core.set_settings(&settings).expect("saves");
+    let looked = wanted(&served.core).expect("serving is still wanted");
+    assert!(!looked.shell, "{looked:?}");
 }
 
 #[test]

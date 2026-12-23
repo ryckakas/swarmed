@@ -6,6 +6,7 @@ mod client;
 mod commands;
 mod kept;
 mod listed;
+mod panes;
 mod security;
 mod shell;
 mod views;
@@ -26,6 +27,7 @@ use tokio::runtime::Runtime;
 
 use crate::Assets;
 use crate::server::Listening;
+use crate::watched::Watched;
 use client::{Answer, Asked};
 
 /// How long a wait for something the agent does may take: the whole suite runs at once.
@@ -141,6 +143,11 @@ impl Served {
     fn shells(&self, shell: bool) {
         let listening = self.listening.as_ref().expect("listening");
         listening.shells_served(shell);
+    }
+
+    /// What each paired device shows, as the server noted it.
+    fn watched(&self) -> &Watched {
+        self.listening.as_ref().expect("listening").watched()
     }
 
     /// Sends `asked` to the server.

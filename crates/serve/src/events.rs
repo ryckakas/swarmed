@@ -18,12 +18,18 @@
 //! - `{"browser": BrowserEvent}` for what the tasks' browsers show (`Core::subscribe_browsers`);
 //! - `{"device": DeviceEvent}` for what the Device panes say (`Core::subscribe_devices`).
 //!
-//! **A picture waits for nothing.** A browser's or a device's `frame` is sent only when no line
-//! waits for the browser before it, and is otherwise dropped ([`sent`]): a newer picture
-//! follows, and a slow link must never hold the conversation's events behind pictures. Every
-//! other line is waited for. What a lag on those buses loses is only output or pictures
-//! missed, as in the app's `forward_terminals`: no `lagged` line for it, since the terminal
-//! redraws from what the core kept when it opens again, and the next picture draws anew.
+//! **A picture goes only to the device that shows it** ([`wanted`]): a browser's or a device's
+//! `frame` only for a task whose pane this stream's device showed (`watched.rs`), so a phone
+//! that only reads a conversation is sent none; every other line of theirs goes to every
+//! stream. The stream is counted for its device while it is open, and its device's panes are
+//! hidden once its last has ended.
+//!
+//! **A picture waits for nothing.** A `frame` is sent only when no line waits for the browser
+//! before it, and is otherwise dropped ([`sent`]): a newer picture follows, and a slow link
+//! must never hold the conversation's events behind pictures. Every other line is waited for.
+//! What a lag on those buses loses is only output or pictures missed, as in the app's
+//! `forward_terminals`: no `lagged` line for it, since the terminal redraws from what the core
+//! kept when it opens again, and the next picture draws anew.
 //!
 //! A streamed answer rather than a WebSocket: the token goes in the `Authorization` header as
 //! for every request, and no other crate is needed. **The token is checked again** as soon as
@@ -31,8 +37,9 @@
 //! revoked in Settings is cut off at once, and at each ping, for one revoked by another
 //! Swarmed on the data: within [`PING_EVERY`]. The stream ends too when the core goes, or the
 //! server stops, or **`remote_shell` changes**: the browser then makes a new link, and reads
-//! again what `GET /api` lists. Claude Code's screens are blanked on their way out while
-//! `remote_shell` is off (`kept.rs`).
+//! again what `GET /api` lists; that change is looked at first, so no line goes once it has
+//! come. Claude Code's screens are blanked on their way out while `remote_shell` is off
+//! (`kept.rs`).
 
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -55,6 +62,7 @@ use tokio::time::{Interval, MissedTickBehavior};
 
 use crate::kept;
 use crate::server::Body;
+use crate::watched::{Open, Pane};
 
 /// How often a ping is sent, and the token checked again.
 pub(crate) const PING_EVERY: Duration = Duration::from_secs(15);
@@ -97,12 +105,14 @@ impl Line {
 
 /// The stream of events for the device with `token`, with the hook lines `hooks` hears, and
 /// what terminals print and the tasks' browsers and emulators show while `shell` says they are
-/// served (`remote_shell`). It ends once that changes.
+/// served (`remote_shell`), their pictures only of what the device shows (`open`). It ends once
+/// that changes.
 pub(crate) fn stream(
     core: &Arc<Core>,
     token: String,
     hooks: Receiver<HookLine>,
     mut shell: watch::Receiver<bool>,
+    open: Open,
 ) -> Response<Body> {
     let (lines, body) = Channel::<Bytes>::new(LINES_KEPT);
     let served = *shell.borrow_and_update();
@@ -114,6 +124,7 @@ pub(crate) fn stream(
         served,
         shells: Shells::of(core, served),
         shell,
+        open,
     };
     let sending = tokio::spawn(send(following, lines));
     let mut response = Response::new(Streamed { body, sending }.boxed());
@@ -136,6 +147,8 @@ struct Following {
     shells: Shells,
     /// What says whether they are served: a change ends the stream.
     shell: watch::Receiver<bool>,
+    /// The stream, counted for its device while it is open, which says what that device shows.
+    open: Open,
 }
 
 /// Sends every line `following` has to `lines` until the browser goes, the token is revoked,
@@ -144,12 +157,22 @@ async fn send(mut following: Following, mut lines: Sender<Bytes>) {
     let mut pings = tokio::time::interval(PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
     while let Some(line) = following.next(&mut pings).await {
-        if !sent(&line, &mut lines) {
+        if !wanted(&line, &following.open) || !sent(&line, &mut lines) {
             continue;
         }
         if lines.send_data(encoded(&line)).await.is_err() {
             return;
         }
+    }
+}
+
+/// Whether the device of stream `open` is to have `line`: a picture of a task's browser or
+/// emulator only if it shows that pane, every other line.
+pub(crate) fn wanted(line: &Line, open: &Open) -> bool {
+    match line {
+        Line::Browser(BrowserEvent::Frame { task_id, .. }) => open.shows(Pane::Browser, *task_id),
+        Line::Device(DeviceEvent::Frame { task_id, .. }) => open.shows(Pane::Device, *task_id),
+        _ => true,
     }
 }
 
@@ -171,6 +194,12 @@ impl Following {
     /// The next line, or none once the stream is to end.
     async fn next(&mut self, pings: &mut Interval) -> Option<Line> {
         tokio::select! {
+            // In this order: a change first, so that no line goes once shells are no longer
+            // served, and pings before what could come without end, such as a terminal's output.
+            biased;
+            // Served or no longer: the browser reads again what is served with its next link.
+            _ = self.shell.changed() => None,
+            _ = pings.tick() => self.ping().await,
             event = self.events.recv() => match event {
                 Ok(event) => self.passed(event).await,
                 Err(RecvError::Lagged(_)) => Some(Line::Lagged(true)),
@@ -179,9 +208,6 @@ impl Following {
             // A hook line missed is only a line less shown: the others are waited on.
             Ok(hook) = self.hooks.recv() => Some(Line::Hook(hook)),
             line = self.shells.next() => Some(line),
-            // Served or no longer: the browser reads again what is served with its next link.
-            _ = self.shell.changed() => None,
-            _ = pings.tick() => self.ping().await,
         }
     }
 

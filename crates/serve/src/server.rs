@@ -24,7 +24,13 @@
 //!   the server listening ([`Listening::shells_served`]), at its start and at every look after,
 //!   through a `watch`: `GET /api` lists `table.rs`'s `SHELL` only while it is on, a call of one
 //!   while it is off is `404` in words that name the setting, and a change ends every event
-//!   stream open (`events.rs`), so that each browser reads what is served again.
+//!   stream open (`events.rs`), so that each browser reads what is served again. A change to
+//!   off hides every task's browser and emulator a device showed, and so does the server
+//!   stopping (`watched.rs`).
+//! - **What each device shows** (`watched.rs`): a `browser_show` or `device_show` is noted for
+//!   the device that called it as it is asked, so that the first pictures reach it, and kept
+//!   once it succeeded; its `browser_hide` or `device_hide` forgets it. Its event streams carry
+//!   those pictures alone.
 //! - **A path of the UI** is only letters, digits and `.`, `_`, `-` between slashes, never a
 //!   `..`: the app's assets are read from the disk in a development build.
 //! - **Nothing of a request is logged**, nor of its answer.
@@ -62,6 +68,7 @@ use crate::ordered::Ordered;
 use crate::pair;
 use crate::table::{self, Refusal};
 use crate::views::{Views, views_addresses};
+use crate::watched::{self, Called, Panes, Watched};
 
 /// The policy the UI's files are served under: its own scripts and styles, inline styles as
 /// React writes them, pictures as `data:` addresses, requests only to this server, frames only
@@ -124,6 +131,8 @@ pub(crate) struct Server {
     /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
     /// served too (`remote_shell`), as [`Listening::shells_served`] last said.
     shell: watch::Receiver<bool>,
+    /// What each paired device shows of the tasks' browsers and emulators.
+    watched: Arc<Watched>,
     /// A place for each connection open, at most [`MAX_CONNECTIONS`].
     room: Arc<Semaphore>,
 }
@@ -140,6 +149,9 @@ pub(crate) struct Listening {
     accepting: JoinHandle<()>,
     /// Says whether shells are served (`remote_shell`) to the server's connections.
     shell: watch::Sender<bool>,
+    /// What each paired device shows, hidden in `core` once shells are no longer served.
+    watched: Arc<Watched>,
+    core: Weak<Core>,
 }
 
 /// Which of a server's two ports a connection came to.
@@ -180,6 +192,7 @@ impl Listening {
             Ordered::start().map_err(|error| format!("Remote access could not start: {error}"))?;
         let ui_port = bound.first().map_or(0, SocketAddr::port);
         let (shell, shell_heard) = watch::channel(shell);
+        let watched = Arc::new(Watched::default());
         let server = Arc::new(Server {
             core: Weak::clone(core),
             assets,
@@ -188,6 +201,7 @@ impl Listening {
             ordered,
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
             shell: shell_heard,
+            watched: Arc::clone(&watched),
             room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         });
         let ui = listeners.into_iter().map(|listener| (listener, Port::Ui));
@@ -201,6 +215,8 @@ impl Listening {
             views_bound,
             accepting,
             shell,
+            watched,
+            core: Weak::clone(core),
         })
     }
 
@@ -211,17 +227,35 @@ impl Listening {
 
     /// Serves terminals, Claude Code's screens and the tasks' browsers and emulators too, or no
     /// longer, as `shell` says (`remote_shell`). A change ends every event stream open, so that
-    /// each browser reads what is served again with the link it makes next; the same value
-    /// again changes nothing.
+    /// each browser reads what is served again with the link it makes next, and a change to
+    /// off hides every task's browser and emulator a device showed, which nothing else would;
+    /// the same value again changes nothing.
     pub(crate) fn shells_served(&self, shell: bool) {
-        self.shell
+        let changed = self
+            .shell
             .send_if_modified(|served| std::mem::replace(served, shell) != shell);
+        // Taken once the value says off, under the lock a show is noted under (`watched.rs`).
+        if changed && !shell {
+            self.hidden_all();
+        }
+    }
+
+    /// Hides every task's browser and emulator a device showed, and forgets them.
+    fn hidden_all(&self) {
+        let panes = self.watched.taken();
+        watched::hide_later(&self.core, move || panes);
     }
 
     /// Whether it serves them, as last said.
     #[cfg(test)]
     pub(crate) fn shells(&self) -> bool {
         *self.shell.borrow()
+    }
+
+    /// What each paired device shows.
+    #[cfg(test)]
+    pub(crate) fn watched(&self) -> &Watched {
+        &self.watched
     }
 
     /// The addresses it listens on.
@@ -236,8 +270,10 @@ impl Listening {
         &self.views_bound
     }
 
-    /// Stops listening and ends every connection, returning once the addresses are free.
+    /// Stops listening and ends every connection, returning once the addresses are free. What
+    /// the devices showed is hidden, as no device is served any more.
     pub(crate) async fn stop(self) {
+        self.hidden_all();
         self.accepting.abort();
         // Aborted, as asked: what matters is that it has gone.
         self.accepting.await.ok();
@@ -438,8 +474,9 @@ impl Server {
                 json_answer(StatusCode::OK, &listing(self.views.port(), self.shells()))
             }
             (&Method::GET, "/api/events") => {
+                let open = self.watched.opened(&self.core, paired.device);
                 let shell = self.shell.clone();
-                events::stream(&core, paired.token, self.hooks.subscribe(), shell)
+                events::stream(&core, paired.token, self.hooks.subscribe(), shell, open)
             }
             (&Method::POST, called) => match called.strip_prefix("/api/call/") {
                 Some(command) => self.call(core, command, paired.device, unread).await,
@@ -453,6 +490,38 @@ impl Server {
     /// served now (`remote_shell`).
     fn shells(&self) -> bool {
         *self.shell.borrow()
+    }
+
+    /// Before `device`'s call on a pane runs: a hide forgets the pane, so that the device's
+    /// pictures of it stop whatever the core answers, and a show notes it already, so that the
+    /// first pictures, which the core may publish before the show answers, reach the device.
+    /// Says whether the device showed the pane before.
+    fn pane_asked(&self, device: i64, called: Called) -> bool {
+        let before = self.watched.shows(device, called.pane, called.task);
+        if called.shows {
+            self.watched
+                .noted(device, called.pane, called.task, || self.shells());
+        } else {
+            self.watched.forgot(device, called.pane, called.task);
+        }
+        before
+    }
+
+    /// Once `device`'s show of a pane answered, `ok` or not: one refused leaves noted only
+    /// what was shown `before`; one that succeeded is noted again, and hidden again if shells
+    /// stopped being served while it ran, which took the note (`watched.rs`).
+    fn shown(&self, device: i64, shown: Called, before: bool, ok: bool) {
+        let (pane, task) = (shown.pane, shown.task);
+        if !ok && !before {
+            self.watched.forgot(device, pane, task);
+        }
+        if !ok {
+            return;
+        }
+        if !self.watched.noted(device, pane, task, || self.shells()) {
+            let panes = Panes::one(pane, task);
+            watched::hide_later(&self.core, move || panes);
+        }
     }
 
     /// Runs `command` with the request's arguments, for the paired device `device`.
@@ -477,8 +546,13 @@ impl Server {
                 return refusal(StatusCode::BAD_REQUEST, &said);
             }
         };
+        let pane = watched::called(command, &arguments);
+        let before = pane.is_some_and(|called| self.pane_asked(device, called));
         let answer = table::run(served, core, &self.ordered, &self.hooks, shell, arguments);
         let answer = answer.await;
+        if let Some(shown) = pane.filter(|called| called.shows) {
+            self.shown(device, shown, before, answer.is_ok());
+        }
         // A document for a frame is handed out under an id of the server's (`views.rs`).
         let answer = match served.shows() {
             Some(kind) => answer.and_then(|result| {
