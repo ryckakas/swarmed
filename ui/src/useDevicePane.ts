@@ -24,6 +24,7 @@ import type { DeviceState, DeviceWheel, Task, Viewport } from "./api/types";
 import { type Box, sameViewport, viewportOf } from "./browser";
 import {
     addedWheel,
+    asksAgainAfter,
     aspectOf,
     type DeviceStanding,
     deviceAskedFor,
@@ -213,8 +214,9 @@ export interface Pictures {
 
 /**
  * Asks the core for the emulator's pictures at the room the pane gives while they are drawn
- * (`showsPictures`), again at a new room once its size settles, and for none once they are
- * not: the emulator stopped, the window hidden, or the pane gone.
+ * (`showsPictures`), again at a new room once its size settles, again once another window hid
+ * them (`asksAgainAfter`), and for none once they are not: the emulator stopped, the window
+ * hidden, or the pane gone.
  */
 export function useDevicePictures(
     task: number,
@@ -226,6 +228,7 @@ export function useDevicePictures(
     const showing = showsPictures(standing, visible) && room !== null;
     const [problem, setProblem] = useState<string | null>(null);
     const [asked, setAsked] = useState(0);
+    useAskedAgainAfterHiding(task, showing, () => setAsked((count) => count + 1));
     // biome-ignore lint/correctness/useExhaustiveDependencies: asked again on `again`
     useEffect(() => {
         if (!(showing && room)) {
@@ -247,6 +250,25 @@ export function useDevicePictures(
         return () => void api.deviceHide(task).catch(() => {});
     }, [task, showing]);
     return { problem: showing ? problem : null, again: () => setAsked((count) => count + 1) };
+}
+
+/**
+ * Calls `again` whenever another window hid the pictures of `task`'s emulator while this pane
+ * shows them (`showing`), read as it is when heard: its own hide comes once it no longer does.
+ */
+function useAskedAgainAfterHiding(task: number, showing: boolean, again: () => void) {
+    const shows = useRef(showing);
+    shows.current = showing;
+    const told = useRef(again);
+    told.current = again;
+    useEffect(() => {
+        const subscription = api.onDeviceEvent((event) => {
+            if (asksAgainAfter(event, task, shows.current)) {
+                told.current();
+            }
+        });
+        return () => void subscription.then((unsubscribe) => unsubscribe());
+    }, [task]);
 }
 
 /**

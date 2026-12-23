@@ -210,7 +210,10 @@ function isFind(event: KeyboardEvent): boolean {
 
 /**
  * Ties a terminal to its line: what runs there prints is drawn, what is typed goes to it, and it
- * is told the terminal's size. Returns what unties them and takes the terminal down.
+ * is told the terminal's size, as it changes and again whenever the terminal takes the keyboard:
+ * a window on another device may have sized the one terminal both show since, and what runs
+ * there draws at that size until told this one's. Returns what unties them and takes the
+ * terminal down.
  */
 function tied(
     terminal: Terminal,
@@ -270,11 +273,19 @@ function tied(
         // What ran there may be gone; the next thing typed says so.
         line.resize(cols, rows).catch(() => undefined);
     });
+    // The same size as here may be another's there: only once opened, whose size it was.
+    const focused = () => {
+        if (!closed && shown !== null) {
+            line.resize(terminal.cols, terminal.rows).catch(() => undefined);
+        }
+    };
+    element.addEventListener("focusin", focused);
     const observer = new ResizeObserver(() => !closed && fit.fit());
     observer.observe(element);
 
     return () => {
         closed = true;
+        element.removeEventListener("focusin", focused);
         observer.disconnect();
         typing.dispose();
         resizing.dispose();

@@ -517,9 +517,15 @@ export class MockDevicePane {
         this.draw(id, phone);
     }
 
+    /**
+     * Ends the pictures of the task's emulator, and says so once there were some, as the core
+     * does: a pane in another window that still shows it asks for them again.
+     */
     hide(id: number) {
         this.devices.task(id);
-        this.shown.delete(id);
+        if (this.shown.delete(id)) {
+            this.emit({ kind: "hidden", task_id: id });
+        }
     }
 
     /** Acts on the task's phone, then draws it again if its pane is on screen. */

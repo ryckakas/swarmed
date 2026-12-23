@@ -358,12 +358,20 @@ export class MockBrowsers {
         return this.state(id);
     }
 
+    /**
+     * Hides the tab shown, and says so once it hid one, as the core does: a pane in another
+     * window that still shows it shows it again.
+     */
     hide(id: number) {
         const browser = this.browsers.get(id);
         if (browser) {
             this.pickEnd(id);
+            const hid = browser.shown !== null;
             browser.left = browser.shown ?? browser.left;
             browser.shown = null;
+            if (hid) {
+                this.told(id);
+            }
         }
     }
 

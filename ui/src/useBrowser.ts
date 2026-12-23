@@ -7,10 +7,10 @@ import { api } from "./api";
 import type { BrowserState, PickedElement, Viewport } from "./api/types";
 import {
     isMissing,
-    leftUnshown,
     pickAsked,
     type Standing,
     sameViewport,
+    showsAgain,
     standingOf,
     stateOf,
 } from "./browser";
@@ -112,9 +112,10 @@ export function useBrowser(task: number) {
     };
     useStandingHeard(task, (state) => {
         settle(standingOf(state));
-        // Started behind a stopped pane by an agent's tools, or its shown tab closed: it shows
-        // one of the tabs it has. Not while the window is hidden, when no pictures are asked.
-        if (leftUnshown(state) && document.visibilityState === "visible") {
+        // Started behind a stopped pane by an agent's tools, its shown tab closed, or hidden by
+        // another window, which ended the pictures for all: it shows one of the tabs it has.
+        // Not while the window is hidden, when no pictures are asked.
+        if (showsAgain(state, document.visibilityState)) {
             showTab(null);
         }
     });
@@ -179,18 +180,26 @@ function useAskedTab(task: number, go: (tab: string) => void) {
     }, [asked, task, askBrowser]);
 }
 
-/** Follows what the core says of the task's browser: its tabs, and whether it runs. */
+/**
+ * Follows what the core says of the task's browser: its tabs, and whether it runs. Nothing is
+ * heard once the pane goes, before it hides the tab (`useHiddenWithWindow`, after this): what
+ * its own hide says, however soon it comes, would show the tab again behind no pane.
+ */
 function useStandingHeard(task: number, heard: (state: BrowserState) => void) {
     const told = useRef(heard);
     told.current = heard;
     useEffect(() => {
+        let live = true;
         const subscription = api.onBrowserEvent((event) => {
-            const state = stateOf(event, task);
+            const state = live ? stateOf(event, task) : null;
             if (state !== null) {
                 told.current(state);
             }
         });
-        return () => void subscription.then((unsubscribe) => unsubscribe());
+        return () => {
+            live = false;
+            void subscription.then((unsubscribe) => unsubscribe());
+        };
     }, [task]);
 }
 

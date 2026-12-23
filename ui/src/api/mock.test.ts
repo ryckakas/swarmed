@@ -1486,7 +1486,15 @@ describe("the mock's browsers", () => {
         // Hidden and shown again, the pane is on the tab it was on, not back on the first.
         const second = await api.browserTabNew(idle.id, null);
         await api.browserShow(idle.id, second, view);
+        heard.length = 0;
         await api.browserHide(idle.id);
+        // Said once it hid the tab, so that a pane in another window shows it again.
+        expect(heard).toEqual([
+            expect.objectContaining({ kind: "state", task_id: idle.id, shown: null }),
+        ]);
+        heard.length = 0;
+        await api.browserHide(idle.id);
+        expect(heard).toEqual([]);
         expect((await api.browserShow(idle.id, null, view)).shown).toBe(second);
 
         await api.browserStop(idle.id);
@@ -1867,6 +1875,18 @@ describe("the mock's devices", () => {
         expect(frames.length).toBe(drawn);
         await vi.advanceTimersByTimeAsync(60);
         expect(frames.length).toBeGreaterThan(drawn);
+    });
+
+    it("say an emulator's pictures were hidden, once there were some, for another window to ask again", async () => {
+        const api = createMockApi();
+        const said: DeviceEvent[] = [];
+        await api.onDeviceEvent((event) => event.kind !== "frame" && said.push(event));
+        const shop = await named(api, "shop-142");
+        await api.deviceHide(shop.id);
+        expect(said).toEqual([]);
+        await api.deviceShow(shop.id, { width: 360, height: 800, scale: 1 });
+        await api.deviceHide(shop.id);
+        expect(said).toEqual([{ kind: "hidden", task_id: shop.id }]);
     });
 
     it("lose an emulator's picture on `device lost`, until it is shown again", async () => {

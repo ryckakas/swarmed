@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DeviceEvent } from "./api/types";
 import {
     addedWheel,
+    asksAgainAfter,
     aspectOf,
     DEVICE_WIDTH,
     type DeviceKeyLike,
@@ -422,6 +423,28 @@ describe("frameOf", () => {
         expect(frameOf(frame, 4)).toEqual({ data: "J", size: { width: 3, height: 6 } });
         expect(frameOf(frame, 5)).toBeNull();
         expect(frameOf({ kind: "show", task_id: 4, session_id: 1 }, 4)).toBeNull();
+    });
+});
+
+describe("asksAgainAfter", () => {
+    const hidden: DeviceEvent = { kind: "hidden", task_id: 4 };
+
+    it("asks for pictures again once another window hid them, while the pane shows them", () => {
+        expect(asksAgainAfter(hidden, 4, true)).toBe(true);
+    });
+
+    it("never answers its own hide, which comes once it no longer shows them", () => {
+        expect(asksAgainAfter(hidden, 4, false)).toBe(false);
+    });
+
+    it("leaves another task's, and what else is said", () => {
+        expect(asksAgainAfter(hidden, 5, true)).toBe(false);
+        expect(asksAgainAfter({ kind: "lost", task_id: 4, reason: "reset" }, 4, true)).toBe(false);
+        expect(asksAgainAfter({ kind: "show", task_id: 4, session_id: 1 }, 4, true)).toBe(false);
+    });
+
+    it("leaves a picture lost as it was", () => {
+        expect(pictureLost("reset", hidden, 4)).toBe("reset");
     });
 });
 
