@@ -4,8 +4,9 @@
 //! the pane is shown; fingers in the panel's natural pixels however the picture is turned; keys,
 //! text and the wheel; a link that breaks made again, and one that stays broken, or whose
 //! pictures end as soon as they begin, said lost; a hide that ends a show waiting for another
-//! too, and one said to every front end only once it ended a pane shown; a wrong token refused
-//! with why; and refusals for an emulator that does not run or that has a window of its own.
+//! too, and one said to every front end only once it ended a pane shown or a show under way; a
+//! wrong token refused with why; and refusals for an emulator that does not run or that has a
+//! window of its own.
 
 mod real;
 
@@ -833,12 +834,16 @@ async fn a_show_waiting_for_another_ends_with_a_hide_as_that_one_does() {
         .device_touch(task, &finger(0, 0.5, 0.5, true))
         .expect_err("not shown");
     assert!(reason_of(refused).contains("not shown in the pane"));
-    // No pane was shown yet when it was hidden: nothing is said.
-    assert!(!said_hidden(&mut frames, task));
+    // No pane was shown yet, but two were asked for: every front end is told, so that one
+    // with the pane on screen shows it again.
+    assert!(said_hidden(&mut frames, task), "shows under way were ended");
     let published = tokio::time::timeout(Duration::from_secs(1), frame_heard(&mut frames, task));
     let published = published.await;
     assert!(published.is_err(), "{published:?}");
     assert!(grpc.heard.try_recv().is_err(), "nothing more asked");
+    // Neither shown nor asked for any more: a hide now says nothing.
+    core.device_hide(task);
+    assert!(!said_hidden(&mut frames, task));
     core.device_stop(task, ANDROID).await.expect("stops");
 }
 

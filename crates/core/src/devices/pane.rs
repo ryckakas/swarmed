@@ -62,9 +62,12 @@
 //!   finish: one at a time, each compares the ends it saw as it was asked for with those as it
 //!   keeps the pane, under the one lock an end takes.
 //! - **One pane per task, whichever front end shows it.** A hide by one front end ends the
-//!   pictures for all, so a hide that ended a pane shown says so ([`DeviceEvent::Hidden`]),
-//!   and a front end that still has the pane on screen shows it again: the Mac's window, while
-//!   a paired phone hid its own. A stop or a forget says nothing: it is seen through the tree.
+//!   pictures for all, so a hide that ended a pane shown, or a show still under way, says so
+//!   ([`DeviceEvent::Hidden`]), and a front end that still has the pane on screen shows it
+//!   again: the Mac's window, while a paired phone hid its own. Each show is counted while it
+//!   is under way, waiting at the gate included, by a guard that uncounts it however it ends
+//!   (`Asking`), so a show cancelled midway leaves no count behind. A stop or a forget says
+//!   nothing: it is seen through the tree.
 //! - **A link that breaks is made again.** Pictures that end by themselves while the pane is
 //!   shown are a link that broke: the emulator reset its connection, or ended. While its record
 //!   says it runs, the link is made anew from its discovery file read again, at the size last
@@ -183,8 +186,9 @@ pub enum DeviceEvent {
         /// Why, in Swarmed's own words, never the emulator's: safe to show.
         reason: String,
     },
-    /// A front end hid the task's pane ([`Core::device_hide`]), which ended its pictures for
-    /// every front end: one that still has the pane on screen shows it again.
+    /// A front end hid the task's pane ([`Core::device_hide`]), which ended its pictures, or a
+    /// show under way, for every front end: one that still has the pane on screen shows it
+    /// again.
     Hidden {
         /// The task whose emulator it is.
         task_id: i64,
@@ -290,14 +294,14 @@ impl Default for Panes {
 
 impl Panes {
     /// Ends the task's pane: its pictures, its input and its link, and any show under way.
-    /// Whether a pane was shown, and is no longer.
+    /// Whether a pane was shown, or asked for, and is no longer.
     fn end(&self, task: i64) -> bool {
-        let pane = self.shown.end(task);
-        let was_shown = pane.is_some();
+        let (pane, asked) = self.shown.end(task);
+        let ended = pane.is_some() || asked;
         // Dropped outside the lock: it cancels the stream and closes the connection.
         drop(pane);
         self.shown.prune(task);
-        was_shown
+        ended
     }
 }
 
@@ -318,6 +322,24 @@ struct Showing {
     pane: Option<Arc<Pane>>,
     /// How many times it was hidden or forgotten: a show under way when it is keeps nothing.
     ends: u64,
+    /// How many shows are under way ([`Asking`]): a hide that ends one says so.
+    asking: u32,
+}
+
+/// A show under way for a task, counted in its [`Showing`] for as long as this lives, however
+/// the show ends: done, refused, or cancelled midway. Held while the show holds the task's
+/// gate, which keeps the task's entry, and dropped before it.
+struct Asking<'a> {
+    shown: &'a Shown,
+    task: i64,
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        if let Some(showing) = lock(&self.shown.tasks).get_mut(&self.task) {
+            showing.asking = showing.asking.saturating_sub(1);
+        }
+    }
 }
 
 impl Shown {
@@ -332,18 +354,28 @@ impl Shown {
             .map_or(0, |showing| showing.ends)
     }
 
+    /// Counts a show of the task's as under way, for as long as what is returned lives, with
+    /// the ends as it began.
+    fn asking(&self, task: i64) -> (Asking<'_>, u64) {
+        let mut tasks = lock(&self.tasks);
+        let showing = tasks.entry(task).or_default();
+        showing.asking += 1;
+        (Asking { shown: self, task }, showing.ends)
+    }
+
     fn get(&self, task: i64) -> Option<Arc<Pane>> {
         lock(&self.tasks)
             .get(&task)
             .and_then(|showing| showing.pane.clone())
     }
 
-    /// Ends the task's pane, and any show under way: the pane, to be dropped outside the lock.
-    fn end(&self, task: i64) -> Option<Arc<Pane>> {
+    /// Ends the task's pane, and any show under way: the pane, to be dropped outside the lock,
+    /// and whether a show was under way.
+    fn end(&self, task: i64) -> (Option<Arc<Pane>>, bool) {
         let mut tasks = lock(&self.tasks);
         let showing = tasks.entry(task).or_default();
         showing.ends += 1;
-        showing.pane.take()
+        (showing.pane.take(), showing.asking > 0)
     }
 
     /// Shows `pane` for the task unless the task's pane was ended since `ends`: what it puts
@@ -752,20 +784,23 @@ impl Core {
     pub async fn device_show(&self, task_id: i64, viewport: Viewport) -> Result<()> {
         let shown = &self.devices.panes.shown;
         let gate = shown.gate(task_id);
-        // Read before waiting at the gate: a hide while this show waits ends it too.
-        let ends = shown.ends(task_id);
+        // Counted and read before waiting at the gate: a hide while this show waits ends it
+        // too, and says so. Dropped before the gate, cancelled or not.
+        let (asking, ends) = shown.asking(task_id);
         let one_at_a_time = gate.lock().await;
         let made = self.pane_made(task_id, viewport, ends).await;
         drop(one_at_a_time);
+        drop(asking);
         drop(gate);
         shown.prune(task_id);
         made
     }
 
     /// The pane is off screen: no more pictures are sent, and its link is closed. Once a pane
-    /// shown is ended, every front end is told ([`DeviceEvent::Hidden`]), so that a pane still
-    /// on screen in another (the Mac's window, while a paired phone hid its own) can show it
-    /// again. Nothing is said when no pane was shown.
+    /// shown, or a show still under way, is ended, every front end is told
+    /// ([`DeviceEvent::Hidden`]), so that a pane still on screen in another (the Mac's window,
+    /// while a paired phone hid its own) can show it again: a show ended midway keeps nothing.
+    /// Nothing is said when no pane was shown and none was being asked for.
     pub fn device_hide(&self, task_id: i64) {
         if self.devices.panes.end(task_id) {
             let hidden = DeviceEvent::Hidden { task_id };
@@ -1455,6 +1490,23 @@ mod tests {
             (gripped.0 - 0.36).abs() < 1e-9 && gripped.1.to_bits() == 0.5_f64.to_bits(),
             "{gripped:?}"
         );
+    }
+
+    #[test]
+    fn a_hide_knows_of_a_show_under_way_until_it_is_done() {
+        let shown = Shown::default();
+        let (pane, asked) = shown.end(7);
+        assert!(pane.is_none() && !asked, "neither shown nor asked for");
+        let gate = shown.gate(7);
+        let (asking, ends) = shown.asking(7);
+        assert_eq!(ends, 1);
+        let (pane, asked) = shown.end(7);
+        assert!(pane.is_none() && asked, "a show under way");
+        drop(asking);
+        drop(gate);
+        assert!(!shown.end(7).1, "done");
+        shown.prune(7);
+        assert!(lock(&shown.gates).is_empty() && lock(&shown.tasks).is_empty());
     }
 
     #[test]
