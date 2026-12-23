@@ -59,6 +59,7 @@ use crate::agent::AgentEvent;
 use crate::agent_setup::find_program;
 use crate::error::{Error, Result};
 use crate::groups::FixIn;
+use crate::plain_text::plain;
 use crate::pulls::{
     Check, CheckOutcome, FIELDS, GhFailed, Pull, PullState, ask_gh, parse, parse_list,
 };
@@ -614,23 +615,6 @@ pub(crate) fn actions_job(url: &str) -> Option<(&str, &str)> {
     let job = rest.split(['/', '?', '#']).next()?;
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     (digits(run) && digits(job)).then_some((run, job))
-}
-
-/// `line` without the escape sequences that colour a terminal's output.
-pub(crate) fn plain(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        // `ESC [` then parameters, ended by a letter; anything else after an escape is dropped.
-        if chars.next() == Some('[') {
-            chars.by_ref().find(char::is_ascii_alphabetic);
-        }
-    }
-    out
 }
 
 /// The last [`LOG_LINES`] lines of a log, without colour, each cut to what is worth reading.

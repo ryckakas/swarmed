@@ -8,6 +8,8 @@
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
+use crate::plain_text::plain;
+
 /// How long one address is given to answer. A port on this machine answers or refuses at once.
 const ANSWER_WITHIN: Duration = Duration::from_millis(200);
 
@@ -73,7 +75,9 @@ pub(crate) fn local(url: &str) -> Option<Local> {
 
 /// The addresses on this machine that `log` names, in the order they first appear.
 pub(crate) fn found_in(log: &str) -> Vec<Local> {
-    let plain = without_colours(log);
+    // Without colours: dev servers print a port in bold in the middle of an address, which
+    // would otherwise cut it in two.
+    let plain = plain(log);
     let mut found: Vec<Local> = Vec::new();
     for (start, _) in plain.match_indices("http") {
         let text = &plain[start..];
@@ -88,24 +92,6 @@ pub(crate) fn found_in(log: &str) -> Vec<Local> {
         }
     }
     found
-}
-
-/// `text` without the escape sequences terminals colour it with. Dev servers print a port in
-/// bold in the middle of an address, which would otherwise cut it in two.
-fn without_colours(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            plain.push(c);
-            continue;
-        }
-        if chars.next() == Some('[') {
-            // Parameters, then one final letter.
-            chars.by_ref().find(|c| ('@'..='~').contains(c));
-        }
-    }
-    plain
 }
 
 #[cfg(test)]

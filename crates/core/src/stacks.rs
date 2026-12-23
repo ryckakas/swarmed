@@ -7,6 +7,10 @@
 //! stopped when its task is removed and when Swarmed quits, and can be started again from a
 //! front end.
 //!
+//! A window is given the end of the log as plain text (`plain_text.rs`), where the colours a
+//! program printed would be boxes and codes; the command line follows it as it was printed, for
+//! the terminal to colour.
+//!
 //! Which process a task's stack is, is also written down beside its log. A Swarmed that did
 //! not get to stop its stacks, because it crashed or was killed, finds them again that way
 //! when it is next started: they count as running, are not started a second time over
@@ -26,6 +30,7 @@ use crate::config::ProjectConfig;
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
+use crate::plain_text::plain;
 use crate::reach::{self, Local};
 use crate::setups::SettingUp;
 use crate::store::{Project, Task};
@@ -369,19 +374,20 @@ impl Core {
         entries.flatten().filter_map(task).collect()
     }
 
-    /// The end of what the task's stack has printed since it was last started.
+    /// The end of what the task's stack has printed since it was last started, as plain text
+    /// that begins on a whole line.
     pub fn stack_log(&self, project: &str, task: &str) -> Result<String> {
         let (_, task) = self.task(project, task)?;
         let Ok(bytes) = std::fs::read(self.stack_log_file(task.id)) else {
             return Ok(String::new());
         };
-        let from = bytes.len().saturating_sub(LOG_TAIL_BYTES);
-        Ok(String::from_utf8_lossy(&bytes[from..]).into_owned())
+        let from = whole_line_from(&bytes, bytes.len().saturating_sub(LOG_TAIL_BYTES));
+        Ok(plain(&String::from_utf8_lossy(&bytes[from..])))
     }
 
-    /// What the task's stack has printed from byte `from` of its log on, and the place to ask
-    /// from next time. A log that is shorter than `from` was begun anew, and is read from its
-    /// start. A great deal that is new comes in several goes.
+    /// What the task's stack has printed from byte `from` of its log on, as it was printed, and
+    /// the place to ask from next time. A log that is shorter than `from` was begun anew, and is
+    /// read from its start. A great deal that is new comes in several goes.
     pub fn stack_log_from(&self, project: &str, task: &str, from: u64) -> Result<(String, u64)> {
         let (_, task) = self.task(project, task)?;
         let Ok(mut file) = File::open(self.stack_log_file(task.id)) else {
@@ -418,6 +424,19 @@ impl Core {
     fn stack_pid_file(&self, task: i64) -> PathBuf {
         self.stack_log_file(task).with_extension("pid")
     }
+}
+
+/// Where the end of a log cut at byte `cut` begins on a whole line: at the cut when a line ends
+/// just before it, else after the next line end, if one comes. The line cut into can begin with
+/// half a character or half a colour, which no longer reads as one.
+fn whole_line_from(bytes: &[u8], cut: usize) -> usize {
+    let Some(before) = cut.checked_sub(1) else {
+        return 0;
+    };
+    bytes[before..]
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .map_or(cut, |at| before + at + 1)
 }
 
 /// Whether a stack whose project names its address answers there. An address that is not on
@@ -644,5 +663,16 @@ mod tests {
         found.sort_unstable();
         assert_eq!(found, [11, 12, 13]);
         assert_eq!(below(&processes, 13), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn the_end_of_a_log_begins_on_a_whole_line() {
+        let log = b"one\ntwo\nthree";
+        assert_eq!(whole_line_from(log, 0), 0);
+        // Cut into a line, it begins at the next; cut just after a line end, at the cut.
+        assert_eq!(whole_line_from(log, 1), 4);
+        assert_eq!(whole_line_from(log, 4), 4);
+        // With no line end after the cut, at the cut.
+        assert_eq!(whole_line_from(log, 9), 9);
     }
 }

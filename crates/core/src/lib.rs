@@ -91,6 +91,7 @@ mod pasted;
 mod paths;
 mod peers;
 mod pinned;
+mod plain_text;
 mod prefix;
 mod presence;
 mod publish;
