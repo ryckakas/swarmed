@@ -2599,6 +2599,7 @@ async fn a_worktree_moved_by_a_tool_is_noticed_and_one_moved_between_turns_is_to
     );
     let event = SessionEvent {
         session_id: session.id,
+        event_id: None,
         status: None,
         unread: None,
         background: None,

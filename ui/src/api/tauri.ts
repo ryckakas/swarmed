@@ -10,7 +10,6 @@ import type {
     Account,
     Action,
     ActionRun,
-    AgentEvent,
     AgentInfo,
     AgentSetup,
     ApiKeyInfo,
@@ -79,6 +78,7 @@ import type {
     SearchHit,
     Session,
     SessionEvent,
+    SessionHistory,
     Settings,
     SetupLog,
     SiblingLink,
@@ -449,7 +449,7 @@ export function commandsOver(invoke: Invoke, addresses: Addresses = IN_THE_APP):
         sessionSideStop: (id) => invoke("session_side_stop", { id }),
         sessionNew: (project, task, { agent, role, ...how }) =>
             invoke<Session>("session_new", { project, task, agent, role: role ?? null, how }),
-        sessionEvents: (id) => invoke<AgentEvent[]>("session_events", { id }),
+        sessionEvents: (id) => invoke<SessionHistory>("session_events", { id }),
         sessionSend: (id, text, files, sessions, github, elements) =>
             invoke("session_send", { id, text, ...attached(files, sessions, github, elements) }),
         sessionReachable: (id) => invoke<Reachable[]>("session_reachable", { id }),

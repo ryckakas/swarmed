@@ -562,6 +562,8 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
 /// What storing an event changed on its session's row ([`Store::record`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Recorded {
+    /// The id it was stored under.
+    pub(crate) id: i64,
     /// When it was stored, in seconds since 1970: the session was active then.
     pub(crate) at: i64,
     /// When the session came to stand as it does, if the event changed its status or its
@@ -787,15 +789,16 @@ impl Store {
     }
 
     /// Records the end of session `id`'s agent, which went without saying so, and returns
-    /// the end recorded with what that leaves running on the session's row: nothing.
-    pub(crate) fn background_ended(&self, id: i64) -> Result<(AgentEvent, BackgroundCount)> {
+    /// the id it was stored under and the end recorded, with what that leaves running on the
+    /// session's row: nothing.
+    pub(crate) fn background_ended(&self, id: i64) -> Result<(i64, AgentEvent, BackgroundCount)> {
         let ended = AgentEvent::Exited {
             code: None,
             stderr: String::new(),
         };
-        self.keep(id, &ended)?;
+        let event_id = self.keep(id, &ended)?;
         let left = self.background_refresh(id)?;
-        Ok((ended, left))
+        Ok((event_id, ended, left))
     }
 
     /// The sessions whose row says their agent has something running in the background.
@@ -974,15 +977,17 @@ impl Store {
         Ok(texts.iter().map(|text| event_from_json(text)).collect())
     }
 
-    /// Stores an event and nothing else: the session's row stays as it is.
-    fn keep(&self, session_id: i64, event: &AgentEvent) -> Result<()> {
+    /// Stores an event and nothing else: the session's row stays as it is. Says the id it
+    /// was stored under.
+    fn keep(&self, session_id: i64, event: &AgentEvent) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO session_events (session_id, event) VALUES (?1, ?2)",
             params![session_id, serde_json::to_string(event)?],
         )?;
+        let id = self.conn.last_insert_rowid();
         // Published here: it is not to be published again as another process's.
-        self.wrote(self.conn.last_insert_rowid());
-        Ok(())
+        self.wrote(id);
+        Ok(id)
     }
 
     /// What the session's agent has running in the background once `event` is stored, kept on
@@ -1012,7 +1017,7 @@ impl Store {
         unread: Option<bool>,
     ) -> Result<Recorded> {
         let at = seconds_now();
-        self.keep(session_id, event)?;
+        let id = self.keep(session_id, event)?;
         // Whoever writes to a session has seen where it stood.
         let unread = match event {
             AgentEvent::UserMessage { .. } => Some(false),
@@ -1040,6 +1045,7 @@ impl Store {
             _ => 0,
         };
         Ok(Recorded {
+            id,
             at,
             status_since,
             background: self.background_after(session_id, event)?,
@@ -1439,10 +1445,23 @@ impl Core {
 
     /// Everything a session has said and been told, oldest first.
     ///
-    /// What other Swarmed processes stored is published first ([`Core::notice_others`]), and
-    /// what is stored after that is left out: a front end that reads this and then adds the
-    /// events it hears shows each once.
+    /// What other Swarmed processes stored is published first ([`Core::notice_others`]). A
+    /// front end that adds what it hears to what it read uses [`Core::session_history`], which
+    /// says where the read ends.
     pub fn session_events(&self, id: i64) -> Result<Vec<AgentEvent>> {
+        Ok(self.session_history(id)?.events)
+    }
+
+    /// Everything a session has said and been told, oldest first, and the id of the last
+    /// event the read covered ([`SessionHistory::upto`]).
+    ///
+    /// What other Swarmed processes stored is published first ([`Core::notice_others`]), and
+    /// what is stored after the read is left out, and published later. The read can hold an
+    /// event not heard yet: this process publishes its own events only after storing them,
+    /// and a front end may hear one only after the answer. It holds every event of the session
+    /// up to `upto`, so a front end that reads this and then adds only the events it hears with
+    /// a higher id ([`SessionEvent::event_id`]) shows each once.
+    pub fn session_history(&self, id: i64) -> Result<SessionHistory> {
         self.store().session_by_id(id)?;
         self.events_noticed(id)
     }
@@ -2714,11 +2733,25 @@ fn tell_agent(
 /// How many events a slow subscriber may fall behind before it starts losing them.
 pub const EVENT_BUFFER: usize = 4096;
 
+/// A session's history as read ([`Core::session_history`]), and how far the read went.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionHistory {
+    /// Everything the session has said and been told, oldest first.
+    pub events: Vec<AgentEvent>,
+    /// The highest event id the read covered: every event of the session stored under this id
+    /// or a lower one is in `events`, and one published with a higher id is not.
+    pub upto: i64,
+}
+
 /// One event of one session, as published to every subscriber.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionEvent {
     /// The session the event belongs to.
     pub session_id: i64,
+    /// The id the event was stored under, if it was stored; `None` for one only shown. A front
+    /// end that read the session's history ([`Core::session_history`]) holds every event of it
+    /// up to [`SessionHistory::upto`] already, and adds only those above.
+    pub event_id: Option<i64>,
     /// The session's status after this event, if the event changed it.
     pub status: Option<SessionStatus>,
     /// Whether the session is unread after this event, if the event changed that: an answer
@@ -3294,22 +3327,24 @@ impl Live {
         }
         // What it says it left running is kept as any report is: the count follows the
         // history, whichever run wrote it.
-        let (background, active_at) = if shown_only(&event) {
+        let (event_id, background) = if shown_only(&event) {
             (None, None)
         } else {
             let store = lock(store);
-            let kept = store.keep(session_id, &event).ok().map(|()| seconds_now());
+            let kept = store.keep(session_id, &event).ok();
             (
-                store.background_after(session_id, &event).ok().flatten(),
                 kept,
+                store.background_after(session_id, &event).ok().flatten(),
             )
         };
+        let active_at = event_id.map(|_| seconds_now());
         // What it heard of the account's usage is as true as what the run in its place hears.
         let usage = self.usage.hear(store, session_id, &event);
         // An error only means nobody is subscribed right now.
         self.bus
             .send(SessionEvent {
                 session_id,
+                event_id,
                 status: None,
                 unread: None,
                 background,
@@ -3384,6 +3419,7 @@ impl Live {
     pub(crate) fn publish_apart(&self, event: AgentEvent) {
         let apart = SessionEvent {
             session_id: 0,
+            event_id: None,
             status: None,
             unread: None,
             background: None,
@@ -3434,6 +3470,7 @@ impl Live {
         self.bus
             .send(SessionEvent {
                 session_id,
+                event_id: recorded.map(|recorded| recorded.id),
                 status,
                 unread,
                 background: recorded.and_then(|recorded| recorded.background),

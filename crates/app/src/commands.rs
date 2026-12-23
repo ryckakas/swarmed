@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
-use swarmed_core::agent::{AgentEvent, Auth};
+use swarmed_core::agent::Auth;
 use swarmed_core::{
     Account, AccountChoice, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown,
     Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
@@ -33,11 +33,11 @@ use swarmed_core::{
     PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
     PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus, RemoveOptions, ReviewList,
     ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Running,
-    Schedule, SearchHit, Session, Settings, SetupLog, SiblingLink, SideAnswer, SideTurn,
-    SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Start, Stylesheet, Task, TaskChoice,
-    TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker,
-    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
-    VersionSide, Viewport, Watch, hooks,
+    Schedule, SearchHit, Session, SessionHistory, Settings, SetupLog, SiblingLink, SideAnswer,
+    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Start, Stylesheet, Task,
+    TaskChoice, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened,
+    Tracker, TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -1829,8 +1829,8 @@ pub(crate) fn session_new(
 }
 
 #[tauri::command(async)]
-pub(crate) fn session_events(core: CoreState<'_>, id: i64) -> Command<Vec<AgentEvent>> {
-    Ok(core.session_events(id)?)
+pub(crate) fn session_events(core: CoreState<'_>, id: i64) -> Command<SessionHistory> {
+    Ok(core.session_history(id)?)
 }
 
 /// Starts the session's agent if it is not running, then sends the message.

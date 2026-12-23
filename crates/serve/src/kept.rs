@@ -5,21 +5,32 @@
 //!   browser is told that a screen was shown, by its command and title, and nothing of what was
 //!   on it; with it on, it is given the screen whole, as it is given the terminals and the
 //!   task's browser (`table.rs`). Both ways a browser hears of one go through [`passed`]:
-//!   `session_events` (`table.rs`, [`Run::Screens`](crate::table::Run::Screens)) and the event
-//!   stream (`events.rs`), each told whether the setting is on.
+//!   `session_events` (`table.rs`, [`Run::Screens`](crate::table::Run::Screens), through
+//!   [`history_passed`]) and the event stream (`events.rs`), each told whether the setting is
+//!   on.
 //! - **An environment's variable values** (`Environment::env`): no agent is ever told them,
 //!   only their names, and a browser choosing an environment for a task needs no more than
 //!   that either. Each value is sent empty, whatever the settings.
 
 use std::collections::BTreeMap;
 
-use swarmed_core::Environment;
 use swarmed_core::agent::AgentEvent;
+use swarmed_core::{Environment, SessionHistory};
 
 /// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
 /// `shell` (`remote_shell`), else with every screen in it blanked.
 pub(crate) fn passed(event: AgentEvent, shell: bool) -> AgentEvent {
     if shell { event } else { blanked(event) }
+}
+
+/// A session's history as a browser elsewhere is given it: each event [`passed`], and how far
+/// the read went as it was.
+pub(crate) fn history_passed(history: SessionHistory, shell: bool) -> SessionHistory {
+    let events = history.events.into_iter();
+    SessionHistory {
+        events: events.map(|event| passed(event, shell)).collect(),
+        upto: history.upto,
+    }
 }
 
 /// `event` with its screen blanked: it keeps its command and title, and loses its note and

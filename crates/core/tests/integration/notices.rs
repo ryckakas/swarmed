@@ -37,6 +37,7 @@ fn of(id: i64, status: Option<SessionStatus>, event: AgentEvent) -> SessionEvent
     let unread = matches!(event, AgentEvent::TurnDone { .. }).then_some(true);
     SessionEvent {
         session_id: id,
+        event_id: None,
         status,
         unread,
         background: None,

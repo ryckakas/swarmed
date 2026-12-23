@@ -3417,6 +3417,11 @@ class MockAgent {
     private readonly usageFetchedAt = new Map<string, number>();
     private readonly continuations = new MockContinuations((id) => this.continueNow(id));
     private nextId = 100;
+    /**
+     * The id the last event published into a history was stored under, as the core numbers its
+     * events: a history read goes as far as it (`SessionHistory.upto`).
+     */
+    lastEventId = 0;
     /** The images the agent's tools returned, by path, as the core keeps them. */
     readonly returned = new Map<string, string>();
     /** The interactive helpers' terminals (`mockHelpers.ts`). */
@@ -3611,11 +3616,12 @@ class MockAgent {
 
     publish(sessionId: number, event: AgentEvent, status: SessionStatus | null) {
         this.history(sessionId).push(event);
+        this.lastEventId += 1;
         // What the agent has in the background rides on what can change it, as in the core.
         const counts = event.type === "background" || event.type === "exited";
         const background = counts ? this.backgroundOf(sessionId) : null;
         const times = this.record(sessionId, event, status, background);
-        this.tell(sessionId, event, status, background, times);
+        this.tell(sessionId, event, status, background, { ...times, event_id: this.lastEventId });
         this.hearUsage(sessionId, event);
         this.followContinuation(sessionId, event);
         this.followSwitch(sessionId, event);
@@ -3925,7 +3931,7 @@ class MockAgent {
         event: AgentEvent,
         status: SessionStatus | null,
         background: BackgroundCount | null = null,
-        times: Pick<SessionEvent, "active_at" | "status_since"> = {},
+        times: Pick<SessionEvent, "active_at" | "status_since" | "event_id"> = {},
     ) {
         for (const listener of this.listeners) {
             listener({ session_id: sessionId, status, background, ...times, event });
@@ -6591,7 +6597,7 @@ export function createMockApi(search = ""): Api {
         sessionFork: async (id, from, onAgent) => sampleFork(agent, tasks(), id, from, onAgent),
         sessionForkInto: async (id, projectName, taskName) =>
             sampleForkInto(agent, tasks(), id, projectName, taskName),
-        sessionEvents: async (id) => [...agent.history(id)],
+        sessionEvents: async (id) => ({ events: [...agent.history(id)], upto: agent.lastEventId }),
         sessionSend: async (id, text, files, sessions, github, elements) =>
             agent.send(id, composed(id, text, { files, sessions, github, elements })),
         ...mentionsApi(() => agent.projects),

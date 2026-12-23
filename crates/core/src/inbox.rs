@@ -864,6 +864,7 @@ mod tests {
     fn what_could_change_the_inbox_is_told_from_what_could_not() {
         let event = |event: AgentEvent| SessionEvent {
             session_id: 1,
+            event_id: None,
             status: None,
             unread: None,
             background: None,

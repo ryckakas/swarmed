@@ -272,7 +272,8 @@ pub use secrets::ApiKeyInfo;
 use secrets::{MemorySecrets, SecretStore};
 use sessions::Live;
 pub use sessions::{
-    EVENT_BUFFER, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
+    EVENT_BUFFER, Session, SessionEvent, SessionHistory, SessionOptions, SessionSettings,
+    SessionStatus,
 };
 pub use settings::{
     AndroidDisplay, BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown,

@@ -414,6 +414,7 @@ async fn a_task_removed_by_itself_is_told_while_notifications_are_on() {
     let core = core_with_project(&fx).await;
     let removed = SessionEvent {
         session_id: 0,
+        event_id: None,
         status: None,
         unread: None,
         background: None,

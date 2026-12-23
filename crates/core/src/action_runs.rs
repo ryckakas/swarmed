@@ -286,6 +286,8 @@ fn publish(
 ) {
     let published = SessionEvent {
         session_id,
+        // Never stored: a run is not something said in the conversation.
+        event_id: None,
         status: None,
         unread: None,
         background: Some(background),

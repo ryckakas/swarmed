@@ -15,6 +15,13 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new task's first message no longer shows twice in its conversation.** When a task's setup
+  was quick, the message could reach the window both in the conversation it read as the task
+  opened and again as it was sent. It was always stored and sent to the agent once; now it shows
+  once too.
+
 ## [0.4.39] - 2026-12-23
 
 ### Added

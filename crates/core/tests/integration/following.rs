@@ -223,6 +223,7 @@ async fn says_a_failure(scene: &Scene, core: &Core, failed: &PullChange) {
     assert_eq!(changes(core, scene.latest), []);
     let event = SessionEvent {
         session_id: scene.written,
+        event_id: None,
         status: None,
         unread: None,
         background: None,
@@ -1103,6 +1104,7 @@ async fn pauses_at_the_cap(scene: &Scene, mut core: Core) -> Core {
     assert_eq!(standing, (true, 2, 2));
     let event = SessionEvent {
         session_id: scene.written,
+        event_id: None,
         status: None,
         unread: None,
         background: None,

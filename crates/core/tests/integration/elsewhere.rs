@@ -615,6 +615,103 @@ async fn a_history_read_while_another_core_writes_holds_each_event_once_with_wha
     assert!(!echoed, "{seen:?}");
 }
 
+/// One session's published events up to and including the end of its turn, the pieces of
+/// replies among them.
+async fn published_turn(bus: &mut Receiver<SessionEvent>, session_id: i64) -> Vec<SessionEvent> {
+    let mut published = vec![];
+    loop {
+        let event = next(bus).await;
+        if event.session_id != session_id {
+            continue;
+        }
+        let done = matches!(event.event, AgentEvent::TurnDone { .. });
+        published.push(event);
+        if done {
+            return published;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_history_read_says_how_far_it_went_by_the_ids_events_are_published_with() {
+    let fx = fixture();
+    let (here, there) = two_cores(&fx).await;
+    let session = new_session(&here);
+    here.notice_others().expect("looks");
+    let mut bus = here.subscribe();
+    here.session_message(
+        session.id,
+        "hello",
+        &Attached::default(),
+        Auth::Subscription,
+    )
+    .expect("sends");
+    let mut published = published_turn(&mut bus, session.id).await;
+    let history = here.session_history(session.id).expect("reads");
+    published.extend(
+        heard(&mut bus)
+            .into_iter()
+            .filter(|e| e.session_id == session.id),
+    );
+
+    // Each event stored here is published with the id it was stored under, in order; what is
+    // only shown has none.
+    let ids: Vec<i64> = published
+        .iter()
+        .filter_map(|event| event.event_id)
+        .collect();
+    assert!(ids.windows(2).all(|two| two[0] < two[1]), "{ids:?}");
+    let shown = |event: &&SessionEvent| matches!(event.event, AgentEvent::TextDelta { .. });
+    assert!(
+        published
+            .iter()
+            .filter(shown)
+            .all(|event| event.event_id.is_none()),
+        "{published:?}"
+    );
+    let message = published.iter().find(
+        |event| matches!(&event.event, AgentEvent::UserMessage { text, .. } if text == "hello"),
+    );
+    assert!(
+        message.is_some_and(|event| event.event_id.is_some()),
+        "{published:?}"
+    );
+    // The read holds exactly what was published up to how far it went, the turn's end among it.
+    let ended = published
+        .iter()
+        .rfind(|event| matches!(event.event, AgentEvent::TurnDone { .. }));
+    let ended = ended.and_then(|event| event.event_id).expect("stored");
+    assert!(history.upto >= ended, "{} < {ended}", history.upto);
+    let covered: Vec<&AgentEvent> = published
+        .iter()
+        .filter(|event| event.event_id.is_some_and(|id| id <= history.upto))
+        .map(|event| &event.event)
+        .collect();
+    assert_eq!(history.events.iter().collect::<Vec<_>>(), covered);
+
+    // What another process stores, for a session whose agent runs there, is passed on with
+    // the id it was stored under there, above how far the read went, and a read of it goes as
+    // far as it.
+    let other = new_session(&here);
+    let mut theirs = there.subscribe();
+    there
+        .session_message(other.id, "again", &Attached::default(), Auth::Subscription)
+        .expect("sends");
+    turn(&mut theirs, other.id).await;
+    let seen = noticed(&here, &mut bus, |event| {
+        event.session_id == other.id && matches!(event.event, AgentEvent::TurnDone { .. })
+    })
+    .await;
+    let passed: Vec<i64> = seen
+        .iter()
+        .filter(|event| event.session_id == other.id)
+        .map(|event| event.event_id.expect("stored"))
+        .collect();
+    assert!(passed.iter().all(|id| *id > history.upto), "{passed:?}");
+    let read = here.session_history(other.id).expect("reads");
+    assert_eq!(passed.last(), Some(&read.upto));
+}
+
 #[tokio::test]
 async fn the_app_left_over_shows_the_notices_once_the_first_has_quit() {
     let fx = fixture();

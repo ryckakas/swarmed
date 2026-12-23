@@ -263,7 +263,7 @@ fn reads_of_a_session(served: &Served, token: &str, id: &Value) {
     let closed = json!({ "project": "demo", "task": "one" });
     assert_eq!(served.ok(token, "sessions_closed", closed), json!([]));
     assert_eq!(
-        served.ok(token, "session_events", json!({ "id": id })),
+        served.ok(token, "session_events", json!({ "id": id }))["events"].take(),
         json!([])
     );
     assert_eq!(
@@ -388,7 +388,7 @@ fn queued(served: &Served, token: &str, id: &Value) {
 
 /// Sends `run: ls` to session `id` and waits for the permission request it brings, a new one.
 fn asked_anew(served: &Served, token: &str, id: &Value) -> Value {
-    let events = served.ok(token, "session_events", json!({ "id": id }));
+    let events = served.ok(token, "session_events", json!({ "id": id }))["events"].take();
     let seen = events.as_array().map_or(0, Vec::len);
     served.ok(
         token,

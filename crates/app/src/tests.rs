@@ -324,7 +324,7 @@ fn remote_control(app: &App, id: &Value) {
 fn wait_for_end_of(app: &App, id: &Value, text: &str) {
     let deadline = Instant::now() + WAIT_LIMIT;
     while Instant::now() < deadline {
-        let events = app.ok("session_events", json!({ "id": id }));
+        let events = app.ok("session_events", json!({ "id": id }))["events"].take();
         let events = events.as_array().cloned().unwrap_or_default();
         let said = events
             .iter()
@@ -341,7 +341,7 @@ fn wait_for_end_of(app: &App, id: &Value, text: &str) {
 fn wait_for(app: &App, id: &Value, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
     let deadline = Instant::now() + WAIT_LIMIT;
     while Instant::now() < deadline {
-        let events = app.ok("session_events", json!({ "id": id }));
+        let events = app.ok("session_events", json!({ "id": id }))["events"].take();
         let found = events
             .as_array()
             .into_iter()
@@ -1922,7 +1922,9 @@ fn the_ui_can_take_a_session_back_with_its_files_and_put_them_back() {
                 .map(|all| all.iter().filter(|e| e["type"] == "turn_done").count())
         };
         let deadline = Instant::now() + WAIT_LIMIT;
-        while turns(&app.ok("session_events", json!({ "id": id }))) != Some(ended + 1) {
+        while turns(&app.ok("session_events", json!({ "id": id }))["events"].take())
+            != Some(ended + 1)
+        {
             assert!(Instant::now() < deadline, "turn {ended} never ended");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -1946,7 +1948,10 @@ fn the_ui_can_take_a_session_back_with_its_files_and_put_them_back() {
     );
     let notes = || std::fs::read_to_string(worktree.join("notes.txt")).expect("reads");
     assert_eq!(notes(), "one\n");
-    let events = app.ok("session_events", json!({ "id": id }));
+    let mut history = app.ok("session_events", json!({ "id": id }));
+    // How far the read went, by event id: the window adds only what it hears above it.
+    assert!(history["upto"].as_i64() > Some(0), "{history}");
+    let events = history["events"].take();
     let last = events
         .as_array()
         .and_then(|events| events.last())
@@ -2663,7 +2668,7 @@ fn the_ui_can_send_the_agents_own_commands_and_answer_what_they_ask() {
     let aside = app.wait_for_event(id, "command_answered");
     assert_eq!(aside["said"], "Nothing was changed.");
 
-    let events = app.ok("session_events", json!({ "id": id }));
+    let events = app.ok("session_events", json!({ "id": id }))["events"].take();
     let said = |e: &&Value| e["type"] == "user_message";
     assert_eq!(
         events.as_array().into_iter().flatten().filter(said).count(),
@@ -3363,7 +3368,7 @@ fn the_ui_can_take_in_a_conversation_from_a_terminal_moved_or_as_a_copy() {
     let session = app.ok("session_take_in", move_in.clone());
     assert_eq!(session["agent_session_id"], MOVED);
     assert_eq!(session["title"], "Write the release notes");
-    let events = app.ok("session_events", json!({ "id": session["id"] }));
+    let events = app.ok("session_events", json!({ "id": session["id"] }))["events"].take();
     let last = events.as_array().and_then(|events| events.last());
     assert_eq!(last.map(|event| &event["type"]), Some(&json!("taken_in")));
 
@@ -3373,7 +3378,7 @@ fn the_ui_can_take_in_a_conversation_from_a_terminal_moved_or_as_a_copy() {
     let carried = app.ok("session_take_in", copy);
     // Its own id comes with its first start, which forks the conversation.
     assert_eq!(carried["agent_session_id"], Value::Null);
-    let events = app.ok("session_events", json!({ "id": carried["id"] }));
+    let events = app.ok("session_events", json!({ "id": carried["id"] }))["events"].take();
     let last = events.as_array().and_then(|events| events.last());
     let filled = last.expect("the copy is filled");
     assert_eq!(
@@ -3476,7 +3481,7 @@ fn the_ui_can_ask_a_side_question_and_keep_the_side_chat_as_a_fork() {
     let fork = app.ok("session_side_keep", json!({ "id": id, "side": side }));
     assert_ne!(fork["id"], *id);
     assert_eq!(fork["title"], json!("Fork"));
-    let events = app.ok("session_events", json!({ "id": fork["id"] }));
+    let events = app.ok("session_events", json!({ "id": fork["id"] }))["events"].take();
     let kinds: Vec<&str> = events
         .as_array()
         .expect("a list")
@@ -3487,7 +3492,10 @@ fn the_ui_can_ask_a_side_question_and_keep_the_side_chat_as_a_fork() {
     assert_eq!(events[0]["text"], "what was decided?");
     assert_eq!(events[1]["text"], "To drop the cache.");
     // The session asked about has nothing of it.
-    assert_eq!(app.ok("session_events", json!({ "id": id })), json!([]));
+    assert_eq!(
+        app.ok("session_events", json!({ "id": id }))["events"].take(),
+        json!([])
+    );
     let nothing = json!({ "id": id, "side": [] });
     let refused = app
         .invoke("session_side_keep", nothing)

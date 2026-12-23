@@ -4,7 +4,6 @@ import type {
     AccountChoice,
     Action,
     ActionRun,
-    AgentEvent,
     AgentInfo,
     AgentSetup,
     ApiKeyInfo,
@@ -100,6 +99,7 @@ import type {
     SearchHit,
     Session,
     SessionEvent,
+    SessionHistory,
     SessionSettings,
     SessionSetup,
     Settings,
@@ -941,8 +941,11 @@ export interface Api {
      * closed, and nobody waits for the answer. Its call ends refused.
      */
     sessionSideStop(id: number): Promise<void>;
-    /** Everything the session has said and been told, oldest first. */
-    sessionEvents(id: number): Promise<AgentEvent[]>;
+    /**
+     * Everything the session has said and been told, oldest first, and how far the read went
+     * by event id: what is heard later with an id up to there, the history holds already.
+     */
+    sessionEvents(id: number): Promise<SessionHistory>;
     /**
      * Starts a turn, starting the session's agent first if it is not running. `files` are
      * listed under the message by their paths, and the `sessions` and the pull requests and
