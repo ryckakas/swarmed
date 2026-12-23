@@ -839,6 +839,19 @@ code {
     font-weight: 650;
 }
 
+/* The headline of what failed, pressed to fold the names and reports under it away. */
+.pull-failure-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
 .pull-failure-names {
     color: var(--muted);
     font-size: var(--text-sm);
@@ -1024,6 +1037,15 @@ code {
 
 .pull-fold-chevron[data-open="true"] {
     transform: rotate(90deg);
+}
+
+/* The chevron of what failed: quiet until its headline is pointed at. */
+.pull-failure-head .pull-fold-chevron {
+    color: var(--muted);
+}
+
+.pull-failure-head:hover .pull-fold-chevron {
+    color: var(--text);
 }
 
 /* A long list of checks scrolls in a space of its own: about eight of them show at once. */

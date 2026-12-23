@@ -3749,6 +3749,20 @@ describe("how sending a task's pull request news by itself stands", () => {
     });
 });
 
+describe("a pull request card's failed checks", () => {
+    it("fold away for the tasks they were folded in only, and the fold goes with its task", () => {
+        useStore.setState({ failuresFolded: [] });
+        const { toggleFailuresFolded, forgetTasks } = useStore.getState();
+        toggleFailuresFolded(4);
+        toggleFailuresFolded(7);
+        expect(useStore.getState().failuresFolded).toEqual([4, 7]);
+        toggleFailuresFolded(4);
+        expect(useStore.getState().failuresFolded).toEqual([7]);
+        forgetTasks([7]);
+        expect(useStore.getState().failuresFolded).toEqual([]);
+    });
+});
+
 describe("the sessions opened last", () => {
     beforeEach(() => useStore.setState({ recentSessions: [] }));
 

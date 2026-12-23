@@ -128,6 +128,8 @@ export function PullSection(props: { project: string; task: Task; putAway?: bool
     const report = useStore((state) => state.report);
     const sessionId = useStore((state) => state.selectedSessionId);
     const fixing = useStore((state) => state.settings?.fix_pull_requests === true);
+    const folded = useStore((state) => state.failuresFolded.includes(task.id));
+    const toggleFailuresFolded = useStore((state) => state.toggleFailuresFolded);
     const [merging, setMerging] = useState<Pull | null>(null);
     if (!pull) {
         return null;
@@ -152,6 +154,8 @@ export function PullSection(props: { project: string; task: Task; putAway?: bool
                     failed={failed}
                     base={conflict ? pull.base : null}
                     reports={reports}
+                    folded={folded}
+                    onFold={() => toggleFailuresFolded(task.id)}
                     onLog={(name) => void open(name)}
                 >
                     {sessionId !== null && (
@@ -423,6 +427,9 @@ interface FailureProps {
     base: string | null;
     /** What they reported, as far as it was asked at this commit. */
     reports: CheckReports | null;
+    /** Whether what failed is folded to its headline, kept by task in the store. */
+    folded: boolean;
+    onFold(): void;
     onLog(name: string): void;
     /** The way to hand all of it to the session on screen, where there is one. */
     children: ReactNode;
@@ -431,11 +438,15 @@ interface FailureProps {
 /**
  * What holds it back, set apart in clay above the checks: what failed, with what it reported
  * under it, and a conflict with its base; and the things to do about it: hand all of it to the
- * agent at once, or read the log of the first that failed.
+ * agent at once, or read the log of the first that failed. Its headline folds what failed away,
+ * so that a long list of failures does not push the rest of the card out of sight; folded, the
+ * headline and the things to do stay.
  */
-function PullFailure({ failed, base, reports, onLog, children }: FailureProps) {
+function PullFailure({ failed, base, reports, folded, onFold, onLog, children }: FailureProps) {
     const [first] = failed;
     const more = failed.length > 1 ? failed.map((check) => check.name).join(", ") : first?.workflow;
+    const [them, they] =
+        failed.length === 1 ? ["the failed check", "it"] : ["the failed checks", "they"];
     return (
         <div className="pull-failure">
             {first && (
@@ -444,9 +455,29 @@ function PullFailure({ failed, base, reports, onLog, children }: FailureProps) {
                         <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
                     </svg>
                     <span className="pull-failure-words">
-                        <strong>{failureSaid(failed)}</strong>
-                        {more && <span className="pull-failure-names">{more}</span>}
-                        {reports && <FailureReports failed={failed} reports={reports} />}
+                        <button
+                            type="button"
+                            className="pull-failure-head"
+                            aria-expanded={!folded}
+                            title={
+                                folded
+                                    ? `Shows ${them} and what ${they} reported`
+                                    : `Folds ${them} away`
+                            }
+                            onClick={onFold}
+                        >
+                            <strong>{failureSaid(failed)}</strong>
+                            <svg
+                                className="pull-fold-chevron"
+                                viewBox="0 0 10 10"
+                                aria-hidden="true"
+                                data-open={!folded}
+                            >
+                                <path d="M3.5 1.5 7 5 3.5 8.5" />
+                            </svg>
+                        </button>
+                        {!folded && more && <span className="pull-failure-names">{more}</span>}
+                        {!folded && reports && <FailureReports failed={failed} reports={reports} />}
                     </span>
                 </p>
             )}
