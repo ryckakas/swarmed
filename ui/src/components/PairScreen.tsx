@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { RemoteLink } from "../api/client";
 import icon from "../assets/icon.jpg";
@@ -11,8 +11,10 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
  * The window as it is, in the app's own windows. In a browser elsewhere (`api.remote`): the
  * pairing screen until this browser is paired, then the window once the Mac has said what it
  * serves, and the pairing screen again if the Mac refuses its token, as once it was revoked.
- * A `#pair=` code in the address is taken out of it as the window opens, paired or not, so that
- * it is kept in neither the address bar nor the history.
+ * When what the Mac serves changes, as once terminals and the task's browser were turned on or
+ * off there, the window is drawn again with what it serves now; what the store holds, such as
+ * drafts, stays. A `#pair=` code in the address is taken out of it as the window opens, paired
+ * or not, so that it is kept in neither the address bar nor the history.
  */
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
@@ -46,8 +48,10 @@ function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
             current = false;
         };
     }, [link, standing]);
+    const offers = useOffersVersion(link);
     if (standing === "paired") {
-        return children;
+        // What shows on the Mac alone, and what is inert, is read as the window is drawn.
+        return <Fragment key={offers}>{children}</Fragment>;
     }
     if (standing === "unpaired") {
         return <PairScreen link={link} />;
@@ -77,6 +81,13 @@ function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
             </div>
         </main>
     );
+}
+
+/** Counts the changes the Mac told of what it serves, to draw the window again on each. */
+function useOffersVersion(link: RemoteLink): number {
+    const [version, setVersion] = useState(0);
+    useEffect(() => link.onOffersChanged(() => setVersion((count) => count + 1)), [link]);
+    return version;
 }
 
 /** The code the address carried in `#pair=`, taken once: the address then loses it. */

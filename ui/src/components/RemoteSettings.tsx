@@ -22,10 +22,11 @@ import { Switch } from "./Switch";
 const QUIET_ZONE = 4;
 
 /**
- * Remote access, in Settings: the switch, with all it opens listed beside it; where it listens,
- * or why it reaches no other device; a one-time code to pair a device with; and the devices
- * paired, each with Revoke. Only the Mac's own window shows it: a window elsewhere never sees or
- * changes settings or pairing.
+ * Remote access, in Settings: the switch, with all it opens listed beside it; a second for
+ * terminals and the task's browser (`remote_shell`), which only counts while the first is on;
+ * where it listens, or why it reaches no other device; a one-time code to pair a device with;
+ * and the devices paired, each with Revoke. Only the Mac's own window shows it: a window
+ * elsewhere never sees or changes settings or pairing.
  */
 export function RemoteSettings({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
@@ -44,7 +45,7 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                     listensSaid(port, viewsPortOf(status, port)),
                     "Each view and app is sandboxed into an origin of its own there, so it never reaches a device's pairing.",
                     "A paired device reads every conversation with its views, apps and images, sends messages and pasted images, answers permission requests and questions, stops turns and starts tasks.",
-                    "Terminals, the task's browser and these settings stay on this Mac.",
+                    "Terminals and the task's browser stay on this Mac unless turned on below; these settings always do.",
                 ]}
                 after="Agents cannot turn it on, nor pair or revoke a device."
             >
@@ -52,6 +53,24 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                     label="Remote access"
                     checked={on}
                     onChange={(remote_access) => void change(api, { remote_access })}
+                />
+            </ChangesRow>
+            <ChangesRow
+                label="Terminals and the task's browser"
+                said="Lets a paired device use them as you do here, while remote access is on."
+                changes={[
+                    "A paired device can type into a session's terminal: a shell as you on this Mac.",
+                    "It opens Claude Code's screens and interactive helpers' terminals, and answers them.",
+                    "It drives the task's browser, with what you are signed in to there, and the task's Android emulator.",
+                    "A stolen pairing token is then a shell on this Mac: revoke a lost device at once.",
+                ]}
+                after="Agents cannot turn it on."
+            >
+                <Switch
+                    label="Terminals and the task's browser"
+                    checked={settings.remote_shell}
+                    disabled={!on}
+                    onChange={(remote_shell) => void change(api, { remote_shell })}
                 />
             </ChangesRow>
             <Row label="Where it listens">

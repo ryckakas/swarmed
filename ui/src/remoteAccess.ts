@@ -6,8 +6,11 @@ import { whenSaid } from "./schedules";
 // devices paired, where the Mac listens, and what a window elsewhere leaves to the Mac. Pure,
 // so it can be tested.
 
-/** What a control that the Mac alone does says in a window elsewhere, under the pointer. */
-export const ON_THE_MAC_TITLE = "On the Mac: open Swarmed there for this";
+/**
+ * What a control that the Mac alone does says in a window elsewhere, under the pointer: never
+ * "open Swarmed there", since `swarmed serve` serves with no window to open.
+ */
+export const ON_THE_MAC_TITLE = "Only on the Mac itself";
 
 /** The letters a pairing code is made of: none that reads as another, such as 0 and O. */
 const CODE_LETTERS = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g;
@@ -130,6 +133,14 @@ export function deviceSaid(device: PairedDevice, now: Date): string {
  */
 export function leftToMac(link: RemoteLink | undefined, command: string): boolean {
     return link !== undefined && !link.offers(command);
+}
+
+/**
+ * Whether the window shows terminals and Claude Code's screens: the app's own windows always,
+ * one elsewhere while the Mac serves them (`remote_shell`), as its offering a terminal says.
+ */
+export function shellsServed(link: RemoteLink | undefined): boolean {
+    return !leftToMac(link, "terminal_open");
 }
 
 /**

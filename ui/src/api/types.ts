@@ -1992,6 +1992,13 @@ export interface Settings {
     remote_access: boolean;
     /** The port remote access listens on. Agents cannot change it. */
     remote_port: number;
+    /**
+     * Whether a paired browser also gets terminals (the session's shell, Claude Code opened in a
+     * terminal, an interactive helper's), Claude Code's screens, the task's browser and its
+     * Android emulator, while remote access is on. Off by default. Agents cannot change it, not
+     * even by proposing it.
+     */
+    remote_shell: boolean;
 }
 
 /**
@@ -3610,6 +3617,10 @@ export type BrowserEvent =
           width: number;
           height: number;
       }
+    /**
+     * How the browser stands, also once a front end hid it (`browserHide`), with `shown` then
+     * `null`: another that still shows the pane shows its tab again.
+     */
     | ({ kind: "state" } & BrowserState)
     | { kind: "console"; task_id: number; tab: string; line: ConsoleLine }
     /** A session's agent asked for the browser to be shown (`show_browser`), on its tab. */
@@ -3679,7 +3690,12 @@ export type DeviceEvent =
      * pictures have ended until it is shown again (`deviceShow`). `reason` is the core's few
      * words, safe to show.
      */
-    | { kind: "lost"; task_id: number; reason: string };
+    | { kind: "lost"; task_id: number; reason: string }
+    /**
+     * A front end hid the task's emulator (`deviceHide`): its pictures have ended. Another that
+     * still shows the pane asks for them again (`deviceShow`).
+     */
+    | { kind: "hidden"; task_id: number };
 
 /** The keys held down with a click or a key. */
 export interface Modifiers {
