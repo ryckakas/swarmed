@@ -40,6 +40,14 @@ notice adds its line under Unreleased.
   from `cargo install` carries none of the window's files. Agents cannot run it. See
   [Serving with no window](docs/configuration.md#serving-with-no-window).
 
+### Changed
+
+- **A pull request's failed checks fold away.** When many checks fail, the card listed every
+  one of them and what each reported, pushing the rest of the task panel out of sight. Press
+  the "checks failed" headline to fold the list down to that line, with Send to this session
+  and Log still beside it, and press it again to show it. The fold is kept for each task until
+  Swarmed quits.
+
 ### Fixed
 
 - **An issue's tasks no longer squeeze its title.** In the Issues view, the tasks started for an

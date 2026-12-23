@@ -530,8 +530,9 @@ import type {
 //   push, marked as Swarmed's, and goes once that is answered, drawn as Swarmed's line with the
 //   agent's answer, as its card's count of the last hour moves. `issue-57`'s #96 sent three
 //   times in the last hour and paused: its session holds the last news sent and the pause, and
-//   its card says why, with Resume, which forgets what was kept and says it resumed; its tests
-//   failed after it paused, unsent, and its base moved on so that it conflicts, said in its
+//   its card says why, with Resume, which forgets what was kept and says it resumed; five of
+//   its checks failed after it paused, unsent, listed under a headline that folds them away
+//   (kept by task), and its base moved on so that it conflicts, said in its
 //   session: Send to this session, on the card or under that line, still puts both into the
 //   message box, as one message. `shop-142`'s draft #415 conflicts and nothing failed: its
 //   card's one step is to send the conflict.

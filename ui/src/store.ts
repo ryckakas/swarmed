@@ -1017,6 +1017,13 @@ interface State {
     /** Ends a task's pause of sending its news by itself, and keeps how it stands after. */
     resumePullFixes(api: Api, project: string, task: string, taskId: number): Promise<void>;
     /**
+     * The tasks whose pull request card has its failed checks folded to their headline, so a
+     * long list of them does not push the rest of the card away. Shown until the user folds
+     * them; in memory only.
+     */
+    failuresFolded: number[];
+    toggleFailuresFolded(taskId: number): void;
+    /**
      * What each task's failed checks reported, by the task's id, as the window last asked the
      * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
      */
@@ -1559,6 +1566,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         pullNews: without(state.pullNews, taskIds),
         pullFixes: without(state.pullFixes, taskIds),
         pullResuming: withoutIds(state.pullResuming, taskIds),
+        failuresFolded: withoutIds(state.failuresFolded, taskIds),
         checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
@@ -3116,6 +3124,9 @@ export const useStore = create<State>((set, get) => ({
                 set((state) => ({ pullResuming: withoutIds(state.pullResuming, [taskId]) }));
             }
         }),
+    failuresFolded: [],
+    toggleFailuresFolded: (taskId) =>
+        set((state) => ({ failuresFolded: toggledId(state.failuresFolded, taskId) })),
     checkReports: {},
     readCheckReports: (api, project, task, taskId, pull) =>
         readCheckReports(api, project, task, taskId, pull),

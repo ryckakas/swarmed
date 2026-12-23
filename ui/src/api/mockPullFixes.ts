@@ -1,5 +1,5 @@
 import { SAMPLE_WATCHED_TASK } from "./mockWatches";
-import type { AgentEvent, Pull, PullFix, PullFixes } from "./types";
+import type { AgentEvent, Check, Pull, PullFix, PullFixes } from "./types";
 
 // The sample's sending of a task's pull request news to its agent by itself, kept per task as
 // the core keeps it (`pull_fixes.rs`): the times it sent in the last hour, and whether it
@@ -13,8 +13,8 @@ const HOUR = 60 * MINUTE;
 
 /**
  * The pull request of the task whose sending paused (`issue-57`, which the sample watch
- * started): its tests failed after it paused, and its base moved on so that it conflicts, both
- * unsent.
+ * started): its tests failed after it paused, five checks of them, and its base moved on so that
+ * it conflicts, both unsent.
  */
 export function pausedPull(): Pull {
     return {
@@ -32,13 +32,25 @@ export function pausedPull(): Pull {
                 url: "https://github.com/example/bonsai-lint/runs/11",
                 required: null,
             },
+            // Several failed, as a matrix does on every system at once: the card lists them all
+            // under its headline, which folds them away.
+            ...["ubuntu", "macos", "windows"].map(
+                (system, at): Check => ({
+                    name: `Test (${system})`,
+                    workflow: "CI",
+                    outcome: "failed",
+                    url: `https://github.com/example/bonsai-lint/runs/${12 + at}`,
+                    required: null,
+                }),
+            ),
             {
-                name: "Test",
+                name: "Clippy",
                 workflow: "CI",
                 outcome: "failed",
-                url: "https://github.com/example/bonsai-lint/runs/12",
+                url: "https://github.com/example/bonsai-lint/runs/15",
                 required: null,
             },
+            { name: "Docs", workflow: "CI", outcome: "failed", url: null, required: null },
         ],
         conflicts: true,
         head: "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
