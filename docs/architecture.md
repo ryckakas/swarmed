@@ -166,10 +166,12 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   bringing its window forward) and what is the user's alone or widens what agents may do (keys,
   secrets, sign-ins, MCP servers, settings, the sites agents may open and the devices tasks are
   given, notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless
-  each is in exactly one of the three. What a served answer or event would carry of what stays
-  on the Mac is blanked on its way out (`kept.rs`): Claude Code's screens, while `remote_shell`
-  is off, keep their command and title alone, and environments, always, their variables' names
-  alone.
+  each is in exactly one of the three. Another (`tests/alike.rs`) reads the app's `commands.rs`
+  and `generate_handler!`, and fails unless each served command takes arguments of the same
+  names and types, makes the same calls of the core and runs the same way as the app's command
+  of its name. What a served answer or event would carry of what stays on the Mac is blanked on
+  its way out (`kept.rs`): Claude Code's screens, while `remote_shell` is off, keep their command
+  and title alone, and environments, always, their variables' names alone.
 - **`remote_shell` is followed as `remote_access` is.** Each look of `follow_remote` reads both
   from the same settings and hands `remote_shell` to the server listening through a `watch`,
   even when where it listens stays the same, so a change applies within a look (two seconds).

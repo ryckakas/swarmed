@@ -2,6 +2,7 @@
 //! `127.0.0.1` at a port the system picks, called as a browser elsewhere calls it. The argument
 //! names are the ones `ui/src/api/tauri.ts` sends, as in the app's own tests over IPC.
 
+mod alike;
 mod client;
 mod commands;
 mod kept;
