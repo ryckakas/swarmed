@@ -19,6 +19,7 @@ use crate::agent::{Auth, apply_auth, inherited};
 use crate::agent_setup::find_program;
 use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
+use crate::plain_text::plain;
 use crate::reviews::GitHubRepo;
 use crate::sessions::Session;
 use crate::store::Project;
@@ -566,21 +567,6 @@ fn with_terminal(program: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command.args(args);
     command
-}
-
-/// `text` without the control sequences a terminal program writes around its words.
-fn plain(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    let mut rest = text.chars();
-    while let Some(c) = rest.next() {
-        if c == '\u{1b}' {
-            // An escape, then everything up to the letter or `~` that ends the sequence.
-            rest.by_ref().find(|c| c.is_ascii_alphabetic() || *c == '~');
-        } else if c == '\n' || !c.is_control() {
-            plain.push(c);
-        }
-    }
-    plain
 }
 
 /// The address and the id of the cloud session Claude Code says it created, from the line

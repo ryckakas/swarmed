@@ -82,6 +82,11 @@ notice adds its line under Unreleased.
   matches whole words and never a key. Now each word is searched as the start of a word, and a
   key or an issue's address on the source's site lists that issue when the source holds it. The
   list also never shows fewer issues than it matched while you typed.
+- **A stack's log shows what was printed, without boxes and codes.** When a stack's `start`
+  command printed in colour, as devenv's warnings are, **Show log** drew each colour change as a
+  box followed by codes such as `[35;1m`. The log now shows the words alone, and a line drawn
+  over itself, as progress is, only as it last read. When the log is long, it begins on a whole
+  line. `swarmed task start`, which runs a stack in your terminal, still prints the colours.
 
 ## [0.4.38] - 2026-12-22
 

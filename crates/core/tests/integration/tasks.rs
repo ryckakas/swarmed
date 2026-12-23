@@ -1241,6 +1241,35 @@ async fn a_stacks_log_is_read_on_from_where_it_was_left_and_its_end_is_seen() {
 }
 
 #[tokio::test]
+async fn a_window_reads_a_stacks_log_as_plain_text_and_the_command_line_as_printed() {
+    let fx = fixture();
+    // A line longer than the end of the log a window is given, then a warning in colour, as
+    // devenv prints them.
+    write_config(
+        &fx,
+        r#"[hooks]
+start = "head -c 70000 /dev/zero | tr '\\0' x; printf '\\n\\033[35;1mwarning:\\033[0m old\\n'"
+"#,
+    );
+    let core = core_with_project(&fx).await;
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates");
+    let mut waits = 0;
+    while core.stack_is_running("demo", "one").expect("asks") && waits < 300 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        waits += 1;
+    }
+    // Without the colour's codes, and without the line it was cut into.
+    assert_eq!(
+        core.stack_log("demo", "one").expect("reads"),
+        "warning: old\n"
+    );
+    let (printed, _) = core.stack_log_from("demo", "one", 0).expect("reads");
+    assert!(printed.ends_with("x\n\u{1b}[35;1mwarning:\u{1b}[0m old\n"));
+}
+
+#[tokio::test]
 async fn a_hook_takes_a_value_as_one_word_whatever_is_in_it() {
     let fx = fixture();
     let core = Core::open(fx.paths.clone()).expect("test setup");

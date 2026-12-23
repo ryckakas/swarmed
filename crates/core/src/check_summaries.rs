@@ -38,8 +38,9 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use tokio::task::JoinSet;
 
-use crate::following::{MAX_LOGS, actions_job, plain};
+use crate::following::{MAX_LOGS, actions_job};
 use crate::merging::{gh_in, refused};
+use crate::plain_text::plain;
 use crate::pulls::{Check, CheckOutcome, ask_gh};
 use crate::reviews::GitHubRepo;
 use crate::{Core, Result};
@@ -141,7 +142,19 @@ pub(crate) fn turns_direction(c: char) -> bool {
 /// each run of spaces and line ends made one space, and at most [`SUMMARY_CHARS`] characters,
 /// cut at a word with `…` after. Markdown is left as written, as it is drawn as text.
 fn one_line(text: &str) -> String {
-    let cleaned: String = plain(text)
+    // A summary is no terminal's output: a control character in it parts words, so it is made a
+    // space before `plain`, which would drop it, or at a carriage return go back over the line.
+    let spaced: String = text
+        .chars()
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\u{1b}' | '\n' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned: String = plain(&spaced)
         .chars()
         .map(|c| {
             if c.is_control() || turns_direction(c) {
@@ -333,6 +346,7 @@ mod tests {
         // A direction mark could make it read otherwise than it is written.
         assert_eq!(one_line("abc\u{202E}fed\u{2066}x\u{7}"), "abc fed x");
         assert_eq!(one_line(" \n "), "");
+        assert_eq!(one_line("a\u{c}b one\rtwo"), "a b one two");
         // Cut inside a word: back to where the word before it ends.
         let cut = one_line(&"words ".repeat(60));
         assert_eq!(cut.chars().count(), 198, "{cut}");
