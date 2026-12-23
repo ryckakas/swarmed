@@ -15,6 +15,12 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Copy link in a session's header has its label in the middle.** The label sat at the top of
+  the button, higher than Export's and the other buttons' beside it. It is now centred, and
+  Copied and Not copied, shown for a moment after a press, are centred in the same room.
+
 ## [0.4.39] - 2026-12-23
 
 ### Added
