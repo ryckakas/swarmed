@@ -6,7 +6,9 @@
 //!   `ui/src/api/tauri.ts` sends (`commandsOver`), in camelCase as Tauri takes them, and makes
 //!   the same one call of the core as the app's command of that name. A test calls each over
 //!   HTTP as the app's tests do over IPC, and another holds every name `tauri.ts` invokes to
-//!   exactly one of the three lists here.
+//!   exactly one of the three lists here. `tests/alike.rs` holds each served command to the
+//!   app's command of its name, read from `commands.rs`: arguments of the same names and types,
+//!   the same calls of the core and the same way of running.
 //! - **Run as the app runs it.** A plain `#[tauri::command]` runs on the app's main thread, one
 //!   at a time in the order they came, with no Tokio runtime: here on [`Ordered`]'s thread,
 //!   and `GET /api` says it is ordered, so that `http.ts` sends the next only once it is
@@ -128,6 +130,12 @@ impl Command {
             Run::Shown(kind, _) => Some(kind),
             Run::Ordered(_) | Run::Blocking(_) | Run::Awaited(_) | Run::Screens(_) => None,
         }
+    }
+
+    /// How it runs, for the test that holds it to the app's command of its name.
+    #[cfg(test)]
+    pub(crate) const fn run(&self) -> &Run {
+        &self.run
     }
 }
 

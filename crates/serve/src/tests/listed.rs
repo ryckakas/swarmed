@@ -7,10 +7,10 @@ use std::collections::BTreeSet;
 use crate::table::{Command, NOT_SERVED, SERVED, SHELL};
 
 /// The window's commands, each as it invokes it.
-const TAURI_TS: &str = include_str!("../../../../ui/src/api/tauri.ts");
+pub(super) const TAURI_TS: &str = include_str!("../../../../ui/src/api/tauri.ts");
 
 /// The name of every command `source` invokes: each `invoke("name"` or `invoke<T>("name"`.
-fn invoked(source: &str) -> BTreeSet<String> {
+pub(super) fn invoked(source: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut rest = source;
     while let Some(at) = rest.find("invoke") {

@@ -92,7 +92,9 @@ into one feature's details has them moved to that module.
   call there, with the argument names `ui/src/api/tauri.ts` sends.
 - **Every command `tauri.ts` invokes is classified in `swarmed-serve`** as served to paired
   browsers, served only while `remote_shell` is on, or not, with the reason, and a test holds
-  it: a new command is classified when it is added.
+  it: a new command is classified when it is added. A served command is held to the app's
+  command of its name (its arguments' names and types, its calls of the core and how it runs)
+  by `tests/alike.rs`, which reads `commands.rs` and `generate_handler!`: change both together.
 - **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`): the updater
   plugin's own commands are in no capability, and the core's one HTTP client that leaves this
   machine is the trackers' MCP client (`trackers.rs`), which downloads nothing; the Device
