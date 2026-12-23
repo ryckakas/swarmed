@@ -463,12 +463,18 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   Tailscale address, which Tailscale encrypts, and on no other interface. Views and apps come
   from a port of their own beside the page's, each sandboxed into an origin of its own, so none
   can reach the page or another view.
-- **What stays on the Mac says so.** Terminals, Claude Code's screens, the task's browser and
-  devices, the task panel and Settings say in their place, at their size, that they are in
-  Swarmed on the Mac, and a button that needs the Mac, such as opening a view or an image there,
-  is greyed out and says so under the pointer.
-- **Off until you turn it on.** Agents cannot turn it on, change it or pair a device, not even
-  as a proposal.
+- **Terminals and the task's browser, if you turn them on too.** A second switch serves the
+  session's terminal, Claude Code's screens, interactive helpers' terminals, the task's browser
+  and its Android emulator to paired browsers as well: a paired device then types into a shell
+  as you. Off until you turn it on, and taken back within a few seconds once you turn it off.
+  See [Terminals and the task's browser](configuration.md#terminals-and-the-tasks-browser).
+- **What stays on the Mac says so.** The task panel and Settings, and terminals, Claude Code's
+  screens, the task's browser and devices while their switch is off, say in their place, at
+  their size, that they are in Swarmed on the Mac, and a button that needs the Mac, such as
+  opening a view or an image there, is greyed out and says "Only on the Mac itself" under the
+  pointer.
+- **Off until you turn it on.** Agents cannot turn it on, change it, serve terminals and the
+  task's browser or pair a device, not even as a proposal.
 
 ## The `swarmed` command
 

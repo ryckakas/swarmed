@@ -1547,19 +1547,23 @@ and only a browser you paired gets in.
   what stands in the way, such as a port another program holds. Kept as `remote_access` in
   `settings.toml`, with the port as `remote_port`; a change applies within a few seconds. Turned
   off, in Settings or in the file, nothing serves it, the app and `swarmed serve` alike. Agents
-  cannot turn it on or change its port through `configure`, not even as a proposal.
+  cannot turn it on or change its port through `configure`, not even as a proposal. Terminals
+  and the task's browser have a second switch of their own, off until you turn it on:
+  [Terminals and the task's browser](#terminals-and-the-tasks-browser).
 
 ### Serving with no window
 
 `swarmed serve` serves remote access from the command line, for a machine where no app is open.
 It runs in the foreground until Ctrl-C, `SIGTERM` or `SIGHUP`, so closing the terminal or the
 ssh session it runs in ends it. To keep it running, start it under launchd or systemd, or in
-tmux or screen. It takes no arguments: the port is `remote_port`.
+tmux or screen. It takes no arguments: the port is `remote_port`, and whether terminals and the
+task's browser are served too is `remote_shell`, which it never turns on.
 
 ```text
 $ swarmed serve
 Remote access was off: it is on now. Turn it off in Settings → Remote access, or with remote_access = false in settings.toml.
 Serving remote access on http://127.0.0.1:24287, http://100.101.102.103:24287 (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends it.
+Terminals, Claude Code's screens, the tasks' browsers and their emulators stay on this machine. Serve them to paired browsers too in Settings → Remote access, or with remote_shell = true in settings.toml.
 ```
 
 - **It turns remote access on.** If `remote_access` was off, it turns it on as it starts and
@@ -1596,7 +1600,9 @@ house over. `swarmed device pair` pairs a browser with it, as with the app.
 
 | When | It prints |
 | --- | --- |
-| It listens | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it |
+| It listens | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it, then one of the next two |
+| It listens, with `remote_shell` off | `Terminals, Claude Code's screens, the tasks' browsers and their emulators stay on this machine. Serve them to paired browsers too in Settings → Remote access, or with remote_shell = true in settings.toml.` |
+| It listens, with `remote_shell` on | `Terminals, Claude Code's screens, the tasks' browsers and their emulators are served to paired browsers too: a paired device can type into a shell here. Turn that off in Settings → Remote access, or with remote_shell = false in settings.toml.` |
 | It could not listen | `Remote access is on, but nothing is served: listening is tried again every few seconds.`, then why, such as `Remote access could not listen on 127.0.0.1:24287: Address already in use (os error 48)` when another program holds the port |
 | Another Swarmed keeps house | `Another Swarmed keeps house on this data and serves in this one's place; this one takes over once it quits.` |
 | Remote access is off | `Remote access is off: serving nothing until it is on again.` |
@@ -1648,17 +1654,61 @@ The same window, in the browser, for what you do while away:
   there too;
 - the images pasted into a conversation and those tools returned, and pasting images into a
   message, kept on the Mac in the session's folder: about 6 MB of images a message (8 MB as
-  sent, in base64).
+  sent, in base64);
+- with [Terminals and the task's browser](#terminals-and-the-tasks-browser) on, the session's
+  terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its
+  Android emulator, as in the window.
 
 ### What stays on the Mac
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
-stays there: opening a view or an image on the Mac, terminals and Claude Code's screens, the
-task's browser and devices, the task panel's files, changes and background, and changing
-Settings. In the paired browser, each says so in its place, at its size, such as "The terminal is
-in Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "On the
-Mac: open Swarmed there for this" under the pointer. A repository's environments come with their
-variables' names alone, never their values.
+stays there: opening a view or an image on the Mac, installing a browser for the tasks and
+bringing a task's Chrome window forward, the task panel's files, changes and background, and
+changing Settings, the sites agents may open and the devices the tasks are given among them. So
+do terminals and Claude Code's screens, interactive helpers' terminals, and the task's browser
+and devices, unless [Terminals and the task's browser](#terminals-and-the-tasks-browser) is on.
+In the paired browser, each says so in its place, at its size, such as "The terminal is in
+Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "Only on the Mac
+itself" under the pointer, and anything asked of the Mac all the same is answered "This is done
+only on the Mac itself." A repository's environments come with their variables' names alone,
+never their values.
+
+What you ran in a session's terminal since the agent's last turn goes with your next message,
+and is part of the conversation from then on: a paired device reads it there, whichever way the
+switch below is.
+
+### Terminals and the task's browser
+
+Settings → Remote access has a second switch, **Terminals and the task's browser**, off until
+you turn it on, and greyed out while remote access is off. With both on, a paired browser uses
+them as you do in the window:
+
+- **A session's terminal,** a shell running as you on this Mac, and **Claude Code opened in a
+  terminal**: what they print, and typing into them.
+- **Claude Code's screens,** such as `/usage`, whole, in the conversation and as they are shown,
+  rather than by their command and title alone; and **interactive helpers' terminals**, to
+  watch and answer. `swarmed serve` starts no interactive helper: one the app's window started
+  is shown.
+- **The task's browser,** started and stopped, with what you are signed in to there: its tabs,
+  its address bar, its console and its dialogs, and picking an element in it.
+- **The task's devices,** started and stopped, and the Android emulator drawn in the
+  [Device pane](#the-device-pane). An iOS Simulator, or an emulator with
+  `android_display = "window"`, opens its window on the Mac's screen, and is seen only there.
+
+It is kept as `remote_shell` in `settings.toml`. `swarmed serve` has no flag for it, and says
+which way it is (see [Serving with no window](#serving-with-no-window)). A change applies within
+a few seconds: a paired browser draws again what is now served, keeping what you were typing,
+and turned off, the terminals and the browser are refused from then on. Agents cannot turn it
+on, not even as a proposal. A paired device then types into a shell as you, and a stolen token
+is that shell and a Chrome with your sign-ins: turn it on only for devices you would hand this
+Mac unlocked, and revoke a lost one at once ([SECURITY.md](../SECURITY.md)).
+
+**Shown on two devices at once,** a terminal, a task's browser and its emulator are each one:
+the window on the Mac and a paired browser type into the same shell and drive the same Chrome.
+Their size is the one the last device to show or size them asked for, so a terminal that takes
+the keyboard sends its size again. A pane one device stops showing stays shown on another that
+still shows it. On a slow link, the browser's and the emulator's pictures are skipped rather
+than hold up the conversation; a newer one follows.
 
 ### Revoking a device
 
@@ -1739,6 +1789,7 @@ kept, and shown by its value.
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 | `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). `swarmed serve` turns it on as it starts, and it stays on after. Shown as Remote access. Agents cannot change it, not even as a proposal |
 | `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on. The next port must be one a browser opens too, or views and apps stay blank with no problem shown: not `80` (a browser leaves `:80` out of the address it asks for, which the server does not take as its own), nor one browsers block as unsafe, such as `6000`, `6665` to `6669`, `6697` or `10080`; so not `79`, `5999`, `6664` to `6668`, `6696` or `10079`. 0 is read as `24287` and named as a problem. Agents cannot change it |
+| `remote_shell` | `false` | whether a paired browser also reaches terminals, Claude Code opened in a terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its Android emulator in the Device pane, while `remote_access` is on; see [Terminals and the task's browser](#terminals-and-the-tasks-browser). A paired device then types into a shell as you. `swarmed serve` has no flag for it. Shown as Terminals and the task's browser, under Remote access. Agents cannot change it, not even as a proposal |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
 not in `settings.toml`.

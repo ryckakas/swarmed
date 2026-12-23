@@ -127,9 +127,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | --- | --- | --- | --- |
 | UI | `GET /`, `GET /<file>` | none | a file of `ui/dist` |
 | UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
-| UI | `GET /api` | yes | the version, the commands it serves, each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
-| UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve |
-| UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds |
+| UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
+| UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none |
+| UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`) |
 | views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
 
 - **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
@@ -158,14 +158,28 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   every document an opaque origin of its own, so views and apps need no port each, and none can
   read another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as
   the window does, and its own policy allows frames from the views port alone.
-- **Served or not, never forgotten.** `swarmed-serve` has a table of the commands it serves and
-  a list of those it never serves, each group with its reason: what opens something on the Mac's
-  screen, terminals, the task's browser and devices, and what is the user's alone or widens what
-  agents may do (keys, secrets, sign-ins, MCP servers, settings, notes, pairing itself). A test
-  reads every command `tauri.ts` invokes and fails unless each is in exactly one of them. What a
-  served answer or event would carry of what stays on the Mac is blanked on its way out
-  (`kept.rs`): Claude Code's screens keep their command and title alone, environments their
-  variables' names alone.
+- **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is
+  the commands it always serves; `SHELL` those served only while `remote_shell` is on too, a
+  shell or a screen of the Mac (the session's terminal, Claude Code opened in one, interactive
+  helpers' terminals, the task's browser and its devices); `NOT_SERVED` those it never serves,
+  each group with its reason: what opens something on the Mac's screen (installing a browser,
+  bringing its window forward) and what is the user's alone or widens what agents may do (keys,
+  secrets, sign-ins, MCP servers, settings, the sites agents may open and the devices tasks are
+  given, notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless
+  each is in exactly one of the three. What a served answer or event would carry of what stays
+  on the Mac is blanked on its way out (`kept.rs`): Claude Code's screens, while `remote_shell`
+  is off, keep their command and title alone, and environments, always, their variables' names
+  alone.
+- **`remote_shell` is followed as `remote_access` is.** Each look of `follow_remote` reads both
+  from the same settings and hands `remote_shell` to the server listening through a `watch`,
+  even when where it listens stays the same, so a change applies within a look (two seconds).
+  The server lists, runs and streams by the value it holds at each request, and a change ends
+  every event stream open, so that each browser reads again what `GET /api` lists.
+- **A picture waits for nothing** (`events.rs`). A browser's or a device's frame is sent only
+  when no line waits for the browser before it, and is otherwise dropped, as a newer one
+  follows: a slow link never holds the conversation's events behind pictures. Every other line
+  is waited for. A lag on the terminals', browsers' or devices' buses loses only output or
+  pictures, as in the app, and sends no `lagged` line.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.

@@ -160,8 +160,9 @@ advisory is published with credit to you, unless you'd rather not be named.
 - **Remote access is off unless you turn it on, and reaches only browsers you paired.** You
   turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed listens on this Mac
   and on its Tailscale address, never on the local network or any other interface, and serves
-  nothing of yours without a paired device's token. What it exposes, and what a stolen token can
-  do, is in [Remote access](#remote-access) below.
+  nothing of yours without a paired device's token. Terminals and the task's browser reach a
+  paired device only if you turn on a second switch of their own. What it exposes, and what a
+  stolen token can do, is in [Remote access](#remote-access) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
   an older release presented as newer goes in. It is installed as Swarmed quits, never while it
@@ -180,7 +181,8 @@ says how to use it.
 **Who serves it.** The app while it runs, or `swarmed serve`, the same server run from the
 command line for a machine with no window open, and only the one of them that keeps house on
 the data directory. `swarmed serve` turns `remote_access` on as it starts and says so, and it
-stays on after `serve` ends. It is refused in an agent's shell, as `swarmed device pair` is.
+stays on after `serve` ends. It never turns `remote_shell` on, and has no flag for it. It is
+refused in an agent's shell, as `swarmed device pair` is.
 Turning remote access off, in Settings or `settings.toml`, stops the server wherever it runs,
 `swarmed serve` included, which then serves nothing until it is on again.
 
@@ -224,6 +226,17 @@ session and those its tools returned; and pastes images into a message, up to 8 
 kept on the Mac in the session's folder as the window keeps them. Treat a paired device as you
 would the Mac's unlocked screen.
 
+**Terminals and the task's browser** (Settings → Remote access, a second switch kept as
+`remote_shell` in `settings.toml`, off by default, and counting only while remote access is on)
+add what is a shell or a screen of this Mac. With it on, a paired device, and so a stolen token,
+also types into each session's terminal, a shell running as you on this Mac; opens Claude Code
+in a terminal, sees its screens such as `/usage` whole, and watches and answers interactive
+helpers' terminals; drives each task's Chrome, with what you are signed in to there, its tabs,
+its address bar, its console and its dialogs; and starts and stops each task's devices, and
+drives the Android emulator drawn in the Device pane. An iOS Simulator, or an emulator in a
+window of its own, opens its window on the Mac's screen, and is seen only there. Turn it on only
+for devices you would hand a shell on this Mac, and revoke a lost one at once.
+
 **Agents' views and MCP servers' apps** reach a paired browser under the rules they have in the
 window. They come from the views port, an origin other than the page's: a document there can
 neither read the token the page keeps nor call Swarmed as the page does. Each is sent with
@@ -235,13 +248,22 @@ window's, which for a view is a hash of its content; it keeps which device it ha
 in memory only, and forgets it when it stops or once 200 newer ones came.
 
 **What it cannot do.** Nothing that is the Mac's screen or only yours is served: opening a view or
-an image on the Mac, terminals, the task's browser and devices, the task panel's files, changes
-and background, a worktree's images, changing Settings, API keys, repository secrets, sign-ins,
-MCP servers, notes, and pairing or revoking devices. What would carry some of it is
-blanked on its way out: Claude Code's screens, such as `/usage`, reach it by their command and
-title alone, in a conversation and as they are shown, and a repository's environments with their
-variables' names alone, every value empty. Each command the window calls is classified as served
-or not, and a test fails for one that is neither.
+an image on the Mac, installing a browser for the tasks or bringing a task's Chrome window
+forward, the task panel's files, changes and background, a worktree's images, changing Settings
+(the sites agents may open and the devices the tasks are given among them), API keys, repository
+secrets, sign-ins, MCP servers, notes, and pairing or revoking devices; nor, while
+`remote_shell` is off, terminals, Claude Code's screens, helpers' terminals, the task's browser
+and its devices, whose commands are refused and whose output and pictures are not sent. What
+would carry some of it is blanked on its way out: Claude Code's screens, while `remote_shell` is
+off, reach it by their command and title alone, in a conversation and as they are shown, and a
+repository's environments, always, with their variables' names alone, every value empty. Each
+command the window calls is classified as served, served only while `remote_shell` is on, or
+not, and a test fails for one in none of these or in more than one.
+
+**What went to an agent is the conversation's.** What you ran in a session's terminal since its
+agent's last turn goes to the agent with your next message, and the conversation shows it from
+then on: a paired device reads it there, whichever way `remote_shell` is. With it off, only the
+terminal itself, as it runs, stays on the Mac.
 
 **Requests from web pages are refused.** A request whose `Host` is not one of the server's own
 addresses is refused, whatever it asks for (DNS rebinding): the server is reached by its address,
@@ -266,18 +288,22 @@ from its next request, in every Swarmed on the data directory, and the views and
 it are no longer served. Its open event stream ends at once
 when you revoke it in Settings, and within 15 seconds when you revoke it with
 `swarmed device revoke`. Turning remote access off stops the server altogether, in the app and
-in `swarmed serve`. Revoke a device you lost, and one whose browser storage someone else may have
-read.
+in `swarmed serve`. Turning Terminals and the task's browser off, in Settings or `settings.toml`,
+takes them from every paired device within a few seconds, as the server looks at the settings:
+their commands are refused from then on, and every open event stream ends, so that each browser
+reads again what it is served. Revoke a device you lost, and one whose browser storage someone
+else may have read.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
-change its port or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
-`swarmed serve` refuse to run in an agent's shell. A device an agent paired would answer that
-agent's own permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a
-program running as you, an agent included, can do with Swarmed's files what you can. It can find a
-waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access` on in
-`settings.toml`, add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This
-is the trust Swarmed places in agents everywhere else: what runs as you can already act as you on
-this Mac, without remote access.
+change its port, turn on terminals and the task's browser (`remote_shell`) or pair a device, not
+even as a proposal, and `swarmed device pair`, `revoke` and `swarmed serve` refuse to run in an
+agent's shell. A device an agent paired would answer that agent's own permission requests. These
+are rails, not walls: Swarmed does not sandbox agents, and a program running as you, an agent
+included, can do with Swarmed's files what you can. It can find a waiting code from its hash in
+`swarmed.db` and pair with it, or turn `remote_access` and `remote_shell` on in `settings.toml`,
+add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust
+Swarmed places in agents everywhere else: what runs as you can already act as you on this Mac,
+without remote access.
 
 ## What counts
 
@@ -289,8 +315,9 @@ Anything that breaks one of the promises above is in scope, for example:
   the app, your files, or the network beyond what its server declared.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
-  token or calling Swarmed, a paired browser reaching what stays on the Mac, or the server
-  listening beyond this Mac and its Tailscale address.
+  token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude
+  Code's screens and the task's browser and devices among it while `remote_shell` is off), or
+  the server listening beyond this Mac and its Tailscale address.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
