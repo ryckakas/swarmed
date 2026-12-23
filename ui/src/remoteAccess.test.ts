@@ -14,6 +14,7 @@ import {
     qrWidth,
     reachSaid,
     secondsLeft,
+    shellSwitchLocked,
     shellsServed,
     showsAgainOnLink,
     typedCode,
@@ -244,5 +245,17 @@ describe("a pane on screen as a new link to the Mac is made", () => {
 
     it("asks again in Swarmed's own window, where a lag may have dropped what was said", () => {
         expect(showsAgainOnLink(undefined, "device_show", true)).toBe(true);
+    });
+});
+
+describe("the switch for terminals and the task's browser", () => {
+    it("turns them on only while remote access is on", () => {
+        expect(shellSwitchLocked({ remote_access: true, remote_shell: false })).toBe(false);
+        expect(shellSwitchLocked({ remote_access: false, remote_shell: false })).toBe(true);
+    });
+
+    it("turns them off at any time, so turning remote access on serves none at once", () => {
+        expect(shellSwitchLocked({ remote_access: false, remote_shell: true })).toBe(false);
+        expect(shellSwitchLocked({ remote_access: true, remote_shell: true })).toBe(false);
     });
 });

@@ -9,6 +9,7 @@ import {
     qrWidth,
     reachSaid,
     secondsLeft,
+    shellSwitchLocked,
     viewsPortOf,
 } from "../remoteAccess";
 import { useStore } from "../store";
@@ -23,7 +24,8 @@ const QUIET_ZONE = 4;
 
 /**
  * Remote access, in Settings: the switch, with all it opens listed beside it; a second for
- * terminals and the task's browser (`remote_shell`), which only counts while the first is on;
+ * terminals and the task's browser (`remote_shell`), which only counts while the first is on and
+ * is turned on only then, but off at any time (`shellSwitchLocked`);
  * where it listens, or why it reaches no other device; a one-time code to pair a device with;
  * and the devices paired, each with Revoke. Only the Mac's own window shows it: a window
  * elsewhere never sees or changes settings or pairing.
@@ -35,6 +37,7 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
     const status = useRemoteStatus(on, port);
     const [code, setCode] = useState<PairingStart | "asking" | null>(null);
     const devices = useDevices();
+    const shellLocked = shellSwitchLocked(settings);
     return (
         <section className="settings-group" aria-label="Remote access">
             <h3>Remote access</h3>
@@ -69,7 +72,8 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                 <Switch
                     label="Terminals and the task's browser"
                     checked={settings.remote_shell}
-                    disabled={!on}
+                    disabled={shellLocked}
+                    title={shellLocked ? "Turn remote access on first" : undefined}
                     onChange={(remote_shell) => void change(api, { remote_shell })}
                 />
             </ChangesRow>

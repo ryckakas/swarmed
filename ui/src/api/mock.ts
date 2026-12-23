@@ -576,13 +576,14 @@ import type {
 //   the sample's Tailscale address, `100.101.12.34`; Pair a device shows the code `K7PQ3MWX`
 //   with its QR code and a five-minute countdown; an iPhone and an iPad are paired, each with
 //   Revoke; the switch's list names the views port, 24288. Terminals and the task's browser
-//   (`remote_shell`) are off, their switch below it turned on and off, and greyed out while
-//   remote access is off. `?remote` in the address makes the window one in a browser elsewhere,
-//   paired: agents' views, MCP apps and images show as on the Mac and an image can be pasted,
-//   but what the Mac does not serve over the network shows as on the Mac (terminals, Claude
-//   Code's screens, helpers' terminals, the browser and device panes, the task panel's tabs,
-//   Settings), and an entry to it is inert, saying so under the pointer, as Open in browser on a
-//   view and Open on an image are. `?remote=shell` is that window with terminals and the task's
+//   (`remote_shell`) are off, their switch below it turned on and off; while remote access is
+//   off it can be turned off but not on, greyed out and saying why under the pointer.
+//   `?remote` in the address makes the window one in a browser elsewhere, paired: agents'
+//   views, MCP apps and images show as on the Mac and an image can be pasted, but what the Mac
+//   does not serve over the network shows as on the Mac (terminals, Claude Code's screens,
+//   helpers' terminals, the browser and device panes, the task panel's tabs, Settings), and an
+//   entry to it is inert, saying so under the pointer, as Open in browser on a view and Open on
+//   an image are. `?remote=shell` is that window with terminals and the task's
 //   browser served: the session's terminal, Claude Code's screens, a helper's terminal (`helper`)
 //   and the browser and device panes are live there, while installing a browser and raising
 //   its window stay inert; the task panel and Settings stay on the Mac. `?remote=pair` starts

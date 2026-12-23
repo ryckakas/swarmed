@@ -1,5 +1,5 @@
 import type { RemoteLink } from "./api/client";
-import type { PairedDevice, RemoteStatus } from "./api/types";
+import type { PairedDevice, RemoteStatus, Settings } from "./api/types";
 import { whenSaid } from "./schedules";
 
 // Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
@@ -156,6 +156,17 @@ export function showsAgainOnLink(
     showing: boolean,
 ): boolean {
     return showing && !leftToMac(link, command);
+}
+
+/**
+ * Whether the switch for terminals and the task's browser (`remote_shell`) is inert: only for
+ * turning them on while remote access is off. Once on, it can always be turned off, so that
+ * turning remote access on again need not serve them at once.
+ */
+export function shellSwitchLocked(
+    settings: Pick<Settings, "remote_access" | "remote_shell">,
+): boolean {
+    return !(settings.remote_access || settings.remote_shell);
 }
 
 /**
