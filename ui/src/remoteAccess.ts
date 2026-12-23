@@ -144,6 +144,21 @@ export function shellsServed(link: RemoteLink | undefined): boolean {
 }
 
 /**
+ * Whether a pane that shows a picture of the task's browser or emulator (`showing`: on screen,
+ * in a visible window) asks for it again as the window hears it may have missed what was said
+ * (`onEventsLagged`), which each new link to the Mac says: the Mac hides a device's browser and
+ * emulator once that device's last link ends, and the `state` or `hidden` saying so went by
+ * while there was none. Only where the Mac serves showing it (`command`).
+ */
+export function showsAgainOnLink(
+    link: RemoteLink | undefined,
+    command: string,
+    showing: boolean,
+): boolean {
+    return showing && !leftToMac(link, command);
+}
+
+/**
  * What makes a control that needs `command` inert where the Mac does not serve it: disabled,
  * saying under the pointer that it is on the Mac. Nothing in the app's own windows.
  */

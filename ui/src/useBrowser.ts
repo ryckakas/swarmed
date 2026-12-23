@@ -15,7 +15,9 @@ import {
     stateOf,
 } from "./browser";
 import { elementToken } from "./elements";
+import { showsAgainOnLink } from "./remoteAccess";
 import { useStore } from "./store";
+import { useEventsLagged } from "./useEventsLagged";
 
 /** Picking an element of the page, for the session on screen, as the pane offers it. */
 export interface Pick {
@@ -92,8 +94,8 @@ function startPick(task: number, runs: RefObject<number>) {
 
 /**
  * Starts the task's browser as the pane opens, follows what it says, and shows its tab at the
- * pane's size, or the tab an agent asked to show. The pane going off screen asks for no more
- * pictures.
+ * pane's size, or the tab an agent asked to show, and again on each new link to the Mac. The
+ * pane going off screen asks for no more pictures.
  */
 export function useBrowser(task: number) {
     const [standing, setStanding] = useState<Standing>({ kind: "starting" });
@@ -116,6 +118,14 @@ export function useBrowser(task: number) {
         // another window, which ended the pictures for all: it shows one of the tabs it has.
         // Not while the window is hidden, when no pictures are asked.
         if (showsAgain(state, document.visibilityState)) {
+            showTab(null);
+        }
+    });
+    // A new link to the Mac: it hid the tab while this device had none, and what it said of
+    // that went by. Never this pane's own hide, which says nothing of a link.
+    useEventsLagged(() => {
+        const visible = document.visibilityState === "visible";
+        if (showsAgainOnLink(api.remote, "browser_show", visible)) {
             showTab(null);
         }
     });

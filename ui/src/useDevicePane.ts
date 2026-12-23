@@ -45,8 +45,10 @@ import {
     touchOf,
     wheelOf,
 } from "./devicePane";
+import { showsAgainOnLink } from "./remoteAccess";
 import { useStore } from "./store";
 import { findSession, findSessionHome } from "./tree";
+import { useEventsLagged } from "./useEventsLagged";
 
 /** How often a finger's moves are passed on at most: smooth enough for a swipe, not a flood. */
 const MOVE_EVERY_MS = 16;
@@ -215,8 +217,8 @@ export interface Pictures {
 /**
  * Asks the core for the emulator's pictures at the room the pane gives while they are drawn
  * (`showsPictures`), again at a new room once its size settles, again once another window hid
- * them (`asksAgainAfter`), and for none once they are not: the emulator stopped, the window
- * hidden, or the pane gone.
+ * them (`asksAgainAfter`) or on a new link to the Mac (`showsAgainOnLink`), and for none once
+ * they are not: the emulator stopped, the window hidden, or the pane gone.
  */
 export function useDevicePictures(
     task: number,
@@ -229,6 +231,13 @@ export function useDevicePictures(
     const [problem, setProblem] = useState<string | null>(null);
     const [asked, setAsked] = useState(0);
     useAskedAgainAfterHiding(task, showing, () => setAsked((count) => count + 1));
+    // A new link to the Mac: it hid the pictures while this device had none, and its `hidden`
+    // went by. Never this pane's own hide, which says nothing of a link.
+    useEventsLagged(() => {
+        if (showsAgainOnLink(api.remote, "device_show", showing)) {
+            setAsked((count) => count + 1);
+        }
+    });
     // biome-ignore lint/correctness/useExhaustiveDependencies: asked again on `again`
     useEffect(() => {
         if (!(showing && room)) {

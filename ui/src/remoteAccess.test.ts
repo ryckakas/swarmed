@@ -15,6 +15,7 @@ import {
     reachSaid,
     secondsLeft,
     shellsServed,
+    showsAgainOnLink,
     typedCode,
     viewsPortOf,
 } from "./remoteAccess";
@@ -221,5 +222,27 @@ describe("terminals and Claude Code's screens", () => {
     it("are shown elsewhere only while the Mac serves terminals", () => {
         expect(shellsServed(linkServing("session_send"))).toBe(false);
         expect(shellsServed(linkServing("session_send", "terminal_open"))).toBe(true);
+    });
+});
+
+describe("a pane on screen as a new link to the Mac is made", () => {
+    it("asks for its picture again while it shows one, the Mac serving it", () => {
+        const link = linkServing("browser_show", "device_show");
+        expect(showsAgainOnLink(link, "browser_show", true)).toBe(true);
+        expect(showsAgainOnLink(link, "device_show", true)).toBe(true);
+    });
+
+    it("asks for none while it shows none: the window hidden, or nothing drawn", () => {
+        const link = linkServing("browser_show", "device_show");
+        expect(showsAgainOnLink(link, "browser_show", false)).toBe(false);
+        expect(showsAgainOnLink(link, "device_show", false)).toBe(false);
+    });
+
+    it("asks for none where the Mac does not serve it", () => {
+        expect(showsAgainOnLink(linkServing("session_send"), "browser_show", true)).toBe(false);
+    });
+
+    it("asks again in Swarmed's own window, where a lag may have dropped what was said", () => {
+        expect(showsAgainOnLink(undefined, "device_show", true)).toBe(true);
     });
 });
