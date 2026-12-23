@@ -20,6 +20,11 @@
 //!   kept from before asks for assets that are gone; the UI's files come under [`ui_policy`],
 //!   whose frames are only the views port's at the name the page was reached by. No CORS
 //!   header is ever sent: only the page this server served may call it.
+//! - **Whether shells are served** (`remote_shell`) is one value the look in `lib.rs` sets on
+//!   the server listening ([`Listening::shells_served`]), at its start and at every look after,
+//!   through a `watch`: `GET /api` lists `table.rs`'s `SHELL` only while it is on, a call of one
+//!   while it is off is `404` in words that name the setting, and a change ends every event
+//!   stream open (`events.rs`), so that each browser reads what is served again.
 //! - **A path of the UI** is only letters, digits and `.`, `_`, `-` between slashes, never a
 //!   `..`: the app's assets are read from the disk in a development build.
 //! - **Nothing of a request is logged**, nor of its answer.
@@ -47,7 +52,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use swarmed_core::Core;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::Assets;
@@ -116,6 +121,9 @@ pub(crate) struct Server {
     views: Views,
     ordered: Ordered,
     hooks: Hooks,
+    /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
+    /// served too (`remote_shell`), as [`Listening::shells_served`] last said.
+    shell: watch::Receiver<bool>,
     /// A place for each connection open, at most [`MAX_CONNECTIONS`].
     room: Arc<Semaphore>,
 }
@@ -130,6 +138,8 @@ pub(crate) struct Listening {
     views_bound: Vec<SocketAddr>,
     /// The one task that accepts on every address, and serves each connection.
     accepting: JoinHandle<()>,
+    /// Says whether shells are served (`remote_shell`) to the server's connections.
+    shell: watch::Sender<bool>,
 }
 
 /// Which of a server's two ports a connection came to.
@@ -153,10 +163,13 @@ impl fmt::Debug for Listening {
 
 impl Listening {
     /// Listens on every address of `addresses`, and at the next port of each for agents'
-    /// views, or on none, saying for the user why not. Must be called on a Tokio runtime.
+    /// views, or on none, saying for the user why not; serving terminals, Claude Code's screens
+    /// and the tasks' browsers and emulators too while `shell` says so (`remote_shell`). Must
+    /// be called on a Tokio runtime.
     pub(crate) fn start(
         core: &Weak<Core>,
         addresses: &[SocketAddr],
+        shell: bool,
         assets: Arc<dyn Assets>,
     ) -> Result<Self, String> {
         let (listeners, bound) = listened(addresses, "")?;
@@ -166,6 +179,7 @@ impl Listening {
         let ordered =
             Ordered::start().map_err(|error| format!("Remote access could not start: {error}"))?;
         let ui_port = bound.first().map_or(0, SocketAddr::port);
+        let (shell, shell_heard) = watch::channel(shell);
         let server = Arc::new(Server {
             core: Weak::clone(core),
             assets,
@@ -173,6 +187,7 @@ impl Listening {
             views: Views::new(&views_bound, ui_port),
             ordered,
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
+            shell: shell_heard,
             room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
         });
         let ui = listeners.into_iter().map(|listener| (listener, Port::Ui));
@@ -185,12 +200,28 @@ impl Listening {
             bound,
             views_bound,
             accepting,
+            shell,
         })
     }
 
     /// The addresses it was asked to listen on.
     pub(crate) fn addresses(&self) -> &[SocketAddr] {
         &self.asked
+    }
+
+    /// Serves terminals, Claude Code's screens and the tasks' browsers and emulators too, or no
+    /// longer, as `shell` says (`remote_shell`). A change ends every event stream open, so that
+    /// each browser reads what is served again with the link it makes next; the same value
+    /// again changes nothing.
+    pub(crate) fn shells_served(&self, shell: bool) {
+        self.shell
+            .send_if_modified(|served| std::mem::replace(served, shell) != shell);
+    }
+
+    /// Whether it serves them, as last said.
+    #[cfg(test)]
+    pub(crate) fn shells(&self) -> bool {
+        *self.shell.borrow()
     }
 
     /// The addresses it listens on.
@@ -403,9 +434,12 @@ impl Server {
             return refusal(StatusCode::UNAUTHORIZED, said);
         };
         match (&asked.method, path) {
-            (&Method::GET, "/api") => json_answer(StatusCode::OK, &listing(self.views.port())),
+            (&Method::GET, "/api") => {
+                json_answer(StatusCode::OK, &listing(self.views.port(), self.shells()))
+            }
             (&Method::GET, "/api/events") => {
-                events::stream(&core, paired.token, self.hooks.subscribe())
+                let shell = self.shell.clone();
+                events::stream(&core, paired.token, self.hooks.subscribe(), shell)
             }
             (&Method::POST, called) => match called.strip_prefix("/api/call/") {
                 Some(command) => self.call(core, command, paired.device, unread).await,
@@ -413,6 +447,12 @@ impl Server {
             },
             _ => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
         }
+    }
+
+    /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
+    /// served now (`remote_shell`).
+    fn shells(&self) -> bool {
+        *self.shell.borrow()
     }
 
     /// Runs `command` with the request's arguments, for the paired device `device`.
@@ -423,7 +463,8 @@ impl Server {
         device: i64,
         unread: &mut Unread,
     ) -> Response<Body> {
-        let Some(served) = table::served(command) else {
+        let shell = self.shells();
+        let Some(served) = table::served(command, shell) else {
             return unserved(command);
         };
         let Ok(bytes) = read(unread, MAX_BODY_BYTES).await else {
@@ -436,7 +477,8 @@ impl Server {
                 return refusal(StatusCode::BAD_REQUEST, &said);
             }
         };
-        let answer = table::run(served, core, &self.ordered, &self.hooks, arguments).await;
+        let answer = table::run(served, core, &self.ordered, &self.hooks, shell, arguments);
+        let answer = answer.await;
         // A document for a frame is handed out under an id of the server's (`views.rs`).
         let answer = match served.shows() {
             Some(kind) => answer.and_then(|result| {
@@ -473,9 +515,16 @@ async fn pairing(core: Arc<Core>, method: &Method, unread: &mut Unread) -> Respo
     }
 }
 
-/// `404` for `command`, which the server does not run: said apart from a name it never heard.
+/// `404` for `command`, which the server does not run now: one served only with `remote_shell`
+/// on names that setting, and either is said apart from a name it never heard.
 fn unserved(command: &str) -> Response<Body> {
-    let said = if table::NOT_SERVED.contains(&command) {
+    let said = if table::of_shell(command) {
+        format!(
+            "`{command}` is served only while the Mac serves terminals and the task's browser \
+             too: turn on Terminals and the task's browser in Settings → Remote access there, \
+             or set remote_shell = true in settings.toml."
+        )
+    } else if table::NOT_SERVED.contains(&command) {
         format!("`{command}` is not served to a browser elsewhere: open Swarmed on the Mac for it.")
     } else {
         format!("There is no command `{command}`.")
@@ -509,13 +558,13 @@ async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<Paired> {
     Some(Paired { token, device })
 }
 
-/// What `GET /api` says: the version, each command served with whether it runs in order, the
-/// port agents' views are served at, `views`, and the largest body a call may have,
-/// `max_body_bytes`, so that the window refuses a larger one in words before it sends it: a
-/// body said to be longer is refused unread, and the browser may lose that answer.
-fn listing(views: u16) -> Value {
-    let commands: Vec<Value> = table::SERVED
-        .iter()
+/// What `GET /api` says: the version, each command served with whether it runs in order, those
+/// of terminals and the tasks' browsers and emulators only while `shell` says they are served
+/// (`remote_shell`), the port agents' views are served at, `views`, and the largest body a
+/// call may have, `max_body_bytes`, so that the window refuses a larger one in words before it
+/// sends it: a body said to be longer is refused unread, and the browser may lose that answer.
+fn listing(views: u16, shell: bool) -> Value {
+    let commands: Vec<Value> = table::offered(shell)
         .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
         .collect();
     json!({

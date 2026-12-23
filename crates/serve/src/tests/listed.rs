@@ -1,9 +1,10 @@
-//! Every command the window invokes is either served or not, by name: a command added to
-//! `tauri.ts` fails here until it is put in one list or the other in `table.rs`.
+//! Every command the window invokes is served, served while `remote_shell` is on, or not, by
+//! name: a command added to `tauri.ts` fails here until it is put in one of the three lists in
+//! `table.rs`.
 
 use std::collections::BTreeSet;
 
-use crate::table::{NOT_SERVED, SERVED};
+use crate::table::{Command, NOT_SERVED, SERVED, SHELL};
 
 /// The window's commands, each as it invokes it.
 const TAURI_TS: &str = include_str!("../../../../ui/src/api/tauri.ts");
@@ -72,29 +73,49 @@ fn the_calls_are_read_as_the_window_writes_them() {
     );
 }
 
-#[test]
-fn every_command_the_window_invokes_is_served_or_not_and_none_is_both() {
-    let invoked = invoked(TAURI_TS);
-    assert!(invoked.len() > 200, "{} found", invoked.len());
-    let served: BTreeSet<String> = SERVED
+/// The names of `commands`, each once.
+fn names(commands: &[Command]) -> BTreeSet<String> {
+    let names: BTreeSet<String> = commands
         .iter()
         .map(|command| command.name.to_owned())
         .collect();
+    assert_eq!(names.len(), commands.len(), "a command listed twice");
+    names
+}
+
+#[test]
+fn every_command_the_window_invokes_is_in_exactly_one_list() {
+    let invoked = invoked(TAURI_TS);
+    assert!(invoked.len() > 200, "{} found", invoked.len());
+    let served = names(SERVED);
+    let shell = names(SHELL);
     let not_served: BTreeSet<String> = NOT_SERVED.iter().map(|name| (*name).to_owned()).collect();
-    assert_eq!(served.len(), SERVED.len(), "a command served twice");
     assert_eq!(
         not_served.len(),
         NOT_SERVED.len(),
         "a command refused twice"
     );
 
-    let both: Vec<_> = served.intersection(&not_served).collect();
-    assert!(both.is_empty(), "served and not: {both:?}");
-    let listed: BTreeSet<String> = served.union(&not_served).cloned().collect();
+    let lists = [
+        ("SERVED", &served),
+        ("SHELL", &shell),
+        ("NOT_SERVED", &not_served),
+    ];
+    for (at, (one, first)) in lists.iter().enumerate() {
+        for (other, second) in &lists[at + 1..] {
+            let both: Vec<_> = first.intersection(second).collect();
+            assert!(both.is_empty(), "in {one} and {other}: {both:?}");
+        }
+    }
+    let listed: BTreeSet<String> = lists
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .cloned()
+        .collect();
     let unlisted: Vec<_> = invoked.difference(&listed).collect();
     assert!(
         unlisted.is_empty(),
-        "invoked by tauri.ts but in neither list of table.rs: {unlisted:?}"
+        "invoked by tauri.ts but in no list of table.rs: {unlisted:?}"
     );
     let stray: Vec<_> = listed.difference(&invoked).collect();
     assert!(

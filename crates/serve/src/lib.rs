@@ -16,6 +16,13 @@
 //!   configuration event: saving the settings publishes none, and the Tailscale address and
 //!   the house change by themselves. Whether it listens goes to `remote_listening_set`, and
 //!   why it could not to `remote_problem_set`, which the status shows.
+//! - **Shells behind a setting of their own** (`remote_shell`), off by default and the user's
+//!   alone: the session's terminal, Claude Code opened in one and its screens, interactive
+//!   helpers' terminals, the task's browser and its Android emulator are served only while it
+//!   is on too (`table.rs`'s `SHELL`). Each look reads it with `remote_access`, from the same
+//!   settings, and hands it to the server listening, even when where it listens stays the
+//!   same: the server lists, runs and streams them by it, and a change ends every event stream
+//!   open, so that each browser reads what is served again (`server.rs`).
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
 //!   `GET /api` lists what is served, the views port as `views` and the largest body a call
@@ -37,8 +44,8 @@
 //!   `Core::paired_device`, so a device revoked anywhere is refused from its next request on,
 //!   and the views handed out to it are no longer served. An event stream ends at once when it
 //!   is revoked here, and at its next ping when it is revoked by another Swarmed on the data.
-//! - **What stays on the Mac** (`kept.rs`): Claude Code's screens and an environment's
-//!   variable values are blanked before they leave.
+//! - **What stays on the Mac** (`kept.rs`): Claude Code's screens, while `remote_shell` is
+//!   off, and an environment's variable values, always, are blanked before they leave.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
@@ -74,6 +81,16 @@ pub trait Assets: Send + Sync {
     /// The file at `path`, without its leading `/` (`index.html` for the root), with its MIME
     /// type; none for a path that has no file.
     fn get(&self, path: &str) -> Option<(Vec<u8>, String)>;
+}
+
+/// What the server should serve, as last looked at, while it should.
+#[derive(Debug)]
+struct Wanted {
+    /// The addresses to listen on.
+    addresses: Vec<SocketAddr>,
+    /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
+    /// served too (`remote_shell`).
+    shell: bool,
 }
 
 /// What the server should be doing, as last looked at.
@@ -136,18 +153,21 @@ fn may_change_serving(event: &AgentEvent) -> bool {
     )
 }
 
-/// The addresses to listen on now, or none. Blocks while Tailscale is asked, at most once a
-/// minute (`remote_access.rs`).
-fn wanted(core: &Core) -> Option<Vec<SocketAddr>> {
+/// What to serve now, or nothing: the addresses, and whether shells are served too, from the
+/// same settings. Blocks while Tailscale is asked, at most once a minute (`remote_access.rs`).
+fn wanted(core: &Core) -> Option<Wanted> {
     let settings = core.settings().ok()?;
-    (settings.remote_access && core.house_here())
-        .then(|| core.remote_addresses(settings.remote_port))
+    (settings.remote_access && core.house_here()).then(|| Wanted {
+        addresses: core.remote_addresses(settings.remote_port),
+        shell: settings.remote_shell,
+    })
 }
 
-/// Goes from `serving` to what is `wanted`, saying through the core why it could not.
+/// Goes from `serving` to what is `wanted`, saying through the core why it could not. Still
+/// listening where it did, it is told whether shells are served all the same.
 async fn moved(
     serving: Serving,
-    wanted: Option<Vec<SocketAddr>>,
+    wanted: Option<Wanted>,
     core: &Weak<Core>,
     assets: &Arc<dyn Assets>,
 ) -> Serving {
@@ -157,13 +177,14 @@ async fn moved(
         return Serving::Off;
     };
     if let Serving::On(listening) = &serving
-        && listening.addresses() == wanted.as_slice()
+        && listening.addresses() == wanted.addresses.as_slice()
     {
+        listening.shells_served(wanted.shell);
         return serving;
     }
     // Its addresses are let go of before they are listened on again.
     stopped(serving).await;
-    match Listening::start(core, &wanted, Arc::clone(assets)) {
+    match Listening::start(core, &wanted.addresses, wanted.shell, Arc::clone(assets)) {
         Ok(listening) => {
             said(core, true, None);
             Serving::On(listening)

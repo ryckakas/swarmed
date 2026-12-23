@@ -1,21 +1,30 @@
-//! What a browser elsewhere may call: the commands served, each as the app's own in
-//! `crates/app/src/commands.rs`, and those never served, by why.
+//! What a browser elsewhere may call: the commands served, those served only while the user
+//! has `remote_shell` on too, each as the app's own in `crates/app/src/commands.rs`, and those
+//! never served, by why.
 //!
 //! - **By the app's names and arguments.** Each command takes the arguments
 //!   `ui/src/api/tauri.ts` sends (`commandsOver`), in camelCase as Tauri takes them, and makes
 //!   the same one call of the core as the app's command of that name. A test calls each over
 //!   HTTP as the app's tests do over IPC, and another holds every name `tauri.ts` invokes to
-//!   one list here or the other.
+//!   exactly one of the three lists here.
 //! - **Run as the app runs it.** A plain `#[tauri::command]` runs on the app's main thread, one
 //!   at a time in the order they came, with no Tokio runtime: here on [`Ordered`]'s thread,
 //!   and `GET /api` says it is ordered, so that `http.ts` sends the next only once it is
 //!   answered. A `#[tauri::command(async)]` runs on Tokio's blocking threads, and an `async fn`
 //!   on the runtime, each in a task of its own: a client gone does not cut one short.
-//! - **Served so far** is what reads and answers a conversation from a browser: the sidebar,
-//!   transcripts, sending and the queue, permission requests and questions, stopping a turn,
-//!   and starting a task or a session; and agents' views, MCP apps and their tool calls, and
-//!   images, shown and pasted. A task's hook lines go to every event stream (`events.rs`), as
-//!   the app emits them to every window.
+//! - **Served** ([`SERVED`]) is what reads and answers a conversation from a browser: the
+//!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping a
+//!   turn, and starting a task or a session; and agents' views, MCP apps and their tool calls,
+//!   and images, shown and pasted. A task's hook lines go to every event stream (`events.rs`),
+//!   as the app emits them to every window.
+//! - **Served behind `remote_shell`** ([`SHELL`]), off by default and the user's alone: the
+//!   session's terminal, Claude Code opened in one, an interactive helper's, the task's browser
+//!   and its Android emulator. A paired device then types into a shell as the user. While it is
+//!   off, `GET /api` does not list them and a call is refused in words that name the setting
+//!   (`server.rs`); what they print and show reaches the event stream only while it is on
+//!   (`events.rs`); and Claude Code's screens are blanked (`kept.rs`), in the stream and in
+//!   `session_events`, the one answer that holds them, which runs as [`Run::Screens`] to be
+//!   told whether it is on.
 //! - **A document for a frame is handed out by the server.** `view_put` and `app_put` run as
 //!   [`Run::Shown`]: in order, as the app's plain commands of those names, with the same one
 //!   call of the core. What the core answers names the document by the core's own id; the
@@ -40,8 +49,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    AccountChoice, AppCsp, Attached, Core, EnvironmentChoice, ROLES, Running, SiteChoice, Start,
-    TaskChoice, hooks,
+    AccountChoice, AppCsp, Attached, BrowserGo, Core, DeviceKey, DevicePlatform, DeviceTouch,
+    DeviceWheel, EnvironmentChoice, KeyInput, MouseInput, ROLES, Running, SiteChoice, Start,
+    TaskChoice, Viewport, hooks,
 };
 
 use crate::events::HookLine;
@@ -94,6 +104,10 @@ pub(crate) enum Run {
     /// order, as [`Run::Ordered`]; the server then hands out an id of its own for the
     /// document in place of the core's (`views.rs`).
     Shown(Kind, fn(&Arc<Core>, Value) -> Answer),
+    /// A `#[tauri::command(async)]` whose answer may hold Claude Code's screens: on a blocking
+    /// thread, as [`Run::Blocking`], told whether they are served (`remote_shell`), so that it
+    /// blanks them while they are not (`kept.rs`).
+    Screens(fn(&Arc<Core>, Value, bool) -> Answer),
 }
 
 /// A command a browser elsewhere may call.
@@ -112,22 +126,36 @@ impl Command {
     pub(crate) const fn shows(&self) -> Option<Kind> {
         match self.run {
             Run::Shown(kind, _) => Some(kind),
-            Run::Ordered(_) | Run::Blocking(_) | Run::Awaited(_) => None,
+            Run::Ordered(_) | Run::Blocking(_) | Run::Awaited(_) | Run::Screens(_) => None,
         }
     }
 }
 
-/// The command served by this name, if it is.
-pub(crate) fn served(name: &str) -> Option<&'static Command> {
-    SERVED.iter().find(|command| command.name == name)
+/// The commands served, while `shell` says whether terminals, Claude Code's screens and the
+/// tasks' browsers and emulators are too (`remote_shell`): [`SERVED`], and [`SHELL`] with it.
+pub(crate) fn offered(shell: bool) -> impl Iterator<Item = &'static Command> {
+    let shells: &'static [Command] = if shell { SHELL } else { &[] };
+    SERVED.iter().chain(shells)
 }
 
-/// Runs `command` on `core` with `arguments`, as the app would.
+/// The command served by this name, if it is: one of [`SHELL`] only while `shell` says so.
+pub(crate) fn served(name: &str, shell: bool) -> Option<&'static Command> {
+    offered(shell).find(|command| command.name == name)
+}
+
+/// Whether the command of this name is served only while `remote_shell` is on.
+pub(crate) fn of_shell(name: &str) -> bool {
+    SHELL.iter().any(|command| command.name == name)
+}
+
+/// Runs `command` on `core` with `arguments`, as the app would; `shell` says whether Claude
+/// Code's screens are served (`remote_shell`), for a command whose answer may hold them.
 pub(crate) async fn run(
     command: &'static Command,
     core: Arc<Core>,
     ordered: &Ordered,
     hooks: &Hooks,
+    shell: bool,
     arguments: Value,
 ) -> Answer {
     let failed = || Refusal::failed(command.name);
@@ -136,6 +164,9 @@ pub(crate) async fn run(
             ordered.run(move || call(&core, arguments), failed).await
         }
         Run::Blocking(call) => tokio::task::spawn_blocking(move || call(&core, arguments))
+            .await
+            .unwrap_or_else(|_| Err(failed())),
+        Run::Screens(call) => tokio::task::spawn_blocking(move || call(&core, arguments, shell))
             .await
             .unwrap_or_else(|_| Err(failed())),
         Run::Awaited(call) => tokio::spawn(call(core, hooks.clone(), arguments))
@@ -424,6 +455,118 @@ struct ImagesPasted {
     images: Vec<String>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TerminalSize {
+    id: i64,
+    cols: u16,
+    rows: u16,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Typed {
+    id: i64,
+    data: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeTerminal {
+    id: i64,
+    command: String,
+    cols: u16,
+    rows: u16,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfTaskId {
+    task_id: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BrowserShown {
+    task_id: i64,
+    tab: Option<String>,
+    viewport: Viewport,
+}
+
+/// What the pointer, a key, a finger or the wheel did on a picture of the task's.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Input<T> {
+    task_id: i64,
+    input: T,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pasted {
+    task_id: i64,
+    text: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TabGoes {
+    task_id: i64,
+    tab: String,
+    go: BrowserGo,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewTab {
+    task_id: i64,
+    url: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfTab {
+    task_id: i64,
+    tab: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Dialog {
+    task_id: i64,
+    tab: String,
+    accept: bool,
+    text: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pick {
+    task_id: i64,
+    session_id: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Elements {
+    id: i64,
+    numbers: Vec<u64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfPlatform {
+    task_id: i64,
+    platform: DevicePlatform,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceShown {
+    task_id: i64,
+    viewport: Viewport,
+}
+
 /// Makes a task as the app's `task_new` does: a name that is taken gives way to the first
 /// free one, and no environment or account named is the project's default
 /// (`TaskChoice::options`).
@@ -482,7 +625,7 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "environment_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environment_default(&a.project))) },
     Command { name: "branch_choices", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfProject| async move { core.branch_choices(&a.project).await })) },
     Command { name: "task_setup_log", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_setup_log(&a.project, &a.name))) },
-    Command { name: "session_events", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_events(a.id).map(|events| events.into_iter().map(kept::blanked).collect::<Vec<_>>()))) },
+    Command { name: "session_events", run: Run::Screens(|core, a, shell| answer(a, |a: OfSession| core.session_events(a.id).map(|events| events.into_iter().map(|event| kept::passed(event, shell)).collect::<Vec<_>>()))) },
     Command { name: "session_queue", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_queue(a.id))) },
     Command { name: "session_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_reachable(a.id))) },
     Command { name: "project_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.project_reachable(&a.project))) },
@@ -531,9 +674,56 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "attachments_root", run: Run::Ordered(|core, a| answer(a, |_: Nothing| Ok(core.attachments_root()))) },
 ];
 
+/// Every command served only while the user has `remote_shell` on too, by the name the UI
+/// calls it: a shell and a Chrome as the user, and the task's emulator.
+#[rustfmt::skip]
+pub(crate) static SHELL: &[Command] = &[
+    // The session's terminal, Claude Code opened in one of the session's own, and an
+    // interactive helper's: each opened on the runtime, which the core spawns the terminal's
+    // tasks on, and typed into and sized in order.
+    Command { name: "terminal_open", run: Run::Awaited(|core, _, a| awaited(a, move |a: TerminalSize| async move { core.terminal_open(a.id, a.cols, a.rows) })) },
+    Command { name: "terminal_write", run: Run::Ordered(|core, a| answer(a, |a: Typed| core.terminal_write(a.id, &a.data))) },
+    Command { name: "terminal_resize", run: Run::Ordered(|core, a| answer(a, |a: TerminalSize| core.terminal_resize(a.id, a.cols, a.rows))) },
+    Command { name: "claude_terminal_open", run: Run::Awaited(|core, _, a| awaited(a, move |a: ClaudeTerminal| async move { core.claude_terminal_open(a.id, &a.command, (a.cols, a.rows)) })) },
+    Command { name: "claude_terminal_write", run: Run::Ordered(|core, a| answer(a, |a: Typed| core.claude_terminal_write(a.id, &a.data))) },
+    Command { name: "claude_terminal_resize", run: Run::Ordered(|core, a| answer(a, |a: TerminalSize| core.claude_terminal_resize(a.id, a.cols, a.rows))) },
+    Command { name: "claude_terminal_close", run: Run::Ordered(|core, a| answer(a, |a: OfSession| { core.claude_terminal_close(a.id); Ok(()) })) },
+    Command { name: "helper_terminal_open", run: Run::Awaited(|core, _, a| awaited(a, move |a: TerminalSize| async move { core.helper_terminal_open(a.id, a.cols, a.rows) })) },
+    // The task's browser: its tabs shown and driven, the pointer, keys and text in the order
+    // they came, an element picked for a session, and those picked.
+    Command { name: "browser_setup", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.browser_setup())) },
+    Command { name: "browser_state", run: Run::Blocking(|core, a| answer(a, |a: OfTaskId| core.browser_state(a.task_id))) },
+    Command { name: "browser_open", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTaskId| async move { core.browser_open(a.task_id).await })) },
+    Command { name: "browser_stop", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTaskId| async move { core.browser_stop(a.task_id).await })) },
+    Command { name: "browser_show", run: Run::Awaited(|core, _, a| awaited(a, move |a: BrowserShown| async move { core.browser_show(a.task_id, a.tab.as_deref(), a.viewport).await })) },
+    Command { name: "browser_hide", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTaskId| async move { core.browser_hide(a.task_id).await })) },
+    Command { name: "browser_mouse", run: Run::Ordered(|core, a| answer(a, |a: Input<MouseInput>| core.browser_mouse(a.task_id, &a.input))) },
+    Command { name: "browser_key", run: Run::Ordered(|core, a| answer(a, |a: Input<KeyInput>| core.browser_key(a.task_id, &a.input))) },
+    Command { name: "browser_text", run: Run::Ordered(|core, a| answer(a, |a: Pasted| core.browser_text(a.task_id, &a.text))) },
+    Command { name: "browser_go", run: Run::Awaited(|core, _, a| awaited(a, move |a: TabGoes| async move { core.browser_go(a.task_id, &a.tab, &a.go).await })) },
+    Command { name: "browser_tab_new", run: Run::Awaited(|core, _, a| awaited(a, move |a: NewTab| async move { core.browser_tab_new(a.task_id, a.url.as_deref()).await })) },
+    Command { name: "browser_tab_close", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTab| async move { core.browser_tab_close(a.task_id, &a.tab).await })) },
+    Command { name: "browser_dialog", run: Run::Awaited(|core, _, a| awaited(a, move |a: Dialog| async move { core.browser_dialog(a.task_id, &a.tab, a.accept, a.text.as_deref()).await })) },
+    Command { name: "browser_console", run: Run::Blocking(|core, a| answer(a, |a: OfTab| core.browser_console(a.task_id, &a.tab))) },
+    Command { name: "browser_pick", run: Run::Awaited(|core, _, a| awaited(a, move |a: Pick| async move { core.browser_pick(a.task_id, a.session_id).await })) },
+    Command { name: "browser_pick_end", run: Run::Ordered(|core, a| answer(a, |a: OfTaskId| core.browser_pick_end(a.task_id))) },
+    Command { name: "session_elements", run: Run::Blocking(|core, a| answer(a, |a: Elements| core.session_elements(a.id, &a.numbers))) },
+    // The task's device: its state, started and stopped, and its Android emulator in the
+    // Device pane, shown, hidden and driven, fingers, keys and the wheel in the order they came.
+    Command { name: "device_state", run: Run::Blocking(|core, a| answer(a, |a: OfPlatform| core.device_state(a.task_id, a.platform))) },
+    Command { name: "device_open", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfPlatform| async move { core.device_open(a.task_id, a.platform).await })) },
+    Command { name: "device_stop", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfPlatform| async move { core.device_stop(a.task_id, a.platform).await })) },
+    Command { name: "device_show", run: Run::Awaited(|core, _, a| awaited(a, move |a: DeviceShown| async move { core.device_show(a.task_id, a.viewport).await })) },
+    Command { name: "device_hide", run: Run::Ordered(|core, a| answer(a, |a: OfTaskId| { core.device_hide(a.task_id); Ok(()) })) },
+    Command { name: "device_touch", run: Run::Ordered(|core, a| answer(a, |a: Input<DeviceTouch>| core.device_touch(a.task_id, &a.input))) },
+    Command { name: "device_key", run: Run::Ordered(|core, a| answer(a, |a: Input<DeviceKey>| core.device_key(a.task_id, &a.input))) },
+    Command { name: "device_text", run: Run::Ordered(|core, a| answer(a, |a: Pasted| core.device_text(a.task_id, &a.text))) },
+    Command { name: "device_wheel", run: Run::Ordered(|core, a| answer(a, |a: Input<DeviceWheel>| core.device_wheel(a.task_id, &a.input))) },
+];
+
 /// Every command `tauri.ts` invokes that is never served to a browser elsewhere, by why. A
-/// test holds this list and [`SERVED`] to what `tauri.ts` invokes: neither misses one, holds
-/// one it does not invoke, or one the other holds.
+/// test holds this list, [`SERVED`] and [`SHELL`] to what `tauri.ts` invokes: none misses one,
+/// holds one it does not invoke, or one another holds.
 #[rustfmt::skip]
 pub(crate) const NOT_SERVED: &[&str] = &[
     // Opens something on the Mac's screen, where nobody may be to see it.
@@ -545,17 +735,12 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "session_window_dock", "session_show", "session_windows", "dictation_available",
     "dictation_languages", "dictation_start", "dictation_stop", "update_state", "update_check",
     "update_restart",
-    // Terminals, the task's browser and its device: a shell and a Chrome as the user, behind a
-    // setting of their own to come (#714).
-    "terminal_open", "terminal_write", "terminal_resize", "claude_terminal_open",
-    "claude_terminal_write", "claude_terminal_resize", "claude_terminal_close",
-    "helper_terminal_open", "browser_setup", "browser_install", "browser_state", "browser_open",
-    "browser_stop", "browser_show", "browser_hide", "browser_raise", "browser_mouse",
-    "browser_key", "browser_text", "browser_go", "browser_tab_new", "browser_tab_close",
-    "browser_dialog", "browser_console", "browser_pick", "browser_pick_end", "session_elements",
-    "browser_sites", "browser_site_add", "browser_site_remove", "device_choices", "device_state",
-    "device_open", "device_stop", "device_show", "device_hide", "device_touch", "device_key",
-    "device_text", "device_wheel",
+    // Of the task's browser, even with `remote_shell` on: installing one runs Homebrew on the
+    // Mac, and raising its window acts on the Mac's screen.
+    "browser_install", "browser_raise",
+    // The settings of the tasks' browsers and devices: the sites agents may open, which widen
+    // what they may do, and the devices the tasks are given.
+    "browser_sites", "browser_site_add", "browser_site_remove", "device_choices",
     // The user's alone, or what widens what agents or devices may do: keys and secrets, sign-ins,
     // the settings, MCP servers, agents' setup, what styles the window, notes, and pairing.
     "api_keys", "set_api_key", "delete_api_key", "project_secrets", "set_project_secret",

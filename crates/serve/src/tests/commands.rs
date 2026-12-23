@@ -1,12 +1,16 @@
-//! Every command served, called over HTTP with the arguments `tauri.ts` sends, as the app's
-//! tests call them over IPC. A command the core refuses for what the test asks (a question
-//! nobody holds) is still called with every argument: a name `tauri.ts` sends that the server
-//! does not take is `400`, never the core's `422`.
+//! Every command served, and every one served while `remote_shell` is on, called over HTTP
+//! with the arguments `tauri.ts` sends, as the app's tests call them over IPC. A command the
+//! core refuses for what the test asks (a question nobody holds, no browser to run, no device
+//! picked) is still called with every argument: a name `tauri.ts` sends that the server does
+//! not take is `400`, never the core's `422`.
+
+use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
+use super::client::Answer;
 use super::{Served, served};
-use crate::table::SERVED;
+use crate::table::{SERVED, SHELL};
 
 #[test]
 fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
@@ -23,12 +27,173 @@ fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
     shown(&served, &token);
 
     let called = served.called.lock().expect("the list of calls").clone();
-    let every: std::collections::BTreeSet<String> = SERVED
+    let every: BTreeSet<String> = SERVED
         .iter()
         .map(|command| command.name.to_owned())
         .collect();
     let missed: Vec<_> = every.difference(&called).collect();
     assert!(missed.is_empty(), "never called over HTTP: {missed:?}");
+}
+
+#[test]
+fn every_shell_command_answers_over_http_with_the_arguments_tauri_ts_sends_while_served() {
+    let served = served();
+    served.shells(true);
+    // No browser of the machine's is ever started here: the one named is not there.
+    let mut settings = served.core.settings().expect("settings");
+    let missing = served.repo.with_file_name("no-chrome");
+    settings.browser_program = missing.display().to_string();
+    served.core.set_settings(&settings).expect("saves");
+    let token = served.paired();
+    let id = served.session_in(&token, "one");
+    let overview = served.ok(&token, "overview", json!({}));
+    let task = overview[0]["tasks"][0]["id"].clone();
+    assert_eq!(overview[0]["tasks"][0]["name"], "one");
+    terminals(&served, &token, &id);
+    browser(&served, &token, &id, &task);
+    device(&served, &token, &task);
+
+    let called = served.called.lock().expect("the list of calls").clone();
+    let every: BTreeSet<String> = SHELL
+        .iter()
+        .map(|command| command.name.to_owned())
+        .collect();
+    let missed: Vec<_> = every.difference(&called).collect();
+    assert!(missed.is_empty(), "never called over HTTP: {missed:?}");
+}
+
+/// What `command` answers with `arguments`: every one taken, whether the core then ran it
+/// (`200`) or refused it for what the test asks (`422`).
+fn taken(served: &Served, token: &str, command: &str, arguments: &Value) -> Answer {
+    let answer = served.call(token, command, arguments);
+    assert!(
+        matches!(answer.status, 200 | 422),
+        "`{command}`: {answer:?}"
+    );
+    answer
+}
+
+/// The session's terminal, Claude Code opened in one, and an interactive helper's.
+fn terminals(served: &Served, token: &str, id: &Value) {
+    let size = json!({ "id": id, "cols": 80, "rows": 24 });
+    assert_eq!(
+        served.ok(token, "terminal_open", size.clone()),
+        json!({ "replay": "", "end": 0, "run": 0, "ended": false })
+    );
+    served.ok(
+        token,
+        "terminal_write",
+        json!({ "id": id, "data": "true\n" }),
+    );
+    served.ok(token, "terminal_resize", size.clone());
+    let mut open = size.clone();
+    open["command"] = json!("vim");
+    served.ok(token, "claude_terminal_open", open);
+    // The scripted agent's Claude Code ends by itself: typed into, it may be gone already.
+    taken(
+        served,
+        token,
+        "claude_terminal_write",
+        &json!({ "id": id, "data": "q" }),
+    );
+    taken(served, token, "claude_terminal_resize", &size);
+    assert_eq!(
+        served.ok(token, "claude_terminal_close", json!({ "id": id })),
+        json!(null)
+    );
+    assert_eq!(
+        served.refused(token, "helper_terminal_open", size),
+        "that session is no interactive helper"
+    );
+}
+
+/// The task's browser, which has nothing to run on: what reads says so, and what drives it is
+/// refused by the core.
+fn browser(served: &Served, token: &str, id: &Value, task: &Value) {
+    let setup = served.ok(token, "browser_setup", json!({}));
+    let said = (&setup["name"], &setup["chosen"]);
+    assert_eq!(said, (&json!(null), &json!(true)), "{setup}");
+    let which = json!({ "taskId": task });
+    let state = served.ok(token, "browser_state", which.clone());
+    assert_eq!(state["running"], false, "{state}");
+    served.refused(token, "browser_open", which.clone());
+    let viewport = json!({ "width": 640, "height": 480, "scale": 2.0 });
+    let held = json!({ "alt": false, "ctrl": false, "meta": false, "shift": false });
+    let click = json!({ "kind": "down", "x": 1.5, "y": 2.0, "button": "left", "buttons": 1,
+        "click_count": 1, "delta_x": 0.0, "delta_y": 0.0, "modifiers": held });
+    let key = json!({ "kind": "down", "key": "a", "code": "KeyA", "key_code": 65,
+        "modifiers": held, "repeat": false });
+    let tab = |more: Value| {
+        let mut arguments = json!({ "taskId": task, "tab": "tab-1" });
+        arguments
+            .as_object_mut()
+            .expect("an object")
+            .extend(more.as_object().expect("an object").clone());
+        arguments
+    };
+    for (command, arguments) in [
+        (
+            "browser_show",
+            json!({ "taskId": task, "tab": null, "viewport": viewport }),
+        ),
+        ("browser_mouse", json!({ "taskId": task, "input": click })),
+        ("browser_key", json!({ "taskId": task, "input": key })),
+        ("browser_text", json!({ "taskId": task, "text": "pasted" })),
+        (
+            "browser_go",
+            tab(json!({ "go": { "address": "localhost:3000" } })),
+        ),
+        ("browser_go", tab(json!({ "go": "back" }))),
+        (
+            "browser_tab_new",
+            json!({ "taskId": task, "url": "example.com" }),
+        ),
+        ("browser_tab_close", tab(json!({}))),
+        (
+            "browser_dialog",
+            tab(json!({ "accept": true, "text": null })),
+        ),
+        ("browser_console", tab(json!({}))),
+        ("browser_pick", json!({ "taskId": task, "sessionId": id })),
+        ("browser_pick_end", which.clone()),
+        ("browser_hide", which.clone()),
+        ("browser_stop", which.clone()),
+    ] {
+        taken(served, token, command, &arguments);
+    }
+    let elements = json!({ "id": id, "numbers": [] });
+    assert_eq!(served.ok(token, "session_elements", elements), json!([]));
+}
+
+/// The task's devices, none picked: the state says so, and the Device pane's emulator does not
+/// run.
+fn device(served: &Served, token: &str, task: &Value) {
+    let android = json!({ "taskId": task, "platform": "android" });
+    let state = served.ok(token, "device_state", android.clone());
+    let said = (&state["made"], &state["running"]);
+    assert_eq!(said, (&json!(false), &json!(false)), "{state}");
+    let said = served.refused(token, "device_open", android.clone());
+    assert!(said.contains("pick one in Settings"), "{said}");
+    taken(served, token, "device_stop", &android);
+    let viewport = json!({ "width": 412, "height": 915, "scale": 2.0 });
+    let finger = json!({ "id": 0, "x": 0.5, "y": 0.5, "down": true });
+    let key = json!({ "key": "GoHome", "down": true });
+    let wheel = json!({ "x": 0.5, "y": 0.5, "dx": 0.0, "dy": 0.1 });
+    for (command, arguments) in [
+        (
+            "device_show",
+            json!({ "taskId": task, "viewport": viewport }),
+        ),
+        ("device_touch", json!({ "taskId": task, "input": finger })),
+        ("device_key", json!({ "taskId": task, "input": key })),
+        ("device_text", json!({ "taskId": task, "text": "hi" })),
+        ("device_wheel", json!({ "taskId": task, "input": wheel })),
+    ] {
+        let said = served.refused(token, command, arguments);
+        assert!(said.contains("it does not run"), "{command}: {said}");
+    }
+    let hidden = served.ok(token, "device_hide", json!({ "taskId": task }));
+    assert_eq!(hidden, json!(null));
 }
 
 /// What the window reads as it starts and as the user looks around.
