@@ -516,7 +516,9 @@ async fn pairing(core: Arc<Core>, method: &Method, unread: &mut Unread) -> Respo
 }
 
 /// `404` for `command`, which the server does not run now: one served only with `remote_shell`
-/// on names that setting, and either is said apart from a name it never heard.
+/// on names that setting, one never served says it is done on the Mac itself (never "open
+/// Swarmed there": `swarmed serve` serves with no window to open), and either is said apart
+/// from a name it never heard.
 fn unserved(command: &str) -> Response<Body> {
     let said = if table::of_shell(command) {
         format!(
@@ -525,7 +527,9 @@ fn unserved(command: &str) -> Response<Body> {
              or set remote_shell = true in settings.toml."
         )
     } else if table::NOT_SERVED.contains(&command) {
-        format!("`{command}` is not served to a browser elsewhere: open Swarmed on the Mac for it.")
+        format!(
+            "`{command}` is not served to a browser elsewhere: it is done only on the Mac itself."
+        )
     } else {
         format!("There is no command `{command}`.")
     };
