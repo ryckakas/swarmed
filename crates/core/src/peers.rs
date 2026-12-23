@@ -77,9 +77,12 @@ pub const MAX_SPAWNED: usize = 6;
 /// How many open sessions the settings may let work for one session, at the fewest and the
 /// most.
 pub const WORKER_LIMITS: RangeInclusive<usize> = 1..=20;
-/// How many sessions with a role may work one for another in a row: an architect, its
-/// planners and their implementers. A chain of roles that start one another stops here.
-pub const MAX_DEPTH: usize = 3;
+/// How many sessions with a role may work one for another in a row.
+///
+/// That is an architect, its planners, a planner one of them started in a task of its own for
+/// work outside its part, and that one's implementers. A chain of roles that start one another
+/// stops here.
+pub const MAX_DEPTH: usize = 4;
 /// How much of another session's conversation is handed over at most, in characters.
 const DIGEST_CHARS: usize = 8000;
 /// How many of a session's messages are read when no number is asked for.
@@ -444,6 +447,18 @@ pub(crate) enum Starting {
 }
 
 impl Starting {
+    /// How `starter` starts `session` again, or takes it on as one its agent started from its
+    /// shell: beside itself if `session` works in `starter`'s task, else as in a task of its
+    /// own, which is any other task, new or not. What it serves is that a role never has those
+    /// it starts only in a task of their own (`Role::only_in_a_task`) beside itself.
+    pub(crate) fn of(starter: &Session, session: &Session) -> Self {
+        if session.task_id == starter.task_id {
+            Self::Session
+        } else {
+            Self::Task
+        }
+    }
+
     /// Why a session with no role that another session's agent started may not start this.
     fn refused_to_spawned(self) -> &'static str {
         match self {
@@ -455,6 +470,35 @@ impl Starting {
                  that started it can"
             }
         }
+    }
+}
+
+/// Whether a session with role `own`, the last of `in_a_row` sessions with a role that work one
+/// for another, may start one with role `child`: only while fewer than [`MAX_DEPTH`] are in a
+/// row, and one whose role starts sessions only where it would not be the last, which could
+/// start none. Refused there, the starter can still ask whom it works for, as the started one
+/// could only once it had planned its work. A session with no role counts for nothing.
+fn within_depth(own: Option<&Role>, in_a_row: usize, child: Option<&Role>) -> Result<()> {
+    if own.is_none() {
+        return Ok(());
+    }
+    if in_a_row >= MAX_DEPTH {
+        return Err(refused(format!(
+            "sessions with a role may work one for another at most {MAX_DEPTH} in a row, and \
+             this one is already the last of {in_a_row}; ask the session you work for, or the \
+             user, how to go on"
+        )));
+    }
+    match child {
+        Some(child) if !child.starts.is_empty() && in_a_row + 1 >= MAX_DEPTH => {
+            Err(refused(format!(
+                "a session whose role is {} started here would be the last of {MAX_DEPTH} \
+                 sessions with a role in a row, and could start none of its own; ask the \
+                 session you work for, or the user, how to go on",
+                child.name
+            )))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -719,15 +763,18 @@ impl Core {
     }
 
     /// The closed sessions that work for session `from`, that its agent started
-    /// ([`Core::started_for`]) and that it may start with their role (`may_start`): those it
-    /// may reopen, room permitting. The one closed last first.
+    /// ([`Core::started_for`]) and that it may start with their role where they work
+    /// (`may_start`, [`Starting::of`]): those it may reopen, room permitting. The one closed
+    /// last first.
     fn closed_started_by(&self, from: &Session) -> Result<Vec<Session>> {
         let closed = self.store().sessions_closed_for(from.id)?;
         let mut started = Vec::new();
         for session in closed {
             let role = session.role.as_deref();
             let ours = self.started_for(&session, from.id)?
-                && self.may_start(from, role, Starting::Session).is_ok();
+                && self
+                    .may_start(from, role, Starting::of(from, &session))
+                    .is_ok();
             started.extend(ours.then_some(session));
         }
         Ok(started)
@@ -922,7 +969,8 @@ impl Core {
     /// (`started_for`, what [`Core::peer_close`] would close), in a task `from` reaches that
     /// was not removed. Who closed it does not matter, the user too. It is checked as a start
     /// is, since its agent works again: refused unless `from` may start a session with its role
-    /// (`may_start`), and while as many open sessions work for `from` as the settings allow
+    /// where it works, in `from`'s task or a task of its own (`may_start`, `Starting::of`),
+    /// and while as many open sessions work for `from` as the settings allow
     /// (`room_for_another`), which it counts toward again. What [`Core::peer_sessions`] lists
     /// as closed passes all but the last.
     ///
@@ -942,7 +990,8 @@ impl Core {
         if closed.interactive {
             return Err(Error::InteractiveHelper(id));
         }
-        self.may_start(&starter, closed.role.as_deref(), Starting::Session)?;
+        let what = Starting::of(&starter, &closed);
+        self.may_start(&starter, closed.role.as_deref(), what)?;
         self.room_for_another(from)?;
         let by = self.store().session_closed_by(id)?;
         self.store().session_reopen(id)?;
@@ -1141,10 +1190,10 @@ impl Core {
         Ok(())
     }
 
-    /// The role of a session `from` starts, asking for `asked`, if it may start one: with a
-    /// role, one its role starts ([`roles::of_child`]), while fewer than [`MAX_DEPTH`] sessions
-    /// with a role work one for another in a row up from `from`; with none, any role, unless
-    /// another session's agent started `from`, which then starts nothing. `None` for no role.
+    /// The role of a session `from` starts as `what` says, asking for `asked`, if it may start
+    /// one: with a role, one its role starts that way ([`roles::of_child`]), within
+    /// [`MAX_DEPTH`] ([`within_depth`]); with none, any role, unless another session's agent
+    /// started `from`, which then starts nothing. `None` for no role.
     pub(crate) fn may_start(
         &self,
         from: &Session,
@@ -1155,15 +1204,8 @@ impl Core {
         if own.is_none() && from.spawned {
             return Err(refused(what.refused_to_spawned()));
         }
-        let child = roles::of_child(from, asked)?;
-        let in_a_row = self.roles_in_a_row(from);
-        if own.is_some() && in_a_row >= MAX_DEPTH {
-            return Err(refused(format!(
-                "sessions with a role may work one for another at most {MAX_DEPTH} in a row, and \
-                 this one is already the last of {in_a_row}; ask the session you work for, or \
-                 the user, how to go on"
-            )));
-        }
+        let child = roles::of_child(from, asked, what)?;
+        within_depth(own, self.roles_in_a_row(from), child)?;
         Ok(child)
     }
 

@@ -4,6 +4,11 @@
 //! Four are built in: architect, planner, implementer and reviewer. A session with no role
 //! works as the user asks, as every session did before.
 //!
+//! A planner hands its part's changes to implementers in its own worktree, and work outside its
+//! part that needs a branch of its own to a planner in a task of its own (`start_task`), which
+//! works for it and reports to it. Never to one beside itself in its own task
+//! (`spawn_session`), where the second would plan over the first ([`of_child`]).
+//!
 //! The user chooses a role when a session starts and can change it while it runs. Each change
 //! once something was said is recorded as [`AgentEvent::RoleChanged`], so the transcript shows
 //! where the new rules start, and the agent is told with its next message. Every start of the
@@ -41,7 +46,7 @@ use crate::Core;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
-use crate::peers;
+use crate::peers::{self, Starting};
 use crate::sessions::Session;
 use crate::settings::Settings;
 
@@ -83,6 +88,11 @@ pub struct Role {
     pub changes_files: bool,
     /// The roles of the sessions it may start; none for a role that starts no sessions.
     pub starts: &'static [&'static str],
+    /// Of [`Role::starts`], those it starts only in a task of their own (`start_task`), never
+    /// in its own task (`spawn_session`), where they would do the work it does itself: a
+    /// planner's planner, which beside it would plan over its plan.
+    #[serde(skip)]
+    pub only_in_a_task: &'static [&'static str],
     /// The role of a session it starts without naming one.
     pub child: Option<&'static str>,
     /// What its agent goes on with once the user approves a plan it presented, for a role that
@@ -112,6 +122,7 @@ implementers' to build.",
     approved_supervision: Some(Supervision::Auto),
     changes_files: false,
     starts: &["planner", "reviewer"],
+    only_in_a_task: &[],
     child: Some("planner"),
     approved: Some(
         "Start a task for each part now with `start_task`, each with a planner in it, and follow \
@@ -133,11 +144,17 @@ reports to implementers, and report to the session you work for, or to the user 
 none. You change no files, run nothing that \
 changes anything, and do not implement through sub-agents of your own either: a change you would \
 make, an implementer makes. If the design does not hold, say so to whom you report rather than \
-change it alone.",
+change it alone. Work outside your part that needs a branch of its own, such as a separate fix \
+or a follow-up that stacks on your pull request, goes into a task of its own with a planner in \
+it: start it with `start_task` and `role` `planner`, told its part and the branch it starts from \
+(`from`) when it stacks on yours, at once when the user asked for that work, and after asking \
+the user when it is only your own idea. That planner works for you and reports to you. A \
+finding that is a whole feature is not yours to start: tell whom you report to.",
     supervision: Some(Supervision::Plan),
     approved_supervision: Some(Supervision::Auto),
     changes_files: false,
-    starts: &["implementer", "reviewer"],
+    starts: &["implementer", "reviewer", "planner"],
+    only_in_a_task: &["planner"],
     child: Some("implementer"),
     approved: Some(
         "Hand each change to an implementer now with `spawn_session`, in parts that do not touch \
@@ -158,6 +175,7 @@ cannot decide. You start no sessions and no tasks.",
     approved_supervision: None,
     changes_files: true,
     starts: &[],
+    only_in_a_task: &[],
     child: None,
     approved: None,
 };
@@ -179,6 +197,7 @@ fixes on: you start no sessions and no tasks.",
     approved_supervision: None,
     changes_files: false,
     starts: &[],
+    only_in_a_task: &[],
     child: None,
     approved: Some(
         "Report your findings now to the session you work for with `send_message`, or to the \
@@ -196,9 +215,9 @@ pub(crate) const TABLE: &str = "\
 | --- | --- | --- |
 | Works on | the whole feature, across tasks | one part, inside one task |
 | Decides | the shape: boundaries, data model, interfaces between parts, trade-offs, which pull request stacks on which | the steps: which files, which tests, in what order |
-| Hands work to | planners, each in a task of its own (`start_task`) | implementers in its own worktree (`spawn_session`) |
+| Hands work to | planners, each in a task of its own (`start_task`) | implementers in its own worktree (`spawn_session`), and work outside its part to a planner in a task of its own (`start_task`) |
 | Checks | that the parts fit together and land in order | that each implementer's report matches the plan |
-| Reports to | the user | its architect, or the user |";
+| Reports to | the user | the architect or planner that started it, or the user |";
 
 /// The role called `name`, if there is one. A name no role here has, such as a newer
 /// Swarmed's role, counts as no role wherever rules apply.
@@ -233,27 +252,55 @@ fn overview() -> String {
     )
 }
 
-/// What a session with `role` may start, in a sentence for its agent.
+/// What a session with `role` may start, in sentences for its agent: the roles, the one it
+/// starts without naming one, and those it starts only in a task of their own.
 fn starting(role: &Role) -> String {
-    match (role.starts, role.child) {
-        ([], _) => "You start no sessions.".to_string(),
-        (starts, child) => {
-            let names: Vec<String> = starts.iter().map(|name| format!("`{name}`")).collect();
-            let unless = child.map_or_else(String::new, |child| {
-                format!(", and one you start without naming a role is given `{child}`")
-            });
-            format!(
-                "The sessions you start have a role: {}{unless}.",
-                names.join(" or ")
-            )
+    if role.starts.is_empty() {
+        return "You start no sessions.".to_string();
+    }
+    let names: Vec<String> = role.starts.iter().map(|name| format!("`{name}`")).collect();
+    let unless = role.child.map_or_else(String::new, |child| {
+        format!(", and one you start without naming a role is given `{child}`")
+    });
+    let apart = role.only_in_a_task.iter().map(|name| {
+        format!(
+            " You start {} `{name}` only in a task of its own, with `start_task`, never beside \
+             you in yours with `spawn_session`, where it would do the work you do.",
+            article(name)
+        )
+    });
+    format!(
+        "The sessions you start have a role: {}{unless}.{}",
+        either(&names),
+        apart.collect::<String>()
+    )
+}
+
+/// `names` as a sentence offers one of them: "`a`, `b` or `c`".
+fn either(names: &[impl AsRef<str>]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.as_ref().to_string(),
+        [rest @ .., last] => {
+            let rest: Vec<&str> = rest.iter().map(AsRef::as_ref).collect();
+            format!("{} or {}", rest.join(", "), last.as_ref())
         }
+    }
+}
+
+/// The article `name` takes: "an" architect, "a" planner.
+fn article(name: &str) -> &'static str {
+    if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
     }
 }
 
 /// `name` with the article it takes at the start of a sentence: "An architect", "A planner".
 fn with_article(name: &str) -> String {
-    let vowel = name.starts_with(['a', 'e', 'i', 'o', 'u']);
-    format!("{} {name}", if vowel { "An" } else { "A" })
+    let capital = if article(name) == "an" { "An" } else { "A" };
+    format!("{capital} {name}")
 }
 
 /// How a role that changes no files is kept to it when it holds its session in plan mode, as
@@ -552,10 +599,15 @@ pub(crate) fn changed(events: &[AgentEvent]) -> Option<(Option<String>, Option<S
     (now != then).then(|| ((*now).clone(), (*then).clone()))
 }
 
-/// The role of a session `parent` starts, asking for `asked`: that one, else what `parent`'s
-/// role starts by default. A session with no role may start any role, or none; one with a role
-/// only those its role names. `None` for no role.
-pub(crate) fn of_child(parent: &Session, asked: Option<&str>) -> Result<Option<&'static Role>> {
+/// The role of a session `parent` starts as `what` says, asking for `asked`: that one, else
+/// what `parent`'s role starts by default. A session with no role may start any role, or none;
+/// one with a role only those its role names, and those it starts only in a task of their own
+/// (`Role::only_in_a_task`) only so. `None` for no role.
+pub(crate) fn of_child(
+    parent: &Session,
+    asked: Option<&str>,
+    what: Starting,
+) -> Result<Option<&'static Role>> {
     let own = parent.role.as_deref().and_then(find);
     let child = match asked {
         Some(name) => Some(known(name)?),
@@ -564,19 +616,29 @@ pub(crate) fn of_child(parent: &Session, asked: Option<&str>) -> Result<Option<&
     let Some(own) = own else {
         return Ok(child);
     };
-    if child.is_some_and(|child| own.starts.contains(&child.name)) {
-        return Ok(child);
-    }
-    let refusal = if own.starts.is_empty() {
-        format!("a session whose role is {} starts no sessions", own.name)
-    } else {
-        format!(
-            "a session whose role is {} may start only {}",
-            own.name,
-            own.starts.join(" or ")
-        )
+    let Some(child) = child.filter(|child| own.starts.contains(&child.name)) else {
+        let refusal = if own.starts.is_empty() {
+            format!("a session whose role is {} starts no sessions", own.name)
+        } else {
+            format!(
+                "a session whose role is {} may start only {}",
+                own.name,
+                either(own.starts)
+            )
+        };
+        return Err(Error::Peers(refusal));
     };
-    Err(Error::Peers(refusal))
+    let beside = matches!(what, Starting::Session);
+    if beside && own.only_in_a_task.contains(&child.name) {
+        let name = child.name;
+        return Err(Error::Peers(format!(
+            "a session whose role is {} starts {} {name} only in a task of its own, with \
+             start_task, never beside itself in its own task, where it would do the work it does",
+            own.name,
+            article(name)
+        )));
+    }
+    Ok(Some(child))
 }
 
 impl Core {
@@ -724,6 +786,13 @@ mod tests {
             assert!(named.all(|name| find(name).is_some()), "{}'s", role.name);
             let child = role.child.is_none_or(|child| role.starts.contains(&child));
             assert!(child, "{}'s default is one it starts", role.name);
+            // What it starts only in a task is one it starts, and never its default, which
+            // `spawn_session` without a role would then be refused.
+            let apart = role.only_in_a_task;
+            let started = apart.iter().all(|name| role.starts.contains(name));
+            assert!(started, "{}'s are some it starts", role.name);
+            let child = role.child.is_none_or(|child| !apart.contains(&child));
+            assert!(child, "{}'s default is not one of them", role.name);
             assert!(!role.description.ends_with('.'), "a sentence is made of it");
         }
         assert!(find("boss").is_none());
@@ -743,8 +812,12 @@ mod tests {
             "# Your role: planner\n\nYour role in this session is planner. A planner plans one"
         ));
         assert!(alone.contains(planner.instructions));
-        assert!(alone.contains("`implementer` or `reviewer`"));
-        assert!(alone.contains("without naming a role is given `implementer`"));
+        assert!(alone.contains("a role: `implementer`, `reviewer` or `planner`, and one"));
+        assert!(alone.contains("without naming a role is given `implementer`."));
+        assert!(alone.contains(
+            " You start a `planner` only in a task of its own, with `start_task`, never beside \
+             you in yours with `spawn_session`, where it would do the work you do."
+        ));
         for role in ROLES {
             assert!(alone.contains(&format!("- `{}`: {}.", role.name, role.description)));
         }
@@ -816,35 +889,69 @@ mod tests {
         };
         let named =
             |found: Result<Option<&'static Role>>| found.map(|role| role.map(|role| role.name));
-        assert_eq!(named(of_child(&with(None), None)).ok(), Some(None));
+        let (beside, apart) = (Starting::Session, Starting::Task);
+        assert_eq!(named(of_child(&with(None), None, beside)).ok(), Some(None));
         assert_eq!(
-            named(of_child(&with(None), Some("architect"))).ok(),
+            named(of_child(&with(None), Some("architect"), beside)).ok(),
             Some(Some("architect"))
         );
         let planner = with(Some("planner"));
+        for what in [beside, apart] {
+            assert_eq!(
+                named(of_child(&planner, None, what)).ok(),
+                Some(Some("implementer"))
+            );
+            assert_eq!(
+                named(of_child(&planner, Some("reviewer"), what)).ok(),
+                Some(Some("reviewer"))
+            );
+            let refused = of_child(&planner, Some("architect"), what).expect_err("not a planner's");
+            assert!(
+                refused
+                    .to_string()
+                    .contains("may start only implementer, reviewer or planner")
+            );
+        }
+        // A planner starts a planner in a task of its own, for work outside its part; never
+        // beside itself, where the two would plan over each other.
         assert_eq!(
-            named(of_child(&planner, None)).ok(),
-            Some(Some("implementer"))
+            named(of_child(&planner, Some("planner"), apart)).ok(),
+            Some(Some("planner"))
         );
+        let refused = of_child(&planner, Some("planner"), beside).expect_err("one per task");
         assert_eq!(
-            named(of_child(&planner, Some("reviewer"))).ok(),
-            Some(Some("reviewer"))
+            refused.to_string(),
+            "a session whose role is planner starts a planner only in a task of its own, with \
+             start_task, never beside itself in its own task, where it would do the work it does"
         );
-        let refused = of_child(&planner, Some("architect")).expect_err("not a planner's");
-        assert!(
-            refused
-                .to_string()
-                .contains("may start only implementer or reviewer")
-        );
+        // An architect starts its planners either way.
+        let architect = with(Some("architect"));
+        for what in [beside, apart] {
+            let started = named(of_child(&architect, None, what)).ok();
+            assert_eq!(started, Some(Some("planner")));
+        }
         // An implementer and a reviewer start none, not even the role a planner starts.
         let starting_none = ["implementer", "reviewer"]
             .into_iter()
             .flat_map(|role| [None, Some("implementer")].map(|asked| (role, asked)));
         for (role, asked) in starting_none {
-            let refused = of_child(&with(Some(role)), asked).expect_err("starts none");
+            let refused = of_child(&with(Some(role)), asked, apart).expect_err("starts none");
             assert!(refused.to_string().contains("starts no sessions"), "{role}");
         }
-        assert!(of_child(&planner, Some("boss")).is_err());
+        assert!(of_child(&planner, Some("boss"), apart).is_err());
+    }
+
+    #[test]
+    fn a_choice_of_roles_reads_as_a_sentence() {
+        let none: [&str; 0] = [];
+        assert_eq!(either(&none), "");
+        assert_eq!(either(&["planner"]), "planner");
+        assert_eq!(either(&["planner", "reviewer"]), "planner or reviewer");
+        let three = ["implementer", "reviewer", "planner"];
+        assert_eq!(either(&three), "implementer, reviewer or planner");
+        assert_eq!((article("architect"), article("planner")), ("an", "a"));
+        assert_eq!(with_article("implementer"), "An implementer");
+        assert_eq!(with_article("reviewer"), "A reviewer");
     }
 
     #[test]

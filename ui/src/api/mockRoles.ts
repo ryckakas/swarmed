@@ -26,7 +26,7 @@ export const MOCK_ROLES: RoleInfo[] = [
         supervision: "plan",
         approved_supervision: "auto",
         changes_files: false,
-        starts: ["implementer", "reviewer"],
+        starts: ["implementer", "reviewer", "planner"],
         child: "implementer",
     },
     {

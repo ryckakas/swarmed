@@ -239,6 +239,19 @@ async fn a_session_started_from_a_shell_is_held_to_what_its_starter_may_start() 
     );
     let set = core.session_parent_from_start(implementer.id, planner.id);
     assert_eq!(set.expect("works for it").parent, Some(planner.id));
+    // A planner it takes on only in a task of its own, as `start_task` starts one.
+    let beside = with_role("planner");
+    refused(
+        core.session_parent_from_start(beside.id, planner.id),
+        "only in a task of its own",
+    );
+    let options = SessionOptions {
+        role: Some("planner".into()),
+        ..SessionOptions::default()
+    };
+    let apart = core.session_new("demo", "two", &options).expect("creates");
+    let set = core.session_parent_from_start(apart.id, planner.id);
+    assert_eq!(set.expect("works for it").parent, Some(planner.id));
 
     // And no more than may work for one session.
     let busy = new_session(&core, "one");
