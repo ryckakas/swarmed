@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.39] - 2026-12-23
+
 ### Added
 
 - **Read and answer your sessions from your phone, whatever agent runs them.** Turn on Remote
@@ -2304,7 +2306,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.38...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.39...HEAD
+[0.4.39]: https://github.com/ryckakas/swarmed/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/ryckakas/swarmed/compare/v0.4.37...v0.4.38
 [0.4.37]: https://github.com/ryckakas/swarmed/compare/v0.4.36...v0.4.37
 [0.4.36]: https://github.com/ryckakas/swarmed/compare/v0.4.35...v0.4.36
