@@ -61,6 +61,10 @@
 //!   way then keeps nothing, and so does one still waiting for another show of the task's to
 //!   finish: one at a time, each compares the ends it saw as it was asked for with those as it
 //!   keeps the pane, under the one lock an end takes.
+//! - **One pane per task, whichever front end shows it.** A hide by one front end ends the
+//!   pictures for all, so a hide that ended a pane shown says so ([`DeviceEvent::Hidden`]),
+//!   and a front end that still has the pane on screen shows it again: the Mac's window, while
+//!   a paired phone hid its own. A stop or a forget says nothing: it is seen through the tree.
 //! - **A link that breaks is made again.** Pictures that end by themselves while the pane is
 //!   shown are a link that broke: the emulator reset its connection, or ended. While its record
 //!   says it runs, the link is made anew from its discovery file read again, at the size last
@@ -179,6 +183,12 @@ pub enum DeviceEvent {
         /// Why, in Swarmed's own words, never the emulator's: safe to show.
         reason: String,
     },
+    /// A front end hid the task's pane ([`Core::device_hide`]), which ended its pictures for
+    /// every front end: one that still has the pane on screen shows it again.
+    Hidden {
+        /// The task whose emulator it is.
+        task_id: i64,
+    },
 }
 
 impl std::fmt::Debug for DeviceEvent {
@@ -210,6 +220,7 @@ impl std::fmt::Debug for DeviceEvent {
                 .field("task_id", task_id)
                 .field("reason", reason)
                 .finish(),
+            Self::Hidden { task_id } => f.debug_struct("Hidden").field("task_id", task_id).finish(),
         }
     }
 }
@@ -279,10 +290,14 @@ impl Default for Panes {
 
 impl Panes {
     /// Ends the task's pane: its pictures, its input and its link, and any show under way.
-    fn end(&self, task: i64) {
+    /// Whether a pane was shown, and is no longer.
+    fn end(&self, task: i64) -> bool {
+        let pane = self.shown.end(task);
+        let was_shown = pane.is_some();
         // Dropped outside the lock: it cancels the stream and closes the connection.
-        drop(self.shown.end(task));
+        drop(pane);
         self.shown.prune(task);
+        was_shown
     }
 }
 
@@ -747,9 +762,15 @@ impl Core {
         made
     }
 
-    /// The pane is off screen: no more pictures are sent, and its link is closed.
+    /// The pane is off screen: no more pictures are sent, and its link is closed. Once a pane
+    /// shown is ended, every front end is told ([`DeviceEvent::Hidden`]), so that a pane still
+    /// on screen in another (the Mac's window, while a paired phone hid its own) can show it
+    /// again. Nothing is said when no pane was shown.
     pub fn device_hide(&self, task_id: i64) {
-        self.devices.panes.end(task_id);
+        if self.devices.panes.end(task_id) {
+            let hidden = DeviceEvent::Hidden { task_id };
+            self.devices.panes.bus.send(hidden).ok();
+        }
     }
 
     /// Passes a finger on the picture on to the task's emulator. Sent in the order front ends
@@ -795,14 +816,15 @@ impl Core {
             .map_err(|why| self.pane_error(task_id, why))
     }
 
-    /// The pictures of the Device panes, and agents' asks to show them, from now on.
+    /// The pictures of the Device panes, agents' asks to show them, links lost and panes
+    /// hidden, from now on.
     #[must_use]
     pub fn subscribe_devices(&self) -> broadcast::Receiver<DeviceEvent> {
         self.devices.panes.bus.subscribe()
     }
 
     /// Ends the task's pane, its pictures and its input, for an emulator that stops or is
-    /// forgotten.
+    /// forgotten. Nothing is said: a stop is seen through the tree.
     pub(crate) fn pane_forget(&self, task: i64) {
         self.devices.panes.end(task);
     }
@@ -1547,6 +1569,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(frame).expect("serialises"),
             serde_json::json!({ "kind": "frame", "task_id": 3, "data": "AA==", "width": 2, "height": 4 })
+        );
+        assert_eq!(
+            serde_json::to_value(DeviceEvent::Hidden { task_id: 3 }).expect("serialises"),
+            serde_json::json!({ "kind": "hidden", "task_id": 3 })
         );
     }
 }

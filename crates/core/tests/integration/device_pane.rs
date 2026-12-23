@@ -4,8 +4,8 @@
 //! the pane is shown; fingers in the panel's natural pixels however the picture is turned; keys,
 //! text and the wheel; a link that breaks made again, and one that stays broken, or whose
 //! pictures end as soon as they begin, said lost; a hide that ends a show waiting for another
-//! too; a wrong token refused with why; and refusals
-//! for an emulator that does not run or that has a window of its own.
+//! too, and one said to every front end only once it ended a pane shown; a wrong token refused
+//! with why; and refusals for an emulator that does not run or that has a window of its own.
 
 mod real;
 
@@ -485,6 +485,18 @@ async fn frame_heard(frames: &mut broadcast::Receiver<DeviceEvent>, task: i64) -
     }
 }
 
+/// Whether the task's pane was said hidden among what was published and not yet heard.
+fn said_hidden(frames: &mut broadcast::Receiver<DeviceEvent>, task: i64) -> bool {
+    let mut hidden = false;
+    loop {
+        match frames.try_recv() {
+            Ok(event) => hidden |= event == DeviceEvent::Hidden { task_id: task },
+            Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => return hidden,
+        }
+    }
+}
+
 /// Points the stand-in emulator at `grpc`, with `token` in its discovery file.
 fn named(kit: &Kit, grpc: &Grpc, token: &str) {
     let state = kit.sdk.join("fake-state");
@@ -571,7 +583,7 @@ async fn an_emulator_without_a_window_is_drawn_in_the_pane_at_its_size_and_drive
     assert_eq!(next_frame(&mut frames, task).await, (360, 800));
 
     driven_by_keys_text_and_the_wheel(&core, &mut grpc, task).await;
-    hidden_and_stopped(&core, &mut grpc, task).await;
+    hidden_and_stopped(&core, &mut grpc, &mut frames, task).await;
 }
 
 async fn driven_by_keys_text_and_the_wheel(core: &Core, grpc: &mut Grpc, task: i64) {
@@ -633,10 +645,19 @@ fn wheel_at(heard: &Heard, ys: std::ops::RangeInclusive<u64>, down: bool) -> boo
         if ys.contains(y) && (*pressure > 0) == down)
 }
 
-async fn hidden_and_stopped(core: &Core, grpc: &mut Grpc, task: i64) {
-    // Hidden, the pictures' call ends, and input is refused.
+async fn hidden_and_stopped(
+    core: &Core,
+    grpc: &mut Grpc,
+    frames: &mut broadcast::Receiver<DeviceEvent>,
+    task: i64,
+) {
+    // Hidden, the pictures' call ends, every front end is told, and input is refused.
     core.device_hide(task);
     assert_eq!(grpc.next().await, Heard::PicturesEnded);
+    assert!(said_hidden(frames, task), "a pane shown was hidden");
+    // Hidden again, no pane was shown: nothing is said.
+    core.device_hide(task);
+    assert!(!said_hidden(frames, task));
     let refused = core
         .device_touch(task, &finger(0, 0.5, 0.5, true))
         .expect_err("not shown");
@@ -652,6 +673,8 @@ async fn hidden_and_stopped(core: &Core, grpc: &mut Grpc, task: i64) {
     assert_eq!(grpc.next().await, Heard::Pictures(100, 100));
     core.device_stop(task, ANDROID).await.expect("stops");
     assert_eq!(grpc.next().await, Heard::PicturesEnded);
+    // A stop is seen through the tree: no front end is asked to show the pane again.
+    assert!(!said_hidden(frames, task));
     let refused = core.device_show(task, VIEW).await.expect_err("stopped");
     assert!(reason_of(refused).contains("it does not run"));
 }
@@ -810,6 +833,8 @@ async fn a_show_waiting_for_another_ends_with_a_hide_as_that_one_does() {
         .device_touch(task, &finger(0, 0.5, 0.5, true))
         .expect_err("not shown");
     assert!(reason_of(refused).contains("not shown in the pane"));
+    // No pane was shown yet when it was hidden: nothing is said.
+    assert!(!said_hidden(&mut frames, task));
     let published = tokio::time::timeout(Duration::from_secs(1), frame_heard(&mut frames, task));
     let published = published.await;
     assert!(published.is_err(), "{published:?}");

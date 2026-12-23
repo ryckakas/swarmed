@@ -249,6 +249,50 @@ async fn the_pane_gets_pictures_of_the_tab_shown_at_its_size_and_none_once_hidde
     core.browser_stop(task).await.expect("stops");
 }
 
+/// How many states were published and not yet heard.
+fn states(bus: &mut Receiver<BrowserEvent>) -> usize {
+    let mut states = 0;
+    while let Ok(event) = bus.try_recv() {
+        states += usize::from(matches!(event, BrowserEvent::State(_)));
+    }
+    states
+}
+
+#[tokio::test]
+async fn hiding_the_tab_shown_says_so_to_every_front_end_and_hiding_nothing_says_nothing() {
+    let fx = fixture();
+    let _ends = ends_browsers(&fx);
+    let core = core_with_task(&fx).await;
+    let task = task_id(&core);
+    let mut bus = core.subscribe_browsers();
+
+    // A browser that does not run has nothing shown to hide.
+    core.browser_hide(task).await.expect("hides");
+    assert_eq!(states(&mut bus), 0);
+
+    // Hidden while one front end showed it, every other hears that nothing is shown now.
+    let shown = core.browser_show(task, None, VIEW).await.expect("shows");
+    let mut others = core.subscribe_browsers();
+    core.browser_hide(task).await.expect("hides");
+    let hidden = state_where(&mut others, |state| state.shown.is_none()).await;
+    let ids = |state: &BrowserState| {
+        state
+            .tabs
+            .iter()
+            .map(|tab| tab.id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(hidden.running);
+    assert_eq!(ids(&hidden), ids(&shown));
+
+    // Hidden again, nothing was shown: nothing is said.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    states(&mut others);
+    core.browser_hide(task).await.expect("hides");
+    assert_eq!(states(&mut others), 0);
+    core.browser_stop(task).await.expect("stops");
+}
+
 #[tokio::test]
 async fn the_tab_shown_shown_again_gets_pictures_at_the_new_size() {
     let fx = fixture();
