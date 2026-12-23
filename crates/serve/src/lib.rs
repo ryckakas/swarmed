@@ -2,16 +2,20 @@
 //! UI, its commands by the names `ui/src/api/tauri.ts` sends, the core's events, and agents'
 //! views and MCP apps, over HTTP/1.1 from one core.
 //!
-//! - **Its own crate**, so the core still links no server. The app runs it ([`follow_remote`]);
-//!   the command line's `swarmed serve` is to come.
+//! - **Its own crate**, so the core still links no server. Two front ends run it
+//!   ([`follow_remote`]): the app, with the UI's files as its webview has them, and the command
+//!   line's `swarmed serve`, for a machine with no window, with a copy built into the command
+//!   (`crates/cli/build.rs`). Either serves only while it keeps house, so beside the app,
+//!   `serve` waits and takes over once the app quits. The crate is published beside the core,
+//!   since the command on crates.io depends on it.
 //! - **Off by default, the house's alone.** It serves only while the user turned
 //!   `remote_access` on and this process keeps house (`presence.rs`): one server per data
 //!   directory, and an agent started from a paired browser is never "elsewhere" for the window
-//!   (`claim_run`). It listens on what `remote_bind_addresses` gives, loopback and the Mac's
+//!   (`claim_run`). It listens on what `Core::remote_addresses` gives, loopback and the Mac's
 //!   Tailscale address, never every interface. It looks again every [`LOOK_EVERY`] and at a
 //!   configuration event: saving the settings publishes none, and the Tailscale address and
-//!   the house change by themselves. Why it could not listen goes to `remote_problem_set`,
-//!   which the status shows.
+//!   the house change by themselves. Whether it listens goes to `remote_listening_set`, and
+//!   why it could not to `remote_problem_set`, which the status shows.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
 //!   `GET /api` lists what is served, the views port as `views` and the largest body a call
@@ -54,7 +58,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Core, SessionEvent, remote_bind_addresses};
+use swarmed_core::{Core, SessionEvent};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Interval, MissedTickBehavior};
@@ -64,7 +68,8 @@ use crate::server::Listening;
 /// How often the server looks at whether it should serve, and where.
 pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 
-/// The UI's files, served to the browser: the app's own, as its webview is.
+/// The UI's files, served to the browser: the app's own, as its webview is, or the copy
+/// `swarmed serve` carries, built into the command from `ui/dist`.
 pub trait Assets: Send + Sync {
     /// The file at `path`, without its leading `/` (`index.html` for the root), with its MIME
     /// type; none for a path that has no file.
@@ -136,7 +141,7 @@ fn may_change_serving(event: &AgentEvent) -> bool {
 fn wanted(core: &Core) -> Option<Vec<SocketAddr>> {
     let settings = core.settings().ok()?;
     (settings.remote_access && core.house_here())
-        .then(|| remote_bind_addresses(settings.remote_port))
+        .then(|| core.remote_addresses(settings.remote_port))
 }
 
 /// Goes from `serving` to what is `wanted`, saying through the core why it could not.
@@ -148,7 +153,7 @@ async fn moved(
 ) -> Serving {
     let Some(wanted) = wanted else {
         stopped(serving).await;
-        said(core, None);
+        said(core, false, None);
         return Serving::Off;
     };
     if let Serving::On(listening) = &serving
@@ -160,11 +165,11 @@ async fn moved(
     stopped(serving).await;
     match Listening::start(core, &wanted, Arc::clone(assets)) {
         Ok(listening) => {
-            said(core, None);
+            said(core, true, None);
             Serving::On(listening)
         }
         Err(problem) => {
-            said(core, Some(problem));
+            said(core, false, Some(problem));
             Serving::Off
         }
     }
@@ -177,9 +182,10 @@ async fn stopped(serving: Serving) {
     }
 }
 
-/// Tells the core why the server could not listen, or that it does.
-fn said(core: &Weak<Core>, problem: Option<String>) {
+/// Tells the core whether the server listens, and why it could not.
+fn said(core: &Weak<Core>, listening: bool, problem: Option<String>) {
     if let Some(core) = core.upgrade() {
+        core.remote_listening_set(listening);
         core.remote_problem_set(problem);
     }
 }

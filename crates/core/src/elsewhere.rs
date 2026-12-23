@@ -393,7 +393,7 @@ impl Elsewhere {
 }
 
 /// Publishes what other Swarmed processes on the same data write, looking every second, for as
-/// long as the core is there: for a front end that stays, such as the app.
+/// long as the core is there: for a front end that stays, such as the app or `swarmed serve`.
 ///
 /// That this process follows others is said in the locks of the agents it starts from when
 /// this is called, not from when the looks begin: an agent started meanwhile, such as one
@@ -482,9 +482,10 @@ impl Core {
         self.store().events_upto(id, upto)
     }
 
-    /// Takes the house if the Swarmed that kept it has gone, for a front end that stays: the
-    /// first to arrive shows the notices of what others run and stops every stack when it
-    /// quits, and with two apps open, the one left over does that once the other has quit.
+    /// Takes the house if the Swarmed that kept it has gone, for a front end that stays (the app
+    /// or `swarmed serve`, `presence.rs`): the first to arrive stops every stack when it quits,
+    /// and an app shows the notices of what others run; with two open, the one left over does
+    /// that once the other has quit.
     ///
     /// It also settles what the one that went left busy, as arriving first would have: that
     /// one, opened again, finds the house kept and settles nothing, and its sessions would
@@ -494,7 +495,7 @@ impl Core {
     /// not, as settling publishes it: what only the house shows, such as the menu bar's icon
     /// (`inbox.rs`), shows here from then on, at once.
     fn house_if_free(&self) {
-        if !self.live.shows_notices.load(Ordering::Relaxed) || lock(&self.house).is_some() {
+        if !self.stays || lock(&self.house).is_some() {
             return;
         }
         // One that cannot be taken now is tried again at the next look.
@@ -705,7 +706,7 @@ impl Core {
     }
 
     /// Whether this process shows the notices of session `id`, whose event another process
-    /// stored. Only the Swarmed that arrived first does, so that two windows do not both
+    /// stored. Only the Swarmed that keeps house does, so that two windows do not both
     /// interrupt the user; and not while the agent runs in a Swarmed that shows its own.
     pub(crate) fn shows_notices_of(&self, id: i64) -> bool {
         if lock(&self.house).is_none() {
@@ -800,7 +801,7 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
             ""
         }
     };
-    let shows = said_if(&live.shows_notices, SHOWS_NOTICES);
+    let shows = said_if(&live.window, SHOWS_NOTICES);
     let follows = said_if(&live.follows_others, FOLLOWS_OTHERS);
     let said = format!("{}\n{shows}\n{follows}\n", std::process::id());
     // Nothing depends on the words but notices, which are shown twice at worst, and what a

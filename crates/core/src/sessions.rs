@@ -3008,9 +3008,10 @@ pub(crate) struct Live {
     /// The lock on each session whose agent runs in this process, held until the agent has
     /// gone, so that no other Swarmed starts it meanwhile (`elsewhere.rs`).
     pub(crate) runs_held: Mutex<HashMap<i64, File>>,
-    /// Whether this process is a front end that stays and shows notices, as the app is: said
-    /// in the locks it holds, so that another does not show the same ones.
-    pub(crate) shows_notices: AtomicBool,
+    /// Whether this process has a window, as the app does and `swarmed serve` does not: it shows
+    /// notices, and says so in the locks it holds, so that another does not show the same ones;
+    /// and it shows an interactive helper's terminal, so only it starts one (`helpers.rs`).
+    pub(crate) window: AtomicBool,
     /// Whether this process follows what others write (`follow_others`), and so passes a
     /// change of settings another one stores on to the agents it runs: said in the locks it
     /// holds, so that the process that made the change can say what became of it.
@@ -3048,7 +3049,7 @@ impl Default for Live {
             taking_back: Mutex::default(),
             github: github_mentions::Known::default(),
             runs_held: Mutex::default(),
-            shows_notices: AtomicBool::new(false),
+            window: AtomicBool::new(false),
             follows_others: AtomicBool::new(false),
             runs: AtomicU64::new(0),
             bus: broadcast::Sender::new(EVENT_BUFFER),

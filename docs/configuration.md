@@ -466,7 +466,8 @@ the member tasks are the ordinary tasks they are, and it can use them.
 ## Pull requests
 
 Swarmed asks GitHub through your own `gh`, signed in as you; it holds no GitHub token. While
-the app runs, it follows the pull requests of your tasks and says what changed: checks that
+the app or [`swarmed serve`](#serving-with-no-window) runs, it follows the pull requests of your
+tasks and says what changed: checks that
 failed, all checks passing, a review or a comment from someone else (who, never what they
 wrote), a branch that conflicts with its base, a merge and a close. Each is one line in the
 conversation of the task you wrote to last, and a notification while you look elsewhere.
@@ -988,7 +989,8 @@ A rule never puts away a task while work goes on in it: a session at work or wai
 something an agent left running in the background, a session another Swarmed runs, a session
 set to go on when a usage limit resets, a snoozed session, a [schedule](#schedules) that runs
 or a [watch](#watches) that looks and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
-first Swarmed to arrive on the data directory applies the rules, while the app runs.
+first Swarmed to arrive on the data directory applies the rules, while the app or
+[`swarmed serve`](#serving-with-no-window) runs.
 
 A pin keeps what it is on. A pinned task, or one with a pinned session, is put away and removed
 neither by hand nor by a rule, **Clean up** does not list it, and its repository is not removed;
@@ -1003,12 +1005,12 @@ starts again from 0 the next time it is put away. The removal is the forced **Re
 described in [Hooks and the stack](#hooks-and-the-stack): uncommitted changes and untracked
 files in its worktree are lost, and its sessions and your notes on it go. Its local branch is
 deleted, unless commits on it exist nowhere else: then it is kept, and that is said. A branch
-on a remote is never touched. The app looks once a minute, so once you set it, every task put
+on a remote is never touched. Swarmed looks once a minute, so once you set it, every task put
 away longer than that already goes within a minute. As with the rules, it never happens while
-work goes on in the task, it tries again a minute later, and only the app does it. A
-notification and a line in the window say which task went, and what the removal passed over.
-Once above 0, the field in Settings warns that uncommitted changes in done tasks will be lost,
-and that those put away longer already go within a minute.
+work goes on in the task, it tries again a minute later, and only the app or `swarmed serve`
+does it. A notification and a line in the window say which task went, and what the removal
+passed over. Once above 0, the field in Settings warns that uncommitted changes in done tasks
+will be lost, and that those put away longer already go within a minute.
 
 ## Schedules
 
@@ -1073,13 +1075,14 @@ the colour of how it went: green went, blue waits its turn, sand was skipped or 
 not sent or failed.
 
 **Only while Swarmed runs.** Only the first app to arrive on the data directory sends schedules
-(the one that keeps house), so a prompt is never sent twice; when it quits, an app that arrived
-second takes over. The command line keeps schedules and never sends them. A run up to ten
-minutes late counts as on time. A repeating schedule that missed runs while no app ran skips
-them, counts them as missed, and runs at its next time. A one-off whose time passed while no
-app ran is sent when one next runs, marked as late in the conversation, unless it is more than
-a day late: then it is marked missed and not sent. **Run now** sends a schedule within seconds,
-or once the app runs, whatever its previous run is doing and paused or not; a one-off is done
+(the one that keeps house), or [`swarmed serve`](#serving-with-no-window) when it arrived first,
+so a prompt is never sent twice; when it quits, one that arrived second takes over. The rest of
+the command line keeps schedules and never sends them. A run up to ten minutes late counts as on
+time. A repeating schedule that missed runs while neither ran skips them, counts them as missed,
+and runs at its next time. A one-off whose time passed while neither ran is sent when one next
+runs, marked as late in the conversation, unless it is more than a day late: then it is marked
+missed and not sent. **Run now** sends a schedule within seconds, or once one of them runs,
+whatever its previous run is doing and paused or not; a one-off is done
 with once it went. Pressed while a repeating schedule is due, it is that run, and nothing is
 counted as missed.
 
@@ -1163,11 +1166,12 @@ That item is passed over, listed under what the watch started as not started, an
 last look says why; it counts toward no limit.
 
 **How it looks.** Only the first app to arrive on the data directory looks (the one that keeps
-house), with your own `gh`, about every five minutes, and only for repositories with a watch:
+house), or [`swarmed serve`](#serving-with-no-window) when it arrived first, with your own `gh`,
+about every five minutes, and only for repositories with a watch:
 one `gh` call per look, two the first time a watch leaves out your own pull requests, to learn
 your login. Swarmed holds no GitHub token and listens on no port. When `gh` is not installed,
 is signed out or fails, the watch's last look says why, and the next look waits longer, up to
-ten minutes. The command line keeps watches and never looks.
+ten minutes. The rest of the command line keeps watches and never looks.
 
 **Paused when it cannot go.** A watch whose session is closed, whose task was removed, or whose
 new session cannot start pauses and says why, with a notification, once; for a closed session
@@ -1254,12 +1258,12 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
 - **Stopped** when its task is put away or removed, when Swarmed quits, and after it sat
   unused for `browser_idle_minutes`; the power button in the pane, or `swarmed task browser
   --stop`, stops it at once. A browser the command line started runs on after the command
-  ends, until one of those happens; while the app runs, its unused time counts from when the
-  app found it. **Started again**, it opens the web pages it had open when the app stopped it
-  (up to 20, kept in `browsers/<task id>/tabs.json`, readable by you alone, until it starts).
-  One stopped by `swarmed task browser --stop`, or that ended some other way, starts with none
-  of them; what was signed in to is kept in its profile anyway. A blank page shows as the
-  white page it is.
+  ends, until one of those happens; while the app or `swarmed serve` runs, its unused time
+  counts from when that found it. **Started again**, it opens the web pages it had open when
+  Swarmed stopped it (up to 20, kept in `browsers/<task id>/tabs.json`, readable by you alone,
+  until it starts). One stopped by `swarmed task browser --stop`, or that ended some other
+  way, starts with none of them; what was signed in to is kept in its profile anyway. A blank
+  page shows as the white page it is.
 - **Its console** lists what the page logged and the errors it did not catch, the latest 500
   lines per tab. Nothing of it is logged by Swarmed.
 - **Pick** points the agent at an element of the page: Chrome's inspect mode outlines what is
@@ -1529,16 +1533,84 @@ and only a browser you paired gets in.
   code gives, not by a name such as the one Tailscale's MagicDNS gives the Mac
   (`http://my-mac:24287`): the server answers only to its own addresses, so that no page
   elsewhere can reach it under a name of its own.
-- **Who serves it.** The app, while it runs: the Mac has to be awake with Swarmed open. With two
-  Swarmeds on one data directory, the one that keeps house serves, and the other says so. The
-  command line pairs and revokes devices, but serves nothing.
-- **Turning it on.** Settings → Remote access. The switch lists what it opens: the addresses it
-  listens on, with both ports, and that a paired device reads every conversation and answers
-  permission requests. Below it, the addresses, or why there is none beyond this Mac (Tailscale
-  not installed or not running), and what stands in the way, such as a port another program
-  holds. Kept as `remote_access` in `settings.toml`, with the port as `remote_port`; a change
-  applies within a few seconds. Agents cannot turn it on or change its port through
-  `configure`, not even as a proposal.
+- **Who serves it.** The app while it runs, or `swarmed serve` on a machine with no window open,
+  such as a Mac mini or a server: the machine has to be awake with one of them running. With
+  several Swarmeds on one data directory, only the one that keeps house serves, and the others
+  say so. `swarmed serve` started while the app keeps house waits, and takes over once the app
+  quits. An app opened while `swarmed serve` keeps house is second: it shows notices only for
+  the agents it runs itself, and no menu bar icon, until `swarmed serve` ends. See
+  [Serving with no window](#serving-with-no-window).
+- **Turning it on.** Settings → Remote access, or `swarmed serve`, which turns it on as it starts
+  and says so. The switch lists what it opens: the addresses it listens on, with both ports, and
+  that a paired device reads every conversation and answers permission requests. Below it, the
+  addresses, or why there is none beyond this Mac (Tailscale not installed or not running), and
+  what stands in the way, such as a port another program holds. Kept as `remote_access` in
+  `settings.toml`, with the port as `remote_port`; a change applies within a few seconds. Turned
+  off, in Settings or in the file, nothing serves it, the app and `swarmed serve` alike. Agents
+  cannot turn it on or change its port through `configure`, not even as a proposal.
+
+### Serving with no window
+
+`swarmed serve` serves remote access from the command line, for a machine where no app is open.
+It runs in the foreground until Ctrl-C, `SIGTERM` or `SIGHUP`, so closing the terminal or the
+ssh session it runs in ends it. To keep it running, start it under launchd or systemd, or in
+tmux or screen. It takes no arguments: the port is `remote_port`.
+
+```text
+$ swarmed serve
+Remote access was off: it is on now. Turn it off in Settings → Remote access, or with remote_access = false in settings.toml.
+Serving remote access on http://127.0.0.1:24287, http://100.101.102.103:24287 (views on port 24288). Pair a browser with swarmed device pair. Ctrl-C ends it.
+```
+
+- **It turns remote access on.** If `remote_access` was off, it turns it on as it starts and
+  says so, as above. It stays on after `swarmed serve` ends. Turning it off anywhere stops
+  serving everywhere, `swarmed serve` included, until it is on again.
+- **It is refused in an agent's shell,** as `swarmed device pair` is, so that no agent serves
+  your sessions on its own. In a chat's shell it names `an agent's shell (SWARMED_BROWSER is
+  set)`; in session 12's, it says:
+
+  ```text
+  only the user serves remote access, and this runs in session 12's shell (SWARMED_SESSION is set): a paired device reads every conversation and answers permission requests. Do it in Settings, or in a terminal of your own
+  ```
+
+- **Started with no terminal,** as launchd, systemd or `ssh host swarmed serve` start it, it
+  takes the `PATH` of your shell, so that the agents it starts find the same programs as in a
+  terminal.
+- **While it keeps house, it does the house's work** as the app would, with no window: it sends
+  [schedules](#schedules), looks for [watches](#watches), follows
+  [pull requests](#pull-requests) and sends their news, puts [finished tasks](#finished-tasks)
+  away and removes them, stops browsers and devices that sat unused, and goes on with sessions
+  when a usage limit resets. It shows no notification and no menu bar icon. Agents it starts
+  reach other sessions and start tasks through Swarmed's tools, as in the app, but for an
+  [interactive helper](coding-agents.md#interactive-helpers-tools-claude-code-has-only-on-its-own-screen),
+  which needs a terminal you watch in the app's window, and is refused.
+- **Ending it,** with Ctrl-C, `SIGTERM` or by closing its terminal, stops every stack, browser
+  and device if it kept house, as quitting the app does; otherwise only what it started. It
+  says `Ending: stopping what this Swarmed runs. A second Ctrl-C ends it at once.` A second
+  Ctrl-C, or another signal, while it does so ends it at once, with exit code 1:
+  `Ended at once, without waiting: a stack, browser or device being stopped may still run.`
+
+**It says how it stands,** looking every two seconds, and prints its lines again each time they
+change. Nothing is printed until the server has tried to listen, as just after it takes the
+house over. `swarmed device pair` pairs a browser with it, as with the app.
+
+| When | It prints |
+| --- | --- |
+| It listens | `Serving remote access on <addresses> (views on port <port>). Pair a browser with swarmed device pair. Ctrl-C ends it.`, without the views part when `remote_port` is `65535`, which has no port after it |
+| It could not listen | `Remote access is on, but nothing is served: listening is tried again every few seconds.`, then why, such as `Remote access could not listen on 127.0.0.1:24287: Address already in use (os error 48)` when another program holds the port |
+| Another Swarmed keeps house | `Another Swarmed keeps house on this data and serves in this one's place; this one takes over once it quits.` |
+| Remote access is off | `Remote access is off: serving nothing until it is on again.` |
+
+Anything else that stands in the way, such as Tailscale not running, follows on a line of its
+own, as Settings says it.
+
+**Its page is built into the command.** The `swarmed` that Swarmed's release installs, with the
+install script or Homebrew, carries the window's files it serves. `cargo install swarmed` builds
+the command without them, and its `swarmed serve` ends at once, before it turns anything on:
+
+```text
+This swarmed was built without the window's files (ui/dist), as cargo install builds it: install Swarmed's release, or build it from the repository after pnpm build.
+```
 
 ### Pairing a device
 
@@ -1547,6 +1619,14 @@ eight letters and digits, valid for five minutes, used once. With Tailscale, it 
 address and its QR code: open it on the phone, by its camera, and the code is filled in. The code is
 in the part of the address after `#`, which a browser never sends, so it is in no request. Without
 Tailscale, type the code into a browser on this Mac, at the address Settings lists.
+
+`swarmed device pair` prints what stands in the way after the code. While remote access is off,
+or while it is on but neither the app nor `swarmed serve` runs to serve it, that is one of these:
+
+```text
+Remote access is off: turn it on in Settings, or run swarmed serve, before the code is used. It will listen on http://127.0.0.1:24287
+No Swarmed is open to serve remote access: open the app, or run swarmed serve, before the code is used. It will listen on http://127.0.0.1:24287
+```
 
 The browser asks for the code and a name for the device, such as "Phone", to know it by in Settings.
 Once paired, it keeps the device's token in its own storage for that address, and sends it with
@@ -1630,7 +1710,7 @@ kept, and shown by its value.
 | `tool_calls` | `folded` | how agents' tool calls show in a conversation: `all`, each on its own line; `folded`, the calls that follow each other in one line that counts them and names the last, with what the agent thought between them; `hidden`, none, with a larger animation while the agent works. Permission requests, questions, plans and views always show |
 | `line_authors` | `false` | whether the Changes tab marks each line the whole task's diff adds with the turn that wrote it, or as written outside any turn; see [What a turn changed](#what-a-turn-changed). Shown in the Changes tab's head as Who wrote it. Agents cannot change it |
 | `turn_end_lines` | `true` | whether a conversation draws a line where each turn ends, with how long it took, the tokens it used and what was spent so far. A turn with nothing in it that spent nothing more has none either way, and a turn that failed or was stopped keeps its line even when this is `false`. What the agent loaded is said once, at the top, whatever this is |
-| `menu_bar_icon` | `false` | on macOS, an icon in the menu bar with the Dock's count beside it, whose menu lists what waits for you (Needs you, Failed, Unread) and what runs, each session by its title, repository and task, with how long it has waited, for anyone who sees the screen. Choosing a session opens the window on it. Its beads circle the sac while anything runs, briskly while an agent works and slowly while only commands run in the background, and are gone when nothing runs. Only the Swarmed that keeps house shows it, so two on one data directory show one icon. `swarmed inbox` prints the same list. Shown under Appearance as Menu bar icon. Agents can change it at once |
+| `menu_bar_icon` | `false` | on macOS, an icon in the menu bar with the Dock's count beside it, whose menu lists what waits for you (Needs you, Failed, Unread) and what runs, each session by its title, repository and task, with how long it has waited, for anyone who sees the screen. Choosing a session opens the window on it. Its beads circle the sac while anything runs, briskly while an agent works and slowly while only commands run in the background, and are gone when nothing runs. Only the app that keeps house shows it, so two on one data directory show one icon, and none shows it while `swarmed serve` keeps house. `swarmed inbox` prints the same list. Shown under Appearance as Menu bar icon. Agents can change it at once |
 | `math` | `standard` | which formulas in agents' replies are drawn as math, by KaTeX, bundled with the app: `off`, none, shown as written; `standard`, `$$…$$`, `\(…\)`, `\[…\]` and fenced `math` blocks, while a single `$` stays a dollar sign, so prices and shell variables (`$5 and $10`, `$HOME`) stay text; `with_single_dollars`, those and `$…$` where it reads as math: no space after the first `$` or before the second, and no digit after it. A formula that stands alone in its paragraph in `$$` or `\[…\]` is drawn on its own line. Code is never drawn as math, and your own messages show as you typed them. A formula KaTeX cannot read shows as written, in the code style, and copying a formula gives its TeX |
 | `put_away_merged`, `put_away_idle` and their days, `put_away_closes_sessions`, `put_away_remove_days` | off, 1, 14, `false`, 0 | putting finished tasks away by themselves, and removing them some days later; see [Finished tasks](#finished-tasks) |
 | `fix_pull_requests` | `false` | a task's failed checks with their logs and what they reported, a conflict with its base, and reviews and comments from people with write access and GitHub Apps go to its agent by itself, queued, as data from GitHub; see [Pull requests](#pull-requests). Shown under Pull requests as Send failures and reviews. Agents cannot change it |
@@ -1657,7 +1737,7 @@ kept, and shown by its value.
 | `status_items`, `status_command` | branch, changes, model, context, cost | the status line: built-in pieces (also agent, worktree, duration, tokens), or a script whose first line is shown |
 | `theme`, `palette`, `style`, `layout`, `text_scale` | system, swarm, colony, classic, 100 | how the app looks |
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
-| `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). Shown as Remote access. Agents cannot change it, not even as a proposal |
+| `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). `swarmed serve` turns it on as it starts, and it stays on after. Shown as Remote access. Agents cannot change it, not even as a proposal |
 | `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on. The next port must be one a browser opens too, or views and apps stay blank with no problem shown: not `80` (a browser leaves `:80` out of the address it asks for, which the server does not take as its own), nor one browsers block as unsafe, such as `6000`, `6665` to `6669`, `6697` or `10080`; so not `79`, `5999`, `6664` to `6668`, `6696` or `10079`. 0 is read as `24287` and named as a problem. Agents cannot change it |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,

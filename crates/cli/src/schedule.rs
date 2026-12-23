@@ -2,8 +2,8 @@
 //!
 //! The core keeps and runs the schedules (`schedules.rs` there); what a person writes is read
 //! here, in the local time zone, as a snooze's times are (`times.rs`). Only the Swarmed that
-//! keeps house sends them, which is the app: a command keeps a schedule, and leaves sending it
-//! to the app.
+//! keeps house sends them, which is the app or `swarmed serve`: a command keeps a schedule,
+//! and leaves sending it to that one.
 
 use std::path::PathBuf;
 
@@ -34,7 +34,8 @@ pub(crate) enum ScheduleCommand {
     Pause { id: i64 },
     /// Let a paused schedule run again, from now.
     Resume { id: i64 },
-    /// Run a schedule now: the app sends it within seconds, or once it runs.
+    /// Run a schedule now: the app or `swarmed serve` sends it within seconds, or once one
+    /// runs.
     Run { id: i64 },
     /// Delete a schedule.
     Remove { id: i64 },
@@ -366,9 +367,9 @@ pub(crate) fn run(core: &Core, command: ScheduleCommand) -> Result<()> {
         ScheduleCommand::Run { id } => {
             core.schedule_run_now(id)?;
             say(if core.house_kept() {
-                "asked: the app sends it within seconds"
+                "asked: the Swarmed that keeps house sends it within seconds"
             } else {
-                "asked: it goes once the app runs"
+                "asked: it goes once the app or swarmed serve runs"
             });
             return Ok(());
         }

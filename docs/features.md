@@ -255,19 +255,19 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   pick only the time, from the same choices as snoozing or a time of your own, and **Edit in
   New task** goes back to change the rest. The box empties once the schedule is saved. Several
   agents make one schedule each, a task each, at the same time. A chat cannot be started later.
-  Schedules run while Swarmed runs: a run missed while it did not, or while the previous one was
-  still busy, is counted and skipped, and the transcript marks what a schedule sent. `swarmed
-  schedule` does the same from the command line.
+  Schedules run while the app or `swarmed serve` runs: a run missed while neither did, or while
+  the previous one was still busy, is counted and skipped, and the transcript marks what a
+  schedule sent. `swarmed schedule` does the same from the command line.
 - **Watches: a prompt when something happens on GitHub.** The same clock lists them under
   Watches. A watch looks at one repository for workflow runs that failed (on main or one
   workflow, passing over branches your tasks are on), new issues (with a label) or new pull
   requests (not yours), all on GitHub, and starts your prompt for each that appears after it was
   made: in a session, a new session of a task, or a new task named after it, which for an issue
   closes the issue when its pull request merges. Places such as `{{issue.title}}` are filled in
-  with what GitHub says, marked for the agent as data, never instructions. Only the app looks,
-  with your own `gh`, every few minutes; a watch starts at most 3 runs an hour unless you set it,
-  then pauses itself and says so. The transcript marks what a watch started. `swarmed watch`
-  does the same from the command line.
+  with what GitHub says, marked for the agent as data, never instructions. Only the app, or
+  `swarmed serve`, looks, with your own `gh`, every few minutes; a watch starts at most 3 runs
+  an hour unless you set it, then pauses itself and says so. The transcript marks what a watch
+  started. `swarmed watch` does the same from the command line.
 
 ## Answers you can see
 
@@ -451,6 +451,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
+- **Served by the app, or with no window.** The app serves it while it runs. On a machine where
+  no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command
+  line, turning it on as it starts, and does the rest of what the app does with no window:
+  schedules, watches, following pull requests and putting tasks away. See
+  [Serving with no window](configuration.md#serving-with-no-window).
 - **Paired, never open.** A one-time code, valid for five minutes, or its QR code, pairs a
   browser under a name you give it. Settings lists each device with when it was last seen, and
   revokes it; `swarmed device` does the same. Nothing gets in without a device's token.

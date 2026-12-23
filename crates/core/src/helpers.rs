@@ -16,9 +16,10 @@
 //!   session would get (`Core::spec_for`): its MCP
 //!   servers in a file only the user can read, Swarmed's guidance with a paragraph of its own,
 //!   the supervision as its permission mode, the model and effort. Its prompt is its first
-//!   message. Only a process that stays starts one ([`Core::set_stays`]), since the helper ends
-//!   with it, and the run is claimed as an agent's is (`elsewhere.rs`), so no other Swarmed
-//!   closes it from under this one.
+//!   message. Only a process that stays ([`Core::set_stays`]) and has a window
+//!   ([`Core::arrive`]) starts one, since the helper ends with it and its terminal is shown
+//!   there: not a command, and not `swarmed serve`. The run is claimed as an agent's is
+//!   (`elsewhere.rs`), so no other Swarmed closes it from under this one.
 //! - **Its conversation is its session's.** Claude Code keeps a transcript of it in the
 //!   worktree's folder, as of any conversation there. It is started on an id Swarmed chooses
 //!   (`--session-id`), which its session holds as its agent's own (`agent_session_id`), so that
@@ -49,6 +50,7 @@
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -288,10 +290,10 @@ impl Core {
                  Code sessions can start interactive helpers",
             ));
         }
-        if !self.stays || self.tool_server.is_none() {
+        if !self.shows_helpers() {
             return Err(refused(
                 "interactive helpers are started only by Swarmed's window, which shows their \
-                 terminal; this Swarmed is a command that ends",
+                 terminal; this Swarmed has no window",
             ));
         }
         let child = self.spawn_beside(&parent, asked)?;
@@ -534,6 +536,13 @@ impl Core {
         }
     }
 
+    /// Whether this process starts interactive helpers: one that stays and has a window, which
+    /// shows their terminal, and names the executable their hooks and tools are served by. A
+    /// command ends with its turn, and `swarmed serve` has no window to show a terminal in.
+    fn shows_helpers(&self) -> bool {
+        self.stays && self.live.window.load(Ordering::Relaxed) && self.tool_server.is_some()
+    }
+
     /// What a session on `agent` is told of interactive helpers and the tools they stand in
     /// for: being one, when it works for `helper_of`; else, where its agent's tools for claude.ai
     /// artifacts are on (`wanted` is `Settings::claude_artifacts`), what its backend says of them
@@ -550,8 +559,8 @@ impl Core {
         }
         let backend = self.agents_now().backend(agent).ok()?;
         let artifacts = backend.artifact_guidance(wanted)?;
-        // A command that ends with its turn starts no helper (`helper_spawn_said`).
-        let fallback = backend.offers_helpers() && self.stays && self.tool_server.is_some();
+        // A Swarmed with no window starts no helper (`helper_spawn_said`).
+        let fallback = backend.offers_helpers() && self.shows_helpers();
         let fallback = if fallback {
             ARTIFACTS_WITHOUT_THE_TOOL
         } else {

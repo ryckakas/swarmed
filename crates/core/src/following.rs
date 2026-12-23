@@ -3,8 +3,8 @@
 //! A task's pull request used to be asked of `gh` by each badge in the window on a timer, and
 //! nothing remembered what the last answer was. Here the core follows them instead:
 //!
-//! - **One list per repository per round.** While the app runs, the Swarmed that keeps house
-//!   (`presence.rs`) lists each repository's open pull requests of the user's
+//! - **One list per repository per round.** While the app or `swarmed serve` runs, the Swarmed
+//!   that keeps house (`presence.rs`) lists each repository's open pull requests of the user's
 //!   (`gh pr list --author @me`) with what tells a change, and matches them to tasks by the
 //!   branch their worktree is on, as [`Core::task_pull`] does. A followed one that is not on
 //!   the list (merged, closed, or opened by someone else) is read on its own. Who reviewed or

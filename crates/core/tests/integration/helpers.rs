@@ -11,7 +11,7 @@ use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, ClaudeBackend, FakeBackend, HelperHeard, HelperLaunch,
     SessionSpec,
 };
-use swarmed_core::{Core, NewTaskOptions, Session, SessionOptions, SessionStatus, hooks};
+use swarmed_core::{Core, NewTaskOptions, PeerTask, Session, SessionOptions, SessionStatus, hooks};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast::Receiver;
@@ -112,6 +112,8 @@ async fn helping(fx: &common::Fixture, script: &'static str) -> (Arc<Core>, Arc<
     core.set_tool_server(PathBuf::from("/usr/local/bin/swarmed"));
     core.set_stays();
     let core = Arc::new(core);
+    // The window, which shows a helper's terminal.
+    core.arrive().expect("arrives");
     core.project_add(&fx.repo, None).await.expect("test setup");
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
         .await
@@ -398,6 +400,61 @@ async fn an_agent_without_a_screen_or_a_command_that_ends_starts_no_helper() {
         !told.contains("`spawn_session` with `interactive`"),
         "{told}"
     );
+}
+
+#[tokio::test]
+async fn a_front_end_without_a_window_starts_tasks_but_no_helper() {
+    let fx = fixture();
+    let backend = Arc::new(WithScreen::running("sleep 30"));
+    let agent: Arc<dyn AgentBackend> = Arc::<WithScreen>::clone(&backend);
+    // As `swarmed serve` opens it: it stays, and arrives with no window.
+    let mut serving = Core::with_backend(fx.paths.clone(), agent).expect("opens");
+    serving.set_tool_server(PathBuf::from("/usr/local/bin/swarmed"));
+    serving.set_stays();
+    let serving = Arc::new(serving);
+    serving.arrive_without_window().expect("arrives");
+    serving
+        .project_add(&fx.repo, None)
+        .await
+        .expect("test setup");
+    serving
+        .task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    serving.serve_session_tools().expect("serves");
+    let parent = serving
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+
+    let arguments = json!({ "prompt": "Read the artifact", "interactive": true });
+    let refused = ask(&serving, parent.id, "spawn_session", arguments).await;
+    assert_eq!(refused["ok"], false);
+    let refusal = refused["text"].as_str().expect("words");
+    assert!(refusal.contains("this Swarmed has no window"), "{refusal}");
+    let sessions = serving.sessions("demo", "one").expect("lists");
+    assert!(sessions.iter().all(|session| !session.interactive));
+    // Its sessions are told of no helper either.
+    serving
+        .session_start(parent.id, swarmed_core::agent::Auth::Subscription)
+        .expect("starts");
+    let guided = backend.guided.lock().expect("not poisoned").clone();
+    let told = guided.first().expect("started");
+    assert!(
+        !told.contains("`spawn_session` with `interactive`"),
+        "{told}"
+    );
+
+    // A task it may start: its setup and its agent run on in `serve`, which stays.
+    let asked = PeerTask {
+        name: "fix-review",
+        prompt: "Fix the review findings.",
+        ..PeerTask::default()
+    };
+    let started = serving
+        .peer_start_task(parent.id, asked)
+        .await
+        .expect("starts");
+    assert_eq!(started.task.name, "fix-review");
 }
 
 #[tokio::test]
@@ -689,6 +746,7 @@ async fn a_real_claude_code_helper_reports_through_swarmeds_tools_and_hooks() {
     core.set_tool_server(PathBuf::from(tool_server));
     core.set_stays();
     let core = Arc::new(core);
+    core.arrive().expect("arrives");
     core.project_add(&fx.repo, None).await.expect("test setup");
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
         .await

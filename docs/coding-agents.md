@@ -462,7 +462,10 @@ An agent starts one with `spawn_session` and `interactive`. The helper is a sess
 task, working for that one, that runs `claude` with its own screen in a terminal of its own, on
 your sign-in or the session's [account](#accounts)'s, with the session's MCP servers (Swarmed's tools among them), its supervision as
 the permission mode, the model and effort asked for, and the agent's prompt as its first
-message. Only a Claude Code session can start one, only in the window, and it has no role.
+message. Only a Claude Code session can start one, only in the window, and it has no role. A
+session that [`swarmed serve`](configuration.md#serving-with-no-window) runs is offered none,
+and one it asks for is refused, since no window there shows its terminal: `interactive helpers
+are started only by Swarmed's window, which shows their terminal; this Swarmed has no window`.
 
 - **Its view is its terminal.** Open it from the sidebar to watch it and to answer its
   permission prompts and questions there; in a new worktree it first asks whether to trust the

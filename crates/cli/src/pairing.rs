@@ -6,13 +6,15 @@
 //! opens to redeem it and that address's QR code, drawn with half blocks: two rows of modules
 //! to a line, black on white with a quiet zone around it when printed to a terminal, whatever
 //! its colours, so that a camera reads it. Then what stands in the way: remote access off, no
-//! Tailscale, or no Swarmed app open to serve it (only the one that keeps house serves).
+//! Tailscale, or no Swarmed open to serve it, the app or `swarmed serve` (only the one that
+//! keeps house serves).
 //! `list` prints one line per device, tab-separated: id, name, when it was paired and when it
 //! was last seen. `revoke` takes a device's id: its token is unknown from its next request on.
 //!
 //! Only the user pairs and revokes: both are refused in an agent's shell, a session's, where
 //! `SWARMED_SESSION` is set, or a chat's, which gets `SWARMED_BROWSER`. A device paired by an
 //! agent would answer that agent's own permission requests. Listing still works there.
+//! `swarmed serve` is refused there the same way ([`by_the_user_here`]).
 
 use std::io::IsTerminal;
 
@@ -44,22 +46,37 @@ const BROWSER_ENV: &str = "SWARMED_BROWSER";
 /// How many modules of light a QR code needs around it to be read.
 const QUIET_ZONE: usize = 4;
 
+/// What only the user does here, said when it is refused in an agent's shell.
+const PAIRS: &str = "pairs and revokes devices";
+
 /// Black on white, from the 256 colours, which a terminal's theme leaves as they are.
 const BLACK_ON_WHITE: &str = "\x1b[38;5;16;48;5;231m";
 const PLAIN: &str = "\x1b[0m";
 
-/// Refuses pairing or revoking in an agent's shell: that of session `session`, or one given
-/// the task's browser at `browser`, as a chat's agent is with no session variable.
-fn by_the_user(session: Option<&str>, browser: Option<&str>) -> Result<()> {
+/// Refuses what only the user does, `doing` (such as "pairs and revokes devices"), when this
+/// runs in an agent's shell, by the variables Swarmed gives one.
+pub(crate) fn by_the_user_here(doing: &str) -> Result<()> {
+    let variable = |name| std::env::var(name).ok();
+    by_the_user(
+        doing,
+        variable(SESSION_ENV).as_deref(),
+        variable(BROWSER_ENV).as_deref(),
+    )
+}
+
+/// Refuses what only the user does, `doing`, in an agent's shell: that of session `session`,
+/// or one given the task's browser at `browser`, as a chat's agent is with no session
+/// variable.
+fn by_the_user(doing: &str, session: Option<&str>, browser: Option<&str>) -> Result<()> {
     let shell = match (set(session), set(browser)) {
         (Some(session), _) => format!("session {session}'s shell ({SESSION_ENV} is set)"),
         (None, Some(_)) => format!("an agent's shell ({BROWSER_ENV} is set)"),
         (None, None) => return Ok(()),
     };
     bail!(
-        "only the user pairs and revokes devices, and this runs in {shell}: a paired device \
-         reads every conversation and answers permission requests. Do it in Settings, or in a \
-         terminal of your own"
+        "only the user {doing}, and this runs in {shell}: a paired device reads every \
+         conversation and answers permission requests. Do it in Settings, or in a terminal of \
+         your own"
     )
 }
 
@@ -145,15 +162,15 @@ fn in_the_way(status: &RemoteStatus) -> Vec<String> {
     let addresses = status.addresses.join(", ");
     if !status.on {
         notes.push(format!(
-            "Remote access is off: turn it on in Settings before the code is used. It will \
-             listen on {addresses}"
+            "Remote access is off: turn it on in Settings, or run swarmed serve, before the \
+             code is used. It will listen on {addresses}"
         ));
     } else if status.elsewhere {
         notes.push(format!("Listening on {addresses}"));
     } else {
         notes.push(format!(
-            "No Swarmed app is open to serve remote access: open it before the code is used. \
-             It will listen on {addresses}"
+            "No Swarmed is open to serve remote access: open the app, or run swarmed serve, \
+             before the code is used. It will listen on {addresses}"
         ));
     }
     notes.extend(status.problem.clone());
@@ -176,11 +193,7 @@ fn line(device: &PairedDevice, now: i64) -> String {
 
 pub(crate) fn run(core: &Core, command: &DeviceCommand) -> Result<()> {
     if !matches!(command, DeviceCommand::List) {
-        let variable = |name| std::env::var(name).ok();
-        by_the_user(
-            variable(SESSION_ENV).as_deref(),
-            variable(BROWSER_ENV).as_deref(),
-        )?;
+        by_the_user_here(PAIRS)?;
     }
     match command {
         DeviceCommand::Pair => pair(core),
@@ -228,6 +241,7 @@ mod tests {
         let said = in_the_way(&status).join("\n");
         assert!(said.contains("Tailscale is not found"), "{said}");
         assert!(said.contains("Remote access is off"), "{said}");
+        assert!(said.contains("or run swarmed serve"), "{said}");
         assert!(said.contains("http://127.0.0.1:24287"), "{said}");
         let served = RemoteStatus {
             on: true,
@@ -247,21 +261,30 @@ mod tests {
         };
         let said = in_the_way(&unserved).join("\n");
         assert!(said.contains("Tailscale is not running"), "{said}");
-        assert!(said.contains("No Swarmed app is open"), "{said}");
+        assert!(said.contains("No Swarmed is open"), "{said}");
+        assert!(said.contains("run swarmed serve"), "{said}");
     }
 
     #[test]
     fn only_the_user_pairs_and_revokes() {
-        assert!(by_the_user(None, None).is_ok());
-        assert!(by_the_user(Some(" "), Some("")).is_ok());
-        let said = by_the_user(Some("42"), None)
+        assert!(by_the_user(PAIRS, None, None).is_ok());
+        assert!(by_the_user(PAIRS, Some(" "), Some("")).is_ok());
+        let said = by_the_user(PAIRS, Some("42"), None)
             .expect_err("refused")
             .to_string();
         assert!(said.contains("session 42's shell"), "{said}");
-        let said = by_the_user(None, Some("http://127.0.0.1:9222"))
+        assert!(
+            said.starts_with("only the user pairs and revokes devices"),
+            "{said}"
+        );
+        let said = by_the_user("serves remote access", None, Some("http://127.0.0.1:9222"))
             .expect_err("refused")
             .to_string();
         assert!(said.contains(BROWSER_ENV), "{said}");
+        assert!(
+            said.starts_with("only the user serves remote access"),
+            "{said}"
+        );
     }
 
     #[test]

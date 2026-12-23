@@ -7,7 +7,7 @@ crates/
 ├── core/       swarmed-core: projects, tasks, worktrees, agents, sessions, the store; no UI
 ├── cli/        swarmed: the command, a thin front end over the core
 ├── app/        swarmed-app: the desktop app, a Tauri shell over the core
-├── serve/      swarmed-serve: the HTTP server over the core for paired browsers
+├── serve/      swarmed-serve: the HTTP server for paired browsers, published for the command
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
 ```
@@ -75,10 +75,15 @@ variants and fields are only ever added, never renamed, and schema changes are a
   process ends, however it ends. Another Swarmed refuses meanwhile to start, stop, close or
   delete the session or to remove its task, and a message queued for it there goes once that
   run is over.
-- **The first app to arrive passes its place on.** With two apps open, the one left over takes
-  `run/first.lock` once the first has quit: it then shows the notices of what the command line
-  runs, stops every stack when it quits, and puts the sessions the first left busy back to
-  idle.
+- **The first to arrive passes its place on.** The app and `swarmed serve` are the front ends
+  that stay. With two open, the one left over takes `run/first.lock` once the first has quit:
+  it then stops every stack when it quits and puts the sessions the first left busy back to
+  idle, and an app shows the notices of what the command line runs.
+- **`swarmed serve` keeps house with no window** (`Core::arrive_without_window`): it settles,
+  takes the house and runs the house's followers as the app does, but shows no notices. The
+  locks of the agents it runs do not say they are shown, so an app that keeps house beside it
+  shows their notices; an app that arrived second beside it shows only its own agents' notices,
+  and no menu bar icon, until `serve` ends.
 
 ## HTML views
 
@@ -102,12 +107,19 @@ image only as a `data:` address.
 
 ## Remote access
 
-`swarmed-serve` serves the same UI, `ui/dist` as the app carries it, to browsers paired for
+`swarmed-serve` serves the same UI, `ui/dist`, to browsers paired for
 [remote access](configuration.md#remote-access), over the same core as the window: an agent
-started from a phone runs in the app, so it is never "elsewhere" for the window. It is a crate of
-its own so that the core links no server. The app runs it while `remote_access` is on and it
-keeps house (`presence.rs`), on `127.0.0.1` and the Mac's Tailscale address
-(`remote_access.rs`), and starts, stops or moves it as the setting and the address change. It
+started from a phone runs in the Swarmed that serves, so served by the app it is never
+"elsewhere" for the window. It is a crate of its own so that the core links no server, and is
+published beside the core, since the command depends on it. Two front ends run it
+(`follow_remote`): the app, with the UI's files as its webview has them, and `swarmed serve`
+(`crates/cli/src/serve.rs`), with a copy of `ui/dist` the command embeds when it compiles
+(`crates/cli/build.rs`). That copy is there only when the command is built inside the
+repository: one built from crates.io carries none, and its `serve` refuses to start. Either
+runs it while `remote_access` is on and it keeps house (`presence.rs`), on `127.0.0.1` and the
+Mac's Tailscale address (`remote_access.rs`), and starts, stops or moves it as the setting and
+the address change. `swarmed serve` turns the setting on as it starts, and prints its state
+each time it changes, read from the same status Settings shows. It
 listens at two ports, both or neither: `remote_port` for the UI and its API, and the next one
 (`remote_views_port`) for agents' views and MCP apps (`views.rs`), an origin other than the UI's.
 
@@ -184,8 +196,13 @@ pnpm app:build                  # Swarmed.app, in target/release/bundle/macos
 cargo run -p swarmed -- --help  # the command
 ```
 
-The app crate embeds `ui/dist` when it compiles, so run `pnpm build` once before `cargo clippy`
-or `cargo test` on the whole workspace.
+The app crate and the command embed `ui/dist` when they compile (the command through
+`crates/cli/build.rs`, for `swarmed serve`), so run `pnpm build` once before `cargo clippy` or
+`cargo test` on the whole workspace. A command built with an empty `ui/dist/index.html`, as the
+placeholder for compiling without the UI leaves it, counts as built without the window's files:
+its `swarmed serve` refuses to start. So does one built from a repository whose path is not
+UTF-8, which the build warns of:
+`The window's files are not built into swarmed, so swarmed serve serves nothing: <path> is not UTF-8.`
 
 ## Checks
 

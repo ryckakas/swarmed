@@ -2,7 +2,8 @@
 //! issue or a new pull request, in a session or a new one of the repository.
 //!
 //! The core keeps the watches and looks (`watches.rs` there). Only the Swarmed that keeps house
-//! looks, which is the app: a command keeps a watch, and leaves looking to the app.
+//! looks, which is the app or `swarmed serve`: a command keeps a watch, and leaves looking to
+//! that one.
 
 use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
@@ -240,7 +241,7 @@ pub(crate) fn run(core: &Core, command: WatchCommand) -> Result<()> {
             let made = all.iter().max_by_key(|watch| watch.id);
             say(&made.map_or_else(String::new, line));
             if !core.house_kept() {
-                say("kept: it looks once the app runs");
+                say("kept: it looks once the app or swarmed serve runs");
             }
             return Ok(());
         }

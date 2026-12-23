@@ -6,8 +6,8 @@ Notable changes per release, in the format of [Keep a Changelog](https://keepach
 This project follows [Semantic Versioning](https://semver.org). While it is pre-1.0, a
 backwards-compatible change is a patch bump (0.1.0 → 0.1.1), and a change that breaks a `swarmed`
 command or a file in the data directory moves to the next minor (0.1.x → 0.2.0). `swarmed-core`
-is published only for the `swarmed` command, which requires the one of its own version exactly,
-and makes no promise about its API: any release may change it.
+and `swarmed-serve` are published only for the `swarmed` command, which requires each at its own
+version exactly, and make no promise about their API: any release may change it.
 
 The release workflow publishes the section matching a tag as that release's notes, so an entry
 here is what a user reads on the GitHub release page. Each pull request with a change a user would
@@ -31,6 +31,14 @@ notice adds its line under Unreleased.
   revokes them. `swarmed device pair`, `list` and `revoke` do the same from the command line.
   Off by default, and agents cannot turn it on. See
   [Remote access](docs/configuration.md#remote-access) and [SECURITY.md](SECURITY.md).
+- **Remote access with no app open: `swarmed serve`.** On a machine where no window is open,
+  such as a Mac mini or a server, `swarmed serve` serves your sessions to the browsers you
+  paired, as the app does. While it runs, it also sends schedules, looks for watches, follows
+  pull requests and puts finished tasks away, as the app does. It turns Remote access on as it
+  starts and says so, and turning it off anywhere stops it serving. Beside an open app it waits,
+  and takes over once the app quits. It needs the `swarmed` that Swarmed's release installs: one
+  from `cargo install` carries none of the window's files. Agents cannot run it. See
+  [Serving with no window](docs/configuration.md#serving-with-no-window).
 
 ### Fixed
 

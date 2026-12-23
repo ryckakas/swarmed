@@ -215,8 +215,8 @@ impl Core {
     /// resets, and says when: [`CONTINUE_MESSAGE`] is sent to it then, as if typed, ahead of
     /// what waits in its queue. With several limits, the latest of their resets. Refused when
     /// no limit that is still to reset stopped that turn ([`Error::NoLimitToWaitFor`]), and for
-    /// a closed session. Only the Swarmed that keeps house sends it: the app, not the command
-    /// line.
+    /// a closed session. Only the Swarmed that keeps house sends it: the app or `swarmed serve`,
+    /// not another command.
     pub fn session_continue_at_reset(&self, id: i64) -> Result<i64> {
         if self.store().session_is_closed(id)? {
             return Err(Error::SessionClosed(id));

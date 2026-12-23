@@ -22,6 +22,7 @@ mod pull;
 mod review;
 mod rewind;
 mod schedule;
+mod serve;
 mod session;
 mod setup;
 mod side;
@@ -176,11 +177,12 @@ enum Command {
     #[command(subcommand)]
     Prompt(PromptCommand),
     /// Manage schedules: prompts sent at a time, or again and again, into a session or a new
-    /// one. Only the app sends them, while it runs.
+    /// one. Only the app or `swarmed serve` sends them, while it runs.
     #[command(subcommand)]
     Schedule(ScheduleCommand),
     /// Manage watches: prompts started when something happens on GitHub, a failed run, a new
-    /// issue or a new pull request. Only the app looks, while it runs, with your own `gh`.
+    /// issue or a new pull request. Only the app or `swarmed serve` looks, while it runs, with
+    /// your own `gh`.
     #[command(subcommand)]
     Watch(WatchCommand),
     /// List the sites agents may open in a task's browser and those they may not, or allow,
@@ -198,6 +200,12 @@ enum Command {
     /// one. Not a task's iOS Simulator or Android emulator: `swarmed task device`.
     #[command(subcommand)]
     Device(pairing::DeviceCommand),
+    /// Serve remote access to paired browsers with no app open, as on a machine with no window,
+    /// until Ctrl-C. Turns remote access on. The first Swarmed on the data also does the app's
+    /// work in the background (schedules, watches, pull requests); beside an app that does,
+    /// it waits and takes over once the app quits. Needs the window's files: a release's
+    /// `swarmed` has them, one from `cargo install` does not.
+    Serve,
     /// Print what happens in every session as it happens, whichever Swarmed does it: the app,
     /// another command or this one. Ctrl-C ends it.
     Events,
@@ -797,7 +805,13 @@ async fn main() -> Result<ExitCode> {
         swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock())?;
         return Ok(ExitCode::SUCCESS);
     }
-    let core = Arc::new(open_core()?);
+    let mut core = open_core()?;
+    // `swarmed serve` goes on after the turns it runs, as the app does: a session it runs may
+    // start a task, and it takes the house once that is free.
+    if matches!(cli.command, Command::Serve) {
+        core.set_stays();
+    }
+    let core = Arc::new(core);
     // What of the configuration could not be understood: said, and the command goes on with
     // the rest.
     for problem in core.config_problems().unwrap_or_default() {
@@ -807,6 +821,9 @@ async fn main() -> Result<ExitCode> {
         // Apart from the rest: `action run` waits for what it started to end.
         Command::Action(command) => action::run(&core, command).await,
         Command::Session(command) => sessions(&core, command).await,
+        // Apart from the rest too: it keeps the core for the followers it spawns, and leaves
+        // as the app does.
+        Command::Serve => serve::run(Arc::clone(&core)).await,
         command => run(&core, command).await,
     };
     // A stack a command started lives only as long as this process: it is not left behind.
@@ -837,9 +854,9 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Issue(command) => issue::run(core, command).await,
         Command::Pr(command) => pr::run(core, command).await,
         // Answered in `main`: the tool server before anything was opened, an action apart,
-        // since `action run` waits for what it started to end, and a session with the tools
-        // for reaching other sessions.
-        Command::ToolServer | Command::Action(_) | Command::Session(_) => Ok(()),
+        // since `action run` waits for what it started to end, a session with the tools for
+        // reaching other sessions, and serving, which leaves as the app does.
+        Command::ToolServer | Command::Action(_) | Command::Session(_) | Command::Serve => Ok(()),
         Command::Agent(command) => agent(core, command).await,
         Command::Account(command) => account::run(core, command),
         Command::Mcp(args) => mcp_command(core, args).await,
@@ -2200,6 +2217,16 @@ mod tests {
             parsed(&words),
             Some(Command::Task(TaskCommand::Device(_)))
         ));
+    }
+
+    #[test]
+    fn serving_takes_no_arguments() {
+        assert!(matches!(parsed(&["serve"]), Some(Command::Serve)));
+        assert!(
+            parsed(&["serve", "8080"]).is_none(),
+            "the port is a setting"
+        );
+        assert!(parsed(&["serve", "--port", "8080"]).is_none());
     }
 
     #[test]

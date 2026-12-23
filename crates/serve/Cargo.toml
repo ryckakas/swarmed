@@ -1,9 +1,6 @@
 [package]
 name = "swarmed-serve"
 description = "Swarmed's server for a browser elsewhere on the tailnet: HTTP over swarmed-core"
-# Only the app runs it for now. The command line's `swarmed serve` (#714) will need it on
-# crates.io beside the core.
-publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
