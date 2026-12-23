@@ -10658,9 +10658,12 @@ button.context-meter:hover {
 /*
  * Copy link in a session's header (`CopyLinkButton`): every label stands in one cell, the one
  * shown on top, so the button is as wide as the longest and keeps that width as it says Copied.
+ * The header's buttons are taller than a line, so the labels are centred in it, as a plain
+ * button's text is.
  */
 .link-copy {
     display: inline-grid;
+    place-items: center;
 }
 
 .link-copy-face {

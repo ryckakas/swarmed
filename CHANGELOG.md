@@ -17,6 +17,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **Copy link in a session's header has its label in the middle.** The label sat at the top of
+  the button, higher than Export's and the other buttons' beside it. It is now centred, and
+  Copied and Not copied, shown for a moment after a press, are centred in the same room.
 - **A new task's first message no longer shows twice in its conversation.** When a task's setup
   was quick, the message could reach the window both in the conversation it read as the task
   opened and again as it was sent. It was always stored and sent to the agent once; now it shows
