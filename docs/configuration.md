@@ -1707,8 +1707,11 @@ Mac unlocked, and revoke a lost one at once ([SECURITY.md](../SECURITY.md)).
 the window on the Mac and a paired browser type into the same shell and drive the same Chrome.
 Their size is the one the last device to show or size them asked for, so a terminal that takes
 the keyboard sends its size again. A pane one device stops showing stays shown on another that
-still shows it. On a slow link, the browser's and the emulator's pictures are skipped rather
-than hold up the conversation; a newer one follows.
+still shows it. The browser's and the emulator's pictures go only to a device that shows that
+pane, so a phone that only reads a conversation is sent none; on a slow link they are skipped
+rather than hold up the conversation, and a newer one follows. What a device showed is hidden
+once it goes (its tab closed, its link dropped, or it was revoked) and when the switch is turned
+off, so that nothing is drawn for a device no longer there.
 
 ### Revoking a device
 

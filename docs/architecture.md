@@ -129,7 +129,7 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
 | UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
 | UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none |
-| UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`) |
+| UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`), their pictures only to a device that shows that pane |
 | views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
 
 - **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
@@ -175,11 +175,26 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   even when where it listens stays the same, so a change applies within a look (two seconds).
   The server lists, runs and streams by the value it holds at each request, and a change ends
   every event stream open, so that each browser reads again what `GET /api` lists.
+- **A picture goes only to the device that shows it** (`watched.rs`). The server notes, per
+  paired device, the tasks whose browser or emulator pane it showed: noted as its
+  `browser_show` or `device_show` is asked, since the core may publish the first pictures before
+  the show answers, kept once it succeeded, and forgotten at its `browser_hide` or
+  `device_hide`. A device's event stream carries a frame only for a pane that device noted;
+  every other line of the browsers and Device panes goes to every stream.
+- **Nothing is cast for nobody** (`watched.rs`). The core casts a pane for as long as it is
+  shown, and a closed tab, a dropped link or a window whose shells are no longer served sends
+  no hide. So what a device noted is hidden once its last event stream ends, and everything
+  noted once `remote_shell` turns off or the server stops. "Last" is decided under the lock a
+  new stream is counted under, when the spawned hide runs, so a device that links again at once
+  keeps its panes; a pane another device still notes is left shown. A hide that lands after a
+  new show heals itself: the core publishes `BrowserEvent::State` with nothing shown, or
+  `DeviceEvent::Hidden`, and a pane still on screen shows it again.
 - **A picture waits for nothing** (`events.rs`). A browser's or a device's frame is sent only
   when no line waits for the browser before it, and is otherwise dropped, as a newer one
   follows: a slow link never holds the conversation's events behind pictures. Every other line
   is waited for. A lag on the terminals', browsers' or devices' buses loses only output or
-  pictures, as in the app, and sends no `lagged` line.
+  pictures, as in the app, and sends no `lagged` line. The stream looks at a change of
+  `remote_shell` before anything else, so no line goes once it has turned off.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.

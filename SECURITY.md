@@ -290,9 +290,11 @@ when you revoke it in Settings, and within 15 seconds when you revoke it with
 `swarmed device revoke`. Turning remote access off stops the server altogether, in the app and
 in `swarmed serve`. Turning Terminals and the task's browser off, in Settings or `settings.toml`,
 takes them from every paired device within a few seconds, as the server looks at the settings:
-their commands are refused from then on, and every open event stream ends, so that each browser
-reads again what it is served. Revoke a device you lost, and one whose browser storage someone
-else may have read.
+their commands are refused from then on, every open event stream ends, so that each browser
+reads again what it is served, and the tasks' browsers and emulators the devices showed are
+hidden. A device's pictures of a task's browser or emulator are sent only to that device while
+it shows them, and hidden once it goes. Revoke a device you lost, and one whose browser storage
+someone else may have read.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`) or pair a device, not
