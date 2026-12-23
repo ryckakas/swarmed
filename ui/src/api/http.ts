@@ -340,24 +340,22 @@ class Link {
 
     /**
      * Reads what the Mac serves again, as each link to its events is made: it may have changed
-     * while there was none, and the Mac ends every link when it does. Tells `onOffersChanged`
-     * when the commands are no longer those said before.
+     * while there was none, and the Mac ends every link when it does.
      */
     private async listAgain(): Promise<void> {
-        const before = this.known?.commands ?? null;
         this.listed = null;
         try {
-            const { commands } = await this.listing();
-            if (before !== null && !sameCommands(before, commands)) {
-                for (const listener of this.offersListeners) {
-                    listener();
-                }
-            }
+            await this.listing();
         } catch {
             // Read again by the next call or link; a token refused has lost pairing meanwhile.
         }
     }
 
+    /**
+     * Reads what the Mac serves, and tells `onOffersChanged` when its commands are no longer
+     * those read before, however it came to be read again: after a link, or by the next call
+     * once reading it after a link failed. Nothing is told of the first read since pairing.
+     */
     private async readListing(): Promise<Listing> {
         try {
             const response = await this.request("/api");
@@ -365,7 +363,13 @@ class Link {
                 throw await refusal(response);
             }
             const listing = listingOf(await response.json());
+            const before = this.known;
             this.known = listing;
+            if (before !== null && !sameCommands(before.commands, listing.commands)) {
+                for (const listener of this.offersListeners) {
+                    listener();
+                }
+            }
             return listing;
         } catch (error) {
             // Read again next time: the Mac may be back by then.
