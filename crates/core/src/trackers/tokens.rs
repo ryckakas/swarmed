@@ -9,14 +9,15 @@
 //!   refresh token it used is then spent.
 //! - **One refresh at a time**, across every Swarmed: rmcp takes [`CredentialStore`]'s refresh
 //!   guard before it reads the tokens to renew them, and holds it until the new ones are kept.
-//!   Here that guard is a lock on `run/trackers/<tracker>.lock`, waited for off the async
-//!   threads.
+//!   Here that guard is a lock on `run/trackers/<tracker>.lock` ([`RefreshLock`]), waited for
+//!   off the async threads.
 //! - **An access token** comes from [`access_token`]: none kept is signed out at once, without
 //!   the network; one that runs out within half a minute is renewed first; a renewal the
 //!   server refuses is signed out too.
 
 use std::collections::HashMap;
 use std::fmt;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -86,22 +87,39 @@ impl CredentialStore for KeychainCredentials {
 
     async fn acquire_refresh_guard(&self) -> Result<Option<CredentialRefreshGuard>, AuthError> {
         let path = self.lock.clone();
-        let locked = tokio::task::spawn_blocking(move || {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&path)?;
-            file.lock()?;
-            std::io::Result::Ok(file)
-        })
-        .await
-        .map_err(store_failed)?
-        .map_err(store_failed)?;
+        let locked = tokio::task::spawn_blocking(move || RefreshLock::wait_for(&path))
+            .await
+            .map_err(store_failed)?
+            .map_err(store_failed)?;
         Ok(Some(CredentialRefreshGuard::new(locked)))
+    }
+}
+
+/// The right to renew a tracker's tokens, held until it is dropped.
+#[derive(Debug)]
+struct RefreshLock(File);
+
+impl RefreshLock {
+    /// Takes the lock on the file at `path`, waiting for as long as another holds it.
+    fn wait_for(path: &Path) -> std::io::Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)?;
+        file.lock()?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for RefreshLock {
+    fn drop(&mut self) {
+        // Unlocked, not only closed: a program started meanwhile holds a copy of the file
+        // until it runs, and the lock would stay with that copy, keeping the next refresh.
+        let _unlocked: std::io::Result<()> = self.0.unlock();
     }
 }
 
@@ -192,10 +210,24 @@ mod tests {
         let store = KeychainCredentials::new(Tracker::Jira, secrets, &dir.path().join("trackers"));
         let guard = store.acquire_refresh_guard().await.expect("locks");
         let path = dir.path().join("trackers").join("jira.lock");
-        let other = std::fs::File::open(&path).expect("there");
+        let other = File::open(&path).expect("there");
         assert!(other.try_lock().is_err(), "held while the guard is");
         drop(guard);
         assert!(other.try_lock().is_ok(), "free once it goes");
+    }
+
+    #[test]
+    fn a_refresh_lock_goes_though_a_copy_of_its_file_is_still_open() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("jira.lock");
+        let held = RefreshLock::wait_for(&path).expect("locks");
+        // What a program being started has of it until it runs.
+        let copy = held.0.try_clone().expect("copies");
+        let other = File::open(&path).expect("there");
+        assert!(other.try_lock().is_err(), "held while it is kept");
+        drop(held);
+        assert!(other.try_lock().is_ok(), "free though the copy is open");
+        drop(copy);
     }
 
     #[tokio::test]
