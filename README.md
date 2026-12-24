@@ -53,8 +53,8 @@
 
 - **From your phone.** Read and answer any agent's sessions, permission requests included, over
   your Tailscale tailnet, even from a machine with no window open (`swarmed serve`).
-- **Schedules and watches.** Send a prompt every Monday, or whenever a workflow fails on main or
-  an issue is opened.
+- **Schedules and watches.** Send a prompt at a set time, on a repeat, or when a workflow fails
+  or an issue or pull request is opened on GitHub.
 - **Through restarts and limits.** Sessions survive a reboot, and one a usage limit stopped can
   go on by itself when the limit resets.
 
