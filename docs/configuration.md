@@ -409,9 +409,10 @@ with it. The name is taken in every member at once, so a task called `login` in 
 part of, and has its own panel: its changes, commit, push and pull request work there as for any
 task, by your own git and `gh`. The group task's panel has a section for each repository, with
 its branch, worktree and setup, its commit, push and pull request with its checks, as the
-member's own panel has them, and opens each member's task; its Changes tab shows the changes of
-the repository you pick. A member's pull request links its siblings' in its description, and its
-news reaches the group task's sessions: see
+member's own panel has them, and opens each member's task. A section folds to the repository's
+name, with its pull request and a setup that is not done beside it. The Changes tab shows the
+changes of the repository you pick. A member's pull request links its siblings' in its
+description, and its news reaches the group task's sessions: see
 [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
 
 A group task cannot take an existing branch, a commit to start at, a pull request, a GitHub,

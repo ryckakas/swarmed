@@ -185,6 +185,26 @@ export function conflicting(pull: Pick<Pull, "conflicts" | "state">): boolean {
 }
 
 /**
+ * What a pull request's card, folded to its heading, says of an open one beside its number: a
+ * conflict with its base, how its checks stand, or both, with the shape of what matters most.
+ * `null` with neither, and once it is merged or closed, which its number says.
+ */
+export function foldedPullSaid(
+    pull: Pick<Pull, "checks" | "conflicts" | "state">,
+): { outcome: Check["outcome"]; said: string } | null {
+    const tone = pullTone(pull);
+    const conflict = conflicting(pull);
+    if (pull.state !== "open" || (tone === "none" && !conflict)) {
+        return null;
+    }
+    const said = [
+        ...(conflict ? ["Conflicts with its base"] : []),
+        ...(tone === "none" ? [] : [checksSummary(pull)]),
+    ];
+    return { outcome: conflict || tone === "none" ? "failed" : tone, said: said.join(", ") };
+}
+
+/**
  * What putting what holds `pull` back into the message box puts there (`task_pull_failure`): its
  * failed checks with the last lines of their logs, its conflict with its base, or both. As the
  * button's title says it, and what the button says while it is read.

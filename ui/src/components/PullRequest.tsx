@@ -10,6 +10,7 @@ import {
     conflicting,
     failedChecks,
     failureSaid,
+    foldedPullSaid,
     type PullMark,
     pullMark,
     pullState,
@@ -28,6 +29,7 @@ import { Checks, OutcomeIcon } from "./Checks";
 import { OpenOutIcon } from "./IconButton";
 import { MergeDialog } from "./MergeDialog";
 import { macOnly, onMacOnly } from "./OnTheMac";
+import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
 import { PutAwayButton } from "./PutAway";
 import { Skeleton } from "./Skeleton";
 
@@ -117,7 +119,7 @@ const PULL_MARKS: Record<PullMark, ReactNode> = {
  * of what to do next: read its guide, merge it, put the task away. Opening the panel asks for it
  * once, and a failure it shows for what it reported. A member's card in its group task's panel
  * leaves putting away out (`putAway`): that would put every member away, which the group's own
- * card offers.
+ * card offers. All of it folds away under its number, which then says how its checks stand.
  */
 export function PullSection(props: { project: string; task: Task; putAway?: boolean }) {
     const { project, task, putAway = true } = props;
@@ -130,6 +132,7 @@ export function PullSection(props: { project: string; task: Task; putAway?: bool
     const fixing = useStore((state) => state.settings?.fix_pull_requests === true);
     const folded = useStore((state) => state.failuresFolded.includes(task.id));
     const toggleFailuresFolded = useStore((state) => state.toggleFailuresFolded);
+    const away = usePanelFolded("pull", task.id);
     const [merging, setMerging] = useState<Pull | null>(null);
     if (!pull) {
         return null;
@@ -140,50 +143,52 @@ export function PullSection(props: { project: string; task: Task; putAway?: bool
     const conflict = conflicting(pull);
     return (
         <section className="pull" aria-label={capitalized(words.terms.pullRequest)}>
-            <PullHead pull={pull} onOpen={() => void open(null)} />
-            <button
-                type="button"
-                className="pull-title"
-                title={`Opens #${pull.number} on GitHub`}
-                onClick={() => void open(null)}
-            >
-                {pull.title}
-            </button>
-            {(failed.length > 0 || conflict) && (
-                <PullFailure
-                    failed={failed}
-                    base={conflict ? pull.base : null}
-                    reports={reports}
-                    folded={folded}
-                    onFold={() => toggleFailuresFolded(task.id)}
-                    onLog={(name) => void open(name)}
+            <PullHead pull={pull} taskId={task.id} folded={away} onOpen={() => void open(null)} />
+            <FoldBody folded={away}>
+                <button
+                    type="button"
+                    className="pull-title"
+                    title={`Opens #${pull.number} on GitHub`}
+                    onClick={() => void open(null)}
                 >
-                    {sessionId !== null && (
-                        <SendFailure
-                            project={project}
-                            task={task.name}
-                            sessionId={sessionId}
-                            pull={pull}
-                            primary={true}
-                        />
-                    )}
-                </PullFailure>
-            )}
-            <Checks
-                pull={pull}
-                summary={checksSummary(pull)}
-                reported={reports?.said ?? NO_REPORTS}
-                onOpen={(name) => void open(name)}
-            />
-            <PullNotes pull={pull} />
-            {fixing && pull.state === "open" && <PullFixesLine project={project} task={task} />}
-            <PullActions
-                project={project}
-                task={task}
-                pull={pull}
-                putAway={putAway}
-                onMerge={() => setMerging(pull)}
-            />
+                    {pull.title}
+                </button>
+                {(failed.length > 0 || conflict) && (
+                    <PullFailure
+                        failed={failed}
+                        base={conflict ? pull.base : null}
+                        reports={reports}
+                        folded={folded}
+                        onFold={() => toggleFailuresFolded(task.id)}
+                        onLog={(name) => void open(name)}
+                    >
+                        {sessionId !== null && (
+                            <SendFailure
+                                project={project}
+                                task={task.name}
+                                sessionId={sessionId}
+                                pull={pull}
+                                primary={true}
+                            />
+                        )}
+                    </PullFailure>
+                )}
+                <Checks
+                    pull={pull}
+                    summary={checksSummary(pull)}
+                    reported={reports?.said ?? NO_REPORTS}
+                    onOpen={(name) => void open(name)}
+                />
+                <PullNotes pull={pull} />
+                {fixing && pull.state === "open" && <PullFixesLine project={project} task={task} />}
+                <PullActions
+                    project={project}
+                    task={task}
+                    pull={pull}
+                    putAway={putAway}
+                    onMerge={() => setMerging(pull)}
+                />
+            </FoldBody>
             {merging && (
                 <MergeDialog
                     project={project}
@@ -196,21 +201,41 @@ export function PullSection(props: { project: string; task: Task; putAway?: bool
     );
 }
 
-/** Its number in the colour of where it stands, what the reviewers decided, and GitHub. */
-function PullHead({ pull, onOpen }: { pull: Pull; onOpen(): void }) {
+interface HeadProps {
+    pull: Pull;
+    taskId: number;
+    /** Whether the rest of the card is folded away, which then has its checks said here. */
+    folded: boolean;
+    onOpen(): void;
+}
+
+/**
+ * Its number in the colour of where it stands, pressed to fold the rest of the card, what the
+ * reviewers decided, how its checks stand while folded, and GitHub.
+ */
+function PullHead({ pull, taskId, folded, onOpen }: HeadProps) {
     const words = useWords();
+    const checks = folded ? foldedPullSaid(pull) : null;
     return (
         <div className="pull-head">
-            <span className="pull-number" data-state={pull.state}>
-                <svg className="pull-number-mark" viewBox="0 0 16 16" aria-hidden="true">
-                    {PULL_MARKS.merged}
-                </svg>
-                <span className="pull-numeral">#{pull.number}</span> {pullState(pull)}
-            </span>
+            <FoldButton part="pull" id={taskId} what={`the ${words.terms.pullRequest}`}>
+                <span className="pull-number" data-state={pull.state}>
+                    <svg className="pull-number-mark" viewBox="0 0 16 16" aria-hidden="true">
+                        {PULL_MARKS.merged}
+                    </svg>
+                    <span className="pull-numeral">#{pull.number}</span> {pullState(pull)}
+                </span>
+            </FoldButton>
             {pull.review && (
                 <span className="pull-review" data-review={pull.review.toLowerCase()}>
                     {pull.review.toLowerCase() === "approved" && <OutcomeIcon outcome="passed" />}
                     {reviewSaid(pull.review)}
+                </span>
+            )}
+            {checks && (
+                <span className="pull-folded" title={checks.said}>
+                    <OutcomeIcon outcome={checks.outcome} />
+                    <span className="pull-folded-said">{checks.said}</span>
                 </span>
             )}
             <button

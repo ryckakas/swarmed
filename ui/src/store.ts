@@ -100,6 +100,14 @@ import {
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
 import type { OutsideScope } from "./outside";
 import {
+    foldsListed,
+    foldsWithout,
+    type PanelFolds,
+    type PanelPart,
+    partToggled,
+    readPanelFolds,
+} from "./panelFolds";
+import {
     type Arrangement,
     nextArrangement as arrangementAfter,
     arrangementOf,
@@ -159,6 +167,7 @@ import {
     taskIdOf,
     toggledId,
     unfoldedFor,
+    withId,
     withoutIds,
     withoutSession,
     withRead,
@@ -1031,6 +1040,25 @@ interface State {
     failuresFolded: number[];
     toggleFailuresFolded(taskId: number): void;
     /**
+     * The parts of the task panel folded to their heading (`panelFolds.ts`), so that those left
+     * open get the room. Each is open until the user folds it; remembered on this machine.
+     */
+    panelFolds: PanelFolds;
+    togglePanelPart(part: PanelPart, id: number): void;
+    /**
+     * The tasks whose work is being committed or pushed, their pull request opened or their
+     * branch switched, from the panel: marked on their card's heading too, so that folding it
+     * never hides that it runs.
+     */
+    publishing: number[];
+    notePublishing(taskId: number, underWay: boolean): void;
+    /**
+     * The tasks whose commit message, or pull request's title and description, is being written
+     * for the user: marked on their card's heading as `publishing` is.
+     */
+    messageWriting: number[];
+    noteMessageWriting(taskId: number, underWay: boolean): void;
+    /**
      * What each task's failed checks reported, by the task's id, as the window last asked the
      * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
      */
@@ -1405,6 +1433,7 @@ const STATUS_IN_SPLIT = "swarmed.status-in-split";
 const ARRANGEMENT = "swarmed.pane-arrangement";
 const FOLDED = "swarmed.folded-projects";
 const FOLDED_TASKS = "swarmed.folded-tasks";
+const PANEL_FOLDS = "swarmed.folded-panel-parts";
 /** The main account's dismissal, where it was kept before there were accounts. */
 const USAGE_DISMISSED = "swarmed.usage-dismissed";
 /** Every other account's, by name. */
@@ -1451,6 +1480,15 @@ function readIds(key: string): number[] {
         return Array.isArray(stored) ? stored.filter((id) => typeof id === "number") : [];
     } catch {
         return [];
+    }
+}
+
+/** The parts of the task panel folded on this machine; none if nothing usable is stored. */
+function readStoredPanelFolds(): PanelFolds {
+    try {
+        return readPanelFolds(localStorage.getItem(PANEL_FOLDS));
+    } catch {
+        return {};
     }
 }
 
@@ -1623,6 +1661,9 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         pullFixes: without(state.pullFixes, taskIds),
         pullResuming: withoutIds(state.pullResuming, taskIds),
         failuresFolded: withoutIds(state.failuresFolded, taskIds),
+        panelFolds: foldsWithout(state.panelFolds, taskIds),
+        publishing: withoutIds(state.publishing, taskIds),
+        messageWriting: withoutIds(state.messageWriting, taskIds),
         checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
@@ -1795,6 +1836,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
             foldedWhenSnoozed(emptied, snoozedBefore, { projects, now }),
             projects,
         ),
+        panelFolds: foldsListed(state.panelFolds, projects),
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
         browserOpen: stillListed(state.browserOpen, projects),
@@ -3185,6 +3227,15 @@ export const useStore = create<State>((set, get) => ({
     failuresFolded: [],
     toggleFailuresFolded: (taskId) =>
         set((state) => ({ failuresFolded: toggledId(state.failuresFolded, taskId) })),
+    panelFolds: readStoredPanelFolds(),
+    togglePanelPart: (part, id) =>
+        set((state) => ({ panelFolds: partToggled(state.panelFolds, part, id) })),
+    publishing: [],
+    notePublishing: (taskId, underWay) =>
+        set((state) => ({ publishing: withId(state.publishing, taskId, underWay) })),
+    messageWriting: [],
+    noteMessageWriting: (taskId, underWay) =>
+        set((state) => ({ messageWriting: withId(state.messageWriting, taskId, underWay) })),
     checkReports: {},
     readCheckReports: (api, project, task, taskId, pull) =>
         readCheckReports(api, project, task, taskId, pull),
@@ -3327,6 +3378,9 @@ export const useStore = create<State>((set, get) => ({
 useStore.subscribe((state, before) => {
     if (state.foldedTasks !== before.foldedTasks) {
         writeStored(FOLDED_TASKS, JSON.stringify(state.foldedTasks));
+    }
+    if (state.panelFolds !== before.panelFolds) {
+        writeStored(PANEL_FOLDS, JSON.stringify(state.panelFolds));
     }
     if (state.browserOpen !== before.browserOpen) {
         writeStored(BROWSER_OPEN, JSON.stringify(state.browserOpen));

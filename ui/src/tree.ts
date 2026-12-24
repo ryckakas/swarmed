@@ -414,6 +414,12 @@ export function toggledId(ids: number[], id: number): number[] {
     return ids.includes(id) ? ids.filter((existing) => existing !== id) : [...ids, id];
 }
 
+/** `ids` holding `id`, once and last, or without it. */
+export function withId(ids: number[], id: number, held: boolean): number[] {
+    const others = withoutIds(ids, [id]);
+    return held ? [...others, id] : others;
+}
+
 /** `ids` without any of `gone`; the same list if it held none of them. */
 export function withoutIds(ids: number[], gone: number[]): number[] {
     return ids.some((id) => gone.includes(id)) ? ids.filter((id) => !gone.includes(id)) : ids;

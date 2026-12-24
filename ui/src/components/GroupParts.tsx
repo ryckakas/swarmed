@@ -5,6 +5,7 @@ import {
     type GroupTask,
     type MemberRow,
     type MemberTask,
+    memberHeadSaid,
     memberOfSaid,
     memberRows,
     membersOf,
@@ -12,8 +13,9 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Changes, ChangesShown, TurnPicker, useTurnShown, useTurns } from "./Changes";
-import { Publish } from "./Publish";
-import { PullSection } from "./PullRequest";
+import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
+import { Publish, PublishingMark } from "./Publish";
+import { PullBadge, PullSection } from "./PullRequest";
 import { Segmented } from "./Segmented";
 
 /**
@@ -21,6 +23,8 @@ import { Segmented } from "./Segmented";
  * member's repository, the branch its worktree was made on, where that worktree is, how its setup
  * stands and a way to open the member task; then its work, committed, pushed and opened as a pull
  * request by that repository's own git and `gh`, as its own panel does, and its pull request.
+ * Each card folds to its heading, with what must not go unseen: a setup that is not done, work
+ * being published and where its pull request stands.
  */
 export function GroupMembers({ task }: { task: Task }) {
     const projects = useStore((state) => state.projects);
@@ -39,31 +43,44 @@ export function GroupMembers({ task }: { task: Task }) {
  */
 function MemberSection({ row }: { row: MemberRow }) {
     const { repository, task } = row.member;
+    const folded = usePanelFolded("member", task.id);
+    const head = memberHeadSaid(row, folded);
     return (
         <section
             className="panel-card group-member"
             aria-label={row.repository}
             data-failed={row.failed}
         >
-            <div className="group-member-about">
-                <div className="group-member-head">
-                    <h3 className="group-member-name">{row.repository}</h3>
-                    <span className="mono group-member-branch" title={row.branch}>
-                        {row.branch}
-                    </span>
-                </div>
-                <p className="mono group-member-path" title={row.worktree}>
-                    {row.worktree}
-                </p>
-                <div className="group-member-foot">
-                    <span className="group-member-setup" title={row.setup}>
-                        {row.setup}
-                    </span>
-                    <OpenMember member={row.member} />
-                </div>
+            <div className="group-member-head">
+                <h3 className="group-member-name">
+                    <FoldButton part="member" id={task.id} what={row.repository}>
+                        {row.repository}
+                    </FoldButton>
+                </h3>
+                <span
+                    className={`group-member-beside ${head.of === "branch" ? "mono group-member-branch" : "group-member-setup"}`}
+                    title={head.said}
+                >
+                    {head.said}
+                </span>
+                {folded && <PublishingMark task={task} />}
+                {folded && <PullBadge project={repository.name} task={task} />}
             </div>
-            <Publish project={repository.name} task={task} />
-            <PullSection project={repository.name} task={task} putAway={false} />
+            <FoldBody folded={folded}>
+                <div className="group-member-about">
+                    <p className="mono group-member-path" title={row.worktree}>
+                        {row.worktree}
+                    </p>
+                    <div className="group-member-foot">
+                        <span className="group-member-setup" title={row.setup}>
+                            {row.setup}
+                        </span>
+                        <OpenMember member={row.member} />
+                    </div>
+                </div>
+                <Publish project={repository.name} task={task} />
+                <PullSection project={repository.name} task={task} putAway={false} />
+            </FoldBody>
         </section>
     );
 }
@@ -172,21 +189,34 @@ function MemberChanges(props: {
  */
 export function MemberOf({ home }: { home: GroupTask }) {
     const words = useWords();
+    const folded = usePanelFolded("home", home.task.id);
     return (
         <div className="member-of">
             <p className="member-of-said">
-                {memberOfSaid(home, words)}. Removing it or putting it away takes every{" "}
-                {words.terms.repository}'s {words.terms.task} with it.
-            </p>
-            <div className="panel-actions">
-                <button
-                    type="button"
-                    className="button"
-                    onClick={() => void openTask(home.group.name, home.task)}
+                <FoldButton
+                    part="home"
+                    id={home.task.id}
+                    what={`what is said of the ${words.terms.group} ${words.terms.task}`}
+                    said={memberOfSaid(home, words)}
                 >
-                    Open the {words.terms.group} {words.terms.task}
-                </button>
-            </div>
+                    {memberOfSaid(home, words)}
+                </FoldButton>
+            </p>
+            <FoldBody folded={folded}>
+                <p className="member-of-said">
+                    Removing it or putting it away takes every {words.terms.repository}'s{" "}
+                    {words.terms.task} with it.
+                </p>
+                <div className="panel-actions">
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => void openTask(home.group.name, home.task)}
+                    >
+                        Open the {words.terms.group} {words.terms.task}
+                    </button>
+                </div>
+            </FoldBody>
         </div>
     );
 }

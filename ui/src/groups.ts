@@ -247,6 +247,19 @@ export function memberSetupSaid(task: Pick<Task, "setup" | "setting_up" | "setup
     }
 }
 
+/**
+ * What a member's card says beside its repository's name: its branch, but folded, where its
+ * setup is out of sight, a setup that runs, failed or was cut short in its place.
+ */
+export function memberHeadSaid(
+    row: Pick<MemberRow, "branch" | "setup" | "member">,
+    folded: boolean,
+): { said: string; of: "branch" | "setup" } {
+    return folded && setupState(row.member.task) !== "done"
+        ? { said: row.setup, of: "setup" }
+        : { said: row.branch, of: "branch" };
+}
+
 /** What group task `taskId`'s panel shows of each member, in the group's order. */
 export function memberRows(projects: Project[], taskId: number): MemberRow[] {
     return membersOf(projects, taskId).map((member) => {

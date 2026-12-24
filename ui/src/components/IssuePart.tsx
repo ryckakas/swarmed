@@ -11,6 +11,7 @@ import {
     taskIssueWords,
 } from "../issues";
 import { useStore } from "../store";
+import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
 
 /**
  * The issue a task is for as read now, or why it could not be; both `null` while it is read.
@@ -29,13 +30,15 @@ interface IssueNow {
  * whether it is still open, and its title, read from where it is when the panel opens, with ways
  * to read it whole. A Linear or Jira issue whose repository lists its issues from elsewhere now
  * is said to be so, and is opened on its tracker only, as the Issues view would refuse its key;
- * Read it's room is held until that is known. Nothing for a task that is for none.
+ * Read it's room is held until that is known. The ways to read it fold away under what is said
+ * of it. Nothing for a task that is for none.
  */
 export function IssuePart({ project, task }: { project: string; task: Task }) {
     const ref = taskIssueRef(task);
     const now = useTaskIssue(project, task, ref);
     const showIssues = useStore((state) => state.showIssues);
     const report = useStore((state) => state.report);
+    const folded = usePanelFolded("issue", task.id);
     if (ref === null) {
         return null;
     }
@@ -45,40 +48,46 @@ export function IssuePart({ project, task }: { project: string; task: Task }) {
         where === "elsewhere" && now.source ? elsewhereSaid(task, now.source, project) : null;
     return (
         <div className="panel-issue" data-state={now.issue?.state}>
-            <p className="panel-issue-said" title={said}>
-                {said}
-                {elsewhere !== null && <span className="panel-issue-problem"> ({elsewhere})</span>}
-                {now.problem !== null && (
-                    <span className="panel-issue-problem"> (not read: {now.problem})</span>
-                )}
+            <p className="panel-issue-said">
+                <FoldButton part="issue" id={task.id} what="the ways to read the issue" said={said}>
+                    {said}
+                    {elsewhere !== null && (
+                        <span className="panel-issue-problem"> ({elsewhere})</span>
+                    )}
+                    {now.problem !== null && (
+                        <span className="panel-issue-problem"> (not read: {now.problem})</span>
+                    )}
+                </FoldButton>
             </p>
-            <div className="panel-actions">
-                {/* Read it's room, unseen, until it is known whether the view can read it. */}
-                {where === null && (
-                    <span className="button panel-issue-unseen" aria-hidden="true">
-                        Read it
-                    </span>
-                )}
-                {where === "view" && (
-                    <button
-                        type="button"
-                        className="button"
-                        onClick={() => showIssues({ project, issue: ref })}
-                    >
-                        Read it
-                    </button>
-                )}
-                {now.issue && (
-                    <button
-                        type="button"
-                        className="button"
-                        title={`Opens ${now.issue.url}`}
-                        onClick={() => now.issue && api.openLink(now.issue.url).catch(report)}
-                    >
-                        Open on {taskIssueWords(task)}
-                    </button>
-                )}
-            </div>
+            <FoldBody folded={folded}>
+                <div className="panel-actions">
+                    {/* Read it's room, unseen, until it is known whether the view can read it. */}
+                    {where === null && (
+                        <span className="button panel-issue-unseen" aria-hidden="true">
+                            Read it
+                        </span>
+                    )}
+                    {where === "view" && (
+                        <button
+                            type="button"
+                            className="button"
+                            onClick={() => showIssues({ project, issue: ref })}
+                        >
+                            Read it
+                        </button>
+                    )}
+                    {now.issue && (
+                        <button
+                            type="button"
+                            className="button"
+                            title={`Opens ${now.issue.url}`}
+                            onClick={() => now.issue && api.openLink(now.issue.url).catch(report)}
+                        >
+                            Open on {taskIssueWords(task)}
+                        </button>
+                    )}
+                </div>
+            </FoldBody>
         </div>
     );
 }

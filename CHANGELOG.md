@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **The cards in the task panel fold.** Press the line a card begins with, such as a
+  repository's name in a group's task, the pull request's number or what is not committed yet,
+  and the rest of the card folds away under it; the card with Files, Changes and Background folds
+  to its tabs. What stays open gets the room. A folded card still says what matters: how the
+  checks stand, a setup that runs or failed, a commit, a push or a message being written. What you
+  typed in it stays, and so does what you folded when Swarmed starts again: for each task by
+  itself, and for your actions in the whole repository. See [The task panel](docs/features.md#from-issue-to-pull-request).
+
 ### Fixed
 
 - **Copy link in a session's header has its label in the middle.** The label sat at the top of
