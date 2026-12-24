@@ -316,6 +316,9 @@ fn answers(served: &Served, token: &str, id: &Value) {
     served.wait_for(token, id, |e| {
         e["type"] == "tool_result" && e["is_error"] == true
     });
+    // An effort changed during a turn stops the agent as that turn ends, and a message sent
+    // straight in meanwhile would go with it: the window queues one until then.
+    served.wait_for_end_of(token, id, "not allowed");
 
     let how = json!({
         "model": "opus", "supervision": "ask", "effort": "high", "fast": false,
