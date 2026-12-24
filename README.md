@@ -2,13 +2,14 @@
 
 ![Swarmed, get swarmed by agents: a bear and a bunny in power armour facing a swarm, the bear with a rifle and the bunny with a slingshot](docs/cover.jpg)
 
-**Run coding agents side by side, each on a branch and in a worktree of its own.**
+**A team of coding agents on your Mac, from issue to merged pull request.**
 
-Give Swarmed a git repository and say what you want done. It creates a branch and a worktree for
-the task, sets it up with ports of its own, and starts an agent there: Claude Code, Codex,
-OpenCode, Antigravity, Grok Build, Cursor or any agent that speaks the Agent Client Protocol. Run
-several tasks at once: each has its own worktree and ports, so they don't step on each other. A
-desktop app and a `swarmed` command, over one Rust core.
+- **Agents:** Claude Code, Codex, OpenCode, Antigravity, Grok Build, Cursor and any agent that
+  speaks the Agent Client Protocol.
+- **Each task has its own:** branch, git worktree, ports, dev stack, Chrome profile, iOS Simulator
+  and Android emulator.
+- **Runs as:** a desktop app and a `swarmed` command, over one Rust core. No telemetry, and no
+  files of its own in your repository.
 
 [![Latest release](https://img.shields.io/github/v/release/ryckakas/swarmed)](https://github.com/ryckakas/swarmed/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryckakas/swarmed/ci.yml?branch=main&label=CI)](https://github.com/ryckakas/swarmed/actions/workflows/ci.yml?query=branch%3Amain)
@@ -21,32 +22,45 @@ desktop app and a `swarmed` command, over one Rust core.
 
 ## Why this one
 
-- **Any agent, one pool.** Claude Code, Codex, OpenCode, Antigravity, Grok Build, Cursor or any
-  ACP agent, each on its own login, sharing one pool of MCP servers and skills.
-- **Agents that delegate.** Give a session a role (architect, planner, implementer, reviewer)
-  and it splits the work into sessions and tasks of their own, which report back to it.
-- **Sessions survive restarts.** Quit or reboot and every session is still there: write to it
-  and its agent carries on, or fork it onto another agent.
-- **Answers you can see.** Agents answer with charts, tables and mock-ups, drawn in a sandbox
-  right in the conversation, as are the apps MCP servers attach to their tools.
-- **From issue to merged pull request.** Start a task from a GitHub, Linear or Jira issue,
-  review its diff, commit, push, open the pull request and merge it, while Swarmed tells you
-  when checks fail or a review comes in. Review other people's pull requests in the window too,
-  and turn their comments into a task.
-- **A browser per task.** Each task has a live Chrome beside its sessions, on a profile of its
-  own, where agents' Playwright and DevTools tools act while you watch; for a mobile app, an iOS
-  Simulator and an Android emulator of its own too, the emulator drawn live beside the
-  conversation.
-- **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, read and answer any
-  agent's sessions from your phone on your tailnet with Remote access, or carry a Claude Code
-  session on with Remote Control.
-- **Made yours.** Palettes, layouts, your own stylesheet, the status line, actions and rules,
-  changed by hand, in files, from the command line or by asking an agent.
-- **Scriptable.** The `swarmed` command drives the same core and data as the app, from a
-  terminal, a script or an agent's shell.
+### Agents that work together
 
-There is more: chats with no repository, a diff and a rewind for every turn, usage and cost,
-and the rest in **[Features](docs/features.md)**.
+- **Roles.** Make a session an architect or a planner, and it splits the work, hands it on and
+  checks what comes back.
+- **Any agent, one pool.** Each agent runs on its own login, and all of them share one pool of
+  MCP servers and skills.
+- **One task, several repositories.** One agent works across an API and its web app, and their
+  pull requests link each other.
+
+### From issue to merged pull request
+
+- **All in one window.** Start from a GitHub, Linear or Jira issue, review the diff, commit,
+  push, open the pull request and merge it.
+- **Failures go back to the agent.** Send it a failed check or a conflict with one press, or
+  have those and new reviews sent by themselves.
+- **Other people's pull requests too.** Review them with a guide an agent writes to the large
+  ones, and turn the comments you pick into a task.
+
+### See what they did
+
+- **A browser per task.** Agents' Playwright and DevTools tools act in a live Chrome beside the
+  conversation, and a mobile app gets an iOS Simulator and an Android emulator per task.
+- **A diff and a way back for every turn.** See what a turn changed and which session wrote each
+  line, and take the conversation and its files back to before a message.
+- **Answers you can see.** Charts, tables, mock-ups and MCP servers' apps are drawn in a sandbox
+  in the conversation.
+
+### Keeps going while you are away
+
+- **From your phone.** Read and answer any agent's sessions, permission requests included, over
+  your Tailscale tailnet, even from a machine with no window open (`swarmed serve`).
+- **Schedules and watches.** Send a prompt every Monday, or whenever a workflow fails on main or
+  an issue is opened.
+- **Through restarts and limits.** Sessions survive a reboot, and one a usage limit stopped can
+  go on by itself when the limit resets.
+
+There is more: snapshots that copy even a large `node_modules` into a new task in seconds, chats
+with no repository, cloud agents, voice input, palettes and layouts of your own, and a command
+that scripts it all. See **[Features](docs/features.md)**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.png">
@@ -70,13 +84,8 @@ brew install --cask ryckakas/tap/swarmed
 Swarmed then updates itself: it installs a new version when you quit, or from About at once
 (Settings → About turns that off). Running the install script again updates it too.
 
-`cargo install swarmed` builds the command alone. The releases are built for macOS so far, so
-elsewhere that is how to get the command. Its first build downloads libghostty-vt, Ghostty's
-terminal library. Ghostty publishes no prebuilt one for Linux, so there it is built from its
-source, which needs Zig 0.17 on the `PATH`. A command built this way carries none of the
-window's files, so its `swarmed serve`, which serves remote access with no app open, says so
-and ends: that needs the release's `swarmed`, or one built from this repository after
-`pnpm build`.
+`cargo install swarmed` builds the command alone, which is how to get it outside macOS. On Linux
+that needs Zig 0.17: see [Building from source](docs/architecture.md#building-from-source).
 
 Swarmed is not signed with an Apple Developer ID yet. Installed with Homebrew or downloaded by
 hand, macOS stops it the first time it opens: allow it under System Settings → Privacy & Security
