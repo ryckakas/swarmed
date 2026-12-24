@@ -53,7 +53,8 @@ pub(crate) struct Handed {
     /// The session whose agent started the task.
     pub(crate) parent: Option<i64>,
     /// Who its prompt is recorded as sent by, if not the user now: the schedule or the watch
-    /// whose run started the task, with what a watch's agent is told in its place.
+    /// whose run started the task, with what a watch's agent, or one started on a skill
+    /// (`peers/tasks.rs`), is told in its place.
     pub(crate) origin: Origin,
 }
 
