@@ -36,11 +36,13 @@ import {
     connectWindow,
     drainLinks,
     heardWhileReading,
+    heldAlready,
     menuChosen,
     type Reading,
     showHeldLink,
     useStore,
     withEvent,
+    withHeldEvent,
     withMessageToggled,
     withStreamed,
 } from "./store";
@@ -59,6 +61,7 @@ beforeEach(() => {
     useStore.setState({
         projects: [],
         events: {},
+        historyUpto: {},
         planRevisions: {},
         selectedSessionId: null,
         panes: [],
@@ -235,6 +238,49 @@ describe("appendEvent", () => {
     });
 });
 
+describe("heldAlready", () => {
+    const stored = (sessionId: number, id: number | null): SessionEvent => ({
+        ...published(sessionId, text("said")),
+        event_id: id,
+    });
+
+    it("holds what was stored up to where the session's history read went", () => {
+        const upto = { 1: 5 };
+        expect(heldAlready(upto, stored(1, 4))).toBe(true);
+        expect(heldAlready(upto, stored(1, 5))).toBe(true);
+        expect(heldAlready(upto, stored(1, 6))).toBe(false);
+    });
+
+    it("holds nothing only shown, of a history never read, or of another session", () => {
+        expect(heldAlready({ 1: 5 }, stored(1, null))).toBe(false);
+        expect(heldAlready({ 1: 5 }, published(1, text("made up here")))).toBe(false);
+        expect(heldAlready({}, stored(1, 4))).toBe(false);
+        expect(heldAlready({ 2: 5 }, stored(1, 4))).toBe(false);
+    });
+});
+
+describe("withHeldEvent", () => {
+    const piece: AgentEvent = { type: "text_delta", text: "Rain" };
+
+    it("ends a reply being written for an event that ends one", () => {
+        const events = { 1: [text("Rain falls."), piece] };
+        const done: AgentEvent = { type: "turn_done", is_error: false, result: null, cost_usd: 0 };
+        expect(withHeldEvent(events, published(1, text("Rain falls.")))).toEqual({
+            1: [text("Rain falls.")],
+        });
+        expect(withHeldEvent(events, published(1, done))).toEqual({ 1: [text("Rain falls.")] });
+    });
+
+    it("leaves the transcripts as they are otherwise", () => {
+        const writing = { 1: [text("a"), piece] };
+        const renamed: AgentEvent = { type: "renamed", title: "Rain" };
+        expect(withHeldEvent(writing, published(1, renamed))).toBe(writing);
+        expect(withHeldEvent(writing, published(2, text("b")))).toBe(writing);
+        const written = { 1: [text("a")] };
+        expect(withHeldEvent(written, published(1, text("a")))).toBe(written);
+    });
+});
+
 describe("a background action being started", () => {
     const migrate = {
         name: "Migrate",
@@ -342,7 +388,7 @@ describe("open", () => {
             ...createMockApi(),
             sessionEvents: async () => {
                 reads += 1;
-                return [text("history")];
+                return { events: [text("history")], upto: 1 };
             },
         };
         await useStore.getState().open(api, 7);
@@ -364,7 +410,7 @@ describe("open", () => {
             ...createMockApi(),
             sessionEvents: async () => {
                 reads += 1;
-                const snapshot = [...stored];
+                const snapshot = { events: [...stored], upto: stored.length };
                 if (reads === 1) {
                     await gate;
                 }
@@ -394,7 +440,7 @@ describe("open", () => {
             sessionEvents: async () => {
                 reads += 1;
                 await gate;
-                return [text("first")];
+                return { events: [text("first")], upto: 1 };
             },
         };
         const delta = (value: string): AgentEvent => ({ type: "text_delta", text: value });
@@ -412,6 +458,63 @@ describe("open", () => {
         // The rest of the reply joins what was heard while reading.
         useStore.getState().apply(published(7, delta(".")));
         expect(useStore.getState().events[7]).toEqual([text("first"), delta("Rain falls.")]);
+    });
+
+    it("shows a message once that the history holds and that is heard only after it", async () => {
+        const said: AgentEvent = { type: "user_message", text: "Fix the export" };
+        const api: Api = {
+            ...createMockApi(),
+            // The core stored the message under id 41 before this read, and publishes it after.
+            sessionEvents: async () => ({ events: [said], upto: 41 }),
+        };
+        await useStore.getState().open(api, 7);
+        useStore.getState().apply({ ...published(7, said), event_id: 41 });
+        expect(useStore.getState().events[7]).toEqual([said]);
+
+        // What is stored after the read is added.
+        const reply = text("On it.");
+        useStore.getState().apply({ ...published(7, reply), event_id: 42 });
+        expect(useStore.getState().events[7]).toEqual([said, reply]);
+        // So are the pieces of a reply, which are never stored.
+        const piece: AgentEvent = { type: "text_delta", text: "Done" };
+        useStore.getState().apply({ ...published(7, piece), event_id: null });
+        expect(useStore.getState().events[7]).toEqual([said, reply, piece]);
+    });
+
+    it("ends a reply being written when the whole of it, in the history, is heard after", async () => {
+        const delta = (value: string): AgentEvent => ({ type: "text_delta", text: value });
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const api: Api = {
+            ...createMockApi(),
+            // The whole reply was stored under id 8 before this read, and is published after.
+            sessionEvents: async () => {
+                await gate;
+                return { events: [text("Rain falls.")], upto: 8 };
+            },
+        };
+        const opening = useStore.getState().open(api, 7);
+        useStore.getState().apply(published(7, delta("Rain falls.")));
+        release();
+        await opening;
+        expect(useStore.getState().events[7]).toEqual([text("Rain falls."), delta("Rain falls.")]);
+
+        useStore.getState().apply({ ...published(7, text("Rain falls.")), event_id: 8 });
+        expect(useStore.getState().events[7]).toEqual([text("Rain falls.")]);
+    });
+
+    it("forgets how far a history read went with the session", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            sessionEvents: async () => ({ events: [text("history")], upto: 9 }),
+            sessionDelete: async () => undefined,
+        };
+        await useStore.getState().open(api, 7);
+        expect(useStore.getState().historyUpto).toEqual({ 7: 9 });
+        await useStore.getState().deleteSession(api, 7);
+        expect(useStore.getState().historyUpto).toEqual({});
     });
 
     it("reports a history that cannot be read", async () => {
@@ -509,6 +612,24 @@ describe("heardWhileReading", () => {
 });
 
 describe("connect", () => {
+    it("forgets how far every history read went once events were dropped", async () => {
+        let lagged: () => void = () => undefined;
+        const api: Api = {
+            ...createMockApi(),
+            onEventsLagged: async (heard) => {
+                lagged = heard;
+                return () => undefined;
+            },
+        };
+        useStore.setState({ events: { 5: [text("history")] }, historyUpto: { 5: 9 }, panes: [] });
+        const disconnect = connect(api);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lagged();
+        expect(useStore.getState().events).toEqual({});
+        expect(useStore.getState().historyUpto).toEqual({});
+        disconnect();
+    });
+
     it("keeps delivering events after an earlier connection is cleaned up", async () => {
         const api = createMockApi();
         const disconnectFirst = connect(api);

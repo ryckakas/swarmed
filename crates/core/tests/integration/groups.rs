@@ -1672,6 +1672,7 @@ async fn a_members_pull_request_news_goes_to_the_session_written_to_last_of_it_a
     // Its notice names the repository, beside the task.
     let event = SessionEvent {
         session_id: group,
+        event_id: None,
         status: None,
         unread: None,
         background: None,
@@ -1699,6 +1700,7 @@ async fn a_members_pull_request_news_goes_to_the_session_written_to_last_of_it_a
     assert_eq!(news_in(&core, group), std::slice::from_ref(&failed));
     let in_own = SessionEvent {
         session_id: own,
+        event_id: None,
         event: AgentEvent::PullChanged {
             number: 3,
             url: pull_url("demo", 3),

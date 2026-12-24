@@ -44,7 +44,10 @@ fn a_screen_reaches_a_browser_by_its_name_alone_both_ways() {
         "{heard:?}"
     );
 
-    let events = served.ok(&token, "session_events", json!({ "id": id }));
+    let mut history = served.ok(&token, "session_events", json!({ "id": id }));
+    // How far the read went is passed on as it is.
+    assert!(history["upto"].as_i64() > Some(0), "{history}");
+    let events = history["events"].take();
     let screens: Vec<&Value> = events
         .as_array()
         .expect("a list")

@@ -246,7 +246,7 @@ fn with_shells_on_a_screen_reaches_a_browser_whole_both_ways() {
     assert!(screen.to_string().contains(ON_THE_SCREEN), "{screen}");
     assert_ne!(screen["sections"], json!([]), "{screen}");
 
-    let events = served.ok(&token, "session_events", json!({ "id": id }));
+    let events = served.ok(&token, "session_events", json!({ "id": id }))["events"].take();
     let screens: Vec<&Value> = events
         .as_array()
         .expect("a list")

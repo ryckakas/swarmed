@@ -93,6 +93,7 @@ mod tests {
     fn published(session_id: i64, event: AgentEvent) -> SessionEvent {
         SessionEvent {
             session_id,
+            event_id: None,
             status: None,
             unread: None,
             background: None,

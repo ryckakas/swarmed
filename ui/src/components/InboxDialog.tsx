@@ -104,7 +104,7 @@ function useListedEvents(items: InboxItem[], again: number): Record<number, Agen
             .filter(Boolean)
             .map((one) => Number.parseInt(one, 10))) {
             api.sessionEvents(id)
-                .then((events) => current && setRead((was) => ({ ...was, [id]: events })))
+                .then(({ events }) => current && setRead((was) => ({ ...was, [id]: events })))
                 // Only what the row says of it is left out: Open shows the whole of it.
                 .catch(() => undefined);
         }

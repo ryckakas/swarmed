@@ -217,13 +217,13 @@ impl Served {
         wanted: impl Fn(&Value) -> bool,
     ) -> Value {
         let found = polled(|| {
-            let events = self.ok(token, "session_events", json!({ "id": id }));
+            let events = self.ok(token, "session_events", json!({ "id": id }))["events"].take();
             let events = events.as_array().map_or(&[][..], Vec::as_slice);
             let after = events.get(seen..).unwrap_or_default();
             after.iter().rev().find(|e| wanted(e)).cloned()
         });
         found.unwrap_or_else(|| {
-            let events = self.ok(token, "session_events", json!({ "id": id }));
+            let events = self.ok(token, "session_events", json!({ "id": id }))["events"].take();
             panic!("session {id} never reported what was waited for: {events}");
         })
     }
@@ -238,7 +238,7 @@ impl Served {
     fn wait_for_end_of(&self, token: &str, id: &Value, text: &str) {
         self.wait_for(token, id, |e| e["type"] == "text" && e["text"] == text);
         let ended = polled(|| {
-            let events = self.ok(token, "session_events", json!({ "id": id }));
+            let events = self.ok(token, "session_events", json!({ "id": id }))["events"].take();
             let events = events.as_array().cloned().unwrap_or_default();
             let said = events
                 .iter()

@@ -201,9 +201,10 @@ impl Core {
         let ended = ended.collect::<Result<Vec<_>>>();
         // Publishing takes the store itself.
         drop(store);
-        for (session_id, (event, left)) in ended? {
+        for (session_id, (event_id, event, left)) in ended? {
             let published = SessionEvent {
                 session_id,
+                event_id: Some(event_id),
                 status: None,
                 unread: None,
                 background: Some(left),

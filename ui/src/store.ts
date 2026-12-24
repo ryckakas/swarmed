@@ -24,6 +24,7 @@ import type {
     RemoveTarget,
     Schedule,
     SessionEvent,
+    SessionHistory,
     SessionSettings,
     Settings,
     SetupProgress,
@@ -452,6 +453,12 @@ interface State {
     showOutside(scope: OutsideScope | null): void;
     /** The events of every session whose transcript has been opened. */
     events: Record<number, AgentEvent[]>;
+    /**
+     * How far the read of each transcript in `events` went, by event id (`SessionHistory.upto`):
+     * an event heard later with an id up to there, the transcript holds already (`heldAlready`).
+     * It goes with the transcript.
+     */
+    historyUpto: Record<number, number>;
     /** Per task id, a count that goes up whenever its agents may have changed files. */
     edits: Record<number, number>;
     /**
@@ -1264,20 +1271,68 @@ export function withStreamed(history: AgentEvent[], streamed: string): AgentEven
     return streamed === "" ? history : [...history, { type: "text_delta", text: streamed }];
 }
 
-/** Reads a session's history, again if an event arrived while reading, so none is lost. */
-async function readHistory(api: Api, sessionId: number): Promise<AgentEvent[]> {
+/**
+ * Reads a session's history, again if an event arrived while reading, so none is lost. An event
+ * heard only after the answer may be in it all the same (`heldAlready`).
+ */
+async function readHistory(api: Api, sessionId: number): Promise<SessionHistory> {
     const state: Reading = { missedEvent: false, streamed: "" };
     loading.set(sessionId, state);
     try {
-        let events = await api.sessionEvents(sessionId);
+        let history = await api.sessionEvents(sessionId);
         while (state.missedEvent) {
             state.missedEvent = false;
-            events = await api.sessionEvents(sessionId);
+            history = await api.sessionEvents(sessionId);
         }
-        return withStreamed(events, state.streamed);
+        return { ...history, events: withStreamed(history.events, state.streamed) };
     } finally {
         loading.delete(sessionId);
     }
+}
+
+/**
+ * Whether a published event is one its session's transcript holds already: stored under an id
+ * no higher than the one its history read went up to (`historyUpto`). The core publishes an
+ * event only once it is stored, and its answer and its events take different ways to the
+ * window, so a read can hold an event heard only after the answer, as a new task's first
+ * message, sent as the task opens. Only an event that was stored has an id.
+ */
+export function heldAlready(upto: Record<number, number>, published: SessionEvent): boolean {
+    const read = upto[published.session_id];
+    const id = published.event_id;
+    return read !== undefined && id !== undefined && id !== null && id <= read;
+}
+
+/**
+ * The transcripts and sub-agents after a published event. One the transcript holds already
+ * (`heldAlready`) is not added again, which would show it twice, and changes no sub-agent.
+ */
+function withHeard(state: State, published: SessionEvent): Pick<State, "events" | "subAgents"> {
+    if (heldAlready(state.historyUpto, published)) {
+        return { events: withHeldEvent(state.events, published), subAgents: state.subAgents };
+    }
+    return {
+        events: appendEvent(state.events, published),
+        subAgents: withSubAgents(state.subAgents, published),
+    };
+}
+
+/**
+ * The transcripts after an event one of them holds already (`heldAlready`): as they were, but
+ * for a reply still being written at the end of that one, which the event ends here too if it
+ * ends a reply. The pieces heard while its history was read stand after it (`withStreamed`),
+ * though the whole reply they belong to may be in it already; left standing, the reply would
+ * show twice, once as being written.
+ */
+export function withHeldEvent(
+    events: Record<number, AgentEvent[]>,
+    published: SessionEvent,
+): Record<number, AgentEvent[]> {
+    const open = events[published.session_id];
+    if (open?.at(-1)?.type !== "text_delta" || !ENDS_REPLY.has(published.event.type)) {
+        return events;
+    }
+    return { ...events, [published.session_id]: open.slice(0, -1) };
 }
 
 /**
@@ -1529,6 +1584,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         // Left on screen with its conversation forgotten, it would show as loading for good.
         ...leaving(state, sessionIds),
         events: without(state.events, sessionIds),
+        historyUpto: without(state.historyUpto, sessionIds),
         subAgents: without(state.subAgents, sessionIds),
         turnBegan: without(state.turnBegan, sessionIds),
         turnTokens: withoutPlaces(state.turnTokens, sessionIds),
@@ -2445,10 +2501,11 @@ async function historyRead(api: Api, sessionId: number) {
         return;
     }
     try {
-        const history = await readHistory(api, sessionId);
+        const { events, upto } = await readHistory(api, sessionId);
         useStore.setState((state) => ({
-            events: { ...state.events, [sessionId]: history },
-            subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(history) },
+            events: { ...state.events, [sessionId]: events },
+            historyUpto: { ...state.historyUpto, [sessionId]: upto },
+            subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
         }));
     } catch (error) {
         useStore.getState().report(error);
@@ -2792,6 +2849,7 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ newTaskPulls: withEntry(state.newTaskPulls, project, link) })),
     startFromPull: (project, link) => set((state) => startedFromPull(state, project, link)),
     events: {},
+    historyUpto: {},
     subAgents: {},
     subView: null,
     openSub: async (api, sessionId, id) => {
@@ -3219,13 +3277,12 @@ export const useStore = create<State>((set, get) => ({
         }
         set((state) => ({
             ...withEventApplied(state, published),
-            events: appendEvent(state.events, published),
+            ...withHeard(state, published),
             planRevisions: revisionsAfter(
                 state.planRevisions,
                 state.events[published.session_id],
                 published,
             ),
-            subAgents: withSubAgents(state.subAgents, published),
             edits: countEdit(state, published),
             turnTokens: withTurnTokens(state.turnTokens, published),
         }));
@@ -3920,6 +3977,7 @@ function reloaded(api: Api) {
     // places can differ: they fold again.
     useStore.setState({
         events: {},
+        historyUpto: {},
         planRevisions: {},
         openMessages: {},
         accountUsages: null,

@@ -3184,6 +3184,12 @@ export interface BackgroundOutput {
 
 export interface SessionEvent {
     session_id: number;
+    /**
+     * The id the event was stored under, if it was stored; `null` for one only shown. A history
+     * read holds every event of its session up to its `upto` already. Events the window makes up
+     * itself leave it out.
+     */
+    event_id?: number | null;
     /** The session's status after this event, if the event changed it. */
     status: SessionStatus | null;
     /**
@@ -3210,6 +3216,17 @@ export interface SessionEvent {
      */
     status_since?: number | null;
     event: AgentEvent;
+}
+
+/** A session's history as read (`session_events`), and how far the read went. */
+export interface SessionHistory {
+    /** Everything the session has said and been told, oldest first. */
+    events: AgentEvent[];
+    /**
+     * The highest event id the read covered: every event of the session stored under this id or
+     * a lower one is in `events`, and one published with a higher id is not.
+     */
+    upto: number;
 }
 
 /**

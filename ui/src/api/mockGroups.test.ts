@@ -355,7 +355,7 @@ describe("the mock's groups", () => {
         await vi.advanceTimersByTimeAsync(MEMBER_CHECK_FAILS_AFTER);
         const pull = await api.taskPull("storefront", SAMPLE_GROUP_TASK);
         expect(pull?.checks.find((check) => check.name === "Unit tests")?.outcome).toBe("failed");
-        const said = (await api.sessionEvents(session.id)).filter(
+        const said = (await api.sessionEvents(session.id)).events.filter(
             (event) => event.type === "pull_changed",
         );
         expect(said).toEqual([
@@ -397,7 +397,7 @@ describe("the sample group task's session's turns", () => {
         vi.useFakeTimers();
         const api = createMockApi();
         const { session, members } = await groupSession(api);
-        const said = (await api.sessionEvents(session.id)).filter(
+        const said = (await api.sessionEvents(session.id)).events.filter(
             (event) => event.type === "user_message",
         );
         expect(said).toHaveLength(2);
@@ -450,7 +450,7 @@ describe("the sample group task's session's turns", () => {
         const done = await api.sessionRewind(session.id, 0, true);
         expect(done).toMatchObject({ to: 0, files: true, commits_since: 2 });
         await api.sessionFilesPutBack(session.id);
-        const told = (await api.sessionEvents(session.id)).flatMap((event) =>
+        const told = (await api.sessionEvents(session.id)).events.flatMap((event) =>
             event.type === "rewound" || event.type === "files_put_back" ? [event.type] : [],
         );
         expect(told).toEqual(["rewound", "files_put_back"]);

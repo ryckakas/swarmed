@@ -58,7 +58,7 @@ describe("the mock's compactions", () => {
 
     const settings = { model: null, supervision: "ask" as const, effort: null };
     const lines = async (api: ReturnType<typeof createMockApi>, id: number) =>
-        toItems(await api.sessionEvents(id)).flatMap((item) =>
+        toItems((await api.sessionEvents(id)).events).flatMap((item) =>
             item.kind === "compacted" ? [compactedSaid(item, wordsFor("plain"))] : [],
         );
 
@@ -70,7 +70,7 @@ describe("the mock's compactions", () => {
         );
         await api.sessionSend(11, "/compact");
         await vi.advanceTimersByTimeAsync(2000);
-        const events = await api.sessionEvents(11);
+        const events = (await api.sessionEvents(11)).events;
         expect(events.some((event) => event.type === "compacted")).toBe(false);
         expect(events.at(-2)).toEqual({ type: "text", text: "Error: No messages to compact" });
         expect((await sessionOf(api, 11))?.status).toBe("idle");
@@ -81,13 +81,13 @@ describe("the mock's compactions", () => {
         const api = createMockApi();
         await api.sessionSend(11, "hello");
         await vi.advanceTimersByTimeAsync(5000);
-        const before = contextUsage(await api.sessionEvents(11));
+        const before = contextUsage((await api.sessionEvents(11)).events);
         expect(before).toMatchObject({ max: 400_000, compact_at: 367_000, auto_compact: true });
         await api.sessionSend(11, "/compact keep the plan");
         await vi.advanceTimersByTimeAsync(1000);
         expect((await sessionOf(api, 11))?.status).toBe("working");
         await vi.advanceTimersByTimeAsync(5000);
-        const events = await api.sessionEvents(11);
+        const events = (await api.sessionEvents(11)).events;
         // As Claude Code tells it: the whole context before, its messages alone after.
         expect(events.find((event) => event.type === "compacted")).toEqual({
             type: "compacted",
@@ -115,7 +115,7 @@ describe("the mock's compactions", () => {
         await vi.advanceTimersByTimeAsync(6000);
         // The line's after is the report's at the turn's end, the turn's work since included.
         expect(await lines(api, 11)).toEqual(["Compacted by the agent: 968k → 153k"]);
-        expect(contextUsage(await api.sessionEvents(11))).toMatchObject({
+        expect(contextUsage((await api.sessionEvents(11)).events)).toMatchObject({
             max: 1_000_000,
             compact_at: 967_000,
         });
@@ -133,7 +133,7 @@ describe("the mock's compactions", () => {
 
     it("has a sample near its compaction, compacted by itself once before", async () => {
         const api = createMockApi();
-        const events = await api.sessionEvents(10);
+        const events = (await api.sessionEvents(10)).events;
         expect(contextUsage(events)).toMatchObject({ used: 352_000, max: 400_000 });
         expect(events.find((event) => event.type === "compacted")).toMatchObject({
             after: 24_671,
@@ -160,7 +160,7 @@ describe("the mock's revised plans", () => {
         for (const feedback of ["check invalid passwords", "test expired sessions too"]) {
             await api.sessionMessageNow(3, feedback);
             await vi.advanceTimersByTimeAsync(5000);
-            const events = await api.sessionEvents(3);
+            const events = (await api.sessionEvents(3)).events;
             const open = toItems(events).filter((item) => item.kind === "permission");
             expect(open).toHaveLength(1);
             expect(open[0]).toMatchObject({
@@ -176,7 +176,7 @@ describe("the mock's revised plans", () => {
                 "after approval",
             ]);
         }
-        const plan = toItems(await api.sessionEvents(3)).findLast(
+        const plan = toItems((await api.sessionEvents(3)).events).findLast(
             (item) => item.kind === "permission",
         );
         expect(plan?.kind).toBe("permission");
@@ -187,7 +187,7 @@ describe("the mock's revised plans", () => {
         await vi.advanceTimersByTimeAsync(10000);
         expect((await sessionOf(api, 3))?.supervision).toBe("auto");
         expect(
-            (await api.sessionEvents(3)).some(
+            (await api.sessionEvents(3)).events.some(
                 (event) => event.type === "text" && event.text === "Starting on the plan.",
             ),
         ).toBe(true);
@@ -208,7 +208,7 @@ describe("the mock's revised plans", () => {
         await vi.advanceTimersByTimeAsync(100);
         await api.sessionMessageNow(3, "check invalid passwords");
         await vi.advanceTimersByTimeAsync(5000);
-        const events = await api.sessionEvents(3);
+        const events = (await api.sessionEvents(3)).events;
         expect(events.some((event) => event.type === "permission_withdrawn")).toBe(false);
         const open = toItems(events).filter((item) => item.kind === "permission");
         expect(open).toHaveLength(1);
@@ -277,7 +277,7 @@ describe("the mock's conversations from a terminal", () => {
             agent_session_id: csv.id,
         });
         expect(await sessionOf(api, made.id)).toBeDefined();
-        const events = await api.sessionEvents(made.id);
+        const events = (await api.sessionEvents(made.id)).events;
         expect(events[0]).toMatchObject({ type: "user_message", outside: true });
         expect(events.map((event) => event.type)).toEqual(
             expect.arrayContaining(["thinking", "tool_use", "tool_result", "text", "turn_done"]),
@@ -313,7 +313,7 @@ describe("the mock's conversations from a terminal", () => {
         expect(again?.open_elsewhere).toBe(false);
         const made = await taken(api, open);
         expect(made).toMatchObject({ agent: "claude", agent_session_id: open.id });
-        expect((await api.sessionEvents(made.id)).at(-1)).toMatchObject({
+        expect((await api.sessionEvents(made.id)).events.at(-1)).toMatchObject({
             type: "taken_in",
             cost_before: 0.12,
         });
@@ -335,7 +335,7 @@ describe("the mock's conversations from a terminal", () => {
         const storefront = (await api.overview()).find((one) => one.name === "storefront");
         const task = storefront?.tasks.find((one) => one.sessions.some((s) => s.id === made.id));
         expect(task?.name).toBe("say-why-a-card-was-declined-at-checkout");
-        expect((await api.sessionEvents(made.id)).at(-1)).toEqual({
+        expect((await api.sessionEvents(made.id)).events.at(-1)).toEqual({
             type: "taken_in",
             agent: "claude",
             conversation: checkout.id,
@@ -397,14 +397,14 @@ describe("the mock's conversations from a terminal", () => {
         const recipes = tree.find((one) => one.name === "recipe-box");
         expect(recipes?.repo_path).toBe("/Users/you/code/recipe-box");
         expect(recipes?.tasks[0]?.sessions.map((one) => one.id)).toEqual([inAdded.id]);
-        expect((await api.sessionEvents(inAdded.id)).at(-1)).toMatchObject({
+        expect((await api.sessionEvents(inAdded.id)).events.at(-1)).toMatchObject({
             from: "/Users/you/code/recipe-box",
         });
 
         const inChat = await taken(api, home);
         const chats = (await api.overview()).find((one) => one.name === CHATS);
         expect(chats?.tasks.some((one) => one.sessions.some((s) => s.id === inChat.id))).toBe(true);
-        const last = (await api.sessionEvents(inChat.id)).at(-1);
+        const last = (await api.sessionEvents(inChat.id)).events.at(-1);
         expect(last).toMatchObject({ type: "taken_in", from: "/Users/you" });
         expect(last).not.toHaveProperty("left_changes");
     });
@@ -626,7 +626,7 @@ describe("the mock's queue of waiting messages", () => {
         await api.sessionEnqueue(3, "after");
         await api.sessionInterrupt(3);
         expect(await api.sessionQueue(3)).toEqual([]);
-        const said = await api.sessionEvents(3);
+        const said = (await api.sessionEvents(3)).events;
         expect(said.at(-1)).toEqual({ type: "user_message", text: "after" });
     });
 
@@ -637,7 +637,7 @@ describe("the mock's queue of waiting messages", () => {
         await api.sessionSendNow(3, queue[1]?.id ?? 0);
         const left = await api.sessionQueue(3);
         expect(left.map((message) => message.text)).toEqual(["first"]);
-        const said = await api.sessionEvents(3);
+        const said = (await api.sessionEvents(3)).events;
         expect(said.at(-1)).toEqual({ type: "user_message", text: "second" });
     });
 
@@ -649,7 +649,7 @@ describe("the mock's queue of waiting messages", () => {
         await api.sessionSendNow(3, queue[1]?.id ?? 0);
         const left = await api.sessionQueue(3);
         expect(left.map((message) => message.text)).toEqual(["second", "first"]);
-        const said = await api.sessionEvents(3);
+        const said = (await api.sessionEvents(3)).events;
         expect(said.at(-1)).toEqual({ type: "user_message", text: "hello" });
     });
 });
@@ -670,7 +670,7 @@ describe("the mock's mentions", () => {
         expect(listed.every((session) => session.project === home)).toBe(true);
         const other = listed[0]?.id ?? 0;
         await api.sessionSend(3, `see [@${other} it]`, [], [other]);
-        const said = (await api.sessionEvents(3)).find(
+        const said = (await api.sessionEvents(3)).events.find(
             (event) => event.type === "user_message" && event.text.startsWith("see "),
         );
         expect(said).toMatchObject({ text: expect.stringContaining(`- session ${other} (`) });
@@ -705,7 +705,7 @@ describe("the mock's pull requests and issues", () => {
 
         await api.projectGithubRead("storefront", [412]);
         await api.sessionSend(id, "see [#412 Fix]", [], [], [412]);
-        const said = (await api.sessionEvents(id)).find(
+        const said = (await api.sessionEvents(id)).events.find(
             (event) => event.type === "user_message" && event.text.startsWith("see [#412"),
         );
         expect(said).toMatchObject({
@@ -1008,7 +1008,7 @@ describe("the mock's agent", () => {
             const api = createMockApi();
             await api.sessionSend(3, "live");
             await vi.advanceTimersByTimeAsync(10_000);
-            const events = await api.sessionEvents(3);
+            const events = (await api.sessionEvents(3)).events;
             expect(events.at(-1)?.type).toBe("turn_done");
             const views = events.filter((event) => event.type === "view");
             expect(views.map((view) => view.type === "view" && view.html !== "")).toEqual([
@@ -1117,7 +1117,7 @@ describe("the mock's agent", () => {
     it("on Claude Code says how full the context is as a first turn starts, then as it goes", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        expect(contextUsage(await api.sessionEvents(11))).toBeNull();
+        expect(contextUsage((await api.sessionEvents(11)).events)).toBeNull();
         const published: SessionEvent[] = [];
         await api.onSessionEvent((one) => published.push(one));
         await api.sessionSend(11, "hello");
@@ -1131,7 +1131,7 @@ describe("the mock's agent", () => {
         expect(during.some((event) => event.type === "context_now")).toBe(true);
         expect(contextUsage(during)?.used).toBeGreaterThan(22_559);
         // Never kept: the report after the turn's end stands for it.
-        const kept = await api.sessionEvents(11);
+        const kept = (await api.sessionEvents(11)).events;
         expect(kept.some((event) => event.type === "context_now")).toBe(false);
         expect(kept.filter((event) => event.type === "context_usage")).toHaveLength(2);
     });
@@ -1221,7 +1221,7 @@ describe("the mock's terminal", () => {
         const treeChanged = heard.findIndex(({ event }) => event.type === "tree_changed");
         expect(treeChanged).toBeGreaterThan(-1);
         expect(treeChanged).toBeLessThan(heard.findIndex(({ event }) => event.type === "beside"));
-        const kept = await api.sessionEvents(3);
+        const kept = (await api.sessionEvents(3)).events;
         expect(kept.some((event) => event.type === "beside")).toBe(false);
     });
 
@@ -2153,14 +2153,14 @@ describe("the mock's switch to another account after a limit", () => {
         const { api, id } = await ready(true);
         await api.sessionSend(id, "limit 60");
         await vi.advanceTimersByTimeAsync(10_000);
-        const switched = (await api.sessionEvents(id)).findLast(
+        const switched = (await api.sessionEvents(id)).events.findLast(
             (event) => event.type === "account_switched",
         );
         // side comes before work, and main is the session's own.
         expect(switched).toMatchObject({ account: "side" });
         const to = switched?.type === "account_switched" ? (switched.to ?? 0) : 0;
         expect(await sessionOf(api, to)).toMatchObject({ account: "side" });
-        const forked = await api.sessionEvents(to);
+        const forked = (await api.sessionEvents(to)).events;
         expect(forked).toContainEqual({ type: "switched_from", from: id, account: "side" });
         const sent = { type: "user_message", text: CONTINUE_MESSAGE, at_reset: true };
         expect(forked).toContainEqual(expect.objectContaining(sent));
@@ -2175,7 +2175,7 @@ describe("the mock's switch to another account after a limit", () => {
         const before = (await api.overview()).flatMap((project) => project.tasks).length;
         await api.sessionSend(id, "limit 60");
         await vi.advanceTimersByTimeAsync(10_000);
-        const events = await api.sessionEvents(id);
+        const events = (await api.sessionEvents(id)).events;
         expect(events.some((event) => event.type === "account_switched")).toBe(false);
         expect((await api.overview()).flatMap((project) => project.tasks).length).toBe(before);
     });
@@ -2266,7 +2266,7 @@ describe("the mock's schedules", () => {
         const told: SessionEvent[] = [];
         await api.onSessionEvent((event) => told.push(event));
         await vi.advanceTimersByTimeAsync(61_000);
-        const sent = (await api.sessionEvents(3)).findLast(
+        const sent = (await api.sessionEvents(3)).events.findLast(
             (event) => event.type === "user_message",
         );
         expect(sent).toMatchObject({
@@ -2340,7 +2340,7 @@ describe("the mock's schedules", () => {
         await api.scheduleRunNow(1);
         await vi.advanceTimersByTimeAsync(2000);
         const sentByIt = async () =>
-            (await api.sessionEvents(3)).filter(
+            (await api.sessionEvents(3)).events.filter(
                 (event) => event.type === "user_message" && event.scheduled?.schedule === 1,
             );
         expect(await sentByIt()).toHaveLength(1);
@@ -2374,13 +2374,13 @@ describe("the mock's schedules", () => {
         await vi.advanceTimersByTimeAsync(2000);
         const run = (await api.schedules()).find((one) => one.id === fresh);
         expect(run?.last).toMatch(/^Started session \d+$/);
-        const started = await api.sessionEvents(run?.last_session ?? 0);
+        const started = (await api.sessionEvents(run?.last_session ?? 0)).events;
         expect(started[0]).toMatchObject({ type: "user_message", scheduled: { schedule: fresh } });
     });
 
     /** What session `id` was sent and has waiting, as one text. */
     const told = async (api: ReturnType<typeof createMockApi>, id: number) => {
-        const sent = (await api.sessionEvents(id)).flatMap((event) =>
+        const sent = (await api.sessionEvents(id)).events.flatMap((event) =>
             event.type === "user_message" ? [event.text] : [],
         );
         const queued = (await api.sessionQueue(id)).map((message) => message.text);
@@ -2484,7 +2484,7 @@ describe("the mock's watches", () => {
             .flatMap((project) => project.tasks)
             .find((one) => one.id === bugs?.started[0]?.task_id);
         expect(task).toMatchObject({ name: "issue-57", issue: 57 });
-        const [first] = await api.sessionEvents(bugs?.started[0]?.session_id ?? 0);
+        const [first] = (await api.sessionEvents(bugs?.started[0]?.session_id ?? 0)).events;
         // Recorded as the prompt was written, places and all, with what started it.
         expect(first).toMatchObject({
             type: "user_message",
@@ -2745,7 +2745,7 @@ describe("the mock's background actions", () => {
             { type: "action_run", run: run.id, state: "stopped" },
         ]);
         // Never stored: the history holds neither.
-        const history = await api.sessionEvents(1);
+        const history = (await api.sessionEvents(1)).events;
         expect(history.some((event) => event.type === "action_run")).toBe(false);
     });
 
@@ -2790,13 +2790,13 @@ describe("the mock's pull request news sent by itself", () => {
         const api = createMockApi();
         const paused = await api.taskPullFixes("bonsai-lint", "issue-57");
         expect(paused).toMatchObject({ paused: true, per_hour: 3, sent_last_hour: 3 });
-        const said = (await api.sessionEvents(15)).filter(
+        const said = (await api.sessionEvents(15)).events.filter(
             (event) => event.type === "user_message" && event.pull_fix !== undefined,
         );
         expect(said).toHaveLength(1);
         expect(await api.taskPullResume("bonsai-lint", "issue-57")).toBeNull();
         expect(await api.taskPullFixes("bonsai-lint", "issue-57")).toBeNull();
-        expect((await api.sessionEvents(15)).at(-1)).toMatchObject({
+        expect((await api.sessionEvents(15)).events.at(-1)).toMatchObject({
             type: "pull_changed",
             change: { kind: "fixes_resumed" },
         });
@@ -2823,7 +2823,7 @@ describe("the mock's pull request news sent by itself", () => {
     it("puts a conflict into the message box, with failed checks or alone", async () => {
         const api = createMockApi();
         // Paused at the cap, #96's conflict went unsent: its session says it last.
-        expect((await api.sessionEvents(15)).at(-1)).toMatchObject({
+        expect((await api.sessionEvents(15)).events.at(-1)).toMatchObject({
             type: "pull_changed",
             change: { kind: "conflicts" },
         });
@@ -2943,7 +2943,7 @@ describe("the mock's repository secrets", () => {
     afterEach(() => vi.useRealTimers());
 
     const secretAsked = async (api: ReturnType<typeof createMockApi>, id: number) =>
-        (await api.sessionEvents(id)).find(
+        (await api.sessionEvents(id)).events.find(
             (event): event is Extract<SessionEvent["event"], { type: "config_proposed" }> =>
                 event.type === "config_proposed" && event.secret !== undefined,
         );
@@ -2971,7 +2971,7 @@ describe("the mock's repository secrets", () => {
         expect(await api.projectSecrets("bonsai-lint")).toEqual([]);
         const told = heard.filter((one) => one.session_id === 3).map((one) => one.event);
         expect(told).toContainEqual({ type: "config_changed", kind: "secret" });
-        expect(JSON.stringify(await api.sessionEvents(3))).not.toContain(value);
+        expect(JSON.stringify((await api.sessionEvents(3)).events)).not.toContain(value);
         expect(JSON.stringify(heard)).not.toContain(value);
         await expect(api.configAnswerSecret(requestId, value)).rejects.toThrow("no longer open");
     });
@@ -3029,7 +3029,7 @@ describe("the mock's repository secrets", () => {
         await api.sessionSend(6, "secret");
         await vi.advanceTimersByTimeAsync(3000);
         expect(await secretAsked(api, 6)).toBeUndefined();
-        const events = await api.sessionEvents(6);
+        const events = (await api.sessionEvents(6)).events;
         expect(events).toContainEqual(
             expect.objectContaining({
                 type: "tool_result",

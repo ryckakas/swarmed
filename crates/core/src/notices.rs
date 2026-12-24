@@ -645,6 +645,7 @@ mod tests {
         let unread = matches!(event, AgentEvent::TurnDone { .. }).then_some(true);
         SessionEvent {
             session_id: 1,
+            event_id: None,
             status,
             unread,
             background: None,

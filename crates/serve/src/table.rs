@@ -633,7 +633,7 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "environment_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environment_default(&a.project))) },
     Command { name: "branch_choices", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfProject| async move { core.branch_choices(&a.project).await })) },
     Command { name: "task_setup_log", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_setup_log(&a.project, &a.name))) },
-    Command { name: "session_events", run: Run::Screens(|core, a, shell| answer(a, |a: OfSession| core.session_events(a.id).map(|events| events.into_iter().map(|event| kept::passed(event, shell)).collect::<Vec<_>>()))) },
+    Command { name: "session_events", run: Run::Screens(|core, a, shell| answer(a, |a: OfSession| core.session_history(a.id).map(|history| kept::history_passed(history, shell)))) },
     Command { name: "session_queue", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_queue(a.id))) },
     Command { name: "session_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_reachable(a.id))) },
     Command { name: "project_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.project_reachable(&a.project))) },

@@ -52,7 +52,8 @@ use crate::browser::sites::SITES_CHANGED;
 use crate::error::{Error, Result};
 use crate::paths::Paths;
 use crate::sessions::{
-    Live, Open, Session, SessionEvent, SessionStatus, event_from_json, leaves_something_to_read,
+    Live, Open, Session, SessionEvent, SessionHistory, SessionStatus, event_from_json,
+    leaves_something_to_read,
 };
 use crate::store::Store;
 use crate::{Core, lock};
@@ -94,6 +95,15 @@ pub enum SettingsReach {
 /// The tables whose rows the tree shows.
 const TREE: [&str; 4] = ["projects", "tasks", "sessions", "cloud_tasks"];
 
+/// An event another process stored, as read here.
+struct Stored {
+    /// The id it was stored under.
+    id: i64,
+    /// The session it belongs to.
+    session: i64,
+    event: AgentEvent,
+}
+
 /// The events this process stored, which it published itself, and the highest event id dealt
 /// with: stored here, or passed on from elsewhere.
 #[derive(Debug, Default)]
@@ -122,10 +132,10 @@ impl Store {
     }
 
     /// The events another process stored since the last look, oldest first, each with its
-    /// session, and the highest event id dealt with now. One statement reads them, so what it
-    /// sees is one moment: SQLite gives ids in the order writes are committed, and none lower
-    /// than one seen can come later.
-    fn events_elsewhere(&self) -> Result<(Vec<(i64, AgentEvent)>, i64)> {
+    /// session and its id, and the highest event id dealt with now. One statement reads them,
+    /// so what it sees is one moment: SQLite gives ids in the order writes are committed, and
+    /// none lower than one seen can come later.
+    fn events_elsewhere(&self) -> Result<(Vec<Stored>, i64)> {
         let mark = self.written.borrow().mark;
         let sql = "SELECT id, session_id, event FROM session_events WHERE id > ?1 ORDER BY id";
         let mut statement = self.conn.prepare(sql)?;
@@ -138,7 +148,11 @@ impl Store {
         let theirs = rows
             .into_iter()
             .filter(|(id, ..)| !written.own.remove(id))
-            .map(|(_, session, text)| (session, event_from_json(&text)))
+            .map(|(id, session, text)| Stored {
+                id,
+                session,
+                event: event_from_json(&text),
+            })
             .collect();
         // What was stored here and is not there any more went with its session.
         let mark = written.mark;
@@ -471,15 +485,20 @@ impl Core {
         Ok(())
     }
 
-    /// A session's events, oldest first, once what other processes stored has been passed on:
-    /// everything returned has been published, so a front end that reads it and then adds what
-    /// it hears shows nothing twice. What arrives after is left out, and published later.
-    pub(crate) fn events_noticed(&self, id: i64) -> Result<Vec<AgentEvent>> {
+    /// A session's events, oldest first, once what other processes stored has been passed on,
+    /// and the highest event id the read covered. What another process stored up to there has
+    /// been published; what this process stored may not be yet, since it stores an event
+    /// before it publishes it (`Live::note`), and a front end may hear an event after reading
+    /// it. Every event of the session up to that id is returned, and what is stored after is
+    /// left out and published later, so a front end that adds only what it hears above that id
+    /// shows nothing twice.
+    pub(crate) fn events_noticed(&self, id: i64) -> Result<SessionHistory> {
         let passing = lock(&self.elsewhere.passing);
         let (events, upto) = self.store().events_elsewhere()?;
         self.pass_on(events);
         drop(passing);
-        self.store().events_upto(id, upto)
+        let events = self.store().events_upto(id, upto)?;
+        Ok(SessionHistory { events, upto })
     }
 
     /// Takes the house if the Swarmed that kept it has gone, for a front end that stays (the app
@@ -517,16 +536,21 @@ impl Core {
     /// report of something left running, or the end of an agent, carries what the session has
     /// running in the background, worked out again here and kept on its row: a Swarmed that
     /// does not know that count stores the reports all the same.
-    fn pass_on(&self, events: Vec<(i64, AgentEvent)>) {
+    fn pass_on(&self, events: Vec<Stored>) {
         let last: HashMap<i64, usize> = events
             .iter()
             .enumerate()
-            .map(|(at, (session, _))| (*session, at))
+            .map(|(at, stored)| (stored.session, at))
             .collect();
         let mut rows = HashMap::new();
         let read = |id: i64| self.session(id).ok().map(|row| Stands::of(&row));
         let mut row = |id: i64| *rows.entry(id).or_insert_with(|| read(id));
-        for (at, (session_id, event)) in events.into_iter().enumerate() {
+        for (at, stored) in events.into_iter().enumerate() {
+            let Stored {
+                id: event_id,
+                session: session_id,
+                event,
+            } = stored;
             // Read before the lock on what is open is taken, which is never held with the
             // store's.
             let asked = matches!(event, AgentEvent::SiteAsked { .. });
@@ -542,6 +566,7 @@ impl Core {
             let background = self.store().background_after(session_id, &event);
             let published = SessionEvent {
                 session_id,
+                event_id: Some(event_id),
                 status: now.map_or(status, |now| Some(now.status)),
                 unread,
                 background: background.ok().flatten(),
