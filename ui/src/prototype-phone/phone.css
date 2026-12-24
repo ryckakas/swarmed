@@ -1118,3 +1118,12 @@
         animation: none;
     }
 }
+
+.p-next + .p-pages {
+    margin-top: 8px;
+}
+
+.p-settled {
+    padding: 10px 14px !important;
+    color: var(--muted);
+}

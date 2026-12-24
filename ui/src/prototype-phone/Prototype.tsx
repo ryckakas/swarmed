@@ -1,5 +1,5 @@
 // PROTOTYPE: the three variants, the phone's frame, and the switcher.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Session, Task } from "./data";
 import {
     AskCard,
@@ -187,11 +187,46 @@ function SearchPage() {
 }
 const useWaiting = () => useHost().sessions.filter(waits);
 
+/** Another session that waits, seen from inside a conversation: one tap goes to it. */
+function NextStrip({ one }: { one: Session | null }) {
+    const go = useP((state) => state.go);
+    const others = useWaiting().filter((each) => each.id !== one?.id);
+    const next = others[0];
+    if (!next) return null;
+    return (
+        // In place of this conversation, so that going back leads to the list, not through each.
+        <button
+            type="button"
+            className="p-next"
+            onClick={() => go({ session: next.id, page: "talk" }, true)}
+        >
+            <Mark one={next} />
+            <span>{next.title}</span>
+            <b>{others.length === 1 ? "Go" : `1 of ${others.length}`}</b>
+            <Icon name="right" />
+        </button>
+    );
+}
+
 /* A: four tabs at the thumb. Requests are answered on the first one, without opening anything. */
 function WaitingCard({ one }: { one: Session }) {
     const go = useP((state) => state.go);
+    // Once answered it keeps its place and height until the tab is left, so that the next card's
+    // Allow never slides under the finger that just tapped this one.
+    const card = useRef<HTMLElement>(null);
+    const [height, setHeight] = useState(0);
+    const open = one.ask !== undefined || one.status === "errored";
+    // biome-ignore lint/correctness/useExhaustiveDependencies: measured while it still asks
+    useLayoutEffect(() => {
+        if (open) setHeight(card.current?.offsetHeight ?? 0);
+    });
     return (
-        <article className="p-card" data-kind={kindOf(one)}>
+        <article
+            ref={card}
+            className="p-card"
+            data-kind={kindOf(one)}
+            style={open ? {} : { minHeight: height, boxSizing: "border-box" }}
+        >
             <button
                 type="button"
                 className="p-cardhead"
@@ -206,6 +241,11 @@ function WaitingCard({ one }: { one: Session }) {
                 <time>{one.since}</time>
                 <Icon name="right" />
             </button>
+            {!open && (
+                <p className="p-settled">
+                    {one.items.findLast((item) => item.who === "tools" || item.who === "me")?.text}
+                </p>
+            )}
             <AskCard one={one} />
             {one.status === "errored" && (
                 <div className="p-ask">
@@ -218,11 +258,16 @@ function WaitingCard({ one }: { one: Session }) {
 }
 function WaitingPage() {
     const all = useHost().sessions.filter(wantsLook);
-    const loud = all.filter((one) => one.status !== "idle");
-    const fresh = all.filter((one) => one.status === "idle");
+    const [kept, setKept] = useState<number[]>([]);
+    const asking = all.filter((one) => one.status !== "idle").map((one) => one.id);
+    const added = asking.filter((id) => !kept.includes(id));
+    if (added.length > 0) setKept([...kept, ...added]);
+    const sessions = useHost().sessions;
+    const loud = sessions.filter((one) => kept.includes(one.id) && !one.closed && !one.snoozed);
+    const fresh = all.filter((one) => one.status === "idle" && !kept.includes(one.id));
     return (
         <div className="p-tree">
-            <h1>{loud.length ? "Awaiting you" : "Nothing awaits you"}</h1>
+            <h1>{asking.length ? "Awaiting you" : "Nothing awaits you"}</h1>
             {loud.map((one) => (
                 <WaitingCard key={one.id} one={one} />
             ))}
@@ -290,6 +335,7 @@ function SessionA({ one }: { one: Session }) {
                     onClick={() => go({ sheet: "tidy", about: one.id })}
                 />
             </header>
+            <NextStrip one={one} />
             <div className="p-seg p-pages">
                 <button
                     type="button"
@@ -331,7 +377,6 @@ function VariantB() {
     const host = useHost();
     const one = useOne();
     const others = useWaiting().filter((each) => each.id !== one?.id);
-    const next = others[0];
     const task = one && taskOf(host.tasks, one);
     const added = task?.files.reduce((sum, file) => sum + file.added, 0) ?? 0;
     return (
@@ -365,14 +410,7 @@ function VariantB() {
                     />
                 )}
             </header>
-            {next && (
-                <button type="button" className="p-next" onClick={() => go({ session: next.id })}>
-                    <Mark one={next} />
-                    <span>{next.title}</span>
-                    <b>{others.length === 1 ? "Go" : `1 of ${others.length}`}</b>
-                    <Icon name="right" />
-                </button>
-            )}
+            <NextStrip one={one} />
             <div className="p-scroll">
                 {one ? (
                     <Talk one={one} ask={<AskCard one={one} />} />
