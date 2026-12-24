@@ -11,6 +11,14 @@
 //! beside its code, in `.claude/skills` or `.agents/skills`: those go with the task, so a
 //! session is offered the ones of its own worktree that its agent would not read by itself.
 //!
+//! An agent starts another session on a skill by naming it in `skill` of `spawn_session` or
+//! `start_task`, and Swarmed makes the new session's message call it ([`calling`]). Told in the
+//! prompt instead, a skill the user keeps for themselves (`disable-model-invocation`) stopped
+//! the new session at its first step: Claude Code refuses its agent such a skill unless the
+//! message holds `/name` as a word of its own. For a skill used later on, or by a session that
+//! already runs, there is only the text: the tools that carry it tell the agent how to write
+//! the name (`toolserver.rs`).
+//!
 //! Claude Code's skills and plugins are read from the files of an account (`accounts.rs`,
 //! `ClaudeDirs`): for a session on Claude Code, its own account's, so that a skill in an
 //! account directory's `skills` is that account's sessions' alone. Sessions of other agents,
@@ -22,14 +30,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::Core;
 use crate::agents::CLAUDE;
-use crate::commands;
+use crate::commands::{self, CommandKind};
 use crate::error::{Error, Result};
 use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
 use crate::own_config::{own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
+use crate::{Core, Session};
 
 /// The file a skill is written in, inside its folder.
 const SKILL_FILE: &str = "SKILL.md";
@@ -71,6 +79,13 @@ pub struct Skill {
 #[serde(default)]
 struct Sharing {
     hidden: BTreeSet<String>,
+}
+
+/// `prompt` as a message that calls `skill` with it, or as it is without one. The call leads:
+/// there Claude Code starts the skill itself, and Swarmed hands over what one says that the
+/// agent does not know by name ([`Paths::skill_called`]).
+pub(crate) fn calling(skill: Option<&str>, prompt: &str) -> String {
+    skill.map_or_else(|| prompt.to_string(), |skill| format!("/{skill} {prompt}"))
 }
 
 fn key(origin: &str, name: &str) -> String {
@@ -501,12 +516,48 @@ impl Core {
         Some(format!("{SKILLS_HEADING}\n{}", list.join("\n")))
     }
 
+    /// The skill session `from`'s agent asked to start another session on, by its name without
+    /// a slash; `None` if it asked for none.
+    ///
+    /// Refused when nothing answers to the name where `from` works, so that a slip is told to
+    /// the agent that made it rather than leave the new session with nothing to do. One the
+    /// user keeps for themselves is not: a flow they started may go on in sessions of their
+    /// own, on skills they never called by name.
+    pub(crate) fn skill_to_start(
+        &self,
+        from: &Session,
+        asked: Option<&str>,
+    ) -> Result<Option<String>> {
+        let name = asked.map_or_default(str::trim);
+        let name = name.strip_prefix('/').unwrap_or(name);
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let worktree = self.task_of(from)?.worktree_path;
+        let on = (Some(from.agent.as_str()), Some(worktree.as_path()));
+        let answering = self.paths.answering(on, name, &self.claude_dirs_of(from));
+        if answering.is_empty() && !self.has_command(from.id, name)? {
+            return Err(Error::Skill(format!(
+                "there is no skill called `{name}` here; `skill` takes a skill's name alone, \
+                 and anything else belongs in the prompt"
+            )));
+        }
+        Ok(Some(name.to_string()))
+    }
+
+    /// Whether session `id`'s agent said it takes `/name` as a message: a skill, a command of
+    /// the user's, or a prompt of the agent's own. One Swarmed shows or does itself is none.
+    fn has_command(&self, id: i64, name: &str) -> Result<bool> {
+        let mut commands = self.slash_commands(Some(id))?.into_iter();
+        Ok(commands.any(|command| command.name == name && command.kind == CommandKind::Prompt))
+    }
+
     /// A skill as it is handed to the agent of `session`, which works in `worktree` and asked
     /// for it: what it says, and where its other files are. Claude Code's are read from its
     /// files of the session's account.
     pub(crate) fn skill_for_session(
         &self,
-        session: &crate::Session,
+        session: &Session,
         worktree: &Path,
         name: &str,
     ) -> Result<String> {

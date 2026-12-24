@@ -283,6 +283,11 @@ impl Core {
                 "an interactive helper has no role; leave `role` out",
             ));
         }
+        if asked.skill.is_some() {
+            return Err(refused(
+                "an interactive helper is started on a prompt alone; leave `skill` out",
+            ));
+        }
         let backend = self.agents_now().backend(&parent.agent)?;
         if !backend.offers_helpers() {
             return Err(refused(

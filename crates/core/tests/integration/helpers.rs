@@ -618,7 +618,7 @@ async fn a_session_is_told_nothing_of_artifact_tools_the_user_turned_off() {
 }
 
 #[tokio::test]
-async fn a_helper_has_no_role() {
+async fn a_helper_has_no_role_and_starts_on_no_skill() {
     let fx = fixture();
     let (core, _) = helping(&fx, "sleep 30").await;
     let parent = core
@@ -628,6 +628,10 @@ async fn a_helper_has_no_role() {
     let refused = ask(&core, parent.id, "spawn_session", arguments).await;
     let refusal = refused["text"].as_str().expect("words");
     assert!(refusal.contains("has no role"), "{refusal}");
+    let arguments = json!({ "prompt": "Read it", "interactive": true, "skill": "review" });
+    let refused = ask(&core, parent.id, "spawn_session", arguments).await;
+    let refusal = refused["text"].as_str().expect("words");
+    assert!(refusal.contains("leave `skill` out"), "{refusal}");
 }
 
 #[tokio::test]

@@ -20,7 +20,8 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
-use crate::sessions::{SessionOptions, title_from};
+use crate::sessions::{Origin, SessionOptions, title_from};
+use crate::skills::calling;
 use crate::starting::Handed;
 use crate::store::Task;
 use crate::{Core, FirstSession, NewTaskOptions, TaskStarted, hooks};
@@ -33,6 +34,8 @@ pub struct PeerTask<'a> {
     pub name: &'a str,
     /// What the task's first session is to do.
     pub prompt: &'a str,
+    /// The skill it starts on, by name, with the prompt as what is asked of it (`skills.rs`).
+    pub skill: Option<&'a str>,
     /// What its first session is called; named after the prompt if left out.
     pub title: Option<&'a str>,
     /// An existing branch to check out instead of a new one.
@@ -65,6 +68,7 @@ impl<'a> PeerTask<'a> {
         Self {
             name: word("name").unwrap_or_default(),
             prompt: word("prompt").unwrap_or_default(),
+            skill: word("skill"),
             title: word("title"),
             branch: word("branch"),
             from: word("from"),
@@ -97,7 +101,9 @@ impl Core {
     /// group, a worktree of each member on one new branch (`groups.rs`), each started from its
     /// own branch named `from` if asked; an existing `branch` is refused there. With `beside`,
     /// front ends are asked to show its session beside `from` once the task is made
-    /// (`put_beside`). Must be called from within a tokio runtime.
+    /// (`put_beside`). With `skill`, its first message calls that skill
+    /// (`skill_to_start`); its agent is told the call without the line that says who wrote it,
+    /// which is recorded. Must be called from within a tokio runtime.
     pub async fn peer_start_task(
         self: &Arc<Self>,
         from: i64,
@@ -114,6 +120,7 @@ impl Core {
         if asked.prompt.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
+        let skill = self.skill_to_start(&asking, asked.skill)?;
         let project = self
             .store()
             .project_by_id(own.project_id)?
@@ -145,6 +152,8 @@ impl Core {
              are done, report what you did and found to it with the `send_message` tool, to \
              session {from}.)"
         );
+        let called = calling(skill.as_deref(), asked.prompt);
+        let told = format!("{called}\n\n{note}");
         let first = FirstSession {
             options: SessionOptions {
                 agent: Some(asking.agent.clone()),
@@ -153,7 +162,7 @@ impl Core {
                 title: Some(
                     asked
                         .title
-                        .map_or_else(|| title_from(asked.prompt), String::from),
+                        .map_or_else(|| title_from(&called), String::from),
                 ),
                 model,
                 supervision: self.supervision_without_role(&asking)?,
@@ -163,7 +172,7 @@ impl Core {
                 interactive: false,
                 account: AccountChoice::Default,
             },
-            prompt: left_by(&asking, &format!("{}\n\n{note}", asked.prompt)),
+            prompt: left_by(&asking, &told),
             files: Vec::new(),
             sessions: Vec::new(),
             github: Vec::new(),
@@ -174,7 +183,14 @@ impl Core {
         let handed = Handed {
             first,
             parent: Some(from),
-            origin: crate::sessions::Origin::default(),
+            // A skill is called only by what a message begins with, so its agent is told the
+            // call without the line that says who wrote it. That line is recorded, for the
+            // user, and after a restart it is what the agent is told: it names the skill as
+            // `/name` all the same, so that the agent may start it itself.
+            origin: Origin {
+                filled: skill.is_some().then_some(told),
+                ..Origin::default()
+            },
         };
         let starting = self.task_start_handed(
             &project.name,
@@ -187,7 +203,7 @@ impl Core {
         // The setup goes on by itself, as the window's New task leaves it.
         let (started, _going) = starting.await?;
         if asked.title.is_none() {
-            self.name_later(started.session.id, asked.prompt);
+            self.name_later(started.session.id, &called);
         }
         // Front ends learn of a task this process made only when told.
         self.live.publish_apart(AgentEvent::TreeChanged);
@@ -264,9 +280,10 @@ mod tests {
     fn a_call_is_read_with_blank_words_as_none() {
         let arguments = serde_json::json!({
             "name": "fix-pr", "prompt": "fix it", "title": " ", "branch": "pr/5028",
-            "model": "fable", "effort": "",
+            "model": "fable", "effort": "", "skill": "code-review",
         });
         let asked = PeerTask::from_call(&arguments);
+        assert_eq!(asked.skill, Some("code-review"));
         assert_eq!((asked.name, asked.prompt), ("fix-pr", "fix it"));
         assert_eq!(
             (asked.title, asked.branch, asked.from),
@@ -275,7 +292,7 @@ mod tests {
         assert_eq!((asked.model, asked.effort), (Some("fable"), None));
         assert!(!asked.beside, "left out, it is not beside");
         let empty = PeerTask::from_call(&Value::Null);
-        assert_eq!((empty.name, empty.prompt), ("", ""));
+        assert_eq!((empty.name, empty.prompt, empty.skill), ("", "", None));
         assert!(!empty.beside);
     }
 

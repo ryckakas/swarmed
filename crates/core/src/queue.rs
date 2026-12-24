@@ -86,8 +86,9 @@ pub struct QueuedMessage {
     /// is Swarmed's own line, with nothing GitHub said. Absent from what the user wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_fix: Option<PullFix>,
-    /// What the agent is told in place of `text`: a watch's prompt filled in, or a pull
-    /// request's news. Never sent to a front end, and gone once the user edits the message.
+    /// What the agent is told in place of `text`: a watch's prompt filled in, a pull request's
+    /// news, or a skill's call without who wrote it (`peers/tasks.rs`). Never sent to a front
+    /// end, and gone once the user edits the message.
     #[serde(skip)]
     pub(crate) filled: Option<String>,
 }
@@ -1083,7 +1084,8 @@ impl Core {
         };
         // The pull requests and issues it mentions as they are now, as when it is sent.
         let text = fresh_list(&taken.text, &self.live.github);
-        // A watch's prompt is told filled in; what is recorded is what was written.
+        // What differs for the agent, such as a watch's prompt filled in, is what it is told;
+        // what is recorded is what was written.
         let origin = taken.origin();
         let filled = origin.filled.clone().unwrap_or_else(|| text.clone());
         // A skill the agent would not know by name is told as what it says, like any message

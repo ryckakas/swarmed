@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    AccountChoice, CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks,
+    AccountChoice, CommandKind, Core, Error, NewTaskOptions, PeerSpawn, PeerTask, Session,
+    SessionOptions, SlashCommand, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -330,6 +331,156 @@ async fn a_session_is_told_of_its_skills_and_handed_one_when_it_asks() {
     // One the agent has itself, or that does not exist, is not handed over from here.
     assert_eq!(ask("review").await["ok"], false);
     assert_eq!(ask("nope").await["ok"], false);
+}
+
+/// A core whose agents have skills, one of Claude Code's kept for the user, with a session.
+async fn starting_core(fx: &common::Fixture) -> (Arc<Core>, Session) {
+    let core = Arc::new(core_with_skills(fx).await);
+    let root = fx.paths.claude_config.parent().expect("a folder");
+    let kept = root.join(".claude/skills/wayfinder");
+    std::fs::create_dir_all(&kept).expect("dir");
+    let text =
+        "---\nname: wayfinder\ndescription: Map it.\ndisable-model-invocation: true\n---\n\nMap.\n";
+    std::fs::write(kept.join("SKILL.md"), text).expect("writes");
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let session = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    (core, session)
+}
+
+/// What a turn's message was recorded as, and what the agent answered, which is what it was
+/// sent.
+fn recorded_and_got(events: &[AgentEvent]) -> (String, String) {
+    let recorded = events.iter().find_map(|event| match event {
+        AgentEvent::UserMessage { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    let got = events.iter().find_map(|event| match event {
+        AgentEvent::Text { text } => Some(text.clone()),
+        _ => None,
+    });
+    (recorded.expect("a message"), got.expect("an answer"))
+}
+
+/// A session asked for on `skill`.
+fn on_skill(skill: &str) -> PeerSpawn<'_> {
+    PeerSpawn {
+        prompt: "to staging",
+        skill: Some(skill),
+        ..PeerSpawn::default()
+    }
+}
+
+#[tokio::test]
+async fn an_agent_starts_a_session_or_a_task_on_a_skill() {
+    let fx = fixture();
+    let (core, from) = starting_core(&fx).await;
+    let mut bus = core.subscribe();
+
+    // The call leads the message, which is what makes it one.
+    let child = core
+        .peer_spawn_asked(from.id, on_skill("deploy"))
+        .expect("spawns");
+    let (recorded, got) = recorded_and_got(&turn(&mut bus, child.id).await);
+    assert!(
+        recorded.starts_with("/deploy to staging\n\n(You were started by session"),
+        "{recorded}"
+    );
+    assert!(got.contains("The user calls the skill `deploy`"), "{got}");
+    assert!(got.contains("Steps for deploy."), "{got}");
+    // One of Claude Code's own goes as it is, for Claude Code to start; a slash is no matter.
+    let child = core
+        .peer_spawn_asked(from.id, on_skill(" /review "))
+        .expect("spawns");
+    let (recorded, got) = recorded_and_got(&turn(&mut bus, child.id).await);
+    assert!(recorded.starts_with("/review to staging\n\n"), "{recorded}");
+    assert!(got.contains("/review to staging"), "{got}");
+    assert!(!got.contains("The user calls the skill"), "{got}");
+
+    // A task's message says first who wrote it, and its agent is told the call alone.
+    let asked = PeerTask {
+        name: "ship",
+        prompt: "to staging",
+        skill: Some("deploy"),
+        ..PeerTask::default()
+    };
+    let started = core.peer_start_task(from.id, asked).await.expect("starts");
+    assert_eq!(started.session.title, "/deploy to staging");
+    let (recorded, got) = recorded_and_got(&turn(&mut bus, started.session.id).await);
+    let mark = format!("Message from session {} (\"", from.id);
+    assert!(recorded.starts_with(&mark), "{recorded}");
+    assert!(
+        recorded.contains("\n\n/deploy to staging\n\n"),
+        "{recorded}"
+    );
+    assert!(got.contains("The user calls the skill `deploy`"), "{got}");
+    assert!(got.contains("started this task for that work"), "{got}");
+}
+
+#[tokio::test]
+async fn a_skill_nobody_has_starts_no_session_and_one_the_user_keeps_does() {
+    let fx = fixture();
+    let (core, from) = starting_core(&fx).await;
+    let mut bus = core.subscribe();
+    core.session_start(from.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(from.id, "hello").expect("sends");
+    turn(&mut bus, from.id).await;
+
+    // Neither a slip nor a command Swarmed shows itself.
+    for none in ["nope", "context", "deploy it"] {
+        let refused = core.peer_spawn_asked(from.id, on_skill(none));
+        assert!(
+            matches!(&refused, Err(Error::Skill(reason)) if reason.contains("there is no skill")),
+            "{none}: {refused:?}"
+        );
+    }
+    let asked = PeerTask {
+        name: "map",
+        prompt: "ticket 5",
+        skill: Some("nope"),
+        ..PeerTask::default()
+    };
+    let refused = core.peer_start_task(from.id, asked).await;
+    assert!(matches!(refused, Err(Error::Skill(_))), "{refused:?}");
+    let sessions = core.sessions("demo", "one").expect("lists");
+    assert_eq!(sessions.len(), 1, "a refusal leaves nothing behind");
+    assert!(core.task("demo", "map").is_err(), "nor a task");
+
+    // The user never called it here: a flow they started may go on in a session of its own.
+    let child = core
+        .peer_spawn_asked(from.id, on_skill("wayfinder"))
+        .expect("spawns");
+    let (recorded, _) = recorded_and_got(&turn(&mut bus, child.id).await);
+    assert!(recorded.starts_with("/wayfinder to staging"), "{recorded}");
+}
+
+#[tokio::test]
+async fn a_session_is_started_on_a_skill_only_the_agent_knows_of() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let mut bus = core.subscribe();
+    let from = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    // No file holds `review`: nothing answers to it until the agent has said it takes it.
+    let refused = core.peer_spawn_asked(from.id, on_skill("review"));
+    assert!(matches!(refused, Err(Error::Skill(_))), "{refused:?}");
+    core.session_start(from.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(from.id, "hello").expect("sends");
+    turn(&mut bus, from.id).await;
+    let child = core
+        .peer_spawn_asked(from.id, on_skill("review"))
+        .expect("spawns");
+    let (recorded, _) = recorded_and_got(&turn(&mut bus, child.id).await);
+    assert!(recorded.starts_with("/review to staging"), "{recorded}");
 }
 
 /// The names of the commands that are sent to the agent as messages, which skills are.

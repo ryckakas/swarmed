@@ -59,6 +59,7 @@ use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
 use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus, is_busy_status};
+use crate::skills::calling;
 use crate::store::Project;
 use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
 use crate::{Core, Task, parents, rewind, roles};
@@ -201,6 +202,8 @@ fn out_of_reach(id: i64) -> Error {
 pub struct PeerSpawn<'a> {
     /// What the new session is to do.
     pub prompt: &'a str,
+    /// The skill it starts on, by name, with the prompt as what is asked of it (`skills.rs`).
+    pub skill: Option<&'a str>,
     /// What it is called; named after the prompt if left out.
     pub title: Option<&'a str>,
     /// Its role; without one, the role the asking session's starts by default (`roles.rs`).
@@ -224,6 +227,7 @@ impl<'a> PeerSpawn<'a> {
         let word = |key: &str| arguments.get(key).and_then(Value::as_str);
         Self {
             prompt: word("prompt").unwrap_or_default(),
+            skill: word("skill").filter(|skill| !skill.trim().is_empty()),
             title: word("title"),
             role: word("role").filter(|role| !role.trim().is_empty()),
             model: word("model"),
@@ -1061,7 +1065,8 @@ impl Core {
     /// its first message goes. It starts as `from` would without its role, under the
     /// supervision its own role holds if it holds one: an implementer a planner starts is not
     /// held in the planner's plan mode. Refused while as many open sessions work for `from` as
-    /// the settings allow (`room_for_another`).
+    /// the settings allow (`room_for_another`). With `skill`, its first message calls that
+    /// skill (`skill_to_start`).
     ///
     /// With `beside`, front ends are asked to show it beside `from` (`put_beside`). An
     /// interactive helper is started apart (`helpers.rs`), and refused here.
@@ -1072,8 +1077,9 @@ impl Core {
                 "an interactive helper is started only through Swarmed's tool server",
             ));
         }
+        let skill = self.skill_to_start(&parent, asked.skill)?;
         let child = self.spawn_beside(&parent, asked)?;
-        let message = started_by(asked.prompt, from);
+        let message = started_by(&calling(skill.as_deref(), asked.prompt), from);
         self.session_start(child.id, Auth::Subscription)?;
         // As typed: a prompt that begins like a command is the starting agent's words, never
         // a command of the user's, which could turn Remote Control on with nobody asked.

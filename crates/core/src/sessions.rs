@@ -2499,8 +2499,9 @@ pub(crate) struct Origin {
     pub(crate) pull_fix: Option<PullFix>,
     /// What the agent is told in place of the text recorded, if that differs: a watch's
     /// prompt with what it saw filled in, or the news of a pull request sent by itself,
-    /// GitHub's words marked as data either way. Kept in memory only, and never shown: the
-    /// message recorded is the prompt the user wrote, or Swarmed's own line.
+    /// GitHub's words marked as data either way, or a skill's call without the line that says
+    /// which session's agent wrote it (`peers/tasks.rs`). Kept in memory only, and never shown:
+    /// the message recorded is the prompt as written, or Swarmed's own line.
     pub(crate) filled: Option<String>,
 }
 
@@ -2542,8 +2543,9 @@ pub(crate) fn send_text(
 ) -> Result<()> {
     let commands = live.sender(id)?;
     let no_rewind = live.not_taking_back(store, id)?;
-    // What a watch filled in, or a pull request's news sent by itself, is the agent's alone:
-    // what is recorded is the prompt as written, or Swarmed's own line.
+    // What a watch filled in, a pull request's news sent by itself, or a skill's call without
+    // who wrote it, is the agent's alone: what is recorded is the prompt as written, or
+    // Swarmed's own line.
     let typed = text;
     let told = origin.filled.as_deref().unwrap_or(text);
     // A message that calls a skill the agent would not know by name is sent with what the

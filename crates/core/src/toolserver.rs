@@ -212,7 +212,8 @@ fn spawn_session_tool() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "prompt": { "type": "string", "description": "What the new session is to do." },
+                "prompt": prompt_argument(),
+                "skill": skill_argument(),
                 "title": { "type": "string", "description": "A few words naming it." },
                 "role": role_argument(),
                 "model": model_argument(),
@@ -244,7 +245,10 @@ fn send_message_tool() -> Value {
             "type": "object",
             "properties": {
                 "session_id": { "type": "integer", "description": "The session to write to." },
-                "text": { "type": "string", "description": "The message." },
+                "text": {
+                    "type": "string",
+                    "description": format!("The message. {NAMING_A_SKILL}"),
+                },
                 "reopen": {
                     "type": "boolean",
                     "description": "Reopen the session first if it is closed. Left out, a \
@@ -268,6 +272,41 @@ fn interactive_argument() -> Value {
             messages, has no role, and only Claude Code sessions can start one. What it does \
             reaches you only through the report it sends you; if it stops without one, you are \
             told.",
+    })
+}
+
+/// How an agent is to name a skill in what it writes to another session.
+///
+/// Claude Code refuses its agent a skill marked `disable-model-invocation` unless a message
+/// holds `/name` as a word of its own: in backticks, or with a comma after it, it does not
+/// count. The mark is the user's, so an agent is told when to name one: a flow they started may
+/// go on in other sessions, on skills they never called by name.
+const NAMING_A_SKILL: &str = "Write a skill it is to use as /name, a word of its own with no \
+    quotes, backticks or punctuation touching it: Claude Code lets it run a skill the user keeps \
+    for themselves only then. Name such a skill only when the user or a skill you follow asks \
+    for it.";
+
+/// What a session an agent starts is told to do, as `spawn_session` and `start_task` take it.
+fn prompt_argument() -> Value {
+    json!({
+        "type": "string",
+        "description": format!(
+            "What the new session is to do. The skill it starts on goes in `skill`, one for \
+             later in here. {NAMING_A_SKILL}"
+        ),
+    })
+}
+
+/// The skill a session an agent starts begins on, as `spawn_session` and `start_task` take it
+/// (`skills.rs`).
+fn skill_argument() -> Value {
+    json!({
+        "type": "string",
+        "description": "A skill the new session is to start on, by its name alone, such as \
+            code-review. It is called for that session, with your prompt as what is asked of \
+            it, one the user keeps for themselves too: name such a one only when the user or a \
+            skill you follow asks for it. A new task has the repository's own skills as its branch \
+            has them.",
     })
 }
 
@@ -336,7 +375,8 @@ fn start_task_tool() -> Value {
             "properties": {
                 "name": text("The task's name: lower-case words joined by dashes, such as \
                     fix-login-redirect. A name that is taken gets a number."),
-                "prompt": text("What the new session is to do."),
+                "prompt": prompt_argument(),
+                "skill": skill_argument(),
                 "title": text("A few words naming the new session."),
                 "branch": text("An existing branch to check out instead of making a new one, \
                     such as a pull request's head branch."),
@@ -1028,15 +1068,34 @@ mod tests {
     }
 
     #[test]
-    fn both_ways_to_start_a_session_can_put_it_beside_the_caller() {
+    fn both_ways_to_start_a_session_can_put_it_beside_the_caller_and_on_a_skill() {
         let tools = tools();
         for name in [SPAWN_SESSION, START_TASK] {
             let mut all = tools.as_array().into_iter().flatten();
             let tool = all.find(|tool| tool["name"] == name).expect("offered");
-            let beside = &tool["inputSchema"]["properties"]["beside"];
-            assert_eq!(beside["type"], "boolean", "{name}");
+            let properties = &tool["inputSchema"]["properties"];
+            assert_eq!(properties["beside"]["type"], "boolean", "{name}");
+            assert_eq!(properties["skill"]["type"], "string", "{name}");
             let required = tool["inputSchema"]["required"].as_array().expect("listed");
             assert!(!required.contains(&json!("beside")), "{name}");
+            assert!(!required.contains(&json!("skill")), "{name}");
+        }
+    }
+
+    #[test]
+    fn what_carries_words_to_a_session_says_how_to_name_a_skill() {
+        let tools = tools();
+        let carriers = [
+            (SPAWN_SESSION, "prompt"),
+            (START_TASK, "prompt"),
+            ("send_message", "text"),
+        ];
+        for (name, words) in carriers {
+            let mut all = tools.as_array().into_iter().flatten();
+            let tool = all.find(|tool| tool["name"] == name).expect("offered");
+            let said = &tool["inputSchema"]["properties"][words]["description"];
+            let said = said.as_str().expect("described");
+            assert!(said.ends_with(NAMING_A_SKILL), "{name}: {said}");
         }
     }
 
