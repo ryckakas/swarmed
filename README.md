@@ -128,3 +128,5 @@ MIT
 
 Swarmed is based in part on the work of the Independent JPEG Group. The Device pane's pictures
 are written as JPEG by the jpeg-encoder crate, which carries that group's licence.
+
+<!-- Repo group test: throwaway line, safe to remove. -->
