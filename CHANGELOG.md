@@ -28,10 +28,9 @@ notice adds its line under Unreleased.
   runs a skill marked `disable-model-invocation` only when the message calls it as `/name`.
   Agents were not told, so a session started to follow such a skill stopped at its first step and
   waited for you to type the command. An agent now names the skill in `skill` of `spawn_session`
-  or `start_task`, and Swarmed calls it for the new session, on any agent. A name no skill has is
-  refused at once, and so is one you kept for yourself unless a message in the conversation of the
-  session that asks calls it, as yours does once you typed `/name` there. For a skill used later
-  on, or by a session that already runs, agents are told how to write its name. See
+  or `start_task`, and Swarmed calls it for the new session, on any agent, so a flow you started
+  can put its steps in sessions of their own. A name no skill has is refused at once. For a skill
+  used later on, or by a session that already runs, agents are told how to write its name. See
   [Skills in the sessions an agent starts](docs/coding-agents.md#skills-in-the-sessions-an-agent-starts).
 
 ## [0.4.39] - 2026-12-23

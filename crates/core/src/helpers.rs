@@ -288,8 +288,6 @@ impl Core {
                 "an interactive helper is started on a prompt alone; leave `skill` out",
             ));
         }
-        // Its Claude Code runs a prompt that begins with a call as well.
-        self.skill_to_start(&parent, None, asked.prompt)?;
         let backend = self.agents_now().backend(&parent.agent)?;
         if !backend.offers_helpers() {
             return Err(refused(

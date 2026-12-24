@@ -421,33 +421,27 @@ async fn an_agent_starts_a_session_or_a_task_on_a_skill() {
 }
 
 #[tokio::test]
-async fn a_skill_nobody_has_or_the_user_keeps_starts_no_session() {
+async fn a_skill_nobody_has_starts_no_session_and_one_the_user_keeps_does() {
     let fx = fixture();
     let (core, from) = starting_core(&fx).await;
     let mut bus = core.subscribe();
-    let refusal = |skill: &str| match core.peer_spawn_asked(from.id, on_skill(skill)) {
-        Err(Error::Skill(reason)) => reason,
-        other => panic!("{skill}: {other:?}"),
-    };
-    // Neither a slip nor a command of Claude Code's, which would do something else.
     core.session_start(from.id, Auth::Subscription)
         .expect("starts");
     core.session_send(from.id, "hello").expect("sends");
     turn(&mut bus, from.id).await;
-    for none in ["nope", "context", "deploy it"] {
-        assert!(refusal(none).contains("there is no skill"), "{none}");
-    }
 
-    // The user's own: not from an agent's idea, nor from a mention that is no call.
-    assert!(refusal("wayfinder").contains("/wayfinder"));
-    core.session_send(from.id, "what does `/wayfinder` do?")
-        .expect("sends");
-    turn(&mut bus, from.id).await;
-    assert!(refusal("wayfinder").contains("the user's to start"));
+    // Neither a slip nor a command Swarmed shows itself.
+    for none in ["nope", "context", "deploy it"] {
+        let refused = core.peer_spawn_asked(from.id, on_skill(none));
+        assert!(
+            matches!(&refused, Err(Error::Skill(reason)) if reason.contains("there is no skill")),
+            "{none}: {refused:?}"
+        );
+    }
     let asked = PeerTask {
         name: "map",
         prompt: "ticket 5",
-        skill: Some("wayfinder"),
+        skill: Some("nope"),
         ..PeerTask::default()
     };
     let refused = core.peer_start_task(from.id, asked).await;
@@ -456,37 +450,16 @@ async fn a_skill_nobody_has_or_the_user_keeps_starts_no_session() {
     assert_eq!(sessions.len(), 1, "a refusal leaves nothing behind");
     assert!(core.task("demo", "map").is_err(), "nor a task");
 
-    // Nor by a prompt that begins with the call, which would start it all the same. What only
-    // looks like a call, or mentions one further on, is the prompt it is.
-    let prompted = |prompt: &str| core.peer_spawn(from.id, prompt, None, None);
-    let refused = prompted("/wayfinder ticket 5");
-    assert!(matches!(refused, Err(Error::Skill(_))), "{refused:?}");
-    for text in ["/nope at all", "/tmp/notes.txt says it", "/review it"] {
-        let child = prompted(text).expect("spawns");
-        turn(&mut bus, child.id).await;
-    }
-
-    // Once they called it here, it goes on to the sessions this one starts.
-    core.session_send(from.id, "/wayfinder plan the app")
-        .expect("sends");
-    turn(&mut bus, from.id).await;
+    // The user never called it here: a flow they started may go on in a session of its own.
     let child = core
         .peer_spawn_asked(from.id, on_skill("wayfinder"))
         .expect("spawns");
     let (recorded, _) = recorded_and_got(&turn(&mut bus, child.id).await);
     assert!(recorded.starts_with("/wayfinder to staging"), "{recorded}");
-    let child = prompted("/wayfinder ticket 5").expect("spawns");
-    turn(&mut bus, child.id).await;
-
-    // A call taken back by a rewind no longer counts: it was the third message.
-    core.session_rewind(from.id, 2, false)
-        .await
-        .expect("rewinds");
-    assert!(refusal("wayfinder").contains("the user's to start"));
 }
 
 #[tokio::test]
-async fn a_skill_only_the_agent_knows_of_goes_once_it_was_called() {
+async fn a_session_is_started_on_a_skill_only_the_agent_knows_of() {
     let fx = fixture();
     let core = core_with_project(&fx).await;
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
@@ -496,18 +469,12 @@ async fn a_skill_only_the_agent_knows_of_goes_once_it_was_called() {
     let from = core
         .session_new("demo", "one", &SessionOptions::default())
         .expect("creates");
+    // No file holds `review`: nothing answers to it until the agent has said it takes it.
+    let refused = core.peer_spawn_asked(from.id, on_skill("review"));
+    assert!(matches!(refused, Err(Error::Skill(_))), "{refused:?}");
     core.session_start(from.id, Auth::Subscription)
         .expect("starts");
     core.session_send(from.id, "hello").expect("sends");
-    turn(&mut bus, from.id).await;
-
-    // The agent lists `review`, and no file says whose it is to start.
-    let refused = core.peer_spawn_asked(from.id, on_skill("review"));
-    assert!(
-        matches!(&refused, Err(Error::Skill(reason)) if reason.contains("cannot tell")),
-        "{refused:?}"
-    );
-    core.session_send(from.id, "/review this").expect("sends");
     turn(&mut bus, from.id).await;
     let child = core
         .peer_spawn_asked(from.id, on_skill("review"))

@@ -101,9 +101,9 @@ impl Core {
     /// group, a worktree of each member on one new branch (`groups.rs`), each started from its
     /// own branch named `from` if asked; an existing `branch` is refused there. With `beside`,
     /// front ends are asked to show its session beside `from` once the task is made
-    /// (`put_beside`). With `skill`, its first message calls that skill, if `from` may hand it
-    /// on (`skill_to_start`); its agent is told the call without the line that says who wrote
-    /// it, which is recorded. Must be called from within a tokio runtime.
+    /// (`put_beside`). With `skill`, its first message calls that skill
+    /// (`skill_to_start`); its agent is told the call without the line that says who wrote it,
+    /// which is recorded. Must be called from within a tokio runtime.
     pub async fn peer_start_task(
         self: &Arc<Self>,
         from: i64,
@@ -120,7 +120,7 @@ impl Core {
         if asked.prompt.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
-        let skill = self.skill_to_start(&asking, asked.skill, asked.prompt)?;
+        let skill = self.skill_to_start(&asking, asked.skill)?;
         let project = self
             .store()
             .project_by_id(own.project_id)?

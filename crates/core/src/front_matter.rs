@@ -1,35 +1,21 @@
 //! Front matter: the `key: value` lines between the first two `---` lines of a Markdown file,
 //! as a skill's `SKILL.md` and Claude Code's memories have them.
 //!
-//! Read leniently and by hand, not as YAML: only a name, a description and whether a key is
-//! set are wanted, and a file whose front matter is missing or of another shape is still read,
-//! as having none.
+//! Read leniently and by hand, not as YAML: only a name and a description are wanted, and a
+//! file whose front matter is missing or of another shape is still read, as having none.
 
 /// The name and the description in a file's front matter. A value may be quoted, as YAML
 /// quotes it, or folded over indented lines after `>` or `|`.
 pub(crate) fn front_matter(text: &str) -> (Option<String>, String) {
-    let head = head_of(text);
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return (None, String::new());
+    }
+    let head: Vec<&str> = lines.take_while(|line| line.trim() != "---").collect();
     (
         value_of(&head, "name"),
         value_of(&head, "description").unwrap_or_default(),
     )
-}
-
-/// Whether a file's front matter sets `key` to `true`.
-pub(crate) fn is_set(text: &str, key: &str) -> bool {
-    let value = value_of(&head_of(text), key).unwrap_or_default();
-    // The first word alone: a comment may follow it.
-    let first = value.split_whitespace().next();
-    first.is_some_and(|word| word.eq_ignore_ascii_case("true"))
-}
-
-/// The lines of a file's front matter; none, if it has none.
-fn head_of(text: &str) -> Vec<&str> {
-    let mut lines = text.lines();
-    if lines.next().map(str::trim) != Some("---") {
-        return vec![];
-    }
-    lines.take_while(|line| line.trim() != "---").collect()
 }
 
 /// The value of `key` among front-matter `lines`, with the indented lines that continue it.
@@ -79,23 +65,6 @@ pub(crate) fn without_front_matter(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_key_is_set_only_by_true_in_the_front_matter() {
-        let says = |line: &str| format!("---\nname: a\n{line}\n---\n\nkept: true\n");
-        for set in [
-            "kept: true",
-            "kept: True",
-            "kept: \"true\"",
-            "kept: true # mine",
-        ] {
-            assert!(is_set(&says(set), "kept"), "{set}");
-        }
-        for unset in ["kept: false", "kept:", "other: true", ""] {
-            assert!(!is_set(&says(unset), "kept"), "{unset}");
-        }
-        assert!(!is_set("kept: true", "kept"));
-    }
 
     #[test]
     fn name_and_description_are_read_from_the_front_matter() {

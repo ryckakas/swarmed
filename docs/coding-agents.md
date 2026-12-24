@@ -1424,17 +1424,14 @@ is looked up where the agent that asks works: a skill kept in the repository has
 task's branch as well.
 
 A skill with `disable-model-invocation: true` in its `SKILL.md` is one Claude Code leaves to you to
-start, and so does Swarmed here. `skill`, or a prompt that begins with `/name`, is refused for such
-a one unless a message in the conversation of the session that asks has `/name` in it as a word of
-its own, as it has once you called it there. A message another session left there counts too, as it
-does for Claude Code. `skill` holds the skills and prompts built into Claude Code to the same,
-since Swarmed has no file of them to tell by.
+start. An agent can start a session on it all the same, so that a flow you started can put its
+steps in sessions of their own. `spawn_session` and `start_task` tell the agent to do so only when
+you or a skill it follows asks for it; Swarmed does not hold it to that.
 
 For a skill to be used later on, or by a session that already runs, there is only the text of the
 prompt or message. Claude Code refuses its agent a skill that is yours to start unless that text
 has `/name` in it as a word of its own, with no quotes, backticks or punctuation touching it.
-`spawn_session`, `start_task` and `send_message` tell the agent to write it so, and never to name
-one you did not ask for. In the middle of a text, that last part is only told, not enforced.
+`spawn_session`, `start_task` and `send_message` tell the agent to write it so.
 
 ### Skills that make their own worktree or branch
 

@@ -1066,7 +1066,7 @@ impl Core {
     /// supervision its own role holds if it holds one: an implementer a planner starts is not
     /// held in the planner's plan mode. Refused while as many open sessions work for `from` as
     /// the settings allow (`room_for_another`). With `skill`, its first message calls that
-    /// skill, if `from` may hand it on (`skill_to_start`).
+    /// skill (`skill_to_start`).
     ///
     /// With `beside`, front ends are asked to show it beside `from` (`put_beside`). An
     /// interactive helper is started apart (`helpers.rs`), and refused here.
@@ -1077,7 +1077,7 @@ impl Core {
                 "an interactive helper is started only through Swarmed's tool server",
             ));
         }
-        let skill = self.skill_to_start(&parent, asked.skill, asked.prompt)?;
+        let skill = self.skill_to_start(&parent, asked.skill)?;
         let child = self.spawn_beside(&parent, asked)?;
         let message = started_by(&calling(skill.as_deref(), asked.prompt), from);
         self.session_start(child.id, Auth::Subscription)?;

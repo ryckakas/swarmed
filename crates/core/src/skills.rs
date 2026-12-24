@@ -15,10 +15,9 @@
 //! `start_task`, and Swarmed makes the new session's message call it ([`calling`]). Told in the
 //! prompt instead, a skill the user keeps for themselves (`disable-model-invocation`) stopped
 //! the new session at its first step: Claude Code refuses its agent such a skill unless the
-//! message holds `/name` as a word of its own. That mark is the user's, so one is handed on
-//! only from a conversation that names it that way (`Core::skill_to_start`). For a skill used
-//! later on, or by a session that already runs, there is only the text: the tools that carry it
-//! tell the agent how to write the name (`toolserver.rs`).
+//! message holds `/name` as a word of its own. For a skill used later on, or by a session that
+//! already runs, there is only the text: the tools that carry it tell the agent how to write
+//! the name (`toolserver.rs`).
 //!
 //! Claude Code's skills and plugins are read from the files of an account (`accounts.rs`,
 //! `ClaudeDirs`): for a session on Claude Code, its own account's, so that a skill in an
@@ -31,16 +30,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::AgentEvent;
 use crate::agents::CLAUDE;
 use crate::commands::{self, CommandKind};
 use crate::error::{Error, Result};
-use crate::front_matter::{front_matter, is_set, without_front_matter};
+use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
-use crate::naming::command_called;
 use crate::own_config::{own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
-use crate::{Core, Session, rewind};
+use crate::{Core, Session};
 
 /// The file a skill is written in, inside its folder.
 const SKILL_FILE: &str = "SKILL.md";
@@ -54,8 +51,6 @@ pub(crate) const AGENTS: &str = "agents";
 /// and in the one the other agents read.
 pub(crate) const REPO_CLAUDE: &str = "repo-claude";
 pub(crate) const REPO_AGENTS: &str = "repo-agents";
-/// What a skill's front matter sets to keep it for the user: Claude Code's own key.
-const FOR_THE_USER: &str = "disable-model-invocation";
 /// How much of a skill's description goes into what an agent is told at the start.
 const TOLD_CHARS: usize = 220;
 /// How long a skill of Swarmed's own may be, in bytes.
@@ -84,12 +79,6 @@ pub struct Skill {
 #[serde(default)]
 struct Sharing {
     hidden: BTreeSet<String>,
-}
-
-/// Whether the user keeps `skill` for themselves. One that cannot be read is taken to be.
-fn is_for_the_user(skill: &Skill) -> bool {
-    std::fs::read_to_string(skill.folder.join(SKILL_FILE))
-        .map_or(true, |text| is_set(&text, FOR_THE_USER))
 }
 
 /// `prompt` as a message that calls `skill` with it, or as it is without one. The call leads:
@@ -528,57 +517,32 @@ impl Core {
     }
 
     /// The skill session `from`'s agent asked to start another session on, by its name without
-    /// a slash; `None` if it asked for none, only for `prompt`.
+    /// a slash; `None` if it asked for none.
     ///
-    /// Refused when nothing answers to the name, so that a slip is told to the agent that made
-    /// it rather than leave the new session with nothing to do. A skill the user keeps for
-    /// themselves is refused too unless a message in `from`'s own conversation names it as
-    /// `/name`, a word of its own, as Claude Code asks of it before its agent may run one: an
-    /// agent starts through another session only what it could start itself. So is one Swarmed
-    /// has no file of, such as those built into Claude Code: whose it is cannot be told.
-    ///
-    /// A `prompt` that begins with a call starts a skill as well, so one the user keeps is held
-    /// to the same there. Any other call in it goes as the text it is, even one nothing answers
-    /// to: it may be no call at all.
+    /// Refused when nothing answers to the name where `from` works, so that a slip is told to
+    /// the agent that made it rather than leave the new session with nothing to do. One the
+    /// user keeps for themselves is not: a flow they started may go on in sessions of their
+    /// own, on skills they never called by name.
     pub(crate) fn skill_to_start(
         &self,
         from: &Session,
         asked: Option<&str>,
-        prompt: &str,
     ) -> Result<Option<String>> {
         let name = asked.map_or_default(str::trim);
         let name = name.strip_prefix('/').unwrap_or(name);
         if name.is_empty() {
-            return self.may_begin_with(from, prompt).map(|()| None);
+            return Ok(None);
         }
-        let answering = self.answering_in(from, name)?;
+        let worktree = self.task_of(from)?.worktree_path;
+        let on = (Some(from.agent.as_str()), Some(worktree.as_path()));
+        let answering = self.paths.answering(on, name, &self.claude_dirs_of(from));
         if answering.is_empty() && !self.has_command(from.id, name)? {
             return Err(Error::Skill(format!(
                 "there is no skill called `{name}` here; `skill` takes a skill's name alone, \
                  and anything else belongs in the prompt"
             )));
         }
-        if answering.is_empty() || answering.iter().any(is_for_the_user) {
-            self.user_called(from.id, name)?;
-        }
         Ok(Some(name.to_string()))
-    }
-
-    /// Refuses a `prompt` of session `from`'s agent that begins by calling a skill the user keeps
-    /// for themselves, unless a message in `from`'s conversation calls it.
-    fn may_begin_with(&self, from: &Session, prompt: &str) -> Result<()> {
-        let called = command_called(prompt).map_or("", |(name, _)| name);
-        if self.answering_in(from, called)?.iter().any(is_for_the_user) {
-            self.user_called(from.id, called)?;
-        }
-        Ok(())
-    }
-
-    /// The skills that answer to `/name` where session `from` works, on its agent.
-    fn answering_in(&self, from: &Session, name: &str) -> Result<Vec<Skill>> {
-        let worktree = self.task_of(from)?.worktree_path;
-        let on = (Some(from.agent.as_str()), Some(worktree.as_path()));
-        Ok(self.paths.answering(on, name, &self.claude_dirs_of(from)))
     }
 
     /// Whether session `id`'s agent said it takes `/name` as a message: a skill, a command of
@@ -586,31 +550,6 @@ impl Core {
     fn has_command(&self, id: i64, name: &str) -> Result<bool> {
         let mut commands = self.slash_commands(Some(id))?.into_iter();
         Ok(commands.any(|command| command.name == name && command.kind == CommandKind::Prompt))
-    }
-
-    /// Refuses the skill `name`, which is the user's to start or may be, unless a message in
-    /// session `id`'s conversation calls it.
-    fn user_called(&self, id: i64, name: &str) -> Result<()> {
-        if self.names_skill(id, name)? {
-            return Ok(());
-        }
-        Err(Error::Skill(format!(
-            "the skill `{name}` is the user's to start, or Swarmed cannot tell that it is not, \
-             and no message in your conversation calls it; ask them to write /{name} to you, or \
-             say in the prompt what is to be done, without the skill"
-        )))
-    }
-
-    /// Whether a message in session `id`'s conversation, as it counts now, has `/name` in it
-    /// as a word of its own.
-    fn names_skill(&self, id: i64, name: &str) -> Result<bool> {
-        let events = self.session_events(id)?;
-        let call = format!("/{name}");
-        let named = rewind::counted(&events).any(|event| match event {
-            AgentEvent::UserMessage { text, .. } => text.split_whitespace().any(|w| w == call),
-            _ => false,
-        });
-        Ok(named)
     }
 
     /// A skill as it is handed to the agent of `session`, which works in `worktree` and asked

@@ -279,10 +279,12 @@ fn interactive_argument() -> Value {
 ///
 /// Claude Code refuses its agent a skill marked `disable-model-invocation` unless a message
 /// holds `/name` as a word of its own: in backticks, or with a comma after it, it does not
-/// count. The mark is the user's, so an agent is told to leave alone what they did not ask for.
+/// count. The mark is the user's, so an agent is told when to name one: a flow they started may
+/// go on in other sessions, on skills they never called by name.
 const NAMING_A_SKILL: &str = "Write a skill it is to use as /name, a word of its own with no \
     quotes, backticks or punctuation touching it: Claude Code lets it run a skill the user keeps \
-    for themselves only then. Never name such a skill the user did not ask for.";
+    for themselves only then. Name such a skill only when the user or a skill you follow asks \
+    for it.";
 
 /// What a session an agent starts is told to do, as `spawn_session` and `start_task` take it.
 fn prompt_argument() -> Value {
@@ -302,8 +304,8 @@ fn skill_argument() -> Value {
         "type": "string",
         "description": "A skill the new session is to start on, by its name alone, such as \
             code-review. It is called for that session, with your prompt as what is asked of \
-            it. One the user keeps for themselves goes only if they called it in your \
-            conversation, as /name. A new task has the repository's own skills as its branch \
+            it, one the user keeps for themselves too: name such a one only when the user or a \
+            skill you follow asks for it. A new task has the repository's own skills as its branch \
             has them.",
     })
 }

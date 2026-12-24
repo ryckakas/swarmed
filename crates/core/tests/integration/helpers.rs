@@ -632,16 +632,6 @@ async fn a_helper_has_no_role_and_starts_on_no_skill() {
     let refused = ask(&core, parent.id, "spawn_session", arguments).await;
     let refusal = refused["text"].as_str().expect("words");
     assert!(refusal.contains("leave `skill` out"), "{refusal}");
-    // Its prompt starts none the user keeps for themselves either.
-    let root = fx.paths.claude_config.parent().expect("a folder");
-    let kept = root.join(".claude/skills/wayfinder");
-    std::fs::create_dir_all(&kept).expect("dir");
-    let text = "---\nname: wayfinder\ndisable-model-invocation: true\n---\n\nMap.\n";
-    std::fs::write(kept.join("SKILL.md"), text).expect("writes");
-    let arguments = json!({ "prompt": "/wayfinder ticket 5", "interactive": true });
-    let refused = ask(&core, parent.id, "spawn_session", arguments).await;
-    let refusal = refused["text"].as_str().expect("words");
-    assert!(refusal.contains("the user's to start"), "{refusal}");
 }
 
 #[tokio::test]
