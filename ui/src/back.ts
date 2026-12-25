@@ -21,6 +21,9 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 // leave the page instead of closing it. And a layer that stayed open when Back asked is asked only
 // once: pressed again before any touch, Back can go past it. A layer therefore stays only while it
 // must, and never to ask whether the user is sure.
+//
+// Nor has the page a say in a Back pressed in the few milliseconds in which it is on its way back
+// by itself, after a tap on a conversation's arrow: that is a second step, and leaves the page.
 
 /** Something open that Back closes. */
 export interface Layer {

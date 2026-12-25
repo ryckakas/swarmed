@@ -17,9 +17,9 @@ How to build, check and install it is in
   commands, the page for people who find the app, and the app's own changelog. An app for iOS would
   go beside the Android one, into `phone/ios/`.
 
-- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen and
-  the app shows at any width (`always` in `ui/src/phoneScreens.ts`). Their rules are in
-  [The UI](ui.md#the-phone-screens).
+- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen. The
+  app is to show them at any width: `always` in `ui/src/phoneScreens.ts` is for that, and nothing
+  passes it yet. Their rules are in [The UI](ui.md#the-phone-screens).
 
 The change that adds one of these describes it here: `crates/protocol`, what the app and Swarmed say
 to each other; and `crates/phone`, the app's side of it.
