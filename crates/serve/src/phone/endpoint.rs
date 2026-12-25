@@ -3,9 +3,9 @@
 //! It starts from iroh's `Minimal` preset, which has no relays and no address lookup of its own,
 //! and never from `N0`, which publishes where an endpoint is to n0's DNS. What leaves the machine
 //! by itself is then only this: a connection to the relays it is given (HTTPS, and address
-//! discovery on UDP port 7842), and the look-up of their names. A connection begins at a relay, and
-//! a call straight to the port gets no answer (`serving.rs`); direct paths open later, inside the
-//! connection. On top of that it leaves out what iroh does by default:
+//! discovery on UDP port 7842), and the look-up of their names. A connection begins at a relay:
+//! what the port tells whoever finds it is in `serving.rs`. On top of that it leaves out what iroh
+//! does by default:
 //!
 //! - **Port mapping,** which asks the router to open a port. It is not in the build either.
 //! - **The captive portal check,** a plain HTTP request to a relay. The probes over HTTPS stay:
@@ -66,7 +66,8 @@ pub(crate) struct Limits {
     pub(crate) strangers: usize,
     /// Places a paired phone has of its own, on top of those.
     pub(crate) named: usize,
-    /// How long a caller has, from its first packet, to finish its handshake.
+    /// How long a stranger has, from its first packet, to finish its handshake. A caller in a place
+    /// of a paired phone has all of `meeting` for it.
     pub(crate) handshake: Duration,
     /// How long a caller has, from its first packet, for all of the first messages.
     pub(crate) meeting: Duration,

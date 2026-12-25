@@ -6,8 +6,9 @@
 //!   caller never finishes its handshake, so it gets no answer, is not marked as seen, and has no
 //!   more than a caller's place until its time is over.
 //! - **One time limit for all of it** (`Limits::meeting`), from the first packet: who is slow, or
-//!   says nothing, is gone after it. The handshake has a shorter one of its own, since until it is
-//!   through nobody has proven anything.
+//!   says nothing, is gone after it. A stranger's handshake has a shorter one of its own, since
+//!   until it is through nobody has proven anything, and strangers share few places
+//!   (`places.rs`).
 //! - **A phone is kept before it is welcomed,** and looked up once more then: revoked at any
 //!   moment after that, it is cut off with the others (`serving.rs`), and revoked just before, it
 //!   is found out here.
@@ -29,7 +30,7 @@ use super::serving::Host;
 /// Meets who is calling, and stays with a phone that got in until its connection has ended.
 pub(super) async fn meet(host: Arc<Host>, accepting: Accepting, place: Place) {
     let until = Instant::now() + host.limits.meeting;
-    let Ok(Ok(connection)) = timeout(host.limits.handshake, accepting).await else {
+    let Ok(Ok(connection)) = timeout(place.handshake, accepting).await else {
         return;
     };
     let met = timeout_at(until, host.met(&connection)).await;
