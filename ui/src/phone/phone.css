@@ -82,6 +82,77 @@
     flex: none;
 }
 
+/*
+ * That the Mac cannot be reached, and then that it is back (LinkLine.tsx), one laid over the other,
+ * so that the room is the same for both.
+ */
+
+.phone-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--pollen) 55%, var(--line));
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--text);
+}
+
+.phone-link[data-says="back"] {
+    border-color: var(--line);
+}
+
+/* Not taken out of the page: a screen reader is only told what comes into a room that is there. */
+.phone-link[data-says="nothing"] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.phone-link-said {
+    flex: 1 1 min(100%, 10rem);
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.phone-link-said > *,
+.phone-link-try > * {
+    grid-area: 1 / 1;
+}
+
+.phone-link-try {
+    flex: none;
+    display: grid;
+    justify-items: center;
+    align-items: center;
+}
+
+/* Both words keep their room in it: it is as wide while it tries. */
+.phone-link-try[data-trying="false"] > :last-child,
+.phone-link-try[data-trying="true"] > :first-child,
+.phone-link[data-says="back"] :is(.phone-link-away, .phone-link-try) {
+    visibility: hidden;
+}
+
+.phone-link-try[data-trying="true"] > :last-child {
+    animation: phone-link-trying 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes phone-link-trying {
+    from {
+        opacity: 0.45;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .phone-link-try[data-trying="true"] > :last-child {
+        animation: none;
+    }
+}
+
 /* The height it never gives to what is above it: lower than that, only what is typed has room. */
 .phone-stage {
     position: relative;

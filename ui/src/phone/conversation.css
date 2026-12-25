@@ -299,6 +299,11 @@
         padding-block: var(--space-1);
     }
 
+    /* The line at the top of the screen says it, close by, and the request has this one's room. */
+    .phone-dock .request-off {
+        display: none;
+    }
+
     /* Its padding alone would take the room the setup needs. */
     .phone-conversation .setup-panel ~ .facts-wrap {
         padding-block: 0;

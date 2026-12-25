@@ -4,9 +4,17 @@ import { AppContextChips } from "../components/AppContexts";
 import { FileChips } from "../components/FileChips";
 import { fitHeight, useFitOnResize } from "../components/fitHeight";
 import { MessageQueue } from "../components/MessageQueue";
+import { NeedsHost, WhyOff } from "../components/NeedsHost";
 import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
+import { useStore } from "../store";
 import { useWords } from "../useWords";
+
+interface Props {
+    session: Session;
+    /** Whether something the agent asks is docked over it (`Dock`), which says itself why it is off. */
+    asked: boolean;
+}
 
 /**
  * The message box under a conversation: what waits in the queue, then a box as high as what is
@@ -16,16 +24,28 @@ import { useWords } from "../useWords";
  * The keyboard comes only when the box is touched: nothing here focuses it as the agent's state
  * changes, unlike the desktop's (`Composer`), and no button takes the focus from it, so the
  * keyboard stays until the user puts it away.
+ *
+ * Why nothing can be sent for now stands over the first thing it turns off, the queue or the box,
+ * and under none: its words come and go by themselves, and would move what is over them just as it
+ * can be pressed again.
  */
-export function MessageBox({ session }: { session: Session }) {
+export function MessageBox({ session, asked }: Props) {
     const input = useRef<HTMLTextAreaElement>(null);
     const box = useMessageBox(session, input);
     const { draft, edit, leftToMac } = box;
     const { files, images } = draft;
+    const queued = useStore((state) => (state.queues[session.id]?.length ?? 0) > 0);
+    const whyOff = asked ? null : (
+        <WhyOff className="phone-box-note">
+            You can send when the Mac can be reached.
+            <span className="phone-box-note-more"> What you write stays here.</span>
+        </WhyOff>
+    );
     return (
         <>
             {/* Beside the box, not in one part with it: this gives way, the box never does. */}
             <div className="phone-above">
+                {queued && whyOff}
                 <PlanRevisionNotice sessionId={session.id} input={input} />
                 <MessageQueue
                     sessionId={session.id}
@@ -36,6 +56,7 @@ export function MessageBox({ session }: { session: Session }) {
             </div>
             <div className="composer phone-composer">
                 <div className="composer-box phone-box">
+                    {!queued && whyOff}
                     {leftToMac !== null && (
                         <p className="phone-box-note" role="status">
                             <span className="mono">/{leftToMac}</span> is in Swarmed on the Mac.
@@ -137,32 +158,34 @@ function Acts({ box }: { box: Box }) {
                     Use
                 </button>
             )}
-            {stop && (
+            <NeedsHost>
+                {stop && (
+                    <button
+                        type="button"
+                        className="round-button"
+                        aria-label="Stop"
+                        onMouseDown={keepFocus}
+                        onClick={stop}
+                    >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <rect x="4.5" y="4.5" width="7" height="7" rx="1" />
+                        </svg>
+                    </button>
+                )}
                 <button
                     type="button"
-                    className="round-button"
-                    aria-label="Stop"
+                    className="round-button round-button-send"
+                    aria-label={queues ? "Queue this message" : "Send"}
+                    disabled={!canSend || leftToMac !== null}
                     onMouseDown={keepFocus}
-                    onClick={stop}
+                    data-alone={stop !== undefined && !canSend}
+                    onClick={() => box.send()}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <rect x="4.5" y="4.5" width="7" height="7" rx="1" />
+                        <path d="M8 12.5v-9M4 7.5l4-4 4 4" />
                     </svg>
                 </button>
-            )}
-            <button
-                type="button"
-                className="round-button round-button-send"
-                aria-label={queues ? "Queue this message" : "Send"}
-                disabled={!canSend || leftToMac !== null}
-                onMouseDown={keepFocus}
-                data-alone={stop !== undefined && !canSend}
-                onClick={() => box.send()}
-            >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M8 12.5v-9M4 7.5l4-4 4 4" />
-                </svg>
-            </button>
+            </NeedsHost>
         </div>
     );
 }

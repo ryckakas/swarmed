@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useState } from "react";
 import { LoadError, Splash } from "../App";
 import type { Session } from "../api/types";
 import { BackLayers, historyOf, Layers, useClosedByBack } from "../back";
+import { HostAway } from "../components/NeedsHost";
 import {
     Covered,
     Covering,
@@ -16,6 +17,7 @@ import { findSession } from "../tree";
 import { useAppearance } from "../useAppearance";
 import { useSnoozeWakes } from "../useSnoozeWakes";
 import { Conversation } from "./Conversation";
+import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
 import { SheetRoom } from "./Sheet";
 import { Top } from "./Top";
@@ -49,6 +51,7 @@ export function PhoneScreens({ always }: Props) {
     useSnoozeWakes();
     const load = useStore((state) => state.load);
     const room = useVisibleRoom();
+    const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);
     const [over, setOver] = useState(NOTHING);
     const cover = useCallback((by: LiesOver) => {
@@ -57,29 +60,31 @@ export function PhoneScreens({ always }: Props) {
     }, []);
     return (
         <Touch value={true}>
-            <BackLayers value={pageLayers}>
-                <SheetRoom value={into}>
-                    <Covering value={cover}>
-                        <FullWindowOffered value={!always}>
-                            <div className="phone" data-touch="" style={room}>
-                                <Covered value={over.length > 0}>
-                                    {/* Never for a dialog: it is drawn in here, and keeps the rest out
+            <HostAway value={line.says === "away"}>
+                <BackLayers value={pageLayers}>
+                    <SheetRoom value={into}>
+                        <Covering value={cover}>
+                            <FullWindowOffered value={!always}>
+                                <div className="phone" data-touch="" style={room}>
+                                    <Covered value={over.length > 0}>
+                                        {/* Never for a dialog: it is drawn in here, and keeps the rest out
                                         of reach by itself. */}
-                                    <div className="phone-under" inert={over.includes("sheet")}>
-                                        <Top />
-                                        {load === "loading" && <Splash />}
-                                        {load === "ready" && <Stage />}
-                                        {typeof load === "object" && (
-                                            <LoadError message={load.error} />
-                                        )}
-                                    </div>
-                                </Covered>
-                                <div ref={setInto} className="phone-sheets" />
-                            </div>
-                        </FullWindowOffered>
-                    </Covering>
-                </SheetRoom>
-            </BackLayers>
+                                        <div className="phone-under" inert={over.includes("sheet")}>
+                                            <Top line={line} />
+                                            {load === "loading" && <Splash />}
+                                            {load === "ready" && <Stage />}
+                                            {typeof load === "object" && (
+                                                <LoadError message={load.error} />
+                                            )}
+                                        </div>
+                                    </Covered>
+                                    <div ref={setInto} className="phone-sheets" />
+                                </div>
+                            </FullWindowOffered>
+                        </Covering>
+                    </SheetRoom>
+                </BackLayers>
+            </HostAway>
         </Touch>
     );
 }

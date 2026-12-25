@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent } from "../api/types";
 import { useStore } from "../store";
+import { useEventsLagged } from "../useEventsLagged";
 import type { Asked } from "./waiting";
 
 /** The reads under way of what sessions ask, which every other read waits for. */
@@ -60,12 +61,16 @@ export function keptAfter(
     return { last: stored, failed: false };
 }
 
-/** What is known of what a session waits on: the last a card kept, until it is read again. */
-export function askedNow(stored: AgentEvent[] | undefined, kept: Kept): Asked {
-    if (stored === undefined && kept.failed) {
+/**
+ * What is known of what a session waits on: the last a card kept, until it is read again. One that
+ * failed is told in its place, but not while the link is down (`up`): that is told already, and what
+ * was loaded stays.
+ */
+export function askedNow(stored: AgentEvent[] | undefined, kept: Kept, up: boolean): Asked {
+    const events = stored ?? kept.last;
+    if (stored === undefined && kept.failed && (up || events === undefined)) {
         return { state: "failed" };
     }
-    const events = stored ?? kept.last;
     return events === undefined ? { state: "reading" } : { state: "read", events };
 }
 
@@ -77,7 +82,7 @@ export function askedNow(stored: AgentEvent[] | undefined, kept: Kept): Asked {
  * shows none of the rest; or the conversation's, where that was opened. The store keeps either in
  * step once it is read, and forgets both with each new link to the host: until they are read again,
  * the card goes by the last it had, so that a request does not go and come under a finger
- * (`keptAfter`). A new link also has it try again what could not be read.
+ * (`keptAfter`). What could not be read is tried again then, and once the link is up.
  */
 export function useAsked(sessionId: number, when: "first" | "later" | null): Asking {
     const stored = useStore((state) =>
@@ -106,9 +111,13 @@ export function useAsked(sessionId: number, when: "first" | "later" | null): Ask
             current = false;
         };
     }, [missing, sessionId, when, followAsked]);
-    useEffect(() => {
-        const listening = api.onEventsLagged(readAgain);
-        return () => void listening.then((stop) => stop());
-    }, [readAgain]);
-    return { asked: askedNow(stored, kept), readAgain };
+    useEventsLagged(readAgain);
+    const up = useStore((state) => state.link.up);
+    // Before it is painted, or what failed would be told for a moment as the link is up.
+    useLayoutEffect(() => {
+        if (up) {
+            readAgain();
+        }
+    }, [up, readAgain]);
+    return { asked: askedNow(stored, kept, up), readAgain };
 }

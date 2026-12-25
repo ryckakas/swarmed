@@ -131,5 +131,8 @@ function readBy(box: HTMLElement): number {
     const from = firstSaid(text.textContent ?? "");
     line.setStart(text, from);
     line.setEnd(text, from + 1);
-    return line.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop;
+    // Why nothing can be pressed (`WhyOff`) comes and goes by itself, and moves no button with it.
+    const off = box.querySelector<HTMLElement>(".request-off")?.offsetHeight ?? 0;
+    const top = box.getBoundingClientRect().top;
+    return line.getBoundingClientRect().bottom - top + box.scrollTop - off;
 }

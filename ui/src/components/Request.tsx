@@ -1,7 +1,9 @@
 import { type ReactNode, type SyntheticEvent, useLayoutEffect, useRef } from "react";
 import { isOpenRequest, type RequestItem } from "../pending";
 import { type Finger, lifted, pressMeant, pressTold, wentDown } from "../safePress";
+import { useStore } from "../store";
 import { ConfigProposal } from "./ConfigProposal";
+import { NeedsHost, WhyOff } from "./NeedsHost";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { SiteAsked } from "./SiteAsked";
@@ -15,12 +17,36 @@ interface Props {
 /**
  * One request of a conversation, wherever it stands: in the transcript, or docked above the
  * message box on the phone screens. Under a finger it takes no press in its first moment
- * (`SafePresses`); with a pointer it acts at once, as it always did.
+ * (`SafePresses`), nor while the Mac cannot be reached, and says so; with a pointer it acts at once,
+ * as it always did.
  */
 export function Request({ item, sessionId }: Props) {
     const guarded = useTouch() && isOpenRequest(item);
     const drawn = <Drawn item={item} sessionId={sessionId} />;
-    return guarded ? <SafePresses key={item.requestId}>{drawn}</SafePresses> : drawn;
+    return guarded ? (
+        <Guarded key={item.requestId} sessionId={sessionId}>
+            {drawn}
+        </Guarded>
+    ) : (
+        drawn
+    );
+}
+
+/**
+ * What can be pressed only once what its session asks was read over the link there is now: until
+ * then it is what was asked before the last one was lost, and may have been answered elsewhere since.
+ */
+function Guarded({ sessionId, children }: { sessionId: number; children: ReactNode }) {
+    const off = useStore(
+        ({ link, events, asked }) =>
+            !link.up || (events[sessionId] === undefined && asked[sessionId] === undefined),
+    );
+    return (
+        <SafePresses off={off}>
+            <WhyOff className="request-off">You can answer when the Mac can be reached.</WhyOff>
+            <NeedsHost off={off}>{children}</NeedsHost>
+        </SafePresses>
+    );
 }
 
 function Drawn({ item, sessionId }: Props) {
@@ -71,21 +97,22 @@ function Drawn({ item, sessionId }: Props) {
  * itself, or takes the place of the one just answered, and may do so under a finger that is
  * already on its way down to something else. Its key is the request's, so each starts anew. So does
  * one that was drawn all along, each time what lay over it is gone (`Covered`): a conversation that
- * closes by itself bares the list under a finger on its way to the conversation's own buttons.
+ * closes by itself bares the list under a finger on its way to the conversation's own buttons. And
+ * so does one that was `off`, as what was missed meanwhile comes in just then and can move it.
  * Nothing is disabled meanwhile, which would redraw the buttons a moment later: they only fade
  * in (`touch.css`).
  */
-export function SafePresses({ children }: { children: ReactNode }) {
+export function SafePresses({ off = false, children }: { off?: boolean; children: ReactNode }) {
     const since = useRef(Number.POSITIVE_INFINITY);
     const fingers = useRef<Finger[]>([]);
     const covered = useCovered();
     // In the very commit that puts it within reach again, before a press can land on it. Not as it
     // is covered: what lies over it may be a dialog it opened itself, whose presses pass through here.
     useLayoutEffect(() => {
-        if (!covered) {
+        if (!(covered || off)) {
             since.current = performance.now();
         }
-    }, [covered]);
+    }, [covered, off]);
     useLayoutEffect(() => {
         // Heard on the whole page: a finger is lifted wherever it has gone since.
         const up = (event: PointerEvent) => {

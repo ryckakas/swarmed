@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { Session } from "../api/types";
 import { placeName } from "../chats";
 import { HighlightWords } from "../components/Highlight";
+import { NeedsHost } from "../components/NeedsHost";
 import { useElsewhere } from "../components/OnTheMac";
 import { Skeleton } from "../components/Skeleton";
 import { StatusMark } from "../components/StatusMark";
@@ -159,9 +160,11 @@ function CardBody({ shows, session, onReadAgain }: BodyProps) {
             return (
                 <Said
                     act={
-                        <button type="button" className="button" onClick={onReadAgain}>
-                            Try again
-                        </button>
+                        <NeedsHost>
+                            <button type="button" className="button" onClick={onReadAgain}>
+                                Try again
+                            </button>
+                        </NeedsHost>
                     }
                 >
                     What it says could not be read.

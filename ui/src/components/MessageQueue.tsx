@@ -27,6 +27,7 @@ import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
 import { watchedSaid } from "../watches";
 import { FileChips } from "./FileChips";
+import { NeedsHost } from "./NeedsHost";
 import { SaidText } from "./SaidText";
 import { useTouch } from "./touch";
 
@@ -92,13 +93,15 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
             <div className="queue-head">
                 <span>{queueHeading(queue, busy, edits, words)}</span>
                 {!busy && (
-                    <button
-                        type="button"
-                        className="changes-refresh"
-                        onClick={() => api.sessionSendQueued(sessionId).catch(report)}
-                    >
-                        Send the next one now
-                    </button>
+                    <NeedsHost>
+                        <button
+                            type="button"
+                            className="changes-refresh"
+                            onClick={() => api.sessionSendQueued(sessionId).catch(report)}
+                        >
+                            Send the next one now
+                        </button>
+                    </NeedsHost>
                 )}
             </div>
             <ol className="queue-list">
@@ -288,33 +291,35 @@ function TouchRow(props: RowProps & { text: string; files: string[] }) {
                 <FileChips files={files} sessionId={sessionId} />
             </div>
             <div className="queue-acts">
-                {message.pull_fix ? (
-                    <button type="button" className="button" onClick={() => onSave(TAKEN_OUT)}>
-                        Remove
-                    </button>
-                ) : (
+                <NeedsHost>
+                    {message.pull_fix ? (
+                        <button type="button" className="button" onClick={() => onSave(TAKEN_OUT)}>
+                            Remove
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            className="button"
+                            disabled={taking || leaving}
+                            onClick={takeItBack}
+                        >
+                            Take back
+                        </button>
+                    )}
+                    {onTellNow && (
+                        <button type="button" className="button" onClick={onTellNow}>
+                            Tell now
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="button"
-                        disabled={taking || leaving}
-                        onClick={takeItBack}
+                        aria-label={sendNowLabel}
+                        onClick={onSendNow}
                     >
-                        Take back
+                        {busy ? "Stop and send" : "Send now"}
                     </button>
-                )}
-                {onTellNow && (
-                    <button type="button" className="button" onClick={onTellNow}>
-                        Tell now
-                    </button>
-                )}
-                <button
-                    type="button"
-                    className="button"
-                    aria-label={sendNowLabel}
-                    onClick={onSendNow}
-                >
-                    {busy ? "Stop and send" : "Send now"}
-                </button>
+                </NeedsHost>
             </div>
         </div>
     );

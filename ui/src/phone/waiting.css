@@ -266,6 +266,11 @@
     .phone-card .phone-dock-among {
         min-height: 48px;
     }
+
+    /* As in a conversation: the line at the top of the screen says it, close by. */
+    .phone-card .request-off {
+        display: none;
+    }
 }
 
 @container phone-waiting (height < 420px) and (width >= 480px) {
