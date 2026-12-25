@@ -1,0 +1,40 @@
+# The phone app
+
+[← Back to README](../../README.md)
+
+Swarmed's own app for a phone, Android first. It is not released: what people who find it are told
+is in [phone/README.md](../../phone/README.md). These are the rules a change to it keeps to.
+
+How to build, check and install it is in
+[Building, running and checking](commands.md#the-phone-app). The bar for Kotlin, and how Gradle is
+pinned, is in [Lints, dependencies and CI](lints-and-ci.md#kotlin).
+
+## Folders
+
+- **`phone/android/`** is the Android app: a Gradle project in Kotlin, its screens drawn with
+  Jetpack Compose.
+- **`phone/`** itself holds what is not Android's alone: the scripts behind the `pnpm phone:…`
+  commands, the page for people who find the app, and the app's own changelog. An app for iOS would
+  go beside the Android one, into `phone/ios/`.
+
+The change that adds one of these describes it here: `crates/protocol`, what the app and Swarmed say
+to each other; `crates/phone`, the app's side of it; and `ui/src/phone/`, the screens for a phone.
+
+## Rules
+
+- **An agent only ever makes test builds.** The real app is built and signed by the maintainer, and
+  an agent never touches its key.
+- **What only the app's user would notice goes into `phone/CHANGELOG.md`**, not into
+  `CHANGELOG.md`, which becomes the notes of a release that has no app in it.
+- **The app stays out of `README.md` and `docs/features.md`** until it is out.
+
+## Words
+
+Use these in code, pages and messages, and no others for the same thing.
+
+- **Phone app**: Swarmed's own app for a phone. Not "mobile app": the docs use that for the apps
+  agents build on a task's emulator. Its Kotlin part is not a "shell" either: here that word means
+  terminals.
+- **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
+  `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
+  installs beside the real app and can never replace it.
