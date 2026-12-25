@@ -206,8 +206,8 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   the files it builds: a SHA-256 over all their names and contents (`ui/src/fingerprint.ts`). The
   app and the command each embed it with the rest of `ui/dist`, so both say the same value for the
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
-  embeds it and again at each read. The server reads it once, as it starts listening
-  (`Assets::fingerprint`), and `GET /api` says it as `ui`.
+  embeds it. The server reads it once, as it starts listening (`Assets::fingerprint`), and
+  `GET /api` says it as `ui`.
 - **Compressed when the request takes it** (`compress.rs`, which says the rest). The UI's files
   and the answers to calls go in gzip to a request whose `Accept-Encoding` takes it, unless they
   are small or of a type that is compressed already. A file of the UI is compressed once and kept.
