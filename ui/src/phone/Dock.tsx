@@ -14,6 +14,8 @@ interface Props {
     /** What the agent asks and nobody has answered yet, the oldest first. */
     requests: RequestItem[];
     sessionId: number;
+    /** Whether it stands on a card, and not in the conversation (`Request`). */
+    onCard?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ interface Props {
  * takes only a part of the screen, so that what led to it can still be read above, and scrolls
  * inside with its buttons in view, where there is room for them (`buttonsHeld`).
  */
-export function Dock({ requests, sessionId }: Props) {
+export function Dock({ requests, sessionId, onCard = false }: Props) {
     const words = useWords();
     const [chosen, setChosen] = useState<string | null>(null);
     const body = useRef<HTMLDivElement>(null);
@@ -46,7 +48,12 @@ export function Dock({ requests, sessionId }: Props) {
                 </div>
             )}
             <div className="phone-dock-body" ref={body}>
-                <Request key={request.requestId} item={request} sessionId={sessionId} />
+                <Request
+                    key={request.requestId}
+                    item={request}
+                    sessionId={sessionId}
+                    onCard={onCard}
+                />
             </div>
         </section>
     );

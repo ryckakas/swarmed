@@ -30,6 +30,7 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { KeyLine } from "./KeyLine";
+import { NeedsHost, useHostOff } from "./NeedsHost";
 import { Pill } from "./Pill";
 import { useTouch } from "./touch";
 import { useAnswer } from "./useAnswer";
@@ -113,13 +114,15 @@ function useKeysOnArrival(sessionId: number, byCommand: boolean) {
  * What the agent asks the user, to be answered where it stands: a card in three bands, its
  * head saying who asks with the questions as steps, the question on screen with its options
  * under the ones settled already, and the buttons with the keys. A number chooses an option,
- * the arrows move, Enter confirms, and so does a click.
+ * the arrows move, Enter confirms, and so does a click. While the Mac cannot be reached all of it
+ * is off but the user's own answer, which can be written on (`NeedsHost`).
  */
 export function QuestionPrompt(props: Props) {
     const words = useWords();
     const { questions, command, sessionId } = props;
     const answering = useAnswering(props);
     const { asking, sent, send, take } = answering;
+    const off = useHostOff();
     // Whether the user's own answer is being typed in, where Enter sends once all is settled.
     const [typing, setTyping] = useState(false);
     const own = useRef<HTMLInputElement>(null);
@@ -131,6 +134,7 @@ export function QuestionPrompt(props: Props) {
             event.target !== event.currentTarget && event.target instanceof HTMLButtonElement;
         if (
             sent ||
+            off ||
             event.target === own.current ||
             event.metaKey ||
             event.ctrlKey ||
@@ -174,10 +178,16 @@ export function QuestionPrompt(props: Props) {
                     {words.status.waiting[0]}
                 </Pill>
                 <span className="question-from">{from}</span>
-                {questions.length > 1 && <Steps questions={questions} answering={answering} />}
+                {questions.length > 1 && (
+                    <NeedsHost>
+                        <Steps questions={questions} answering={answering} />
+                    </NeedsHost>
+                )}
             </div>
             <div className="question-body">
-                <SettledLines questions={questions} answering={answering} />
+                <NeedsHost>
+                    <SettledLines questions={questions} answering={answering} />
+                </NeedsHost>
                 <div className="question-title">
                     <p className="question-ask">{question.question}</p>
                     <span className="question-pick">
@@ -192,7 +202,9 @@ export function QuestionPrompt(props: Props) {
                     onTyping={setTyping}
                 />
             </div>
-            <Foot questions={questions} answering={answering} typing={typing} />
+            <NeedsHost>
+                <Foot questions={questions} answering={answering} typing={typing} />
+            </NeedsHost>
         </section>
     );
 }
@@ -307,33 +319,35 @@ function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
                 </p>
             )}
             <div className="question-options">
-                {question.options.map((option, place) => (
-                    <button
-                        key={option.label}
-                        type="button"
-                        className="question-option"
-                        aria-pressed={picked.chosen.includes(place)}
-                        data-on={asking.row === place}
-                        onClick={() => take(choose(questions, asking, place))}
-                        disabled={sent}
-                        tabIndex={-1}
-                    >
-                        <span
-                            className="question-mark"
-                            data-multi={question.multi}
-                            aria-hidden="true"
+                <NeedsHost>
+                    {question.options.map((option, place) => (
+                        <button
+                            key={option.label}
+                            type="button"
+                            className="question-option"
+                            aria-pressed={picked.chosen.includes(place)}
+                            data-on={asking.row === place}
+                            onClick={() => take(choose(questions, asking, place))}
+                            disabled={sent}
+                            tabIndex={-1}
                         >
-                            {question.multi && <Tick className="question-mark-tick" />}
-                        </span>
-                        <span className="question-text">
-                            <span className="question-label">{option.label}</span>
-                            {option.description && (
-                                <span className="question-about">{option.description}</span>
-                            )}
-                        </span>
-                        <kbd>{place + 1}</kbd>
-                    </button>
-                ))}
+                            <span
+                                className="question-mark"
+                                data-multi={question.multi}
+                                aria-hidden="true"
+                            >
+                                {question.multi && <Tick className="question-mark-tick" />}
+                            </span>
+                            <span className="question-text">
+                                <span className="question-label">{option.label}</span>
+                                {option.description && (
+                                    <span className="question-about">{option.description}</span>
+                                )}
+                            </span>
+                            <kbd>{place + 1}</kbd>
+                        </button>
+                    ))}
+                </NeedsHost>
                 <label className="question-option question-own" data-on={asking.row === rows}>
                     <svg className="question-own-icon" viewBox="0 0 16 16" aria-hidden="true">
                         <path d="M3 13l2.5-.5L13 5l-2-2-7.5 7.5z" />

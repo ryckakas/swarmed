@@ -8,10 +8,18 @@ import { useTouch } from "./touch";
  */
 export const HostAway = createContext(false);
 
-interface Props {
-    /** Whether it is off for a reason of its own too. */
-    off?: boolean;
-    children: ReactNode;
+/**
+ * Whether what stands in it is still what was read before the link to the Mac was last lost, as a
+ * request can be for a moment (`Request`): what needs the Mac in it is off, though the link is up.
+ */
+export const HostUnread = createContext(false);
+
+/** Whether what needs the Mac is off here, which in the desktop's window it never is. */
+export function useHostOff(): boolean {
+    const touch = useTouch();
+    const unread = useContext(HostUnread);
+    const up = useStore((state) => state.link.up);
+    return touch && (unread || !up);
 }
 
 /**
@@ -22,15 +30,18 @@ interface Props {
  *
  * It turns off the ways out too: a dialog opened from inside is to be drawn outside it, or to have
  * its own round no more than what needs the Mac. A `Sheet` does the second by itself.
+ *
+ * Nor does a field to type in belong inside: turned off, it loses the on-screen keyboard, and all
+ * of the screen moves with that. What sends it does, and Enter in it asks `useHostOff`.
  */
-export function NeedsHost({ off = false, children }: Props) {
+export function NeedsHost({ children }: { children: ReactNode }) {
     const touch = useTouch();
-    const up = useStore((state) => state.link.up);
+    const off = useHostOff();
     if (!touch) {
         return children;
     }
     return (
-        <fieldset className="needs-host" disabled={off || !up}>
+        <fieldset className="needs-host" disabled={off}>
             {children}
         </fieldset>
     );

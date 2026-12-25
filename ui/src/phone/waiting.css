@@ -180,7 +180,7 @@
     padding-block: 0;
 }
 
-.phone-card .question-head > :not(.question-from, .question-steps) {
+.phone-card .question-head > :not(.question-from, .needs-host) {
     display: none;
 }
 

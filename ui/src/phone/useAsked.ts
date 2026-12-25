@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent } from "../api/types";
+import { askedRead } from "../pending";
 import { useStore } from "../store";
 import { useEventsLagged } from "../useEventsLagged";
 import type { Asked } from "./waiting";
@@ -85,9 +86,7 @@ export function askedNow(stored: AgentEvent[] | undefined, kept: Kept, up: boole
  * (`keptAfter`). What could not be read is tried again then, and once the link is up.
  */
 export function useAsked(sessionId: number, when: "first" | "later" | null): Asking {
-    const stored = useStore((state) =>
-        when === null ? undefined : (state.events[sessionId] ?? state.asked[sessionId]?.events),
-    );
+    const stored = useStore((state) => (when === null ? undefined : askedRead(state, sessionId)));
     const followAsked = useStore((state) => state.followAsked);
     const [before, setKept] = useState(NOTHING_KEPT);
     // Settled as it is drawn, not after: nothing it should have forgotten is on screen for a frame.

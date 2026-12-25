@@ -133,7 +133,7 @@ interface BodyProps {
 function CardBody({ shows, session, onReadAgain }: BodyProps) {
     switch (shows.kind) {
         case "requests":
-            return <Dock requests={shows.requests} sessionId={session.id} />;
+            return <Dock requests={shows.requests} sessionId={session.id} onCard={true} />;
         case "plan":
             return (
                 <Said act={<OpenButton session={session}>Read the plan</OpenButton>}>

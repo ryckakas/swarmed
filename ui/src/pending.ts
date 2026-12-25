@@ -78,6 +78,20 @@ export function isOpenRequest(item: Item): item is RequestItem {
     }
 }
 
+/** What the store holds of what sessions said: conversations, and what cards read of others. */
+interface Said {
+    events: Record<number, AgentEvent[] | undefined>;
+    asked: Record<number, { events: AgentEvent[] } | undefined>;
+}
+
+/**
+ * What says what session `id` asks, read over the link there is now: its conversation where that
+ * was opened, else the few events a card on the phone screens reads. `undefined` until then.
+ */
+export function askedRead({ events, asked }: Said, id: number): AgentEvent[] | undefined {
+    return events[id] ?? asked[id]?.events;
+}
+
 /**
  * The requests of a transcript that still wait for the user, the oldest first: what the phone
  * screens dock above the message box, and leave out of the transcript there.

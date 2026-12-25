@@ -27,48 +27,65 @@ const sources = import.meta.glob<string>("./*.tsx", {
     eager: true,
 });
 
-/** The parts with buttons that work without the Mac, each with what they do instead. */
-const NEED_NO_HOST: Record<string, string> = {
-    "./Conversation.tsx": "leads back to the list",
-    "./Dock.tsx": "goes from one request to the next, each a `Request`, which has its own",
-    "./LinkLine.tsx": "tries the link itself",
-    "./Menu.tsx": "opens a sheet, and in it the full window",
-    "./NextStrip.tsx": "opens a conversation, which says itself what it could not load",
-    "./SessionRow.tsx": "opens a conversation",
-    "./TaskList.tsx": "folds, and opens a conversation",
-    "./WaitingList.tsx": "brings what came meanwhile into the list",
-    "./tabs.tsx": "goes to another tab",
+/** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
+const NEED_NO_HOST: Record<string, [number, string]> = {
+    "./Conversation.tsx": [1, "leads back to the list"],
+    "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
+    "./LinkLine.tsx": [1, "tries the link itself"],
+    "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
+    "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
+    "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
+    "./SessionRow.tsx": [1, "opens a conversation"],
+    "./Sheet.tsx": [1, "closes the sheet"],
+    "./TaskList.tsx": [2, "folds what is under a name, or what is put aside"],
+    "./WaitingCard.tsx": [
+        2,
+        "opens a conversation: by the card's name, or by what stands under it",
+    ],
+    "./WaitingList.tsx": [1, "brings what came meanwhile into the list"],
+    "./tabs.tsx": [1, "goes to another tab"],
 };
 
-/** A button, or a part that is one. */
-const BUTTON = /<(?:button|TryAgain)\b/;
-
-/** The files with a button that neither know `NeedsHost` nor are known to need none. */
-function strays(files: Readonly<Record<string, string>>): string[] {
-    return Object.entries(files)
-        .filter(([, text]) => BUTTON.test(text) && !/<NeedsHost\b/.test(text))
-        .map(([key]) => key)
-        .filter((key) => !(key in NEED_NO_HOST));
+/**
+ * How many buttons of each of `files` stand in no `NeedsHost` there, a part that is a button
+ * counted as one. A file with none is left out.
+ */
+function strays(files: Readonly<Record<string, string>>): Record<string, number> {
+    const counts = Object.entries(files).map(([key, text]): [string, number] => {
+        let inside = 0;
+        let count = 0;
+        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain)\b/g)) {
+            if (tag === "<NeedsHost") {
+                inside += 1;
+            } else if (tag === "</NeedsHost") {
+                inside -= 1;
+            } else if (inside === 0) {
+                count += 1;
+            }
+        }
+        expect(inside, `every <NeedsHost> of ${key} ends`).toBe(0);
+        return [key, count];
+    });
+    return Object.fromEntries(counts.filter(([, count]) => count > 0));
 }
 
 describe("the buttons of the phone screens", () => {
-    it("each need the Mac and say so by NeedsHost, or are known to need none", () => {
-        expect(strays(sources)).toEqual([]);
-        // None that is gone, or that has it by now.
-        for (const key of Object.keys(NEED_NO_HOST)) {
-            expect(sources[key], key).toMatch(BUTTON);
-            expect(sources[key], key).not.toMatch(/<NeedsHost\b/);
-        }
+    it("each need the Mac and stand in NeedsHost, or are known to need none", () => {
+        const known = Object.entries(NEED_NO_HOST).map(([key, [count]]) => [key, count]);
+        expect(strays(sources)).toEqual(Object.fromEntries(known));
     });
 
-    it("are caught where a new file forgets to", () => {
+    it("are caught where one is forgotten, also beside others that were not", () => {
+        const one = "<NeedsHost>\n<button\n    onClick={stop}>Stop</button>\n</NeedsHost>";
+        const forgotten = '<button type="button" onClick={() => void api.taskFinish()}>';
         expect(
             strays({
-                "./New.tsx": '<button type="button" onClick={() => void api.taskFinish()}>',
-                "./Fine.tsx": "<NeedsHost>\n<button\n    onClick={stop}>",
+                "./New.tsx": forgotten,
+                "./Fine.tsx": one,
+                "./Both.tsx": `${one}${forgotten}<TryAgain onTry={again} />${one}`,
                 "./Words.tsx": "<p>No button here.</p>",
             }),
-        ).toEqual(["./New.tsx"]);
+        ).toEqual({ "./New.tsx": 1, "./Both.tsx": 2 });
     });
 });
 
@@ -93,24 +110,63 @@ const ASKS: AgentEvent[] = [
     },
 ];
 
+const QUESTIONS = [
+    {
+        question: "Which model?",
+        header: "Model",
+        multiSelect: false,
+        options: [
+            { label: "Large", description: "" },
+            { label: "Small", description: "" },
+        ],
+    },
+    {
+        question: "How hard should it think?",
+        header: "Effort",
+        multiSelect: false,
+        options: [{ label: "High", description: "" }],
+    },
+];
+
+/** Questions of a command the user sent. */
 const CHOOSES: AgentEvent[] = [
     {
         type: "command_asked",
         request_id: "model-1",
         command: "model",
-        questions: [
-            {
-                question: "Which model?",
-                header: "Model",
-                multiSelect: false,
-                options: [
-                    { label: "Large", description: "" },
-                    { label: "Small", description: "" },
-                ],
-            },
-        ],
+        questions: QUESTIONS,
     } as unknown as AgentEvent,
 ];
+
+/** The same, asked by the agent. */
+const WONDERS: AgentEvent[] = [
+    {
+        type: "permission_request",
+        request_id: "ask-1",
+        tool_name: "AskUserQuestion",
+        input: { questions: QUESTIONS },
+        description: null,
+    },
+];
+
+const WANTS_SECRET: AgentEvent[] = [
+    {
+        type: "config_proposed",
+        request_id: "secret-1",
+        title: "Keep a secret?",
+        detail: "To publish.",
+        secret: "TOKEN",
+    } as unknown as AgentEvent,
+];
+
+/** What `events` leave open, as drawn in a conversation or on a card. */
+function requestOf(events: AgentEvent[], onCard = false): ReactNode {
+    const [item] = openRequests(toItems(events));
+    if (item === undefined) {
+        throw new Error("nothing is asked");
+    }
+    return createElement(Request, { item, sessionId: SESSION, onCard });
+}
 
 function session(): Session {
     const all = initial.projects.flatMap(({ tasks }) => tasks.flatMap(({ sessions }) => sessions));
@@ -141,6 +197,20 @@ function Reads() {
 
 const conversation = () => createElement(Conversation, { session: session(), onBack: () => null });
 
+/** The words that stand between the tags of `html`, without the names of keys. */
+function wordsIn(html: string): string {
+    let said = "";
+    let key = false;
+    for (const { 1: tag, 2: words } of html.matchAll(/<(\/?\w+)[^>]*>|([^<]+)/g)) {
+        if (tag === "kbd" || tag === "/kbd") {
+            key = tag === "kbd";
+        } else if (words !== undefined && !key) {
+            said += words;
+        }
+    }
+    return said.trim();
+}
+
 /** What a finger can press or type in, in the order drawn, by its label or its words. */
 function pressable(html: string): string[] {
     const found: string[] = [];
@@ -155,8 +225,9 @@ function pressable(html: string): string[] {
             continue;
         }
         const label = /aria-label="([^"]*)"/.exec(attributes)?.[1];
-        const words = html.slice(index + tag.length, html.indexOf(`</${name}>`, index));
-        found.push(label ?? words.replaceAll(/<kbd.*?<\/kbd>|<[^>]*>/g, "").trim());
+        found.push(
+            label ?? wordsIn(html.slice(index + tag.length, html.indexOf(`</${name}>`, index))),
+        );
     }
     return found;
 }
@@ -184,14 +255,31 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(on).toContain("Message");
     });
 
-    it("turn off a question's options and its own answer", () => {
-        initial.events = { [SESSION]: CHOOSES };
-        const off = turnedOff(conversation);
-        expect(off.some((one) => one.includes("Large"))).toBe(true);
-        expect(off.some((one) => one.includes("Small"))).toBe(true);
-        const [item] = openRequests(toItems(CHOOSES));
-        const request = item && createElement(Request, { item, sessionId: SESSION });
-        expect(pressable(drawn(request, DOWN))).toEqual([]);
+    it("turn off all of a question but the field for one's own answer, which keeps the keyboard", () => {
+        for (const asks of [CHOOSES, WONDERS]) {
+            initial.events = { [SESSION]: asks };
+            const question = requestOf(asks);
+            expect(pressable(drawn(question, LINK_UP))).toEqual([
+                "1Model",
+                "2Effort",
+                "Large",
+                "Small",
+                "An answer of your own",
+                "Skip this question",
+                "Skip all",
+            ]);
+            expect(pressable(drawn(question, DOWN))).toEqual(["An answer of your own"]);
+            // Nor does the rest come on before its session was read again.
+            initial.events = {};
+            expect(pressable(drawn(question, LINK_UP))).toEqual(["An answer of your own"]);
+        }
+    });
+
+    it("turn off all of a secret but the field for its value", () => {
+        initial.events = { [SESSION]: WANTS_SECRET };
+        const secret = requestOf(WANTS_SECRET);
+        expect(pressable(drawn(secret, LINK_UP))).toEqual(["Value of TOKEN", "Decline"]);
+        expect(pressable(drawn(secret, DOWN))).toEqual(["Value of TOKEN"]);
     });
 
     it("say why at the top of a request, and then not in the box under it as well", () => {
@@ -244,15 +332,17 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(html).not.toContain("can be reached");
     });
 
-    it("keep a request off once the link is up, until what its session asks was read again", () => {
-        const [item] = openRequests(toItems(ASKS));
-        const request = item && createElement(Request, { item, sessionId: SESSION });
-        expect(pressable(drawn(request, LINK_UP))).toEqual([]);
+    it("keep a request off once the link is up, until what it is drawn from was read again", () => {
+        const [docked, onCard] = [requestOf(ASKS), requestOf(ASKS, true)];
+        const on = () => [docked, onCard].map((one) => pressable(drawn(one, LINK_UP)).length > 0);
+        expect(on()).toEqual([false, false]);
+        // Read by the card that lies under the conversation, which may know better by now.
         initial.asked = { [SESSION]: { events: ASKS, upto: 1 } };
-        expect(pressable(drawn(request, LINK_UP))).toEqual(["Allow", "Deny"]);
+        expect(on()).toEqual([false, true]);
         initial.asked = {};
         initial.events = { [SESSION]: ASKS };
-        expect(pressable(drawn(request, LINK_UP))).toEqual(["Allow", "Deny"]);
+        expect(on()).toEqual([true, true]);
+        expect(pressable(drawn(docked, LINK_UP))).toEqual(["Allow", "Deny"]);
     });
 
     it("say of an answer that got lost that it did, and take no second one until it is read", () => {
@@ -263,8 +353,7 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(html).toMatch(/role="alert">The Mac did not say whether it got this\.</);
         expect(html).not.toContain("You can answer");
         initial.events = {};
-        const [item] = openRequests(toItems(ASKS));
-        const request = item && createElement(Request, { item, sessionId: SESSION });
+        const request = requestOf(ASKS);
         expect(pressable(drawn(request, LINK_UP))).toEqual([]);
         // Another request of the session says nothing of it.
         initial.lostAnswers = { [SESSION]: ["other"] };
@@ -333,13 +422,13 @@ describe("the phone screens while the Mac cannot be reached", () => {
     it("have nothing of the sort in the desktop's window, whatever becomes of its link", () => {
         initial.events = { [SESSION]: ASKS };
         initial.queues = { [SESSION]: [{ id: 5, text: "Then the docs" }] };
-        const [item] = openRequests(toItems(ASKS));
         const queue = createElement(MessageQueue, {
             sessionId: SESSION,
             busy: false,
             hearsMidTurn: false,
         });
-        for (const node of [item && createElement(Request, { item, sessionId: SESSION }), queue]) {
+        const asked = [ASKS, CHOOSES, WONDERS, WANTS_SECRET].map((events) => requestOf(events));
+        for (const node of [...asked, queue]) {
             const html = drawn(node, DOWN, false, false);
             expect(html).not.toContain("fieldset");
             expect(pressable(html).length).toBeGreaterThan(1);

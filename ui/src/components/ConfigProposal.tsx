@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { NeedsHost, useHostOff } from "./NeedsHost";
 import { useAnswer } from "./useAnswer";
 
 interface Props {
@@ -96,7 +97,7 @@ function Proposed({ sessionId, requestId, title, detail }: Asked) {
  * A repository's secret an agent asked for by its name, with why. The user types its value
  * here, and Keep sends it with the answer straight to the keychain: the agent never sees it,
  * and every agent of the repository's tasks gets it as a variable of that name from its next
- * start.
+ * start. While the Mac cannot be reached it can be typed all the same, and not sent.
  */
 function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { name: string }) {
     // The value lives in this card alone, and is cleared once sent, kept or not. Unlike unsent
@@ -104,9 +105,10 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
     // one more place it could be read from or carried on, and a secret goes to the keychain only.
     const [value, setValue] = useState("");
     const { sent, answer } = useAnswer<boolean>(sessionId, requestId);
+    const off = useHostOff();
     const keep = (event: FormEvent) => {
         event.preventDefault();
-        if (value.trim() !== "" && sent === null) {
+        if (value.trim() !== "" && sent === null && !off) {
             answer(true, { kind: "secret", value });
             setValue("");
         }
@@ -139,18 +141,25 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
                 Every command the agent runs in this repository's tasks can read it, and so could
                 print it. It is kept in the macOS Keychain; the conversation never holds it.
             </p>
-            <div className="permission-actions">
-                <button
-                    type="submit"
-                    className="button button-primary"
-                    disabled={sent !== null || value.trim() === ""}
-                >
-                    {sent === true ? "Keeping…" : "Keep"}
-                </button>
-                <button type="button" className="button" onClick={decline} disabled={sent !== null}>
-                    {sent === false ? "Declining…" : "Decline"}
-                </button>
-            </div>
+            <NeedsHost>
+                <div className="permission-actions">
+                    <button
+                        type="submit"
+                        className="button button-primary"
+                        disabled={sent !== null || value.trim() === ""}
+                    >
+                        {sent === true ? "Keeping…" : "Keep"}
+                    </button>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={decline}
+                        disabled={sent !== null}
+                    >
+                        {sent === false ? "Declining…" : "Decline"}
+                    </button>
+                </div>
+            </NeedsHost>
         </form>
     );
 }
