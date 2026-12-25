@@ -15,10 +15,10 @@
 //! - **Only a definite "not paired" is one** ([`ReachError::NotPaired`], [`Ended::NotPaired`]),
 //!   since the app then forgets all it holds of that host. Whatever the phone does not understand
 //!   is "try again".
-//! - **What leaves the phone:** a connection to the relays the host named, address discovery
-//!   there, and packets to the host's own addresses. `endpoint.rs` turns off the rest of what
-//!   iroh does by itself. Nothing here logs, and a release build has iroh's own logging compiled
-//!   out. No error carries an address or a key, and `Debug` shows neither.
+//! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
+//!   and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
+//!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address
+//!   or a key, and `Debug` shows neither.
 //! - **Everything has a time limit** (`Limits`), since a host that is asleep answers nothing.
 //! - **No type of iroh's is public,** and every type owns what it holds: the app calls this from
 //!   Kotlin.

@@ -8,7 +8,7 @@
 //! - **The captive portal check,** a plain HTTP request.
 //! - **Public DNS servers,** which iroh asks when the system's give no answer.
 //!
-//! What iroh logs, the host's ID and addresses among it, is compiled out of a release build.
+//! What iroh logs, the host's ID and addresses among it, is compiled out.
 //!
 //! Early data (0-RTT) is never used, since it can be replayed, and iroh's options to write a
 //! connection's secrets or its packets to a file (`keylog`, `qlog`) stay off.
@@ -19,15 +19,14 @@ use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl};
 
 use crate::key::PhoneKey;
 
-/// A release build in which either of the two could still log does not compile. A dependency that
-/// brings a logger then has nothing of iroh's to print.
+/// A build in which either of the two could still log does not compile. A dependency that brings a
+/// logger then has nothing of iroh's to print.
 const _: () = assert!(
-    cfg!(debug_assertions)
-        || (tracing::level_filters::STATIC_MAX_LEVEL
-            .into_level()
-            .is_none()
-            && matches!(log::STATIC_MAX_LEVEL, log::LevelFilter::Off)),
-    "a release build needs `release_max_level_off` of both `log` and `tracing`"
+    tracing::level_filters::STATIC_MAX_LEVEL
+        .into_level()
+        .is_none()
+        && matches!(log::STATIC_MAX_LEVEL, log::LevelFilter::Off),
+    "`log` and `tracing` have to be off, by `max_level_off` in the root Cargo.toml"
 );
 
 /// How many streams a host may have open towards the phone: the one of the first messages.
