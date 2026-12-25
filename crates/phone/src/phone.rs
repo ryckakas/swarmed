@@ -13,6 +13,7 @@ use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, Older, SPOKEN, Welcome, f
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 
+use crate::earlier::Earlier;
 use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::{self, Link};
@@ -45,6 +46,9 @@ pub struct Phone {
     version: String,
     limits: Limits,
     opened: Mutex<Option<Opened>>,
+    /// What the last call opened. Locked for as long as a call lasts, so that there is one at a
+    /// time; [`Phone::close`] does not take it, and so waits for no call.
+    earlier: Mutex<Option<Earlier>>,
 }
 
 /// The endpoint while it is open, and the relays it was told of.
@@ -107,6 +111,7 @@ impl Phone {
             version: app_version.into(),
             limits: Limits::default(),
             opened: Mutex::new(None),
+            earlier: Mutex::new(None),
         }
     }
 
@@ -118,8 +123,23 @@ impl Phone {
     }
 
     /// Reaches `host`, and is through once it said welcome and the two agreed on a number.
+    ///
+    /// **Calling again ends what was there.** A phone has one connection at a time, and a
+    /// connection begins at a relay: beside an open one, which may have become direct, a new call
+    /// would not start there. So the [`Link`] of an earlier call ends first, as by [`Link::end`],
+    /// and this holds also when the new call then fails.
+    ///
+    /// **Of two calls at the same time, the later waits** for the earlier to have its answer, and
+    /// then ends the [`Link`] that one got. An app that no longer wants the earlier call drops it,
+    /// and the later goes on at once.
     pub async fn reach(&self, host: &Host) -> Result<Link, ReachError> {
+        let mut earlier = self.earlier.lock().await;
+        if let Some(earlier) = earlier.as_mut() {
+            earlier.end(self.limits.farewell).await;
+        }
         let connection = self.connect(host).await?;
+        // Before the host's word: this call may be dropped while it waits for that.
+        *earlier = Some(Earlier::of(&connection));
         let (to_host, hello) = self.first_word(&connection).await?;
         match hello {
             Hello::Welcome(welcome) => self.answer(connection, to_host, welcome).await,
@@ -128,7 +148,8 @@ impl Phone {
         }
     }
 
-    /// Ends every connection and closes the endpoint. Reaching a host opens a new one.
+    /// Ends the connection and closes the endpoint. Reaching a host opens a new one, and so does a
+    /// call of [`Phone::reach`] that was waiting for another.
     pub async fn close(&self) {
         let opened = self.opened.lock().await.take();
         if let Some(opened) = opened {

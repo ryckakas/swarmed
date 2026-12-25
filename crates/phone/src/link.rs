@@ -9,6 +9,8 @@ use tokio::sync::watch;
 /// A connection to a host that knows the phone, from its welcome to its end.
 ///
 /// Dropping it ends the connection, and so does dropping or closing its [`Phone`](crate::Phone).
+/// So does calling [`Phone::reach`](crate::Phone::reach) again: a phone has one connection at a
+/// time, since each begins at a relay and a new one would not beside an open one.
 pub struct Link {
     connection: Connection,
     welcome: Welcome,
@@ -28,7 +30,7 @@ pub enum Ended {
     Going,
     /// The host ended it for another reason, one a newer host may have added among them.
     ByHost,
-    /// The phone ended it.
+    /// The phone ended it, or called again.
     ByPhone,
     /// Nothing was heard any more: the network went, or the host sleeps or crashed.
     Lost,
@@ -48,6 +50,12 @@ impl Link {
             number,
             end,
         }
+    }
+
+    /// iroh's own connection, so that a test can wait for the path it goes by.
+    #[cfg(all(test, feature = "loopback"))]
+    pub(crate) const fn connection(&self) -> &Connection {
+        &self.connection
     }
 
     /// What the host said of itself: its version and its UI's fingerprint.

@@ -140,6 +140,9 @@ serde_ignored = "0.1.14"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = "1.54.1"
+# iroh tells what becomes of a connection as a stream (`crates/phone`, `earlier.rs`). The version
+# iroh already brings in, so no second one.
+tokio-stream = { version = "0.1.19", default-features = false }
 toml = "1.2.1"
 toml_edit = "0.25.19"
 url = "2.5.9"

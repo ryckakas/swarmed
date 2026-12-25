@@ -5,6 +5,8 @@
 //!   [`Phone::reach`] and closes at [`Phone::close`]. Each host knows the phone by a key of its
 //!   own, so that neither a relay nor two hosts can tell by it that it is the same phone: the app
 //!   has a `Phone` for each host it is paired with, and reaches only the one it shows.
+//! - **One connection at a time.** Each begins at a relay, which a new one would not beside one
+//!   that is open, so calling again ends the earlier first (`earlier.rs`).
 //! - **The host's first word decides.** iroh reports a connection about a millisecond before a
 //!   refusal arrives, so [`Phone::reach`] gives a [`Link`] only once the host said welcome and the
 //!   two agreed on a protocol number. A refusal's words can be lost as the connection closes
@@ -21,6 +23,7 @@
 //! - **No type of iroh's is public,** and every type owns what it holds: the app calls this from
 //!   Kotlin.
 
+mod earlier;
 mod endpoint;
 mod host;
 mod key;
