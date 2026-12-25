@@ -13,7 +13,7 @@
 //!   turning it on by any route takes stock.
 //! - **Kept with the task, moved before anything is sent** (`state.rs`, `tasks.pull_fixes`):
 //!   which failed checks went on which head commit, whether the conflict there is now went, up
-//!   to when reviews and comments were taken in, and when each send of the last hour went. A
+//!   to when reviews and comments were taken in, and when each send the cap counts went. A
 //!   look replaces it by a compare-and-set, and only the look that wins sends, so each piece
 //!   of news goes once, with two Swarmeds, a handover of the house, or a reading another
 //!   process took in first: what is sent is decided against the reading kept (`tasks.pull`),
@@ -33,6 +33,11 @@
 //!   [`Core::task_pull_resume`] forgets what the task kept, so what came during the pause is
 //!   not replayed; the card's **Send to this session** still sends a current failure or
 //!   conflict.
+//! - **While a push is asked for, a send counts however old, until the user writes** (`user.rs`).
+//!   A pushed fix runs the checks again, and the failure that follows is sent: rounds that take
+//!   longer than the hour lets them would go round for good. So sending pauses after as many
+//!   sends in a row without the user as the cap says, and says that this was why (`without_you`).
+//!   With no push asked for, each round waits for the user's push, and the hour alone counts.
 //! - **Through the queue, never into a turn,** into the session news goes to
 //!   (`session_for_news`; for a member of a group's task, a session of its group's task's may
 //!   be it, and is told which repository's worktree to fix it in: `groups/pulls.rs`), as a
@@ -47,12 +52,18 @@
 //!   conversation records Swarmed's own line from counts alone, such as `Sent by Swarmed: 2
 //!   failed checks and a conflict with its base on pull request #142`, with [`PullFix`] saying
 //!   what it was. GitHub's text is never kept, never logged, and never in the window.
-//! - **Nothing goes back to GitHub**: the agent is told to push nothing and reply to nothing,
-//!   and Swarmed does neither (`publish.rs`), so a fix sets off no new failure by itself.
+//! - **Nothing goes back to GitHub unless the user turned that on**: the agent is told to push
+//!   nothing and reply to nothing, and Swarmed does neither (`publish.rs`), so a fix sets off no
+//!   new failure by itself. With `Settings::push_pull_request_fixes` on, it is asked to commit
+//!   its fix and push it to the pull request's branch, where [`push_asked`] says one can go, and
+//!   still to reply to nothing. The fix is on GitHub then before the user read it, and GitHub's
+//!   text can have had a part in it. That is asked, not allowed: whether `git push` is asked
+//!   about stays with the session's supervision.
 
 mod remarks;
 mod state;
 mod told;
+mod user;
 
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -64,7 +75,7 @@ use crate::agent::AgentEvent;
 use crate::error::Result;
 use crate::following::{MAX_LOGS, Seen, failed_log};
 use crate::groups::FixIn;
-use crate::pulls::{Check, PullState};
+use crate::pulls::{Check, Pull, PullState};
 use crate::sessions::Origin;
 use crate::store::Task;
 use crate::{Core, PullChange};
@@ -73,7 +84,7 @@ use remarks::{Heard, Remark};
 use state::{Before, Due, FixState, Found, Next};
 use told::Sending;
 
-pub(crate) use told::conflict_told;
+pub(crate) use told::{conflict_told, push_told};
 
 /// How many times in an hour news may be sent into one task unless the settings say.
 pub const FIXES_PER_HOUR: u32 = 3;
@@ -112,6 +123,39 @@ pub struct PullFixes {
     pub sent_last_hour: u32,
     /// When it last sent, in seconds since 1970, if it did since it last took stock.
     pub last_sent_at: Option<i64>,
+    /// Whether it paused because it sent that often without a message from the user, with the
+    /// agent asked to push its fixes, and not that often in an hour.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without_you: bool,
+}
+
+/// How the settings have news sent by itself, read once for a whole round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Fixing {
+    /// How many times an hour it may be sent into one task.
+    per_hour: u32,
+    /// Whether agents are to push what they fix, where [`push_asked`] allows it.
+    push: bool,
+}
+
+/// Whether an agent is asked to push its fix for the pull request `seen`, `wanted` being what
+/// the settings say (`Settings::push_pull_request_fixes`). This one answer decides it for what
+/// is sent by itself, for what the user sends, and for what the cap counts.
+///
+/// Only for one that is open, and known not to be from a fork: the branch of a fork's is in
+/// someone else's repository, where an ordinary push does not go.
+pub(crate) fn push_asked(wanted: bool, seen: &Seen) -> bool {
+    wanted && seen.pull.state == PullState::Open && seen.from_fork == Some(false)
+}
+
+/// How many times, as people say it: `once`, `twice`, `3 times`.
+#[must_use]
+pub fn times(count: u32) -> String {
+    match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        _ => format!("{count} times"),
+    }
 }
 
 /// A count as a message records it.
@@ -129,12 +173,24 @@ fn heard_after(old: &str, updated_at: &str, heard: Option<&Heard>) -> String {
 }
 
 impl Core {
-    /// How many times an hour news may be sent into one task by itself, if the user turned
-    /// sending by itself on.
-    pub(crate) fn fixes_per_hour(&self) -> Result<Option<u32>> {
+    /// How news is sent into a task by itself, if the user turned sending by itself on.
+    pub(crate) fn fixing(&self) -> Result<Option<Fixing>> {
         let settings = self.settings()?;
-        let on = settings.fix_pull_requests;
-        Ok(on.then_some(settings.fix_pull_requests_per_hour))
+        let fixing = Fixing {
+            per_hour: settings.fix_pull_requests_per_hour,
+            push: settings.push_pull_request_fixes,
+        };
+        Ok(settings.fix_pull_requests.then_some(fixing))
+    }
+
+    /// Whether the message the user sends about `pull`, `task`'s pull request as just read, asks
+    /// for the fix to be pushed ([`push_asked`]). Whether it is from a fork is in what was kept
+    /// of that reading. Settings that cannot be read ask for none.
+    pub(crate) fn push_asked_of(&self, task: &Task, pull: &Pull) -> Result<bool> {
+        let wanted = (self.settings()).is_ok_and(|settings| settings.push_pull_request_fixes);
+        let kept = self.pull_kept(task.id)?;
+        let kept = kept.filter(|seen| seen.pull.number == pull.number);
+        Ok(kept.is_some_and(|seen| push_asked(wanted, &seen)))
     }
 
     /// Keeps `new` as what task `task` kept of sending by itself, if `old` is still kept; says
@@ -145,14 +201,14 @@ impl Core {
     }
 
     /// The step of the house's follower that sends a task's news by itself, `seen` being its
-    /// pull request as kept now and `updated_at` when GitHub last saw it change, at most
-    /// `per_hour` times an hour. Nothing for a pull request that is not open.
+    /// pull request as kept now and `updated_at` when GitHub last saw it change, as `fixing`
+    /// says. Nothing for a pull request that is not open.
     pub(crate) async fn pull_fix_step(
         &self,
         gh: &Path,
         task: &Task,
         (seen, updated_at): (&Seen, &str),
-        per_hour: u32,
+        fixing: Fixing,
     ) -> Result<()> {
         if seen.pull.state != PullState::Open {
             return Ok(());
@@ -174,28 +230,38 @@ impl Core {
             None
         };
         let session = self.store().session_for_news(task.id)?;
+        let fixing = Fixing {
+            push: push_asked(fixing.push, seen),
+            ..fixing
+        };
+        let counted_since = if fixing.push {
+            Some(self.store().user_wrote_at(task.id)?.unwrap_or(0))
+        } else {
+            None
+        };
         let found = Found {
             heard: heard_after(&old.heard, updated_at, heard.as_ref()),
             remarks: heard.as_ref().map_or(0, |heard| heard.remarks.len()),
             now: seconds_now(),
-            per_hour,
+            per_hour: fixing.per_hour,
+            counted_since,
             session: session.is_some(),
         };
         let next = state::next(&old, &seen.pull, &seen.head, &found);
         let remarks = heard.map_or_default(|heard| heard.remarks);
-        let decided = (text.as_deref(), next, per_hour);
+        let decided = (text.as_deref(), next, fixing);
         self.fix_act(gh, (task, seen), decided, (session, remarks))
             .await
     }
 
-    /// Does what a look came to, `kept` being what the task kept when it began and `per_hour`
-    /// the cap: keeps what it decided, if nothing else was kept meanwhile, and then says a
-    /// pause or sends.
+    /// Does what a look came to, `kept` being what the task kept when it began and `fixing` the
+    /// cap and whether this task's agent is asked to push: keeps what it decided, if nothing
+    /// else was kept meanwhile, and then says a pause or sends.
     async fn fix_act(
         &self,
         gh: &Path,
         (task, seen): (&Task, &Seen),
-        (kept, next, per_hour): (Option<&str>, Next, u32),
+        (kept, next, fixing): (Option<&str>, Next, Fixing),
         (session, remarks): (Option<i64>, Vec<Remark>),
     ) -> Result<()> {
         match (next, session) {
@@ -205,11 +271,17 @@ impl Core {
             (Next::Pause(new), _) => {
                 // Said by the look that wins, once.
                 let won = self.fixes_swap(task.id, kept, &new)?;
-                let paused = won.then_some(PullChange::FixesPaused { per_hour });
+                let paused = won.then_some(PullChange::FixesPaused {
+                    per_hour: fixing.per_hour,
+                    without_you: new.without_you,
+                });
                 self.tell_news(task.id, &seen.pull, paused.into_iter().collect())
             }
             (Next::Send(due, new), Some(session)) => {
-                let sending = self.sending(gh, task, seen, (due, remarks)).await;
+                let sending = Sending {
+                    push: fixing.push,
+                    ..self.sending(gh, task, seen, (due, remarks)).await
+                };
                 self.fix_send((task, seen), (kept, new), session, &sending)
             }
         }
@@ -305,6 +377,7 @@ impl Core {
             checks: checks.into_iter().zip(logs).collect(),
             conflicts: due.conflicts,
             remarks,
+            push: false,
         }
     }
 
@@ -332,7 +405,7 @@ impl Core {
     /// task: before the house's first look at its pull request, and after a resume.
     pub fn task_pull_fixes(&self, project: &str, name: &str) -> Result<Option<PullFixes>> {
         let (_, task) = self.repo_task(project, name)?;
-        let Some(per_hour) = self.fixes_per_hour()? else {
+        let Some(Fixing { per_hour, .. }) = self.fixing()? else {
             return Ok(None);
         };
         let text = self.store().pull_fixes_text(task.id)?;
@@ -345,6 +418,7 @@ impl Core {
             per_hour,
             sent_last_hour: count(last_hour),
             last_sent_at,
+            without_you: kept.without_you,
         }))
     }
 
@@ -365,5 +439,63 @@ impl Core {
             self.tell_news(task.id, &seen.pull, vec![PullChange::FixesResumed])?;
         }
         self.task_pull_fixes(project, name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pull request as kept, in `state`, with what is known of its being from a fork.
+    fn seen(state: &str, from_fork: Option<bool>) -> Seen {
+        let mut kept = serde_json::json!({
+            "pull": { "number": 142, "title": "t", "url": "u", "state": state, "draft": false,
+                      "review": null, "checks": [] },
+        });
+        if let Some(from_fork) = from_fork {
+            kept["from_fork"] = from_fork.into();
+        }
+        serde_json::from_value(kept).expect("reads")
+    }
+
+    #[test]
+    fn a_push_is_asked_for_only_with_the_setting_on_an_open_one_known_not_to_be_from_a_fork() {
+        assert!(push_asked(true, &seen("open", Some(false))));
+        assert!(!push_asked(false, &seen("open", Some(false))));
+        for (state, from_fork) in [
+            ("open", Some(true)),
+            ("open", None),
+            ("merged", Some(false)),
+            ("closed", Some(false)),
+        ] {
+            let one = seen(state, from_fork);
+            assert!(!push_asked(true, &one), "{state}, {from_fork:?}");
+        }
+    }
+
+    #[test]
+    fn why_it_paused_is_left_out_where_it_was_the_hour_and_read_where_it_is_absent() {
+        let mut change = PullChange::FixesPaused {
+            per_hour: 3,
+            without_you: false,
+        };
+        let written = serde_json::to_string(&change).expect("writes");
+        assert_eq!(written, r#"{"kind":"fixes_paused","per_hour":3}"#);
+        let read: PullChange = serde_json::from_str(&written).expect("reads");
+        assert_eq!(read, change);
+        change = PullChange::FixesPaused {
+            per_hour: 3,
+            without_you: true,
+        };
+        let written = serde_json::to_string(&change).expect("writes");
+        assert!(written.contains(r#""without_you":true"#), "{written}");
+        let stands = r#"{"paused": true, "per_hour": 3, "sent_last_hour": 3, "last_sent_at": 1}"#;
+        let stands: PullFixes = serde_json::from_str(stands).expect("reads");
+        assert!(!stands.without_you);
+    }
+
+    #[test]
+    fn how_many_times_is_said_as_people_say_it() {
+        assert_eq!([1, 2, 3].map(times), ["once", "twice", "3 times"]);
     }
 }

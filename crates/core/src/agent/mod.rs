@@ -1293,6 +1293,29 @@ pub enum AgentEvent {
     },
 }
 
+impl AgentEvent {
+    /// Whether it is a message of the user's own: typed in Swarmed or on claude.ai, or sent as
+    /// they chose to go on after an error. Not one another session left, nor one Swarmed sent by
+    /// itself: at a limit's reset, for a schedule or a watch, or with a pull request's news.
+    ///
+    /// The first message of a session another one's agent started is recorded as if typed, and
+    /// so are those a fork begins with: whoever has to tell those apart looks at the session
+    /// (`pull_fixes/user.rs`).
+    pub(crate) const fn is_the_users(&self) -> bool {
+        matches!(
+            self,
+            Self::UserMessage {
+                at_reset: false,
+                from_session: None,
+                scheduled: None,
+                watched: None,
+                pull_fix: None,
+                ..
+            }
+        )
+    }
+}
+
 /// What a front end can tell a running session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentCommand {

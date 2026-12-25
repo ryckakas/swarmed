@@ -10,6 +10,7 @@ use clap::Args;
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
     Check, CheckOutcome, Core, Pull, PullChange, PullFixes, PullState, SessionEvent, pull_wait,
+    times,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
@@ -70,13 +71,14 @@ pub(crate) struct PullArgs {
     /// an agent.
     #[arg(long, conflicts_with = "follow")]
     summaries: bool,
-    /// Resume sending its news to the agent by itself (`fix_pull_requests`), paused at the
-    /// hourly cap. What came while it was paused is not sent: the next look takes stock.
+    /// Resume sending its news to the agent by itself (`fix_pull_requests`), paused at its
+    /// cap. What came while it was paused is not sent: the next look takes stock.
     #[arg(long, conflicts_with_all = ["follow", "summaries"])]
     resume: bool,
     /// Print instead what the app's Send to this session puts into the message box, for an
     /// agent to fix: its failed checks with the last lines of their logs, and a conflict with
-    /// its base, to merge in. Nothing is sent.
+    /// its base, to merge in. It asks the agent to push nothing, or with Push the fixes on
+    /// (`push_pull_request_fixes`) to push its fix. Nothing is sent.
     #[arg(long, conflicts_with_all = ["follow", "summaries", "resume"])]
     message: bool,
 }
@@ -145,14 +147,8 @@ fn resume(core: &Core, project: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// How many times, as people say it: `once`, `twice`, `3 times`.
-fn times(count: u32) -> String {
-    match count {
-        1 => "once".to_string(),
-        2 => "twice".to_string(),
-        _ => format!("{count} times"),
-    }
-}
+/// How a pause is said that came of sending without the user, in place of within an hour.
+const WITHOUT_YOU: &str = "without a message from you";
 
 /// The line saying that sending a task's news to its agent by itself paused, and how to
 /// resume it; none while it is not paused.
@@ -160,7 +156,9 @@ fn paused_line(fixes: &PullFixes, project: &str, name: &str) -> Option<String> {
     if !fixes.paused {
         return None;
     }
-    let within = if fixes.sent_last_hour >= fixes.per_hour {
+    let within = if fixes.without_you {
+        WITHOUT_YOU
+    } else if fixes.sent_last_hour >= fixes.per_hour {
         "in the last hour"
     } else {
         "in an hour"
@@ -340,10 +338,18 @@ pub(crate) fn changed(repository: Option<&str>, number: u64, change: &PullChange
         PullChange::Conflicts => "conflicts with its base".to_string(),
         PullChange::Merged => "merged".to_string(),
         PullChange::Closed => "closed".to_string(),
-        PullChange::FixesPaused { per_hour } => format!(
-            "its news went to the agent unasked {} in an hour: paused until resumed \
+        PullChange::FixesPaused {
+            per_hour,
+            without_you,
+        } => format!(
+            "its news went to the agent unasked {} {}: paused until resumed \
              (`swarmed task pull --resume`)",
-            times(*per_hour)
+            times(*per_hour),
+            if *without_you {
+                WITHOUT_YOU
+            } else {
+                "in an hour"
+            }
         ),
         PullChange::FixesResumed => "its news goes to the agent unasked again".to_string(),
         PullChange::FixNotSent { why } => {
@@ -417,10 +423,19 @@ mod tests {
 
     #[test]
     fn sending_by_itself_pausing_resuming_and_failing_is_one_line_each() {
+        let paused = |without_you| PullChange::FixesPaused {
+            per_hour: 3,
+            without_you,
+        };
         assert_eq!(
-            changed(None, 142, &PullChange::FixesPaused { per_hour: 3 }),
+            changed(None, 142, &paused(false)),
             "pull request #142: its news went to the agent unasked 3 times in an hour: paused \
              until resumed (`swarmed task pull --resume`)"
+        );
+        assert_eq!(
+            changed(None, 142, &paused(true)),
+            "pull request #142: its news went to the agent unasked 3 times without a message \
+             from you: paused until resumed (`swarmed task pull --resume`)"
         );
         assert_eq!(
             changed(None, 142, &PullChange::FixesResumed),
@@ -440,6 +455,7 @@ mod tests {
             per_hour: 3,
             sent_last_hour: 3,
             last_sent_at: Some(1_700_000_000),
+            without_you: false,
         };
         assert_eq!(paused_line(&fixes, "demo", "one"), None);
         fixes.paused = true;
@@ -458,6 +474,16 @@ mod tests {
             Some(
                 "paused: its news went to the agent unasked once in an hour, the most it may; \
                  `swarmed task pull demo one --resume` resumes it"
+            )
+        );
+        // Paused for what it sent without the user, however long that took.
+        fixes.without_you = true;
+        fixes.per_hour = 3;
+        assert_eq!(
+            paused_line(&fixes, "demo", "one").as_deref(),
+            Some(
+                "paused: its news went to the agent unasked 3 times without a message from you, \
+                 the most it may; `swarmed task pull demo one --resume` resumes it"
             )
         );
     }

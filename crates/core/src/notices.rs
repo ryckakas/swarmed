@@ -25,7 +25,7 @@ use crate::sessions::{Session, SessionEvent, SessionStatus};
 use crate::settings::{DEFAULT_SOUND, NO_SOUND, NotifyLevel};
 use crate::snooze::snoozed_now;
 use crate::store::Project;
-use crate::{Core, PullChange, Result, ScheduleTarget, Settings};
+use crate::{Core, PullChange, Result, ScheduleTarget, Settings, times};
 
 /// The longest a notice's detail may be, in characters: it is read at a glance.
 const MAX_DETAIL: usize = 140;
@@ -310,11 +310,21 @@ fn pull_wording(change: &PullChange) -> Option<(NoticeKind, &'static str, String
             "Put the task away?".to_string(),
         ),
         PullChange::Closed => (NoticeKind::MergedOrClosed, "Closed", String::new()),
-        PullChange::FixesPaused { per_hour } => (
-            NoticeKind::Paused,
-            "Stopped sending by itself",
-            format!("At most {per_hour} an hour: resume it on the pull request"),
-        ),
+        PullChange::FixesPaused {
+            per_hour,
+            without_you,
+        } => {
+            let most = if *without_you {
+                format!("Sent {} without a message from you", times(*per_hour))
+            } else {
+                format!("At most {per_hour} an hour")
+            };
+            (
+                NoticeKind::Paused,
+                "Stopped sending by itself",
+                format!("{most}: resume it on the pull request"),
+            )
+        }
         PullChange::FixNotSent { why } => (
             NoticeKind::Paused,
             "Could not send to the agent",
@@ -753,13 +763,23 @@ mod tests {
             ))
         );
         // Sending by itself paused is said with its cap; resumed, by the user, is not.
-        assert_eq!(
-            changed(PullChange::FixesPaused { per_hour: 3 }),
+        let paused = |without_you| {
+            changed(PullChange::FixesPaused {
+                per_hour: 3,
+                without_you,
+            })
+        };
+        let said = |why: &str| {
             Some((
                 NoticeKind::Paused,
                 "Stopped sending by itself",
-                "At most 3 an hour: resume it on the pull request".to_string()
+                format!("{why}: resume it on the pull request"),
             ))
+        };
+        assert_eq!(paused(false), said("At most 3 an hour"));
+        assert_eq!(
+            paused(true),
+            said("Sent 3 times without a message from you")
         );
         assert_eq!(changed(PullChange::FixesResumed), None);
         let why = "no agent `gone` is set up".to_string();
