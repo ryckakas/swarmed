@@ -672,6 +672,12 @@ interface State {
      */
     open(api: Api, sessionId: number): Promise<void>;
     /**
+     * Reads session `sessionId`'s history without opening it, so that it stays unread, for what
+     * says something of it elsewhere. From then on its events are followed as an open one's are.
+     * A read that fails is told to whoever asked alone.
+     */
+    followHistory(api: Api, sessionId: number): Promise<void>;
+    /**
      * Opens a session beside the focused one, after it, and focuses it: in its place when
      * there is no room, and as `open` does when nothing is on screen.
      */
@@ -2705,22 +2711,38 @@ async function shown(api: Api, sessionId: number) {
     await historyRead(api, sessionId);
 }
 
-/** Reads session `sessionId`'s history, unless that was read already or is being read. */
+/** Reads session `sessionId`'s history as `historyFollowed` does, and reports one that fails. */
 async function historyRead(api: Api, sessionId: number) {
-    if (useStore.getState().events[sessionId] || loading.has(sessionId)) {
-        return;
+    await historyFollowed(api, sessionId).catch(useStore.getState().report);
+}
+
+/**
+ * The histories being read into the store, by their session's id: whoever asks for one meanwhile
+ * hears how its read went, as it may be another's who says nothing of one that fails.
+ */
+const historyReads = new Map<number, Promise<void>>();
+
+/** Reads session `sessionId`'s history, once however many ask, unless that was read already. */
+function historyFollowed(api: Api, sessionId: number): Promise<void> {
+    if (useStore.getState().events[sessionId]) {
+        return Promise.resolve();
     }
-    try {
-        const { events, upto } = await readHistory(api, sessionId);
-        useStore.setState((state) => ({
-            events: { ...state.events, [sessionId]: events },
-            historyUpto: { ...state.historyUpto, [sessionId]: upto },
-            subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
-            halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
-        }));
-    } catch (error) {
-        useStore.getState().report(error);
-    }
+    const read =
+        historyReads.get(sessionId) ??
+        historyTaken(api, sessionId).finally(() => historyReads.delete(sessionId));
+    historyReads.set(sessionId, read);
+    return read;
+}
+
+/** Reads session `sessionId`'s history and keeps it. */
+async function historyTaken(api: Api, sessionId: number) {
+    const { events, upto } = await readHistory(api, sessionId);
+    useStore.setState((state) => ({
+        events: { ...state.events, [sessionId]: events },
+        historyUpto: { ...state.historyUpto, [sessionId]: upto },
+        subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
+        halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
+    }));
 }
 
 /** What showing one session at a time (`one`) changes: the focused one stays, any other leaves. */
@@ -3501,6 +3523,7 @@ export const useStore = create<State>((set, get) => ({
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
     open: (api, sessionId) => openedWith(api, sessionId, opened),
+    followHistory: historyFollowed,
     openBeside: (api, sessionId) => openedWith(api, sessionId, besideFocused),
     focusPane: (sessionId) => set((state) => paneFocused(state, sessionId)),
     toggleSplit: (api, next) => splitTurned(api, next),

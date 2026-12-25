@@ -535,6 +535,50 @@ describe("open", () => {
     });
 });
 
+describe("followHistory", () => {
+    const api = (sessionEvents: Api["sessionEvents"]): Api => ({
+        ...createMockApi(),
+        sessionEvents,
+    });
+
+    it("reads a history once, and opens nothing", async () => {
+        let reads = 0;
+        const mock = api(async () => {
+            reads += 1;
+            return { events: [text("history")], upto: 1 };
+        });
+        const before = useStore.getState().selectedSessionId;
+        await Promise.all([
+            useStore.getState().followHistory(mock, 7),
+            useStore.getState().followHistory(mock, 7),
+        ]);
+        await useStore.getState().followHistory(mock, 7);
+        expect(reads).toBe(1);
+        expect(useStore.getState().events[7]).toEqual([text("history")]);
+        expect(useStore.getState().selectedSessionId).toBe(before);
+
+        // What the session says from then on is heard, as an open one's is.
+        useStore.getState().apply(published(7, text("more")));
+        expect(useStore.getState().events[7]).toEqual([text("history"), text("more")]);
+    });
+
+    it("tells whoever asked of a read that fails, and nobody else", async () => {
+        const mock = api(() => Promise.reject(new Error("no link")));
+        await expect(useStore.getState().followHistory(mock, 7)).rejects.toThrow("no link");
+        expect(useStore.getState().problem).toBeNull();
+        expect(useStore.getState().events[7]).toBeUndefined();
+    });
+
+    it("has a session opened meanwhile say that the read it shares failed", async () => {
+        const mock = api(() => Promise.reject(new Error("no link")));
+        const following = useStore.getState().followHistory(mock, 7);
+        const opening = useStore.getState().open(mock, 7);
+        await expect(following).rejects.toThrow("no link");
+        await opening;
+        expect(useStore.getState().problem).toBe("Error: no link");
+    });
+});
+
 describe("withEvent", () => {
     const delta = (value: string): AgentEvent => ({ type: "text_delta", text: value });
 

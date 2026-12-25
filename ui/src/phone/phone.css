@@ -166,6 +166,7 @@
 }
 
 .phone-tab {
+    position: relative;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -180,6 +181,21 @@
     color: var(--muted);
     font: inherit;
     font-size: var(--text-xs);
+}
+
+/* How many need the user, over the icon's corner: in no one's way as it comes and goes. */
+.phone-tab-number {
+    position: absolute;
+    top: 3px;
+    left: calc(50% + 4px);
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--pollen);
+    color: var(--dusk);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
 }
 
 .phone-tab[aria-current="page"] {

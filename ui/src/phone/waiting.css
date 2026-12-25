@@ -1,0 +1,276 @@
+/*
+ * The Waiting tab (WaitingList.tsx): cards and rows whose height is set as the list is laid out
+ * (`--room-…`, `roomsFor`) and never follows what is in them, so that nothing moves by itself. What
+ * is longer scrolls in its own card.
+ */
+
+/* As the conversation is one (conversation.css): what gives way on a low screen is asked of it. */
+.phone-home:has(> .phone-waiting) {
+    container: phone-waiting / size;
+}
+
+.phone-waiting-group > h2 {
+    padding: var(--space-3) var(--space-2) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+/* What came in while the list was open: a pill to look at, a thumb high to press. */
+.phone-new {
+    padding: 0 var(--space-3);
+    border: 0;
+    border-block: 8px solid transparent;
+    border-radius: 24px;
+    background: var(--pollen-wash) padding-box;
+    color: var(--pollen);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+/* A card: whose it is, and what it asks or says in the room that is left. */
+
+.phone-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: var(--room-waiting);
+    margin-bottom: var(--space-3);
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--pollen) 55%, var(--line));
+    border-radius: 14px;
+    background: var(--panel);
+}
+
+.phone-card[data-shape="errored"] {
+    height: var(--room-errored);
+    border-color: color-mix(in srgb, var(--clay) 55%, var(--line));
+}
+
+.phone-card[data-settled="true"] {
+    border-color: var(--line);
+}
+
+.phone-card-name {
+    flex: none;
+    font: inherit;
+}
+
+.phone-card-name > .phone-row {
+    min-height: 56px;
+    border-radius: 0;
+}
+
+.phone-card-name .phone-row-title {
+    color: var(--bright);
+    font-weight: 600;
+}
+
+.phone-card-place {
+    overflow: hidden;
+    font-family: var(--font-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-card-settled,
+.phone-card-said {
+    padding-inline: var(--space-4);
+}
+
+.phone-card-settled {
+    flex: none;
+    color: var(--text);
+}
+
+.phone-card-settled .phone-status {
+    color: var(--muted);
+}
+
+.phone-card-said {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-height: 0;
+    overflow-y: auto;
+    color: var(--muted);
+}
+
+/* How it stopped, in the agent's own words, however many. */
+.phone-card-stopped {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-3);
+    overflow-y: auto;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+/*
+ * The dock in a card (Dock.tsx): all the room under the name, with the buttons at its foot, where
+ * they stay from one question to the next.
+ */
+
+.phone-card .phone-dock {
+    flex: 1;
+    max-height: none;
+    border-top: 0;
+    background: none;
+}
+
+/* A finger that pans a card with nothing to scroll, or at its end, pans the list. */
+.phone-card .phone-dock-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overscroll-behavior: auto;
+}
+
+.phone-card :is(.request-safe, .permission, .question, .question-body) {
+    flex: 1 0 auto;
+}
+
+.phone-card .request-safe {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Closer than in a conversation: a short command is seen whole. */
+.phone-card .permission {
+    grid-template-rows: auto 1fr auto;
+    gap: var(--space-2);
+    padding-top: 0;
+}
+
+.phone-card .permission > * {
+    align-self: start;
+}
+
+/* That it needs an answer, the card says already: who asks, and which question it is, on one line. */
+
+.phone-card .question-head {
+    flex-wrap: nowrap;
+    min-height: 40px;
+    padding-block: 0;
+}
+
+.phone-card .question-head > :not(.question-from, .question-steps) {
+    display: none;
+}
+
+.phone-card .question-from {
+    flex: 1 1 4rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-card .question-steps {
+    justify-content: flex-end;
+    min-width: 0;
+}
+
+.phone-card .question-body {
+    padding-top: var(--space-2);
+}
+
+/*
+ * Which of several requests it is lies over the end of the name's line: over the request it would
+ * push the buttons down as a second one comes in, under a finger on its way to them.
+ */
+
+.phone-card .phone-dock-among {
+    position: absolute;
+    inset: 0 0 auto auto;
+    min-height: 56px;
+    padding-inline: var(--space-2) 0;
+    border-bottom: 0;
+    background: var(--panel);
+}
+
+.phone-card .phone-dock-among-more {
+    display: none;
+}
+
+.phone-card:has(.phone-dock-among) .phone-card-name > .phone-row {
+    padding-right: calc(96px + 5em);
+}
+
+.phone-card:has(.phone-dock-among) .phone-card-name > .phone-row > :is(.phone-row-text ~ *) {
+    display: none;
+}
+
+/* A row says what it says on two lines, whatever that comes to. */
+
+.phone-waiting .phone-session {
+    flex-wrap: nowrap;
+    height: var(--room-unread);
+    overflow: hidden;
+}
+
+.phone-waiting .phone-session .phone-row-note {
+    flex-wrap: nowrap;
+    overflow: hidden;
+}
+
+.phone-waiting :is(.phone-row-title, .phone-session .phone-row-note > *) {
+    white-space: nowrap;
+}
+
+/* A phone on its side: a card's name on one line, and what is asked on the next. */
+@container phone-waiting (height < 420px) {
+    .phone-waiting-group > h2 {
+        padding-top: var(--space-1);
+    }
+
+    .phone-card-name > .phone-row,
+    .phone-card .phone-dock-among {
+        min-height: 48px;
+    }
+}
+
+@container phone-waiting (height < 420px) and (width >= 480px) {
+    .phone-card-name .phone-row-text,
+    .phone-card .permission:not(.site-asked) .permission-title {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-3);
+        min-width: 0;
+    }
+
+    .phone-card .permission-title > * {
+        min-width: 0;
+    }
+}
+
+/* Lower than that, the keyboard is open: what is typed in has all the room there is. */
+@container phone-waiting (height < 220px) {
+    .phone-waiting > .phone-head,
+    .phone-waiting ~ .phone-tabs {
+        display: none;
+    }
+}
+
+/* On its side with the keyboard open there is room for the field alone. */
+@container phone-waiting (height < 160px) {
+    .phone-card input {
+        scroll-margin-block: 0;
+    }
+}
+
+/* Text at twice its size on a narrow phone: the title comes before how long it has waited. */
+@container phone-waiting (width < 300px) {
+    .phone-card-name > .phone-row > .phone-row-note {
+        display: none;
+    }
+}
