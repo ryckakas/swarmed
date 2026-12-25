@@ -21,9 +21,14 @@
 //! - **Everything goes through the store,** since the command that shows the code and the Swarmed
 //!   that answers phones are two processes. The latter writes how its way in stands onto the
 //!   pairing ([`Core::phone_pairing_stands`]), also when nothing changed since it was started.
+//! - **A pairing nobody looks at any more is over soon,** whatever it waits for
+//!   ([`PhonePairingTimes::lease`]): a front end that was killed leaves no code that can be used and
+//!   no way in open. It has ended then as if the front end had ended it. That is so too when the
+//!   computer slept, or the front end was paused, for longer than that. A look renews the lease only
+//!   once half of it is gone, so that looking every second does not write every second.
 //! - **The code's five minutes begin when a relay answers,** at the look that finds it. No phone can
-//!   call before that. Until then the pairing lives on a short lease that each look renews, so that
-//!   a command that was killed leaves nothing open for long. The yes has five minutes of its own.
+//!   call before that. The yes has five minutes of its own, which begin with the claim. Looking moves
+//!   neither.
 //! - **One at a time** for each data directory: a new pairing ends the one before.
 //! - **The claim is one transaction.** The same phone claiming again, since it lost the answer, gets
 //!   the same one. Another phone hears that the code was used. A phone that is paired already is told
@@ -133,8 +138,9 @@ pub enum PhonePairingStage {
     },
     /// Another pairing was started after it.
     Replaced,
-    /// It is over for another reason: it was ended ([`Core::phone_pairing_end`]), the host key it
-    /// was made under is gone, or it has been over for so long that nothing is kept of it.
+    /// It is over for another reason: it was ended ([`Core::phone_pairing_end`]), nobody looked at
+    /// it for longer than [`PhonePairingTimes::lease`], as while the computer slept, the host key
+    /// it was made under is gone, or it has been over for so long that nothing is kept of it.
     Ended,
 }
 
@@ -153,9 +159,9 @@ pub enum PhoneUnserved {
 /// Swarmed does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhonePairingTimes {
-    /// How long it stays open after a look, while no relay has answered.
+    /// How long it stays open at most after a look, and half of that at least.
     pub lease: i64,
-    /// How long the code can be used once one has.
+    /// How long the code can be used once a relay has answered.
     pub code: i64,
     /// How long the user has for the yes, once a phone used the code.
     pub answer: i64,
@@ -181,7 +187,8 @@ enum End {
     Refused,
     Replaced,
     Ended,
-    /// Its time ran out. Never written: the row's own time says it, to every process at once.
+    /// Its own time ran out. Never written: the row's times say it, to every process at once, as
+    /// they do when nobody looked at it any more.
     Expired,
 }
 
@@ -228,46 +235,59 @@ struct Held {
     host_key_hash: String,
     host_name: String,
     way_in: Option<String>,
-    counting: bool,
     phone: Option<Claimant>,
     number: Option<String>,
     ended: Option<End>,
-    open_until: i64,
+    lease_until: i64,
+    time_until: Option<i64>,
 }
 
 /// The columns of a pairing, as [`held_from_row`] reads them.
-const COLUMNS: &str = "id, host_key_hash, host_name, way_in, counting, phone_name, phone_key, \
-                       number, ended, open_until";
+const COLUMNS: &str = "id, host_key_hash, host_name, way_in, phone_name, phone_key, number, \
+                       ended, lease_until, time_until";
 
-/// What makes a pairing open, at the time `?1`.
-const OPEN: &str = "ended IS NULL AND open_until > ?1";
+/// What makes a pairing open, at the time `?1`: that [`Held::end`] gives none.
+const OPEN: &str = "ended IS NULL AND lease_until > ?1 AND IFNULL(time_until > ?1, TRUE)";
 
 fn held_from_row(row: &Row<'_>) -> rusqlite::Result<Held> {
-    let (name, key): (Option<String>, Option<String>) = (row.get(5)?, row.get(6)?);
-    let ended: Option<String> = row.get(8)?;
+    let (name, key): (Option<String>, Option<String>) = (row.get(4)?, row.get(5)?);
+    let ended: Option<String> = row.get(7)?;
     Ok(Held {
         id: row.get(0)?,
         host_key_hash: row.get(1)?,
         host_name: row.get(2)?,
         way_in: row.get(3)?,
-        counting: row.get(4)?,
         phone: name.zip(key).map(|(name, key)| Claimant { name, key }),
-        number: row.get(7)?,
+        number: row.get(6)?,
         ended: ended.map(|written| End::read(&written)),
-        open_until: row.get(9)?,
+        lease_until: row.get(8)?,
+        time_until: row.get(9)?,
     })
 }
 
 impl Held {
-    /// How it ended, if it has by `now`.
+    /// How it ended, if it has by `now`. Of its two times the one that ran out first says it, so
+    /// that it stays the same end once the other has run out too.
     fn end(&self, now: i64) -> Option<End> {
-        let ran_out = (self.open_until <= now).then_some(End::Expired);
+        let ran_out = match self.time_until {
+            Some(time) if time <= now && time <= self.lease_until => Some(End::Expired),
+            _ => (self.lease_until <= now).then_some(End::Ended),
+        };
         self.ended.or(ran_out)
     }
 
-    /// Whether only its lease keeps it: no relay has answered yet, and no phone has called.
-    const fn on_lease(&self) -> bool {
-        !self.counting && self.phone.is_none()
+    /// The end of its own time, which the first look that finds a relay begins.
+    fn time_at_look(&self, now: i64, times: &PhonePairingTimes) -> Option<i64> {
+        let answers = matches!(self.way_in(), Some(PhoneConnection::Relay { .. }));
+        let begun = answers.then_some(now + times.code);
+        self.time_until.or(begun)
+    }
+
+    /// Whether a look at it has something to write down.
+    fn moves_on(&self, now: i64, times: &PhonePairingTimes) -> bool {
+        let renews = self.lease_until - now <= times.lease / 2;
+        let begins = self.time_at_look(now, times) != self.time_until;
+        self.end(now).is_none() && (renews || begins)
     }
 
     /// How the way in for phones stands, as the Swarmed that keeps house last said on it. What a
@@ -279,7 +299,8 @@ impl Held {
 
     /// How it stands while it is open.
     fn stage(self) -> PhonePairingStage {
-        let until = self.open_until;
+        // Its own time has begun in every stage that shows this.
+        let until = self.time_until.unwrap_or(self.lease_until);
         let way_in = self.way_in();
         match (self.phone, self.number) {
             (Some(Claimant { name, .. }), Some(number)) => PhonePairingStage::Asks {
@@ -399,7 +420,7 @@ fn ended_on(
 ) -> rusqlite::Result<bool> {
     let sql = format!(
         "UPDATE phone_pairings SET ended = ?2, \
-         known_until = CASE WHEN counting OR phone_key IS NOT NULL THEN ?3 ELSE ?1 END \
+         known_until = CASE WHEN time_until IS NULL THEN ?1 ELSE ?3 END \
          WHERE {OPEN} AND {which}"
     );
     let values = params![now, end.written(), now + times.known, id];
@@ -412,7 +433,7 @@ impl Store {
         Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
     }
 
-    /// Writes a new pairing down, on its lease, and ends the one before.
+    /// Writes a new pairing down, as one just looked at, and ends the one before.
     fn phone_pairing_put(
         &self,
         started: &Started<'_>,
@@ -423,7 +444,7 @@ impl Store {
         let starting = self.alone()?;
         ended_on(&starting, "id <> ?4", 0, End::Replaced, now, times)?;
         let sql = "INSERT INTO phone_pairings \
-                   (code_key, host_key_hash, host_name, open_until, known_until) \
+                   (code_key, host_key_hash, host_name, lease_until, known_until) \
                    VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id";
         let Started {
             code_key,
@@ -456,8 +477,8 @@ impl Store {
         Ok(self.conn.query_row(sql, known, |row| row.get(0))?)
     }
 
-    /// Pairing `id`, after moving on what a look moves on: the code's time begins once a relay has
-    /// answered, and before that the lease is renewed.
+    /// Pairing `id`, after moving on what a look moves on: its lease, and the code's time, which
+    /// begins once a relay has answered.
     fn phone_pairing_looked(
         &self,
         id: i64,
@@ -465,28 +486,22 @@ impl Store {
         times: &PhonePairingTimes,
     ) -> Result<Option<Held>> {
         let look = || held_by(&self.conn, "id = ?1", params![id]);
-        let Some(held) = look()? else {
-            return Ok(None);
-        };
-        if held.end(now).is_some() || !held.on_lease() {
-            return Ok(Some(held));
-        }
-        let answers = matches!(held.way_in(), Some(PhoneConnection::Relay { .. }));
-        let (open_until, known_until) = if answers {
-            (now + times.code, now + times.code + times.known)
-        } else if held.open_until - now > times.lease / 2 {
-            return Ok(Some(held));
-        } else {
-            (now + times.lease, now + times.lease)
-        };
+        // The time a claim has begun in between stays. While there is none, the pairing is known to
+        // nobody once it is over.
         let sql = format!(
-            "UPDATE phone_pairings SET counting = ?3, open_until = ?4, known_until = ?5 \
-             WHERE {OPEN} AND id = ?2 AND NOT counting AND phone_key IS NULL"
+            "UPDATE phone_pairings SET lease_until = ?3, time_until = IFNULL(time_until, ?4), \
+             known_until = IFNULL(MIN(?3, IFNULL(time_until, ?4)) + ?5, ?3) \
+             WHERE {OPEN} AND id = ?2"
         );
-        let moved = params![now, id, answers, open_until, known_until];
-        self.conn.execute(&sql, moved)?;
-        // Read again: a phone may have come in between, or another pairing.
-        Ok(look()?)
+        let mut held = look()?;
+        // Until there is nothing to write: a relay may have answered in between, or a phone come.
+        while let Some(seen) = held.as_ref().filter(|held| held.moves_on(now, times)) {
+            let time = seen.time_at_look(now, times);
+            let moved = params![now, id, now + times.lease, time, times.known];
+            self.conn.execute(&sql, moved)?;
+            held = look()?;
+        }
+        Ok(held)
     }
 
     /// Writes how the way in for phones stands onto the pairing that is open, unless it says so
@@ -533,15 +548,15 @@ impl Store {
             None if claimed_by.is_some() => return Ok(PairingWord::CallAgain),
             None => {}
         }
-        let sql = "UPDATE phone_pairings SET phone_name = ?2, phone_key = ?3, open_until = ?4, \
-                   known_until = ?5 WHERE id = ?1";
-        let until = now + times.answer;
+        // The time for the yes begins. The lease is the looks' to renew.
+        let sql = "UPDATE phone_pairings SET phone_name = ?2, phone_key = ?3, time_until = ?4, \
+                   known_until = MIN(lease_until, ?4) + ?5 WHERE id = ?1";
         let phone = params![
             held.id,
             claim.phone_name,
             claim.phone_key,
-            until,
-            until + times.known
+            now + times.answer,
+            times.known
         ];
         claiming.execute(sql, phone)?;
         claiming.commit()?;
@@ -635,8 +650,10 @@ impl Core {
     }
 
     /// How pairing `id` stands. For a front end to ask about every second, for as long as it shows
-    /// the pairing: until a relay has answered, the pairing ends by itself soon after the last look,
-    /// and the look that finds a relay is what the code's time begins at.
+    /// the pairing: that is what keeps it open. Not looked at for longer than half of
+    /// [`PhonePairingTimes::lease`], it may be over, and for longer than all of it, it is, as
+    /// [`PhonePairingStage::Ended`]. That can be the first a front end hears after the computer
+    /// slept. The look that finds a relay is what the code's time begins at.
     pub fn phone_pairing_look(&self, id: i64) -> Result<PhonePairingStage> {
         let now = seconds_now();
         let looked = self

@@ -811,10 +811,11 @@ const MIGRATIONS: &[&str] = &[
     // reads past. `code_key` is the public half of the code's one-time key, whose secret half is
     // never kept; `host_key_hash` is as in `phone_apps`, and a row counts only under that host key.
     // `way_in` is how the way in for phones stands, in JSON, as the Swarmed that keeps house last
-    // said; none before it did. `counting` is whether a relay has answered, and so the code's own
-    // time runs. `phone_name` and `phone_key` are of the phone that used the code up, `number` what
-    // both sides show. `ended` is how it ended, none while it is open or when only its time ran out:
-    // it is open until `open_until` and known until `known_until`, both in seconds since 1970, and
+    // said; none before it did. `phone_name` and `phone_key` are of the phone that used the code up,
+    // `number` what both sides show. `ended` is how it ended, none while it is open or when only a
+    // time ran out. The times are in seconds since 1970: it is open until `lease_until`, which each
+    // look moves on, or `time_until`, the end of the code's or the yes's own time, whichever comes
+    // first. `time_until` is none until a relay has answered. It is known until `known_until`, and
     // the row goes after that.
     "
     CREATE TABLE phone_pairings (
@@ -823,12 +824,12 @@ const MIGRATIONS: &[&str] = &[
         host_key_hash TEXT NOT NULL,
         host_name     TEXT NOT NULL,
         way_in        TEXT,
-        counting      INTEGER NOT NULL DEFAULT 0,
         phone_name    TEXT,
         phone_key     TEXT,
         number        TEXT,
         ended         TEXT,
-        open_until    INTEGER NOT NULL,
+        lease_until   INTEGER NOT NULL,
+        time_until    INTEGER,
         known_until   INTEGER NOT NULL
     );
 ",

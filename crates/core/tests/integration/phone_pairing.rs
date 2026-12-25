@@ -19,6 +19,9 @@ const PHONE: Key = [1; KEY_BYTES];
 const TABLET: Key = [2; KEY_BYTES];
 const STRANGER: Key = [9; KEY_BYTES];
 
+/// How long a pairing stays open at most that nobody looks at.
+const LEASE: i64 = 30;
+
 /// A host that keeps house with everything on, and nobody paired.
 struct Host {
     fx: Fixture,
@@ -80,11 +83,19 @@ impl Host {
         rusqlite::Connection::open(self.fx.paths.db_file()).expect("opens")
     }
 
-    /// Has `seconds` pass for every pairing.
+    /// Has `seconds` pass for every pairing, while nobody looks.
     fn pass(&self, seconds: i64) {
-        let sql = "UPDATE phone_pairings SET open_until = open_until - ?1, \
-                   known_until = known_until - ?1";
+        let sql = "UPDATE phone_pairings SET lease_until = lease_until - ?1, \
+                   time_until = time_until - ?1, known_until = known_until - ?1";
         self.db().execute(sql, [seconds]).expect("passes");
+    }
+
+    /// Has `seconds` pass, while a front end looks at `pairing` often enough.
+    fn pass_looking(&self, pairing: &PhonePairing, seconds: i64) {
+        for passed in (0..seconds).step_by(10) {
+            self.pass((seconds - passed).min(10));
+            self.look(pairing);
+        }
     }
 
     fn pairings(&self) -> i64 {
@@ -231,7 +242,7 @@ fn a_yes_pairs_the_phone_that_asks_and_no_other() {
 type Ending = fn(&Host, &PhonePairing);
 
 /// Every way a pairing ends without a yes, with the stage a front end sees and what the phone hears.
-fn endings() -> [(&'static str, Ending, Stage, Word); 4] {
+fn endings() -> [(&'static str, Ending, Stage, Word); 5] {
     let name = "Pixel".to_string();
     [
         (
@@ -242,9 +253,15 @@ fn endings() -> [(&'static str, Ending, Stage, Word); 4] {
         ),
         (
             "no yes in time",
-            |host, _| host.pass(301),
+            |host, pairing| host.pass_looking(pairing, 301),
             Stage::Unanswered { name },
             Word::Expired,
+        ),
+        (
+            "nobody looking any more",
+            |host, _| host.pass(LEASE),
+            Stage::Ended,
+            Word::Ended,
         ),
         (
             "its end",
@@ -521,7 +538,7 @@ fn a_front_end_hears_what_is_in_the_way_and_the_codes_time_begins_once_a_relay_a
     let Stage::Waits { until } = look() else {
         panic!("it does not wait: {:?}", look());
     };
-    host.pass(100);
+    host.pass_looking(&pairing, 100);
     assert_eq!(look(), Stage::Waits { until: until - 100 });
     stands(&none);
     assert_eq!(look(), Stage::NoRelay(none));
@@ -529,7 +546,7 @@ fn a_front_end_hears_what_is_in_the_way_and_the_codes_time_begins_once_a_relay_a
     assert_eq!(look(), Stage::Waits { until: until - 100 });
     let from_now = until - 100 - now();
     assert!((195..=200).contains(&from_now), "{from_now}");
-    host.pass(200);
+    host.pass_looking(&pairing, 200);
     assert_eq!(look(), Stage::Expired);
     assert_eq!(host.claim(&pairing, &PHONE), Word::Expired);
 }
@@ -569,15 +586,15 @@ fn a_front_end_hears_that_nobody_answers_phones() {
 #[test]
 fn a_pairing_nobody_looks_at_is_over_soon_while_no_relay_answers() {
     let host = host();
-    let lease = PhonePairingTimes::default().lease;
+    assert_eq!(PhonePairingTimes::default().lease, LEASE);
     let pairing = host.core.phone_pairing_start().expect("starts");
     // Looked at, it lasts.
     for _ in 0..5 {
-        host.pass(lease - 2);
+        host.pass(LEASE - 5);
         assert_eq!(host.look(&pairing), Stage::Unheard);
         assert!(host.wanted());
     }
-    host.pass(lease);
+    host.pass(LEASE);
     assert!(!host.wanted());
     assert_eq!(host.pairings(), 0);
     // No phone could have seen a relay with it, so none is told.
@@ -588,6 +605,89 @@ fn a_pairing_nobody_looks_at_is_over_soon_while_no_relay_answers() {
     let pairing = host.core.phone_pairing_start().expect("starts");
     host.core.phone_pairing_end(pairing.id).expect("ends");
     assert!(!host.wanted());
+}
+
+/// Brings a pairing to where it waits for something.
+type Waiting = fn(&Host) -> PhonePairing;
+
+/// All a pairing waits for once a relay has answered.
+const WAITING: [(&str, Waiting); 3] = [
+    ("the code waits", Host::waiting),
+    ("claimed", |host| {
+        let pairing = host.waiting();
+        assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
+        pairing
+    }),
+    ("the question stands", |host| host.asking(&PHONE)),
+];
+
+/// Until when the stage says that the pairing can go on.
+fn shown_until(stage: &Stage) -> i64 {
+    match stage {
+        Stage::Waits { until } | Stage::Scanned { until, .. } | Stage::Asks { until, .. } => *until,
+        other => panic!("it does not wait: {other:?}"),
+    }
+}
+
+/// As when the command that showed the code was killed.
+#[test]
+fn a_pairing_nobody_looks_at_any_more_is_over_soon_whatever_it_waits_for() {
+    for (what, begin) in WAITING {
+        let host = host();
+        let pairing = begin(&host);
+        let code = code_key(&pairing);
+        host.look(&pairing);
+        host.pass(LEASE);
+        assert_eq!(host.call(&PHONE), Word::Ended, "{what}");
+        assert_eq!(host.claim(&pairing, &PHONE), Word::Ended, "{what}");
+        assert!(!host.yes(&pairing), "{what}");
+        assert_eq!(host.look(&pairing), Stage::Ended, "{what}");
+        host.nobody_is_in(what, &[PHONE, code]);
+        // Looking again brings it back as little as anything else does.
+        host.pass(110);
+        assert_eq!(host.look(&pairing), Stage::Ended, "{what}");
+        assert!(host.wanted(), "{what}");
+        host.pass(10);
+        assert!(!host.wanted(), "{what}");
+        assert_eq!(host.pairings(), 0, "{what}");
+        assert_eq!(host.caller(&code), PhoneCaller::Unknown, "{what}");
+    }
+}
+
+#[test]
+fn a_pairing_somebody_looks_at_goes_on_to_the_end_of_its_own_time_and_no_longer() {
+    for (what, begin) in WAITING {
+        let host = host();
+        let pairing = begin(&host);
+        let until = shown_until(&host.look(&pairing));
+        assert!((295..=300).contains(&(until - now())), "{what}");
+        host.pass_looking(&pairing, 290);
+        assert_eq!(shown_until(&host.look(&pairing)), until - 290, "{what}");
+        host.pass_looking(&pairing, 10);
+        let ended = host.look(&pairing);
+        let ran_out = matches!(ended, Stage::Expired | Stage::Unanswered { .. });
+        assert!(ran_out, "{what}: {ended:?}");
+        // The lease that runs out after it changes nothing of that.
+        host.pass(LEASE);
+        assert_eq!(host.look(&pairing), ended, "{what}");
+        assert_eq!(host.claim(&pairing, &PHONE), Word::Expired, "{what}");
+        host.pass(90);
+        assert!(!host.wanted(), "{what}");
+    }
+}
+
+#[test]
+fn a_code_claimed_in_its_last_moment_leaves_the_whole_time_for_the_yes() {
+    let host = host();
+    let pairing = host.waiting();
+    host.pass_looking(&pairing, 295);
+    assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
+    // Before the next look comes, the code's own time is over.
+    host.pass(6);
+    host.number(&PHONE);
+    let until = shown_until(&host.look(&pairing));
+    assert!((289..=294).contains(&(until - now())), "{until}");
+    assert!(host.yes(&pairing));
 }
 
 #[test]

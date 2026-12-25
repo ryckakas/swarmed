@@ -508,6 +508,24 @@ async fn a_phone_whose_user_says_nothing_hears_that_nobody_said_yes_in_time() {
     assert!(pairs.nobody_is_paired());
 }
 
+/// As when the command that asked was killed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_whose_question_nobody_shows_any_more_hears_that_it_is_over() {
+    let pairs = pairs_with(PhonePairingTimes {
+        lease: 4,
+        ..PhonePairingTimes::default()
+    })
+    .await;
+    let app = phone(&PhoneKey::generate());
+    let pairing = tokio::select! {
+        pairing = pairs.asked_by(&app) => pairing,
+        ended = pairs.stands(|now| *now == PhonePairingStage::Ended) => panic!("{ended:?}"),
+    };
+    assert_eq!(told(&pairing).await, Err(PairError::Ended));
+    assert!(!pairs.answers(true), "a yes counts though nobody asked");
+    assert!(pairs.nobody_is_paired());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_whose_protocol_does_not_fit_leaves_the_code_as_it_was() {
     let pairs = pairs().await;
