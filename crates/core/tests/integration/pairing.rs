@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
-    CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, Error, MAX_TRIES, NewTaskOptions,
-    PairedDevice, PairingStart, REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
+    CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, DeviceKind, Error, MAX_TRIES,
+    NewTaskOptions, PairedDevice, PairingStart, REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -281,12 +281,18 @@ async fn what_front_ends_read_is_written_with_these_names() {
     let device = PairedDevice {
         id: 3,
         name: "Phone".to_string(),
+        kind: DeviceKind::Browser,
         paired_at: 2,
         last_seen_at: None,
     };
     assert_eq!(
         serde_json::to_value(&device).expect("writes"),
-        serde_json::json!({ "id": 3, "name": "Phone", "paired_at": 2, "last_seen_at": null })
+        serde_json::json!({ "id": 3, "name": "Phone", "kind": "browser", "paired_at": 2,
+            "last_seen_at": null })
+    );
+    assert_eq!(
+        serde_json::to_value(DeviceKind::PhoneApp).expect("writes"),
+        "phone_app"
     );
 
     let status = core.remote_status();
@@ -446,10 +452,11 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
 
     // Given among the looks, it is not one of them.
     let among = serde_json::json!({ "kind": "appearance", "op": "save",
-        "remote_access": true, "remote_port": 80, "remote_shell": true });
+        "remote_access": true, "remote_port": 80, "remote_shell": true, "remote_phone": true });
     let (_, said) = configure(&socket, session.id, among).await;
     assert!(!said.contains("remote_access"), "{said}");
     assert!(!said.contains("remote_shell"), "{said}");
+    assert!(!said.contains("remote_phone"), "{said}");
 
     // Nor is there a kind of its own, to save, list or propose, and the refusal says why.
     let kinds = [
@@ -457,6 +464,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         "remote_access",
         "remote_port",
         "remote_shell",
+        "remote_phone",
         "pairing",
         "paired_devices",
     ];
@@ -465,7 +473,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         .flat_map(|kind| ["save", "list", "remove"].map(|op| (kind, op)))
     {
         let asked = serde_json::json!({ "kind": kind, "op": op, "remote_access": true,
-            "remote_shell": true, "on": true, "port": 80, "id": 1 });
+            "remote_shell": true, "remote_phone": true, "on": true, "port": 80, "id": 1 });
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(
@@ -489,9 +497,10 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         (
             settings.remote_access,
             settings.remote_port,
-            settings.remote_shell
+            settings.remote_shell,
+            settings.remote_phone
         ),
-        (false, REMOTE_PORT, false)
+        (false, REMOTE_PORT, false, false)
     );
     // Nothing was put to the user either.
     while let Ok(event) = bus.try_recv() {

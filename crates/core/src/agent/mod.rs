@@ -624,7 +624,8 @@ pub enum AgentEvent {
         /// an account (`claude_models.rs`), `browser_sites`, a change of the sites agents
         /// may open in a task's browser (`browser/sites.rs`), `paired_devices`, a device
         /// paired or revoked in this Swarmed (`pairing.rs`), and `remote_access`, a change of
-        /// why the server for paired devices could not listen (`remote_access.rs`).
+        /// why the server for paired devices could not listen (`remote_access.rs`) or of how the
+        /// way in for phones stands (`phone_app.rs`).
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was

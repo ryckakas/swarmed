@@ -33,6 +33,9 @@
 //! - **A change of the server's problem is told**, as a configuration event of kind
 //!   `remote_access` on session id 0, so that Settings, which shows the status, reads it again:
 //!   a port another program holds is said there as soon as the server finds it.
+//! - **Phones come another way** (`phone_app.rs`): over iroh, by a relay or directly, behind a
+//!   setting of its own (`remote_phone`) that counts only while `remote_access` is on. How that
+//!   way stands is kept beside this server's problem, and is told as a change of the same kind.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -44,6 +47,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentEvent;
+use crate::phone_app::PhoneConnection;
 use crate::{Core, lock};
 
 /// The kind of [`AgentEvent::ConfigChanged`] that says how remote access stands changed.
@@ -295,6 +299,8 @@ pub(crate) struct RemoteServer {
     listening: AtomicBool,
     /// Whether it listens on loopback alone and Tailscale is never asked, as a test has it.
     loopback_only: bool,
+    /// How the way in for phones stands, which is another than the server's (`phone_app.rs`).
+    pub(crate) phone: Mutex<PhoneConnection>,
 }
 
 impl Core {
@@ -347,6 +353,11 @@ impl Core {
         }
         *held = problem;
         drop(held);
+        self.remote_access_changed();
+    }
+
+    /// Tells this process's front ends that how remote access stands changed.
+    pub(crate) fn remote_access_changed(&self) {
         let kind = REMOTE_CHANGED.to_string();
         self.live.publish_apart(AgentEvent::ConfigChanged { kind });
     }

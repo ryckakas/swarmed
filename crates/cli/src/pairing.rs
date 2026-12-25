@@ -214,6 +214,8 @@ pub(crate) fn run(core: &Core, command: &DeviceCommand) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use swarmed_core::DeviceKind;
+
     use super::*;
 
     #[test]
@@ -292,6 +294,7 @@ mod tests {
         let device = PairedDevice {
             id: 7,
             name: "Phone\u{1b}]0;x\u{7}".to_string(),
+            kind: DeviceKind::Browser,
             paired_at: 1_000,
             last_seen_at: None,
         };

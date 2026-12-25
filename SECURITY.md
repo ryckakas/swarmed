@@ -145,24 +145,31 @@ advisory is published with credit to you, unless you'd rather not be named.
 - **A notification never carries the input of a Claude Code tool.** It names the tool with the
   agent's own summary, or gives the first line of a finished answer. Other agents name their tool
   calls themselves, and a notice shows that name as given.
-- **Swarmed makes no network requests of its own** apart from fetching OpenRouter's public model
-  list, with nothing of yours in it, running an agent's or a browser's installer when you ask
-  for one, checking whether a stack answers on this machine, and looking for a new version of
-  itself. That last one fetches `latest.json` from this repository's latest GitHub release, at
-  launch and every few hours while updating automatically is on, and otherwise only when About opens; the
-  request names the updater, not you or your version. When a newer version is out, the archive
-  that file names is downloaded too: by itself while updating automatically is on, and otherwise
-  when you ask for the update. There is no telemetry. The programs it
-  runs for you, such as the agents, `git`, `gh` and a task's Chrome, make their own, and so
-  does an MCP server's app you chose to show, from the window, to the addresses its server
-  declared. It listens on no address another machine can reach unless you turn on remote
-  access.
-- **Remote access is off unless you turn it on, and reaches only browsers you paired.** You
-  turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed listens on this Mac
-  and on its Tailscale address, never on the local network or any other interface, and serves
-  nothing of yours without a paired device's token. Terminals and the task's browser reach a
+- **Swarmed makes few network requests of its own.** It fetches OpenRouter's public model list, with
+  nothing of yours in it, reads issues from Linear or Jira once you have signed in to them, runs an
+  agent's or a browser's installer when you ask for one, checks whether a stack answers on this
+  machine, and looks for a new version of itself. That last one fetches `latest.json` from this
+  repository's latest GitHub release, at launch and every few hours while updating automatically is
+  on, and otherwise only when About opens; the request names the updater, not you or your version.
+  When a newer version is out, the archive that file names is downloaded too: by itself while
+  updating automatically is on, and otherwise when you ask for the update. There is no telemetry.
+  The programs it runs for you, such as the agents, `git`, `gh` and a task's Chrome, make their own,
+  and so does an MCP server's app you chose to show, from the window, to the addresses its server
+  declared. When one of those programs reaches a device on your local network, macOS may ask you to
+  allow it in Swarmed's name. One more part connects out, and listens beyond this Mac and your
+  tailnet: the way in for the phone app, which stays closed unless you turned it on and paired a
+  phone. Swarmed listens on no address another machine can reach unless you turn on remote access.
+- **Remote access is off unless you turn it on, and lets in only devices you paired.** You
+  turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed serves browsers on
+  this Mac and on its Tailscale address, never on the local network or any other interface, and
+  serves nothing of yours without a paired device's token. Terminals and the task's browser reach a
   paired device only if you turn on a second switch of their own. What it exposes, and what a
   stolen token can do, is in [Remote access](#remote-access) below.
+- **The code for a phone app is in every release, off.** The app itself is not released, so
+  nothing in Swarmed shows it until you turn it on by hand in `settings.toml` or a phone is
+  paired. Unless it is turned on and a phone is paired too, Swarmed opens no connection for it,
+  listens on no port and asks no server. This version cannot pair a phone yet. What it does once
+  one is paired is in [The phone app](#the-phone-app-not-released) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
   an older release presented as newer goes in. It is installed as Swarmed quits, never while it
@@ -176,7 +183,8 @@ do is decided by the session's supervision and the agent itself.
 
 Remote access (Settings → Remote access, off by default) lets a browser on a phone or another
 computer read and answer your sessions. [Remote access](docs/configuration.md#remote-access)
-says how to use it.
+says how to use it. This section is about browsers; the phone app has
+[a way in of its own](#the-phone-app-not-released).
 
 **Who serves it.** The app while it runs, or `swarmed serve`, the same server run from the
 command line for a machine with no window open, and only the one of them that keeps house on
@@ -186,13 +194,13 @@ refused in an agent's shell, as `swarmed device pair` is.
 Turning remote access off, in Settings or `settings.toml`, stops the server wherever it runs,
 `swarmed serve` included, which then serves nothing until it is on again.
 
-**Where it listens.** It listens on `127.0.0.1` and on the Mac's Tailscale address, taken
-from your `tailscale ip -4` and only inside `100.64.0.0/10`, at two ports: `remote_port` (24287
-unless you chose another) for the app's page and its requests, and the next one (24288) for
-agents' views and MCP servers' apps. It listens on both or on neither. Never on `0.0.0.0`, the
-local network or any other interface: plain HTTP there would carry the token in the clear, so
-without Tailscale only this Mac reaches it. Between devices, Tailscale's WireGuard encrypts it;
-on `127.0.0.1` it never leaves the Mac.
+**Where it listens for browsers.** It listens on `127.0.0.1` and on the Mac's Tailscale address,
+taken from your `tailscale ip -4` and only inside `100.64.0.0/10`, at two ports: `remote_port`
+(24287 unless you chose another) for the app's page and its requests, and the next one (24288) for
+agents' views and MCP servers' apps. It listens on both or on neither. Never on `0.0.0.0`, the local
+network or any other interface: plain HTTP there would carry the token in the clear, so without
+Tailscale only this Mac reaches it. Between devices, Tailscale's WireGuard encrypts it; on
+`127.0.0.1` it never leaves the Mac.
 
 **To whom.** Anyone who can reach the first port gets the app's page and the pairing request, and
 nothing else: every other request there needs a paired device's token. The views port takes no
@@ -294,18 +302,136 @@ their commands are refused from then on, every open event stream ends, so that e
 reads again what it is served, and the tasks' browsers and emulators the devices showed are
 hidden. A device's pictures of a task's browser or emulator are sent only to that device while
 it shows them, and hidden once it goes. Revoke a device you lost, and one whose browser storage
-someone else may have read.
+someone else may have read. After putting back an older copy of the data directory, look through the
+list of paired devices: one you revoked after that copy was made, a browser or a phone app, is
+paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
-change its port, turn on terminals and the task's browser (`remote_shell`) or pair a device, not
-even as a proposal, and `swarmed device pair`, `revoke` and `swarmed serve` refuse to run in an
-agent's shell. A device an agent paired would answer that agent's own permission requests. These
-are rails, not walls: Swarmed does not sandbox agents, and a program running as you, an agent
-included, can do with Swarmed's files what you can. It can find a waiting code from its hash in
-`swarmed.db` and pair with it, or turn `remote_access` and `remote_shell` on in `settings.toml`,
-add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust
-Swarmed places in agents everywhere else: what runs as you can already act as you on this Mac,
-without remote access.
+change its port, turn on terminals and the task's browser (`remote_shell`) or the phone app
+(`remote_phone`), or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
+`swarmed serve` refuse to run in an agent's shell. A device an agent paired would answer that
+agent's own permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a
+program running as you, an agent included, can do with Swarmed's files what you can. It can find a
+waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access`, `remote_shell`
+and `remote_phone` on in `settings.toml`, add a device of its own to `swarmed.db` and call the
+server on `127.0.0.1`. This is the trust Swarmed places in agents everywhere else: what runs as you
+can already act as you on this Mac, without remote access.
+
+## The phone app (not released)
+
+A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
+released. The part of it that runs on this Mac is in every release, so what it does is told here,
+for whoever never turns it on and for whoever does.
+
+**Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
+it until it is turned on by hand or a phone is paired. Hiding it spares people a switch that leads
+nowhere; it is not a protection. The protection is that Swarmed opens its way in for phones only
+while all of these are so: remote access is on, `remote_phone` is on, a phone app is paired, and
+this Swarmed keeps house on the data directory. Settings that cannot be read count as off. Until
+then it opens no connection for phones, listens on no port for them and asks no relay: tests hold
+this with each of the four missing in turn. It asks no name server for them either, since the only
+names it looks up are the relays'. This version has no way to pair a phone, so turned on it still
+opens nothing.
+
+**What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
+connects two devices by their keys: directly where the network allows it, and through a relay, a
+server that passes on what it cannot read, where it does not.
+
+| What | To whom | For |
+| --- | --- | --- |
+| HTTPS and a WebSocket, TCP port 443 | four public relays run by n0, who make iroh | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
+| Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
+| Name lookups | the name servers your system uses | the relays' addresses |
+| UDP | the addresses named by a phone that you paired, also on the local network | the direct way |
+
+**What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
+every network interface, the local network's among them: a direct connection needs them. Whoever
+tries to connect straight to one gets no answer: a connection begins at a relay, and a direct path
+opens only inside one that began there. Whoever finds a port can learn at most that some program
+speaks QUIC there, the protocol iroh is built on: not the host ID, not this Mac's other addresses,
+and nothing gets in. The server for browsers still listens on this Mac and its Tailscale address
+alone.
+
+**What is left out on purpose.** iroh can do more by itself. Swarmed does none of this:
+
+- asking your router to open a port, which is not in the build at all;
+- the check for a captive portal, such as a hotel's sign-in page, which is an unencrypted request;
+- public name servers, such as Google's or Cloudflare's, when your system's give no answer;
+- publishing where this Mac can be reached, in n0's DNS or anywhere else;
+- reading early data, which a caller may send before it has proven its key, and which someone who
+  recorded it could send again. Nor does Swarmed say a word to such a caller before its key is
+  proven.
+
+**What a relay sees.** The keys the Mac and the phone are known by, their IP addresses, when they
+are connected, how much passes and which of them talk to each other. It never sees what they say:
+that is encrypted between the phone and the Mac, whichever way it goes. n0 itself [advises
+against](https://docs.iroh.computer/iroh-services/relays/public) using its public relays for
+sensitive or confidential data, offers them for development and hobby use only, and promises no
+uptime. While no relay answers, no phone gets in, not even one on the same network; one already
+connected directly stays connected. Where a direct connection works, the phone and the Mac see each
+other's IP addresses.
+
+**What a relay is trusted with.** It names the key of whoever calls before this Mac can check it,
+and by that alone Swarmed decides whether to take the call. It does for the phones that are paired
+and for revoked ones, and refuses any other before there is a connection. Who gets in is decided
+after that, by the key the phone itself proves. That has to be the one the relay named, or the
+connection is closed without a word.
+
+**The host ID** is the public half of the key phones know this Mac by. It lets nobody in, and
+Swarmed neither logs nor publishes it: only the relays and the phones you paired know it. It is
+worth keeping private all the same. A stranger who has it can call this Mac through a relay, and is
+refused before there is a connection. The refusal tells them that this Mac is there, and nothing
+else: not which version runs, and not its network addresses.
+
+**The host key** is the secret half, in `phone-host.key` in the data directory, readable by you
+alone. A file that others can read, such as one put back from a backup, is set back to you alone as
+Swarmed reads it, and not used if that fails. Swarmed never logs the key. Whoever has it gets into
+nothing on this Mac, but can pretend to be this Mac to your phones. If it may have been read, delete
+the file and pair your phones again: until then a phone still trusts the old key. Deleting it tells
+your phones nothing, so they keep what they hold: to have them delete that, revoke them first, while
+they are connected. How, and what else deleting the key does, is in
+[Projects and configuration](docs/configuration.md#the-host-key). A backup of the data directory
+holds the key.
+
+**How a phone is known.** By a key of its own, which it proves on every connection, and by nothing
+else: there is no token, and a browser's does not work there. A phone has another key for each host
+it is paired with, so neither a relay nor two hosts can tell by the key that it is the same phone,
+though its IP address may. Swarmed keeps the public half in `swarmed.db`, which lets nobody in who
+reads it. The key is looked up at every connection.
+
+At the words "not paired" the app deletes what it holds of this Mac, so Swarmed says them only to a
+phone that you revoked, and only when it is sure. While it cannot read its list of phones, or the
+host key they were paired under is not in its file, it tells paired phones "try again", lets nobody
+in and ends the connections there are. The phones keep their pairing. One that is neither paired nor
+revoked here, as after an older copy of the data directory was put back, hears "try again" if it is
+connected, and is refused like a stranger after that. Nothing tells it to delete anything.
+
+Strangers and revoked phones share a few places, for a few seconds each at most, apart from the room
+kept for paired phones. While all of these are taken, whoever else calls without room of their own
+is refused without a look.
+
+**What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
+fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
+learns this Mac's network addresses, those on the local network among them, as the connection is
+made: that is how the two find the direct way. No request of it is answered, and it is sent nothing
+of yours.
+
+**Revoking.** A revoked phone gets into nothing here from then on. One that is connected, even the
+only one, is cut off and hears "not paired": at once when the Swarmed that serves it revoked it, and
+within 15 seconds when another one on the same data did. One that is away hears it when it next
+reaches this Mac, which it can do only while another phone is paired, since the way in closes with
+the last one. Until it hears it, it keeps what it holds of this Mac. Putting back an older copy of
+the data directory can pair a revoked phone again, [as it can a browser](#remote-access).
+
+To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
+nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
+Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
+paired again or there is a new host key. The key lets nobody in.
+
+Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
+and revokes none.
+
+**Nothing is logged:** no key, no address and nothing of what passes.
 
 ## What counts
 
@@ -319,7 +445,11 @@ Anything that breaks one of the promises above is in scope, for example:
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude
   Code's screens and the task's browser and devices among it while `remote_shell` is off), or
-  the server listening beyond this Mac and its Tailscale address.
+  the server for browsers listening beyond this Mac and its Tailscale address.
+- The phone app's way in opening, listening or asking a relay while it is off or no phone is
+  paired, letting in a phone that is not paired or was revoked, telling a stranger more than that
+  this Mac is there, doing any of what is left out on purpose, or the host key or the host ID
+  reaching a log.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
