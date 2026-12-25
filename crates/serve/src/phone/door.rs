@@ -29,18 +29,17 @@ impl Host {
         }
         let core = self.core.upgrade()?;
         let (under, key) = (self.key.clone(), *named.as_bytes());
-        let looked = tokio::task::spawn_blocking(move || {
-            let caller = core.phone_caller(&under, &key).ok()?;
-            Some((caller, core.phone_unknown_may_call()))
-        });
-        match looked.await.ok()?? {
-            (PhoneCaller::Paired, _) => {
+        let looked = tokio::task::spawn_blocking(move || core.phone_caller(&under, &key));
+        match looked.await.ok()?.ok()? {
+            PhoneCaller::Paired => {
                 // So that it has places of its own from now on.
                 self.check_wanted.notify_one();
                 Some(self.limits.meeting)
             }
-            (PhoneCaller::Revoked, _) | (PhoneCaller::Unknown, true) => Some(self.limits.handshake),
-            (PhoneCaller::Unknown, false) => None,
+            PhoneCaller::Code | PhoneCaller::Asking | PhoneCaller::Revoked => {
+                Some(self.limits.handshake)
+            }
+            PhoneCaller::Unknown => None,
         }
     }
 }

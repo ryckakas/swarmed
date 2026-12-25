@@ -199,7 +199,7 @@ pub(crate) fn seen_due(device: &PairedDevice, now: i64) -> bool {
 }
 
 /// The QR code of `text`, as [`PairingStart::qr`] holds it.
-fn qr_rows(text: &str) -> Vec<String> {
+pub(crate) fn qr_rows(text: &str) -> Vec<String> {
     let Ok(code) = QrCode::new(text.as_bytes()) else {
         return Vec::new();
     };

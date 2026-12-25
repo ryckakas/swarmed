@@ -201,20 +201,6 @@ fn a_new_host_key_forgets_the_revoked_phones_too() {
     assert_eq!(revoked(&fx), 0);
 }
 
-/// #858 opens it, while a pairing code waits and at no other time.
-#[test]
-fn an_unknown_key_may_never_call() {
-    let fx = fixture();
-    let core = core_on(&fx);
-    assert!(!core.phone_unknown_may_call());
-    core.arrive().expect("arrives");
-    set(&core, true, true);
-    core.phone_app_add("Pixel", &PHONE).expect("pairs");
-    // A code for browsers is none for phones.
-    core.pairing_start().expect("starts");
-    assert!(!core.phone_unknown_may_call());
-}
-
 #[test]
 fn a_name_that_cannot_be_kept_pairs_no_phone_and_makes_no_key() {
     let fx = fixture();
@@ -420,10 +406,10 @@ fn a_store_that_cannot_be_read_is_an_error_and_never_not_paired() {
 }
 
 #[test]
-fn the_way_in_is_wanted_only_with_both_settings_the_house_and_a_phone() {
-    for combination in 0..16_u8 {
+fn the_way_in_is_wanted_only_with_both_settings_the_house_and_a_phone_or_a_code_that_waits() {
+    for combination in 0..32_u8 {
         let on = |bit: u8| combination & (1 << bit) != 0;
-        let (access, phone, house, paired) = (on(0), on(1), on(2), on(3));
+        let (access, phone, house, paired, waits) = (on(0), on(1), on(2), on(3), on(4));
         let fx = fixture();
         let core = core_on(&fx);
         if house {
@@ -435,12 +421,18 @@ fn the_way_in_is_wanted_only_with_both_settings_the_house_and_a_phone() {
         if paired {
             core.phone_app_add("Pixel", &PHONE).expect("pairs");
         }
-        let said = format!("access {access}, phone {phone}, house {house}, paired {paired}");
+        if waits {
+            core.phone_pairing_start().expect("starts");
+        }
+        let said = format!(
+            "access {access}, phone {phone}, house {house}, paired {paired}, a code waits {waits}"
+        );
         let wanted = core.phone_endpoint_wanted().expect("asks");
-        assert_eq!(wanted, access && phone && house && paired, "{said}");
+        let somebody = paired || waits;
+        assert_eq!(wanted, access && phone && house && somebody, "{said}");
         assert_eq!(core.phone_app_shown(), phone || paired, "{said}");
         // Asked, it makes no host key: only pairing a phone does.
-        assert_eq!(fx.paths.phone_host_key().exists(), paired, "{said}");
+        assert_eq!(fx.paths.phone_host_key().exists(), somebody, "{said}");
     }
 }
 
@@ -449,6 +441,7 @@ fn while_it_is_off_nothing_of_it_is_read() {
     let fx = fixture();
     let core = core_on(&fx);
     core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    core.phone_pairing_start().expect("starts");
     std::fs::write(fx.paths.phone_host_key(), "short").expect("cuts it short");
     break_store(&fx);
     set(&core, true, true);

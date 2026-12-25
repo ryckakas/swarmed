@@ -1,0 +1,975 @@
+//! Pairing the phone app with a one-time code and the user's yes (#858). The endpoint a phone calls
+//! is `swarmed-serve`'s (`phone/`); it asks everything here and decides nothing itself. A front end
+//! starts a pairing, looks at how it stands, and answers for the user.
+//!
+//! How one goes:
+//!
+//! 1. [`Core::phone_pairing_start`] makes the code: this host's ID, its relays, and 32 random bytes
+//!    that are the seed of a one-time key. The phone reads it from the front end's QR code.
+//! 2. The phone calls with the code's key and claims it ([`Core::phone_pairing_claim`]): its name,
+//!    and the public half of its own key. That uses the code up.
+//! 3. It calls again with its own key ([`Core::phone_pairing_called`]), which the connection
+//!    proves. Only now a number is made, which both sides show.
+//! 4. The user compares the two and says yes ([`Core::phone_pairing_answer`]). That is the one
+//!    place that lets a phone in: the yes and the new device are one transaction.
+//!
+//! - **Strangers stay refused while a code waits.** Whoever has the code calls with the code's key,
+//!   which this host knows, so nobody else has to be let near ([`Core::phone_caller`]).
+//! - **The code's key lets nobody in.** It buys one claim. The seed is in the code alone: the store
+//!   keeps its public half, so a copy of the store pairs nobody. A phone that names the code's key
+//!   as its own is turned away, since everyone who saw the code has that one.
+//! - **Everything goes through the store,** since the command that shows the code and the Swarmed
+//!   that answers phones are two processes. The latter writes how its way in stands onto the
+//!   pairing ([`Core::phone_pairing_stands`]), also when nothing changed since it was started.
+//! - **The code's five minutes begin when a relay answers,** at the look that finds it. No phone can
+//!   call before that. Until then the pairing lives on a short lease that each look renews, so that
+//!   a command that was killed leaves nothing open for long. The yes has five minutes of its own.
+//! - **One at a time** for each data directory: a new pairing ends the one before.
+//! - **The claim is one transaction.** The same phone claiming again, since it lost the answer, gets
+//!   the same one. Another phone hears that the code was used. A phone that is paired already is told
+//!   so and changes nothing.
+//! - **Known for two minutes after its end** ([`PhonePairingTimes::known`]), and the way in stays
+//!   open that long, so that a phone can hear why it was not paired, also where no other phone is.
+//!   That is for the code's key and the phone that claimed it alone. Then the row goes, the phone's
+//!   name and key with it. It goes at the next look of the Swarmed that keeps house, or as the next
+//!   pairing starts; while the phone app is off, nothing looks. A code no relay was up for ends at
+//!   once.
+//! - **Off is off, also meanwhile.** With `remote_access` or `remote_phone` turned off, everything
+//!   closes at the next look, whether a code waits or a phone waits for the yes.
+//! - **What a phone calls itself is a stranger's text:** made one short line, without what is not
+//!   seen or turns the direction of text ([`shown_name`]), and never a reason to refuse the claim.
+//! - **This host's own name** is the computer's, told in pairing and nowhere else: a suggestion for
+//!   what the app calls it.
+//! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and nothing of
+//!   it is logged.
+
+use std::fmt;
+use std::process::{Command, Stdio};
+
+use ed25519_dalek::SigningKey;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use swarmed_protocol::{PairingCode, PairingWord};
+
+use crate::account_usage::seconds_now;
+use crate::error::{Error, Result};
+use crate::pairing::{
+    CODE_LIFETIME, MAX_NAME_CHARS, PairedDevice, hashed, hex, qr_rows, random_bytes,
+};
+use crate::phone_app::{
+    KEY_BYTES, PhoneConnection, PhoneHostKey, phone_app_by_key_on, phone_app_put_on,
+};
+use crate::store::Store;
+use crate::{Core, Settings};
+
+/// What a phone is called that gave no name one could show.
+const PHONE: &str = "Phone";
+
+/// What this host is called where its computer has no name.
+const HOST: &str = "Swarmed";
+
+/// A pairing just started, with the code a phone reads.
+///
+/// Whoever has the code can claim it, so its `Debug` shows neither the code nor its QR code.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PhonePairing {
+    /// Its id, for looking at it, answering and ending it.
+    pub id: i64,
+    /// The code, as text for the app to take.
+    pub code: String,
+    /// The QR code of `code`, as [`crate::PairingStart::qr`] holds one.
+    pub qr: Vec<String>,
+}
+
+impl fmt::Debug for PhonePairing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PhonePairing")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a pairing stands ([`Core::phone_pairing_look`]).
+///
+/// The last six are its end: it stays as it is from then on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhonePairingStage {
+    /// No Swarmed answers phones now, so nobody can pair: why.
+    NotServed(PhoneUnserved),
+    /// The Swarmed that keeps house has said nothing of this pairing yet. It looks every few
+    /// seconds; one that stays silent for longer is of a version that cannot pair phones.
+    Unheard,
+    /// The host has no relay now, so no phone can call: how its way in stands. Before the code's
+    /// time has begun it begins only once a relay answers; after that it goes on.
+    NoRelay(PhoneConnection),
+    /// The code waits for a phone.
+    Waits {
+        /// Until when, in seconds since 1970.
+        until: i64,
+    },
+    /// A phone used the code up, and has not called with its own key yet. It does so by itself.
+    Scanned {
+        /// What the phone calls itself, fit to show in one line.
+        name: String,
+        /// Until when the user can say yes, in seconds since 1970.
+        until: i64,
+    },
+    /// A phone asks to be paired: the user has to compare the number and answer.
+    Asks {
+        /// What the phone calls itself, fit to show in one line.
+        name: String,
+        /// The four digits the phone shows too.
+        number: String,
+        /// Until when the user can say yes, in seconds since 1970.
+        until: i64,
+    },
+    /// The user said yes, and the phone is on the list of paired devices.
+    Paired(PairedDevice),
+    /// The user said no.
+    Refused,
+    /// The code's time ran out before a phone used it.
+    Expired,
+    /// A phone used the code, and nobody said yes in time.
+    Unanswered {
+        /// What the phone called itself, fit to show in one line.
+        name: String,
+    },
+    /// Another pairing was started after it.
+    Replaced,
+    /// It is over for another reason: it was ended ([`Core::phone_pairing_end`]), the host key it
+    /// was made under is gone, or it has been over for so long that nothing is kept of it.
+    Ended,
+}
+
+/// Why no Swarmed answers phones, whoever is paired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneUnserved {
+    /// Remote access is off (`remote_access`).
+    RemoteAccessOff,
+    /// The phone app is off (`remote_phone`).
+    PhoneAppOff,
+    /// Neither the app nor `swarmed serve` runs on this data.
+    NoHouse,
+}
+
+/// How long the parts of a pairing last, in seconds, as only a test changes it: the default is what
+/// Swarmed does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhonePairingTimes {
+    /// How long it stays open after a look, while no relay has answered.
+    pub lease: i64,
+    /// How long the code can be used once one has.
+    pub code: i64,
+    /// How long the user has for the yes, once a phone used the code.
+    pub answer: i64,
+    /// How long it is known after its end, for the phone to hear why.
+    pub known: i64,
+}
+
+impl Default for PhonePairingTimes {
+    fn default() -> Self {
+        Self {
+            lease: 30,
+            code: CODE_LIFETIME,
+            answer: CODE_LIFETIME,
+            known: 2 * 60,
+        }
+    }
+}
+
+/// How a pairing ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum End {
+    Paired,
+    Refused,
+    Replaced,
+    Ended,
+    /// Its time ran out. Never written: the row's own time says it, to every process at once.
+    Expired,
+}
+
+impl End {
+    /// As the store has it.
+    const fn written(self) -> &'static str {
+        match self {
+            Self::Paired => "paired",
+            Self::Refused => "refused",
+            Self::Replaced => "replaced",
+            Self::Ended => "ended",
+            Self::Expired => "expired",
+        }
+    }
+
+    /// What the store has. A word of a newer Swarmed's says only that it is over.
+    fn read(written: &str) -> Self {
+        [Self::Paired, Self::Refused, Self::Replaced, Self::Expired]
+            .into_iter()
+            .find(|end| end.written() == written)
+            .unwrap_or(Self::Ended)
+    }
+
+    /// What the phone hears of it.
+    const fn word(self) -> PairingWord {
+        match self {
+            Self::Paired => PairingWord::Paired,
+            Self::Refused => PairingWord::Refused,
+            Self::Expired => PairingWord::Expired,
+            Self::Replaced | Self::Ended => PairingWord::Ended,
+        }
+    }
+}
+
+/// The phone that used a code up.
+struct Claimant {
+    name: String,
+    key: String,
+}
+
+/// A pairing as the store has it.
+struct Held {
+    id: i64,
+    host_key_hash: String,
+    host_name: String,
+    way_in: Option<String>,
+    counting: bool,
+    phone: Option<Claimant>,
+    number: Option<String>,
+    ended: Option<End>,
+    open_until: i64,
+}
+
+/// The columns of a pairing, as [`held_from_row`] reads them.
+const COLUMNS: &str = "id, host_key_hash, host_name, way_in, counting, phone_name, phone_key, \
+                       number, ended, open_until";
+
+/// What makes a pairing open, at the time `?1`.
+const OPEN: &str = "ended IS NULL AND open_until > ?1";
+
+fn held_from_row(row: &Row<'_>) -> rusqlite::Result<Held> {
+    let (name, key): (Option<String>, Option<String>) = (row.get(5)?, row.get(6)?);
+    let ended: Option<String> = row.get(8)?;
+    Ok(Held {
+        id: row.get(0)?,
+        host_key_hash: row.get(1)?,
+        host_name: row.get(2)?,
+        way_in: row.get(3)?,
+        counting: row.get(4)?,
+        phone: name.zip(key).map(|(name, key)| Claimant { name, key }),
+        number: row.get(7)?,
+        ended: ended.map(|written| End::read(&written)),
+        open_until: row.get(9)?,
+    })
+}
+
+impl Held {
+    /// How it ended, if it has by `now`.
+    fn end(&self, now: i64) -> Option<End> {
+        let ran_out = (self.open_until <= now).then_some(End::Expired);
+        self.ended.or(ran_out)
+    }
+
+    /// Whether only its lease keeps it: no relay has answered yet, and no phone has called.
+    const fn on_lease(&self) -> bool {
+        !self.counting && self.phone.is_none()
+    }
+
+    /// How the way in for phones stands, as the Swarmed that keeps house last said on it. What a
+    /// newer one says that this one cannot read is no relay yet.
+    fn way_in(&self) -> Option<PhoneConnection> {
+        let written = self.way_in.as_deref()?;
+        Some(serde_json::from_str(written).unwrap_or(PhoneConnection::Connecting))
+    }
+
+    /// How it stands while it is open.
+    fn stage(self) -> PhonePairingStage {
+        let until = self.open_until;
+        let way_in = self.way_in();
+        match (self.phone, self.number) {
+            (Some(Claimant { name, .. }), Some(number)) => PhonePairingStage::Asks {
+                name,
+                number,
+                until,
+            },
+            (Some(Claimant { name, .. }), None) => PhonePairingStage::Scanned { name, until },
+            (None, _) => match way_in {
+                None => PhonePairingStage::Unheard,
+                Some(PhoneConnection::Relay { .. }) => PhonePairingStage::Waits { until },
+                Some(stands) => PhonePairingStage::NoRelay(stands),
+            },
+        }
+    }
+}
+
+/// Whether `c` cannot be seen, or changes how what stands beside it is read: what Unicode has
+/// programs leave out where they cannot draw it, the marks that turn the direction of text, those
+/// that lay one text over another, and a blank that does not count as a space.
+const fn hides(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{34F}'
+            | '\u{61C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
+}
+
+/// What somebody `said` they are called, as one line of at most [`MAX_NAME_CHARS`] characters that
+/// can be shown beside a question, or `otherwise` when nothing is left of it.
+fn shown_name(said: &str, otherwise: &str) -> String {
+    // Each piece of white space parts words, a line's end among it, which is a control character.
+    let seen: String = said
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| !c.is_control() && !hides(*c))
+        .collect();
+    let line = seen.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short: String = line.chars().take(MAX_NAME_CHARS).collect();
+    match short.trim_end() {
+        "" => otherwise.to_string(),
+        name => name.to_string(),
+    }
+}
+
+/// What this computer is called: its name in macOS, or its host name.
+fn computer_name() -> String {
+    let named = if cfg!(target_os = "macos") {
+        printed("/usr/sbin/scutil", &["--get", "ComputerName"])
+    } else {
+        None
+    };
+    let named = named.or_else(|| {
+        let host = printed("uname", &["-n"])?;
+        // The network's part of it says nothing to a person.
+        Some(host.trim_end().trim_end_matches(".local").to_string())
+    });
+    shown_name(&named.unwrap_or_default(), HOST)
+}
+
+/// What `program` prints, or none if it fails or prints nothing.
+fn printed(program: &str, arguments: &[&str]) -> Option<String> {
+    let ran = Command::new(program)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|ran| ran.status.success())?;
+    let said = String::from_utf8_lossy(&ran.stdout).into_owned();
+    (!said.trim().is_empty()).then_some(said)
+}
+
+/// The public half of the key with this seed.
+fn public_half(seed: &[u8; KEY_BYTES]) -> [u8; KEY_BYTES] {
+    SigningKey::from_bytes(seed).verifying_key().to_bytes()
+}
+
+/// The seed of a new one-time key.
+fn new_seed() -> Result<[u8; KEY_BYTES]> {
+    <[u8; KEY_BYTES]>::try_from(random_bytes(KEY_BYTES)?).map_err(|_| {
+        Error::Io(std::io::Error::other(
+            "the system gave too few random bytes",
+        ))
+    })
+}
+
+/// Four random digits.
+fn new_number() -> Result<String> {
+    let random = random_bytes(size_of::<u64>())?;
+    // Of 2⁶⁴ values, none of the 10,000 numbers has one more than another that anybody could notice.
+    let number = random
+        .iter()
+        .fold(0_u64, |number, byte| (number << 8) | u64::from(*byte))
+        % 10_000;
+    Ok(format!("{number:04}"))
+}
+
+/// What a new pairing is written down with.
+struct Started<'a> {
+    code_key: &'a str,
+    host_key_hash: &'a str,
+    host_name: &'a str,
+}
+
+/// Who claims which code, and under which host key. Keys as they are written.
+struct Claiming<'a> {
+    code_key: &'a str,
+    host_key_hash: &'a str,
+    phone_name: &'a str,
+    phone_key: &'a str,
+}
+
+/// The pairing that `which` finds, by `values`.
+fn held_by(
+    on: &Connection,
+    which: &str,
+    values: impl rusqlite::Params,
+) -> rusqlite::Result<Option<Held>> {
+    let sql =
+        format!("SELECT {COLUMNS} FROM phone_pairings WHERE {which} ORDER BY id DESC LIMIT 1");
+    on.query_row(&sql, values, held_from_row).optional()
+}
+
+/// Ends as `end` the pairings that are open and that `which` finds by `?4`; says whether there was
+/// one. One that no relay was up for is known to nobody, so it is over at once.
+fn ended_on(
+    on: &Connection,
+    which: &str,
+    id: i64,
+    end: End,
+    now: i64,
+    times: &PhonePairingTimes,
+) -> rusqlite::Result<bool> {
+    let sql = format!(
+        "UPDATE phone_pairings SET ended = ?2, \
+         known_until = CASE WHEN counting OR phone_key IS NOT NULL THEN ?3 ELSE ?1 END \
+         WHERE {OPEN} AND {which}"
+    );
+    let values = params![now, end.written(), now + times.known, id];
+    Ok(on.execute(&sql, values)? > 0)
+}
+
+impl Store {
+    /// A transaction no other process writes beside, from its first look on.
+    fn alone(&self) -> rusqlite::Result<Transaction<'_>> {
+        Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+    }
+
+    /// Writes a new pairing down, on its lease, and ends the one before.
+    fn phone_pairing_put(
+        &self,
+        started: &Started<'_>,
+        now: i64,
+        times: &PhonePairingTimes,
+    ) -> Result<i64> {
+        self.phone_pairings_forget(now)?;
+        let starting = self.alone()?;
+        ended_on(&starting, "id <> ?4", 0, End::Replaced, now, times)?;
+        let sql = "INSERT INTO phone_pairings \
+                   (code_key, host_key_hash, host_name, open_until, known_until) \
+                   VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id";
+        let Started {
+            code_key,
+            host_key_hash,
+            host_name,
+        } = started;
+        let row = params![code_key, host_key_hash, host_name, now + times.lease];
+        let id = starting.query_row(sql, row, |row| row.get(0))?;
+        starting.commit()?;
+        Ok(id)
+    }
+
+    /// Deletes the pairings that have been over for so long that no phone is told of them any more.
+    /// Looks first: this is asked every few seconds, and a write would hold up others.
+    pub(crate) fn phone_pairings_forget(&self, now: i64) -> Result<()> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM phone_pairings WHERE known_until <= ?1)";
+        if self.conn.query_row(sql, params![now], |row| row.get(0))? {
+            let sql = "DELETE FROM phone_pairings WHERE known_until <= ?1";
+            self.conn.execute(sql, params![now])?;
+        }
+        Ok(())
+    }
+
+    /// Whether a pairing is known under the host key with this hash: it is open, or was a moment
+    /// ago.
+    pub(crate) fn phone_pairing_known(&self, host_key_hash: &str, now: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM phone_pairings \
+                   WHERE host_key_hash = ?1 AND known_until > ?2)";
+        let known = params![host_key_hash, now];
+        Ok(self.conn.query_row(sql, known, |row| row.get(0))?)
+    }
+
+    /// Pairing `id`, after moving on what a look moves on: the code's time begins once a relay has
+    /// answered, and before that the lease is renewed.
+    fn phone_pairing_looked(
+        &self,
+        id: i64,
+        now: i64,
+        times: &PhonePairingTimes,
+    ) -> Result<Option<Held>> {
+        let look = || held_by(&self.conn, "id = ?1", params![id]);
+        let Some(held) = look()? else {
+            return Ok(None);
+        };
+        if held.end(now).is_some() || !held.on_lease() {
+            return Ok(Some(held));
+        }
+        let answers = matches!(held.way_in(), Some(PhoneConnection::Relay { .. }));
+        let (open_until, known_until) = if answers {
+            (now + times.code, now + times.code + times.known)
+        } else if held.open_until - now > times.lease / 2 {
+            return Ok(Some(held));
+        } else {
+            (now + times.lease, now + times.lease)
+        };
+        let sql = format!(
+            "UPDATE phone_pairings SET counting = ?3, open_until = ?4, known_until = ?5 \
+             WHERE {OPEN} AND id = ?2 AND NOT counting AND phone_key IS NULL"
+        );
+        let moved = params![now, id, answers, open_until, known_until];
+        self.conn.execute(&sql, moved)?;
+        // Read again: a phone may have come in between, or another pairing.
+        Ok(look()?)
+    }
+
+    /// Writes how the way in for phones stands onto the pairing that is open, unless it says so
+    /// already.
+    fn phone_pairing_way_in(&self, stands: &str, now: i64) -> Result<()> {
+        let which = format!("{OPEN} AND way_in IS NOT ?2");
+        let anew = params![now, stands];
+        if held_by(&self.conn, &which, anew)?.is_some() {
+            let sql = format!("UPDATE phone_pairings SET way_in = ?2 WHERE {which}");
+            self.conn.execute(&sql, anew)?;
+        }
+        Ok(())
+    }
+
+    /// Uses a code up for a phone, and gives what the phone hears.
+    fn phone_pairing_claimed(
+        &self,
+        claim: &Claiming<'_>,
+        now: i64,
+        times: &PhonePairingTimes,
+    ) -> Result<PairingWord> {
+        let claiming = self.alone()?;
+        let which = "code_key = ?1 AND host_key_hash = ?2 AND known_until > ?3";
+        let known = params![claim.code_key, claim.host_key_hash, now];
+        let Some(held) = held_by(&claiming, which, known)? else {
+            return Ok(PairingWord::Ended);
+        };
+        if phone_app_by_key_on(&claiming, claim.phone_key, claim.host_key_hash)?.is_some() {
+            let host = held.host_name;
+            return Ok(PairingWord::Known { host });
+        }
+        // Everyone who saw the code has this key, so it is nobody's own.
+        if claim.phone_key == claim.code_key {
+            return Ok(PairingWord::TryAgain);
+        }
+        let claimed_by = held.phone.as_ref().map(|phone| phone.key.as_str());
+        if claimed_by.is_some_and(|key| key != claim.phone_key) {
+            return Ok(PairingWord::Used);
+        }
+        match held.end(now) {
+            // Paired by it once and revoked since.
+            Some(End::Paired) => return Ok(PairingWord::Used),
+            Some(end) => return Ok(end.word()),
+            None if claimed_by.is_some() => return Ok(PairingWord::CallAgain),
+            None => {}
+        }
+        let sql = "UPDATE phone_pairings SET phone_name = ?2, phone_key = ?3, open_until = ?4, \
+                   known_until = ?5 WHERE id = ?1";
+        let until = now + times.answer;
+        let phone = params![
+            held.id,
+            claim.phone_name,
+            claim.phone_key,
+            until,
+            until + times.known
+        ];
+        claiming.execute(sql, phone)?;
+        claiming.commit()?;
+        Ok(PairingWord::CallAgain)
+    }
+
+    /// The latest pairing this phone claimed, under the host key with this hash.
+    fn phone_pairing_of(
+        &self,
+        phone_key: &str,
+        host_key_hash: &str,
+        now: i64,
+    ) -> Result<Option<Held>> {
+        let which = "phone_key = ?1 AND host_key_hash = ?2 AND known_until > ?3";
+        let found = held_by(&self.conn, which, params![phone_key, host_key_hash, now])?;
+        Ok(found)
+    }
+
+    /// Gives pairing `id` its number, if it is open and has none.
+    fn phone_pairing_numbered(&self, id: i64, number: &str, now: i64) -> Result<()> {
+        let sql = format!(
+            "UPDATE phone_pairings SET number = ?3 WHERE {OPEN} AND id = ?2 AND number IS NULL \
+             AND phone_key IS NOT NULL"
+        );
+        self.conn.execute(&sql, params![now, id, number])?;
+        Ok(())
+    }
+
+    /// Pairs the phone that asks in pairing `id`, if one does: the phone has called with its own
+    /// key, both sides show the number, the pairing is open, and it was started under the host key
+    /// with this hash. All or nothing, so that no yes pairs a phone for a pairing that has ended.
+    fn phone_pairing_paired(
+        &self,
+        id: i64,
+        host_key_hash: &str,
+        now: i64,
+        times: &PhonePairingTimes,
+    ) -> Result<Option<PairedDevice>> {
+        let pairing = self.alone()?;
+        let which = format!("{OPEN} AND id = ?2 AND host_key_hash = ?3 AND number IS NOT NULL");
+        let asking = held_by(&pairing, &which, params![now, id, host_key_hash])?;
+        let Some(phone) = asking.and_then(|held| held.phone) else {
+            return Ok(None);
+        };
+        let device = phone_app_put_on(&pairing, &phone.name, &phone.key, host_key_hash, now)?;
+        ended_on(&pairing, "id = ?4", id, End::Paired, now, times)?;
+        pairing.commit()?;
+        Ok(Some(device))
+    }
+
+    /// Ends pairing `id` as `end`, if it is open.
+    fn phone_pairing_over(
+        &self,
+        id: i64,
+        end: End,
+        now: i64,
+        times: &PhonePairingTimes,
+    ) -> Result<bool> {
+        Ok(ended_on(&self.conn, "id = ?4", id, end, now, times)?)
+    }
+}
+
+impl Core {
+    /// Starts pairing a phone app, and ends the pairing before, if one is open. Made whether phones
+    /// can reach this host or not: [`Core::phone_pairing_look`] says what is in the way. Makes the
+    /// host key if there is none, and gives an error as [`Core::phone_host_key_or_new`] does.
+    ///
+    /// The code is for the user's eyes: whoever has it can use it up, and nobody gets in without
+    /// the user's yes.
+    pub fn phone_pairing_start(&self) -> Result<PhonePairing> {
+        let host = self.phone_host_key_or_new()?;
+        let secret = new_seed()?;
+        let started = Started {
+            code_key: &hex(&public_half(&secret)),
+            host_key_hash: &hashed(host.bytes()),
+            host_name: &computer_name(),
+        };
+        let id =
+            self.store()
+                .phone_pairing_put(&started, seconds_now(), &self.phone_pairing_times)?;
+        // So that the way in opens at once where it is this process that opens it.
+        self.remote_access_changed();
+        let code = PairingCode {
+            host: public_half(host.bytes()),
+            secret,
+            relays: self.phone_relays(),
+        };
+        let code = code.written();
+        let qr = qr_rows(&code);
+        Ok(PhonePairing { id, code, qr })
+    }
+
+    /// How pairing `id` stands. For a front end to ask about every second, for as long as it shows
+    /// the pairing: until a relay has answered, the pairing ends by itself soon after the last look,
+    /// and the look that finds a relay is what the code's time begins at.
+    pub fn phone_pairing_look(&self, id: i64) -> Result<PhonePairingStage> {
+        let now = seconds_now();
+        let looked = self
+            .store()
+            .phone_pairing_looked(id, now, &self.phone_pairing_times)?;
+        let Some(held) = looked else {
+            return Ok(PhonePairingStage::Ended);
+        };
+        if let Some(end) = held.end(now) {
+            return self.phone_pairing_ended(held, end);
+        }
+        // One that cannot be read is said by the Swarmed that keeps house.
+        let under = self.phone_host_key().map(|key| key.map(|key| key.hashed()));
+        if under.is_ok_and(|under| under.as_ref() != Some(&held.host_key_hash)) {
+            return Ok(PhonePairingStage::Ended);
+        }
+        let unserved = self.phone_unserved()?;
+        Ok(unserved.map_or_else(|| held.stage(), PhonePairingStage::NotServed))
+    }
+
+    /// The stage of a pairing that has ended.
+    fn phone_pairing_ended(&self, held: Held, end: End) -> Result<PhonePairingStage> {
+        Ok(match (end, held.phone) {
+            (End::Paired, Some(phone)) => {
+                let store = self.store();
+                let device = phone_app_by_key_on(&store.conn, &phone.key, &held.host_key_hash)?;
+                // Revoked again since, there is none to show.
+                device.map_or(PhonePairingStage::Ended, PhonePairingStage::Paired)
+            }
+            (End::Refused, _) => PhonePairingStage::Refused,
+            (End::Expired, Some(phone)) => PhonePairingStage::Unanswered { name: phone.name },
+            (End::Expired, None) => PhonePairingStage::Expired,
+            (End::Replaced, _) => PhonePairingStage::Replaced,
+            (End::Ended | End::Paired, _) => PhonePairingStage::Ended,
+        })
+    }
+
+    /// Why no Swarmed answers phones now, or none if one does.
+    fn phone_unserved(&self) -> Result<Option<PhoneUnserved>> {
+        let Settings {
+            remote_access,
+            remote_phone,
+            ..
+        } = self.settings()?;
+        Ok(if !remote_access {
+            Some(PhoneUnserved::RemoteAccessOff)
+        } else if !remote_phone {
+            Some(PhoneUnserved::PhoneAppOff)
+        } else if !self.house_kept() {
+            Some(PhoneUnserved::NoHouse)
+        } else {
+            None
+        })
+    }
+
+    /// The user's answer to the phone that asks in pairing `id`: the one place that lets a phone
+    /// in. Gives the device a yes paired. None after a no, and after a yes that no longer counts:
+    /// no phone has asked with a number yet, or the pairing is over, which
+    /// [`Core::phone_pairing_look`] says more of.
+    ///
+    /// Whoever calls it with a yes has it from the user, who compared the number on both sides.
+    pub fn phone_pairing_answer(&self, id: i64, yes: bool) -> Result<Option<PairedDevice>> {
+        let (now, times) = (seconds_now(), self.phone_pairing_times);
+        if !yes {
+            self.store()
+                .phone_pairing_over(id, End::Refused, now, &times)?;
+            return Ok(None);
+        }
+        let Some(host) = self.phone_host_key()? else {
+            return Ok(None);
+        };
+        let paired = self
+            .store()
+            .phone_pairing_paired(id, &host.hashed(), now, &times)?;
+        if paired.is_some() {
+            self.paired_devices_changed();
+        }
+        Ok(paired)
+    }
+
+    /// Ends pairing `id`: its code pairs nobody from now on, and a phone that waits hears that it is
+    /// over. One that is over already stays as it ended.
+    pub fn phone_pairing_end(&self, id: i64) -> Result<()> {
+        let times = self.phone_pairing_times;
+        self.store()
+            .phone_pairing_over(id, End::Ended, seconds_now(), &times)?;
+        Ok(())
+    }
+
+    /// What a phone hears that called with the key of a code, `code_key`, and claims it for its own
+    /// key, `phone_key`, which it has not proven here. For the endpoint alone, which is open with
+    /// the host key `under`. An error when it cannot be told, as in [`Core::phone_app`].
+    ///
+    /// This lets nobody in and shows no number: the phone has to call with its own key.
+    pub fn phone_pairing_claim(
+        &self,
+        under: &PhoneHostKey,
+        code_key: &[u8; KEY_BYTES],
+        name: &str,
+        phone_key: &[u8; KEY_BYTES],
+    ) -> Result<PairingWord> {
+        let claim = Claiming {
+            code_key: &hex(code_key),
+            host_key_hash: &under.hashed(),
+            phone_name: &shown_name(name, PHONE),
+            phone_key: &hex(phone_key),
+        };
+        let word =
+            self.store()
+                .phone_pairing_claimed(&claim, seconds_now(), &self.phone_pairing_times)?;
+        self.phone_host_key_still(under)?;
+        Ok(word)
+    }
+
+    /// What a phone hears that called with its own key, `phone_key`, which it has proven, and that
+    /// claimed a code before: the number while it waits for the user's yes, which is made at the
+    /// first call, and then how it ended. For the endpoint alone, which asks again until it has
+    /// ended; `under` and errors as in [`Core::phone_pairing_claim`].
+    pub fn phone_pairing_called(
+        &self,
+        under: &PhoneHostKey,
+        phone_key: &[u8; KEY_BYTES],
+    ) -> Result<PairingWord> {
+        let (phone, host) = (hex(phone_key), under.hashed());
+        let word = self.phone_pairing_word(&phone, &host)?;
+        self.phone_host_key_still(under)?;
+        Ok(word)
+    }
+
+    /// As [`Core::phone_pairing_called`], with both keys as they are written.
+    fn phone_pairing_word(&self, phone_key: &str, host_key_hash: &str) -> Result<PairingWord> {
+        let now = seconds_now();
+        let store = self.store();
+        let look = || store.phone_pairing_of(phone_key, host_key_hash, now);
+        let mut found = look()?;
+        if let Some(held) = &found
+            && held.end(now).is_none()
+            && held.number.is_none()
+        {
+            store.phone_pairing_numbered(held.id, &new_number()?, now)?;
+            found = look()?;
+        }
+        let Some(held) = found else {
+            return Ok(PairingWord::Ended);
+        };
+        Ok(match (held.end(now), held.number) {
+            // Not for a phone the user revoked again right after.
+            (Some(End::Paired), _)
+                if phone_app_by_key_on(&store.conn, phone_key, host_key_hash)?.is_none() =>
+            {
+                PairingWord::Ended
+            }
+            (Some(end), _) => end.word(),
+            (None, Some(number)) => PairingWord::Number {
+                number,
+                host: held.host_name,
+            },
+            (None, None) => PairingWord::TryAgain,
+        })
+    }
+
+    /// Says how the way in for phones stands to the pairing that is open, for the process that shows
+    /// its code. For the endpoint alone, at each of its looks: a pairing that was just started has
+    /// heard nothing yet. While the way in is off, nothing is read or written.
+    pub fn phone_pairing_stands(&self, now: &PhoneConnection) -> Result<()> {
+        if *now == PhoneConnection::Off {
+            return Ok(());
+        }
+        let stands = serde_json::to_string(now)?;
+        self.store().phone_pairing_way_in(&stands, seconds_now())
+    }
+
+    /// Makes the parts of a pairing last otherwise. For tests, which cannot wait for minutes.
+    pub fn set_phone_pairing_times(&mut self, times: PhonePairingTimes) {
+        self.phone_pairing_times = times;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_phone_calls_itself_is_made_one_short_line_that_can_be_seen() {
+        let phone = |said: &str| shown_name(said, PHONE);
+        assert_eq!(phone("  Pixel 9 "), "Pixel 9");
+        assert_eq!(phone("Zoë's 手机"), "Zoë's 手机");
+        assert_eq!(
+            phone("Pixel\r\n\n  is\tpaired\u{2028}!"),
+            "Pixel is paired !"
+        );
+        // No colour of a terminal's, and nothing that is not seen or turns what stands after it.
+        assert_eq!(phone("\u{1b}[31mPixel\u{7}\u{0}\u{9b}"), "[31mPixel");
+        assert_eq!(
+            phone("Pi\u{200B}x\u{202E}el\u{2066}\u{FEFF}\u{E0041}"),
+            "Pixel"
+        );
+        for nothing in ["", " \n ", "\u{200B}\u{3164} \u{2800}", "\u{202E}"] {
+            assert_eq!(phone(nothing), "Phone", "{nothing:?}");
+        }
+        let long = phone(&format!(
+            "{} {}",
+            "x".repeat(MAX_NAME_CHARS - 1),
+            "y".repeat(5000)
+        ));
+        assert_eq!(long, "x".repeat(MAX_NAME_CHARS - 1));
+        // What is shown can always be kept as a device's name.
+        for said in ["Pixel", "\n", "a\u{202E}b", &"é".repeat(500)] {
+            let shown = phone(said);
+            let kept = crate::pairing::name_kept(&shown);
+            assert_eq!(kept.expect("is kept"), shown);
+        }
+    }
+
+    #[test]
+    fn the_computer_has_a_name_of_one_line() {
+        let name = computer_name();
+        assert_eq!(shown_name(&name, "none"), name);
+    }
+
+    #[test]
+    fn a_number_is_four_digits_and_seldom_the_same() {
+        let numbers: std::collections::HashSet<String> =
+            std::iter::repeat_with(|| new_number().expect("makes one"))
+                .take(200)
+                .collect();
+        let digits =
+            |number: &String| number.len() == 4 && number.bytes().all(|byte| byte.is_ascii_digit());
+        assert!(numbers.iter().all(digits), "{numbers:?}");
+        assert!(numbers.len() > 150, "{}", numbers.len());
+    }
+
+    /// The first test vector of RFC 8032: the store's public half is the one iroh proves.
+    #[test]
+    fn the_public_half_is_ed25519s() {
+        let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let bytes = |text: &str| {
+            let byte = |at: usize| u8::from_str_radix(&text[2 * at..2 * at + 2], 16);
+            std::array::from_fn(|at| byte(at).expect("hex"))
+        };
+        assert_eq!(hex(&public_half(&bytes(seed))), public);
+    }
+
+    #[test]
+    fn a_pairing_shows_nothing_of_its_code() {
+        let pairing = PhonePairing {
+            id: 7,
+            code: "SWARMED1-SECRET".to_string(),
+            qr: vec!["10101".to_string()],
+        };
+        assert_eq!(format!("{pairing:?}"), "PhonePairing { id: 7, .. }");
+    }
+
+    /// What an earlier version wrote onto a pairing, which the command of another may read.
+    #[test]
+    fn how_the_way_in_stands_is_written_the_same_for_good() {
+        let relay = "https://relay.example./".to_string();
+        let why = || "no answer".to_string();
+        for (stands, written) in [
+            (PhoneConnection::Connecting, r#""connecting""#),
+            (
+                PhoneConnection::Relay {
+                    relay: relay.clone(),
+                },
+                r#"{"relay":{"relay":"https://relay.example./"}}"#,
+            ),
+            (
+                PhoneConnection::NoRelay {
+                    since: 5,
+                    why: why(),
+                },
+                r#"{"no_relay":{"since":5,"why":"no answer"}}"#,
+            ),
+            (
+                PhoneConnection::RelayRefuses { since: 5, relay },
+                r#"{"relay_refuses":{"since":5,"relay":"https://relay.example./"}}"#,
+            ),
+            (
+                PhoneConnection::HostKey(why()),
+                r#"{"host_key":"no answer"}"#,
+            ),
+            (
+                PhoneConnection::CouldNotOpen(why()),
+                r#"{"could_not_open":"no answer"}"#,
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&stands).expect("writes"), written);
+            let read: PhoneConnection = serde_json::from_str(written).expect("reads");
+            assert_eq!(read, stands);
+        }
+    }
+
+    #[test]
+    fn an_end_is_read_as_it_was_written_and_an_unknown_one_is_only_an_end() {
+        for end in [End::Paired, End::Refused, End::Replaced, End::Ended] {
+            assert_eq!(End::read(end.written()), end);
+        }
+        assert_eq!(End::read("eaten"), End::Ended);
+    }
+}
