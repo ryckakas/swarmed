@@ -20,6 +20,14 @@
 //!   kept from before asks for assets that are gone; the UI's files come under [`ui_policy`],
 //!   whose frames are only the views port's at the name the page was reached by. No CORS
 //!   header is ever sent: only the page this server served may call it.
+//! - **Compressed when the request takes it** ([`compressed`], #845): the UI's files and the
+//!   answers to calls, refusals among them, go in gzip to a request whose `Accept-Encoding`
+//!   takes it, and as they are to any other. `compress.rs` says which are worth it; those say
+//!   `Vary: Accept-Encoding` either way, and every other header stays the same. Never
+//!   compressed: `GET /api/events`, whose lines have to leave at once, which a compressor would
+//!   hold back; `GET /api`, a few KB asked for once a link; `POST /api/pair`, whose answer
+//!   holds the token; and the views port. What stays on the Mac was blanked before that
+//!   (`kept.rs`, within `table::run`).
 //! - **Whether shells are served** (`remote_shell`) is one value the look in `lib.rs` sets on
 //!   the server listening ([`Listening::shells_served`]), at its start and at every look after,
 //!   through a `watch`: `GET /api` lists `table.rs`'s `SHELL` only while it is on, a call of one
@@ -49,8 +57,9 @@ use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Body as _, Bytes, Incoming};
 use hyper::header::{
-    ALLOW, AUTHORIZATION, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue,
-    REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_ENCODING, ALLOW, AUTHORIZATION, CACHE_CONTROL, CONTENT_ENCODING,
+    CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderMap, HeaderValue, REFERRER_POLICY, VARY,
+    X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
@@ -65,6 +74,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::Assets;
+use crate::compress::{self, Copies};
 use crate::events::{self, HookLine};
 use crate::guard;
 use crate::ordered::Ordered;
@@ -127,6 +137,8 @@ pub(crate) struct Server {
     assets: Arc<dyn Assets>,
     /// The fingerprint of `assets`, as read when the server started listening.
     ui: Option<String>,
+    /// The files of `assets` compressed, each once.
+    copies: Copies,
     /// The `Host` values a request to the UI's port may carry (`guard.rs`).
     hosts: Vec<String>,
     /// The views port's side, and the documents handed out for it.
@@ -202,6 +214,7 @@ impl Listening {
             core: Weak::clone(core),
             ui: assets.fingerprint(),
             assets,
+            copies: Copies::default(),
             hosts: guard::hosts(&bound),
             views: Views::new(&views_bound, ui_port),
             ordered,
@@ -425,7 +438,7 @@ impl Server {
 
     async fn routed(&self, asked: &Parts, unread: &mut Unread) -> Response<Body> {
         if !of_api(asked.uri.path()) {
-            return self.file(asked);
+            return self.file(asked).await;
         }
         let mut response = match self.core.upgrade() {
             Some(core) => self.api(core, asked, unread).await,
@@ -437,7 +450,7 @@ impl Server {
     }
 
     /// One of the UI's files.
-    fn file(&self, asked: &Parts) -> Response<Body> {
+    async fn file(&self, asked: &Parts) -> Response<Body> {
         if asked.method != Method::GET {
             return only_allowed(&Method::GET);
         }
@@ -462,7 +475,8 @@ impl Server {
         if mime.starts_with("text/html") {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         }
-        response
+        let pack = |bytes| self.copies.gzipped(path, bytes);
+        compressed(response, &asked.headers, pack).await
     }
 
     /// What `/api` and the paths under it answer.
@@ -483,7 +497,10 @@ impl Server {
                 events::stream(&core, paired.token, self.hooks.subscribe(), shell, open)
             }
             (&Method::POST, called) => match called.strip_prefix("/api/call/") {
-                Some(command) => self.call(core, command, paired.device, unread).await,
+                Some(command) => {
+                    let answer = self.call(core, command, paired.device, unread).await;
+                    compressed(answer, &asked.headers, compress::gzipped).await
+                }
                 None => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
             },
             _ => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
@@ -740,6 +757,77 @@ fn asset_path(path: &str) -> bool {
     })
 }
 
+/// `answer` as a request with the headers `asked` takes it: with its body in gzip, by `pack`,
+/// when that is worth it and the request takes it, else as it is. One worth it says that it
+/// differs by what is asked even when it goes plain, for whatever keeps answers on the way.
+async fn compressed<F>(
+    answer: Response<Body>,
+    asked: &HeaderMap,
+    pack: impl FnOnce(Bytes) -> F,
+) -> Response<Body>
+where
+    F: Future<Output = Option<Bytes>>,
+{
+    let mime = answer.headers().get(CONTENT_TYPE);
+    let mime = mime.and_then(|mime| mime.to_str().ok()).unwrap_or_default();
+    // A body that is streamed says no length, and is never waited for here.
+    let length = answer.body().size_hint().exact();
+    let length = length.and_then(|length| usize::try_from(length).ok());
+    if !length.is_some_and(|length| compress::worth(mime, length)) {
+        return answer;
+    }
+    let (mut head, body) = answer.into_parts();
+    let by_coding = HeaderValue::from_static("Accept-Encoding");
+    head.headers.insert(VARY, by_coding);
+    if !takes_gzip(asked) {
+        return Response::from_parts(head, body);
+    }
+    let Ok(plain) = body.collect().await;
+    let plain = plain.to_bytes();
+    let packed = pack(Bytes::clone(&plain)).await;
+    if packed.is_some() {
+        let gzip = HeaderValue::from_static("gzip");
+        head.headers.insert(CONTENT_ENCODING, gzip);
+    }
+    Response::from_parts(head, whole(packed.unwrap_or(plain)))
+}
+
+/// Whether a request with these headers takes gzip, by its `Accept-Encoding`, however many
+/// lines it came in: `gzip`, or `x-gzip`, its other name, decides; `*` does where neither is
+/// named. A weight of 0 refuses, and so does one that is no number. No header takes nothing:
+/// whoever sends none may not know what to do with it.
+fn takes_gzip(headers: &HeaderMap) -> bool {
+    let lines = headers.get_all(ACCEPT_ENCODING).iter();
+    let codings: Vec<(&str, bool)> = lines
+        .filter_map(|line| line.to_str().ok())
+        .flat_map(|line| line.split(','))
+        .map(coding)
+        .collect();
+    let taken = |names: &[&str]| {
+        let named = |name: &str| names.iter().any(|one| name.eq_ignore_ascii_case(one));
+        let said = codings.iter().filter(|(name, _)| named(name));
+        said.map(|(_, taken)| *taken)
+            .reduce(|one, other| one && other)
+    };
+    taken(&["gzip", "x-gzip"])
+        .or_else(|| taken(&["*"]))
+        .unwrap_or(false)
+}
+
+/// One coding an `Accept-Encoding` lists, with whether its weight (`;q=`) takes it.
+fn coding(listed: &str) -> (&str, bool) {
+    let mut parts = listed.split(';');
+    let name = parts.next().unwrap_or_default().trim();
+    let weight = parts
+        .filter_map(|part| part.split_once('='))
+        .find(|(parameter, _)| parameter.trim().eq_ignore_ascii_case("q"));
+    let taken = weight.is_none_or(|(_, weight)| {
+        let weight = weight.trim().parse::<f32>();
+        weight.is_ok_and(|weight| weight > 0.0)
+    });
+    (name, taken)
+}
+
 /// A body of these bytes, whole.
 pub(crate) fn whole(bytes: impl Into<Bytes>) -> Body {
     Full::new(bytes.into()).boxed()
@@ -785,6 +873,53 @@ mod tests {
         let started = Instant::now();
         assert_eq!(accepted_or_paused(Ok(7)).await, Some(7));
         assert!(started.elapsed() < ACCEPT_PAUSE, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn gzip_goes_only_to_a_request_that_takes_it() {
+        let gzip_goes = |lines: &[&'static str]| {
+            let lines = lines
+                .iter()
+                .map(|line| (ACCEPT_ENCODING, HeaderValue::from_static(line)));
+            takes_gzip(&lines.collect())
+        };
+        let taken: [&[&str]; 13] = [
+            &["gzip"],
+            &["gzip, deflate, br, zstd"],
+            &["br,gzip"],
+            &["GZip"],
+            &["x-gzip"],
+            &["X-GZIP"],
+            &["*"],
+            &["br;q=1, *;q=0.1"],
+            &["gzip;q=0.001"],
+            &["gzip ; Q=0.5"],
+            &["*;q=0, gzip"],
+            &["br", "gzip"],
+            &["gzip;q=1.0", "*;q=0"],
+        ];
+        for lines in taken {
+            assert!(gzip_goes(lines), "{lines:?}");
+        }
+        let refused: [&[&str]; 14] = [
+            &[],
+            &[""],
+            &["br"],
+            &["identity"],
+            &["gzipped"],
+            &["gzip;q=0"],
+            &["gzip;q=0.0"],
+            &["gzip; q=0.000"],
+            &["gzip;Q=0"],
+            &["gzip;q=0, *"],
+            &["*", "x-gzip;q=0"],
+            &["*;q=0"],
+            &["deflate, *;q=0"],
+            &["gzip;q=much"],
+        ];
+        for lines in refused {
+            assert!(!gzip_goes(lines), "{lines:?}");
+        }
     }
 
     #[test]
