@@ -81,9 +81,10 @@ flate2 = "1.1.11"
 jpeg-encoder = "0.7.1"
 # How the phone app reaches a host from any network (#857): QUIC between two keys, directly or
 # through a relay that sees no contents. The server runs one end, `crates/phone` the other.
-# - Pinned exactly, and moved by hand: a new major version does not talk to an older one, so the
-#   phone app stops until a new one is installed, and the relays promise to serve only the latest
-#   release. Every move is a change of its own, with what iroh does by default read again.
+# - Pinned exactly. A new major version is moved by hand alone: it does not talk to an older one,
+#   so the phone app stops until a new one is installed. Dependabot may propose any other. The
+#   relays promise to serve only the latest release. Every move is a change of its own, with what
+#   iroh does by default read again.
 # - Its default features are left out, each for a reason. `portmapper` asks the router to open a
 #   port, which Swarmed never does (`deny.toml` bans the crate). `metrics` counts what passes, and
 #   Swarmed counts nothing. `fast-apple-datapath` sends through private calls of macOS.
