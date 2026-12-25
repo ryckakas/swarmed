@@ -8,6 +8,7 @@ import { type Draft, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
 import { splitFiles } from "./transcript";
 import { findSession } from "./tree";
+import { nextTry } from "./tries";
 
 // A message that waits its turn, taken back into the message box to write on it there: what the
 // phone screens offer in place of the desktop's edit within the queue, where a box so small would
@@ -28,7 +29,7 @@ export const RENEW_MS = 3000;
 
 /** Said while a message is in the box and the queue still has it. */
 export const STILL_WAITS =
-    "A message you took back is in the message box, but still in the queue too: it may be sent from there. Swarmed keeps trying.";
+    "A message you took back is in the message box, but still in the queue too: it may be sent from there. Swarmed tries again every few seconds, or as soon as the Mac can be reached.";
 
 /**
  * Said once the queue no longer has it, though no removal was answered. It was sent, or removed
@@ -162,8 +163,8 @@ const trying = new Set<number>();
 
 /**
  * Renews the hold and tries again to take out what is leaving the session's queue, until all of
- * it has left. One try at a time: over a dead connection each stays unanswered, and a page has
- * only a few connections, which the rest of it needs as well.
+ * it has left. One try at a time, and none while the link is down: the first thing after that, as
+ * the hold may have lapsed meanwhile.
  */
 async function keepTrying(api: QueueApi, sessionId: number) {
     if (trying.has(sessionId)) {
@@ -171,7 +172,7 @@ async function keepTrying(api: QueueApi, sessionId: number) {
     }
     trying.add(sessionId);
     while (leaving(sessionId).length > 0) {
-        await new Promise((done) => setTimeout(done, RENEW_MS));
+        await nextTry(RENEW_MS);
         // What fails is said already, and tried again.
         await inTurn(sessionId, () => tryAgain(api, sessionId)).catch(() => undefined);
     }

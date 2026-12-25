@@ -57,6 +57,8 @@ use crate::{
     remote, returned, roles, snooze, views,
 };
 
+mod waiting;
+
 /// How long a session title derived from the first message may be.
 /// What stands above the user's rules where an agent reads them.
 const RULES_HEADING: &str = "The user has set these rules. They apply to everything you do and \
@@ -316,7 +318,8 @@ fn over_sites(beneath: SessionStatus) -> SessionStatus {
     }
 }
 
-/// Applies an event to a session's open permission requests.
+/// Applies an event to a session's open permission requests. `waiting.rs` reads the same from a
+/// stored history, by the rule front ends draw requests by.
 fn track(open: &mut HashSet<String>, event: &AgentEvent) {
     match event {
         AgentEvent::PermissionRequest { request_id, .. } => {
@@ -326,13 +329,18 @@ fn track(open: &mut HashSet<String>, event: &AgentEvent) {
         | AgentEvent::PermissionWithdrawn { request_id } => {
             open.remove(request_id);
         }
-        AgentEvent::UserMessage { .. }
-        | AgentEvent::TurnDone { .. }
-        | AgentEvent::Exited { .. } => {
-            open.clear();
-        }
+        _ if closes_requests(event) => open.clear(),
         _ => {}
     }
+}
+
+/// Whether an event closes every open permission request, which belongs to its turn: the next
+/// message, the turn's end and the agent's end do.
+fn closes_requests(event: &AgentEvent) -> bool {
+    matches!(
+        event,
+        AgentEvent::UserMessage { .. } | AgentEvent::TurnDone { .. } | AgentEvent::Exited { .. }
+    )
 }
 
 /// One conversation with an agent, in a task's worktree.
@@ -1453,7 +1461,7 @@ impl Core {
     /// front end that adds what it hears to what it read uses [`Core::session_history`], which
     /// says where the read ends.
     pub fn session_events(&self, id: i64) -> Result<Vec<AgentEvent>> {
-        Ok(self.session_history(id)?.events)
+        Ok(self.session_history(id, false)?.events)
     }
 
     /// Everything a session has said and been told, oldest first, and the id of the last
@@ -1465,7 +1473,13 @@ impl Core {
     /// and a front end may hear one only after the answer. It holds every event of the session
     /// up to `upto`, so a front end that reads this and then adds only the events it hears with
     /// a higher id ([`SessionEvent::event_id`]) shows each once.
-    pub fn session_history(&self, id: i64) -> Result<SessionHistory> {
+    ///
+    /// With `waiting`, the answer is only what the session still waits on, and everything else of
+    /// the history is left out: [`Core::session_waiting`].
+    pub fn session_history(&self, id: i64, waiting: bool) -> Result<SessionHistory> {
+        if waiting {
+            return self.session_waiting(id);
+        }
         self.store().session_by_id(id)?;
         self.events_noticed(id)
     }
@@ -2753,10 +2767,12 @@ pub const EVENT_BUFFER: usize = 4096;
 /// A session's history as read ([`Core::session_history`]), and how far the read went.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionHistory {
-    /// Everything the session has said and been told, oldest first.
+    /// Everything the session has said and been told, oldest first; or of that, only what it
+    /// still waits on ([`Core::session_waiting`]).
     pub events: Vec<AgentEvent>,
     /// The highest event id the read covered: every event of the session stored under this id
-    /// or a lower one is in `events`, and one published with a higher id is not.
+    /// or a lower one is in `events`, or was left out as nothing that waits, and one published
+    /// with a higher id is not.
     pub upto: i64,
 }
 

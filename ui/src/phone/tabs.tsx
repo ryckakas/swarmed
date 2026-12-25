@@ -1,8 +1,11 @@
 import type { ComponentType, ReactNode } from "react";
+import type { Project } from "../api/types";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
 import { TaskList } from "./TaskList";
+import { WaitingList } from "./WaitingList";
+import { askCount } from "./waiting";
 
 /** A tab at the bottom of the phone screens, and the screen it shows. */
 export interface Tab {
@@ -11,6 +14,8 @@ export interface Tab {
     label(words: Words): string;
     /** The paths of a 16 by 16 drawing. */
     icon: ReactNode;
+    /** How many sessions need the user behind it at `now`, for one that says so on the bar. */
+    needYou?(projects: Project[], now: number): number;
     Screen: ComponentType;
 }
 
@@ -19,6 +24,16 @@ export interface Tab {
  * here and is shown once it is. Going from one to another is no step Back takes back (`back.ts`).
  */
 export const TABS: readonly [Tab, ...Tab[]] = [
+    {
+        id: "waiting",
+        // The same in every style: what asks something of the user stays plain.
+        label: () => "Waiting",
+        icon: (
+            <path d="M3.5 11.5h9c-1-1-1.3-2.2-1.3-4.2a3.2 3.2 0 0 0-6.4 0c0 2-.3 3.2-1.3 4.2zM6.7 13.8h2.6M8 4.1V2.7" />
+        ),
+        needYou: askCount,
+        Screen: WaitingList,
+    },
     {
         id: "tasks",
         label: (words) => capitalized(words.terms.tasks),
@@ -50,8 +65,28 @@ export function TabBar({ shown }: { shown: Tab }) {
                         {tab.icon}
                     </svg>
                     <span>{tab.label(words)}</span>
+                    {tab.needYou && <NeedYou count={tab.needYou} />}
                 </button>
             ))}
         </nav>
+    );
+}
+
+/** The number over a tab's icon, which it lies on, so that it comes and goes and moves nothing. */
+function NeedYou({ count }: { count(projects: Project[], now: number): number }) {
+    const words = useWords();
+    const projects = useStore((state) => state.projects);
+    const now = useStore((state) => state.snoozeNow);
+    const many = count(projects, now);
+    if (many === 0) {
+        return null;
+    }
+    return (
+        <>
+            <span className="phone-tab-number" aria-hidden="true">
+                {many}
+            </span>
+            <span className="unseen">, {words.needYou(many)}</span>
+        </>
     );
 }

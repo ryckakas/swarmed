@@ -18,52 +18,14 @@ import {
 import { useStore } from "../store";
 import { IconButton, MutedIcon, ReloadIcon, SoundIcon } from "./IconButton";
 import { KeyLine } from "./KeyLine";
+import { OnDemand, useOnDemand } from "./onDemand";
 import { ReloadOffer } from "./ReloadOffer";
 
 type GameModule = typeof import("../game");
 
 // The game is a chunk of its own, fetched the first time New brood shows its mascot and kept
 // for the rest of the app's run. Until it arrives, the mascot's and the screen's room is held.
-let loading: Promise<GameModule> | null = null;
-let loaded: GameModule | null = null;
-
-function loadGame(): Promise<GameModule> {
-    loading ??= import("../game").then((module) => {
-        loaded = module;
-        return module;
-    });
-    return loading;
-}
-
-/** The game's module once it has arrived, `null` until then, and whether it could not be loaded. */
-function useGameModule(): { game: GameModule | null; missing: boolean } {
-    const [module, setModule] = useState(loaded);
-    const [missing, setMissing] = useState(false);
-    useEffect(() => {
-        if (module) {
-            return;
-        }
-        let mounted = true;
-        void loadGame().then(
-            (arrived) => {
-                if (mounted) {
-                    setModule(arrived);
-                }
-            },
-            () => {
-                // Tried again the next time New brood opens.
-                loading = null;
-                if (mounted) {
-                    setMissing(true);
-                }
-            },
-        );
-        return () => {
-            mounted = false;
-        };
-    }, [module]);
-    return { game: module, missing };
-}
+const gameCode = new OnDemand(() => import("../game"));
 
 /** Whether the user asked their system for less motion: the intro then shows its last frame. */
 function reducedMotion(): boolean {
@@ -92,7 +54,7 @@ function reducedMotion(): boolean {
  *
  * Its code is in `game/`, walled off from the app and reached only through a lazy `import()`,
  * so it costs nothing until New brood shows it. Where it cannot be loaded, the strip's room says
- * so and offers to load the page again, as a part loaded on demand does (`lazyPart.ts`).
+ * so and offers what a part loaded on demand does (`onDemand.ts`).
  */
 export function GameLauncher() {
     const shown = useStore((state) => mascotShown(state.settings?.style));
@@ -102,7 +64,9 @@ export function GameLauncher() {
 function Launcher() {
     const open = useStore((state) => state.gameOpen);
     const setGameOpen = useStore((state) => state.setGameOpen);
-    const { game, missing } = useGameModule();
+    const { code: game, missing, trying } = useOnDemand(gameCode);
+    // Where it was missing, New brood opening is one more reason to try.
+    useEffect(() => void gameCode.tryNow(), []);
     const mascot = useRef<HTMLButtonElement>(null);
     // Only a click that unfolds hands the game the keyboard: New brood coming back with the
     // game unfolded leaves it in the box.
@@ -119,7 +83,11 @@ function Launcher() {
         <div className="game">
             {missing ? (
                 <div className="game-missing">
-                    <ReloadOffer said="The game could not be loaded." />
+                    <ReloadOffer
+                        said="The game could not be loaded."
+                        trying={trying}
+                        onTry={gameCode.tryNow}
+                    />
                 </div>
             ) : (
                 <Mascot game={game} open={open} onClick={open ? fold : unfold} buttonRef={mascot} />

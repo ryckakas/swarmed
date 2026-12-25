@@ -257,6 +257,15 @@ struct OfSession {
     id: i64,
 }
 
+/// A session's history, or with `waiting` only the events in it that still wait for the user, and
+/// how its agent stopped if it failed (`Core::session_waiting`).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct History {
+    id: i64,
+    waiting: Option<bool>,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MaybeOfSession {
@@ -633,7 +642,7 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "environment_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.environment_default(&a.project))) },
     Command { name: "branch_choices", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfProject| async move { core.branch_choices(&a.project).await })) },
     Command { name: "task_setup_log", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_setup_log(&a.project, &a.name))) },
-    Command { name: "session_events", run: Run::Screens(|core, a, shell| answer(a, |a: OfSession| core.session_history(a.id).map(|history| kept::history_passed(history, shell)))) },
+    Command { name: "session_events", run: Run::Screens(|core, a, shell| answer(a, |a: History| core.session_history(a.id, a.waiting.unwrap_or(false)).map(|history| kept::history_passed(history, shell)))) },
     Command { name: "session_queue", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_queue(a.id))) },
     Command { name: "session_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_reachable(a.id))) },
     Command { name: "project_reachable", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.project_reachable(&a.project))) },

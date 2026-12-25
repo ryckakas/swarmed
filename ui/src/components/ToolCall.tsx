@@ -20,6 +20,7 @@ import { Copyable } from "./Copyable";
 import { HtmlView } from "./HtmlView";
 import { GlobeIcon, SearchIcon, TerminalIcon } from "./IconButton";
 import { Markdown } from "./Markdown";
+import { NeedsHost } from "./NeedsHost";
 import { macOnly } from "./OnTheMac";
 import { Thought } from "./Thought";
 import { ToolImages } from "./ToolImages";
@@ -176,16 +177,18 @@ function SendToBackground({ sessionId, callId }: { sessionId: number; callId: st
         );
     };
     return (
-        <button
-            type="button"
-            className="tool-send-background"
-            title="The call returns now and the turn goes on; the work runs on in the background"
-            disabled={asked}
-            onClick={send}
-            {...macOnly("session_send_to_background")}
-        >
-            {asked ? "Sending…" : "Send to background"}
-        </button>
+        <NeedsHost>
+            <button
+                type="button"
+                className="tool-send-background"
+                title="The call returns now and the turn goes on; the work runs on in the background"
+                disabled={asked}
+                onClick={send}
+                {...macOnly("session_send_to_background")}
+            >
+                {asked ? "Sending…" : "Send to background"}
+            </button>
+        </NeedsHost>
     );
 }
 

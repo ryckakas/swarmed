@@ -1,6 +1,7 @@
 //! What stays on the Mac never reaches the wire: Claude Code's screens while `remote_shell` is
 //! off, as the server starts, in what `session_events` answers and in the event stream (whole
-//! with it on: `shell.rs`), and an environment's variable values, always.
+//! with it on: `shell.rs`), whether the whole history is asked for or only what waits, and an
+//! environment's variable values, always.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -10,6 +11,9 @@ use swarmed_core::Environment;
 
 use super::client::{Asked, Next};
 use super::served;
+
+/// The server's commands.
+const TABLE_RS: &str = include_str!("../table.rs");
 
 /// What the scripted agent's screens hold, which the Mac shows and no browser elsewhere is sent.
 const ON_THE_SCREEN: &str = "Scripted";
@@ -64,6 +68,57 @@ fn a_screen_reaches_a_browser_by_its_name_alone_both_ways() {
         .expect("events");
     let kept = serde_json::to_string(&kept).expect("JSON");
     assert!(kept.contains(ON_THE_SCREEN), "{kept}");
+}
+
+#[test]
+fn a_browser_reads_what_waits_alone_and_nothing_of_a_screen_before_it() {
+    let served = served();
+    let token = served.paired();
+    let id = served.session_in(&token, "one");
+    let send = |text: &str| {
+        served.ok(&token, "session_send", json!({ "id": id, "text": text }));
+    };
+    send("/usage");
+    served.wait_for_event(&token, &id, "screen");
+    send("run: ls");
+    let request = served.wait_for_event(&token, &id, "permission_request");
+
+    let read = |waiting: Value| {
+        let asked = json!({ "id": id, "waiting": waiting });
+        served.ok(&token, "session_events", asked)
+    };
+    let whole = served.ok(&token, "session_events", json!({ "id": id }));
+    assert_eq!(read(json!(false)), whole);
+    assert_eq!(read(json!(null)), whole);
+    let waiting = read(json!(true));
+    assert_eq!(
+        waiting,
+        json!({ "events": [request], "upto": whole["upto"] })
+    );
+}
+
+/// No event that waits is a screen, so no answer could show one left whole. The entry itself is
+/// held to its one way out: whatever is read of a history, it leaves through what blanks it.
+#[test]
+fn whatever_is_read_of_a_history_leaves_through_what_blanks_its_screens() {
+    let entries = TABLE_RS.lines();
+    let entries: Vec<&str> = entries
+        .filter(|line| line.contains("name: \"session_events\""))
+        .collect();
+    let [entry] = entries[..] else {
+        panic!("not one entry: {entries:?}");
+    };
+    let (read, then) = entry
+        .split_once(".map(")
+        .expect("what is read is passed on");
+    assert!(
+        read.contains("a.waiting") && read.matches("core.").count() == 1,
+        "{entry}"
+    );
+    assert!(
+        then.starts_with("|history| kept::history_passed(history, shell))"),
+        "{entry}"
+    );
 }
 
 /// `screen` says which screen was shown, and nothing that was on it.
