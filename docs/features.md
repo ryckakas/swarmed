@@ -456,6 +456,13 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
+- **Screens made for a phone.** On a narrow screen a paired browser shows a list of your tasks and
+  their sessions in place of the window, with what each one does or waits for in words, and a
+  conversation that fills the screen. What the agent asks stands above the message box, within a
+  thumb's reach, and with the phone upright it stays in view while you type; on its side, the
+  keyboard leaves room for the field you type in alone. Back closes what is on top, one at a time.
+  The whole window is one choice away, under the three dots. See
+  [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command
   line, turning it on as it starts, and does the rest of what the app does with no window:
@@ -464,8 +471,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Paired, never open.** A one-time code, valid for five minutes, or its QR code, pairs a
   browser under a name you give it. Settings lists each device with when it was last seen, and
   revokes it; `swarmed device` does the same. Nothing gets in without a device's token.
-- **This Mac and the tailnet, never the local network.** It listens on this Mac and on its
-  Tailscale address, which Tailscale encrypts, and on no other interface. Views and apps come
+- **This Mac and the tailnet, never the local network.** The window is served on this Mac and on
+  its Tailscale address, which Tailscale encrypts, and on no other interface. Views and apps come
   from a port of their own beside the page's, each sandboxed into an origin of its own, so none
   can reach the page or another view.
 - **Terminals and the task's browser, if you turn them on too.** A second switch serves the

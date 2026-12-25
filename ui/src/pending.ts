@@ -51,6 +51,37 @@ export function revisionsAfter(
     return kept;
 }
 
+/**
+ * What an agent, or a command the user sent, asks in the conversation: to allow something, to
+ * answer questions, to accept a change to Swarmed's configuration, or to allow a site.
+ */
+export type RequestItem = Extract<Item, { kind: "permission" | "asked" | "proposal" | "site" }>;
+
+/** Whether an item of a transcript is a request that still waits for the user. */
+export function isOpenRequest(item: Item): item is RequestItem {
+    switch (item.kind) {
+        case "permission":
+            // It leaves the transcript once it is decided.
+            return true;
+        case "asked":
+            return item.said === null;
+        case "proposal":
+            return item.accepted === null;
+        case "site":
+            return item.answer === null;
+        default:
+            return false;
+    }
+}
+
+/**
+ * The requests of a transcript that still wait for the user, the oldest first: what the phone
+ * screens dock above the message box, and leave out of the transcript there.
+ */
+export function openRequests(items: Item[]): RequestItem[] {
+    return items.filter(isOpenRequest);
+}
+
 /** The answers half given in each session, by its id and then by the request they answer. */
 export type HalfAnswers = Record<number, Record<string, Asking>>;
 

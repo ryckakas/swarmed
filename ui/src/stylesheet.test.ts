@@ -205,12 +205,14 @@ const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"],
 });
 
 describe("the app's own stylesheets", () => {
-    it("are all imported in main.tsx, so none can come after the user's", () => {
+    it("are all imported in main.tsx or by the phone screens, so that the user's stays last", () => {
         // A stylesheet imported by a module that loads later is put in the head as it loads,
-        // after the user's, and would win over it.
+        // after the user's, and would win over it. The phone screens' come with their code, all
+        // at once, and their root then draws the user's again, which moves it behind them.
         const importing = Object.entries(sources)
             .filter(([, text]) => /^import\s+["'][^"']+\.css["'];?$/m.test(text))
             .map(([path]) => path);
-        expect(importing).toEqual(["./main.tsx"]);
+        expect(importing.filter((path) => !path.startsWith("./phone/"))).toEqual(["./main.tsx"]);
+        expect(sources["./phone/PhoneScreens.tsx"]).toMatch(/^ {4}useAppearance\(\);$/m);
     });
 });

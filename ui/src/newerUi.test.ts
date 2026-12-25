@@ -203,7 +203,7 @@ describe("reloadPage", () => {
         reloadPage(load);
         expect(load).toHaveBeenCalledTimes(1);
         expect([...kept.values()].map((value) => JSON.parse(value))).toEqual([
-            { panes: [3, 4], focused: 4 },
+            { panes: [3, 4], focused: 4, tab: null },
         ]);
     });
 

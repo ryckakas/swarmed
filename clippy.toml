@@ -21,4 +21,46 @@ allowed-duplicate-crates = [
     # reqwest's system-proxy lookup (system-configuration), which the updater turns on for the
     # whole workspace: core-foundation 0.9 beside security-framework's 0.10.
     "core-foundation",
+    # iroh 1.7, which reaches the phone app (`crates/serve`, `crates/phone`), beside what the rest of
+    # the build has. Its random numbers: rand 0.10, beside oauth2's 0.8.
+    "rand",
+    "rand_core",
+    # Its DNS resolver (n0-dns-resolver) takes an older lru than its relay client, and reads the
+    # system's nameservers through a newer system-configuration than reqwest's proxy lookup.
+    "lru",
+    "system-configuration",
+    # The relay its tests run on 127.0.0.1 reads certificates with x509-parser, whose derives take
+    # an older synstructure than ICU's.
+    "synstructure",
+    # postcard, which its relay client writes messages with, names both as options; neither is built.
+    "embedded-io",
+    # Android's Java bridge, of which netdev takes an older one than the DNS resolver.
+    "jni",
+    "jni-sys",
+    # Windows, for which Swarmed is never built: ring, jni, and the DNS resolver's own lookup
+    # (ipconfig) each take a set of their own.
+    "windows-link",
+    "windows-registry",
+    "windows-result",
+    "windows-strings",
+    "windows-sys",
+    "windows-targets",
+    "windows_aarch64_gnullvm",
+    "windows_aarch64_msvc",
+    "windows_i686_gnu",
+    "windows_i686_msvc",
+    "windows_x86_64_gnu",
+    "windows_x86_64_gnullvm",
+    "windows_x86_64_msvc",
+]
+# Each crate opens its iroh endpoint in one function, which turns off what iroh does by default and
+# Swarmed never does: asking a router for a port, public DNS servers, n0's own DNS. That function
+# expects this lint, with its reason; anywhere else an endpoint would open with those on. Early data
+# can be replayed, and comes before the other side's key is proven, so only a test expects that one,
+# to see that the host does not answer to it.
+disallowed-methods = [
+    { path = "iroh::endpoint::Builder::bind", reason = "open the endpoint in the crate's one function for it" },
+    { path = "iroh::Endpoint::bind", reason = "open the endpoint in the crate's one function for it" },
+    { path = "iroh::endpoint::Accepting::into_0rtt", reason = "early data can be replayed, and comes before the phone's key is proven" },
+    { path = "iroh::endpoint::Connecting::into_0rtt", reason = "early data can be replayed" },
 ]

@@ -1,0 +1,46 @@
+//! What a Swarmed host and its phone app say to each other, defined once for both (#857): types
+//! and bytes alone, which know nothing of iroh, that carries them. `crates/serve` speaks the
+//! host's side, `crates/phone` the app's.
+//!
+//! - **The host speaks first.** Once a phone is connected, the host opens one two-way stream and
+//!   writes its [`Hello`]; the app writes its [`Answer`] back on it. A connection alone says
+//!   nothing: iroh reports one to the phone about a millisecond before a "not paired" arrives, so
+//!   the app counts as connected only once it has read a welcome. Neither side waits for the other
+//!   to end the stream.
+//! - **The shape of these two messages never changes.** Fields may be added, and a kind of hello.
+//!   So each side always learns the other's version, even when nothing else fits, and [`ALPN`],
+//!   the name the connection is asked for by, needs no number.
+//! - **One protocol number for the app's whole own part:** pairing, the requests and events over
+//!   iroh, and the bridge between the app and the page the host sends. It goes up only at a
+//!   **break**, when something old would be misread. A new field, message or request is an
+//!   addition: it gets a name and moves no number.
+//! - **Each side speaks the newest number and the one before** ([`SPOKEN`]), so a break never cuts
+//!   off an app that is one step behind. The app picks the newest that both know ([`picked`]).
+//!   With none in common, each side can say which of the two is older ([`older`]).
+//! - **What a side cannot read costs only itself.** An unknown field is skipped. A hello the app
+//!   does not know counts as [`Hello::TryAgain`], never as [`Hello::NotPaired`], which makes the
+//!   app forget all it holds of that host.
+//! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
+//!   stranger gets no connection at all, and so learns nothing of the host.
+//! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
+//!   closes behind it, and a host may cut off a phone it welcomed.
+//! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is
+//!   refused before anything is allocated for it.
+//! - **Recorded examples** of what crosses are in `recorded/<number>/`, one plain JSON file per
+//!   message, for the tests here, the UI's and the app's in Kotlin alike. They are read as they
+//!   are, and again with unknown fields and kinds added. **A recorded example is never edited:** it
+//!   is what a phone or a host out there says. It goes when its number does.
+
+mod close;
+mod first;
+pub mod frame;
+mod numbers;
+
+pub use close::CloseCode;
+pub use first::{Answer, Hello, Unreadable, Welcome};
+pub use numbers::{Older, SPOKEN, older, picked};
+
+/// The name a phone asks a host's connection for, and the only one the host answers to.
+///
+/// It holds no protocol number, since the first messages, which agree on one, never change.
+pub const ALPN: &[u8] = b"swarmed-phone";

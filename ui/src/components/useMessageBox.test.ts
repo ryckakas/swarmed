@@ -1,0 +1,171 @@
+import { createElement, createRef } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import { sampleProjects } from "../api/mock";
+import type { Session, SessionStatus, SlashCommand } from "../api/types";
+import { type Draft, NO_DRAFT } from "../sending";
+import { useStore } from "../store";
+import { findSession } from "../tree";
+import { Touch } from "./touch";
+import { choiceTyped, type MessageBox, useMessageBox } from "./useMessageBox";
+
+const ID = 3;
+
+const draft = (text: string): Draft => ({ ...NO_DRAFT, text });
+
+/** Draws nothing, and tells what the message box of `session` is. */
+function Probe({ session, tell }: { session: Session; tell: (box: MessageBox) => void }) {
+    tell(useMessageBox(session, createRef()));
+    return null;
+}
+
+/**
+ * The message box of session 3 holding `text`, as the desktop's has it or, with `touch`, the
+ * phone's. A store drawn on the server is its initial state, whatever was set since, so what it
+ * holds goes there for this one drawing; what the box then does goes to the store itself.
+ */
+function boxHolding(text: string, touch: boolean, status: SessionStatus = "idle"): MessageBox {
+    const projects = sampleProjects().map((project) => ({
+        ...project,
+        tasks: project.tasks.map((task) => ({
+            ...task,
+            sessions: task.sessions.map((one) => (one.id === ID ? { ...one, status } : one)),
+        })),
+    }));
+    const session = findSession(projects, ID);
+    if (session === undefined) {
+        throw new Error("the sample has no session 3");
+    }
+    useStore.setState({ projects, drafts: { [ID]: draft(text) }, events: { [ID]: [] } });
+    const initial = useStore.getInitialState();
+    const before = { projects: initial.projects, drafts: initial.drafts };
+    Object.assign(initial, { projects, drafts: { [ID]: draft(text) } });
+    let box: MessageBox | undefined;
+    const probe = createElement(Probe, {
+        session,
+        tell: (drawn: MessageBox) => {
+            box = drawn;
+        },
+    });
+    try {
+        renderToStaticMarkup(createElement(Touch, { value: touch }, probe));
+    } finally {
+        Object.assign(initial, before);
+    }
+    if (box === undefined) {
+        throw new Error("the box was not drawn");
+    }
+    return box;
+}
+
+beforeEach(() => {
+    vi.spyOn(api, "sessionSend").mockResolvedValue();
+    vi.spyOn(api, "sessionEnqueue").mockResolvedValue([]);
+    vi.spyOn(api, "sessionInterrupt").mockResolvedValue();
+    vi.spyOn(api, "sessionSideQuestion").mockResolvedValue(undefined as never);
+});
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+const held = () => useStore.getState().drafts[ID]?.text ?? "";
+
+describe.each([
+    ["the desktop's", false],
+    ["the phone's", true],
+])("%s message box", (_whose, touch) => {
+    it("sends to an agent that is free, and is empty then", async () => {
+        const box = boxHolding("Go on.", touch);
+        expect(box.canSend).toBe(true);
+        expect(box.stop).toBeUndefined();
+        box.send();
+        expect(held()).toBe("");
+        await vi.waitFor(() => expect(api.sessionSend).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(api.sessionSend).mock.calls[0]?.slice(0, 2)).toEqual([ID, "Go on."]);
+        expect(api.sessionEnqueue).not.toHaveBeenCalled();
+    });
+
+    it("queues while the agent works, which it can stop meanwhile", async () => {
+        const box = boxHolding("Then this.", touch, "working");
+        expect(box.busy).toBe(true);
+        box.stop?.();
+        expect(api.sessionInterrupt).toHaveBeenCalledExactlyOnceWith(ID);
+        box.send();
+        await vi.waitFor(() => expect(api.sessionEnqueue).toHaveBeenCalledTimes(1));
+        expect(api.sessionSend).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing while it is empty", () => {
+        const box = boxHolding("  ", touch);
+        expect(box.canSend).toBe(false);
+        box.send();
+        expect(held()).toBe("  ");
+        expect(api.sessionSend).not.toHaveBeenCalled();
+    });
+
+    it("has a message back that could not be sent", async () => {
+        vi.mocked(api.sessionSend).mockRejectedValue(new Error("no connection"));
+        boxHolding("Keep me.", touch).send();
+        await vi.waitFor(() => expect(held()).toBe("Keep me."));
+    });
+});
+
+describe("a message that could not be sent, with another written since", () => {
+    async function failedWhileWriting(touch: boolean): Promise<string> {
+        let fail = (_error: Error) => {};
+        vi.mocked(api.sessionSend).mockImplementation(
+            () => new Promise((_resolve, reject) => (fail = reject)),
+        );
+        boxHolding("First.", touch).send();
+        await vi.waitFor(() => expect(api.sessionSend).toHaveBeenCalled());
+        useStore.getState().editDraft(ID, { text: "Second." });
+        fail(new Error("no connection"));
+        await vi.waitFor(() => expect(useStore.getState().problem).toContain("no connection"));
+        return held();
+    }
+
+    beforeEach(() => useStore.setState({ problem: null }));
+
+    it("comes back before it on the phone, where both are kept", async () => {
+        expect(await failedWhileWriting(true)).toBe("First.\n\nSecond.");
+    });
+
+    it("leaves the desktop's box as it is", async () => {
+        expect(await failedWhileWriting(false)).toBe("Second.");
+    });
+});
+
+describe("a command that opens something of the desktop's window", () => {
+    const rewind = { name: "rewind", kind: "choice" } as SlashCommand;
+    const compact = { name: "compact", kind: "prompt" } as SlashCommand;
+
+    it("is the side question, with or without words, and a choice alone", () => {
+        const commands = [rewind, compact];
+        expect(choiceTyped(draft("/btw"), commands)).toBe("btw");
+        expect(choiceTyped(draft("/btw what is this?"), commands)).toBe("btw");
+        expect(choiceTyped(draft("/rewind"), commands)).toBe("rewind");
+        expect(choiceTyped(draft("/rewind and more"), commands)).toBeNull();
+        expect(choiceTyped(draft("/compact"), commands)).toBeNull();
+        expect(choiceTyped(draft("by the way"), commands)).toBeNull();
+    });
+
+    it("stays in the phone's box as typed, and is not sent", () => {
+        const box = boxHolding("/btw what is this?", true);
+        expect(box.leftToMac).toBe("btw");
+        box.send();
+        expect(held()).toBe("/btw what is this?");
+        expect(api.sessionSend).not.toHaveBeenCalled();
+        expect(useStore.getState().sideChats[ID]).toBeUndefined();
+    });
+
+    it("opens on the desktop, as ever", () => {
+        vi.stubGlobal("requestAnimationFrame", vi.fn());
+        const box = boxHolding("/btw", false);
+        expect(box.leftToMac).toBeNull();
+        box.send();
+        expect(held()).toBe("");
+        expect(useStore.getState().sideChats[ID]).toBeDefined();
+    });
+});

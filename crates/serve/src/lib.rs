@@ -56,6 +56,8 @@
 //!   is revoked here, and at its next ping when it is revoked by another Swarmed on the data.
 //! - **What stays on the Mac** (`kept.rs`): Claude Code's screens, while `remote_shell` is
 //!   off, and an environment's variable values, always, are blanked before they leave.
+//! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
+//!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
@@ -65,6 +67,7 @@ mod guard;
 mod kept;
 mod ordered;
 mod pair;
+mod phone;
 mod server;
 mod table;
 #[cfg(test)]
@@ -82,6 +85,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Interval, MissedTickBehavior};
 
+use crate::phone::Ways;
 use crate::server::Listening;
 
 /// How often the server looks at whether it should serve, and where.
@@ -138,8 +142,20 @@ enum Serving {
 /// Serves remote access while the user has it on and this process keeps house.
 ///
 /// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
-/// settings, the house and the Tailscale address change.
+/// settings, the house and the Tailscale address change. Beside the server for browsers it keeps
+/// the way in for the phone app, while the user has that on too (`phone/`).
 pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
+    follow_both(core, assets, Ways::default()).await;
+}
+
+/// The two ways in, side by side: neither waits for the other or ends it.
+async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
+    let phones = phone::follow(Weak::clone(&core), Arc::clone(&assets), ways);
+    tokio::join!(follow_browsers(core, assets), phones);
+}
+
+/// The server for browsers, while it is wanted.
+async fn follow_browsers(core: Weak<Core>, assets: Arc<dyn Assets>) {
     let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
         return;
     };

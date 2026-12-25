@@ -85,7 +85,8 @@
 //!   the device through `adb` either way. Nor remote access, not even as a proposal: whether a
 //!   browser on another device can reach Swarmed (`remote_access`), the port it listens on
 //!   (`remote_port`), whether it reaches terminals, Claude Code's screens, the task's browser
-//!   and its emulator too (`remote_shell`), and the devices paired with it (`pairing.rs`,
+//!   and its emulator too (`remote_shell`), whether the phone app can reach it
+//!   (`remote_phone`), and the devices paired with it (`pairing.rs`, `phone_app.rs`,
 //!   `remote_access.rs`). They widen what can reach the machine, and a paired device reads
 //!   every conversation and answers permission requests, and with `remote_shell` types into a
 //!   shell: an agent that read something hostile would ask for exactly that. The
@@ -1039,8 +1040,8 @@ impl Core {
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
-            "remote" | "remote_access" | "remote_port" | "remote_shell" | "pairing"
-            | "paired_devices" => Err(refused(REMOTE_OUT_OF_REACH)),
+            "remote" | "remote_access" | "remote_port" | "remote_shell" | "remote_phone"
+            | "pairing" | "paired_devices" => Err(refused(REMOTE_OUT_OF_REACH)),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, hooks, schedule, watch, secret, issues, notifications, \

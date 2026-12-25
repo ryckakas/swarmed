@@ -75,7 +75,8 @@ jobs:
           echo "$PWD/zig-x86_64-linux-0.17.1" >> "$GITHUB_PATH"
 
       # Before anything is published: a crate that cannot be packaged or built from its package
-      # stops the release here, not halfway through.
+      # stops the release here, not halfway through. Cargo itself leaves out those with
+      # `publish = false`, swarmed-phone among them.
       - name: Package the crates
         run: cargo publish --dry-run --locked --workspace --exclude swarmed-app
 
@@ -280,7 +281,7 @@ jobs:
         run: |
           missing=()
           new=false
-          for crate in swarmed-core swarmed-serve swarmed; do
+          for crate in swarmed-core swarmed-protocol swarmed-serve swarmed; do
             index="https://index.crates.io/${crate:0:2}/${crate:2:2}/$crate"
             status="$(curl -sS -o "$RUNNER_TEMP/$crate.index" -w '%{http_code}' "$index")"
             case "$status" in

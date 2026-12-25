@@ -15,6 +15,7 @@ import {
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Incubating } from "./Incubating";
+import { useTouch } from "./touch";
 
 /** How many of the last lines a setup printed are shown. */
 const SHOWN_LINES = 400;
@@ -143,6 +144,7 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
     // A task is removed from the main window, which leaves its sessions first: a session's own
     // window closes once its task is gone.
     const ownWindow = useStore((now) => now.windowOf !== null);
+    const touch = useTouch();
     const waits = task.sessions.some((session) => session.waits_for_setup);
     if (state === "running") {
         return (
@@ -191,14 +193,19 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
             <button type="button" className="button" aria-expanded={shown} onClick={onShow}>
                 {shown ? "Hide log" : "Show log"}
             </button>
-            {!ownWindow && (
-                <button
-                    type="button"
-                    className="button button-danger"
-                    onClick={() => askToRemove({ project, task: task.name })}
-                >
-                    Remove task
-                </button>
+            {/* A line, not an inert button, which says where it is only under a pointer. */}
+            {touch ? (
+                <p className="setup-reason">The task can be removed in Swarmed on the Mac.</p>
+            ) : (
+                !ownWindow && (
+                    <button
+                        type="button"
+                        className="button button-danger"
+                        onClick={() => askToRemove({ project, task: task.name })}
+                    >
+                        Remove task
+                    </button>
+                )
             )}
         </div>
     );

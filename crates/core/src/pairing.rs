@@ -27,6 +27,10 @@
 //!   would otherwise write to the database. Settings lists each device with when it was last
 //!   seen, and revokes it ([`Core::pairing_revoke`]); a revoked token is unknown from the next
 //!   request on, in every process.
+//! - **Two kinds of device, one list** ([`DeviceKind`]). A phone app is paired by its key and
+//!   kept in a table of its own (`phone_app.rs`). [`Core::paired_devices`] lists both kinds and
+//!   [`Core::pairing_revoke`] takes the id of either; [`Core::paired_device`] finds browsers
+//!   alone, by their token, which a phone app does not have.
 //! - **Failing closed.** A token that cannot be checked, since the store cannot be read, is
 //!   no token.
 //! - A device paired or revoked here publishes [`AgentEvent::ConfigChanged`] of kind
@@ -90,13 +94,25 @@ pub struct PairingStart {
     pub qr: Vec<String>,
 }
 
-/// A browser on another device that redeemed a pairing code.
+/// What a paired device is, and so how it proves that it is paired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKind {
+    /// A browser that redeemed a pairing code: it has a token, and comes over HTTP.
+    Browser,
+    /// The phone app: it has a key of its own, and comes over iroh (`phone_app.rs`).
+    PhoneApp,
+}
+
+/// A device paired with this Swarmed: a browser on another device, or a phone app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairedDevice {
-    /// Its id, which revokes it.
+    /// Its id, which revokes it. No two devices have had the same, whatever their kind.
     pub id: i64,
     /// The name the user gave it as they paired it.
     pub name: String,
+    /// What it is.
+    pub kind: DeviceKind,
     /// When it was paired, in seconds since 1970.
     pub paired_at: i64,
     /// When it was last seen, to the minute, in seconds since 1970; none before its first
@@ -104,10 +120,15 @@ pub struct PairedDevice {
     pub last_seen_at: Option<i64>,
 }
 
-/// SHA-256 of `text`, in lowercase hex.
-fn hashed(text: &str) -> String {
+/// SHA-256 of `secret`, in lowercase hex.
+pub(crate) fn hashed(secret: impl AsRef<[u8]>) -> String {
+    hex(&Sha256::digest(secret))
+}
+
+/// `bytes` in lowercase hex.
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    Sha256::digest(text.as_bytes())
+    bytes
         .iter()
         .flat_map(|byte| [byte >> 4, byte & 15])
         .map(|nibble| char::from(HEX[usize::from(nibble)]))
@@ -115,7 +136,7 @@ fn hashed(text: &str) -> String {
 }
 
 /// `count` random bytes from the system.
-fn random_bytes(count: usize) -> Result<Vec<u8>> {
+pub(crate) fn random_bytes(count: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0; count];
     getrandom::fill(&mut bytes)
         .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
@@ -149,7 +170,7 @@ fn code_typed(typed: &str) -> String {
 
 /// A device's name as it is kept: trimmed, and refused when empty, too long, or holding a
 /// control character.
-fn name_kept(typed: &str) -> Result<String> {
+pub(crate) fn name_kept(typed: &str) -> Result<String> {
     let name = typed.trim();
     if name.is_empty() {
         return Err(Error::DeviceNameInvalid(
@@ -167,6 +188,14 @@ fn name_kept(typed: &str) -> Result<String> {
         ));
     }
     Ok(name.to_string())
+}
+
+/// Whether it is time to note that `device` was seen: not before [`SEEN_EVERY`] since it last
+/// was.
+pub(crate) fn seen_due(device: &PairedDevice, now: i64) -> bool {
+    device
+        .last_seen_at
+        .is_none_or(|seen| now - seen >= SEEN_EVERY)
 }
 
 /// The QR code of `text`, as [`PairingStart::qr`] holds it.
@@ -248,15 +277,15 @@ impl Store {
         Ok(())
     }
 
-    /// Every paired device, in the order they were paired.
-    fn paired_devices(&self) -> Result<Vec<PairedDevice>> {
+    /// Every paired browser, in the order they were paired.
+    fn paired_browsers(&self) -> Result<Vec<PairedDevice>> {
         let sql = "SELECT id, name, paired_at, last_seen_at FROM paired_devices ORDER BY id";
         let mut statement = self.conn.prepare(sql)?;
         let rows = statement.query_map([], device_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Deletes device `id`; says whether it was there.
+    /// Deletes browser `id`; says whether it was there.
     fn paired_device_delete(&self, id: i64) -> Result<bool> {
         let sql = "DELETE FROM paired_devices WHERE id = ?1";
         Ok(self.conn.execute(sql, params![id])? > 0)
@@ -267,6 +296,7 @@ fn device_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
     Ok(PairedDevice {
         id: row.get(0)?,
         name: row.get(1)?,
+        kind: DeviceKind::Browser,
         paired_at: row.get(2)?,
         last_seen_at: row.get(3)?,
     })
@@ -318,13 +348,13 @@ impl Core {
         now: i64,
     ) -> Result<PairedDevice> {
         let store = self.store();
-        if !store.pairing_code_take(&hashed(&code_typed(code)), now)? {
+        if !store.pairing_code_take(&hashed(code_typed(code)), now)? {
             return Err(Error::PairingRefused);
         }
         store.paired_device_put(name, token_hash, now)
     }
 
-    /// The device `token` belongs to, or none for a token that was never handed out, or was
+    /// The browser `token` belongs to, or none for a token that was never handed out, or was
     /// revoked: the check of every request a remote front end makes. Sets when the device was
     /// last seen, unless that was less than [`SEEN_EVERY`] ago. A store that cannot be read
     /// gives none.
@@ -336,30 +366,39 @@ impl Core {
         let store = self.store();
         let mut device = store.paired_device_by_hash(&hashed(token)).ok()??;
         let now = seconds_now();
-        let stale = device
-            .last_seen_at
-            .is_none_or(|seen| now - seen >= SEEN_EVERY);
-        if stale && store.paired_device_seen(device.id, now).is_ok() {
+        if seen_due(&device, now) && store.paired_device_seen(device.id, now).is_ok() {
             device.last_seen_at = Some(now);
         }
         Some(device)
     }
 
-    /// Every paired device, in the order they were paired.
+    /// Every paired device, browsers and phone apps, in the order they were paired.
     pub fn paired_devices(&self) -> Result<Vec<PairedDevice>> {
-        self.store().paired_devices()
+        let phones = self.phone_apps_listed()?;
+        let mut devices = self.store().paired_browsers()?;
+        devices.extend(phones);
+        // Both kinds' ids come from one sequence.
+        devices.sort_by_key(|device| device.id);
+        Ok(devices)
     }
 
-    /// Revokes device `id`: its token is unknown from now on.
+    /// Revokes device `id`, a browser or a phone app: its token or key is unknown from now on.
     pub fn pairing_revoke(&self, id: i64) -> Result<()> {
-        if !self.store().paired_device_delete(id)? {
+        if !self.paired_device_gone(id)? {
             return Err(Error::DeviceNotPaired(id));
         }
         self.paired_devices_changed();
         Ok(())
     }
 
-    fn paired_devices_changed(&self) {
+    /// Deletes device `id`, whichever kind it is; says whether it was there.
+    fn paired_device_gone(&self, id: i64) -> Result<bool> {
+        let store = self.store();
+        Ok(store.paired_device_delete(id)? || store.phone_app_revoke(id)?)
+    }
+
+    /// Tells this process's front ends that a device was paired or revoked.
+    pub(crate) fn paired_devices_changed(&self) {
         let kind = DEVICES_CHANGED.to_string();
         self.live.publish_apart(AgentEvent::ConfigChanged { kind });
     }

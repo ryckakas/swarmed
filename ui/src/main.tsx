@@ -13,8 +13,8 @@ import "./styles/app.css";
 import "./styles/layouts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
 import { RemoteGate } from "./components/PairScreen";
+import { Screens } from "./components/Screens";
 import { SessionWindow } from "./SessionWindow";
 import { sessionOfWindow } from "./windows";
 
@@ -28,7 +28,7 @@ const windowOf = sessionOfWindow(window.location.search);
 createRoot(root).render(
     <StrictMode>
         <RemoteGate>
-            {windowOf === null ? <App /> : <SessionWindow sessionId={windowOf} />}
+            {windowOf === null ? <Screens /> : <SessionWindow sessionId={windowOf} />}
         </RemoteGate>
     </StrictMode>,
 );

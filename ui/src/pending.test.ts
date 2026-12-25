@@ -4,11 +4,12 @@ import {
     answerHeld,
     answersAfter,
     answersWaiting,
+    openRequests,
     revisionPending,
     shortcutRequest,
 } from "./pending";
 import { SKIPPED, unanswered } from "./questions";
-import { PLAN_TOOL, toItems } from "./transcript";
+import { type Item, PLAN_TOOL, toItems } from "./transcript";
 
 const request = (requestId: string, toolName: string, input: unknown): AgentEvent => ({
     type: "permission_request",
@@ -48,6 +49,55 @@ describe("plan revision feedback", () => {
         for (const event of closing) {
             expect(revisionPending([plan, event], revision), event.type).toBe(false);
         }
+    });
+});
+
+describe("openRequests", () => {
+    const proposed: AgentEvent = {
+        type: "config_proposed",
+        request_id: "c1",
+        title: "Add this rule?",
+        detail: "Say why.",
+    };
+    const said: AgentEvent = { type: "text", text: "I will ask." };
+
+    it("are what waits for the user, the oldest first, and nothing else of the transcript", () => {
+        const items = toItems([said, push, proposed, question]);
+        expect(openRequests(items).map((item) => item.requestId)).toEqual(["r1", "c1", "q1"]);
+        expect(openRequests(toItems([said]))).toEqual([]);
+    });
+
+    it("lose one once it is answered, in the transcript still or not", () => {
+        const allowed: AgentEvent = {
+            type: "permission_answered",
+            request_id: "r1",
+            allowed: true,
+        };
+        const answered: AgentEvent = { type: "config_answered", request_id: "c1", accepted: false };
+        const items = toItems([push, proposed, allowed, answered]);
+        expect(items.some((item) => item.kind === "proposal")).toBe(true);
+        expect(openRequests(items)).toEqual([]);
+    });
+
+    it("hold a command's questions and a site until each has its answer", () => {
+        const asked = { kind: "asked", key: 1, requestId: "a1", command: "model", questions: [] };
+        const site = {
+            kind: "site",
+            key: 2,
+            requestId: "s1",
+            host: "a.test",
+            url: "",
+            local: false,
+        };
+        const open = [
+            { ...asked, said: null },
+            { ...site, answer: null },
+        ] as Item[];
+        const settled = [
+            { ...asked, said: "set" },
+            { ...site, answer: "once" },
+        ] as Item[];
+        expect(openRequests([...open, ...settled])).toEqual(open);
     });
 });
 

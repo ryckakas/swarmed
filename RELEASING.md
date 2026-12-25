@@ -13,7 +13,7 @@ and fails if there is none, so a release's `swarmed` always serves the UI.
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app` and `swarmed-dictation` are not published | `release.yml` |
+| crates.io | `swarmed-core`, `swarmed-protocol`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation` and `swarmed-phone` are not published | `release.yml` |
 
 ## Every release
 
@@ -21,11 +21,11 @@ and fails if there is none, so a release's `swarmed` always serves the UI.
    `CHANGELOG.md`, under Added, Changed, Fixed or Removed.
 2. Actions → **Release prep** → Run workflow, with the version (`0.2.0`, no `v`). It runs
    `scripts/release-prep.sh`, which turns the Unreleased entries into the `## [0.2.0]` section and
-   sets the version in `Cargo.toml` (the workspace's, and the exact `=0.2.0` that `swarmed`
-   requires of `swarmed-core` and `swarmed-serve`) and `Cargo.lock`, then opens the PR
+   sets the version in `Cargo.toml` (the workspace's, and the exact `=0.2.0` required of
+   `swarmed-core`, `swarmed-protocol` and `swarmed-serve`) and `Cargo.lock`, then opens the PR
    "chore: release v0.2.0". The version follows the rule at the top of `CHANGELOG.md`: what a
-   release does to the `swarmed` command and the data directory, never `swarmed-core`'s or
-   `swarmed-serve`'s API.
+   release does to the `swarmed` command and the data directory, never the API of those three
+   crates.
 3. Read the notes in that PR and merge it once CI passes. CI then runs again on `main`, on the
    merge commit: once it has passed, `release-tag.yml` sees that the merge moved the version in
    `Cargo.toml` up and tags that commit `v0.2.0`, and `release.yml` does the rest. Nothing is
@@ -86,18 +86,28 @@ without that in mind.
 
 ## After the first release: trusted publishing
 
-Once `swarmed-core`, `swarmed-serve` and `swarmed` exist on crates.io, add a trusted publisher
-to each (crate → Settings → Trusted Publishing): owner `ryckakas`, repository `swarmed`, workflow
-`release.yml`, no environment. `release.yml` then publishes with a token GitHub's identity buys
-for that run, and uses `CARGO_REGISTRY_TOKEN` only when a crate is one crates.io has not seen.
-Delete that secret and revoke the token on crates.io, and add it again only for a new crate.
+Once a crate exists on crates.io, add a trusted publisher to it (crate → Settings → Trusted
+Publishing): owner `ryckakas`, repository `swarmed`, workflow `release.yml`, no environment.
+`release.yml` then publishes with a token GitHub's identity buys for that run, and uses
+`CARGO_REGISTRY_TOKEN` only when a crate is one crates.io has not seen. Delete that secret and
+revoke the token on crates.io, and add it again only for a new crate.
 
-**`swarmed-serve` is such a crate.** The first release with `swarmed serve` publishes it for the
-first time, so before that release PR is merged, set `CARGO_REGISTRY_TOKEN` again: a crates.io
-API token with the `publish-new` and `publish-update` scopes. Without it the publish fails,
-having published nothing, and a rerun once the secret is set publishes all three. After that
-release, add `swarmed-serve`'s trusted publisher as above, then delete the secret and revoke the
-token again.
+### The first release with `swarmed-protocol`
+
+`swarmed-protocol`, what a host and its phone app say to each other, is such a new crate, and
+`swarmed-serve` depends on it. Only the maintainer can do these steps:
+
+1. **Before merging that release PR,** make a crates.io API token with the `publish-new` and
+   `publish-update` scopes. If you limit it to some crates, use the pattern `swarmed*`: that run
+   publishes all four with it. Store it with `gh secret set CARGO_REGISTRY_TOKEN`.
+2. **After the release,** add `swarmed-protocol`'s trusted publisher as above, delete the secret and
+   revoke the token.
+
+Without the secret the job "Publish to crates.io" fails before it sends any crate. The GitHub
+release and the cask do not wait for it. Set the secret and rerun the job.
+
+`swarmed-phone`, the phone's side, is never published. `swarmed-serve` uses it in its tests alone
+and names it by its path, without a version, so cargo leaves it out of the published manifest.
 
 ## Signing
 

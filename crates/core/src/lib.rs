@@ -91,6 +91,7 @@ mod parents;
 mod pasted;
 mod paths;
 mod peers;
+mod phone_app;
 mod pinned;
 mod plain_text;
 mod prefix;
@@ -239,13 +240,14 @@ pub use open::open_link;
 pub use outside::{Changes, Goes, Older, OutsideSession, OutsideSessions};
 pub use overview::{ProjectOverview, TaskOverview};
 pub use pairing::{
-    CODE_LENGTH, CODE_LETTERS, CODE_LIFETIME, DEVICES_CHANGED, MAX_NAME_CHARS, MAX_TRIES,
-    PairedDevice, PairingStart, SEEN_EVERY, TOKEN_BYTES,
+    CODE_LENGTH, CODE_LETTERS, CODE_LIFETIME, DEVICES_CHANGED, DeviceKind, MAX_NAME_CHARS,
+    MAX_TRIES, PairedDevice, PairingStart, SEEN_EVERY, TOKEN_BYTES,
 };
 pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
+pub use phone_app::{KEY_BYTES, PHONE_RELAYS, PhoneCaller, PhoneConnection, PhoneHostKey};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};

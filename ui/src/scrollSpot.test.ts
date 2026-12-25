@@ -6,8 +6,12 @@ import {
     FOLLOW_DISTANCE,
     FOLLOWING,
     forgetMoves,
+    GLIDE_MS,
+    glided,
+    type Hand,
     type Look,
     movedFrom,
+    panned,
     placeFor,
     rowAtTop,
     type ScrollSpot,
@@ -354,6 +358,44 @@ describe("the user's hand on a transcript", () => {
         expect(scrollsUp("PageDown", false)).toBe(false);
         expect(scrollsUp("End", false)).toBe(false);
         expect(scrollsUp("a", true)).toBe(false);
+    });
+});
+
+describe("a finger on the transcript", () => {
+    const still: Hand = { until: 0, held: false, framed: false };
+
+    it("has its hand on the view for as long as it pans, however long that is", () => {
+        // A finger's moves come a few times a second once the browser scrolls by itself.
+        let hand = still;
+        for (let now = 1000; now <= 9000; now += 200) {
+            hand = panned(hand, now);
+            expect(byHand(hand, now + 199)).toBe(true);
+        }
+    });
+
+    it("keeps it there through the glide it leaves the view in, until the first gap", () => {
+        let hand = panned(still, 1000);
+        // Let go of: only the view's own scrolls tell of it from here on, for three seconds.
+        for (let now = 1016; now <= 4000; now += 16) {
+            hand = glided(hand, now);
+            expect(byHand(hand, now)).toBe(true);
+        }
+        expect(byHand(hand, 4000 + GLIDE_MS)).toBe(false);
+        // What moves the view after it is not the reader's.
+        const later = 4000 + GLIDE_MS + 1;
+        expect(glided(hand, later)).toBe(hand);
+        expect(byHand(glided(hand, later), later)).toBe(false);
+    });
+
+    it("never makes a scroll of its own, nor one after a wheel, a hand on the view", () => {
+        expect(glided(still, 1000)).toBe(still);
+        const wheeled: Hand = { ...still, until: 1000 + USER_MOVE_MS };
+        expect(glided(wheeled, 1400)).toBe(wheeled);
+    });
+
+    it("lets go when what it moved is no longer on screen", () => {
+        const hand = forgetMoves(panned(still, 1000));
+        expect(byHand(glided(hand, 1016), 1016)).toBe(false);
     });
 });
 

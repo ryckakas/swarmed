@@ -1644,15 +1644,15 @@ and only a browser you paired gets in.
   tailnet reaches it at `http://<the Mac's Tailscale address>:24287`, or the port you chose.
   Agents' views and MCP servers' apps come from the next port, 24288 (or the one after yours),
   on the same addresses, so that they are another origin than the page; both ports are listened
-  on, or neither, and one that another program holds is said in Settings. Never on the local
-  network or any other interface: without Tailscale, the requests and the device's token would
-  cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
+  on, or neither, and one that another program holds is said in Settings. Browsers are never served
+  on the local network or any other interface: without Tailscale, the requests and the device's
+  token would cross it unencrypted, so only a browser on this Mac can use it then. The Tailscale
   address is what your `tailscale ip -4` says (or the Tailscale app's own program, when no
   `tailscale` is on your `PATH`), asked at most once a minute, and taken only inside
-  `100.64.0.0/10`, where tailnet addresses are. Open it by the address Settings lists or the QR
-  code gives, not by a name such as the one Tailscale's MagicDNS gives the Mac
-  (`http://my-mac:24287`): the server answers only to its own addresses, so that no page
-  elsewhere can reach it under a name of its own.
+  `100.64.0.0/10`, where tailnet addresses are. Open it by the address Settings lists or the QR code
+  gives, not by a name such as the one Tailscale's MagicDNS gives the Mac (`http://my-mac:24287`):
+  the server answers only to its own addresses, so that no page elsewhere can reach it under a name
+  of its own.
 - **Who serves it.** The app while it runs, or `swarmed serve` on a machine with no window open,
   such as a Mac mini or a server: the machine has to be awake with one of them running. With
   several Swarmeds on one data directory, only the one that keeps house serves, and the others
@@ -1761,7 +1761,8 @@ wrong tries in all, they pair nothing, and you make a new one.
 
 ### What a paired device can do
 
-The same window, in the browser, for what you do while away:
+The same window, in the browser, for what you do while away, or on a narrow screen
+[screens made for a phone](#on-a-phone):
 
 - the sidebar, and every conversation as it goes;
 - sending, and the queue of a session at work;
@@ -1778,6 +1779,28 @@ The same window, in the browser, for what you do while away:
 - with [Terminals and the task's browser](#terminals-and-the-tasks-browser) on, the session's
   terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its
   Android emulator, as in the window.
+
+### On a phone
+
+A narrow paired browser shows screens made for a phone in place of the window: one at most 640 px
+wide, or any phone, however it is held. They come with the page, and nothing is installed.
+
+- **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
+  tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
+  tasks and how many sessions are closed. Under a session's name it says in words what it does,
+  waits for or left running. Press a name to fold what is under it, or a session to open it.
+- **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
+  a question, stands above the message box, with a way to the others when several wait. In its first
+  moment it takes no press, so that one meant for something else never answers it.
+- **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
+  moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
+  let it wait. Enter makes a new line; only the button sends.
+- **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
+  conversation. From the list it leaves the page.
+
+What the phone screens do not have yet is in the full window, at any width: **Open the full
+window**, under the three dots beside Tasks, shows it, and **Phone screens**, at the foot of its
+sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
 
@@ -1813,7 +1836,7 @@ part of the window that could not be loaded, such as the terminal once its file 
 updated Mac, says so in its place and offers **Reload** too.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
-own storage while it loads.
+own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.
 
 ### Terminals and the task's browser
 
@@ -1863,6 +1886,70 @@ remote access off stops the server; paired devices stay paired, and reach it aga
 The devices are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are the
 codes waiting. The server logs nothing of what passes through it, and no token.
 [SECURITY.md](../SECURITY.md) says what is exposed and to whom.
+
+## The phone app (not released)
+
+A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
+released and not supported, and **no phone can be paired with this version yet**. What is here
+already is its way in on the Mac: off, and shown nowhere until it is turned on by hand. What it
+connects to and listens on, and what others can see, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+### Turning it on
+
+`remote_phone = true` in `settings.toml`. It is off by default, and Swarmed does not write it into
+the file while it is off. It counts only while [remote access](#remote-access) is on
+(`remote_access`). While `settings.toml` cannot be read, it counts as off.
+
+On is not yet open: Swarmed opens the way in only once a phone is paired too, and only in the
+Swarmed that keeps house, the app or `swarmed serve`. So with this version turning it on changes
+nothing yet. Turned off again, every phone is cut off within a few seconds, and stays paired.
+
+Agents cannot turn it on: `configure` refuses it, and does not propose it either.
+
+**It needs a relay,** a server on the internet that passes on what it cannot read. Every connection
+begins at one, and goes on directly where the network allows it. While no relay answers, no phone
+gets in, not even at home on the same network. A phone that is already connected directly stays
+connected when the relay goes away, but cannot connect anew until one answers. Swarmed tries again
+by itself.
+
+**macOS may ask** whether Swarmed may reach devices on your local network, the first time it
+connects directly to a phone there. The same question comes when something you run in Swarmed
+reaches such a device, such as an agent, a task's browser or a development server, since macOS holds
+the app responsible for it. `swarmed serve` run from a terminal is not asked. Refused, the direct
+way is blocked, and everything goes through the relay, at home too. Swarmed is signed ad hoc, so
+macOS may ask again after an update.
+
+### The host key
+
+Phones know a Mac by a key of its own, not by an address. It is in `phone-host.key` in the
+[data directory](#where-things-are), readable by you alone, and the same for the app and
+`swarmed serve`. Swarmed makes it when it first pairs a phone, and takes from others the right to
+read it if they have it, as after you put it back from a backup.
+
+- **Deleting the file** makes this a new Mac to every phone. All phone apps are off the list of
+  paired devices at once, since none can reach it any more; paired browsers stay. The next pairing
+  makes a new key. Swarmed may stay open while you delete it.
+- **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
+  may be gone for a moment only, so a phone that is connected is just asked to try again. To have
+  your phones delete what they hold, revoke them while they are connected, and delete the key after
+  that. A phone that is away hears that it was revoked only when it next reaches this Mac, which it
+  can do only while another phone is paired. [Revoking](../SECURITY.md#the-phone-app-not-released)
+  says more.
+- **Put back before you pair a phone again,** the file brings its phones back: they are on the list
+  again and get in.
+- **A file that is damaged or cannot be read** lets no phone in and is never replaced by itself,
+  since that would unpair every phone. Put it back from a backup, or delete it.
+- **Moving the data directory to another machine** takes the key along, and so the pairings.
+
+### A copy of the data directory on a second machine
+
+A copy has the same key and the same paired phones, so with both machines running there are two
+hosts that phones take for one. A relay sends a phone to whichever connected last, so it reaches now
+one and now the other. Swarmed cannot tell that this is so.
+
+The way out: delete `phone-host.key` on one of the two, and pair your phones with that one again.
+The other one keeps its phones.
 
 ## Settings
 
