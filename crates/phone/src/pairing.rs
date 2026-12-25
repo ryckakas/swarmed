@@ -79,7 +79,8 @@ pub enum PairError {
     /// Another phone has used the code. Only a new one pairs.
     #[error("another phone has used this code")]
     Used,
-    /// The code's time was over before the phone claimed it.
+    /// The code's time was over before the phone claimed it. A phone that claimed it in time, and
+    /// claims it again after the time for the yes ran out, hears this too.
     #[error("this code has expired")]
     Expired,
     /// The number was shown, and nobody said yes or no in time.
