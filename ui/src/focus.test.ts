@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { focusIsFree, focusIsIdle } from "./focus";
+import { editTakesKeys, focusIsFree, focusIsIdle } from "./focus";
 
 describe("focusIsFree", () => {
     const body = { tagName: "BODY" };
@@ -14,6 +14,25 @@ describe("focusIsFree", () => {
         expect(focusIsFree({ tagName: "INPUT" }, body)).toBe(false);
         expect(focusIsFree({ tagName: "DIV", isContentEditable: true }, body)).toBe(false);
         expect(focusIsFree({ tagName: "BUTTON" }, body)).toBe(false);
+    });
+});
+
+describe("editTakesKeys", () => {
+    const body = { tagName: "BODY" };
+    const typing = { tagName: "TEXTAREA", value: "half a mess" };
+
+    it("does once the user opened the edit, whatever had the keyboard", () => {
+        const opened = { opened: true, chosen: true };
+        expect(editTakesKeys(opened, { tagName: "BUTTON" }, body)).toBe(true);
+        expect(editTakesKeys(opened, typing, body)).toBe(true);
+    });
+
+    it("does not by itself while the user types elsewhere, nor in a session beside theirs", () => {
+        const byItself = { opened: false, chosen: true };
+        expect(editTakesKeys(byItself, typing, body)).toBe(false);
+        expect(editTakesKeys(byItself, { tagName: "TEXTAREA", value: "" }, body)).toBe(false);
+        expect(editTakesKeys(byItself, body, body)).toBe(true);
+        expect(editTakesKeys({ opened: false, chosen: false }, body, body)).toBe(false);
     });
 });
 

@@ -70,7 +70,15 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
 import { outsideApi } from "./mockOutside";
-import { asRemote, MockPairing, pairingApi, SAMPLE_REMOTE_PORT, shellAsked } from "./mockPairing";
+import {
+    asRemote,
+    MockPairing,
+    MockUi,
+    pairingApi,
+    SAMPLE_REMOTE_PORT,
+    shellAsked,
+    UPDATE_WORD,
+} from "./mockPairing";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import {
     agentPushes,
@@ -285,7 +293,10 @@ import type {
 // and going to one opens the group task's session at that turn. `/btw <question>` in any
 // session's box, or ⌘;, asks on the side (`mockSide.ts`): the scripted agent answers after a
 // second and a half with what was asked and the session's last message, a question with `fail`
-// in it is refused, and Keep as a fork makes a fork that ends with the side chat. In plan mode
+// in it is refused, and Keep as a fork makes a fork that ends with the side chat. `update ui`, in
+// a `?remote` window, has the Mac serve a newer UI a moment after the turn ends: with nothing
+// unsent anywhere the page loads again, back in the sessions on screen, and with something typed
+// meanwhile it says that it waits (`mockPairing.ts`). In plan mode
 // it presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
@@ -606,7 +617,8 @@ import type {
 //   and the browser and device panes are live there, while installing a browser and raising
 //   its window stay inert; the task panel and Settings stay on the Mac. `?remote=pair` starts
 //   it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
-//   and refuses any other code in the Mac's words.
+//   and refuses any other code in the Mac's words. `update ui` in any of them updates the
+//   Mac under the open page.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
@@ -3464,6 +3476,8 @@ class MockAgent {
     readonly claudeModels = new MockClaudeModels();
     /** The `swarmed://` links handed to the app and not taken yet (`mockLinks.ts`). */
     readonly links = new MockLinks();
+    /** The UI the Mac serves to a browser elsewhere, which `update ui` makes newer. */
+    readonly ui = new MockUi();
     /** The tasks' `commit` and `push` hooks (`mockPublishHooks.ts`). */
     readonly publishHooks = new MockPublishHooks({
         projects: () => this.projects,
@@ -4332,6 +4346,7 @@ class MockAgent {
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
+            [UPDATE_WORD]: () => this.updateUi(id, done),
             picture: () => this.pastePicture(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
@@ -4382,6 +4397,17 @@ class MockAgent {
         );
         this.later(id, done, "idle");
         setTimeout(() => this.links.hand(link), PACE * 3);
+    }
+
+    /**
+     * Has the Mac serve a newer UI a moment after the turn ends (`mockPairing.ts`): a window
+     * elsewhere then loads again, or says that it waits for what is unsent.
+     */
+    private updateUi(id: number, done: AgentEvent) {
+        const said = "Updating Swarmed on the Mac: it serves a newer UI in a moment.";
+        this.later(id, { type: "text", text: said }, "working");
+        this.later(id, done, "idle");
+        setTimeout(() => this.ui.update(), PACE * 8);
     }
 
     /**
@@ -6737,5 +6763,5 @@ export function createMockApi(search = ""): Api {
         onMenu: async () => () => undefined,
         ...windowsApi(),
     };
-    return asRemote(sample, search, pairing);
+    return asRemote(sample, search, pairing, agent.ui);
 }

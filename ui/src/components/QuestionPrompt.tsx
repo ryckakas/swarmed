@@ -44,10 +44,17 @@ interface Props {
     command?: string;
 }
 
-/** The choosing itself: where the user is, and how answers leave. */
+/**
+ * The choosing itself: where the user is, and how answers leave. What is chosen so far is kept in
+ * the store, by the request it answers: the card goes and comes back with its transcript, which
+ * each new link to the events of a browser elsewhere reads again.
+ */
 function useAnswering({ sessionId, requestId, questions, command }: Props) {
     const report = useStore((state) => state.report);
-    const [asking, setAsking] = useState<Asking>(() => unanswered(questions));
+    const holdAnswer = useStore((state) => state.holdAnswer);
+    const held = useStore((state) => state.halfAnswers[sessionId]?.[requestId]);
+    const asking = held ?? unanswered(questions);
+    const setAsking = (next: Asking) => holdAnswer(sessionId, requestId, next);
     const [sent, setSent] = useState(false);
     const settle = (answer: RequestAnswer) => {
         setSent(true);

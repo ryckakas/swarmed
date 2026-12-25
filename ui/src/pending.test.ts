@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "./api/types";
-import { revisionPending, shortcutRequest } from "./pending";
-import { SKIPPED } from "./questions";
+import {
+    answerHeld,
+    answersAfter,
+    answersWaiting,
+    revisionPending,
+    shortcutRequest,
+} from "./pending";
+import { SKIPPED, unanswered } from "./questions";
 import { PLAN_TOOL, toItems } from "./transcript";
 
 const request = (requestId: string, toolName: string, input: unknown): AgentEvent => ({
@@ -74,5 +80,49 @@ describe("shortcutRequest", () => {
     it("allows a question that cannot be shown as one, as the plain prompt does", () => {
         const items = toItems([request("q2", "AskUserQuestion", { questions: [] })]);
         expect(shortcutRequest(items, true)?.requestId).toBe("q2");
+    });
+});
+
+describe("answers half given", () => {
+    const asking = unanswered([{ question: "Which?", header: "", options: [], multi: false }]);
+    const held = answerHeld({}, 4, "q1", asking);
+
+    it("stay while their question waits, whatever else is said", () => {
+        expect(answersWaiting(held, 4, [question])).toBe(held);
+        const said = { session_id: 4, status: null, event: push };
+        expect(answersAfter(held, [question], said)).toBe(held);
+    });
+
+    it("go once their question is answered, withdrawn, or its turn is over", () => {
+        const closing: AgentEvent[] = [
+            { type: "permission_answered", request_id: "q1", allowed: true },
+            { type: "permission_withdrawn", request_id: "q1" },
+            { type: "exited", code: 0, stderr: "" },
+        ];
+        for (const event of closing) {
+            expect(answersWaiting(held, 4, [question, event])).toEqual({});
+            const said = { session_id: 4, status: null, event };
+            expect(answersAfter(held, [question], said)).toEqual({});
+        }
+    });
+
+    it("leave those of the session's other questions, and other sessions'", () => {
+        const both = answerHeld(answerHeld(held, 4, "q0", asking), 5, "q9", asking);
+        expect(answersWaiting(both, 4, [question])).toEqual({
+            4: { q1: asking },
+            5: { q9: asking },
+        });
+    });
+
+    it("stay while the transcript is not read, as after a new link to the events", () => {
+        expect(answersWaiting(held, 4, undefined)).toBe(held);
+        const answered: AgentEvent = {
+            type: "permission_answered",
+            request_id: "q1",
+            allowed: true,
+        };
+        expect(
+            answersAfter(held, undefined, { session_id: 4, status: null, event: answered }),
+        ).toBe(held);
     });
 });

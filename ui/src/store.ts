@@ -117,11 +117,22 @@ import {
     besideCaller,
     besideFocused,
     opened,
+    type Panes,
     paneStepped,
+    panesRead,
+    panesWritten,
     splitToggled,
     withoutSessions,
 } from "./panes";
-import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
+import {
+    answerHeld,
+    answersAfter,
+    answersWaiting,
+    type HalfAnswers,
+    type PlanRevision,
+    revisionPending,
+    revisionsAfter,
+} from "./pending";
 import { type PromptBox, promptBox } from "./promptBox";
 import {
     hookHeard,
@@ -137,7 +148,16 @@ import {
 import { pullNewsHeard } from "./pullFixes";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
-import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
+import type { Asking } from "./questions";
+import {
+    changesHeard,
+    editsQueued,
+    oneMoreHeard,
+    type QueueEdits,
+    queueEditChanged,
+    queuesAnswered,
+    withQueueEdit,
+} from "./queue";
 import { type Dismissed, readDismissals, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import type { RemovalWording } from "./removal";
@@ -261,6 +281,14 @@ interface State {
     drafts: Record<number, Draft>;
     /** Plans the user chose to discuss, tied to their exact pending requests, in memory only. */
     planRevisions: Record<number, PlanRevision>;
+    /**
+     * The answers half given to questions (`QuestionPrompt`), by session and by the request they
+     * answer: chosen, typed or skipped, and not sent. In memory only. One goes once its request
+     * no longer waits, however it was answered, and with its session, as its draft does.
+     */
+    halfAnswers: HalfAnswers;
+    /** Keeps where the user is among the questions of `requestId` in session `sessionId`. */
+    holdAnswer(sessionId: number, requestId: string, asking: Asking): void;
     /**
      * What each session's Compact now line (`ContextCard`) holds and has not sent, by the
      * session's id: what to keep when compacting. In memory only, and forgotten with the
@@ -1018,6 +1046,19 @@ interface State {
      * queue read as a session opens put back a prompt its task's setup had just sent.
      */
     queueAnswer(sessionId: number, answer: Promise<QueuedMessage[]>): Promise<void>;
+    /**
+     * The edits of waiting messages under way (`MessageQueue`), by session and by message. In
+     * memory only. One goes once it is finished or left, once its message leaves the queue, and
+     * with its session, as its draft does.
+     */
+    queueEdits: QueueEdits;
+    /** Opens waiting message `message` of session `sessionId` for editing, holding `draft`. */
+    openQueueEdit(sessionId: number, message: number, draft: Draft): void;
+    /**
+     * Changes what the open edit of a waiting message holds, or ends it with `null`. Nothing for
+     * one not open: an image pasted into it can arrive after it closed.
+     */
+    editQueued(sessionId: number, message: number, draft: Draft | null): void;
     /** The repository, task or session work is being handed to the cloud from. */
     delegating: CloudTarget | null;
     /** Opens the form that delegates to the cloud; `null` puts it away. */
@@ -1184,6 +1225,11 @@ interface State {
     /** The About view or the keyboard shortcuts, over the window; `null` when neither is. */
     banner: Banner | null;
     showBanner(banner: Banner | null): void;
+    /**
+     * Whether the Mac serves a newer UI than this page of a browser elsewhere was loaded with
+     * (`newerUi.ts`): the page loads again by itself once nothing in it is unsent.
+     */
+    uiNewer: boolean;
     /** The installed app's version; `null` until it is read. */
     version: string | null;
     /** Where updating Swarmed stands, as the app last said. */
@@ -1572,6 +1618,39 @@ function statusToggled(state: State): Partial<State> {
     return { statusOpen };
 }
 
+/**
+ * The sessions on screen as the page was loaded again, for the page that comes: in the tab's own
+ * storage, taken out by it. Their ids alone, never what they say or are called.
+ */
+const ON_SCREEN = "swarmed.on-screen";
+
+/**
+ * Keeps which sessions are on screen for the page loaded next to open. A session's own window
+ * has its session in its address instead.
+ */
+export function keepOnScreen() {
+    const { panes, selectedSessionId, windowOf } = useStore.getState();
+    if (windowOf !== null) {
+        return;
+    }
+    try {
+        sessionStorage.setItem(ON_SCREEN, panesWritten({ panes, focused: selectedSessionId }));
+    } catch {
+        // Without storage the page opens as it does the first time.
+    }
+}
+
+/** The sessions the page before this one kept (`keepOnScreen`), once; none if nothing usable. */
+function takeOnScreen(): Panes {
+    try {
+        const written = sessionStorage.getItem(ON_SCREEN);
+        sessionStorage.removeItem(ON_SCREEN);
+        return panesRead(written);
+    } catch {
+        return panesRead(null);
+    }
+}
+
 /** How the panes were last arranged on this machine; side by side if nothing usable is kept. */
 function readArrangement(): Arrangement {
     try {
@@ -1646,6 +1725,40 @@ function withCommitDraft(
 }
 
 /**
+ * What was typed or chosen and not sent, without that of sessions `sessionIds` and tasks
+ * `taskIds`, which can no longer be written to. Everything `unsentPlaces` counts by session or
+ * task goes through here: left behind, a page would wait for it for good.
+ */
+function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): Partial<State> {
+    return {
+        drafts: without(state.drafts, sessionIds),
+        recalls: without(state.recalls, sessionIds),
+        compactKeeps: without(state.compactKeeps, sessionIds),
+        sideChats: without(state.sideChats, sessionIds),
+        halfAnswers: without(state.halfAnswers, sessionIds),
+        queueEdits: without(state.queueEdits, sessionIds),
+        commitDrafts: without(state.commitDrafts, taskIds),
+        reviews: without(state.reviews, taskIds),
+    };
+}
+
+/** The sessions and the tasks listed in `before` that `projects` no longer lists. */
+function goneFrom(before: Project[], projects: Project[]) {
+    const tasksOf = (tree: Project[]) =>
+        tree.flatMap((project) => project.tasks.map((task) => task.id));
+    const sessionsOf = (tree: Project[]) =>
+        tree.flatMap((project) =>
+            project.tasks.flatMap((task) => task.sessions.map((session) => session.id)),
+        );
+    const tasks = new Set(tasksOf(projects));
+    const sessions = new Set(sessionsOf(projects));
+    return {
+        sessionIds: sessionsOf(before).filter((id) => !sessions.has(id)),
+        taskIds: tasksOf(before).filter((id) => !tasks.has(id)),
+    };
+}
+
+/**
  * Forgets everything kept of sessions `sessionIds` and tasks `taskIds`, which are gone: a
  * deleted session's conversation must not stay behind, to be read by mistake or to sit in
  * memory for nothing.
@@ -1670,11 +1783,8 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         renameAsked: of(state.renameAsked),
         queues: without(state.queues, sessionIds),
         queuesHeard: without(state.queuesHeard, sessionIds),
-        drafts: without(state.drafts, sessionIds),
+        ...withoutUnsent(state, sessionIds, taskIds),
         planRevisions: without(state.planRevisions, sessionIds),
-        compactKeeps: without(state.compactKeeps, sessionIds),
-        recalls: without(state.recalls, sessionIds),
-        sideChats: without(state.sideChats, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
         scrolls: withoutPlaces(state.scrolls, sessionIds),
         latestAsked: withoutPlaces(state.latestAsked, sessionIds),
@@ -1692,10 +1802,8 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         edits: without(state.edits, taskIds),
         stackChanges: without(state.stackChanges, taskIds),
         setups: without(state.setups, taskIds),
-        commitDrafts: without(state.commitDrafts, taskIds),
         publishHooks: without(state.publishHooks, taskIds),
         fileShown: without(state.fileShown, taskIds),
-        reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
         pullNews: without(state.pullNews, taskIds),
         pullFixes: without(state.pullFixes, taskIds),
@@ -1790,11 +1898,8 @@ function closed(state: State, sessionId: number): Partial<State> {
             { projects, now: state.snoozeNow },
         ),
         // Put away, it cannot be written to; and its task can go while it is put away.
-        drafts: without(state.drafts, [sessionId]),
+        ...withoutUnsent(state, [sessionId], []),
         planRevisions: without(state.planRevisions, [sessionId]),
-        compactKeeps: without(state.compactKeeps, [sessionId]),
-        recalls: without(state.recalls, [sessionId]),
-        sideChats: without(state.sideChats, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
         latestAsked: withoutPlaces(state.latestAsked, [sessionId]),
@@ -1849,12 +1954,14 @@ function deleted(state: State, sessionId: number): Partial<State> {
 
 /**
  * What changes when the tree is read again: a session on screen, in any pane, that is not in it
- * has gone, a task left with no open session by something this window did not hear of folds,
+ * has gone, and so has what was not sent to a session or task it no longer lists, closed or
+ * removed while this window heard nothing, a task left with no open session that way folds,
  * and the snoozes are looked at again, now: a task whose last awake session was snoozed folds,
  * and one whose session woke unfolds.
  */
 function readAgain(state: State, projects: Project[]): Partial<State> {
     const gone = state.panes.filter((id) => !findSession(projects, id));
+    const { sessionIds, taskIds } = goneFrom(state.projects, projects);
     const now = Date.now();
     const emptied = foldedWhenEmptied(state.foldedTasks, state.projects, projects);
     const snoozedBefore = { projects: state.projects, now: state.snoozeNow };
@@ -1882,6 +1989,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         browserOpen: stillListed(state.browserOpen, projects),
         devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
+        ...withoutUnsent(state, sessionIds, taskIds),
         ...(gone.length > 0 ? leaving(state, gone) : {}),
     };
 }
@@ -2588,6 +2696,7 @@ async function historyRead(api: Api, sessionId: number) {
             events: { ...state.events, [sessionId]: events },
             historyUpto: { ...state.historyUpto, [sessionId]: upto },
             subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
+            halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
         }));
     } catch (error) {
         useStore.getState().report(error);
@@ -2819,6 +2928,11 @@ export const useStore = create<State>((set, get) => ({
         set((state) => planProposed(state, sessionId, requestId)),
     setPlanRevision: (sessionId, revision) =>
         set((state) => planRevisionSet(state, sessionId, revision)),
+    halfAnswers: {},
+    holdAnswer: (sessionId, requestId, asking) =>
+        set((state) => ({
+            halfAnswers: answerHeld(state.halfAnswers, sessionId, requestId, asking),
+        })),
     compactKeeps: {},
     editCompactKeep: (sessionId, text) =>
         set((state) => ({ compactKeeps: withText(state.compactKeeps, sessionId, text) })),
@@ -3220,14 +3334,30 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({
             queues: { ...state.queues, [sessionId]: messages },
             queuesHeard: oneMoreHeard(state.queuesHeard, sessionId),
+            queueEdits: editsQueued(state.queueEdits, sessionId, messages),
         })),
     queueAnswer: async (sessionId, answer) => {
         const asked = changesHeard(get().queuesHeard, sessionId);
         const messages = await answer;
-        set((state) => ({
-            queues: queuesAnswered(state.queues, state.queuesHeard, { sessionId, messages, asked }),
-        }));
+        set((state) => {
+            const said = { sessionId, messages, asked };
+            const queues = queuesAnswered(state.queues, state.queuesHeard, said);
+            const queueEdits = editsQueued(state.queueEdits, sessionId, queues[sessionId]);
+            return { queues, queueEdits };
+        });
     },
+    queueEdits: {},
+    openQueueEdit: (sessionId, message, draft) =>
+        set((state) => ({
+            queueEdits: withQueueEdit(state.queueEdits, sessionId, message, {
+                draft,
+                opened: draft,
+            }),
+        })),
+    editQueued: (sessionId, message, draft) =>
+        set((state) => ({
+            queueEdits: queueEditChanged(state.queueEdits, sessionId, message, draft),
+        })),
     delegating: null,
     askToDelegate: (target) => set({ delegating: target }),
     environmentsOf: null,
@@ -3323,6 +3453,7 @@ export const useStore = create<State>((set, get) => ({
     setGameOpen: (open) => set({ gameOpen: open }),
     banner: null,
     showBanner: (banner) => set({ banner }),
+    uiNewer: false,
     version: null,
     update: { state: "unknown" },
     rewinding: null,
@@ -3376,6 +3507,11 @@ export const useStore = create<State>((set, get) => ({
             ...withHeard(state, published),
             planRevisions: revisionsAfter(
                 state.planRevisions,
+                state.events[published.session_id],
+                published,
+            ),
+            halfAnswers: answersAfter(
+                state.halfAnswers,
                 state.events[published.session_id],
                 published,
             ),
@@ -4222,6 +4358,32 @@ function reloaded(api: Api) {
     for (const sessionId of panes) {
         void shown(api, sessionId);
     }
+    unsentLookedAt(api);
+}
+
+/**
+ * Reads again, after dropped events, what says whether a half-given answer still has its request
+ * and an edited message its place in the queue, wherever the session is: what became of either
+ * was not heard, and one no longer on screen would otherwise be kept for good.
+ */
+function unsentLookedAt(api: Api) {
+    const { halfAnswers, queueEdits, queueAnswer, report } = useStore.getState();
+    for (const id of Object.keys(halfAnswers).map(Number)) {
+        answersLookedAt(api, id);
+    }
+    for (const id of Object.keys(queueEdits).map(Number)) {
+        queueAnswer(id, api.sessionQueue(id)).catch(report);
+    }
+}
+
+/**
+ * Reads session `id`'s transcript if it holds a half-given answer and is not read, as after a
+ * read that failed: without it, nothing tells whether the answer's request still waits.
+ */
+function answersLookedAt(api: Api, id: number) {
+    if (useStore.getState().halfAnswers[id] !== undefined) {
+        void historyRead(api, id);
+    }
 }
 
 /**
@@ -4241,11 +4403,25 @@ function readIfSeen(api: Api) {
 }
 
 /**
+ * Shows the sessions the page before this one had on screen, from before the tree is read, so
+ * that nothing else shows first. One that is gone leaves with the first tree read, as any
+ * session on screen does, and says nothing: their transcripts are read only after it.
+ */
+function openedAgain() {
+    const { panes, focused } = takeOnScreen();
+    if (panes.length > 0) {
+        useStore.setState({ panes, selectedSessionId: focused });
+    }
+}
+
+/**
  * Loads the tree and keeps it in step with the sessions, in the main window: it also hears the
- * menu bar, the links handed to the app and the sessions' own windows going. Returns what stops
+ * menu bar, the links handed to the app and the sessions' own windows going. The sessions on
+ * screen before the page was loaded again are opened first (`reloadPage`). Returns what stops
  * that again.
  */
 export function connect(api: Api): () => void {
+    openedAgain();
     const stop = connected(api);
     void reporting(async () => {
         const read = await api.sessionWindows();
@@ -4264,6 +4440,13 @@ export function connect(api: Api): () => void {
     const unwatch = useStore.subscribe((state, before) => {
         if (state.projects !== before.projects && state.load === "ready") {
             windowsOfGone(api, state);
+        }
+        if (before.load !== "ready" && state.load === "ready") {
+            for (const sessionId of state.panes) {
+                void historyRead(api, sessionId);
+            }
+            // Read as the window is looked at, as an answer is: nobody may see it load again.
+            readIfSeen(api);
         }
     });
     return () => {
@@ -4357,6 +4540,7 @@ function connected(api: Api): () => void {
                 useStore.setState({ turnBegan });
             }
             heardOfConfiguration(api, event);
+            answersLookedAt(api, event.session_id);
             if (movesBackground(event.event)) {
                 useStore.setState((state) => ({ backgroundHeard: state.backgroundHeard + 1 }));
             }

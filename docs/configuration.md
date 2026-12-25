@@ -1797,6 +1797,24 @@ What you ran in a session's terminal since the agent's last turn goes with your 
 and is part of the conversation from then on: a paired device reads it there, whichever way the
 switch below is.
 
+### After Swarmed is updated
+
+A page left open in a paired browser goes on with the window it was loaded with. Once the Mac
+serves a newer one, as after an update, the page loads itself again as soon as it reaches the Mac,
+and opens the sessions that were on screen. While something you typed or chose there is not sent,
+in any session, it waits and says where: "Swarmed was updated. This page loads again by itself
+once what you typed in “Fix the login” and “Tidy the docs” is sent or cleared. Reloading now loses
+it." It names two sessions, tasks or repositories at most, and counts the others. What is not sent
+is a message, an answer half given, a waiting message you opened and changed, a task not started
+yet, and the like. The edit of a waiting message stays while its message still waits: once the
+message is sent, the edit goes. **Reload** beside the line loads the page at once, and loses what
+is not sent. The page never loads itself while the Mac cannot be reached: it waits until it can. A
+part of the window that could not be loaded, such as the terminal once its file is gone from the
+updated Mac, says so in its place and offers **Reload** too.
+
+To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
+own storage while it loads.
+
 ### Terminals and the task's browser
 
 Settings → Remote access has a second switch, **Terminals and the task's browser**, off until

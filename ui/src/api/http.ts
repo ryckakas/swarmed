@@ -12,7 +12,10 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   port agents' documents come from (`views`). Terminals, the task's browser and its emulator
 //   are among them only while the Mac serves them (`remote_shell`), which can change while the
 //   window is open: the listing is read again with each link to the events made, and a change
-//   is told to `RemoteLink.onOffersChanged`, which draws the window again.
+//   is told to `RemoteLink.onOffersChanged`, which draws the window again. Its `ui`, the
+//   fingerprint of the UI's files, is the page's own in the first listing the page reads: a later
+//   one that names another, or none, is told to `RemoteLink.onUiChanged`, as the Mac has been
+//   updated under the open page.
 // - A view or an MCP app handed over (`view_put`, `app_put`) gets a random id, and its frame
 //   loads `http://<this page's host>:<views>/<id>`: sandboxed into an origin of its own by the
 //   Mac's headers, as in the app, so it never reaches this origin's storage, where the token is.
@@ -66,13 +69,15 @@ export interface Transport {
 
 /**
  * What the Mac serves: its version, each command with whether it runs in order, the port
- * agents' documents come from and the most a call may hold, in bytes, each if it names one.
+ * agents' documents come from, the most a call may hold, in bytes, and the fingerprint of the
+ * UI's files, each if it names one, as an older Swarmed does not.
  */
 interface Listing {
     version: string;
     commands: Map<string, boolean>;
     views: number | null;
     maxBody: number | null;
+    ui: string | null;
 }
 
 /** A megabyte, as the Mac counts the most a call may hold. */
@@ -84,6 +89,43 @@ const TO_FRAMES = ["view_put", "app_put"];
 /** Waits `ms` milliseconds. */
 function sleep(ms: number): Promise<void> {
     return new Promise((done) => setTimeout(done, ms));
+}
+
+/**
+ * How long no call may follow the last answered for the calls to count as settled: one thing the
+ * user does can be several in a row, as a message whose images are kept as files first.
+ */
+const SETTLED_GAP = 100;
+
+/** The calls under way, for `RemoteLink.settled`; the sample's link keeps its own. */
+export class CallsUnderWay {
+    private readonly underWay = new Set<Promise<unknown>>();
+    /** How many were started, which tells whether one was meanwhile. */
+    private started = 0;
+
+    /** Makes `call`, under way until it is answered or fails. */
+    run<T>(call: () => Promise<T>): Promise<T> {
+        this.started += 1;
+        const answer = call();
+        this.underWay.add(answer);
+        const over = () => void this.underWay.delete(answer);
+        answer.then(over, over);
+        return answer;
+    }
+
+    /**
+     * Resolves once none is under way, none has followed for a moment, and `reached` has resolved
+     * after that. One started meanwhile has all of it begin again: it would be cut off too.
+     */
+    async settled(reached: () => Promise<void> = async () => undefined): Promise<void> {
+        let seen: number;
+        do {
+            seen = this.started;
+            await Promise.allSettled(this.underWay);
+            await sleep(SETTLED_GAP);
+            await reached();
+        } while (this.underWay.size > 0 || this.started !== seen);
+    }
 }
 
 /** A little longer each try: one second, then twice that each time, at most half a minute. */
@@ -153,6 +195,7 @@ function listingOf(body: unknown): Listing {
         commands?: { name: string; ordered: boolean }[];
         views?: unknown;
         max_body_bytes?: unknown;
+        ui?: unknown;
     };
     const commands = new Map<string, boolean>();
     for (const command of said.commands ?? []) {
@@ -172,6 +215,7 @@ function listingOf(body: unknown): Listing {
         commands,
         views: views ? Number(port) : null,
         maxBody,
+        ui: typeof said.ui === "string" ? said.ui : null,
     };
 }
 
@@ -238,12 +282,24 @@ class Link {
     private token: string | null;
     private listed: Promise<Listing> | null = null;
     private known: Listing | null = null;
+    /**
+     * The UI this page was loaded with, as the first listing it read named it: kept for the
+     * page's life, pairing lost and won again included, since the page stays the same.
+     */
+    private ownUi: { named: string | null } | null = null;
+    private uiChanged = false;
+    private readonly calls = new CallsUnderWay();
     /** The last call that runs in order, which the next waits for. */
     private chain: Promise<unknown> = Promise.resolve();
     private readonly pairedListeners = new Set<(paired: boolean) => void>();
     private readonly offersListeners = new Set<() => void>();
+    private readonly uiListeners = new Set<() => void>();
     /** Those waiting for pairing, to go on with. */
     private waiting: (() => void)[] = [];
+    /** Those waiting for the next link to the events (`reached`). */
+    private readonly awaitingLink = new Set<() => void>();
+    /** Their pauses before they ask the Mac again without one. */
+    private readonly pauses = new Set<ReturnType<typeof setTimeout>>();
     private following = false;
     readonly heard: Heard = {
         session: new Set(),
@@ -257,6 +313,7 @@ class Link {
 
     constructor(private readonly transport: Transport) {
         this.token = transport.storage.getItem(TOKEN_KEY);
+        transport.signal?.addEventListener("abort", () => this.endPauses());
     }
 
     readonly remote: RemoteLink = {
@@ -274,6 +331,15 @@ class Link {
             this.offersListeners.add(listener);
             return () => this.offersListeners.delete(listener);
         },
+        onUiChanged: (listener) => {
+            if (this.uiChanged) {
+                listener();
+                return () => undefined;
+            }
+            this.uiListeners.add(listener);
+            return () => this.uiListeners.delete(listener);
+        },
+        settled: () => this.calls.settled(() => this.reached()),
     };
 
     private async pair(code: string, name: string): Promise<void> {
@@ -302,6 +368,7 @@ class Link {
         this.transport.storage.removeItem(TOKEN_KEY);
         this.listed = null;
         this.known = null;
+        this.endPauses();
         this.told(false);
     }
 
@@ -365,6 +432,7 @@ class Link {
             const listing = listingOf(await response.json());
             const before = this.known;
             this.known = listing;
+            this.uiSaid(listing.ui);
             if (before !== null && !sameCommands(before.commands, listing.commands)) {
                 for (const listener of this.offersListeners) {
                     listener();
@@ -378,6 +446,93 @@ class Link {
         }
     }
 
+    /**
+     * Resolves once the Mac has just answered: asked now, and where it does not answer, again
+     * after a pause, a little longer each time, or as soon as a link to its events is made. With
+     * pairing lost there is neither, and nothing is asked. A question still open as a link is made
+     * is given up, as one asked before the network changed can stay open for minutes.
+     */
+    private async reached(): Promise<void> {
+        const retryIn = this.transport.retryIn ?? backoff;
+        let attempt = 0;
+        while (!(await this.answersNow(retryIn(attempt)))) {
+            attempt += 1;
+        }
+    }
+
+    /**
+     * Whether the Mac answers, asked once. If not, says so only when it is time to ask again: a
+     * link was made since the question, or `pause` milliseconds have passed after it.
+     */
+    private async answersNow(pause: number): Promise<boolean> {
+        const linked = new AbortController();
+        const onLink = () => linked.abort();
+        this.awaitingLink.add(onLink);
+        const answered = await this.answers(linked.signal);
+        if (!(answered || linked.signal.aborted)) {
+            await new Promise<void>((goOn) => {
+                linked.signal.addEventListener("abort", () => goOn());
+                this.pauseThen(pause, goOn);
+            });
+        }
+        this.awaitingLink.delete(onLink);
+        return answered;
+    }
+
+    /** Calls `goOn` in `ms` milliseconds, unless a link is made first or there is no Mac to ask. */
+    private pauseThen(ms: number, goOn: () => void) {
+        if (this.token === null || this.transport.signal?.aborted) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            this.pauses.delete(timer);
+            goOn();
+        }, ms);
+        this.pauses.add(timer);
+    }
+
+    private endPauses() {
+        for (const timer of this.pauses) {
+            clearTimeout(timer);
+        }
+        this.pauses.clear();
+    }
+
+    /** Has those who wait for the Mac ask it at once: a link to its events was made. */
+    private linkMade() {
+        this.endPauses();
+        for (const goOn of this.awaitingLink) {
+            goOn();
+        }
+    }
+
+    /**
+     * Whether the Mac answers. Asked apart from `listing`, which every call waits for: one that
+     * hangs must hold up none of them.
+     */
+    private async answers(signal: AbortSignal): Promise<boolean> {
+        try {
+            const response = await this.request("/api", { signal });
+            await response.text();
+            return response.ok;
+        } catch {
+            return false;
+        }
+    }
+
+    /** Takes the UI a listing names: the page's own from the first, else told once it differs. */
+    private uiSaid(named: string | null) {
+        this.ownUi ??= { named };
+        if (this.uiChanged || this.ownUi.named === named) {
+            return;
+        }
+        this.uiChanged = true;
+        for (const listener of this.uiListeners) {
+            listener();
+        }
+        this.uiListeners.clear();
+    }
+
     /** Where a frame loads the document the Mac handed out under `id`, on its views port. */
     readonly address = async (id: string): Promise<string> => {
         const { views } = await this.listing();
@@ -387,7 +542,10 @@ class Link {
         return viewsAddress(this.transport.hostname, views, id);
     };
 
-    readonly invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>) => {
+    readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>
+        this.calls.run(() => this.invoked<T>(command, args));
+
+    private async invoked<T>(command: string, args?: Record<string, unknown>): Promise<T> {
         const { commands, maxBody } = await this.listing();
         const ordered = commands.get(command);
         if (ordered === undefined) {
@@ -399,7 +557,7 @@ class Link {
             throw tooLargeSaid(maxBody);
         }
         return (await this.inOrder(ordered, () => this.call(command, body))) as T;
-    };
+    }
 
     /** Runs `call` after the call before it in order has answered, if it runs in order too. */
     private inOrder(ordered: boolean, call: () => Promise<unknown>): Promise<unknown> {
@@ -479,6 +637,7 @@ class Link {
             }
             made = true;
             heardFrom();
+            this.linkMade();
             await this.listAgain();
             this.said({ lagged: true });
             await this.read(response.body, heardFrom);

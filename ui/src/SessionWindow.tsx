@@ -7,6 +7,7 @@ import { MemoriesDialog } from "./components/MemoriesDialog";
 import { RewindDialog } from "./components/RewindDialog";
 import { WindowPane } from "./components/SessionPane";
 import { SnoozeDialog } from "./components/SnoozeDialog";
+import { UpdatedNotice } from "./components/UpdatedNotice";
 import { connectWindow, useStore } from "./store";
 import { findSession } from "./tree";
 import { useAppearance } from "./useAppearance";
@@ -30,6 +31,7 @@ export function SessionWindow({ sessionId }: { sessionId: number }) {
         <div className="session-window">
             <main className="main">
                 <Problem />
+                <UpdatedNotice />
                 {load === "loading" && <Splash />}
                 {load === "ready" && (
                     <div className="main-body">

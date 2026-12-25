@@ -1,17 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { BackgroundTask } from "../api/types";
 import { kindLabel, stopOffered, stopRow, unstoppableSaid } from "../background";
 import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
+import { lazyPart } from "./lazyPart";
+import { ReloadOffer } from "./ReloadOffer";
 import { Skeleton } from "./Skeleton";
 
 // Drawn by the terminal's own code, loaded when first wanted, as the session's terminal is.
-const BackgroundOutput = lazy(async () => {
-    const module = await import("./BackgroundOutput");
-    return { default: module.BackgroundOutput };
-});
+const BackgroundOutput = lazyPart<{ task: BackgroundTask }>(
+    async () => (await import("./BackgroundOutput")).BackgroundOutput,
+    MissingOutput,
+);
 
 /** How often the list is read again: something left running can end at any moment. */
 const POLL_MS = 4000;
@@ -109,6 +111,16 @@ function OutputRoom() {
             <p className="unseen">Reading…</p>
             <div className="background-output-terminal">
                 <Skeleton width="58%" />
+            </div>
+        </div>
+    );
+}
+
+function MissingOutput() {
+    return (
+        <div className="background-output">
+            <div className="background-output-terminal">
+                <ReloadOffer said="What it printed could not be shown." />
             </div>
         </div>
     );

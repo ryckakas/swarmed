@@ -132,7 +132,7 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | --- | --- | --- | --- |
 | UI | `GET /`, `GET /<file>` | none | a file of `ui/dist` |
 | UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
-| UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, and `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it |
+| UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it, and `ui`, the fingerprint of the UI's files, or `null` when they have none |
 | UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none |
 | UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`), their pictures only to a device that shows that pane |
 | views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
@@ -202,6 +202,12 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   is waited for. A lag on the terminals', browsers' or devices' buses loses only output or
   pictures, as in the app, and sends no `lagged` line. The stream looks at a change of
   `remote_shell` before anything else, so no line goes once it has turned off.
+- **An open page can tell its host has a newer UI.** `pnpm build` leaves `fingerprint.txt` beside
+  the files it builds: a SHA-256 over all their names and contents (`ui/src/fingerprint.ts`). The
+  app and the command each embed it with the rest of `ui/dist`, so both say the same value for the
+  same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
+  embeds it. The server reads it once, as it starts listening (`Assets::fingerprint`), and
+  `GET /api` says it as `ui`.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.

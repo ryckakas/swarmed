@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
+  comes back in the sessions that were on screen. While something you typed there is not sent, it
+  waits and says where that is, with a **Reload** button for loading it at once. A question's
+  half-given answer now also stays when you open another session or the link to the Mac drops, and
+  so does the edit of a waiting message, for as long as its message still waits. A part that
+  cannot be loaded, such as the terminal, offers **Reload** in its place instead of taking the
+  whole page down. See
+  [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
+
 ## [0.4.40] - 2026-12-25
 
 ### Added

@@ -3332,6 +3332,24 @@ describe("the mock's remote access", () => {
         stop();
     });
 
+    it("serves a newer UI a moment after `update ui`, told of once", async () => {
+        vi.useFakeTimers();
+        try {
+            const api = createMockApi("?remote");
+            const told = vi.fn();
+            api.remote?.onUiChanged(told);
+            await api.sessionSend(3, "hello");
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(told).not.toHaveBeenCalled();
+            await api.sessionSend(3, "update ui");
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(told).toHaveBeenCalledTimes(1);
+            expect((await sessionOf(api, 3))?.status).toBe("idle");
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("serves terminals and the task's browser under ?remote=shell, and nothing more", async () => {
         const api = createMockApi("?remote=shell");
         expect(api.remote?.paired()).toBe(true);

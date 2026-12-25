@@ -1,6 +1,7 @@
 import react from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
+import type { Plugin, Rolldown } from "vite";
 import { defineConfig } from "vitest/config";
+import { type BuiltFile, fingerprint } from "./ui/src/fingerprint.ts";
 
 /** Font files, which the window's policy loads only as files of the app's own. */
 const FONT = /\.(woff2?|ttf)$/;
@@ -22,10 +23,55 @@ function katexWoff2Only(): Plugin {
     };
 }
 
+/** The file that holds the fingerprint, as `crates/serve/src/lib.rs` asks for it. */
+const FINGERPRINT = "fingerprint.txt";
+
+/** `file` of the bundle as its bytes will be in `ui/dist`. */
+function builtFile(file: Rolldown.OutputAsset | Rolldown.OutputChunk): BuiltFile {
+    const content = file.type === "chunk" ? file.code : file.source;
+    return {
+        name: file.fileName,
+        content: typeof content === "string" ? new TextEncoder().encode(content) : content,
+    };
+}
+
+/**
+ * Leaves the fingerprint of every file built beside them, for a page still open to know a newer
+ * UI by (`ui/src/fingerprint.ts`).
+ *
+ * The hook itself is ordered `post` too: Vite's own import analysis comes after a plugin that is
+ * only enforced so, and writes the names of the parts loaded on demand into the chunks there.
+ * Hashed before that, a chunk is not the file that lands in `ui/dist`.
+ */
+function fingerprinted(): Plugin {
+    return {
+        name: "ui-fingerprint",
+        apply: "build",
+        enforce: "post",
+        generateBundle: {
+            order: "post",
+            async handler(_, bundle) {
+                const files = Object.values(bundle).map(builtFile);
+                if (!files.some(({ name }) => name === "index.html")) {
+                    this.error(
+                        `index.html is not among the files built: ${FINGERPRINT} must cover it`,
+                    );
+                }
+                const source = await fingerprint(files);
+                this.emitFile({ type: "asset", fileName: FINGERPRINT, source });
+            },
+        },
+    };
+}
+
 // The front end lives in ui/. Tauri loads the dev server in development and ui/dist in a build.
 export default defineConfig({
     root: "ui",
-    plugins: [react(), katexWoff2Only()],
+    // Vite copies a public folder into ui/dist past the bundle, where the fingerprint would miss a
+    // change of it (`fingerprinted`). With none, a file put there is not served in development
+    // either, so whoever puts it there notices: import it, and it is one of the files built.
+    publicDir: false,
+    plugins: [react(), katexWoff2Only(), fingerprinted()],
     // Tauri reports Rust errors in the same terminal; do not let Vite clear them away.
     clearScreen: false,
     server: { port: 5173, strictPort: true },

@@ -21,6 +21,10 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   (`actions.rs`).
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
   it only through its `index.ts`, loaded lazily (`game/boundary.test.ts`).
+- **A part loaded on demand goes through `lazyPart`** (`components/lazyPart.ts`), never `lazy`
+  itself (`components/onDemand.test.ts`): a page open across an update finds the part's file gone,
+  and an error React is handed takes the whole window down. The game, which is no component, offers
+  the same (`ReloadOffer`).
 
 ## How it looks and moves
 
@@ -49,6 +53,10 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **A new kind of unsent text counts in `unsentPlaces`** (`ui/src/unsent.ts`) and goes in
+  `withoutUnsent` (`store.ts`). A page in a paired browser loads itself again once the Mac serves
+  a newer UI (`newerUi.ts`), and what does not count is lost then; what counts and is never
+  dropped keeps the page waiting for good.
 - **Whatever sends into a session queues while its agent is busy** (`sendOrQueue` in
   `ui/src/actions.ts`): sent straight in, it would take away a request the agent waits on. What
   appears by itself takes the keyboard only while nothing has it (`focus.ts`).

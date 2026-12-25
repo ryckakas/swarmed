@@ -5,6 +5,7 @@
 mod alike;
 mod client;
 mod commands;
+mod fingerprint;
 mod kept;
 mod listed;
 mod panes;
@@ -81,6 +82,11 @@ fn git(dir: &Path, args: &[&str]) {
 
 /// The server, over a core with the scripted agent and repository `demo`, added.
 fn served() -> Served {
+    served_with(Arc::new(Files))
+}
+
+/// The same, serving `assets` as the UI's files.
+fn served_with(assets: Arc<dyn Assets>) -> Served {
     let dir = TempDir::new().expect("temp dir");
     let root = dir.path().canonicalize().expect("temp dir resolves");
     let repo = root.join("demo");
@@ -112,9 +118,7 @@ fn served() -> Served {
         .expect("adds the repository");
     let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
     let listening = runtime
-        .block_on(async {
-            Listening::start(&Arc::downgrade(&core), &[loopback], false, Arc::new(Files))
-        })
+        .block_on(async { Listening::start(&Arc::downgrade(&core), &[loopback], false, assets) })
         .expect("listens");
     let address = listening.bound()[0];
     let views = listening.views_bound()[0];
