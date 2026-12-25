@@ -44,7 +44,9 @@
 //!   so what it can spend, and an agent must not raise its own ceiling. Nor the model, effort
 //!   and supervision each role's sessions start on (`role_defaults`): they decide what agents
 //!   cost and what they do unasked, and an agent picks the model and effort of a session it
-//!   starts in its call, where the user sees it. Nor the accounts agents run on: adding or
+//!   starts in its call, where the user sees it. Nor whether an architect decides in the user's
+//!   place for the sessions that work for it (`architect_decides`, `deciding.rs`): who answers
+//!   an agent's requests is the user's to say. Nor the accounts agents run on: adding or
 //!   removing one, a repository's default, or a task's or session's (`accounts.rs`). An
 //!   account decides whose subscription pays, as `role_defaults` decides what agents cost, and
 //!   `start_task` takes none: a task an agent starts runs on its repository's default. Nor

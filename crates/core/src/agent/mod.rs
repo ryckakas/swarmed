@@ -538,13 +538,30 @@ pub enum AgentEvent {
         /// The agent's own summary of the action, if it gave one.
         description: Option<String>,
     },
-    /// The user decided a [`AgentEvent::PermissionRequest`]. Recorded by the core, not produced by
-    /// a backend.
+    /// The user decided a [`AgentEvent::PermissionRequest`], or the architect the session works
+    /// for did in their place (`deciding.rs`). Recorded by the core, not produced by a backend.
     PermissionAnswered {
         /// The request that was decided.
         request_id: String,
         /// Whether it was allowed.
         allowed: bool,
+        /// The architect's session whose agent decided it. Absent where the user did, and from
+        /// what was recorded before architects could.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by_session: Option<i64>,
+    },
+    /// A [`AgentEvent::PermissionRequest`] was put to the architect the session works for, to
+    /// decide in the user's place, or given back to the user by it (`deciding.rs`). Recorded by
+    /// the core. The user can decide it all along: whoever does first counts.
+    RequestPut {
+        /// The request.
+        request_id: String,
+        /// The architect's session.
+        to: i64,
+        /// Why the request waits for the user after all, if it does, as what the architect did:
+        /// "stopped without an answer".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<String>,
     },
     /// The agent no longer needs a decision on a [`AgentEvent::PermissionRequest`].
     PermissionWithdrawn {

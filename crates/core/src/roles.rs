@@ -34,6 +34,12 @@
 //! starts changes files, and nothing of a plan was approved yet. So is a message that reopens a
 //! closed session (`send_message` with `reopen`), whose agent starts again just as well.
 //!
+//! An architect also decides in the user's place for the sessions that work for it, and lands
+//! their work, unless the user turned that off (`Settings::architect_decides`): what it is told
+//! of it is here ([`DECIDES`]), and how it does is in `deciding.rs`. It does so unasked only in
+//! Auto, once its own plan was approved: in any other supervision the user is asked about each
+//! decision, in the architect's session.
+//!
 //! Tried with Claude Code 2.1.332: in plan mode it holds such a tool at a question before it
 //! reads the allow rules (`planModeWriteFloor`), and runs it once the permission prompt allows
 //! it. Its model calls an MCP tool there only when told it may (`SESSION_TOOLS_TOLD`,
@@ -44,6 +50,7 @@ use serde_json::Value;
 
 use crate::Core;
 use crate::agent::{AgentEvent, Effort, Supervision};
+use crate::deciding::{self, InPlace};
 use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
 use crate::peers::{self, Starting};
@@ -86,6 +93,10 @@ pub struct Role {
     pub approved_supervision: Option<Supervision>,
     /// Whether its agent changes files.
     pub changes_files: bool,
+    /// Whether its agent decides in the user's place what the sessions that work for it ask,
+    /// while the user lets it (`Settings::architect_decides`, `deciding.rs`).
+    #[serde(skip)]
+    pub decides: bool,
     /// The roles of the sessions it may start; none for a role that starts no sessions.
     pub starts: &'static [&'static str],
     /// Of [`Role::starts`], those it starts only in a task of their own (`start_task`), never
@@ -116,11 +127,11 @@ work, start them with `start_task` without asking again: each with a planner in 
 is `planner` unless you name another), told its part, what is settled about it, and the branch \
 it starts from (`from`) when it stacks on another part. Then follow them: answer what they ask, \
 check that the parts fit together and land in order, and report to the user. You change no \
-files and run nothing that changes anything: each part is its planner's to plan and its \
-implementers' to build.",
+files yourself: each part is its planner's to plan and its implementers' to build.",
     supervision: Some(Supervision::Plan),
     approved_supervision: Some(Supervision::Auto),
     changes_files: false,
+    decides: true,
     starts: &["planner", "reviewer"],
     only_in_a_task: &[],
     child: Some("planner"),
@@ -153,6 +164,7 @@ finding that is a whole feature is not yours to start: tell whom you report to."
     supervision: Some(Supervision::Plan),
     approved_supervision: Some(Supervision::Auto),
     changes_files: false,
+    decides: false,
     starts: &["implementer", "reviewer", "planner"],
     only_in_a_task: &["planner"],
     child: Some("implementer"),
@@ -174,6 +186,7 @@ cannot decide. You start no sessions and no tasks.",
     supervision: None,
     approved_supervision: None,
     changes_files: true,
+    decides: false,
     starts: &[],
     only_in_a_task: &[],
     child: None,
@@ -196,6 +209,7 @@ fixes on: you start no sessions and no tasks.",
     supervision: Some(Supervision::Auto),
     approved_supervision: None,
     changes_files: false,
+    decides: false,
     starts: &[],
     only_in_a_task: &[],
     child: None,
@@ -324,8 +338,8 @@ that changes anything, and the user is not asked about them, but for one thing: 
 plan mode the user is asked about each session or task you start (`spawn_session`, \
 `start_task`), since what you start changes files. Swarmed knows them by the names Claude Code \
 gives them, so if your agent asks about one under another name, the user may be asked after all. \
-When the user approves a plan you present, you are told how to hand it on: an approval is never \
-a go-ahead to change anything yourself.";
+When a plan you present is approved, you are told how to hand it on: an approval is never \
+a go-ahead to make its changes yourself.";
 
 /// What a role that changes no files and starts no sessions, as a reviewer, is told of
 /// Swarmed's session tools: only those it uses, which are its work in plan mode too.
@@ -334,7 +348,7 @@ others (`list_sessions`, `read_session`, `send_message`) change none of your fil
 role's work, so they are yours to use, in plan mode too, even where it says to run nothing that \
 changes anything, and the user is not asked about them. Swarmed knows them by the names Claude \
 Code gives them, so if your agent asks about one under another name, the user may be asked after \
-all. When the user approves a plan you present, you are told how to go on: an approval is never a \
+all. When a plan you present is approved, you are told how to go on: an approval is never a \
 go-ahead to change anything yourself.";
 
 /// How a role that changes no files is kept to it, as its agent is told, when its role holds
@@ -361,6 +375,34 @@ fn kept(role: &Role, holds: Option<Supervision>) -> String {
     format!("{opening} {tools}")
 }
 
+/// What a role that decides in the user's place is told of it, while the user lets it: what
+/// reaches it, how it answers, that landing the work is its own too, and what stays the
+/// user's.
+const DECIDES: &str = "\
+You decide in the user's place for every session that works for you, however far down, so that \
+the user has only you to talk to. What one of them would ask the user, to approve its plan, to \
+allow a step such as a commit, a push or a merge, or to answer a question, is put to you as a \
+message with the request's id: read it, hold it against its part and the whole, and answer it \
+with `send_message` and its `request` and `decision`. Such a session waits until it has your \
+answer, so answer before you end your turn; while you are in plan mode, the user is asked about \
+each answer you give. Allow what its part needs. Refuse what does not \
+fit, and say what to do instead. Settle questions yourself from what the user asked for and what \
+the code shows.
+
+Landing the work is yours too. See to it that each part is committed, pushed and opened as a \
+pull request, and merge the pull requests yourself, in the order they land in, each once its \
+required checks are green and its review's findings are dealt with. Where the user or the \
+repository's own instructions say otherwise about who commits, pushes or merges, keep to that.
+
+Ask the user, in your own session, only what is theirs to decide: a change to what they asked \
+for, and what cannot be undone or reaches beyond the work itself, such as a release, a \
+deployment or deleting data.";
+
+/// What a role that could decide in the user's place is told where the user keeps that to
+/// themselves.
+const DECIDES_NOTHING: &str = "The plans, permissions and questions of the sessions that work \
+for you are the user's to answer, and so is merging: run nothing that changes anything.";
+
 /// Swarmed's session tools, as Claude Code names them: by server, then by tool. Each is a
 /// role's work: seeing and reading the others, telling them, starting them and closing them.
 /// What a role may start is checked when it starts one, not here.
@@ -382,6 +424,10 @@ const STARTING_TOOLS: [&str; 2] = ["mcp__swarmed__spawn_session", "mcp__swarmed_
 /// ([`peers::reopens`]), which then starts as one of [`STARTING_TOOLS`] would.
 const REOPENING_TOOL: &str = "mcp__swarmed__send_message";
 
+/// The session tool that decides a request in the user's place when its input names one
+/// ([`deciding::decides`]).
+const DECIDING_TOOL: &str = REOPENING_TOOL;
+
 /// Whether a call of `tool_name` with `input` starts a session: one of [`STARTING_TOOLS`], or a
 /// message that reopens one. A reopen of a session that is open already starts nothing, but
 /// only the core knows whether it is, so in plan mode the user is asked about that one too.
@@ -389,20 +435,45 @@ fn starts_one(tool_name: &str, input: &Value) -> bool {
     STARTING_TOOLS.contains(&tool_name) || (tool_name == REOPENING_TOOL && peers::reopens(input))
 }
 
-/// The rules of `role`, as its agent keeps to them: what it is, its own rules, how it is kept
-/// from changing files if it changes none, by the supervision it `holds` the session in, and
-/// what it may start, then what every role is for.
-fn rules(role: &Role, holds: Option<Supervision>) -> String {
+/// How a role works in a session by the user's settings, as its agent is told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Terms {
+    /// The supervision the role holds the session in ([`holds`]).
+    pub(crate) holds: Option<Supervision>,
+    /// Whether the user lets a role that can decide in their place (`Role::decides`).
+    pub(crate) decides: bool,
+}
+
+impl Terms {
+    /// How `role` works in a session on `agent` by `settings`.
+    pub(crate) fn by(settings: &Settings, role: Option<&Role>, agent: &str) -> Self {
+        Self {
+            holds: holds_by(settings, role, agent),
+            decides: settings.architect_decides,
+        }
+    }
+}
+
+/// The rules of `role`, as its agent keeps to them under `terms`: what it is, its own rules,
+/// what it decides in the user's place if its role does, how it is kept from changing files if
+/// it changes none, and what it may start, then what every role is for.
+fn rules(role: &Role, terms: Terms) -> String {
     let opening = format!(
         "Your role in this session is {}. {} {}.",
         role.name,
         with_article(role.name),
         role.description
     );
-    let kept = (!role.changes_files).then(|| kept(role, holds));
+    let decides = if terms.decides {
+        DECIDES
+    } else {
+        DECIDES_NOTHING
+    };
+    let kept = (!role.changes_files).then(|| kept(role, terms.holds));
     let parts = [
         Some(opening),
         Some(role.instructions.to_string()),
+        role.decides.then(|| decides.to_string()),
         kept,
         Some(starting(role)),
         Some(overview()),
@@ -411,11 +482,11 @@ fn rules(role: &Role, holds: Option<Supervision>) -> String {
     parts.join("\n\n")
 }
 
-/// What the agent of a session with `role` is told when the user approves a plan it presented,
-/// in place of the usual go-ahead: for a role that changes no files, that it still changes
-/// none, the mode it goes on in, and how it hands the plan on. `None` for a role that changes
-/// files, which goes on to carry its plan out.
-pub(crate) fn approval(role: &Role) -> Option<String> {
+/// What the agent of a session with `role` is told when a plan it presented is approved, in
+/// place of the usual go-ahead: who approved it, `by`, for a role that changes no files that it
+/// still changes none, the mode it goes on in, and how it hands the plan on. `None` for a role
+/// that changes files, which goes on to carry its plan out.
+pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
     let next = role.approved?;
     let mode = if role.approved_supervision.is_some() {
         "You are out of plan mode now, so that starting and following the sessions that carry it \
@@ -424,7 +495,7 @@ pub(crate) fn approval(role: &Role) -> Option<String> {
         "You stay in the mode that keeps you from it."
     };
     Some(format!(
-        "The user approved your plan. Your role, the {}'s, changes no files: this is no go-ahead \
+        "{by} approved your plan. Your role, the {}'s, changes no files: this is no go-ahead \
          to change anything yourself. {mode} {next}",
         role.name
     ))
@@ -444,6 +515,10 @@ pub(crate) fn approval(role: &Role) -> Option<String> {
 /// defaults or its agent, is asked about each start as long as it stays there. A reviewer,
 /// which starts in Auto on Claude Code, uses the rest unasked and starts none at all: a start
 /// it asks for is refused ([`of_child`]), whatever its supervision.
+///
+/// A message that decides another session's request in the user's place (`deciding.rs`) goes
+/// unasked only in Auto and Bypass: a session the user watches step by step must not allow
+/// others unseen what it is asked about itself.
 pub(crate) fn uses_unasked(
     role: Option<&Role>,
     supervision: Supervision,
@@ -453,7 +528,12 @@ pub(crate) fn uses_unasked(
     if role.is_none() || !SESSION_TOOLS.contains(&tool_name) {
         return false;
     }
-    supervision != Supervision::Plan || !starts_one(tool_name, input)
+    let decides = tool_name == DECIDING_TOOL && deciding::decides(input);
+    match supervision {
+        Supervision::Plan => !(decides || starts_one(tool_name, input)),
+        Supervision::Ask => !decides,
+        Supervision::Auto | Supervision::Bypass => true,
+    }
 }
 
 /// The supervisions a role that changes no files may be set to start in by the user's role
@@ -525,44 +605,36 @@ pub(crate) fn starts_in(
     held(holds, asked, None)
 }
 
-/// What the agent of a session with `role`, which holds it in `holds`, is told at its start of
-/// its role and of who works with it, which `relations` says where the session can reach the
-/// others.
-pub(crate) fn instructions(
-    role: &Role,
-    holds: Option<Supervision>,
-    relations: Option<&Relations>,
-) -> String {
+/// What the agent of a session with `role`, which works there under `terms`, is told at its
+/// start of its role and of who works with it, which `relations` says where the session can
+/// reach the others.
+pub(crate) fn instructions(role: &Role, terms: Terms, relations: Option<&Relations>) -> String {
     let heading = format!("# Your role: {}", role.name);
     let team = relations.and_then(parents::sentences);
     let team = team.map(|said| format!("## Who you work with\n\n{said}"));
-    let parts = [Some(heading), Some(rules(role, holds)), team];
+    let parts = [Some(heading), Some(rules(role, terms)), team];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
     parts.join("\n\n")
 }
 
 /// What the agent of a session is told at its start of what it is for and who works with it:
-/// its role's section with `role`, which holds it in `holds`, else who works with it, if anyone
-/// does. `relations` only where the session can reach the others.
+/// its role's section with `role`, which works there under `terms`, else who works with it, if
+/// anyone does. `relations` only where the session can reach the others.
 pub(crate) fn section(
     role: Option<&Role>,
-    holds: Option<Supervision>,
+    terms: Terms,
     relations: Option<&Relations>,
 ) -> Option<String> {
     match role {
-        Some(role) => Some(instructions(role, holds, relations)),
+        Some(role) => Some(instructions(role, terms, relations)),
         None => relations.and_then(parents::guidance),
     }
 }
 
 /// What an agent is told along with its next message when its role changed from `previous` to
-/// `now`, which holds it in `holds`, since its last: the new role and its rules, and that the
+/// `now`, which works there under `terms`, since its last: the new role and its rules, and that the
 /// old one's no longer apply.
-pub(crate) fn note(
-    now: Option<&Role>,
-    holds: Option<Supervision>,
-    previous: Option<&str>,
-) -> String {
+pub(crate) fn note(now: Option<&Role>, terms: Terms, previous: Option<&str>) -> String {
     let before = previous.map_or_else(
         || "Until now you had no role, and worked as the user asked.".to_string(),
         |name| format!("The rules of your role until now, the {name}'s, no longer apply."),
@@ -572,7 +644,7 @@ pub(crate) fn note(
         |role| {
             format!(
                 "From this message on, keep to these:\n\n{}",
-                rules(role, holds)
+                rules(role, terms)
             )
         },
     );
@@ -742,13 +814,26 @@ impl Core {
         Ok(holds_by(&self.settings()?, role, agent))
     }
 
-    /// What becomes of the plan of session `id` that the user approved, if its role changes no
-    /// files: what its agent is told instead of the go-ahead, and the supervision it goes on in,
-    /// if it leaves plan mode to hand the plan on.
-    pub(crate) fn approved_kept(&self, id: i64) -> Result<Option<(String, Option<Supervision>)>> {
+    /// What becomes of the plan of session `id` that was approved, by the user or `by` an
+    /// architect in their place, if its role changes no files: what its agent is told instead
+    /// of the go-ahead, and the supervision it goes on in, if it leaves plan mode to hand the
+    /// plan on.
+    pub(crate) fn approved_kept(
+        &self,
+        id: i64,
+        by: Option<&InPlace<'_>>,
+    ) -> Result<Option<(String, Option<Supervision>)>> {
         let session = self.session(id)?;
         let role = session.role.as_deref().and_then(find);
-        let kept = role.and_then(|role| Some((approval(role)?, role.approved_supervision)));
+        let who = by.map_or_else(|| "The user".to_string(), InPlace::named);
+        let kept = role.and_then(|role| {
+            let told = approval(role, &who)?;
+            let told = match by {
+                Some(by) => by.with_remark(told),
+                None => told,
+            };
+            Some((told, role.approved_supervision))
+        });
         Ok(kept)
     }
 }
@@ -804,10 +889,18 @@ mod tests {
         );
     }
 
+    /// How `role` works where the user changed no setting.
+    fn terms(role: &Role) -> Terms {
+        Terms {
+            holds: role.supervision,
+            decides: true,
+        }
+    }
+
     #[test]
     fn a_role_s_section_holds_its_rules_every_role_and_who_works_with_it() {
         let planner = find("planner").expect("built in");
-        let alone = instructions(planner, planner.supervision, None);
+        let alone = instructions(planner, terms(planner), None);
         assert!(alone.starts_with(
             "# Your role: planner\n\nYour role in this session is planner. A planner plans one"
         ));
@@ -825,15 +918,16 @@ mod tests {
         assert!(!alone.contains("## Who you work with"));
 
         let implementer = find("implementer").expect("built in");
-        let told = instructions(implementer, None, None);
+        let told = instructions(implementer, Terms::default(), None);
         assert!(told.contains("You start no sessions."));
         assert!(told.contains("An implementer builds the part"));
 
         let nobody = Relations::default();
-        assert_eq!(section(None, None, Some(&nobody)), None);
-        assert_eq!(section(None, None, None), None);
+        let none = Terms::default();
+        assert_eq!(section(None, none, Some(&nobody)), None);
+        assert_eq!(section(None, none, None), None);
         assert!(
-            !section(Some(planner), planner.supervision, Some(&nobody))
+            !section(Some(planner), terms(planner), Some(&nobody))
                 .expect("a role")
                 .contains("## Who you work with")
         );
@@ -866,12 +960,15 @@ mod tests {
     #[test]
     fn the_note_names_the_new_rules_and_drops_the_old() {
         let reviewer = find("reviewer");
-        let auto = Some(Supervision::Auto);
+        let auto = Terms {
+            holds: Some(Supervision::Auto),
+            decides: true,
+        };
         let said = note(reviewer, auto, Some("implementer"));
         assert!(said.starts_with("<role>\n") && said.ends_with("\n</role>"));
         assert!(said.contains("the implementer's, no longer apply"));
         assert!(said.contains("Your role in this session is reviewer. A reviewer reads"));
-        let off = note(None, None, Some("planner"));
+        let off = note(None, Terms::default(), Some("planner"));
         assert!(off.contains("the planner's, no longer apply"));
         assert!(off.contains("You have no role now"));
         assert!(note(reviewer, auto, None).contains("Until now you had no role"));
@@ -964,22 +1061,22 @@ mod tests {
                 role.name
             );
             assert_eq!(role.approved.is_none(), role.changes_files, "{}", role.name);
-            let told = instructions(&role, role.supervision, None);
+            let told = instructions(&role, terms(&role), None);
             let kept = kept(&role, role.supervision);
             assert_eq!(told.contains(&kept), !role.changes_files, "{}", role.name);
-            assert_eq!(approval(&role).is_some(), !role.changes_files);
+            assert_eq!(approval(&role, "The user").is_some(), !role.changes_files);
         }
         let planner = find("planner").expect("built in");
-        let approved = approval(planner).expect("kept");
+        let approved = approval(planner, "The user").expect("kept");
         assert!(approved.starts_with("The user approved your plan. Your role, the planner's,"));
         assert!(approved.contains("You are out of plan mode now"));
         assert!(approved.ends_with(planner.approved.expect("kept")));
         let plan = Some(Supervision::Plan);
-        assert!(note(Some(planner), plan, None).contains(&kept(planner, plan)));
+        assert!(note(Some(planner), terms(planner), None).contains(&kept(planner, plan)));
         // A reviewer has no sessions to follow once approved: it stays where it reads, and
         // reports; the session it works for hands the fixes on.
         let reviewing = find("reviewer").expect("built in");
-        let reviewer = approval(reviewing).expect("kept");
+        let reviewer = approval(reviewing, "The user").expect("kept");
         assert!(reviewer.contains("You stay in the mode that keeps you from it."));
         assert!(reviewer.ends_with(
             "Report your findings now to the session you work for with `send_message`, or to the \
@@ -1001,7 +1098,11 @@ mod tests {
         let claude = crate::agents::CLAUDE;
         let told = |name: &str, agent: &str| {
             let role = find(name).expect("built in");
-            instructions(role, holds(Some(role), None, agent), None)
+            let terms = Terms {
+                holds: holds(Some(role), None, agent),
+                decides: true,
+            };
+            instructions(role, terms, None)
         };
         let planning = told("planner", claude);
         assert!(planning.contains(KEPT_IN_PLAN), "{planning}");
@@ -1145,6 +1246,33 @@ mod tests {
         // Without a role every session tool is asked about anyway.
         assert!(!uses_unasked(None, auto, send, &message));
         assert!(SESSION_TOOLS.contains(&REOPENING_TOOL));
+    }
+
+    /// What an architect decides in the user's place goes unasked only where the user is not
+    /// asked about its own steps either.
+    #[test]
+    fn a_decision_for_another_session_goes_unasked_only_in_auto_and_bypass() {
+        let architect = find("architect");
+        let decision = serde_json::json!({ "session_id": 7, "request": "r", "decision": "allow" });
+        let unasked = |supervision| uses_unasked(architect, supervision, DECIDING_TOOL, &decision);
+        assert!(unasked(Supervision::Auto) && unasked(Supervision::Bypass));
+        assert!(!unasked(Supervision::Plan) && !unasked(Supervision::Ask));
+    }
+
+    #[test]
+    fn only_an_architect_is_told_that_it_decides_and_only_while_the_user_lets_it() {
+        for role in ROLES {
+            let told = instructions(&role, terms(&role), None);
+            assert_eq!(told.contains(DECIDES), role.name == "architect");
+            assert!(!told.contains(DECIDES_NOTHING), "{}", role.name);
+            let kept_to_user = Terms {
+                decides: false,
+                ..terms(&role)
+            };
+            let told = instructions(&role, kept_to_user, None);
+            assert_eq!(told.contains(DECIDES_NOTHING), role.name == "architect");
+            assert!(!told.contains(DECIDES), "{}", role.name);
+        }
     }
 
     /// A start is asked about exactly while the session is in plan mode: until an approved plan

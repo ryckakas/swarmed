@@ -115,6 +115,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   to see the change work. Each role can have a model and effort of its own, and those three the
   mode they start in. See [Roles](coding-agents.md#roles) and
   [Role defaults](configuration.md#role-defaults).
+- **One session to talk to.** An architect approves the plans, allows the steps and answers the
+  questions of the sessions that work for it, and merges their pull requests, so you talk to the
+  architect alone. You can always answer first, or turn it off. See
+  [An architect decides for you](coding-agents.md#an-architect-decides-for-you).
 - **One prompt, several agents.** Send the same prompt to several agents or models at once, each
   in a task of its own, and compare what two tasks changed.
 - **Cloud and phone.** Hand work to a Codex cloud agent or a Claude Code cloud session, from a

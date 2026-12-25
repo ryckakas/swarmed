@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState } from "react";
 import { editFromMessage, forkFromMessage } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, PullFix, TokenPhase, Tokens } from "../api/types";
+import { decidedSaid } from "../deciding";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
 import { groupTaskOfSession, memberPulls, pullNewsOf } from "../groups";
@@ -34,7 +35,6 @@ import {
     latestMerge,
     latestMove,
     movedSaid,
-    PLAN_TOOL,
     type RewoundItem,
     shownLines,
     shownTools,
@@ -336,16 +336,8 @@ function ItemView(props: ItemProps) {
         case "site":
         case "asked":
             return <Request item={item} sessionId={sessionId} />;
-        case "denied":
-            if (item.toolName === PLAN_TOOL) {
-                return <p className="asked">You sent the plan back for changes.</p>;
-            }
-            return (
-                <p className="asked">
-                    You denied {item.toolName}:{" "}
-                    <span className="mono">{summarize(item.input)}</span>
-                </p>
-            );
+        case "decided":
+            return <Decided item={item} />;
         case "peer":
             return <PeerSaid item={item} place={place} />;
         case "view":
@@ -556,6 +548,17 @@ function SwarmedSaid(props: { fix: PullFix; itemKey: number; sessionId: number; 
                 </div>
             )}
         </div>
+    );
+}
+
+/** A request the user refused or an architect decided, where that happened. */
+function Decided({ item }: { item: Extract<Item, { kind: "decided" }> }) {
+    const { said, withInput } = decidedSaid(item, useWords());
+    return (
+        <p className="asked">
+            {said}
+            {withInput && <span className="mono"> {summarize(item.input)}</span>}
+        </p>
     );
 }
 

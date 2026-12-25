@@ -12,6 +12,7 @@ import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { isSwarm } from "../appearance";
 import { artifactName, artifactsOf } from "../artifacts";
 import { placeName } from "../chats";
+import { standing } from "../deciding";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { statusPartsSaid } from "../inBackground";
@@ -768,10 +769,10 @@ function SnoozedUntil({ session }: { session: Session }) {
  * Idle with something running says only what runs, beside the mark that shows it.
  */
 function StatusWords({ session }: { session: Session }) {
-    const parts = useStatusParts(session.status, session.unread, session.background);
+    const parts = useStatusParts(standing(session), session.unread, session.background);
     const mark = (
         <StatusMark
-            status={session.status}
+            status={standing(session)}
             unread={session.unread}
             background={session.background}
             label={statusPartsSaid(parts)}

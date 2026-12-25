@@ -61,6 +61,12 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
 - **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` and the
   dictionary's `ROLES_FOR` (`wording.ts`) hold the same roles and table, and tests keep them
   together: change all three. Only the user sets a role.
+- **Who answers a request is decided in one place** (`Core::decides_for` in `deciding.rs`), and
+  whom a session waits on is `Session::waits_on`. What counts, lists or notifies of a session that
+  needs the user goes by it (`standing` in `deciding.ts` for the window), never by the status
+  alone; whether a turn is under way goes by the status. A decision in the user's place counts
+  only when the architect's own agent is seen making the call (`peers/own_calls.rs`). A new kind
+  of request stays the user's unless it is a permission request.
 - **Agents keep to the task's branch.** Every agent is told it already works in an isolated
   worktree, to make no other branch, worktree or clone, and to start a task for work that needs
   one (`publish::worktree_instructions`). `docs/coding-agents.md` has to agree.

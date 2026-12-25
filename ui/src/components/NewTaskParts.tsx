@@ -5,6 +5,7 @@ import type { Issue, IssueSource, OutsideSession, Project, Template } from "../a
 import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { shortAge } from "../cleanup";
+import { standing } from "../deciding";
 import { type PlacedSession, pickUpSessions } from "../inbox";
 import { FIRST_FILTER, issueCount, issueRef, issuesAsking, refSaid, sourceWords } from "../issues";
 import {
@@ -507,16 +508,16 @@ function PickUpRow({ item }: { item: PlacedSession }) {
     const words = useWords();
     const open = useStore((state) => state.open);
     const { session } = item;
-    const status = useStatusLabel(session.status, session.unread, session.background);
+    const status = useStatusLabel(standing(session), session.unread, session.background);
     return (
         <button
             type="button"
             className="new-task-item new-task-item-session"
-            data-kind={statusKind(session.status, session.unread)}
+            data-kind={statusKind(standing(session), session.unread)}
             onClick={() => void open(api, session.id)}
         >
             <StatusMark
-                status={session.status}
+                status={standing(session)}
                 unread={session.unread}
                 background={session.background}
                 label={status}

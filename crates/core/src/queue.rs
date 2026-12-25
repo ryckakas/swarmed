@@ -20,7 +20,7 @@
 //!
 //! One tool call takes messages out besides: `read_session` (`peers.rs`), for an agent that
 //! polls the sessions working for it inside one turn although it is told not to. One that
-//! reads session X by a call of its own, as its events show (`peers/reading.rs`), is handed,
+//! reads session X by a call of its own, as its events show (`peers/own_calls.rs`), is handed,
 //! in what the tool answers, the messages X left in its queue, oldest first and a few at a
 //! time (`Core::queue_hand_over`). The agent has them then,
 //! so they are out of the queue as if sent, and the change is published; but nothing is
@@ -91,6 +91,10 @@ pub struct QueuedMessage {
     /// end, and gone once the user edits the message.
     #[serde(skip)]
     pub(crate) filled: Option<String>,
+    /// The request of session `from_session` it puts to this one, an architect's, to decide
+    /// (`deciding.rs`): it is taken out once that is decided. Never sent to a front end.
+    #[serde(skip)]
+    pub(crate) asks: Option<String>,
 }
 
 impl QueuedMessage {
@@ -104,6 +108,7 @@ impl QueuedMessage {
             watched: self.watched.clone(),
             pull_fix: self.pull_fix.clone(),
             filled: self.filled.clone(),
+            asks: self.asks.clone(),
         }
     }
 }
@@ -360,6 +365,7 @@ impl Queues {
             watched: origin.watched,
             pull_fix: origin.pull_fix,
             filled: origin.filled,
+            asks: origin.asks,
         }
     }
 
@@ -395,6 +401,7 @@ impl Queues {
             message.watched = None;
             message.pull_fix = None;
             message.filled = None;
+            message.asks = None;
         }
     }
 
@@ -510,6 +517,28 @@ impl Queues {
             .collect();
         taken.reverse();
         Handed { taken, more }
+    }
+
+    /// Takes out of every queue the messages that put a request to an architect which waits no
+    /// longer, as `waits` says of a session and its request, but one the user has open for
+    /// editing. Says whose queues changed.
+    pub(crate) fn take_decided(&self, waits: impl Fn(i64, &str) -> bool) -> Vec<i64> {
+        let holds = lock(&self.holds);
+        let mut waiting = lock(&self.waiting);
+        let edited = |session: &i64, message: &QueuedMessage| {
+            let hold = holds.get(session).filter(|hold| hold.lasts());
+            hold.is_some_and(|hold| hold.message == message.id)
+        };
+        let decided = |message: &QueuedMessage| {
+            let asks = message.from_session.zip(message.asks.as_deref());
+            asks.is_some_and(|(asking, request)| !waits(asking, request))
+        };
+        let changed = waiting.iter_mut().filter_map(|(session, queue)| {
+            let before = queue.len();
+            queue.retain(|message| !decided(message) || edited(session, message));
+            (queue.len() != before).then_some(*session)
+        });
+        changed.collect()
     }
 
     /// Puts messages [`Queues::take_left_by`] took back where they waited, in the order they
@@ -943,13 +972,22 @@ impl Core {
         text: &str,
         from_session: Option<i64>,
     ) -> Result<Vec<QueuedMessage>> {
+        self.enqueue_as(id, text, Origin::from_session(from_session))
+    }
+
+    /// Adds a message to the end of the session's queue, from whom `origin` says, as
+    /// [`Core::session_enqueue`] does.
+    pub(crate) fn enqueue_as(
+        &self,
+        id: i64,
+        text: &str,
+        origin: Origin,
+    ) -> Result<Vec<QueuedMessage>> {
         self.may_wait(id, text)?;
         if text.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
-        self.live
-            .queues
-            .push(id, text, Origin::from_session(from_session));
+        self.live.queues.push(id, text, origin);
         self.queued_for(id);
         self.github_follow_waiting();
         self.queue_changed(id)
@@ -1125,7 +1163,7 @@ impl Core {
         }
     }
 
-    fn queue_changed(&self, id: i64) -> Result<Vec<QueuedMessage>> {
+    pub(crate) fn queue_changed(&self, id: i64) -> Result<Vec<QueuedMessage>> {
         publish(&self.store, &self.live, id)?;
         Ok(self.live.queues.list(id))
     }

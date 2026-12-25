@@ -31,6 +31,14 @@ notice adds its line under Unreleased.
   cannot be loaded, such as the terminal, offers **Reload** in its place instead of taking the
   whole page down. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
+- **An architect decides for you, so you can talk to it alone.** What the sessions that work for
+  an architect would ask you now goes to the architect: a planner's plan to approve, a step to
+  allow such as a commit or a push, a question to answer. It also merges their pull requests once
+  the checks are green. You can still answer first, each decision is noted in the conversation it
+  was made for, and a request comes back to you, with a notification, if the architect stops
+  without answering it. This is on: turn off **Architects decide for you** in Settings, Sessions
+  to be asked everything yourself, as before. See
+  [An architect decides for you](docs/coding-agents.md#an-architect-decides-for-you).
 
 ### Changed
 

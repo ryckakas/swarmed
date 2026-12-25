@@ -29,7 +29,7 @@
 //! session `from` about session X goes on, after X's conversation and set apart from it, with
 //! what X left in `from`'s queue, oldest first and at most [`HANDED_AT_ONCE`] of them, which are
 //! taken out of the queue (`Core::queue_hand_over`). Only where the call is seen to be `from`'s
-//! own agent's (`peers/reading.rs`): one a sub-agent or a script makes in its name gets the
+//! own agent's (`peers/own_calls.rs`): one a sub-agent or a script makes in its name gets the
 //! conversation alone, and the messages wait, since one of those would take them unseen. The agent got them, so they count as
 //! received: nothing else is recorded, no turn starts for them, and they do not arrive again.
 //! Agents are told this as a fact about the answer, never as a way to receive messages, and
@@ -58,16 +58,18 @@ use crate::devices::agents as device_agents;
 use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
-use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus, is_busy_status};
+use crate::sessions::{ClosedBy, Origin, Session, SessionOptions, SessionStatus, is_busy_status};
 use crate::skills::calling;
 use crate::store::Project;
-use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
-use crate::{Core, Task, git_hooks, parents, rewind, roles};
+use crate::toolserver::{
+    DELEGATE_TO_CLOUD, HELPER_HOOK, SEND_MESSAGE, SHOW_BROWSER, SPAWN_SESSION, START_TASK,
+};
+use crate::{Core, Task, deciding, git_hooks, parents, rewind, roles};
 
-mod reading;
+mod own_calls;
 mod tasks;
 
-pub(crate) use reading::Readings;
+pub(crate) use own_calls::{Called, OwnCalls};
 pub use tasks::PeerTask;
 
 /// How many open sessions may work for one session unless the user chose otherwise.
@@ -521,9 +523,11 @@ fn place(task: &Task, reach: Reach, projects: &[Project]) -> String {
     }
 }
 
-/// What an open session is doing, as another session is told of it.
-fn doing(session: &Session) -> &'static str {
-    if session.unread && !is_busy(session) {
+/// What an open session is doing, as session `own` is told of it.
+fn doing(session: &Session, own: i64) -> &'static str {
+    if session.status == SessionStatus::Waiting && session.waits_on == Some(own) {
+        "waiting for your decision"
+    } else if session.unread && !is_busy(session) {
         "finished, not yet read by the user"
     } else {
         session.status.as_str()
@@ -736,7 +740,11 @@ impl Core {
                 .map(|task| brief(session, state, &place(task, reach, &projects), from))
         };
         let mut lines = vec!["id\tstate\ttask\tworks for\trole\tmodel\teffort\ttitle".to_string()];
-        lines.extend(sessions.iter().filter_map(|open| line(open, doing(open))));
+        lines.extend(
+            sessions
+                .iter()
+                .filter_map(|open| line(open, doing(open, from))),
+        );
         let mut closed_lines = Vec::new();
         for session in closed {
             let by = self.store().session_closed_by(session.id)?;
@@ -851,7 +859,7 @@ impl Core {
     /// [`Core::peer_sessions`] lists; to write to, an open chat as well. Anything else is
     /// refused in the same words, so that asking tells an agent nothing about what it may not
     /// see.
-    fn peer_in_reach(&self, from: i64, id: i64, what: Access) -> Result<Session> {
+    pub(crate) fn peer_in_reach(&self, from: i64, id: i64, what: Access) -> Result<Session> {
         let own = self.session(from)?;
         let reach = self.reach_of(&own)?;
         self.in_reach(reach, id, what)
@@ -940,6 +948,19 @@ impl Core {
     /// explicit reopen ([`Core::peer_reopen`]), by the session it works for and whose agent
     /// started it, brings it back, never a plain message.
     pub fn peer_message(&self, from: i64, to: i64, text: &str) -> Result<Delivery> {
+        self.peer_leave(from, to, text, None)
+    }
+
+    /// Puts request `request` of session `from` to session `to`, an architect's, as `text`
+    /// says it: a message as [`Core::peer_message`] leaves one, which is taken out of `to`'s
+    /// queue once the request is decided (`deciding.rs`).
+    pub(crate) fn peer_put(&self, from: i64, to: i64, text: &str, request: &str) -> Result<()> {
+        self.peer_leave(from, to, text, Some(request)).map(drop)
+    }
+
+    /// Leaves session `to` message `text` from session `from`, which puts request `asks` of
+    /// `from`'s to it if that is given.
+    fn peer_leave(&self, from: i64, to: i64, text: &str, asks: Option<&str>) -> Result<Delivery> {
         let sender = self.session(from)?;
         if from == to {
             return Err(refused("a session cannot send a message to itself"));
@@ -952,16 +973,20 @@ impl Core {
             return Err(Error::InteractiveHelper(to));
         }
         let message = left_by(&sender, text);
+        let origin = Origin {
+            asks: asks.map(String::from),
+            ..Origin::from_session(Some(from))
+        };
         // Recorded as from `from`, never as the user's: it does not wake a snoozed session
         // (`snooze.rs`). It is never one of the agent's commands, starting as it does. A site
         // question open after the turn holds it back no more than any message.
         let status = self.live.status_beneath_sites(to, receiver.status);
         if is_busy_status(status) {
-            self.enqueue_from(to, &message, Some(from))?;
+            self.enqueue_as(to, &message, origin)?;
             return Ok(Delivery::Queued);
         }
         self.session_start(to, Auth::Subscription)?;
-        self.send_from(to, &message, Some(from))?;
+        self.send_as(to, &message, origin)?;
         Ok(Delivery::Sent)
     }
 
@@ -1336,7 +1361,7 @@ impl Core {
     /// What `read_session` answers session `from`, called with `arguments`: what was said in
     /// the session it reads ([`Core::peer_digest`]), then what that session left in `from`'s
     /// queue, handed over and taken out of it ([`Core::queue_hand_over`]) if the call is
-    /// `from`'s own agent's ([`Core::read_by_own_agent`]), then what still waits for `from`
+    /// `from`'s own agent's ([`Core::called_by_own_agent`]), then what still waits for `from`
     /// ([`Core::with_waiting`]). The digest comes first, which refuses a session `from` may not
     /// read before anything is taken; an answer that cannot be given puts back what was taken.
     async fn read_said(&self, from: i64, arguments: &Value) -> Result<String> {
@@ -1344,9 +1369,14 @@ impl Core {
         let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
         let read = number("session_id").ok_or_else(|| refused("`session_id` is missing"))?;
         let said = self.peer_digest(from, read, count("messages"), count("from"))?;
+        let said = match self.waits_for_decision_of(from, read)? {
+            Some(asked) => format!("{said}\n\n---\n\n{asked}"),
+            None => said,
+        };
         let sender = self.session(read)?;
         // Asked only where there is something to hand over, since it may wait a little.
-        let own = self.queue_waits_from(from, read) && self.read_by_own_agent(from, read).await;
+        let own = self.queue_waits_from(from, read)
+            && self.called_by_own_agent(from, &Called::Read(read)).await;
         let handed = if own {
             self.queue_hand_over(from, read, HANDED_AT_ONCE)?
         } else {
@@ -1368,7 +1398,7 @@ impl Core {
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
         match tool {
             "list_sessions" => self.with_waiting(from, None, self.peer_sessions(from)?),
-            "send_message" => {
+            SEND_MESSAGE => {
                 let text = word("text").unwrap_or_default();
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
                 Ok(delivery.said().to_string())
@@ -1431,7 +1461,8 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
             core.helper_spawn_said(from, PeerSpawn::asked(arguments))
         }
         HELPER_HOOK => core.helper_heard(from, arguments),
-        // It may wait a little for the event of the agent's call (`peers/reading.rs`).
+        // These may wait a little for the event of the agent's call (`peers/own_calls.rs`).
+        SEND_MESSAGE if deciding::decides(arguments) => core.decide_said(from, arguments).await,
         READ_SESSION => core.read_said(from, arguments).await,
         _ => core.peer_call(from, tool, arguments),
     };
@@ -1496,6 +1527,9 @@ impl Core {
         let hooks = Served::begin(self, "hooks.sock", git_hooks::answer)?;
         *crate::lock(&self.git_hooks) = Some(hooks);
         let served = tools.insert(Served::begin(self, "tools.sock", answer)?);
+        // Beside the tools an architect answers with: without them it could not.
+        let requests = deciding::follow_requests(Arc::downgrade(self), self.subscribe());
+        drop(tokio::spawn(requests));
         Ok(served.socket.clone())
     }
 }
