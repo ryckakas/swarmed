@@ -33,6 +33,12 @@ notice adds its line under Unreleased.
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
 
+### Fixed
+
+- **A task's Android emulator no longer moves to another port although its own was free.** It
+  could happen when Swarmed started another program at the moment it looked at the port. The
+  emulator then came up under another serial than the one it had.
+
 ## [0.4.40] - 2026-12-25
 
 ### Added
