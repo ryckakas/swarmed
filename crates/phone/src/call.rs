@@ -160,7 +160,9 @@ impl Caller {
             opened.use_relays(relays).await;
             return Some(opened.endpoint.clone());
         }
-        let endpoint = crate::endpoint::open(&self.key, relays).await?;
+        // On the heap: it is by far the largest part of a call, and seldom needed. Every future
+        // that calls a host would hold the room for it otherwise.
+        let endpoint = Box::pin(crate::endpoint::open(&self.key, relays)).await?;
         *opened = Some(Opened {
             endpoint: endpoint.clone(),
             relays: relays.to_vec(),

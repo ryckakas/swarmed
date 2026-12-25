@@ -93,8 +93,7 @@ async fn host_on(relay: &Relay) -> (Endpoint, Host) {
 async fn endpoint_on(relays: RelayMap, key: SecretKey) -> Endpoint {
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
-    #[expect(clippy::disallowed_methods, reason = "a small host of these tests")]
-    let endpoint = Endpoint::builder(presets::Minimal)
+    let builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![ALPN.to_vec()])
         .relay_mode(RelayMode::Custom(relays))
@@ -102,10 +101,11 @@ async fn endpoint_on(relays: RelayMap, key: SecretKey) -> Endpoint {
         .net_report_config(report)
         .clear_ip_transports()
         .bind_addr((Ipv4Addr::LOCALHOST, 0))
-        .expect("a loopback address")
-        .bind()
-        .await
-        .expect("a socket on loopback");
+        .expect("a loopback address");
+    // On the heap, as the phone's own is: nearly every test would hold the room for it otherwise.
+    #[expect(clippy::disallowed_methods, reason = "a small host of these tests")]
+    let bound = Box::pin(builder.bind()).await;
+    let endpoint = bound.expect("a socket on loopback");
     timeout(PATIENCE, endpoint.online())
         .await
         .expect("the host is on its relay");
