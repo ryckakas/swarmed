@@ -1,6 +1,6 @@
 //! `swarmed device pair --app`: pairs the phone app, which is not released, with a QR code and the
 //! user's yes. What pairing is, and all its logic, is the core's (`phone_pairing.rs` there); this
-//! looks at it every second, says what changed and asks.
+//! looks at it every second, which is also what keeps it open, says what changed and asks.
 //!
 //! - **Refused before anything is changed** in an agent's shell, as every pairing is
 //!   (`pairing.rs`), and where standard input is no terminal: it has to ask somebody.
@@ -19,8 +19,12 @@
 //! - **The question goes when what it asks for has:** its time is over, another pairing was
 //!   started, or phones are not answered any more. The command then says so without waiting for
 //!   Enter.
+//! - **A yes while phones are not answered pairs nobody,** and is not said to be late: it is said
+//!   not to have counted, and the question comes again once they are.
 //! - **Whatever ends the command without a phone voids the code,** Ctrl-C, SIGTERM, SIGHUP and an
-//!   error among it, and it ends with an error that says why.
+//!   error among it, and it ends with an error that says why. Killed, it cannot: the core then ends
+//!   the pairing within half a minute, since nobody looks at it. So it does when this computer
+//!   sleeps or the command is paused, which is the first thing to name when a pairing is over.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, IsTerminal};
@@ -90,6 +94,14 @@ const TIME_GOES_ON: &str = "The code's time goes on meanwhile.";
 
 /// Said in place of that while a question was open.
 const QUESTION_GONE: &str = "The question above does not count any more.";
+
+/// Said in place of that when the question had a yes already.
+const YES_WAITS: &str = "Your yes did not count: you are asked again once phones can reach this \
+                         Mac.";
+
+/// Said before the question that comes again, when what stood in the way was gone by then.
+const YES_ASKED_AGAIN: &str = "Your yes did not count, because phones could not reach this Mac at \
+                               that moment. So you are asked again.";
 
 const FOR_YOU_ALONE: &str = "The code is for your own phone alone: show it to nobody.";
 
@@ -166,7 +178,9 @@ async fn pair(
         Err(why) => {
             // Does nothing to one that has ended already.
             core.phone_pairing_end(id).with_context(|| {
-                format!("{why}, but the code could not be voided: it ends by itself within minutes")
+                format!(
+                    "{why}, but the code could not be voided: it ends by itself within half a minute"
+                )
             })?;
             Err(why)
         }
@@ -337,8 +351,9 @@ enum Question {
     /// None is open.
     None,
     Open,
-    /// The user said yes to it, and that paired nobody.
-    Late,
+    /// The user said yes to it, and that paired nobody: it came too late, or while phones were not
+    /// answered, which the next look says.
+    SaidYes,
 }
 
 /// What was said of a pairing so far, and so what is new at a look.
@@ -373,7 +388,11 @@ impl Dialogue {
     /// The user answered the question that is open. After a yes that paired somebody, nothing more
     /// is said here.
     const fn answered(&mut self, yes: bool) {
-        self.question = if yes { Question::Late } else { Question::None };
+        self.question = if yes {
+            Question::SaidYes
+        } else {
+            Question::None
+        };
     }
 
     /// What is new now that the pairing stands at `stage`.
@@ -412,7 +431,7 @@ impl Dialogue {
     }
 
     /// Notes that `why` stands in the way at `stage`, and says so once that has lasted for
-    /// `patience` seconds. A question that is open is one no more.
+    /// `patience` seconds. A question that is open is one no more, and a yes to it did not count.
     fn blocked(&mut self, stage: &Stage, why: String, patience: i64, now: i64) -> Vec<String> {
         let kind = discriminant(stage);
         let since = match self.since {
@@ -420,13 +439,11 @@ impl Dialogue {
             _ => now,
         };
         self.since = Some((kind, since));
-        let what_of_it = if self.asks() {
-            self.question = Question::None;
-            Some(QUESTION_GONE)
-        } else if now - since < patience {
-            return Vec::new();
-        } else {
-            (self.code == Code::Shown).then_some(TIME_GOES_ON)
+        let what_of_it = match replace(&mut self.question, Question::None) {
+            Question::Open => Some(QUESTION_GONE),
+            Question::SaidYes => Some(YES_WAITS),
+            Question::None if now - since < patience => return Vec::new(),
+            Question::None => (self.code == Code::Shown).then_some(TIME_GOES_ON),
         };
         let Some(why) = self.once(why) else {
             return Vec::new();
@@ -514,10 +531,12 @@ impl Dialogue {
     fn question(&mut self, name: &str, number: &str, left: i64) -> (Vec<String>, Next) {
         self.cleared();
         self.code = Code::Scanned;
-        if replace(&mut self.question, Question::Open) == Question::Open {
+        let before = replace(&mut self.question, Question::Open);
+        if before == Question::Open {
             return (Vec::new(), Next::Look);
         }
-        let lines = vec![
+        let again = (before == Question::SaidYes).then(|| YES_ASKED_AGAIN.to_string());
+        let question = [
             String::new(),
             format!("A phone asks to be paired. Its number is {number}."),
             format!("It calls itself: {}", printable(name)),
@@ -533,7 +552,7 @@ impl Dialogue {
                 lasting(left)
             ),
         ];
-        (lines, Next::Hear)
+        (again.into_iter().chain(question).collect(), Next::Hear)
     }
 
     /// Why no phone was paired, now that the pairing has ended as `ended`.
@@ -542,13 +561,7 @@ impl Dialogue {
             Stage::Refused => {
                 format!("you said no, so the phone was refused. The code is used up. {ANEW}")
             }
-            Stage::Expired if self.code != Code::Unseen => {
-                format!("nobody scanned the code in time. {ANEW}")
-            }
-            Stage::Expired => format!(
-                "the pairing ended before the code appeared, as it does when this Mac sleeps or \
-                 this command is paused. {ANEW}"
-            ),
+            Stage::Expired => format!("no phone used the code in time. {ANEW}"),
             Stage::Unanswered { name } => format!(
                 "a phone scanned the code, and nobody said yes in time. {ANEW} The phone called \
                  itself: {}",
@@ -556,11 +569,12 @@ impl Dialogue {
             ),
             Stage::Replaced => REPLACED.to_string(),
             _ => format!(
-                "the pairing is over. It was ended, this Mac's host key is gone, or its time ran \
-                 out a while ago. {ANEW}"
+                "the pairing is over. This Mac probably slept, or this command was paused, for \
+                 about half a minute or longer. It can also be that this Mac's host key is gone. \
+                 {ANEW}"
             ),
         };
-        let late = if self.question == Question::Late {
+        let late = if self.question == Question::SaidYes {
             "your yes came too late: "
         } else {
             ""

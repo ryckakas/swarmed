@@ -310,6 +310,46 @@ fn a_question_goes_when_phones_are_not_answered_any_more_and_comes_back_whole() 
 }
 
 #[test]
+fn a_yes_that_did_not_count_is_asked_for_again_and_never_called_late() {
+    let unanswered = || Stage::Unanswered {
+        name: "Pixel 9".to_string(),
+    };
+    for (why, said) in [
+        (PhoneUnserved::RemoteAccessOff, REMOTE_ACCESS_OFF),
+        (PhoneUnserved::PhoneAppOff, PHONE_APP_OFF),
+        (PhoneUnserved::NoHouse, NO_HOUSE),
+    ] {
+        let mut dialogue = dialogue();
+        let question = dialogue.at(asks(), NOW).lines;
+        dialogue.answered(true);
+        assert_eq!(
+            dialogue.says(Stage::NotServed(why), NOW + 1),
+            [said, YES_WAITS]
+        );
+        assert_eq!(
+            dialogue.says(Stage::NotServed(why), NOW + 2),
+            Vec::<String>::new()
+        );
+        let again = dialogue.at(asks(), NOW + 3);
+        assert_eq!((again.lines, again.next), (question, Next::Hear));
+
+        // Its time may run out before phones are answered again.
+        dialogue.answered(true);
+        dialogue.says(Stage::NotServed(why), NOW + 4);
+        let over = dialogue.over(unanswered());
+        assert!(!over.contains("too late"), "{over}");
+    }
+    // They may be answered again by the very next look.
+    let mut dialogue = dialogue();
+    let question = dialogue.at(asks(), NOW).lines;
+    dialogue.answered(true);
+    let again = dialogue.at(asks(), NOW + 1);
+    assert_eq!(again.lines[0], YES_ASKED_AGAIN);
+    assert_eq!(again.lines[1..], question);
+    assert_eq!(again.next, Next::Hear);
+}
+
+#[test]
 fn a_look_that_fails_is_said_once_and_leaves_the_question_open() {
     let error = || swarmed_core::Error::DeviceNotPaired(3);
     let mut dialogue = dialogue();
@@ -335,8 +375,8 @@ fn every_end_has_a_wording_of_its_own() {
         ),
         (
             Stage::Expired,
-            "no phone was paired: nobody scanned the code in time. Run swarmed device pair --app \
-             for a new code.",
+            "no phone was paired: no phone used the code in time. Run swarmed device pair --app for \
+             a new code.",
         ),
         (
             Stage::Unanswered { name: name() },
@@ -350,8 +390,9 @@ fn every_end_has_a_wording_of_its_own() {
         ),
         (
             Stage::Ended,
-            "no phone was paired: the pairing is over. It was ended, this Mac's host key is gone, \
-             or its time ran out a while ago. Run swarmed device pair --app for a new code.",
+            "no phone was paired: the pairing is over. This Mac probably slept, or this command \
+             was paused, for about half a minute or longer. It can also be that this Mac's host key \
+             is gone. Run swarmed device pair --app for a new code.",
         ),
     ];
     for (end, said) in ends {
@@ -366,10 +407,6 @@ fn every_end_has_a_wording_of_its_own() {
             format!("{none}: your yes came too late: {why}")
         );
     }
-    // No code was ever there to be scanned.
-    let said = dialogue().over(Stage::Expired);
-    assert!(said.contains("before the code appeared"), "{said}");
-
     let device = PairedDevice {
         id: 12,
         name: name(),
@@ -746,6 +783,61 @@ async fn a_yes_while_phones_are_not_answered_counts_for_nothing_and_one_asked_ag
     };
     let (ended, ()) = tokio::join!(command(&host, terminal, &told, stopped), phone);
     assert_eq!(ended, "paired");
+}
+
+/// The moment before the command has noticed: a question is still on the screen.
+#[test]
+fn a_yes_right_after_phones_are_not_answered_any_more_pairs_nobody_until_it_is_given_again() {
+    type Switch = fn(&mut Settings) -> &mut bool;
+    let switches: [Switch; 2] = [
+        |settings| &mut settings.remote_phone,
+        |settings| &mut settings.remote_access,
+    ];
+    for switch in switches {
+        let host = host();
+        host.set(|settings| settings.remote_phone = true);
+        let pairing = host.core.phone_pairing_start().expect("starts");
+        let (id, code) = (pairing.id, pairing.code.clone());
+        let look = || host.core.phone_pairing_look(id).expect("looks");
+        host.core.phone_pairing_stands(&relay()).expect("says");
+        let mut dialogue = Dialogue::of(pairing, dialogue().screen);
+        dialogue.says(look(), NOW);
+        assert_eq!(host.claim(&code, &PHONE), PairingWord::CallAgain);
+        host.number(&PHONE);
+        assert_eq!(dialogue.at(look(), NOW).next, Next::Hear);
+
+        host.set(|settings| *switch(settings) = false);
+        let answer = answered(&host.core, &mut dialogue, true).expect("answers");
+        assert_eq!((answer, host.devices()), (None, Vec::new()));
+        assert_eq!(dialogue.says(look(), NOW)[1..], [YES_WAITS]);
+
+        host.set(|settings| *switch(settings) = true);
+        assert_eq!(dialogue.at(look(), NOW).next, Next::Hear);
+        let answer = answered(&host.core, &mut dialogue, true).expect("answers");
+        assert_eq!(Vec::from_iter(answer), host.devices());
+        assert_eq!(host.devices().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_command_that_was_paused_or_slept_says_so_and_that_a_new_code_is_needed() {
+    let host = host_with(PhonePairingTimes {
+        lease: 4,
+        ..PhonePairingTimes::default()
+    });
+    let told = Told::default();
+    let (_keyboard, terminal) = keyboard();
+    let (_stop, stopped) = oneshot::channel();
+    let phone = async {
+        let code = told.code(&host).await;
+        // Nothing here runs meanwhile, the command neither: it has this thread too.
+        std::thread::sleep(Duration::from_millis(4100));
+        code
+    };
+    let (ended, code) = tokio::join!(command(&host, terminal, &told, stopped), phone);
+    assert!(ended.contains("This Mac probably slept"), "{ended}");
+    assert!(ended.ends_with(ANEW), "{ended}");
+    assert_eq!(host.claim(&code, &PHONE), PairingWord::Ended);
 }
 
 #[tokio::test]
