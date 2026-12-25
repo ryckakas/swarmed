@@ -341,10 +341,11 @@ server that passes on what it cannot read, where it does not.
 | UDP | your phone's addresses, also on the local network | the direct way |
 
 **What it listens on.** A UDP port the system picks at random, on every network interface, the local
-network's among them: a direct connection needs it. The port answers nobody. A connection begins at
-a relay, and a direct path opens only inside one that began there, so whoever finds the port learns
-nothing, not even that Swarmed is there. The server for browsers still listens on this Mac and its
-Tailscale address alone.
+network's among them: a direct connection needs it. Whoever tries to connect straight to it gets no
+answer: a connection begins at a relay, and a direct path opens only inside one that began there.
+Whoever finds the port can learn at most that some program speaks QUIC there, the protocol iroh is
+built on: not the host ID, not this Mac's other addresses, and nothing gets in. The server for
+browsers still listens on this Mac and its Tailscale address alone.
 
 **What is left out on purpose.** iroh can do more by itself, and Swarmed turns these off:
 
