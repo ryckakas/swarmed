@@ -38,6 +38,8 @@
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and the
 //!   command line refuses to pair or revoke in an agent's shell.
 
+use std::net::Ipv4Addr;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use qrcode::{Color, QrCode};
@@ -151,6 +153,12 @@ fn new_code() -> Result<String> {
         .map(|byte| char::from(letters[usize::from(byte & 31)]))
         .collect();
     Ok(code)
+}
+
+/// The address that opens Swarmed in a browser with `code` filled in. The phone app knows it by its
+/// end, as one that is not for it (`code.rs` in `swarmed-protocol`).
+fn pairing_url(address: Ipv4Addr, port: u16, code: &str) -> String {
+    format!("http://{address}:{port}/#pair={code}")
 }
 
 /// A new token for a paired device.
@@ -314,8 +322,8 @@ impl Core {
         let expires_at = now + CODE_LIFETIME;
         self.store()
             .pairing_code_put(&hashed(&code), expires_at, now)?;
-        let url = remote_access::tailscale_address()
-            .map(|address| format!("http://{address}:{port}/#pair={code}"));
+        let url =
+            remote_access::tailscale_address().map(|address| pairing_url(address, port, &code));
         let qr = url.as_deref().map_or_default(qr_rows);
         Ok(PairingStart {
             code,
@@ -406,6 +414,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use swarmed_protocol::{BadCode, PairingCode};
+
     use super::*;
 
     #[test]
@@ -419,6 +429,20 @@ mod tests {
                 "{code}"
             );
             assert!(!code.contains(['0', '1', 'I', 'O']), "{code}");
+        }
+    }
+
+    /// The protocol has a copy of what a code is made of, since it cannot see this crate.
+    #[test]
+    fn the_phone_app_knows_every_browsers_code_and_its_address_as_not_for_it() {
+        let letters: Vec<char> = CODE_LETTERS.chars().collect();
+        let mut codes: Vec<String> = letters.chunks(CODE_LENGTH).map(String::from_iter).collect();
+        codes.push(new_code().expect("makes one"));
+        let url = |code: &String| pairing_url(Ipv4Addr::LOCALHOST, 7420, code);
+        let urls: Vec<String> = codes.iter().map(url).collect();
+        for text in codes.into_iter().chain(urls) {
+            let read = PairingCode::read(&text);
+            assert_eq!(read.err(), Some(BadCode::ForBrowser), "{text}");
         }
     }
 
