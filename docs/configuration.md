@@ -1792,10 +1792,10 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
     new site for the task's browser. A plan is read and approved in its conversation, where the card
     leads, and an interactive helper is answered in its terminal. A card of a session that failed
     says how it stopped. Press a card's title to open the conversation.
-  - **Nothing on the list moves by itself while it is open.** An answered card keeps its place and
-    says so, and shows there what the session asks next. What else begins to wait joins at the end,
-    under **New**, and **1 new** at the top puts the list in order. It is in order again, without
-    what is answered, as you come back to the tab or to the page.
+  - **Nothing on the list moves by itself while it is open.** A card that was answered keeps its
+    place, says that it no longer waits, and shows there what the session asks next. What else
+    begins to wait joins at the end, under **New**, and **1 new** at the top puts the list in order.
+    It is in order again, without what is answered, as you come back to the tab or to the page.
 - **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
   tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
   tasks and how many sessions are closed. Under a session's name it says in words what it does,

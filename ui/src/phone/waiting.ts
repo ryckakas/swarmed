@@ -264,7 +264,7 @@ function isPlan(item: RequestItem): boolean {
 export function settledSaid(shows: CardShows, words: Words, until: string): string | null {
     switch (shows.kind) {
         case "answered":
-            return "Answered.";
+            return "It no longer waits for you.";
         case "went-on":
             return "It went on.";
         case "asks-below":

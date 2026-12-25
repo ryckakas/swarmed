@@ -370,7 +370,7 @@ describe("what a card shows", () => {
         const words = wordsFor("plain");
         const said = (kind: "answered" | "snoozed" | "gone") =>
             settledSaid({ kind }, words, "09:00");
-        expect(said("answered")).toBe("Answered.");
+        expect(said("answered")).toBe("It no longer waits for you.");
         expect(said("snoozed")).toBe("Snoozed until 09:00.");
         expect(said("gone")).toBe("This session is no longer open.");
         expect(settledSaid({ kind: "plan", also: [] }, words, "")).toBeNull();
