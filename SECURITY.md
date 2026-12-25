@@ -350,7 +350,7 @@ server that passes on what it cannot read, where it does not.
 | HTTPS and a WebSocket, TCP port 443 | four public relays run by n0, who make iroh | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
 | Name lookups | the name servers your system uses | the relays' addresses |
-| UDP | the addresses named by a phone that you paired or are pairing, also on the local network | the direct way |
+| UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
 
 **What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
 every network interface, the local network's among them: a direct connection needs them. Whoever
