@@ -51,18 +51,41 @@
     height: 100%;
 }
 
-/* What is said above every screen, each line in the flow and as wide as the screen allows. */
+/*
+ * What is said above every screen, each line in the flow and as wide as the screen allows. More
+ * than a share of the height scrolls, or a long line with large text pushed the message box off.
+ */
 .phone-top {
-    flex: none;
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 30%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .phone-top > * {
     margin: var(--space-2) var(--space-3);
 }
 
+/* Its button is as wide as its word, and goes under the words where they would have no room. */
+.phone-top > .problem {
+    flex-wrap: wrap;
+}
+
+.phone-top > .problem > span {
+    flex: 1 1 min(100%, 10rem);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.phone-top > .problem > .button {
+    flex: none;
+}
+
+/* The height it never gives to what is above it: lower than that, only what is typed has room. */
 .phone-stage {
     position: relative;
-    flex: 1;
+    flex: 1 0 min(100%, 160px);
     min-height: 0;
 }
 
