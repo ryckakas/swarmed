@@ -1,4 +1,11 @@
-import { type ClipboardEvent, type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
+import {
+    type ClipboardEvent,
+    type KeyboardEvent,
+    type RefObject,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 import { api } from "../api";
 import type { QueuedMessage } from "../api/types";
 import { editFor } from "../editing";
@@ -13,6 +20,7 @@ import { type QueueEdit, queueEditUnchanged, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
 import { useStore } from "../store";
+import { RENEW_MS, takeBack, useLeaving } from "../takeBack";
 import { splitFiles } from "../transcript";
 import { findSession, repositoryOf } from "../tree";
 import { usePastedImages } from "../usePastedImages";
@@ -20,18 +28,13 @@ import { useWords } from "../useWords";
 import { watchedSaid } from "../watches";
 import { FileChips } from "./FileChips";
 import { SaidText } from "./SaidText";
+import { useTouch } from "./touch";
 
 /** Stands in for a queue that has not been read, without a new array on every render. */
 const NONE: QueuedMessage[] = [];
 
 /** Stands in for a queue none of whose messages is edited, for the same reason. */
 const NO_EDITS: Record<number, QueueEdit> = {};
-
-/**
- * How often an open edit box renews its hold on the message: well within the core's ten
- * seconds, after which a hold nobody renews lapses.
- */
-const RENEW_MS = 3000;
 
 interface Props {
     sessionId: number;
@@ -44,7 +47,8 @@ interface Props {
 /**
  * The messages written while the agent was busy, in the order they will be sent. Each can be
  * rewritten, taken out, or sent at once for as long as it waits; sent at once while the agent
- * is busy, it stops the turn under way.
+ * is busy, it stops the turn under way. Under a finger one is rewritten by taking it back into
+ * the message box (`TouchRow`).
  */
 export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
     const words = useWords();
@@ -104,6 +108,7 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
                         <QueuedRow
                             sessionId={sessionId}
                             message={message}
+                            busy={busy}
                             sendNowLabel={sendNowLabel}
                             onSave={(edited) => save(message, edited)}
                             onSendNow={() => sendNow(message)}
@@ -134,6 +139,7 @@ const TAKEN_OUT: Edited = { text: "", files: [], sessions: [], github: [], eleme
 interface RowProps {
     sessionId: number;
     message: QueuedMessage;
+    busy: boolean;
     /** What sending the message at once does, which depends on whether the agent is busy. */
     sendNowLabel: string;
     onSave(edited: Edited): void;
@@ -174,6 +180,7 @@ function QueuedRow(props: RowProps) {
     const editQueued = useStore((state) => state.editQueued);
     // Whether the edit was opened here by its button, rather than found open as this was drawn.
     const opened = useRef(false);
+    const touch = useTouch();
     useHold(sessionId, message.id, edit !== undefined);
     const split = splitFiles(message.text);
     // The sessions, pull requests and issues it mentions stand as their tokens again, as typed.
@@ -183,6 +190,9 @@ function QueuedRow(props: RowProps) {
     if (edit === undefined) {
         // Shown as it was typed: its pastes and quotes as tokens, not in full.
         const shown = tokensAgain(said.text, nothingWritten());
+        if (touch) {
+            return <TouchRow {...props} text={shown} files={said.files} />;
+        }
         return (
             <div className="queue-row">
                 <div className="queue-said">
@@ -245,6 +255,69 @@ function QueuedRow(props: RowProps) {
             }}
             onCancel={close}
         />
+    );
+}
+
+/**
+ * A waiting message under a finger: its words, and under them what can be done with it, each
+ * button named, as nothing says what an icon does before it is pressed. Take back moves it into
+ * the message box, to be written on and sent from there. Swarmed's own line has no words to take
+ * back, and is removed.
+ */
+function TouchRow(props: RowProps & { text: string; files: string[] }) {
+    const { sessionId, message, busy, sendNowLabel, onSave, onSendNow, onTellNow } = props;
+    const { text, files } = props;
+    const report = useStore((state) => state.report);
+    const [taking, setTaking] = useState(false);
+    // In the box already, though the queue would not let it go yet.
+    const leaving = useLeaving((state) => state[sessionId]?.some(({ id }) => id === message.id));
+    const takeItBack = () => {
+        setTaking(true);
+        takeBack(api, sessionId, message)
+            .catch(report)
+            .finally(() => setTaking(false));
+    };
+    return (
+        <div className="queue-row queue-row-touch">
+            <div className="queue-said">
+                <QueuedFrom message={message} />
+                {!message.pull_fix && (
+                    <p className="queue-words">
+                        {text ? <SaidText text={text} sessionId={sessionId} /> : "Files only"}
+                    </p>
+                )}
+                <FileChips files={files} sessionId={sessionId} />
+            </div>
+            <div className="queue-acts">
+                {message.pull_fix ? (
+                    <button type="button" className="button" onClick={() => onSave(TAKEN_OUT)}>
+                        Remove
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={taking || leaving}
+                        onClick={takeItBack}
+                    >
+                        Take back
+                    </button>
+                )}
+                {onTellNow && (
+                    <button type="button" className="button" onClick={onTellNow}>
+                        Tell now
+                    </button>
+                )}
+                <button
+                    type="button"
+                    className="button"
+                    aria-label={sendNowLabel}
+                    onClick={onSendNow}
+                >
+                    {busy ? "Stop and send" : "Send now"}
+                </button>
+            </div>
+        </div>
     );
 }
 
@@ -324,6 +397,7 @@ function QueueEditBox(props: EditProps) {
     });
     // Keeping images takes a moment: Enter and leaving the box then must not save twice.
     const finishing = useRef(false);
+    const touch = useTouch();
     const box = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: only as the box appears
@@ -364,7 +438,10 @@ function QueueEditBox(props: EditProps) {
         if (removedToken(event, draft.text, (text) => onChange({ ...draft, text }))) {
             return;
         }
-        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+        // An on-screen keyboard has no Shift+Enter: there Enter is a new line, as in the message
+        // box, and leaving the box is what ends the edit.
+        const ends = event.key === "Enter" && !event.shiftKey && !touch;
+        if (ends && !event.nativeEvent.isComposing) {
             event.preventDefault();
             finish();
         } else if (event.key === "Escape") {

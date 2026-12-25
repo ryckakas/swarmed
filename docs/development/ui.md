@@ -26,6 +26,58 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   and an error React is handed takes the whole window down. The game, which is no component, offers
   the same (`ReloadOffer`).
 
+## The phone screens
+
+A narrow browser elsewhere shows screens of its own in place of the window: a list, and a
+conversation that fills the screen (`ui/src/phone/`). `phoneScreens.ts` decides which window gets
+them, unless the user chose the full window there; with its `always`, for the phone app, they are
+all there is, at any width.
+
+- **Another layout over the same store, `Api` and parts**, never a second app: what is said and how
+  it is drawn is shared, so that a new kind of message shows in both. Only the screens' own frame,
+  lists and message box are in `ui/src/phone/`.
+- **One file names that folder** (`components/Screens.tsx`), with `import()`, so that a wide window
+  loads none of it (`phone/boundary.test.ts`). What keeps the store in step (`connect`) is there
+  too, above both layouts, so that changing between them loses nothing.
+- **A part both show has to suit a finger**: at least 48 px either way for what is pressed, nothing
+  said or offered only under the pointer, no key named, no focus taken as it appears, since that
+  opens the keyboard. Large text, icons and rows come from the tokens the root sets (`phone.css`);
+  what no token reaches goes into `styles/touch.css`, under `[data-touch]`; `useTouch`
+  (`components/touch.ts`) is for what no stylesheet can settle.
+- **A request is drawn by `Request`** (`components/Request.tsx`) wherever it stands, a list of them
+  too, never by its prompt directly: under a finger it takes no press that began in its first
+  moment (`safePress.ts`), as it can come up under a finger already on its way. `openRequests`
+  (`pending.ts`) says what still waits.
+- **Sending is `useMessageBox`'s**, for the desktop's message box and the phone's: a box only draws.
+  Nothing typed is ever lost: a message taken back or not sent goes in front of what was typed since
+  (`takeBack.ts`).
+- **What only the Mac does says so in words** (`components/OnTheMac.tsx`): `macOnly(command)` marks
+  an inert control, and where a control or a screen is left out, `useElsewhere(command)` gives the
+  place to name.
+- **A finger's pan and the glide after it are the reader's move** (`panned` and `glided` in
+  `scrollSpot.ts`): a reply being written does not pull the conversation back.
+- **A tab is an entry in `TABS`** (`phone/tabs.tsx`): the first is home, and the bar is there with a
+  single one, so that nothing moves as others join. Its id is kept over a load of the page and never
+  changes; a page that finds none of that name opens home.
+- **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
+  page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
+  and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,
+  and neither is going from one conversation straight to another.
+- **What holds for every screen is said in one place**, `Top` (`phone/Top.tsx`), above them all and
+  in the flow: a line that something failed or waits, or a mark of which host this is.
+- **A choice is a `Sheet`** (`phone/Sheet.tsx`), from the bottom; a question that waits for an
+  answer stays a `Dialog`. What is for the whole app is under the three dots of a tab's head
+  (`Menu`, last in `ScreenHead`).
+- **A conversation keeps room for what it does not have yet**: the end of its head for three dots of
+  its own, the line under the head for a second tab beside the conversation, the start of the
+  message box for a plus.
+- **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
+  its session as read.
+- **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
+  that is relied on, and nothing reaches the host but through `Api` and `RemoteLink`.
+- **They follow what can be seen of the page** (`phone/visible.ts`), so that the keyboard covers
+  nothing: size by their own height, never by the window's (`vh`).
+
 ## How it looks and moves
 
 - **Size things with the tokens**, so every layout follows; a new fixed-size icon goes into the
@@ -75,3 +127,7 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 Check it in a browser with `pnpm dev`: sample data and a scripted agent. Every trigger word and
 sample state is listed at the top of `ui/src/api/mock.ts`, with details in the `mock*.ts` beside
 it. The README's screenshot and GIF are of this sample data, never of anyone's real projects.
+
+The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
+touch screen, in the browser's device toolbar. The on-screen keyboard and the phone's largest text
+need a phone or an emulator.

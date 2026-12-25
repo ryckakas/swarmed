@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect } from "react";
+import type { CSSProperties } from "react";
 import { api } from "./api";
 import icon from "./assets/icon.jpg";
 import { BROWSER_WIDTH } from "./browser";
@@ -36,13 +36,13 @@ import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
 import { DEVICE_WIDTH } from "./devicePane";
 import { PANEL_WIDTH, sidebarOf, widestPanel } from "./resize";
-import { connect, useStore } from "./store";
+import { useStore } from "./store";
 import { useAppearance } from "./useAppearance";
 import { useHotkeys } from "./useHotkeys";
 import { useSnoozeWakes } from "./useSnoozeWakes";
 
+/** The full window: the sidebar, the sessions in the centre and the task panel. */
 export function App() {
-    useEffect(() => connect(api), []);
     useHotkeys();
     useBrowserAsked();
     useDeviceAsked();

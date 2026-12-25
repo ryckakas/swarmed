@@ -78,7 +78,9 @@ export default defineConfig({
     build: {
         outDir: "dist",
         emptyOutDir: true,
-        target: "safari16",
+        // WebKit's for the app's own window on the oldest macOS it runs on, Chrome's for a phone's
+        // browser or WebView, which shows the phone screens (`ui/src/phone`).
+        target: ["safari16", "chrome111"],
         // A font is never inlined as a `data:` address, as Vite does with small files: the
         // window's policy refuses fonts from anywhere but the app (`default-src 'self'`).
         assetsInlineLimit: (file) => (FONT.test(file) ? false : undefined),

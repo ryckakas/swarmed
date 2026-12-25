@@ -161,6 +161,13 @@ export function movedFrom(last: number, top: number): boolean {
 export const USER_MOVE_MS = 500;
 
 /**
+ * How long, in milliseconds, after one scroll of a finger's glide the next can come and still be
+ * of the same glide. A glide scrolls in every frame, but a frame can take long while a reply is
+ * written and its rows are measured.
+ */
+export const GLIDE_MS = 200;
+
+/**
  * How long, in milliseconds, after rows changed a move up from the bottom can still be the
  * browser's: its scroll can be told a few frames after the change that made it.
  */
@@ -175,8 +182,13 @@ export const SETTLE_MS = 500;
  * (`forgetMoves`).
  */
 export interface Hand {
-    /** Until when, by `performance.now()`, the last wheel, key or pointer let go counts. */
+    /** Until when, by `performance.now()`, the last wheel, key, finger or pointer let go counts. */
     until: number;
+    /**
+     * Whether the last to move the view was a finger, whose scrolls each keep the hand on it for
+     * the next (`glided`). Absent where none ever was, as with a mouse.
+     */
+    gliding?: boolean;
     /**
      * Whether the main pointer button is held down on the transcript: dragging its scrollbar or
      * a selection, or clicking what scrolls a row into view, such as a message folded again
@@ -209,6 +221,30 @@ export interface Hand {
  */
 export function forgetMoves(hand: Hand): Hand {
     return { ...hand, until: 0 };
+}
+
+/**
+ * `hand` once a finger moved on the transcript at `now`, by `performance.now()`. The browser
+ * takes a finger that pans over from the page at once and says the pointer is gone
+ * (`pointercancel`), though it stays on the glass for as long as the reader likes: only its
+ * moves still tell of it, a few times a second.
+ */
+export function panned(hand: Hand, now: number): Hand {
+    return { ...hand, gliding: true, until: Math.max(hand.until, now + USER_MOVE_MS) };
+}
+
+/**
+ * `hand` once the view moved at `now`. While a finger's hand is on it, the move is of the
+ * finger's pan or of the glide it left the view in, which goes on for seconds with nothing
+ * touching the glass: each move keeps the hand there for the next (`GLIDE_MS`), so that a reply
+ * written meanwhile does not take the reader back to the bottom. The first gap ends it. The cost
+ * is the one every hand has: a turn that ends during a glide can lose following.
+ */
+export function glided(hand: Hand, now: number): Hand {
+    if (!hand.gliding || now >= hand.until) {
+        return hand;
+    }
+    return { ...hand, until: Math.max(hand.until, now + GLIDE_MS) };
 }
 
 /** Whether the user's hand is on the view at `now`, by `performance.now()`. */

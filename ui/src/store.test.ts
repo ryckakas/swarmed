@@ -70,6 +70,8 @@ beforeEach(() => {
         selectedSessionId: null,
         panes: [],
         arrangement: "columns",
+        onePane: false,
+        phoneTab: null,
         windowed: [],
         windowOf: null,
         terminalsOpen: [],
@@ -711,6 +713,27 @@ describe("the page loaded again", () => {
         };
         vi.stubGlobal("sessionStorage", { getItem: refused, removeItem: refused });
         await opensPlainly();
+    });
+
+    it("opens the phone screens' tab that was chosen, and says none where none was", async () => {
+        useStore.setState({ phoneTab: "tasks" });
+        keepOnScreen();
+        useStore.setState({ phoneTab: null });
+        const disconnect = connect(createMockApi());
+        await settled();
+        disconnect();
+        expect(useStore.getState().phoneTab).toBe("tasks");
+        useStore.setState({ phoneTab: null });
+        await loadedAgain([4], 4);
+        expect(useStore.getState().phoneTab).toBeNull();
+    });
+
+    it("opens the focused session alone on the phone screens, and reads no other", async () => {
+        useStore.getState().showOnePane(true);
+        await loadedAgain([3, 5], 3);
+        expect(shown()).toEqual({ panes: [3], selectedSessionId: 3 });
+        expect(Object.keys(useStore.getState().events)).toEqual(["3"]);
+        expect(findSession(useStore.getState().projects, 5)?.unread).toBe(true);
     });
 
     it("keeps nothing of a session's own window, whose address names its session", () => {
@@ -1362,6 +1385,62 @@ describe("split view", () => {
         expect(first?.sessionId).toBe(3);
         useStore.getState().askToRename(3);
         expect(useStore.getState().renameAsked?.count).toBeGreaterThan(first?.count ?? 0);
+    });
+});
+
+describe("one session at a time, as on the phone screens", () => {
+    const view = () => {
+        const { panes, selectedSessionId } = useStore.getState();
+        return { panes, focused: selectedSessionId };
+    };
+    const unread = (id: number) => findSession(useStore.getState().projects, id)?.unread;
+
+    it("leaves the focused one of several, and nothing where nothing was open", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().showOnePane(true);
+        expect(view()).toEqual({ panes: [], focused: null });
+        useStore.getState().showOnePane(false);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        useStore.getState().showOnePane(true);
+        expect(view()).toEqual({ panes: [4], focused: 4 });
+    });
+
+    it("puts none beside it, whoever asks, so that nothing unseen counts as read", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().showOnePane(true);
+        await useStore.getState().open(api, 3);
+        expect(unread(5)).toBe(true);
+        await useStore.getState().placeBeside(api, 3, 5);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        expect(unread(5)).toBe(true);
+        // What the user opens beside takes its place.
+        await useStore.getState().openBeside(api, 8);
+        expect(view()).toEqual({ panes: [8], focused: 8 });
+    });
+
+    it("lets others stand beside it again in the full window", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().showOnePane(true);
+        await useStore.getState().open(api, 3);
+        useStore.getState().showOnePane(false);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        await useStore.getState().openBeside(api, 4);
+        expect(view()).toEqual({ panes: [3, 4], focused: 4 });
+    });
+
+    it("keeps the choice of the full window in the browser", () => {
+        const setItem = vi.fn();
+        vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+        useStore.getState().showFullWindow(true);
+        expect(useStore.getState().fullWindow).toBe(true);
+        expect(setItem).toHaveBeenCalledWith("swarmed.full-window", "true");
+        useStore.getState().showFullWindow(false);
+        expect(useStore.getState().fullWindow).toBe(false);
+        vi.unstubAllGlobals();
     });
 });
 

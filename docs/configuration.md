@@ -1761,7 +1761,8 @@ wrong tries in all, they pair nothing, and you make a new one.
 
 ### What a paired device can do
 
-The same window, in the browser, for what you do while away:
+The same window, in the browser, for what you do while away, or on a narrow screen
+[screens made for a phone](#on-a-phone):
 
 - the sidebar, and every conversation as it goes;
 - sending, and the queue of a session at work;
@@ -1778,6 +1779,28 @@ The same window, in the browser, for what you do while away:
 - with [Terminals and the task's browser](#terminals-and-the-tasks-browser) on, the session's
   terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its
   Android emulator, as in the window.
+
+### On a phone
+
+A narrow paired browser shows screens made for a phone in place of the window: one at most 640 px
+wide, or any phone, however it is held. They come with the page, and nothing is installed.
+
+- **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
+  tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
+  tasks and how many sessions are closed. Under a session's name it says in words what it does,
+  waits for or left running. Press a name to fold what is under it, or a session to open it.
+- **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
+  a question, stands above the message box, with a way to the others when several wait. In its first
+  moment it takes no press, so that one meant for something else never answers it.
+- **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
+  moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
+  let it wait. Enter makes a new line; only the button sends.
+- **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
+  conversation. From the list it leaves the page.
+
+What the phone screens do not have yet is in the full window, at any width: **Open the full
+window**, under the three dots beside Tasks, shows it, and **Phone screens**, at the foot of its
+sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
 
@@ -1813,7 +1836,7 @@ part of the window that could not be loaded, such as the terminal once its file 
 updated Mac, says so in its place and offers **Reload** too.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
-own storage while it loads.
+own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.
 
 ### Terminals and the task's browser
 

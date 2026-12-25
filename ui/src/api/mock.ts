@@ -619,6 +619,16 @@ import type {
 //   it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
 //   and refuses any other code in the Mac's words. `update ui` in any of them updates the
 //   Mac under the open page.
+// - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
+//   screen as small as a phone's; look at them at 412 px. They open on Tasks: storefront's
+//   "Fix the redirect loop after login" waits with a permission request, docked over the message
+//   box, "Write a regression test for the loop" is at work, "Review the export while the dev server
+//   runs" is idle with work in the background, bonsai-lint has sessions that work for each other, a
+//   failed one and a snoozed one, storefront a finished task, and fsum none. In any conversation
+//   there `stream` writes its answer as it goes, `run: <command>` asks permission, `ask` puts
+//   questions, and what is sent while `slow` works waits in the queue. The three dots lead to the
+//   full window, whose sidebar's foot leads back; the browser keeps the choice
+//   (`swarmed.full-window` in its storage).
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;

@@ -11614,6 +11614,14 @@ button.context-meter:hover {
     white-space: nowrap;
 }
 
+/* Holds the whole window for the phone screens while their code loads, drawn as they are while
+   the projects are read, so that nothing moves in between. */
+.screens-waiting {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
 /* Shown while the projects are read, which is usually too short to notice. */
 
 .splash {

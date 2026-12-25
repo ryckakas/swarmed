@@ -20,9 +20,12 @@ How to build, check and install it is in
   recorded example of each message.
 - **`crates/phone`** is the app's side of reaching a host, in Rust. So far only tests use it: no APK
   has it in it yet.
+- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen. The
+  app is to show them at any width: `always` in `ui/src/phoneScreens.ts` is for that, and nothing
+  passes it yet. Their rules are in [The UI](ui.md#the-phone-screens).
 
-The change that adds `ui/src/phone/`, the screens for a phone, describes it here. How the crates fit
-together with the core and the server is in [Architecture](../architecture.md#the-phone-app).
+How the crates fit together with the core and the server is in
+[Architecture](../architecture.md#the-phone-app).
 
 ## Rules
 
@@ -52,6 +55,8 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Phone app**: Swarmed's own app for a phone. Not "mobile app": the docs use that for the apps
   agents build on a task's emulator. Its Kotlin part is not a "shell" either: here that word means
   terminals.
+- **Phone screens**: Swarmed's screens for a phone, part of its UI, in a paired browser as in the
+  phone app. The desktop's in a narrow browser is the **full window**.
 - **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
   `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
   installs beside the real app and can never replace it.

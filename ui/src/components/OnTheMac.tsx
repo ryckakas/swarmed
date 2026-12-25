@@ -1,5 +1,6 @@
 import { api } from "../api";
 import { inertProps, leftToMac, shellsServed } from "../remoteAccess";
+import { useTouch } from "./touch";
 
 /** Whether this window is in a browser elsewhere, reaching the Mac over the network. */
 export function remoteWindow(): boolean {
@@ -21,12 +22,31 @@ export function shellsShown(): boolean {
 }
 
 /**
+ * Where to find what the phone screens never show and `command` opens, such as a terminal, to say
+ * it in a line in its place: the full window, for what the Mac serves this browser, else Swarmed
+ * on the Mac. `null` in every other window, which shows it, or an inert control (`macOnly`).
+ */
+export function useElsewhere(command: string): string | null {
+    const touch = useTouch();
+    if (!touch) {
+        return null;
+    }
+    return onMacOnly(command) ? "Swarmed on the Mac" : "the full window";
+}
+
+/**
  * What leaves a control that needs `command` inert in a window elsewhere that is not served it:
  * disabled, never hidden, saying under the pointer that it is on the Mac. Spread after the
- * control's own `disabled` and `title`; nothing in the app's own windows.
+ * control's own `disabled` and `title`; nothing in the app's own windows. Marked too, so that a
+ * finger, which points at nothing, is told in the control's own words (`touch.css`).
  */
-export function macOnly(command: string): { disabled?: true; title?: string } {
-    return inertProps(api.remote, command);
+export function macOnly(command: string): {
+    disabled?: true;
+    title?: string;
+    "data-mac-only"?: true;
+} {
+    const inert = inertProps(api.remote, command);
+    return inert.disabled ? { ...inert, "data-mac-only": true } : inert;
 }
 
 /**
