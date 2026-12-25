@@ -16,8 +16,12 @@ const LOADER = "../components/Screens.tsx";
 /** A written-out path relative to its file, with the `import(` before it if it has one. */
 const RELATIVE = /(\bimport\s*\(\s*)?["'`](\.{1,2}(?:\/[^"'`\n]*)?)["'`]/g;
 
-/** What reaches a host by itself, past `Api` and `RemoteLink`. */
-const REACHES = /@tauri-apps|\bfetch\s*\(|\b(?:WebSocket|EventSource|XMLHttpRequest|sendBeacon)\b/;
+/**
+ * What reaches a host by itself, past `Api` and `RemoteLink`, or makes up its own mind of whether
+ * there is a network: how the link stands is `state.link`'s to say.
+ */
+const REACHES =
+    /@tauri-apps|\bfetch\s*\(|\bonLine\b|\b(?:WebSocket|EventSource|XMLHttpRequest|sendBeacon)\b/;
 
 /** Where `specifier`, written in the file at `key`, points, under `ui/src`. */
 function target(key: string, specifier: string): string {
@@ -101,9 +105,10 @@ describe("the phone screens' boundary", () => {
                 "./A.tsx": 'await fetch("/api/projects");',
                 "./B.tsx": "const live = new WebSocket(address);",
                 "./C.tsx": 'import { invoke } from "@tauri-apps/api/core";',
+                "./D.tsx": "const away = !navigator.onLine;",
                 "./Fine.tsx": "await refetched(api);",
                 "../remote.ts": 'await fetch("/api");',
             }),
-        ).toEqual(["./A.tsx", "./B.tsx", "./C.tsx"]);
+        ).toEqual(["./A.tsx", "./B.tsx", "./C.tsx", "./D.tsx"]);
     });
 });

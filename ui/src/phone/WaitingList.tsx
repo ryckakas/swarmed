@@ -1,12 +1,4 @@
-import {
-    type ReactNode,
-    useCallback,
-    useEffect,
-    useId,
-    useLayoutEffect,
-    useRef,
-    useState,
-} from "react";
+import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { INBOX_KINDS } from "../inbox";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -14,6 +6,7 @@ import type { Words } from "../wording";
 import { Menu } from "./Menu";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
+import { useBackInView } from "./useBackInView";
 import { placeSaid, WaitingCard } from "./WaitingCard";
 import { askedSince, type Entry, followed, type List, laidOut, roomsFor } from "./waiting";
 import "./waiting.css";
@@ -62,21 +55,36 @@ function useList(): { list: List; layOut(): void } {
         const { projects: known, snoozeNow } = useStore.getState();
         setLaid((was) => laidOut(known, snoozeNow, was.round + 1));
     }, []);
-    useBackInView(layOut);
+    useOnReturn(layOut);
     return { list, layOut };
 }
 
-/** Calls `onBack` as the page comes back into view, as the phone is taken out again. */
-function useBackInView(onBack: () => void) {
-    useEffect(() => {
-        const look = () => {
-            if (document.visibilityState === "visible") {
-                onBack();
-            }
-        };
-        document.addEventListener("visibilitychange", look);
-        return () => document.removeEventListener("visibilitychange", look);
-    }, [onBack]);
+/**
+ * Calls `onReturn` as the phone is taken out again: once the link to the Mac is up, as before that
+ * the sessions are as they were when it was put away. Not as a link lost while one looks at the
+ * list is up again: what one is reading stays where it is.
+ */
+function useOnReturn(onReturn: () => void) {
+    const up = useStore((state) => state.link.up);
+    const returned = useRef(false);
+    const settle = useCallback(() => {
+        if (returned.current && useStore.getState().link.up) {
+            returned.current = false;
+            onReturn();
+        }
+    }, [onReturn]);
+    useBackInView(
+        useCallback(() => {
+            returned.current = true;
+            settle();
+        }, [settle]),
+    );
+    // Before it is painted: the list as it was is never on screen with the new sessions in it.
+    useLayoutEffect(() => {
+        if (up) {
+            settle();
+        }
+    }, [up, settle]);
 }
 
 function Entries({ list: { entries } }: { list: List }) {

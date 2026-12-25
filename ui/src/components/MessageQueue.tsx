@@ -19,7 +19,7 @@ import { pullFixSaid } from "../pullFixes";
 import { type QueueEdit, queueEditUnchanged, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
-import { useStore } from "../store";
+import { reportUnasked, useStore } from "../store";
 import { RENEW_MS, takeBack, useLeaving } from "../takeBack";
 import { splitFiles } from "../transcript";
 import { findSession, repositoryOf } from "../tree";
@@ -27,6 +27,7 @@ import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
 import { watchedSaid } from "../watches";
 import { FileChips } from "./FileChips";
+import { NeedsHost } from "./NeedsHost";
 import { SaidText } from "./SaidText";
 import { useTouch } from "./touch";
 
@@ -56,12 +57,11 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
     // The messages open for editing, which the queue does not send until the edit is over.
     const edits = useStore((state) => state.queueEdits[sessionId] ?? NO_EDITS);
     const queueAnswer = useStore((state) => state.queueAnswer);
+    const readQueue = useStore((state) => state.readQueue);
     const report = useStore((state) => state.report);
 
     // Changes arrive as events; this is what was waiting before the session was opened.
-    useEffect(() => {
-        queueAnswer(sessionId, api.sessionQueue(sessionId)).catch(report);
-    }, [sessionId, queueAnswer, report]);
+    useEffect(() => readQueue(api, sessionId), [sessionId, readQueue]);
 
     if (queue.length === 0) {
         return null;
@@ -93,13 +93,15 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
             <div className="queue-head">
                 <span>{queueHeading(queue, busy, edits, words)}</span>
                 {!busy && (
-                    <button
-                        type="button"
-                        className="changes-refresh"
-                        onClick={() => api.sessionSendQueued(sessionId).catch(report)}
-                    >
-                        Send the next one now
-                    </button>
+                    <NeedsHost>
+                        <button
+                            type="button"
+                            className="changes-refresh"
+                            onClick={() => api.sessionSendQueued(sessionId).catch(report)}
+                        >
+                            Send the next one now
+                        </button>
+                    </NeedsHost>
                 )}
             </div>
             <ol className="queue-list">
@@ -151,24 +153,24 @@ interface RowProps {
 /**
  * Holds the message in the core for as long as `open`, renewing the hold, so that the queue
  * does not send it in the middle of an edit. Closing lets go: a send held back for the edit
- * goes then, with whatever text the edit saved before.
+ * goes then, with whatever text the edit saved before. So does one whose hold could not be
+ * renewed for a while, or let go of.
  */
 function useHold(sessionId: number, message: number, open: boolean) {
-    const report = useStore((state) => state.report);
     useEffect(() => {
         if (!open) {
             return;
         }
         const hold = () => {
-            api.sessionQueueHold(sessionId, message).catch(report);
+            api.sessionQueueHold(sessionId, message).catch(reportUnasked);
         };
         hold();
         const renewing = setInterval(hold, RENEW_MS);
         return () => {
             clearInterval(renewing);
-            api.sessionQueueLetGo(sessionId, message).catch(report);
+            api.sessionQueueLetGo(sessionId, message).catch(reportUnasked);
         };
-    }, [sessionId, message, open, report]);
+    }, [sessionId, message, open]);
 }
 
 function QueuedRow(props: RowProps) {
@@ -289,33 +291,35 @@ function TouchRow(props: RowProps & { text: string; files: string[] }) {
                 <FileChips files={files} sessionId={sessionId} />
             </div>
             <div className="queue-acts">
-                {message.pull_fix ? (
-                    <button type="button" className="button" onClick={() => onSave(TAKEN_OUT)}>
-                        Remove
-                    </button>
-                ) : (
+                <NeedsHost>
+                    {message.pull_fix ? (
+                        <button type="button" className="button" onClick={() => onSave(TAKEN_OUT)}>
+                            Remove
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            className="button"
+                            disabled={taking || leaving}
+                            onClick={takeItBack}
+                        >
+                            Take back
+                        </button>
+                    )}
+                    {onTellNow && (
+                        <button type="button" className="button" onClick={onTellNow}>
+                            Tell now
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="button"
-                        disabled={taking || leaving}
-                        onClick={takeItBack}
+                        aria-label={sendNowLabel}
+                        onClick={onSendNow}
                     >
-                        Take back
+                        {busy ? "Stop and send" : "Send now"}
                     </button>
-                )}
-                {onTellNow && (
-                    <button type="button" className="button" onClick={onTellNow}>
-                        Tell now
-                    </button>
-                )}
-                <button
-                    type="button"
-                    className="button"
-                    aria-label={sendNowLabel}
-                    onClick={onSendNow}
-                >
-                    {busy ? "Stop and send" : "Send now"}
-                </button>
+                </NeedsHost>
             </div>
         </div>
     );

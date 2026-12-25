@@ -220,6 +220,32 @@
     }
 }
 
+/*
+ * What needs the Mac, while it cannot be reached (`NeedsHost`): a switch in the page, never a box.
+ * What is off looks it, but for what is to be read on it, such as the options of a question.
+ */
+
+[data-touch] .needs-host {
+    display: contents;
+}
+
+[data-touch] .needs-host:disabled :is(.button, .changes-refresh, .tool-send-background) {
+    border-color: var(--line);
+    background: none;
+    color: var(--faint);
+}
+
+[data-touch] .needs-host:disabled .question-mark {
+    opacity: 0.4;
+}
+
+/* Why, over what is asked: the buttons at its foot stay where they are. */
+[data-touch] .request-off {
+    padding: var(--space-2) var(--space-4) 0;
+    color: var(--pollen);
+    font-size: var(--text-sm);
+}
+
 [data-touch] .question-change {
     padding-inline: var(--space-2);
 }

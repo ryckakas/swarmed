@@ -1,11 +1,10 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api";
 import type { SiteChoice } from "../api/types";
 import { SITE_WAIT_MINUTES, siteAnswerSaid, siteChoiceSaid } from "../browserSites";
-import { useStore } from "../store";
 import type { SiteItem } from "../transcript";
 import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
+import { useAnswer } from "./useAnswer";
 
 /**
  * A site a navigation of the agent's waits on in the task's browser, which is on no list: the
@@ -24,18 +23,9 @@ export function SiteAsked({ sessionId, item }: { sessionId: number; item: SiteIt
 
 function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }) {
     const words = useWords();
-    const report = useStore((state) => state.report);
     const needYou = words.status.waiting[0] ?? "Needs you";
-    // Until the app confirms the answer, the button pressed shows it was taken, and none can
-    // be pressed again; a refusal puts them back.
-    const [sent, setSent] = useState<SiteChoice | null>(null);
-    const answer = (choice: SiteChoice) => {
-        setSent(choice);
-        api.browserSiteAnswer(sessionId, item.requestId, choice).catch((error: unknown) => {
-            setSent(null);
-            report(error);
-        });
-    };
+    const { sent, answer } = useAnswer<SiteChoice>(sessionId, item.requestId);
+    const choose = (choice: SiteChoice) => answer(choice, { kind: "site", choice });
     const said = (choice: SiteChoice) => {
         const { label, sending } = siteChoiceSaid(choice, words);
         return sent === choice ? sending : label;
@@ -67,7 +57,7 @@ function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }
                 <button
                     type="button"
                     className="button button-primary"
-                    onClick={() => answer("once")}
+                    onClick={() => choose("once")}
                     disabled={sent !== null}
                 >
                     {said("once")}
@@ -75,16 +65,16 @@ function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }
                 <button
                     type="button"
                     className="button"
-                    onClick={() => answer("task")}
+                    onClick={() => choose("task")}
                     disabled={sent !== null}
                 >
                     {said("task")}
                 </button>
-                <AlwaysMenu sent={sent} onChoose={answer} />
+                <AlwaysMenu sent={sent} onChoose={choose} />
                 <button
                     type="button"
                     className="button permission-deny"
-                    onClick={() => answer("refuse")}
+                    onClick={() => choose("refuse")}
                     disabled={sent !== null}
                 >
                     {said("refuse")}

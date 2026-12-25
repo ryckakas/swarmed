@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { useWords } from "../useWords";
+import { NeedsHost } from "./NeedsHost";
 import { macOnly } from "./OnTheMac";
 
 /**
@@ -25,15 +26,17 @@ export function GoOnButton(props: {
             .finally(() => setGoing(false));
     };
     return (
-        <button
-            type="button"
-            className={className}
-            disabled={going}
-            title="Starts the agent again and tells it “Continue where you stopped.”"
-            onClick={goOn}
-            {...macOnly("session_go_on")}
-        >
-            {words.goOn}
-        </button>
+        <NeedsHost>
+            <button
+                type="button"
+                className={className}
+                disabled={going}
+                title="Starts the agent again and tells it “Continue where you stopped.”"
+                onClick={goOn}
+                {...macOnly("session_go_on")}
+            >
+                {words.goOn}
+            </button>
+        </NeedsHost>
     );
 }

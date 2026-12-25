@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerRequest, pressAction, type RequestAnswer, sendOrQueue } from "./actions";
 import { api } from "./api";
+import { AnswerLost, NotSent } from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Action, AgentEvent } from "./api/types";
 import { scrollKey } from "./scrollSpot";
@@ -217,6 +218,9 @@ describe("answering a request", () => {
         "sessionDeny",
         "sessionAnswer",
         "sessionCommandAnswer",
+        "browserSiteAnswer",
+        "configAnswer",
+        "configAnswerSecret",
     ] as const;
     type Answering = (typeof ANSWERING)[number];
     const place = scrollKey(3);
@@ -233,7 +237,12 @@ describe("answering a request", () => {
         }
     });
 
-    const kinds: { answer: RequestAnswer; method: Answering; args: unknown[] }[] = [
+    interface Kind {
+        answer: RequestAnswer;
+        method: Answering;
+        args: unknown[];
+    }
+    const kinds: Kind[] = [
         { answer: { kind: "allow" }, method: "sessionAllow", args: [3, "r1"] },
         {
             answer: { kind: "deny", refusal: "Not this way." },
@@ -256,6 +265,24 @@ describe("answering a request", () => {
             args: [3, "r1", null],
         },
     ];
+    /** Those that start no work to follow. */
+    const others: Kind[] = [
+        {
+            answer: { kind: "site", choice: "once" },
+            method: "browserSiteAnswer",
+            args: [3, "r1", "once"],
+        },
+        {
+            answer: { kind: "proposal", accepted: false },
+            method: "configAnswer",
+            args: ["r1", false],
+        },
+        {
+            answer: { kind: "secret", value: "s3cret" },
+            method: "configAnswerSecret",
+            args: ["r1", "s3cret"],
+        },
+    ];
 
     it.each(kinds)("$answer.kind asks for the latest, then calls $method", async (kind) => {
         await answerRequest(3, "r1", kind.answer);
@@ -268,13 +295,43 @@ describe("answering a request", () => {
         }
     });
 
+    it.each(others)(
+        "$answer.kind calls $method, and leaves the transcript where it is",
+        async (kind) => {
+            await answerRequest(3, "r1", kind.answer);
+            expect(useStore.getState().latestAsked).toEqual({});
+            expect(api[kind.method]).toHaveBeenCalledExactlyOnceWith(...kind.args);
+        },
+    );
+
+    it.each([...kinds, ...others])(
+        "$answer.kind is noted where the Mac did not say whether it got it",
+        async (kind) => {
+            useStore.setState({ lostAnswers: {}, events: { 3: [], 4: [] } });
+            vi.mocked(api[kind.method]).mockRejectedValueOnce(new AnswerLost());
+            await expect(answerRequest(3, "r1", kind.answer)).rejects.toThrow(AnswerLost);
+            expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1"] });
+            // What was read before says nothing of it any more, and nothing is wrong with the others.
+            expect(useStore.getState().events).toEqual({ 4: [] });
+        },
+    );
+
+    it("notes nothing of one that was refused, or not sent at all", async () => {
+        useStore.setState({ lostAnswers: {} });
+        for (const error of [new NotSent(), "the request no longer waits"]) {
+            vi.mocked(api.sessionAllow).mockRejectedValueOnce(error);
+            await expect(answerRequest(3, "r1", { kind: "allow" })).rejects.toBe(error);
+        }
+        expect(useStore.getState().lostAnswers).toEqual({});
+    });
+
     it("asks for the latest even when the answer is refused, and passes the refusal on", async () => {
         vi.mocked(api.sessionAllow).mockRejectedValueOnce(new Error("runs elsewhere"));
         await expect(answerRequest(3, "r1", { kind: "allow" })).rejects.toThrow("runs elsewhere");
         expect(useStore.getState().latestAsked[place]).toBe(1);
     });
 
-    it("is the only way the UI answers, so every way to answer asks for the latest", () => {
+    it("is the only way the UI answers, so every way to answer asks for the latest and is noted if lost", () => {
         // The UI's source, as text: every module but the tests.
         const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"], {
             query: "?raw",

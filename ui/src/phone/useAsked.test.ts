@@ -64,7 +64,7 @@ describe("what a card keeps of what it read", () => {
         let kept = from;
         return moments.map(([when, stored]) => {
             kept = keptAfter(kept, when, stored);
-            const asked = askedNow(stored, kept);
+            const asked = askedNow(stored, kept, true);
             return asked.state === "read" ? asked.events : asked.state;
         });
     }
@@ -94,6 +94,14 @@ describe("what a card keeps of what it read", () => {
     it("has a read that failed told, even where it had something before", () => {
         expect(course({ last: one, failed: true }, ["first", undefined])).toEqual(["failed"]);
         expect(course({ last: undefined, failed: true }, ["later", undefined])).toEqual(["failed"]);
+    });
+
+    it("is the last it had while the link is down, whatever could not be read", () => {
+        const failed = { last: one, failed: true };
+        expect(askedNow(undefined, failed, false)).toEqual({ state: "read", events: one });
+        expect(askedNow(undefined, { last: undefined, failed: true }, false)).toEqual({
+            state: "failed",
+        });
     });
 
     it("has a read that failed keep nothing from being read that is asked later", () => {
@@ -161,7 +169,7 @@ describe("a card as its session goes on", () => {
         const shown = () => {
             const state = useStore.getState();
             const card = followed(list, state.projects, Date.now()).entries[0];
-            const asked = askedNow(state.asked[7]?.events, NOTHING_KEPT);
+            const asked = askedNow(state.asked[7]?.events, NOTHING_KEPT, true);
             return card && cardShows(card, asked).kind;
         };
         const seen = [shown()];

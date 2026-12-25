@@ -15,6 +15,7 @@ import {
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Incubating } from "./Incubating";
+import { NeedsHost } from "./NeedsHost";
 import { useTouch } from "./touch";
 
 /** How many of the last lines a setup printed are shown. */
@@ -149,14 +150,16 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
     if (state === "running") {
         return (
             <div className="setup-actions">
-                <button
-                    type="button"
-                    className="button"
-                    title="Ends setup with everything it started; the task stays, to be set up again"
-                    onClick={() => api.taskSetupStop(project, task.name).catch(report)}
-                >
-                    Stop setup
-                </button>
+                <NeedsHost>
+                    <button
+                        type="button"
+                        className="button"
+                        title="Ends setup with everything it started; the task stays, to be set up again"
+                        onClick={() => api.taskSetupStop(project, task.name).catch(report)}
+                    >
+                        Stop setup
+                    </button>
+                </NeedsHost>
             </div>
         );
     }
@@ -165,31 +168,35 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
     }
     return (
         <div className="setup-actions">
-            <button
-                type="button"
-                className="button button-primary"
-                title={
-                    waits ? "Runs setup again, then sends what waits for it" : "Runs setup again"
-                }
-                onClick={() => runAgain(project, task)}
-            >
-                Run setup again
-            </button>
-            {waits && (
+            <NeedsHost>
                 <button
                     type="button"
-                    className="button"
-                    title="Sends what waits for the setup now, in the worktree as it is"
-                    onClick={() =>
-                        api
-                            .taskStartAnyway(project, task.name)
-                            .then(() => refresh(api))
-                            .catch(report)
+                    className="button button-primary"
+                    title={
+                        waits
+                            ? "Runs setup again, then sends what waits for it"
+                            : "Runs setup again"
                     }
+                    onClick={() => runAgain(project, task)}
                 >
-                    Start anyway
+                    Run setup again
                 </button>
-            )}
+                {waits && (
+                    <button
+                        type="button"
+                        className="button"
+                        title="Sends what waits for the setup now, in the worktree as it is"
+                        onClick={() =>
+                            api
+                                .taskStartAnyway(project, task.name)
+                                .then(() => refresh(api))
+                                .catch(report)
+                        }
+                    >
+                        Start anyway
+                    </button>
+                )}
+            </NeedsHost>
             <button type="button" className="button" aria-expanded={shown} onClick={onShow}>
                 {shown ? "Hide log" : "Show log"}
             </button>

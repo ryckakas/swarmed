@@ -180,7 +180,7 @@
     padding-block: 0;
 }
 
-.phone-card .question-head > :not(.question-from, .question-steps) {
+.phone-card .question-head > :not(.question-from, .needs-host) {
     display: none;
 }
 
@@ -265,6 +265,11 @@
     .phone-card-name > .phone-row,
     .phone-card .phone-dock-among {
         min-height: 48px;
+    }
+
+    /* As in a conversation: the line at the top of the screen says it, close by. */
+    .phone-card .request-off:not([data-lost]) {
+        display: none;
     }
 }
 
