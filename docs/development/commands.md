@@ -39,7 +39,7 @@ build warns of:
 
 ### The phone app
 
-The Android app in `phone/android/` needs JDK 21 and the Android SDK, with platform 37.0 and
+The Android app in `phone/android/` needs JDK 21 and the Android SDK, with platform 37.2 and
 build-tools 36.0.0. The SDK is found where Android Studio puts it; for one in another place, set
 `ANDROID_HOME`. Nothing else is needed: no Rust, and no `pnpm install`.
 
@@ -47,7 +47,7 @@ A build never downloads a missing part of the SDK: it fails and names it. So ins
 (`sdkmanager` is in the SDK's `cmdline-tools/latest/bin`):
 
 ```sh
-sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 ```
 
 ```sh

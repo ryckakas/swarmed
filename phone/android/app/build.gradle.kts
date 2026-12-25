@@ -42,7 +42,7 @@ android {
     // Newer than the target because this Compose compiles against nothing older. What Android
     // changes for an app follows the target, so nothing of 17 is switched on.
     compileSdk {
-        version = release(37) { minorApiLevel = 0 }
+        version = release(37) { minorApiLevel = 2 }
     }
     buildToolsVersion = "36.0.0"
 
@@ -133,10 +133,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.material3)
-    constraints {
-        // Compose asks for an older one, whose own lint check the Android plugin can no longer load.
-        implementation(libs.lifecycle.runtime)
-    }
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)

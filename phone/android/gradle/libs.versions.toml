@@ -7,8 +7,7 @@ detekt = "2.0.0-alpha.7"
 ktlint = "1.8.0"
 
 activity-compose = "1.13.1"
-compose-bom = "2026.09.00"
-lifecycle = "2.10.0"
+compose-bom = "2026.12.00"
 
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -22,7 +21,6 @@ compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 junit = { module = "junit:junit", version.ref = "junit" }
-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime", version.ref = "lifecycle" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
