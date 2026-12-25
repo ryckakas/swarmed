@@ -1,31 +1,76 @@
 // What the queue of waiting messages says about itself. Pure, so it can be tested.
 
 import type { QueuedMessage } from "./api/types";
+import type { Draft } from "./sending";
 import { type Words, wordsFor } from "./wording";
 
+/** The edit of a waiting message under way: what its box holds, and what it was opened with. */
+export interface QueueEdit {
+    draft: Draft;
+    /** To tell an edit that changed nothing. */
+    opened: Draft;
+}
+
+/** The edits of waiting messages under way, by session and then by the message's id. */
+export type QueueEdits = Record<number, Record<number, QueueEdit>>;
+
+/** `edits` with message `message` of session `id`'s now `edit`, or over with `null`. */
+export function withQueueEdit(
+    edits: QueueEdits,
+    id: number,
+    message: number,
+    edit: QueueEdit | null,
+): QueueEdits {
+    const { [message]: _was, ...rest } = edits[id] ?? {};
+    const { [id]: _all, ...others } = edits;
+    const now = edit === null ? rest : { ...rest, [message]: edit };
+    return Object.keys(now).length === 0 ? others : { ...others, [id]: now };
+}
+
 /**
- * The queue's heading: how many messages wait, and when the first goes. While the first is
- * open for editing (`editing`), the queue sends nothing by itself, so it says that instead.
+ * `edits` with what the open edit of message `message` holds now `draft`, or over with `null`. The
+ * same for one not open: an image pasted into it can arrive after it closed.
+ */
+export function queueEditChanged(
+    edits: QueueEdits,
+    id: number,
+    message: number,
+    draft: Draft | null,
+): QueueEdits {
+    const edit = edits[id]?.[message];
+    if (edit === undefined) {
+        return edits;
+    }
+    return withQueueEdit(edits, id, message, draft === null ? null : { ...edit, draft });
+}
+
+/** The edits once session `id`'s queue holds `queue`: that of a message no longer in it goes. */
+export function editsQueued(
+    edits: QueueEdits,
+    id: number,
+    queue: QueuedMessage[] | undefined,
+): QueueEdits {
+    const waiting = new Set((queue ?? []).map((message) => message.id));
+    const gone = Object.keys(edits[id] ?? {}).filter((message) => !waiting.has(Number(message)));
+    return gone.reduce((kept, message) => withQueueEdit(kept, id, Number(message), null), edits);
+}
+
+/**
+ * The queue's heading: how many messages wait, and when the first goes. While one of them is
+ * open for editing (`edits`, by message) and it is the first, the queue sends nothing by itself,
+ * so it says that instead.
  */
 export function queueHeading(
     queue: QueuedMessage[],
     busy: boolean,
-    editing: number | null,
+    edits: Record<number, unknown>,
     words: Words = wordsFor("plain"),
 ): string {
     const count = queue.length === 1 ? "1 message waiting" : `${queue.length} messages waiting`;
-    if (editing !== null && queue[0]?.id === editing) {
+    if (queue[0] !== undefined && edits[queue[0].id] !== undefined) {
         return `${count}, the first sent once you finish editing it`;
     }
     return busy ? `${count}, sent when the ${words.terms.agent} is done` : count;
-}
-
-/** Which message is open for editing once the one with `id` opened or closed its edit box. */
-export function editingAfter(was: number | null, id: number, open: boolean): number | null {
-    if (open) {
-        return id;
-    }
-    return was === id ? null : was;
 }
 
 /** How many changes of session `sessionId`'s queue were heard, by session. */

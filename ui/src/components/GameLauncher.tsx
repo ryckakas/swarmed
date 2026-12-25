@@ -18,6 +18,7 @@ import {
 import { useStore } from "../store";
 import { IconButton, MutedIcon, ReloadIcon, SoundIcon } from "./IconButton";
 import { KeyLine } from "./KeyLine";
+import { ReloadOffer } from "./ReloadOffer";
 
 type GameModule = typeof import("../game");
 
@@ -34,9 +35,10 @@ function loadGame(): Promise<GameModule> {
     return loading;
 }
 
-/** The game's module once it has arrived; `null` until then. */
-function useGameModule(): GameModule | null {
+/** The game's module once it has arrived, `null` until then, and whether it could not be loaded. */
+function useGameModule(): { game: GameModule | null; missing: boolean } {
     const [module, setModule] = useState(loaded);
+    const [missing, setMissing] = useState(false);
     useEffect(() => {
         if (module) {
             return;
@@ -48,17 +50,19 @@ function useGameModule(): GameModule | null {
                     setModule(arrived);
                 }
             },
-            (problem: unknown) => {
+            () => {
                 // Tried again the next time New brood opens.
                 loading = null;
-                useStore.getState().report(problem);
+                if (mounted) {
+                    setMissing(true);
+                }
             },
         );
         return () => {
             mounted = false;
         };
     }, [module]);
-    return module;
+    return { game: module, missing };
 }
 
 /** Whether the user asked their system for less motion: the intro then shows its last frame. */
@@ -87,7 +91,8 @@ function reducedMotion(): boolean {
  * player is sure, on its own screen, and takes the keyboard for the answer.
  *
  * Its code is in `game/`, walled off from the app and reached only through a lazy `import()`,
- * so it costs nothing until New brood shows it.
+ * so it costs nothing until New brood shows it. Where it cannot be loaded, the strip's room says
+ * so and offers to load the page again, as a part loaded on demand does (`lazyPart.ts`).
  */
 export function GameLauncher() {
     const shown = useStore((state) => mascotShown(state.settings?.style));
@@ -97,7 +102,7 @@ export function GameLauncher() {
 function Launcher() {
     const open = useStore((state) => state.gameOpen);
     const setGameOpen = useStore((state) => state.setGameOpen);
-    const game = useGameModule();
+    const { game, missing } = useGameModule();
     const mascot = useRef<HTMLButtonElement>(null);
     // Only a click that unfolds hands the game the keyboard: New brood coming back with the
     // game unfolded leaves it in the box.
@@ -112,7 +117,13 @@ function Launcher() {
     };
     return (
         <div className="game">
-            <Mascot game={game} open={open} onClick={open ? fold : unfold} buttonRef={mascot} />
+            {missing ? (
+                <div className="game-missing">
+                    <ReloadOffer said="The game could not be loaded." />
+                </div>
+            ) : (
+                <Mascot game={game} open={open} onClick={open ? fold : unfold} buttonRef={mascot} />
+            )}
             {open && <Panel game={game} asked={asked} mascot={mascot} onFold={fold} />}
         </div>
     );

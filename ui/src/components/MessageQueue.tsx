@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef } from "react";
 import { api } from "../api";
 import type { QueuedMessage } from "../api/types";
 import { editFor } from "../editing";
@@ -8,7 +8,7 @@ import { splitAppContexts, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, nothingWritten, tokensAgain, withToken } from "../pastes";
 import { pullFixSaid } from "../pullFixes";
-import { editingAfter, queueHeading } from "../queue";
+import { type QueueEdit, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
 import { useStore } from "../store";
@@ -22,6 +22,9 @@ import { SaidText } from "./SaidText";
 
 /** Stands in for a queue that has not been read, without a new array on every render. */
 const NONE: QueuedMessage[] = [];
+
+/** Stands in for a queue none of whose messages is edited, for the same reason. */
+const NO_EDITS: Record<number, QueueEdit> = {};
 
 /**
  * How often an open edit box renews its hold on the message: well within the core's ten
@@ -45,8 +48,8 @@ interface Props {
 export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
     const words = useWords();
     const queue = useStore((state) => state.queues[sessionId] ?? NONE);
-    // The message open for editing, which the queue does not send until the edit is over.
-    const [editing, setEditing] = useState<number | null>(null);
+    // The messages open for editing, which the queue does not send until the edit is over.
+    const edits = useStore((state) => state.queueEdits[sessionId] ?? NO_EDITS);
     const queueAnswer = useStore((state) => state.queueAnswer);
     const report = useStore((state) => state.report);
 
@@ -83,7 +86,7 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
     return (
         <section className="queue" aria-label="Messages waiting to be sent">
             <div className="queue-head">
-                <span>{queueHeading(queue, busy, editing, words)}</span>
+                <span>{queueHeading(queue, busy, edits, words)}</span>
                 {!busy && (
                     <button
                         type="button"
@@ -104,9 +107,6 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
                             onSave={(edited) => save(message, edited)}
                             onSendNow={() => sendNow(message)}
                             onTellNow={tells ? () => tellNow(message) : undefined}
-                            onEditing={(open) =>
-                                setEditing((was) => editingAfter(was, message.id, open))
-                            }
                         />
                     </li>
                 ))}
@@ -139,8 +139,6 @@ interface RowProps {
     onSendNow(): void;
     /** Tells the message to the agent without stopping its turn; absent where it cannot. */
     onTellNow: (() => void) | undefined;
-    /** The row opened or closed its edit box. */
-    onEditing(open: boolean): void;
 }
 
 /**
@@ -167,20 +165,19 @@ function useHold(sessionId: number, message: number, open: boolean) {
 }
 
 function QueuedRow(props: RowProps) {
-    const { sessionId, message, sendNowLabel, onSave, onSendNow, onTellNow, onEditing } = props;
-    // `null` while the message is only shown; what is being written while it is edited, its
-    // files and images apart from its text, as in the message box.
-    const [draft, setDraft] = useState<Draft | null>(null);
-    const open = draft !== null;
-    useHold(sessionId, message.id, open);
-    // What it was opened with, to tell an edit that changed nothing.
-    const opened = useRef<Draft | null>(null);
+    const { sessionId, message, sendNowLabel, onSave, onSendNow, onTellNow } = props;
+    // None while the message is only shown; what is being written while it is edited, its files
+    // and images apart from its text, as in the message box. In the store, as the box's draft is.
+    const edit = useStore((state) => state.queueEdits[sessionId]?.[message.id]);
+    const openQueueEdit = useStore((state) => state.openQueueEdit);
+    const editQueued = useStore((state) => state.editQueued);
+    useHold(sessionId, message.id, edit !== undefined);
     const split = splitFiles(message.text);
     // The sessions, pull requests and issues it mentions stand as their tokens again, as typed.
     const said = { ...split, text: typedAgain(split.text) };
     // What apps left for the agent with it is not the user's to edit, and goes with it still.
     const { contexts } = splitAppContexts(said.text);
-    if (draft === null) {
+    if (edit === undefined) {
         // Shown as it was typed: its pastes and quotes as tokens, not in full.
         const shown = tokensAgain(said.text, nothingWritten());
         return (
@@ -199,9 +196,7 @@ function QueuedRow(props: RowProps) {
                                     text: tokensAgain(said.text),
                                     images: [],
                                 };
-                                opened.current = editing;
-                                setDraft(editing);
-                                onEditing(true);
+                                openQueueEdit(sessionId, message.id, editing);
                             }}
                         />
                     )}
@@ -231,18 +226,16 @@ function QueuedRow(props: RowProps) {
             </div>
         );
     }
-    const close = () => {
-        setDraft(null);
-        onEditing(false);
-    };
+    const { draft, opened } = edit;
+    const close = () => editQueued(sessionId, message.id, null);
     return (
-        <QueueEdit
+        <QueueEditBox
             sessionId={sessionId}
             draft={draft}
-            onChange={setDraft}
+            onChange={(next) => editQueued(sessionId, message.id, next)}
             onDone={(edited) => {
                 close();
-                if (!(opened.current && unchanged(opened.current, edited))) {
+                if (!unchanged(opened, edited)) {
                     onSave({ ...edited, text: withAppContexts(edited.text, contexts) });
                 }
             }}
@@ -324,7 +317,7 @@ interface EditProps {
  * way to take it off, and images can be pasted in. Images pasted are kept as the session's
  * files before the edit is over, so that the message never waits without them.
  */
-function QueueEdit({ sessionId, draft, onChange, onDone, onCancel }: EditProps) {
+function QueueEditBox({ sessionId, draft, onChange, onDone, onCancel }: EditProps) {
     const report = useStore((state) => state.report);
     // The repository whose pull requests and issues the message may name.
     const project = useStore((state) => {

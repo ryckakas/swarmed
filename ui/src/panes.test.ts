@@ -8,6 +8,8 @@ import {
     opened,
     paneLayout,
     paneStepped,
+    panesRead,
+    panesWritten,
     splitToggled,
     statusShown,
     withoutSessions,
@@ -168,5 +170,35 @@ describe("statusShown", () => {
         expect(statusShown(1, true, false)).toBe("open");
         expect(statusShown(1, false, true)).toBe("folded");
         expect(statusShown(0, true, true)).toBe("open");
+    });
+});
+
+describe("the panes kept over a load of the page", () => {
+    it("are read as they were written", () => {
+        const kept = { panes: [3, 1, 2], focused: 1 };
+        expect(panesRead(panesWritten(kept))).toEqual(kept);
+    });
+
+    it("are none for storage that holds nothing, or rubbish", () => {
+        const none = { panes: [], focused: null };
+        for (const rubbish of [
+            null,
+            "",
+            "{",
+            "7",
+            "null",
+            "[1,2]",
+            '{"panes":3}',
+            '{"panes":{}}',
+        ]) {
+            expect(panesRead(rubbish)).toEqual(none);
+        }
+    });
+
+    it("take only what can be a session's id, once each, and no more than fit", () => {
+        const odd = JSON.stringify({ panes: [1, "2", -3, 1.5, null, 1, 4], focused: "4" });
+        expect(panesRead(odd)).toEqual({ panes: [1, 4], focused: 1 });
+        const many = JSON.stringify({ panes: [1, 2, 3, 4, 5, 6], focused: 6 });
+        expect(panesRead(many)).toEqual({ panes: [1, 2, 3, 4], focused: 1 });
     });
 });

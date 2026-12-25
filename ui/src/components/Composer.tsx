@@ -1,4 +1,4 @@
-import { lazy, type RefObject, Suspense, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, Session, SlashCommand } from "../api/types";
@@ -28,6 +28,7 @@ import { ComposerBox } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { ClockIcon } from "./IconButton";
+import { LazyTerminal } from "./LazyTerminal";
 import { MessageQueue } from "./MessageQueue";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker, TerminalIcon } from "./ModePicker";
@@ -44,12 +45,6 @@ import {
 import { Picker } from "./Picker";
 import { focusSide } from "./SideChat";
 import { VoiceNotice, voiceDropped } from "./VoiceInput";
-
-// The terminal emulator is a large library; it is only fetched when a terminal is first shown.
-const TerminalBox = lazy(async () => {
-    const module = await import("./TerminalBox");
-    return { default: module.TerminalBox };
-});
 
 const PLACEHOLDER: Record<Session["status"], string> = {
     // The style's own words, in place of this.
@@ -87,9 +82,7 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
                     className="terminal-box"
                 />
             ) : (
-                <Suspense fallback={<div className="terminal-box" />}>
-                    <TerminalBox key={claude ?? ""} sessionId={id} claude={claude} />
-                </Suspense>
+                <LazyTerminal key={claude ?? ""} sessionId={id} claude={claude} />
             )}
             <div className="terminal-foot">
                 {claude === undefined ? (

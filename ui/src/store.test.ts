@@ -28,6 +28,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { typeOwn, unanswered } from "./questions";
 import { removalKey, removalShown } from "./removal";
 import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
 import { NO_DRAFT } from "./sending";
@@ -39,6 +40,7 @@ import {
     drainLinks,
     heardWhileReading,
     heldAlready,
+    keepOnScreen,
     menuChosen,
     type Reading,
     showHeldLink,
@@ -647,6 +649,161 @@ describe("connect", () => {
         // The answer and the tool's result, each delivered once.
         expect(useStore.getState().events[1]).toHaveLength(before + 2);
         disconnectSecond();
+    });
+});
+
+describe("the page loaded again", () => {
+    const kept = new Map<string, string>();
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const shown = () => {
+        const { panes, selectedSessionId } = useStore.getState();
+        return { panes, selectedSessionId };
+    };
+    beforeEach(() => {
+        kept.clear();
+        vi.stubGlobal("sessionStorage", {
+            getItem: (key: string) => kept.get(key) ?? null,
+            setItem: (key: string, value: string) => void kept.set(key, value),
+            removeItem: (key: string) => void kept.delete(key),
+        });
+        useStore.setState({ load: "loading" });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** Keeps `panes` as a page about to load does, and opens the next page on the sample. */
+    const loadedAgain = async (panes: number[], focused: number) => {
+        useStore.setState({ panes, selectedSessionId: focused });
+        keepOnScreen();
+        useStore.setState({ panes: [], selectedSessionId: null });
+        const disconnect = connect(createMockApi());
+        await settled();
+        disconnect();
+    };
+
+    it("opens the sessions that were on screen, their conversations read, once", async () => {
+        await loadedAgain([4, 3], 3);
+        expect(shown()).toEqual({ panes: [4, 3], selectedSessionId: 3 });
+        expect(Object.keys(useStore.getState().events)).toEqual(["3", "4"]);
+        expect(kept.size).toBe(0);
+    });
+
+    it("drops one that is gone, and says nothing of it", async () => {
+        await loadedAgain([4, 987_654], 987_654);
+        expect(shown()).toEqual({ panes: [4], selectedSessionId: 4 });
+        expect(useStore.getState().events[987_654]).toBeUndefined();
+        expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("opens as it does the first time with rubbish kept, or storage refused", async () => {
+        const opensPlainly = async () => {
+            useStore.setState({ load: "loading" });
+            const disconnect = connect(createMockApi());
+            await settled();
+            disconnect();
+            expect(useStore.getState().load).toBe("ready");
+            expect(shown()).toEqual({ panes: [], selectedSessionId: null });
+            expect(useStore.getState().problem).toBeNull();
+        };
+        kept.set("swarmed.on-screen", "{rubbish");
+        await opensPlainly();
+        const refused = () => {
+            throw new Error("refused");
+        };
+        vi.stubGlobal("sessionStorage", { getItem: refused, removeItem: refused });
+        await opensPlainly();
+    });
+
+    it("keeps nothing of a session's own window, whose address names its session", () => {
+        useStore.setState({ panes: [4], selectedSessionId: 4, windowOf: 4 });
+        keepOnScreen();
+        expect(kept.size).toBe(0);
+    });
+});
+
+describe("what is unsent while the link is down", () => {
+    const QUESTIONS = [{ question: "Which one?", header: "", options: [], multi: false }];
+    const given = typeOwn(QUESTIONS, unanswered(QUESTIONS), "this one");
+    const request: AgentEvent = {
+        type: "permission_request",
+        request_id: "q1",
+        tool_name: "AskUserQuestion",
+        input: { questions: [{ question: "Which one?", header: "", options: [] }] },
+        description: null,
+    };
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const store = () => useStore.getState();
+    beforeEach(() => useStore.setState({ halfAnswers: {}, queueEdits: {}, drafts: {} }));
+
+    /** The window on the sample, session 4 asking a question, its link dropped and made again. */
+    const linked = async () => {
+        const mock = createMockApi();
+        const said: { events: AgentEvent[] } = { events: [request] };
+        let lagged: () => void = () => undefined;
+        const api: Api = {
+            ...mock,
+            sessionEvents: async (id, ...rest) => {
+                const history = await mock.sessionEvents(id, ...rest);
+                return id === 4 ? { ...history, events: said.events } : history;
+            },
+            onEventsLagged: async (heard) => {
+                lagged = heard;
+                return () => undefined;
+            },
+        };
+        const disconnect = connect(api);
+        await settled();
+        await store().open(api, 4);
+        const linkedAgain = async () => {
+            lagged();
+            await settled();
+        };
+        return { mock, api, said, linkedAgain, disconnect };
+    };
+
+    it("keeps an answer half given whose question waits still", async () => {
+        const { linkedAgain, disconnect } = await linked();
+        store().holdAnswer(4, "q1", given);
+        await linkedAgain();
+        expect(store().events[4]).toEqual([request]);
+        expect(store().halfAnswers).toEqual({ 4: { q1: given } });
+        disconnect();
+    });
+
+    it("drops one answered elsewhere meanwhile, though its session is not on screen", async () => {
+        const { api, said, linkedAgain, disconnect } = await linked();
+        store().holdAnswer(4, "q1", given);
+        await store().open(api, 3);
+        said.events = [request, { type: "permission_answered", request_id: "q1", allowed: true }];
+        await linkedAgain();
+        expect(store().halfAnswers).toEqual({});
+        disconnect();
+    });
+
+    it("drops the edit of a message sent meanwhile, and keeps one that waits", async () => {
+        const { mock, linkedAgain, disconnect } = await linked();
+        await mock.sessionEnqueue(4, "first");
+        const queue = await mock.sessionEnqueue(4, "second");
+        const [first, second] = queue.map((message) => message.id);
+        const draft = { ...NO_DRAFT, text: "changed" };
+        store().openQueueEdit(4, first ?? -1, draft);
+        store().openQueueEdit(4, second ?? -1, draft);
+        await mock.sessionQueueEdit(4, first ?? -1, "");
+        await linkedAgain();
+        expect(Object.keys(store().queueEdits[4] ?? {})).toEqual([String(second)]);
+        disconnect();
+    });
+
+    it("drops all of a session closed meanwhile, which no tree lists any more", async () => {
+        const { mock, linkedAgain, disconnect } = await linked();
+        await store().open(mock, 3);
+        store().editDraft(4, { text: "half a thought" });
+        store().holdAnswer(4, "q1", given);
+        store().editDraft(3, { text: "another" });
+        await mock.sessionClose(4, false);
+        await linkedAgain();
+        expect(Object.keys(store().drafts)).toEqual(["3"]);
+        expect(store().halfAnswers).toEqual({});
+        disconnect();
     });
 });
 
@@ -2956,6 +3113,60 @@ describe("the queue of waiting messages", () => {
         await api.sessionQueueEdit(3, first?.id ?? 0, " ");
         expect(queued()).toEqual(["second"]);
         disconnect();
+    });
+});
+
+describe("answers half given, and edits of waiting messages", () => {
+    const QUESTIONS = [{ question: "Which one?", header: "", options: [], multi: false }];
+    const given = typeOwn(QUESTIONS, unanswered(QUESTIONS), "this one");
+    const draft = { ...NO_DRAFT, text: "changed" };
+    const held = () => {
+        const { halfAnswers, queueEdits } = useStore.getState();
+        return [Object.keys(halfAnswers), Object.keys(queueEdits)];
+    };
+    beforeEach(() => useStore.setState({ halfAnswers: {}, queueEdits: {} }));
+
+    it("go with their session, closed or deleted", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [3, 4, 5]) {
+            useStore.getState().holdAnswer(id, "q1", given);
+            useStore.getState().openQueueEdit(id, 7, draft);
+        }
+        await useStore.getState().deleteSession(api, 4);
+        expect(held()).toEqual([
+            ["3", "5"],
+            ["3", "5"],
+        ]);
+        await useStore.getState().close(api, 5, false);
+        expect(held()).toEqual([["3"], ["3"]]);
+    });
+
+    it("go once the question is answered, and the message has left the queue", () => {
+        const request: AgentEvent = {
+            type: "permission_request",
+            request_id: "q1",
+            tool_name: "AskUserQuestion",
+            input: { questions: [{ question: "Which one?", header: "", options: [] }] },
+            description: null,
+        };
+        useStore.setState({ events: { 4: [request] }, queues: { 4: [{ id: 7, text: "next" }] } });
+        useStore.getState().holdAnswer(4, "q1", given);
+        useStore.getState().openQueueEdit(4, 7, draft);
+        useStore.getState().apply(published(4, text("Meanwhile.")));
+        expect(held()).toEqual([["4"], ["4"]]);
+        useStore
+            .getState()
+            .apply(published(4, { type: "permission_answered", request_id: "q1", allowed: true }));
+        useStore.getState().apply(published(4, { type: "queue", messages: [] }));
+        expect(held()).toEqual([[], []]);
+    });
+
+    it("take nothing into an edit that is closed, as an image pasted late", () => {
+        useStore.getState().openQueueEdit(4, 7, draft);
+        useStore.getState().editQueued(4, 7, null);
+        useStore.getState().editQueued(4, 7, draft);
+        expect(held()).toEqual([[], []]);
     });
 });
 

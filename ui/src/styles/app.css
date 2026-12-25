@@ -5637,6 +5637,49 @@ button.diff-author:focus-visible {
     user-select: text;
 }
 
+/*
+ * In a browser elsewhere: Swarmed was updated, and the page waits for what is unsent. Its button
+ * goes under the words where the screen is too narrow for both.
+ */
+.updated-notice {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    margin: 0 var(--space-6) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-left: 2px solid var(--sky);
+    background: color-mix(in srgb, var(--sky) 12%, transparent);
+    user-select: text;
+}
+
+/* Nothing stands above it there. */
+.session-window .updated-notice {
+    margin-top: var(--space-2);
+}
+
+.updated-notice p {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+/* In the room of a part whose code could not be loaded: what is missing, and Reload. */
+.reload-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    justify-content: center;
+    gap: var(--space-2) var(--space-3);
+    height: 100%;
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: var(--text-sm);
+    text-align: center;
+    cursor: default;
+}
+
 /* What the window says of the user's own stylesheet: a change on disk waiting for a yes, with
    the change under it, or a run that leaves it out. */
 .stylesheet-notice {
@@ -11060,6 +11103,13 @@ button.context-meter:hover {
 .game-mascot canvas {
     width: 320px;
     height: 48px;
+}
+
+/* The room of the strip, its border and padding included. */
+.game-missing {
+    display: grid;
+    align-items: center;
+    min-height: calc(48px + 2 * var(--space-1) + 2px);
 }
 
 .game-panel {

@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { typeOwn, unanswered } from "./questions";
+import type { ReviewComment } from "./review";
+import { draftKey, emptyDraft } from "./reviewing";
+import { type Draft, NO_DRAFT } from "./sending";
+import { sideChatNew } from "./side";
+import { type UnsentPlace, type UnsentState, unsentPlaces } from "./unsent";
+
+const NOTHING: UnsentState = {
+    drafts: {},
+    recalls: {},
+    compactKeeps: {},
+    sideChats: {},
+    halfAnswers: {},
+    queueEdits: {},
+    newTaskDrafts: {},
+    commitDrafts: {},
+    reviews: {},
+    reviewDrafts: {},
+};
+
+const QUESTIONS = [{ question: "Which?", header: "", options: [], multi: false }];
+const ASKED = unanswered(QUESTIONS);
+const typed = (text: string): Draft => ({ ...NO_DRAFT, text });
+const comment: ReviewComment = { path: "a.ts", line: 3, side: "new", code: "x", text: "Why?" };
+const image = { key: "k" } as unknown as Draft["images"][number];
+
+/** Each kind of unsent thing: what holds it, the same emptied, and the place it is in. */
+const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][] = [
+    [
+        "a message",
+        { drafts: { 4: typed("half") } },
+        { drafts: { 4: typed("  \n") } },
+        { kind: "message", sessionId: 4 },
+    ],
+    [
+        "a file in a message box",
+        { drafts: { 4: { ...NO_DRAFT, files: ["/a"] } } },
+        { drafts: { 4: NO_DRAFT } },
+        { kind: "message", sessionId: 4 },
+    ],
+    [
+        "an image in a message box",
+        { drafts: { 4: { ...NO_DRAFT, images: [image] } } },
+        { drafts: { 4: NO_DRAFT } },
+        { kind: "message", sessionId: 4 },
+    ],
+    [
+        "what to keep when compacting",
+        { compactKeeps: { 4: "the plan" } },
+        { compactKeeps: { 4: " " } },
+        { kind: "compact", sessionId: 4 },
+    ],
+    [
+        "a side chat's box",
+        { sideChats: { 4: { ...sideChatNew(1), draft: "why" } } },
+        { sideChats: { 4: sideChatNew(1) } },
+        { kind: "side", sessionId: 4 },
+    ],
+    [
+        "an answer half given",
+        { halfAnswers: { 4: { q1: typeOwn(QUESTIONS, ASKED, "this") } } },
+        { halfAnswers: { 4: { q1: ASKED } } },
+        { kind: "answer", sessionId: 4 },
+    ],
+    [
+        "a waiting message being edited",
+        { queueEdits: { 4: { 7: { draft: typed("next"), opened: typed("next") } } } },
+        { queueEdits: { 4: { 7: { draft: typed(""), opened: typed("next") } } } },
+        { kind: "queued", sessionId: 4 },
+    ],
+    [
+        "a commit message",
+        { commitDrafts: { 9: "fix: it" } },
+        { commitDrafts: { 9: "" } },
+        { kind: "commit", taskId: 9 },
+    ],
+    [
+        "a comment on a line",
+        { reviews: { 9: [comment] } },
+        { reviews: { 9: [] } },
+        { kind: "comments", taskId: 9 },
+    ],
+    [
+        "a task not started",
+        { newTaskDrafts: { shop: typed("Add VAT") } },
+        { newTaskDrafts: { shop: NO_DRAFT } },
+        { kind: "new-task", project: "shop" },
+    ],
+    [
+        "a review of a pull request",
+        { reviewDrafts: { [draftKey("shop", 12)]: { ...emptyDraft("abc"), summary: "Good" } } },
+        { reviewDrafts: { [draftKey("shop", 12)]: emptyDraft("abc") } },
+        { kind: "review", project: "shop" },
+    ],
+];
+
+describe("unsentPlaces", () => {
+    it("finds nothing in a window nobody typed in", () => {
+        expect(unsentPlaces(NOTHING)).toEqual([]);
+    });
+
+    it.each(KINDS)("counts %s, and no longer once it is emptied", (_, held, emptied, place) => {
+        expect(unsentPlaces({ ...NOTHING, ...held })).toEqual([place]);
+        expect(unsentPlaces({ ...NOTHING, ...emptied })).toEqual([]);
+    });
+
+    it("counts what was typed before ↑ only while ↓ can bring it back", () => {
+        const sent = typed("sent before");
+        const browsing = { sent: [sent], at: 0, draft: typed("half"), shown: sent };
+        const at = (box: Draft, now = browsing) =>
+            unsentPlaces({ ...NOTHING, drafts: { 4: box }, recalls: { 4: now } }).map(
+                ({ kind }) => kind,
+            );
+        expect(at(sent)).toEqual(["message", "recalled"]);
+        // Typed over, sent or emptied, nothing brings it back.
+        expect(at(typed("sent before, changed"))).toEqual(["message"]);
+        expect(at(NO_DRAFT)).toEqual([]);
+        // Back in the box, it is the box's.
+        expect(at(typed("half"), { ...browsing, at: -1, shown: typed("half") })).toEqual([
+            "message",
+        ]);
+    });
+
+    it("names every place, whichever session or task it is of", () => {
+        const places = unsentPlaces({
+            ...NOTHING,
+            drafts: { 4: typed("one"), 5: typed("two") },
+            reviews: { 9: [comment] },
+        });
+        expect(places).toEqual([
+            { kind: "message", sessionId: 4 },
+            { kind: "message", sessionId: 5 },
+            { kind: "comments", taskId: 9 },
+        ]);
+    });
+});

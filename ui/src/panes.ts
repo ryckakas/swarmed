@@ -77,6 +77,32 @@ export interface Panes {
     focused: number | null;
 }
 
+/** What says which sessions are on screen, for the page to open again once loaded: ids alone. */
+export function panesWritten({ panes, focused }: Panes): string {
+    return JSON.stringify({ panes, focused });
+}
+
+/** Whether `value` can be a session's id. */
+function isId(value: unknown): value is number {
+    return Number.isSafeInteger(value) && Number(value) > 0;
+}
+
+/**
+ * The panes as `panesWritten` wrote them; none for anything else that was kept there. Whether
+ * the sessions are still there is the tree's to say.
+ */
+export function panesRead(written: string | null): Panes {
+    let said: { panes?: unknown; focused?: unknown } | null;
+    try {
+        said = JSON.parse(written ?? "null");
+    } catch {
+        said = null;
+    }
+    const ids = Array.isArray(said?.panes) ? said.panes.filter(isId) : [];
+    const panes = [...new Set(ids)].slice(0, MOST_PANES);
+    return { panes, focused: panes.find((id) => id === said?.focused) ?? panes[0] ?? null };
+}
+
 /**
  * The panes once sessions `going` leave the centre. A focused one that goes passes the focus to
  * a neighbour: the pane before it, or else the one after; with none left, to none. The same

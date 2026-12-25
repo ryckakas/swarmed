@@ -180,6 +180,19 @@ export interface RemoteLink {
      * (`remote_shell`): read again with each link to its events made.
      */
     onOffersChanged(listener: () => void): Unsubscribe;
+    /**
+     * Calls `listener` once when the Mac serves another UI than the one this page was loaded
+     * with, or no longer says which: looked at with each link to its events made. At once where
+     * that was found already. The page can then only be loaded again (`newerUi.ts`).
+     */
+    onUiChanged(listener: () => void): Unsubscribe;
+    /**
+     * Resolves once every call has been answered, those that wait for one before them too, none
+     * has followed for a moment, and the Mac has just answered. A page loaded again before that
+     * would cut a call off, or be gone altogether where the Mac cannot be reached: it is then
+     * waited for, and with pairing lost this may never resolve.
+     */
+    settled(): Promise<void>;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

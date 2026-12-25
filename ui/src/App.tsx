@@ -30,6 +30,7 @@ import { Sidebar } from "./components/Sidebar";
 import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StylesheetNotice } from "./components/StylesheetNotice";
 import { TaskPanel } from "./components/TaskPanel";
+import { UpdatedNotice } from "./components/UpdatedNotice";
 import { UsageNotice } from "./components/UsageNotice";
 import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
@@ -80,6 +81,7 @@ export function App() {
                 <Problem />
                 <LinkHeld />
                 <StylesheetNotice />
+                <UpdatedNotice />
                 {load === "ready" && <UsageNotice />}
                 {load === "loading" && <Splash />}
                 {load === "ready" && (

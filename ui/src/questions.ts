@@ -153,6 +153,13 @@ export function allAnswered(questions: Question[], asking: Asking): boolean {
     return questions.every((_, at) => isSettled(questions, asking, at));
 }
 
+/** Whether anything was chosen, typed or skipped yet, on any question; moving about is nothing. */
+export function begun(asking: Asking): boolean {
+    return asking.picked.some(
+        (picked) => picked.skipped || picked.chosen.length > 0 || picked.other.trim() !== "",
+    );
+}
+
 /** Whether every question was skipped: the same as skipping them all at once. */
 export function allSkipped(asking: Asking): boolean {
     return asking.picked.length > 0 && asking.picked.every((picked) => picked.skipped);

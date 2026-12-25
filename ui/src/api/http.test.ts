@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ON_THE_MAC } from "./client";
 import {
+    CallsUnderWay,
     createHttpApi,
     openHere,
     overLimit,
@@ -643,5 +644,241 @@ describe("a window elsewhere", () => {
         const tries = asked.length;
         await new Promise((done) => setTimeout(done, 20));
         expect(asked).toHaveLength(tries);
+    });
+});
+
+describe("a Mac that serves another UI", () => {
+    const OWN = "a".repeat(64);
+    const NEWER = "b".repeat(64);
+
+    /** A page linked to a Mac whose listing the test changes, and how often it was told. */
+    async function linked(ui: string | null | undefined) {
+        const listed: Listed = { now: { ...LISTING, ui }, refused: null };
+        const { answer, streams } = changing(listed);
+        const { api } = elsewhere((url, init) =>
+            url === "/api/pair" ? json({ token: "again" }) : answer(url, init),
+        );
+        let told = 0;
+        let links = 0;
+        api.remote?.onUiChanged(() => {
+            told += 1;
+        });
+        await api.remote?.connect();
+        await api.onEventsLagged(() => {
+            links += 1;
+        });
+        await vi.waitFor(() => expect(links).toBe(1));
+        /** The Mac was started again, serving `now`: its events end, and are linked to anew. */
+        const again = async (now: string | null | undefined) => {
+            const before = links;
+            listed.now = { ...LISTING, ui: now };
+            streams.at(-1)?.end();
+            await vi.waitFor(() => expect(links).toBe(before + 1));
+        };
+        const drop = () => streams.at(-1)?.end();
+        return { api, listed, again, drop, told: () => told };
+    }
+
+    it("is told once, never by the first listing nor by one that says the same", async () => {
+        const { again, told } = await linked(OWN);
+        await again(OWN);
+        expect(told()).toBe(0);
+        await again(NEWER);
+        expect(told()).toBe(1);
+        await again(OWN);
+        await again("c".repeat(64));
+        expect(told()).toBe(1);
+    });
+
+    it("is told by a listing that no longer names one, as an older Swarmed's", async () => {
+        const { again, told } = await linked(OWN);
+        await again(undefined);
+        expect(told()).toBe(1);
+    });
+
+    it("is not told of by an older Swarmed that never named one, until one does", async () => {
+        const { again, told } = await linked(undefined);
+        await again(null);
+        expect(told()).toBe(0);
+        await again(OWN);
+        expect(told()).toBe(1);
+    });
+
+    it("is known by the page's own UI still after pairing was lost and won again", async () => {
+        const { api, listed, drop, told } = await linked(OWN);
+        listed.refused = 401;
+        drop();
+        await vi.waitFor(() => expect(api.remote?.paired()).toBe(false));
+        listed.refused = null;
+        listed.now = { ...LISTING, ui: NEWER };
+        expect(told()).toBe(0);
+        await api.remote?.pair("K7PQ3MWX", "Phone");
+        await api.remote?.connect();
+        expect(told()).toBe(1);
+    });
+
+    it("tells one who listens later at once", async () => {
+        const { api, again } = await linked(OWN);
+        await again(NEWER);
+        const later = vi.fn();
+        api.remote?.onUiChanged(later);
+        expect(later).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("the calls under way", () => {
+    it("are settled only once those that wait their turn were answered too", async () => {
+        const answers: (() => void)[] = [];
+        const { api, asked } = elsewhere(
+            serving(
+                () =>
+                    new Promise((done) => {
+                        answers.push(() => done(json(null)));
+                    }),
+            ),
+        );
+        const sends = [api.sessionSend(1, "one"), api.sessionSend(1, "two")];
+        await vi.waitFor(() => expect(answers).toHaveLength(1));
+        const settled = vi.fn();
+        void api.remote?.settled().then(settled);
+        answers[0]?.();
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        await new Promise((done) => setTimeout(done, 150));
+        expect(settled).not.toHaveBeenCalled();
+        answers[1]?.();
+        await Promise.all(sends);
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+        expect(asked.filter(({ url }) => url !== "/api")).toHaveLength(2);
+    });
+
+    /** Long enough for `settled()` to have resolved, were nothing in its way. */
+    const longer = () => new Promise((done) => setTimeout(done, 250));
+
+    /**
+     * A page linked to a Mac whose `GET /api` is answered from then on with what `ask` gives, or
+     * its listing for `null`. A message sent is answered once the test calls what `held` holds.
+     */
+    async function settling(ask: () => Response | Promise<Response> | null) {
+        const { answer, streams } = changing({ now: LISTING, refused: null });
+        const held: (() => void)[] = [];
+        let linked = false;
+        const { api, asked } = elsewhere((url, init) => {
+            if (url === "/api" && linked) {
+                return hanging(init, ask() ?? json(LISTING));
+            }
+            if (url === "/api/call/session_send") {
+                return new Promise((done) => held.push(() => done(json(null))));
+            }
+            return answer(url, init);
+        });
+        let links = 0;
+        await api.onEventsLagged(() => {
+            links += 1;
+        });
+        await vi.waitFor(() => expect(links).toBe(1));
+        linked = true;
+        const settled = vi.fn();
+        const start = () => void api.remote?.settled().then(settled);
+        const linkAgain = () => streams.at(-1)?.end();
+        return { api, asked, held, settled, start, linkAgain };
+    }
+
+    /** `answer`, or a failure as a real `fetch` has once its request is given up. */
+    function hanging(init: RequestInit | undefined, answer: Response | Promise<Response>) {
+        const gone = new Promise<Response>((_, fail) => {
+            init?.signal?.addEventListener("abort", () => fail(new Error("aborted")));
+        });
+        return Promise.race([answer, gone]);
+    }
+
+    it("are not settled while the Mac cannot be reached, and are once it is linked to again", async () => {
+        let down = true;
+        const { settled, start, linkAgain } = await settling(() =>
+            down ? Promise.reject(new TypeError("Failed to fetch")) : null,
+        );
+        start();
+        await longer();
+        expect(settled).not.toHaveBeenCalled();
+        // Linked to again, and it does not answer yet.
+        linkAgain();
+        await longer();
+        expect(settled).not.toHaveBeenCalled();
+        down = false;
+        linkAgain();
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    });
+
+    it("are settled by the Mac linked to again, though the question before it still hangs", async () => {
+        let hangs = true;
+        const { api, held, settled, start, linkAgain } = await settling(() =>
+            hangs ? new Promise(() => undefined) : null,
+        );
+        start();
+        await longer();
+        // It holds up no call: this one reaches the Mac.
+        const sent = api.sessionSend(1, "meanwhile");
+        await vi.waitFor(() => expect(held).toHaveLength(1));
+        held[0]?.();
+        await sent;
+        expect(settled).not.toHaveBeenCalled();
+        hangs = false;
+        linkAgain();
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    });
+
+    it("count one made while the Mac is asked whether it answers", async () => {
+        const answers: (() => void)[] = [];
+        const { api, held, settled, start } = await settling(
+            () => new Promise((done) => answers.push(() => done(json(LISTING)))),
+        );
+        start();
+        await vi.waitFor(() => expect(answers).toHaveLength(1));
+        const sent = api.sessionSend(1, "just now");
+        await vi.waitFor(() => expect(held).toHaveLength(1));
+        answers[0]?.();
+        await longer();
+        expect(settled).not.toHaveBeenCalled();
+        held[0]?.();
+        await sent;
+        // Asked anew once the call was answered.
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        expect(settled).not.toHaveBeenCalled();
+        answers[1]?.();
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+    });
+
+    it("are waited for with nothing running once pairing is lost", async () => {
+        const { api, asked, settled, start } = await settling(() =>
+            json({ error: "revoked" }, 401),
+        );
+        start();
+        await vi.waitFor(() => expect(api.remote?.paired()).toBe(false));
+        const tries = asked.length;
+        await longer();
+        expect(asked).toHaveLength(tries);
+        expect(settled).not.toHaveBeenCalled();
+    });
+
+    it("are settled at once with none, and by one that failed", async () => {
+        const calls = new CallsUnderWay();
+        await calls.settled();
+        calls.run(() => Promise.reject(new Error("gone"))).catch(() => undefined);
+        await calls.settled();
+    });
+
+    it("count one made just after another was answered, as a send of several calls", async () => {
+        const calls = new CallsUnderWay();
+        let second = false;
+        void calls
+            .run(async () => undefined)
+            .then(() => new Promise((done) => setTimeout(done, 20)))
+            .then(() =>
+                calls.run(async () => {
+                    await new Promise((done) => setTimeout(done, 150));
+                    second = true;
+                }),
+            );
+        await calls.settled();
+        expect(second).toBe(true);
     });
 });

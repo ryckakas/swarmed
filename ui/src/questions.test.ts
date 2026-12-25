@@ -4,6 +4,7 @@ import {
     allSkipped,
     answersOf,
     askedSaid,
+    begun,
     cardTakesKey,
     choose,
     commandAnswersOf,
@@ -11,6 +12,7 @@ import {
     isSkipped,
     keyed,
     keyHints,
+    moveRow,
     QUESTION_TOOL,
     questionsOf,
     SKIP_KEY,
@@ -273,5 +275,25 @@ describe("cardTakesKey", () => {
         expect(cardTakesKey("s", true)).toBe(true);
         expect(cardTakesKey("Enter", false)).toBe(true);
         expect(cardTakesKey(" ", false)).toBe(true);
+    });
+});
+
+describe("begun", () => {
+    const asked = [
+        { question: "Which?", header: "", options: [{ label: "A", description: "" }], multi: true },
+    ];
+    const fresh = unanswered(asked);
+
+    it("is so once something is chosen, typed or skipped", () => {
+        expect(begun(choose(asked, fresh, 0))).toBe(true);
+        expect(begun(typeOwn(asked, fresh, "mine"))).toBe(true);
+        expect(begun(skip(asked, fresh))).toBe(true);
+    });
+
+    it("is not so by moving about, nor once what was given is taken back", () => {
+        expect(begun(fresh)).toBe(false);
+        expect(begun(moveRow(asked, fresh, 1))).toBe(false);
+        expect(begun(typeOwn(asked, typeOwn(asked, fresh, "mine"), " "))).toBe(false);
+        expect(begun(choose(asked, choose(asked, fresh, 0), 0))).toBe(false);
     });
 });

@@ -1,6 +1,6 @@
 import { typedCode } from "../remoteAccess";
 import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
-import { AWAY } from "./http";
+import { AWAY, CallsUnderWay } from "./http";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
@@ -8,7 +8,8 @@ import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } f
 // paired with the Mac, and what the Mac does not serve over the network is refused as it is
 // there; with `?remote=pair`, that window is not paired yet and asks for the code first; with
 // `?remote=shell`, it is paired with a Mac that serves terminals and the task's browser too
-// (`remote_shell`), so they are live there.
+// (`remote_shell`), so they are live there. `update ui`, sent in a session there, has the Mac
+// serve a newer UI a moment after the turn ends, as an update of Swarmed does (`MockUi`).
 
 /** The port the sample listens on: the core's default for `remote_port`. */
 export const SAMPLE_REMOTE_PORT = 24_287;
@@ -215,6 +216,34 @@ export class MockPairing {
     }
 }
 
+/** What has the sample's Mac serve a newer UI, typed in any session (`MockUi`). */
+export const UPDATE_WORD = "update ui";
+
+/** The UI the sample's Mac serves: the open page's, until an update brings a newer one. */
+export class MockUi {
+    private newer = false;
+    private readonly listeners = new Set<() => void>();
+
+    /** Swarmed was updated on the Mac: the page open elsewhere hears of it once. */
+    update() {
+        this.newer = true;
+        for (const listener of this.listeners) {
+            listener();
+        }
+        this.listeners.clear();
+    }
+
+    /** `RemoteLink.onUiChanged`: at once where it was updated already. */
+    onChanged(listener: () => void): () => void {
+        if (this.newer) {
+            listener();
+            return () => undefined;
+        }
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
+    }
+}
+
 /** Remote access's commands on the sample: where it listens, a code, and the devices. */
 export function pairingApi(
     pairing: MockPairing,
@@ -337,16 +366,21 @@ const OWN = new Set(["version", "openLink"]);
  * `?remote=pair` to start unpaired, or `?remote=shell` for a Mac that serves terminals and the
  * task's browser too): `remote` is set, what the Mac does not serve over the network is refused
  * with the words a window elsewhere says, and what only the Mac's own window does answers as it
- * does there (`AWAY`). Otherwise the sample as it is.
+ * does there (`AWAY`). Its Mac serves the UI of `ui`. Otherwise the sample as it is.
  */
-export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
+export function asRemote(api: Api, search: string, pairing: MockPairing, ui: MockUi): Api {
     const asked = new URLSearchParams(search).get("remote");
     if (asked === null) {
         return api;
     }
     const shell = asked === "shell";
     const served = shell ? [...SERVED, ...SHELL] : SERVED;
-    const remote = sampleLink(pairing, asked !== "pair", served);
+    const calls = new CallsUnderWay();
+    const remote: RemoteLink = {
+        ...sampleLink(pairing, asked !== "pair", served),
+        onUiChanged: (listener) => ui.onChanged(listener),
+        settled: () => calls.settled(),
+    };
     const away: Partial<Record<string, unknown>> = AWAY;
     const entries = Object.entries(api).map(([method, call]): [string, unknown] => {
         if (method in away) {
@@ -355,8 +389,12 @@ export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
         if (SHELL_HEARD.has(method)) {
             return [method, shell ? call : nothingHeard];
         }
-        if (OWN.has(method) || HEARD.has(method) || served.includes(commandOf(method))) {
+        if (OWN.has(method) || HEARD.has(method)) {
             return [method, call];
+        }
+        if (served.includes(commandOf(method))) {
+            const answer = call as (...args: unknown[]) => Promise<unknown>;
+            return [method, (...args: unknown[]) => calls.run(() => answer(...args))];
         }
         return [method, () => Promise.reject(ON_THE_MAC)];
     });
@@ -367,7 +405,11 @@ export function asRemote(api: Api, search: string, pairing: MockPairing): Api {
  * The sample's link to the Mac, which serves `served`: paired from the start unless asked not
  * to be. What it serves never changes, so it never tells of offers changed.
  */
-function sampleLink(pairing: MockPairing, paired: boolean, served: readonly string[]): RemoteLink {
+function sampleLink(
+    pairing: MockPairing,
+    paired: boolean,
+    served: readonly string[],
+): Omit<RemoteLink, "onUiChanged" | "settled"> {
     let holds = paired;
     const listeners = new Set<(paired: boolean) => void>();
     return {

@@ -2,6 +2,7 @@ import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "r
 import { api } from "../api";
 import type { RemoteLink } from "../api/client";
 import icon from "../assets/icon.jpg";
+import { followNewerUi } from "../newerUi";
 import { deviceNameGuess, pairCodeIn, typedCode } from "../remoteAccess";
 
 /** How the window elsewhere stands with the Mac. */
@@ -13,8 +14,9 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
  * serves, and the pairing screen again if the Mac refuses its token, as once it was revoked.
  * When what the Mac serves changes, as once terminals and the task's browser were turned on or
  * off there, the window is drawn again with what it serves now; what the store holds, such as
- * drafts, stays. A `#pair=` code in the address is taken out of it as the window opens, paired
- * or not, so that it is kept in neither the address bar nor the history.
+ * drafts, stays. When the Mac has a newer UI, the page loads itself again (`newerUi.ts`). A
+ * `#pair=` code in the address is taken out of it as the window opens, paired or not, so that it
+ * is kept in neither the address bar nor the history.
  */
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
@@ -48,6 +50,8 @@ function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
             current = false;
         };
     }, [link, standing]);
+    // Only a page that shows the window: the pairing screen's own code is typed in seconds.
+    useEffect(() => (standing === "paired" ? followNewerUi(link) : undefined), [link, standing]);
     const offers = useOffersVersion(link);
     if (standing === "paired") {
         // What shows on the Mac alone, and what is inert, is read as the window is drawn.

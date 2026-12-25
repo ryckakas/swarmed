@@ -1,9 +1,10 @@
 import type { AgentEvent, SessionEvent } from "./api/types";
-import { questionsOf, SKIPPED } from "./questions";
+import { type Asking, questionsOf, SKIPPED } from "./questions";
 import { type Item, PLAN_TOOL, toItems } from "./transcript";
 
-// Which request the shortcuts answer, and whether plan feedback still belongs to it. Pure,
-// so the same pending-request rules govern display, delivery and tests.
+// Which request the shortcuts answer, and whether plan feedback and half-given answers still
+// belong to one that waits. Pure, so the same pending-request rules govern display, delivery and
+// tests.
 
 /** A request a shortcut answers, and what the agent is told if the answer is no. */
 export interface ShortcutRequest {
@@ -48,6 +49,67 @@ export function revisionsAfter(
     const kept = { ...revisions };
     delete kept[id];
     return kept;
+}
+
+/** The answers half given in each session, by its id and then by the request they answer. */
+export type HalfAnswers = Record<number, Record<string, Asking>>;
+
+/** The requests of a transcript that still wait for the user: an agent's, and a command's. */
+function requestsWaiting(events: AgentEvent[]): Set<string> {
+    const waiting = new Set<string>();
+    for (const item of toItems(events)) {
+        if (item.kind === "permission" || (item.kind === "asked" && item.said === null)) {
+            waiting.add(item.requestId);
+        }
+    }
+    return waiting;
+}
+
+/**
+ * The half-given answers once session `id`'s transcript reads `events`: those whose request no
+ * longer waits go, however it was answered. `undefined`, a transcript not read, says nothing of
+ * its requests and drops nothing: each new link to the events forgets the transcripts, and an
+ * answer half given outlasts that.
+ */
+export function answersWaiting(
+    answers: HalfAnswers,
+    id: number,
+    events: AgentEvent[] | undefined,
+): HalfAnswers {
+    const held = answers[id];
+    if (held === undefined || events === undefined) {
+        return answers;
+    }
+    const waiting = requestsWaiting(events);
+    const kept = Object.entries(held).filter(([requestId]) => waiting.has(requestId));
+    if (kept.length === Object.keys(held).length) {
+        return answers;
+    }
+    const { [id]: _gone, ...others } = answers;
+    return kept.length === 0 ? others : { ...others, [id]: Object.fromEntries(kept) };
+}
+
+/** The half-given answers after a session event, which may have settled the request of one. */
+export function answersAfter(
+    answers: HalfAnswers,
+    events: AgentEvent[] | undefined,
+    published: SessionEvent,
+): HalfAnswers {
+    const id = published.session_id;
+    if (answers[id] === undefined || events === undefined) {
+        return answers;
+    }
+    return answersWaiting(answers, id, [...events, published.event]);
+}
+
+/** `answers` with where session `id`'s user is among the questions of `requestId`. */
+export function answerHeld(
+    answers: HalfAnswers,
+    id: number,
+    requestId: string,
+    asking: Asking,
+): HalfAnswers {
+    return { ...answers, [id]: { ...answers[id], [requestId]: asking } };
 }
 
 /**
