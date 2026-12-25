@@ -45,18 +45,36 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 The phone app's dependencies are pinned as strictly as the crates and the npm packages. A Gradle
 plugin is a program that runs on every computer that builds the app, so this covers plugins too.
 
-- **Versions are exact**, and all in `phone/android/gradle/libs.versions.toml`.
+- **Versions are exact.** All versions of libraries and plugins are in
+  `phone/android/gradle/libs.versions.toml`. The Android SDK's are in `app/build.gradle.kts`, and
+  Gradle's own is in `gradle/wrapper/gradle-wrapper.properties`.
 - **Every file Gradle downloads is held to a SHA-256:** libraries and plugins in
   `gradle/verification-metadata.xml`, Gradle itself in `gradle/wrapper/gradle-wrapper.properties`.
   One that differs, or is not listed, fails the build.
-- **After any change of a version**, `pnpm phone:checksums` writes the first of the two anew. It
-  goes into the same commit.
+- **After a library or a plugin changed its version**, `pnpm phone:checksums` writes the first of
+  the two anew. It goes into the same commit. Each run downloads everything again, and after several
+  on one day Maven Central refuses more for about a day.
 - **Dependabot's pull request needs that by hand.** It opens one a month for all of Gradle, and
-  [cannot renew checksums](https://github.com/dependabot/dependabot-core/issues/1996). So it fails
-  until someone has run the command on its branch and pushed the result.
+  [cannot renew these checksums](https://github.com/dependabot/dependabot-core/issues/1996). So it
+  fails until someone has run the command on its branch and pushed the result.
+- **Gradle itself** is moved by Dependabot, its checksum included. By hand its own `wrapper` task
+  does it, with the SHA-256 of the `-bin` zip from
+  [Gradle's list](https://gradle.org/release-checksums/). Run it twice: the first run changes the
+  version, the second has the new version write the wrapper's jar and scripts.
+
+  ```sh
+  phone/gradle.sh wrapper --gradle-version <version> --gradle-distribution-sha256-sum <sha256>
+  ```
+
+- **Builds ask Google's mirror of Maven Central first**, then Maven Central itself, which answers
+  429 (too many requests) to addresses that many computers share, as CI's runners do.
+  `pnpm phone:checksums` never asks the mirror: a checksum is taken from what was just downloaded,
+  so the first host asked would decide what is trusted. This way the two hosts check each other, and
+  a file that differs between them fails the build.
 - **Read the diff of the checksums before you push it.** A new version brings a new checksum. A
   checksum that changes while its version does not is a warning sign: someone replaced a file that
-  was already published. Do not renew it away. Find out why first.
+  was already published. `pnpm phone:checksums` names each one and fails. Do not renew it away. Find
+  out why first.
 - **Kotlin stays at the newest version CodeQL reads**
   ([its list](https://github.com/github/codeql/blob/main/docs/codeql/reusables/supported-versions-compilers.rst)),
   also when a newer one is out: with that one the app would not be scanned. **detekt moves with

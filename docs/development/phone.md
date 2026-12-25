@@ -6,8 +6,8 @@ Swarmed's own app for a phone, Android first. It is not released: what people wh
 is in [phone/README.md](../../phone/README.md). These are the rules a change to it keeps to.
 
 How to build, check and install it is in
-[Building, running and checking](commands.md#the-phone-app). The bar for Kotlin, and how Gradle is
-pinned, is in [Lints, dependencies and CI](lints-and-ci.md#kotlin).
+[Building, running and checking](commands.md#the-phone-app). In "Lints, dependencies and CI" are
+[the bar for Kotlin](lints-and-ci.md#kotlin) and [how Gradle is pinned](lints-and-ci.md#gradle).
 
 ## Folders
 
