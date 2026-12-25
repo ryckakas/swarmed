@@ -66,6 +66,7 @@ import {
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi, pasteSamplePicture } from "./mockImages";
 import { issuesApi } from "./mockIssues";
+import { LOSE, MockLink } from "./mockLink";
 import { LINK_WORDS, MockLinks, type SampleLink } from "./mockLinks";
 import { memoriesApi } from "./mockMemories";
 import { mentionsApi, messageFor } from "./mockMentions";
@@ -624,6 +625,11 @@ import type {
 //   it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
 //   and refuses any other code in the Mac's words. `update ui` in any of them updates the
 //   Mac under the open page.
+// - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
+//   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
+//   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
+//   seconds, once its turn ended; after `lose answer` the next thing pressed reaches the Mac, its
+//   answer does not come, and the link is lost with it; after `lose press` it never gets there.
 // - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
 //   screen as small as a phone's; look at them at 412 px. They open on Waiting: storefront's
 //   "Fix the redirect loop after login" waits with a permission request, on its card and in its
@@ -3497,6 +3503,7 @@ class MockAgent {
     readonly links = new MockLinks();
     /** The UI the Mac serves to a browser elsewhere, which `update ui` makes newer. */
     readonly ui = new MockUi();
+    readonly link = new MockLink();
     /** The tasks' `commit` and `push` hooks (`mockPublishHooks.ts`). */
     readonly publishHooks = new MockPublishHooks({
         projects: () => this.projects,
@@ -4391,6 +4398,9 @@ class MockAgent {
             fill: () => this.played(id, mockFill(this.configure(id, {}).compact_window)),
             wake: () => this.played(id, mockWake(`wake-${this.nextId++}`, done)),
             ...Object.fromEntries(
+                Object.keys(LOSE).map((word) => [word, () => this.loseLink(id, word, done)]),
+            ),
+            ...Object.fromEntries(
                 Object.entries(LINK_WORDS).map(([word, link]) => [
                     word,
                     () => this.handLink(id, link, done),
@@ -4442,6 +4452,13 @@ class MockAgent {
         this.later(id, { type: "text", text: said }, "working");
         this.later(id, done, "idle");
         setTimeout(() => this.ui.update(), PACE * 8);
+    }
+
+    /** Has the link of a window elsewhere lost a moment after the turn ends (`mockLink.ts`). */
+    private loseLink(id: number, word: string, done: AgentEvent) {
+        this.later(id, { type: "text", text: LOSE[word]?.said ?? "" }, "working");
+        this.later(id, done, "idle");
+        setTimeout(() => this.link.lose(word), PACE * 3);
     }
 
     /**
@@ -6828,5 +6845,5 @@ export function createMockApi(search = ""): Api {
         onMenu: async () => () => undefined,
         ...windowsApi(),
     };
-    return asRemote(sample, search, pairing, agent.ui);
+    return asRemote(sample, search, pairing, agent);
 }
