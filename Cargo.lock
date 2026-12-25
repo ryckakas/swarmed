@@ -5994,6 +5994,7 @@ dependencies = [
 name = "swarmed-protocol"
 version = "0.4.40"
 dependencies = [
+ "data-encoding",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

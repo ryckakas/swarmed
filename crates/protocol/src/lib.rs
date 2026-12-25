@@ -22,6 +22,9 @@
 //!   app forget all it holds of that host.
 //! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
 //!   stranger gets no connection at all, and so learns nothing of the host.
+//! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
+//!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
+//!   others while a code waits. `pairing.rs` has what the two say.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed.
 //! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is
@@ -32,13 +35,18 @@
 //!   is what a phone or a host out there says. It goes when its number does.
 
 mod close;
+mod code;
 mod first;
 pub mod frame;
 mod numbers;
+mod pairing;
+mod shown;
 
 pub use close::CloseCode;
-pub use first::{Answer, Hello, Unreadable, Welcome};
+pub use code::{BadCode, PairingCode};
+pub use first::{Answer, Hello, Numbers, Unreadable, Welcome};
 pub use numbers::{Older, SPOKEN, older, picked};
+pub use pairing::{Claim, PairingWord};
 
 /// The name a phone asks a host's connection for, and the only one the host answers to.
 ///

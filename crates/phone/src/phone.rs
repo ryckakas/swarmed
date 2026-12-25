@@ -156,7 +156,8 @@ impl Phone {
         match hello {
             Hello::Welcome(welcome) => self.answer(connection, to_host, welcome).await,
             Hello::NotPaired => Err(ReachError::NotPaired),
-            Hello::TryAgain => Err(ReachError::TryAgain),
+            // A phone whose pairing still waits for the user's yes is not in yet.
+            Hello::Pair(_) | Hello::TryAgain => Err(ReachError::TryAgain),
         }
     }
 
