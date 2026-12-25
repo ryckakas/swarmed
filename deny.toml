@@ -2,6 +2,16 @@
 
 [graph]
 all-features = true
+# The platforms Swarmed is built for: macOS and Linux, and Android for the phone app's own crate.
+# What a dependency brings for Windows or a browser alone is in Cargo.lock, but never built.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
 
 [advisories]
 yanked = "deny"
@@ -42,8 +52,8 @@ crate = "jpeg-encoder"
 allow = ["IJG"]
 
 # ghostty-vt-sys's build script downloads libghostty-vt, on Linux through ureq with rustls. That
-# brings in rustls's cryptography and certificate checks, under ISC, and the root certificates it
-# trusts, under CDLA-Permissive-2.0, a permissive licence for data. They run in the build script
+# brings in one of rustls's two sets of cryptography, under ISC, and a list of root certificates
+# under CDLA-Permissive-2.0, a permissive licence for data. These three run in the build script
 # alone, on Linux alone, and are never linked into anything that ships; allowed for these crates
 # rather than for any.
 [[licenses.exceptions]]
@@ -55,6 +65,17 @@ crate = "aws-lc-sys"
 allow = ["ISC"]
 
 [[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
+# iroh, which reaches the phone app, brings rustls into what ships: its other set of cryptography
+# and its certificate checks, under ISC, and the root certificates it trusts a relay by, under
+# CDLA-Permissive-2.0. Both are permissive; allowed for these crates rather than for any.
+[[licenses.exceptions]]
+crate = "ring"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
 crate = "rustls-webpki"
 allow = ["ISC"]
 
@@ -63,20 +84,35 @@ crate = "untrusted"
 allow = ["ISC"]
 
 [[licenses.exceptions]]
-crate = "webpki-root-certs"
-allow = ["CDLA-Permissive-2.0"]
-
-[[licenses.exceptions]]
 crate = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
+
+# A macro iroh's error types are written with, under BSD-2-Clause, a permissive licence like MIT's.
+# It runs as the crates that use it compile; allowed for that one crate rather than for any.
+[[licenses.exceptions]]
+crate = "spez"
+allow = ["BSD-2-Clause"]
 
 [bans]
 # A second copy of a crate costs compile time and binary size, so it has to be chosen.
 multiple-versions = "deny"
 wildcards = "deny"
+# A dev-dependency named by its path alone is one publishing drops: swarmed-serve's tests take the
+# phone's side so, which is never published.
+allow-wildcard-paths = true
 # Tauri and its build tooling bring their own duplicates, which cannot be chosen away here. Every
 # other dependency is still checked.
 skip-tree = [{ crate = "tauri" }, { crate = "tauri-build" }]
+skip = [
+    { crate = "lru@0.18", reason = "iroh's DNS resolver; iroh-relay takes 0.19" },
+    { crate = "rand@0.8", reason = "oauth2, through rmcp's sign-in; iroh takes 0.10" },
+]
+deny = [
+    { crate = "portmapper", reason = "it asks the router to open a port, which Swarmed never does" },
+    { crate = "tracing-subscriber", wrappers = [
+        "iroh-relay",
+    ], reason = "nothing may print what iroh logs, the host ID and addresses among it; iroh's relay has it for its own program, and only the tests build that part" },
+]
 
 [sources]
 unknown-registry = "deny"

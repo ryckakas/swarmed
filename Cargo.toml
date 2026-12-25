@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/cli", "crates/core", "crates/dictation", "crates/serve"]
+members = [
+    "crates/app",
+    "crates/cli",
+    "crates/core",
+    "crates/dictation",
+    "crates/phone",
+    "crates/protocol",
+    "crates/serve",
+]
 
 [workspace.package]
 version = "0.4.40"
@@ -22,6 +30,11 @@ swarmed-core = { path = "crates/core", version = "=0.4.40" }
 # either, so a `swarmed` from crates.io must build with the server it was released with and no
 # other. release-prep.sh moves it.
 swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
+# What a host and the phone app say to each other (#857), which the server speaks on one side and
+# `crates/phone` on the other. Exactly this version, as swarmed-core: it makes no promise about its
+# API either, so a `swarmed` from crates.io must build with the one it was released with and no
+# other. What must stay readable is what crosses, which its recorded examples hold.
+swarmed-protocol = { path = "crates/protocol", version = "=0.4.40" }
 anyhow = "1.0.104"
 # For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
 # `async_trait` (`trackers/tokens.rs`).
@@ -65,6 +78,17 @@ flate2 = "1.1.11"
 # The emulator's pictures, written as JPEG for the Device pane (`devices/pane.rs`). Pure Rust, no
 # dependencies; its IJG licence is allowed for it alone in `deny.toml`.
 jpeg-encoder = "0.7.1"
+# How the phone app reaches a host from any network (#857): QUIC between two keys, directly or
+# through a relay that sees no contents. The server runs one end, `crates/phone` the other.
+# - Pinned exactly, and moved by hand: a new major version does not talk to an older one, so the
+#   phone app stops until a new one is installed, and the relays promise to serve only the latest
+#   release. Every move is a change of its own, with what iroh does by default read again.
+# - Its default features are left out, each for a reason. `portmapper` asks the router to open a
+#   port, which Swarmed never does (`deny.toml` bans the crate). `metrics` counts what passes, and
+#   Swarmed counts nothing. `fast-apple-datapath` sends through private calls of macOS.
+# - `tls-ring-ml-kem` is its default key exchange, so that what a relay records today cannot be
+#   read by a quantum computer later. It brings rustls, for iroh alone.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
 # Local times: the command line reads the times and durations a snooze or a schedule is given
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
 jiff = "1.0.3"
@@ -76,8 +100,8 @@ pulldown-cmark = { version = "0.13.6", default-features = false, features = ["ht
 # dependencies.
 qrcode = { version = "0.15.0", default-features = false }
 # The MCP client that reads Linear's and Jira's issues from their official servers, signed in
-# with OAuth (`trackers.rs`). Over the same reqwest and the system's TLS as the updater: no
-# rustls, no ISC-licensed crates.
+# with OAuth (`trackers.rs`). Over the same reqwest and the system's TLS as the updater: rustls is
+# in the build for iroh alone.
 rmcp = { version = "3.14.0", default-features = false, features = [
     "auth",
     "client",
@@ -105,8 +129,8 @@ serde_json = "1.0.157"
 tauri = "2.12.7"
 tauri-build = "2.7.6"
 tauri-plugin-dialog = "2.8.4"
-# Without `zip`, which is for Windows. With the system's TLS rather than rustls: the certificates
-# macOS trusts, and no ISC-licensed crates.
+# Without `zip`, which is for Windows. With the system's TLS, and so the certificates macOS trusts,
+# rather than rustls, which is in the build for iroh alone.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = [
     "native-tls",
     "system-proxy",

@@ -1,0 +1,31 @@
+[package]
+name = "swarmed-phone"
+description = "The phone app's side of Swarmed: reaching a host over iroh"
+# Built into the phone app, and used by the server's tests: nothing on crates.io depends on it.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# For tests alone, and never on by default: the phone trusts any certificate a relay shows, as the
+# one on 127.0.0.1 signs its own, and binds to loopback only, so that no test leaves the machine.
+# It weakens the relay's TLS, never the proof of who the host is, which is iroh's own.
+loopback = ["iroh/test-utils"]
+
+[dependencies]
+swarmed-protocol = { workspace = true }
+iroh = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

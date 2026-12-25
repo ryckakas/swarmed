@@ -15,17 +15,25 @@ workspace = true
 
 [dependencies]
 swarmed-core = { workspace = true }
+swarmed-protocol = { workspace = true }
 bytes = { workspace = true }
 flate2 = { workspace = true }
 getrandom = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
+iroh = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros"] }
 
 [dev-dependencies]
+# The phone's side, which the tests dial this server with. It is never published, so it is named by
+# its path alone: publishing drops a dev-dependency without a version.
+swarmed-phone = { path = "../phone", features = ["loopback"] }
+# A relay on 127.0.0.1 (`iroh::test_utils`), so that no test reaches a real one. Never use iroh's
+# `N0` preset beside it: with this feature it points at n0's staging servers.
+iroh = { workspace = true, features = ["test-utils"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
