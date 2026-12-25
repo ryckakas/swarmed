@@ -85,7 +85,7 @@ Swarmed then updates itself: it installs a new version when you quit, or from Ab
 (Settings → About turns that off). Running the install script again updates it too.
 
 `cargo install swarmed` builds the command alone, which is how to get it outside macOS. On Linux
-that needs Zig 0.17: see [Building from source](docs/architecture.md#building-from-source).
+that needs Zig 0.17: see [Building from source](docs/development/commands.md#building-from-source).
 
 Swarmed is not signed with an Apple Developer ID yet. Installed with Homebrew or downloaded by
 hand, macOS stops it the first time it opens: allow it under System Settings → Privacy & Security
@@ -118,7 +118,9 @@ written from the files below, which can also be read here:
 - [Coding agents](docs/coding-agents.md): adding agents, MCP servers, skills, and the tools
   Swarmed gives them
 - [The `swarmed` command](docs/command.md)
-- [Architecture and development](docs/architecture.md): how it is built, and building it
+- [Architecture](docs/architecture.md): how it is built
+- [Development](docs/development/commands.md): building, running and checking it, and beside that
+  page the rules for each area of the code
 - [Security](SECURITY.md): what Swarmed keeps, what it hands on, and reporting a vulnerability
 - [Changelog](CHANGELOG.md): what changed in each release
 

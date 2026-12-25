@@ -137,7 +137,8 @@ fn cut_short() -> ! {
 }
 
 /// Whether the window's files were built into this command: a root page with something in it,
-/// not the empty one a build without the UI is given to compile (AGENTS.md).
+/// not the empty one a build without the UI is given to compile
+/// (`docs/development/commands.md`).
 fn has_ui() -> bool {
     FILES
         .iter()

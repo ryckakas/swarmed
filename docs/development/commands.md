@@ -1,0 +1,93 @@
+# Building, running and checking
+
+[← Back to README](../../README.md)
+
+Every command of the repository is written down here and nowhere else.
+
+## Building from source
+
+Needs Rust, which rustup installs at the version `rust-toolchain.toml` pins, and Node with
+Corepack, which brings pnpm. On Linux it also needs Zig 0.17 on the `PATH`: the core keeps
+terminals' screens in libghostty-vt, Ghostty's terminal library, and Ghostty publishes no prebuilt
+one for Linux, so there it is built from its source. Either way the first build downloads it; to
+build offline, set `GHOSTTY_RELEASE_DIR` to a directory holding the release's files.
+
+```sh
+corepack enable && pnpm install # once
+pnpm build                      # type check, then the UI into ui/dist
+cargo run -p swarmed -- --help  # the command
+pnpm app:build                  # Swarmed.app, in target/release/bundle/macos
+pnpm app:install                # the same, copied into /Applications
+pnpm app:dmg                    # a disk image of it, for handing on
+```
+
+What a release ships is built by `scripts/build-release.sh`: see
+[RELEASING.md](../../RELEASING.md).
+
+**`ui/dist` comes first.** The app crate and the command embed it when they compile (the command
+through `crates/cli/build.rs`, for `swarmed serve`), so before `cargo clippy` or `cargo test` on
+the whole workspace run `pnpm build` once, or stand in for it:
+
+```sh
+mkdir -p ui/dist && touch ui/dist/index.html
+```
+
+A command built with that empty page counts as built without the window's files: its `swarmed
+serve` refuses to start. So does one built from a repository whose path is not UTF-8, which the
+build warns of:
+`The window's files are not built into swarmed, so swarmed serve serves nothing: <path> is not UTF-8.`
+
+## Running it while you work
+
+```sh
+pnpm dev                        # the UI alone in a browser, on sample data
+pnpm app                        # the desktop app (tauri dev)
+```
+
+`SWARMED_FAKE_AGENT=1` has every session run a scripted agent instead of a real one. How to check
+a change to the UI with `pnpm dev` is in [The UI](ui.md#checking-a-change).
+
+## Checks
+
+CI runs these (`.github/workflows/ci.yml`), and a branch passes them locally before it is pushed:
+
+```sh
+cargo fmt --all -- --check      # formatting: rustfmt.toml
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
+cargo deny check                # advisories, licenses, duplicates: deny.toml
+cargo shear                     # dependencies nothing uses
+typos                           # spelling: _typos.toml
+taplo fmt --check               # TOML formatting: .taplo.toml
+zizmor .github                  # workflow security
+actionlint                      # workflows, and shellcheck on their run: blocks
+shellcheck install.sh scripts/*.sh
+gitleaks git --redact           # secrets, in the whole history: .gitleaksignore
+
+pnpm lint                       # Biome, format and lint: biome.json
+pnpm typecheck                  # tsc, strict: tsconfig.json
+pnpm complexity                 # bonsai-lint over ui/src
+pnpm test                       # Vitest
+pnpm build
+```
+
+- **Clippy and the tests run on macOS and on Linux**, so code must compile on both.
+- **An advisory fails no run.** One is published against crates already locked, so `cargo deny
+  check` can report one your change did not bring.
+- **A made-up secret in a test** is marked `gitleaks:allow` on its line; one already in the history
+  is listed by its fingerprint in `.gitleaksignore`.
+- **CodeQL** (`codeql.yml`) also scans `main` in every language the repository has, and a pull
+  request in the languages whose files it changes.
+
+What the lints ask of the code, and how CI is kept, is in
+[Lints, dependencies and CI](lints-and-ci.md).
+
+## Tests
+
+The core's integration tests are one binary (`crates/core/tests/integration/main.rs` says why): a
+new file goes in there as a module, never beside it. One file's tests run with:
+
+```sh
+cargo test -p swarmed-core --test integration <file>::
+```

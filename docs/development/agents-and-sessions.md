@@ -1,0 +1,64 @@
+# Agents, their sessions and their tools
+
+[← Back to README](../../README.md)
+
+How a session runs is in [Architecture](../architecture.md#sessions). These are the rules a change
+to agents, sessions, roles or Swarmed's own tools keeps to.
+
+## Speaking to agents
+
+- **Claude Code is one agent of several.** Agents sit behind `AgentBackend` (`agent/`). Never
+  assume for ACP agents what only Claude Code has (allow rules, appended instructions, its
+  config). `agent/claude.rs` alone knows Claude Code's JSON shapes, and tolerates unknown
+  messages.
+- **What Swarmed reads of an agent's own files** is one `OwnConfig` per agent
+  (`own_config.rs`); how it speaks is detected from what it says (`agent/acp.rs`), never looked
+  up by id. Claude Code's are read from the session's account's directory (`ClaudeDirs`,
+  `accounts.rs`); only what no session asks for reads the main account's.
+- **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
+  Code takes it as its system prompt, an ACP agent with its first message after each start.
+- **A `UserMessage` is what the user typed** (`send_text` in `sessions.rs`). What Swarmed adds
+  for the agent (an earlier conversation after a fork or rewind, terminal output, a skill's
+  text, a change of role or parent) goes to the agent only.
+- **Whatever Swarmed starts** (hooks, stacks, the status command, agents) gets the `PATH` of the
+  user's shell (`shellenv.rs`).
+- **Sub-agents are only events** (`AgentEvent::Sub`, read in `subagents.ts`): no table or row
+  holds one. ACP agents' are shown the same way (`agent/acp/children.rs`).
+- **A rewind deletes nothing** (`rewind.rs`): whatever hands a conversation on (forks, carried
+  text, the cloud, `said_in`) reads `rewind::counted`; costs, search and the event list read
+  everything.
+
+## Tools and what they may do
+
+- **Few tools, general ones** (`toolserver.rs`): every tool's description is sent to every agent
+  in every session. Widen a tool there is before adding one. There is no browser tool of
+  Swarmed's: agents drive a task's Chrome with their own Playwright or Chrome DevTools MCP,
+  pointed at it (`browser/agents.rs`); `show_browser` only opens the pane.
+- **Configuration through `configure` alone, in three kinds** (`configure.rs`): done at once,
+  proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
+  propose. Out of reach: what widens what an agent may do or spend, what acts by itself (sending
+  messages, stopping agents: `continue_after_limit`, the put-away rules), and what holds secrets.
+  The exceptions: a schedule or a watch sends by itself, and a repository's secret holds a value,
+  but each is only proposed and made on the user's yes; a secret's value is typed into the card
+  by the user and never passes through the agent's words (`secrets.rs`). An environment's
+  variable values are never told to an agent, only their names. `ENVIRONMENT_GUIDE` stays true
+  as hooks and their variables change.
+- **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
+  tools, `start_task` and `show_browser` are asked about; a session with a role uses its session
+  tools unasked, but for a start in plan mode, a reopen too (`roles::uses_unasked`).
+
+## Sessions that work together
+
+- **Who may reach, start, close and reopen whom is checked in one place:** `Reach` and
+  `in_reach` in `peers.rs` (what `@` lists is what `read_session` can read; from a chat every
+  open session, and a repository's sessions may write to a chat but never list or read one),
+  `may_start` and `room_for_another` (`Settings::max_workers`), `peer_close`, `peer_reopen`, and
+  `parents.rs`. A new way to start or reach a session goes through them. A plain message never
+  starts a closed one: only an explicit reopen (`send_message` with `reopen`), by the session it
+  works for and whose agent started it, does.
+- **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` and the
+  dictionary's `ROLES_FOR` (`wording.ts`) hold the same roles and table, and tests keep them
+  together: change all three. Only the user sets a role.
+- **Agents keep to the task's branch.** Every agent is told it already works in an isolated
+  worktree, to make no other branch, worktree or clone, and to start a task for work that needs
+  one (`publish::worktree_instructions`). `docs/coding-agents.md` has to agree.

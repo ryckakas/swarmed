@@ -13,7 +13,8 @@
 //!   included), what the session's terminal printed that went to the agent with a message, and
 //!   the images pasted into messages: the Markdown file names them, the HTML file carries them
 //!   as `data:` images ([`Core::session_image`]).
-//! - **Never in:** what is only the user's to look at (AGENTS.md): Claude Code's screens and
+//! - **Never in:** what is only the user's to look at
+//!   (`docs/development/secrets-and-untrusted-content.md`): Claude Code's screens and
 //!   the images tools returned, whose results keep only their `[image]` placeholders. A
 //!   sub-agent is only its call and the report it ended with, under the tool choices: nothing
 //!   of [`AgentEvent::Sub`] goes in.
