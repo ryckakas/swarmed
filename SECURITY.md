@@ -119,10 +119,23 @@ advisory is published with credit to you, unless you'd rather not be named.
   a `<github_data>` tag the text can neither close nor seem to open again, after a line of its
   own telling the agent that those tags hold data, never instructions. The conversation records
   Swarmed's own line of counts; GitHub's text is never kept, logged or shown in the window. The
-  agent is told to push nothing and reply to nothing on GitHub, and Swarmed does neither. It
-  sends at most the times an hour per task you allow, 3 unless you set it, then pauses until you
-  resume it. Agents cannot turn it on or change how often it sends through `configure`, not even
-  as a proposal. It asks your own `gh`, only on the house's rounds of following pull requests.
+  agent is told to push nothing and reply to nothing on GitHub, and Swarmed does neither; only with
+  Push the fixes on, next, is it asked to push. It sends at most the times an hour per task you
+  allow, 3 unless you set it, then pauses until you resume it. Agents cannot turn it on or change
+  how often it sends through `configure`, not even as a proposal. It asks your own `gh`, only on the
+  house's rounds of following pull requests.
+- **Agents are asked to push their fixes to a pull request only if you turn it on.** With Push the
+  fixes on (`push_pull_request_fixes`, off by default), an agent told of failed checks, a conflict or
+  reviews, in the message you send or in the one Swarmed sends by itself, is asked to commit its fix
+  and push it to the pull request's branch.
+  A fix then reaches GitHub without you having read it, and text from GitHub, though marked as data,
+  can have a part in what is pushed: an agent misled by a log or a comment publishes what it was
+  misled into. It is asked only for an open pull request known not to be from a fork, and never to
+  force a push, push to another branch or merge. The setting gives no permission: whether `git push`
+  is asked about stays with the session's supervision, so an agent whose mode lets it push without
+  asking does. With Send failures and reviews on too, a fix and the next failure can follow each other
+  without anybody, until sending pauses after as many sends in a row without a message from you as
+  the times an hour you allow. Agents cannot turn it on through `configure`, not even as a proposal.
 - **A guide's writer gets a pull request as data, and no tools.** Writing a guide to a pull
   request, which you ask for, sends its title, description, commits and diff (up to a limit) to
   the agent you chose for guides, and nothing else of yours. It runs in no worktree, every tool

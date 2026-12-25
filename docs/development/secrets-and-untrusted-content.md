@@ -71,7 +71,8 @@ untrue updates it. These are the rules that keep the promises.
   in the window, never in a view or a frame. Nothing may make the window fetch an address: it
   loads images only from `data:` addresses (`session_image`, `Markdown.tsx`, `issueHtml.ts`). A
   review or comment is told by who, never what; with `fix_pull_requests` on, its text goes to the
-  agent alone, inside `<github_data>` tags (`pull_fixes.rs`).
+  agent alone, inside `<github_data>` tags (`pull_fixes.rs`). With `push_pull_request_fixes` on
+  too, that agent is asked to push what it makes of it, so neither is ever within an agent's reach.
 - **A custom layout or `terminal.json` holds values, never structure** (`layouts.rs`,
   `termconfig.rs`): agents save a layout at once only because it can hide or move nothing.
 - **The user's stylesheet can hide anything** (`stylesheet.rs`): nothing of an agent's reaches
