@@ -328,10 +328,10 @@ jobs:
           # The history, for the merge base the pull request's changes are counted from.
           fetch-depth: 0
 
-      # What the app is made of: its folder, its Rust in two crates that are still to come, what
-      # pins their dependencies and Rust itself, and the job. git does the matching, so a file
-      # moved out of one of them counts too. main is always built, and is where a change to
-      # package.json's `phone:` commands alone is first run.
+      # What the app is made of: its folder, its Rust in two crates, what pins their dependencies
+      # and Rust itself, and the job. git does the matching, so a file moved out of one of them
+      # counts too. main is always built, and is where a change to package.json's `phone:` commands
+      # alone is first run.
       - name: Pick whether the phone app can have changed
         id: pick
         env:
