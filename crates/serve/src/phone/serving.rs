@@ -2,8 +2,8 @@
 //! in, and closes everything at the end.
 //!
 //! - **The task never waits for one caller.** Each is met in a task of its own (`meeting.rs`), and
-//!   so is each check, which asks the store: a call that waits to be taken costs memory, and could
-//!   then wait for a store that is busy.
+//!   the checks, which ask the store, have one too: a call that waits to be taken costs memory, and
+//!   could then wait for a store that is busy.
 //! - **A connection begins at a relay.** A phone knows the host by its ID and its relays, so that
 //!   is where it calls. A call straight to the port is dropped without an answer: whoever finds
 //!   the port learns nothing from calling it. Direct paths open later, inside the connection.
@@ -11,10 +11,14 @@
 //!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that is no
 //!   longer paired is closed with "not paired", and with "try again" when that cannot be told, as
 //!   while the host key the endpoint is open with is not in its file.
+//! - **One check at a time** ([`one_at_a_time`]). Of two side by side, the one that read the store
+//!   first could be the last to act on it, and a phone paired in between would have no places until
+//!   the next one.
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming, IncomingAddr};
@@ -23,9 +27,9 @@ use swarmed_core::{Core, DEVICES_CHANGED, PhoneConnection, PhoneHostKey, Session
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{oneshot, watch};
-use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::{Interval, MissedTickBehavior, timeout};
+use tokio::sync::{Notify, oneshot, watch};
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
+use tokio::time::{MissedTickBehavior, timeout};
 
 use super::endpoint::Limits;
 use super::phones::{Phone, Phones, close};
@@ -71,15 +75,21 @@ impl Serving {
             phones: Phones::new(&ways.limits),
             limits: ways.limits,
         });
-        let mut checks = tokio::time::interval(ways.limits.check_every);
-        checks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
         let mut at_work = JoinSet::new();
         at_work.spawn(relay::follow(endpoint.home_relay_status(), says));
+        let check_wanted = Arc::new(Notify::new());
+        let checked = Arc::clone(&host);
+        let checks = at_work.spawn(one_at_a_time(
+            ways.limits.check_every,
+            Arc::clone(&check_wanted),
+            move || check(Arc::clone(&checked)),
+        ));
         let open = Open {
             endpoint,
             host,
             events,
+            check_wanted,
             checks,
             at_work,
         };
@@ -122,7 +132,9 @@ struct Open {
     endpoint: Endpoint,
     host: Arc<Host>,
     events: Receiver<SessionEvent>,
-    checks: Interval,
+    /// Told when something came in that asks for a check before the next one is due.
+    check_wanted: Arc<Notify>,
+    checks: AbortHandle,
     /// The callers being met, the phones that are in, the checks, and the watch on the relay.
     at_work: JoinSet<()>,
 }
@@ -144,7 +156,7 @@ impl Open {
 
     fn go_on(&mut self, next: Next) {
         match next {
-            Next::Check => drop(self.at_work.spawn(check(Arc::clone(&self.host)))),
+            Next::Check => self.check_wanted.notify_one(),
             Next::Take(incoming) => self.take(*incoming),
             Next::Nothing => {}
         }
@@ -159,7 +171,6 @@ impl Open {
             biased;
             _ = stopped => None,
             event = self.events.recv() => after(&event),
-            _ = self.checks.tick() => Some(Next::Check),
             Some(_) = self.at_work.join_next() => Some(Next::Nothing),
             call = self.endpoint.accept() => call.map(|incoming| Next::Take(Box::new(incoming))),
         }
@@ -185,6 +196,8 @@ impl Open {
 
     /// Tells every phone why, and gives the port back.
     async fn close(mut self) {
+        // What one that still runs has read is older than what the last one will.
+        self.checks.abort();
         check(Arc::clone(&self.host)).await;
         self.host.phones.end_all(CloseCode::Going);
         self.at_work.shutdown().await;
@@ -205,6 +218,24 @@ fn after(event: &Result<SessionEvent, RecvError>) -> Option<Next> {
 
 fn devices_changed(event: &AgentEvent) -> bool {
     matches!(event, AgentEvent::ConfigChanged { kind } if kind == DEVICES_CHANGED)
+}
+
+/// Runs `check` at once, `every` so often, and whenever one is `wanted`, but never two side by side.
+/// However often one was asked for while another ran, one more comes after it.
+async fn one_at_a_time<F: Future<Output = ()>>(
+    every: Duration,
+    wanted: Arc<Notify>,
+    check: impl Fn() -> F,
+) {
+    let mut due = tokio::time::interval(every);
+    due.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = due.tick() => {}
+            () = wanted.notified() => {}
+        }
+        check().await;
+    }
 }
 
 /// Looks up every phone that is in, and ends the connection of each that may no longer be. Also
@@ -244,4 +275,52 @@ fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Connect
         Some((phone.connection, why))
     });
     ends.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::Semaphore;
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+    use super::*;
+
+    /// A check that says when it starts, and ends once it is let.
+    async fn slow(starts: UnboundedSender<()>, ends: Arc<Semaphore>) {
+        starts.send(()).expect("is heard");
+        ends.acquire().await.expect("is let").forget();
+    }
+
+    /// Whether another check starts, once every task has done all it can. For the test's one
+    /// thread, which runs whatever is ready each time this gives way.
+    async fn starts_another(started: &mut UnboundedReceiver<()>) -> bool {
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        started.try_recv().is_ok()
+    }
+
+    #[tokio::test]
+    async fn checks_never_run_side_by_side_and_what_came_in_meanwhile_gets_one_more() {
+        let wanted = Arc::new(Notify::new());
+        let ends = Arc::new(Semaphore::new(0));
+        let (starts, mut started) = unbounded_channel();
+        let let_go = Arc::clone(&ends);
+        let check = move || slow(starts.clone(), Arc::clone(&let_go));
+        // None is due again while the test runs.
+        let hour = Duration::from_secs(3600);
+        let mut checks = JoinSet::new();
+        checks.spawn(one_at_a_time(hour, Arc::clone(&wanted), check));
+        assert!(starts_another(&mut started).await, "the first, at once");
+
+        wanted.notify_one();
+        assert!(!starts_another(&mut started).await, "beside the first");
+        wanted.notify_one();
+        assert!(!starts_another(&mut started).await, "beside the first");
+        ends.add_permits(1);
+        assert!(starts_another(&mut started).await, "for both");
+        ends.add_permits(1);
+        assert!(!starts_another(&mut started).await, "for nothing");
+        wanted.notify_one();
+        assert!(starts_another(&mut started).await, "for one more");
+    }
 }
