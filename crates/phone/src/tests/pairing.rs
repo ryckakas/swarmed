@@ -4,12 +4,11 @@
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, SecretKey};
 use swarmed_protocol::{Answer, Claim, CloseCode, Hello, Numbers, PairingCode, PairingWord, frame};
-use tokio::task::JoinSet;
 use tokio::time::{Duration, sleep, timeout};
 
 use super::{
-    APP, Ending, PATIENCE, Relay, call, closed_with, ending_of, endpoint_on, found_at, framed,
-    hello, reaches, relay, welcome, welcomes,
+    APP, Ending, PATIENCE, Relay, call, closed_with, connection, ending_of, endpoint_on,
+    first_through, found_at, framed, hello, reaches, relay, welcome, welcomes,
 };
 use crate::call::Limits;
 use crate::{
@@ -199,28 +198,6 @@ async fn refuses(endpoint: &Endpoint) {
 async fn refuses_all(endpoint: &Endpoint) {
     while !endpoint.is_closed() {
         refuses(endpoint).await;
-    }
-}
-
-/// The connection of the next call that a phone goes through with.
-///
-/// A phone's first message is longer than one packet. When the host refuses the call by the first
-/// packet, the second now and then looks like another call, which nobody goes through with. So
-/// this takes calls side by side, as the real host does.
-async fn connection(endpoint: &Endpoint) -> Connection {
-    let connection = timeout(PATIENCE, first_through(endpoint)).await;
-    connection.expect("the phone calls")
-}
-
-async fn first_through(endpoint: &Endpoint) -> Connection {
-    let mut handshakes = JoinSet::new();
-    loop {
-        tokio::select! {
-            incoming = call(endpoint) => {
-                handshakes.spawn(incoming.into_future());
-            }
-            Some(Ok(Ok(connection))) = handshakes.join_next() => return connection,
-        }
     }
 }
 
@@ -629,7 +606,6 @@ async fn versions_that_do_not_fit_leave_the_code_usable() {
 #[tokio::test]
 async fn nobody_is_waited_for_without_end() {
     let quick = Limits {
-        connect: Duration::from_secs(1),
         yes: Duration::from_millis(1500),
         ..limits()
     };

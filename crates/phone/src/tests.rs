@@ -16,6 +16,7 @@ use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, Welcome, frame};
 use tokio::runtime::Runtime;
+use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_stream::StreamExt;
 
@@ -127,10 +128,31 @@ async fn call(endpoint: &Endpoint) -> Incoming {
     }
 }
 
+/// The connection of the next call that a phone goes through with.
+///
+/// A phone's first message is longer than one packet. When the host refuses the call by the first
+/// packet, the second now and then looks like another call, which nobody goes through with. So
+/// this takes calls side by side, as the real host does.
+async fn connection(endpoint: &Endpoint) -> Connection {
+    let connection = timeout(PATIENCE, first_through(endpoint)).await;
+    connection.expect("the phone calls")
+}
+
+async fn first_through(endpoint: &Endpoint) -> Connection {
+    let mut handshakes = JoinSet::new();
+    loop {
+        tokio::select! {
+            incoming = call(endpoint) => {
+                handshakes.spawn(incoming.into_future());
+            }
+            Some(Ok(Ok(connection))) = handshakes.join_next() => return connection,
+        }
+    }
+}
+
 /// Takes one phone and does with it as told.
 async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
-    let incoming = call(endpoint).await;
-    let connection = incoming.await.expect("the phone's handshake");
+    let connection = connection(endpoint).await;
     let ending = ending_of(&connection);
     let (answer, to_phone) = match does {
         Does::Says(bytes) => {
@@ -210,12 +232,13 @@ async fn reaches(
 
 /// A new phone reaches for a new host that does as told.
 async fn met(does: Does) -> Met {
+    met_by(phone(), does).await
+}
+
+/// `phone` reaches for a new host that does as told.
+async fn met_by(phone: Phone, does: Does) -> Met {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
-    let phone = phone().with_limits(Limits {
-        word: Duration::from_secs(1),
-        ..Limits::default()
-    });
     let (reached, seen) = reaches(&phone, &host, &endpoint, does).await;
     Met {
         reached,
@@ -288,13 +311,21 @@ async fn what_the_phone_does_not_understand_is_try_again() {
 
 #[tokio::test]
 async fn a_host_that_says_nothing_is_not_waited_for_without_end() {
+    let hasty = || {
+        phone().with_limits(Limits {
+            word: Duration::from_secs(1),
+            ..Limits::default()
+        })
+    };
     let (nothing, half) = tokio::join!(
-        refused(Does::Nothing),
+        met_by(hasty(), Does::Nothing),
         // The length of a hello, and never the hello.
-        refused(Does::Says(b"\0\0\0\x40".to_vec())),
+        met_by(hasty(), Does::Says(b"\0\0\0\x40".to_vec())),
     );
-    assert_eq!(nothing, ReachError::NotReached(Unreached::Silent));
-    assert_eq!(half, ReachError::NotReached(Unreached::Silent));
+    for met in [nothing, half] {
+        let error = met.reached.expect_err("the host said nothing");
+        assert_eq!(error, ReachError::NotReached(Unreached::Silent));
+    }
 }
 
 #[tokio::test]
