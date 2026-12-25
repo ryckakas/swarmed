@@ -325,6 +325,24 @@ fn while_it_is_off_nothing_of_it_is_read() {
     assert!(core.phone_endpoint_wanted().is_err());
 }
 
+/// As for browsers: nobody can say that the user has it on.
+#[test]
+fn settings_that_cannot_be_read_are_off() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.arrive().expect("arrives");
+    set(&core, true, true);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let file = fx.paths.settings();
+    let kept = std::fs::read(&file).expect("reads");
+
+    std::fs::write(&file, [0xff, 0xfe]).expect("writes");
+    assert!(core.settings().is_err());
+    assert!(!core.phone_endpoint_wanted().expect("is no error"));
+    std::fs::write(&file, &kept).expect("puts it back");
+    assert!(core.phone_endpoint_wanted().expect("asks"));
+}
+
 #[test]
 fn the_phone_app_is_shown_while_it_is_on_or_paired_and_to_nobody_else() {
     let fx = fixture();

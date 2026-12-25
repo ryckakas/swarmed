@@ -41,6 +41,8 @@ fn cases() -> Vec<Case> {
     guest.pair(&PhoneKey::generate());
     let broken = all_on();
     broken.store_readable(false);
+    let unset = all_on();
+    unset.settings_readable(false);
     vec![
         Case {
             what: "the phone app is off",
@@ -70,6 +72,11 @@ fn cases() -> Vec<Case> {
             what: "the store cannot be read",
             host: broken,
             mend: |host| host.store_readable(true),
+        },
+        Case {
+            what: "the settings cannot be read",
+            host: unset,
+            mend: |host| host.settings_readable(true),
         },
     ]
 }
@@ -149,26 +156,86 @@ async fn nothing_is_sent_and_no_port_opens_while_any_one_thing_is_missing() {
     }
 }
 
+/// What closes a way in that is open, and what opens it again.
+struct Turn {
+    what: &'static str,
+    off: fn(&World),
+    on: fn(&World),
+}
+
+const TURNS: [Turn; 3] = [
+    Turn {
+        what: "the phone app",
+        off: |host| host.set(true, false),
+        on: |host| host.set(true, true),
+    },
+    Turn {
+        what: "remote access",
+        off: |host| host.set(false, true),
+        on: |host| host.set(true, true),
+    },
+    Turn {
+        what: "settings that cannot be read",
+        off: |host| host.settings_readable(false),
+        on: |host| host.settings_readable(true),
+    },
+];
+
 #[tokio::test(flavor = "multi_thread")]
-async fn turned_off_again_it_gives_its_port_back() {
+async fn turned_off_again_it_gives_its_port_back_and_turned_on_it_takes_it() {
     let host = all_on();
     let relay = StandIn::new().await;
     let port = free_port();
     let _running = host.follow(at(&relay, port));
-    until("its port to open", || (!port_is_free(port)).then_some(())).await;
-    host.set(true, false);
-    until("its port to be free", || port_is_free(port).then_some(())).await;
-    host.stands(|now| *now == PhoneConnection::Off).await;
+    opens(port, "at first").await;
+    for turn in TURNS {
+        (turn.off)(&host);
+        closes(port, turn.what).await;
+        host.stands(|now| *now == PhoneConnection::Off).await;
+        (turn.on)(&host);
+        opens(port, turn.what).await;
+    }
 }
 
-/// An answer that cannot be read closes nothing: the store may only be busy.
+/// A Swarmed keeps house for as long as it runs, so the house is lost only with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn once_its_swarmed_has_gone_its_port_is_free_for_the_next_one() {
+    let host = all_on();
+    let next = Arc::new(core_on(&host.paths));
+    next.arrive().expect("arrives");
+    assert!(!next.house_here());
+    let relay = StandIn::new().await;
+    let port = free_port();
+    let running = host.follow(at(&relay, port));
+    opens(port, "at first").await;
+
+    let World { core, .. } = host;
+    drop(core);
+    closes(port, "its Swarmed").await;
+    until("its loop to end", || running.has_ended().then_some(())).await;
+    next.arrive().expect("arrives");
+    assert!(next.house_here());
+    assert!(next.phone_endpoint_wanted().expect("asks"));
+}
+
+async fn opens(port: u16, what: &str) {
+    let open = || (!port_is_free(port)).then_some(());
+    until(&format!("its port to open: {what}"), open).await;
+}
+
+async fn closes(port: u16, what: &str) {
+    let free = || port_is_free(port).then_some(());
+    until(&format!("its port to be free: {what}"), free).await;
+}
+
+/// A store that cannot be read closes nothing: it may only be busy.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_one_stays_open_while_it_cannot_be_told_whether_it_is_wanted() {
     let host = all_on();
     let relay = StandIn::new().await;
     let port = free_port();
     let _running = host.follow(at(&relay, port));
-    until("its port to open", || (!port_is_free(port)).then_some(())).await;
+    opens(port, "at first").await;
     host.store_readable(false);
     assert!(host.core.phone_endpoint_wanted().is_err());
     let looked = Instant::now() + LOOK_EVERY + Duration::from_millis(500);

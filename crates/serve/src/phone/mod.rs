@@ -7,9 +7,10 @@
 //!   the same looks ([`next_look`]) and each with a problem of its own: a port another program
 //!   holds stops no phone, and an endpoint that cannot open no browser.
 //! - **Opened only on a clear yes.** At each look the core is asked ([`look`]). A yes opens the
-//!   endpoint, a no closes it. Where that cannot be told, one that is open stays, since a store
-//!   that is busy for a moment is no reason to cut phones off, and one that is closed stays
-//!   closed. Another host key, or other relays, close it and open it again.
+//!   endpoint, a no closes it, and settings that cannot be read are a no. Where the store or the
+//!   host key cannot be read, one that is open stays, since a store that is busy for a moment is
+//!   no reason to cut phones off, and one that is closed stays closed. Another host key, or other
+//!   relays, close it and open it again.
 //! - **Opened in one place** (`endpoint.rs`), which turns off what iroh does by itself and
 //!   Swarmed never asked for. What a test needs otherwise is in [`Ways`], which nothing outside
 //!   this crate can name.
@@ -63,7 +64,7 @@ enum Look {
     Closed,
     /// The host key cannot be used: why.
     HostKey(String),
-    /// It cannot be told: why.
+    /// The store cannot be read, so it cannot be told: why.
     Unclear(String),
 }
 

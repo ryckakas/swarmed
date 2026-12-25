@@ -54,6 +54,13 @@ impl Assets for Ui {
 /// A task that ends once this is dropped.
 pub(super) struct Running(JoinHandle<()>);
 
+impl Running {
+    /// Whether it has ended by itself.
+    pub(super) fn has_ended(&self) -> bool {
+        self.0.is_finished()
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         self.0.abort();
@@ -132,6 +139,18 @@ impl World {
         store
             .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
             .expect("renames");
+    }
+
+    /// Makes the settings no text, or puts them back as they were.
+    pub(super) fn settings_readable(&self, readable: bool) {
+        let settings = self.paths.settings();
+        let kept = settings.with_extension("kept");
+        if readable {
+            std::fs::rename(kept, settings).expect("puts them back");
+        } else {
+            std::fs::copy(&settings, kept).expect("keeps them");
+            std::fs::write(settings, [0xff, 0xfe]).expect("writes");
+        }
     }
 
     /// The host's ID, by which callers find it.

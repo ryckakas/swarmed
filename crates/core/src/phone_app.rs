@@ -8,8 +8,9 @@
 //!   it to everyone later is one change there.
 //! - **On is not yet connected.** [`Core::phone_endpoint_wanted`] is the one decision to open the
 //!   endpoint, which connects out and listens beyond Tailscale: both settings on, this process
-//!   keeping house (`presence.rs`), and at least one phone paired. What cannot be read is an
-//!   error there and never a yes, so that nothing opens on a guess.
+//!   keeping house (`presence.rs`), and at least one phone paired. Settings that cannot be read
+//!   are off, as they are for browsers. A host key or a store that cannot be read is an error and
+//!   never a yes, so that nothing opens on a guess.
 //! - **A phone is known by its key and by nothing else.** The connection proves it, so there is
 //!   no token, and [`Core::phone_app`] finds the phone by it, as [`Core::paired_device`] finds a
 //!   browser by its token. The two never meet: a key is no token and a token no key, so neither
@@ -54,7 +55,7 @@ use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
 use crate::pairing::{DeviceKind, PairedDevice, hashed, hex, name_kept, random_bytes, seen_due};
 use crate::store::Store;
-use crate::{Core, lock};
+use crate::{Core, Settings, lock};
 
 /// How many bytes the host key has, and a phone's public key.
 pub const KEY_BYTES: usize = 32;
@@ -394,15 +395,16 @@ impl Core {
     ///
     /// Only while the user has both `remote_access` and `remote_phone` on, this process keeps
     /// house and at least one phone is paired. While any of the first three is not so, neither
-    /// the host key nor the store is read. An error is no yes: an endpoint that is not open
-    /// stays closed.
+    /// the host key nor the store is read. Settings that cannot be read are no, since nobody can
+    /// say that the user has them on. An error is for the host key and the store alone, and is
+    /// no yes: an endpoint that is not open stays closed.
     // #858: or while a pairing code waits, which a phone not yet paired answers.
     pub fn phone_endpoint_wanted(&self) -> Result<bool> {
         if !self.house_here() {
             return Ok(false);
         }
-        let settings = self.settings()?;
-        if !(settings.remote_access && settings.remote_phone) {
+        let on = |settings: Settings| settings.remote_access && settings.remote_phone;
+        if !self.settings().is_ok_and(on) {
             return Ok(false);
         }
         let Some(host) = self.phone_host_key()? else {
