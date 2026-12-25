@@ -17,10 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
-- **Screens made for a phone.** A paired browser on a narrow screen now opens on a list of your
-  tasks and their sessions, and shows a conversation over the whole screen: read it as it goes,
-  answer a permission request or a question right above the message box, send, queue and take back
-  messages. Everything is large enough for a thumb, and Back closes what is on top. The whole window
+- **Answer your agents from one list on your phone.** The phone screens open on **Waiting**: a card
+  for each session that needs you, where you allow, refuse or answer without opening it, then the
+  sessions that stopped with an error and the replies you have not read. Nothing on it moves by
+  itself, so no button slips under your thumb: what is answered stays where it is, and what is new
+  joins at the end. In a conversation, a line leads straight to the next session that waits. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Screens made for a phone.** A paired browser on a narrow screen now shows a list of your tasks
+  and their sessions in place of the window, and a conversation over the whole screen: read it as it
+  goes, answer a permission request or a question right above the message box, send, queue and take
+  back messages. Everything is large enough for a thumb, and Back closes what is on top. The whole window
   is still there, under the three dots, and leads back from the foot of its sidebar. See
   [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It

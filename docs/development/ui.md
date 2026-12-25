@@ -58,11 +58,26 @@ all there is, at any width.
   `scrollSpot.ts`): a reply being written does not pull the conversation back.
 - **A tab is an entry in `TABS`** (`phone/tabs.tsx`): the first is home, and the bar is there with a
   single one, so that nothing moves as others join. Its id is kept over a load of the page and never
-  changes; a page that finds none of that name opens home.
+  changes; a page that finds none of that name opens home. One with something that needs the user
+  counts it with `needYou`, a number laid over its icon.
+- **Nothing on the Waiting tab moves by itself** (`phone/waiting.ts`), so that no button comes under
+  a finger on its way to another. An entry keeps its place and its height (`roomsFor`) whatever
+  becomes of its session or of what is read of it, and what begins to wait joins at the end. What
+  is put on a card later fits in that height or scrolls in it, and comes and goes without moving
+  the buttons: the number of requests and what else is open lie in the card's head.
+- **The list is laid out anew only where no finger can be on its way**: as the tab is shown, as the
+  page comes back into view, as "1 new" is pressed, and while nothing is on it. Not as a new link
+  brings what happened while the page was away: that can be as long after it came back as the page
+  takes to notice a dead link (`SILENCE` in `api/http.ts`), and someone may be reading the first
+  card by then. It joins under "New".
+- **A card's body is the conversation's `Dock`**, given only what is answered on a card
+  (`cardShows`); what a card does not have, it names. A new kind of request is put on one side or
+  the other there. Where a card's events come from is `useAsked`'s alone.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,
-  and neither is going from one conversation straight to another.
+  and neither is going from one conversation straight to another, as `NextStrip` does: what comes up
+  by itself close to a request, as that strip does, stands in `SafePresses` too.
 - **What holds for every screen is said in one place**, `Top` (`phone/Top.tsx`), above them all and
   in the flow: a line that something failed or waits, or a mark of which host this is.
 - **A choice is a `Sheet`** (`phone/Sheet.tsx`), from the bottom; a question that waits for an

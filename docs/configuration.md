@@ -1785,21 +1785,33 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 A narrow paired browser shows screens made for a phone in place of the window: one at most 640 px
 wide, or any phone, however it is held. They come with the page, and nothing is installed.
 
+- **Waiting** is where they open: a card for each session that needs an answer, then those that
+  stopped with an error, then the replies you have not read. The number on its tab says how many need
+  an answer. Snoozed sessions are left out until they wake.
+  - **A card** shows what the agent asks, and takes the answer: a permission, its questions, or a new
+    site for the task's browser. A plan is read and approved in its conversation, where the card
+    leads, and an interactive helper is answered in its terminal. A card of a session that failed
+    says how it stopped. Press a card's title to open the conversation.
+  - **Nothing on the list moves by itself while it is open.** An answered card keeps its place and
+    says so, and shows there what the session asks next. What else begins to wait joins at the end,
+    under **New**, and **1 new** at the top puts the list in order. It is in order again, without
+    what is answered, as you come back to the tab or to the page.
 - **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
   tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
   tasks and how many sessions are closed. Under a session's name it says in words what it does,
   waits for or left running. Press a name to fold what is under it, or a session to open it.
 - **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
   a question, stands above the message box, with a way to the others when several wait. In its first
-  moment it takes no press, so that one meant for something else never answers it.
+  moment it takes no press, so that one meant for something else never answers it. While another
+  session waits, a line above names it and leads straight to its conversation.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
 - **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
-  conversation. From the list it leaves the page.
+  conversation, whichever others you went on to from it. From the list it leaves the page.
 
 What the phone screens do not have yet is in the full window, at any width: **Open the full
-window**, under the three dots beside Tasks, shows it, and **Phone screens**, at the foot of its
+window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of its
 sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
