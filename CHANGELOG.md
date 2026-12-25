@@ -32,10 +32,10 @@ notice adds its line under Unreleased.
   your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
-- **The download is bigger.** Swarmed now carries the code by which a phone app will reach it from
-  any network. The app is not released and cannot be paired yet, and this code is off: it connects
-  to nothing and listens on nothing. [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what
-  it will do once it is turned on.
+- **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
+  reach it from any network. The app is not released and cannot be paired yet, and this code is off:
+  it connects to nothing and listens on nothing.
+  [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it will do once it is turned on.
 
 ### Fixed
 
