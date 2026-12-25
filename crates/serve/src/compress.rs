@@ -9,17 +9,19 @@
 //! - **An answer is compressed each time and never kept:** the next one is another, and what it
 //!   holds is the user's.
 //! - **A file of the UI is compressed once and kept, but its copy belongs to exact bytes, never
-//!   to a path alone.** `Assets::get` can give another `index.html` at every read: in the app,
-//!   Tauri puts new nonces into it each time. In a development build any file can change on the
-//!   disk. A copy found by its path alone would go on being sent in place of what is read now.
-//!   So the file is still read at each request, and its copy is handed out only when it was made
-//!   from bytes of the same SHA-256; else it is made anew and replaces the old one.
+//!   to a path alone.** The file is still read at each request, and its copy is handed out only
+//!   when it was made from bytes of the same SHA-256; else it is made anew and replaces the old
+//!   one. The same path can give other bytes: in a development build a file changes on the disk,
+//!   and in the app, at every read, Tauri puts a new nonce into a root page that holds an inline
+//!   style. A copy found by its path alone would go on being sent in place of what is read now.
 //! - **At most [`COPIES_KEPT`] paths have a copy, and one more starts them over.** The app
 //!   answers any path it does not have with its root page, typed by the path asked for: `/x1.js`,
-//!   `/x2.js` and so on each come as `text/javascript`, with nonces of their own. The UI's files
-//!   need no token, so anyone who reaches the server could have it keep a copy for every path
-//!   they think of, until its memory is full. Starting over costs the UI's few files one more
-//!   compressing, and nothing has to be kept of which copy was used last.
+//!   `/x2.js` and so on each come as `text/javascript`. The UI's files need no token, so anyone
+//!   who reaches the server could have it keep a copy for every path they think of, until its
+//!   memory is full. Starting over costs the UI's few files one more compressing, and nothing
+//!   has to be kept of which copy was used last.
+//! - **For the root page, both are guards for later:** as built it is about 500 bytes, under
+//!   [`WORTH_FROM`], and holds no inline style, so it goes plain and has no copy until it grows.
 //! - **Off the threads that serve.** Hashing and compressing run on a blocking thread, and the
 //!   lock on the copies is held for neither, so that a large file holds up no other. Two
 //!   requests that come before the first copy is there may both make it: one of the two is kept.
@@ -42,12 +44,7 @@ const WORTH_FROM: usize = 1024;
 const COPIES_KEPT: usize = 64;
 
 /// The types that shrink, beside every `text/`.
-const SHRINKING: [&str; 4] = [
-    "application/json",
-    "application/javascript",
-    "image/svg+xml",
-    "application/wasm",
-];
+const SHRINKING: [&str; 3] = ["application/json", "image/svg+xml", "application/wasm"];
 
 /// Whether `length` bytes of the type `mime` are worth compressing: enough of them, and of a
 /// type that shrinks. Fonts, pictures and sound are compressed already, and what an unknown type
@@ -171,7 +168,6 @@ mod tests {
             "Text/Plain ; charset=utf-8",
             "application/json",
             "Application/JSON; charset=utf-8",
-            "application/javascript",
             "image/svg+xml",
             "application/wasm",
         ] {

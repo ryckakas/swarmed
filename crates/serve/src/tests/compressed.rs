@@ -27,11 +27,20 @@ fn unpacked(answer: &Answer) -> Vec<u8> {
         "{answer:?}"
     );
     assert_eq!(answer.header("Vary"), Some("Accept-Encoding"));
+    assert_length(answer);
     let mut plain = Vec::new();
     GzDecoder::new(answer.body.as_slice())
         .read_to_end(&mut plain)
         .expect("gzip");
     plain
+}
+
+/// `answer` says the length of the body it came with. The tests' client reads until the
+/// connection closes, so nothing else would notice another.
+#[track_caller]
+fn assert_length(answer: &Answer) {
+    let length = answer.body.len().to_string();
+    assert_eq!(answer.header("Content-Length"), Some(length.as_str()));
 }
 
 /// The UI's files, large enough to be worth compressing, with a font and a small script among
@@ -76,6 +85,7 @@ fn a_file_is_compressed_for_a_request_that_takes_it_and_plain_for_any_other() {
     for plain in &plain {
         assert_eq!(plain.header("Content-Encoding"), None, "{plain:?}");
         assert_eq!(plain.header("Vary"), Some("Accept-Encoding"));
+        assert_length(plain);
         assert_eq!(plain.body, script().as_bytes());
     }
     // However it goes, it is the same file under the same policy.
@@ -198,8 +208,9 @@ fn an_environments_values_are_blank_in_a_compressed_answer_too() {
     assert_eq!(environments["staging"]["env"], json!(valued("")));
 }
 
-/// The UI's files, with another root page at every read, as the app has it: Tauri puts new
-/// nonces into it each time.
+/// The UI's files, with another root page at every read, as the app has it once the page holds
+/// an inline style: Tauri then puts a new nonce into it each time. The page is made larger than
+/// the real one, which is too small to be compressed at all.
 #[derive(Default)]
 struct Renewed {
     read: Mutex<Vec<String>>,
