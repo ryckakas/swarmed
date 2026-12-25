@@ -372,11 +372,12 @@ other's IP addresses.
 **What a relay is trusted with.** It names the key of whoever calls before this Mac can check it,
 and by that alone Swarmed decides whether to take the call. It does for the phones that are paired
 and for revoked ones, and refuses any other before there is a connection. Who gets in is decided
-after that, by the key the phone itself proves.
+after that, by the key the phone itself proves. That has to be the one the relay named, or the
+connection is closed without a word.
 
 **The host ID** is the public half of the key phones know this Mac by. It lets nobody in, and
-Swarmed neither logs nor publishes it: only the relays and your paired phones know it. It is worth
-keeping private all the same. A stranger who has it can call this Mac through a relay, and is
+Swarmed neither logs nor publishes it: only the relays and the phones you paired know it. It is
+worth keeping private all the same. A stranger who has it can call this Mac through a relay, and is
 refused before there is a connection. The refusal tells them that this Mac is there, and nothing
 else: not which version runs, and not its network addresses.
 
@@ -394,11 +395,18 @@ holds the key.
 else: there is no token, and a browser's does not work there. A phone has another key for each host
 it is paired with, so neither a relay nor two hosts can tell by the key that it is the same phone,
 though its IP address may. Swarmed keeps the public half in `swarmed.db`, which lets nobody in who
-reads it. The key is looked up at every connection. A revoked phone is told "not paired", at which
-the app deletes what it holds of this Mac, so Swarmed says it only when it is sure. While it cannot
-read its list of phones, or the host key a phone was paired under is not in its file, it says "try
-again", lets nobody in and ends the connections there are. The phones keep their pairing. Revoked
-phones share a few places, for a few seconds each, apart from the room kept for paired phones.
+reads it. The key is looked up at every connection.
+
+At the words "not paired" the app deletes what it holds of this Mac, so Swarmed says them only to a
+phone that you revoked, and only when it is sure. While it cannot read its list of phones, or the
+host key they were paired under is not in its file, it tells paired phones "try again", lets nobody
+in and ends the connections there are. The phones keep their pairing. One that is neither paired nor
+revoked here, as after an older copy of the data directory was put back, hears "try again" if it is
+connected, and is refused like a stranger after that. Nothing tells it to delete anything.
+
+Strangers and revoked phones share a few places, for a few seconds each at most, apart from the room
+kept for paired phones. While all of these are taken, whoever else calls without room of their own
+is refused without a look.
 
 **What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
 fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
@@ -436,8 +444,9 @@ Anything that breaks one of the promises above is in scope, for example:
   Code's screens and the task's browser and devices among it while `remote_shell` is off), or
   the server for browsers listening beyond this Mac and its Tailscale address.
 - The phone app's way in opening, listening or asking a relay while it is off or no phone is
-  paired, letting in a phone that is not paired or was revoked, doing any of what is left out on
-  purpose, or the host key or the host ID reaching a log.
+  paired, letting in a phone that is not paired or was revoked, telling a stranger more than that
+  this Mac is there, doing any of what is left out on purpose, or the host key or the host ID
+  reaching a log.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
