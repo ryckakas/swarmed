@@ -1861,9 +1861,14 @@ pub(crate) fn session_new(
     Ok(core.session_new(&project, &task, &how.options(agent, role))?)
 }
 
+/// What a session has said and been told; with `waiting`, only what it still waits on.
 #[tauri::command(async)]
-pub(crate) fn session_events(core: CoreState<'_>, id: i64) -> Command<SessionHistory> {
-    Ok(core.session_history(id)?)
+pub(crate) fn session_events(
+    core: CoreState<'_>,
+    id: i64,
+    waiting: Option<bool>,
+) -> Command<SessionHistory> {
+    Ok(core.session_history(id, waiting.unwrap_or(false))?)
 }
 
 /// Starts the session's agent if it is not running, then sends the message.
