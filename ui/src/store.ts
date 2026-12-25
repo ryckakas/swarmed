@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { MAIN_ACCOUNT, usageKey, usagesByKey } from "./accounts";
 import { runSaid, type Starting, startingWith, startingWithout } from "./actionbar";
-import type { Api } from "./api/client";
+import { AnswerLost, type Api, LINK_UP, LinkError, type LinkStanding } from "./api/client";
 import type {
     AccountUsage,
     Action,
@@ -88,6 +88,7 @@ import {
 import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
+import { LinkShown } from "./linkShown";
 import {
     type LinkAsk,
     type LinkedDraft,
@@ -275,6 +276,13 @@ interface State {
      */
     fullWindow: boolean;
     showFullWindow(full: boolean): void;
+    /**
+     * How the link to the Mac stands (`linkShown.ts`), the one thing the phone screens go by to say
+     * that it cannot be reached and to turn off what needs it. Always up in the app's own windows.
+     */
+    link: LinkStanding;
+    /** Tries the link at once, however long it would wait. */
+    retryLink(): void;
     /** The phone screens' tab, by its id (`phone/tabs.tsx`); `null` until one was chosen. */
     phoneTab: string | null;
     showPhoneTab(tab: string): void;
@@ -1076,6 +1084,8 @@ interface State {
      * queue read as a session opens put back a prompt its task's setup had just sent.
      */
     queueAnswer(sessionId: number, answer: Promise<QueuedMessage[]>): Promise<void>;
+    /** Reads what a session's queue holds, once the link is back if it is down. */
+    readQueue(api: Api, sessionId: number): void;
     /**
      * The edits of waiting messages under way (`MessageQueue`), by session and by message. In
      * memory only. One goes once it is finished or left, once its message leaves the queue, and
@@ -1324,25 +1334,40 @@ function takesRead(read: number): boolean {
     return true;
 }
 
-/**
- * Reads the tree, and keeps the answer, or that it could not be read, only if it is newer than
- * any kept (`treeReads`).
- */
+/** Reads the tree, and keeps the answer only if it is newer than any kept (`treeReads`). */
 async function readTree(api: Api, set: (change: (state: State) => Partial<State>) => void) {
     treeReads.asked += 1;
     const read = treeReads.asked;
-    let change: (state: State) => Partial<State>;
+    let projects: Project[];
     try {
-        const projects = await api.overview();
-        // A session that is gone, with its task or repository, cannot stay in the centre.
-        change = (state) => readAgain(state, projects);
+        projects = await api.overview();
     } catch (error) {
-        change = () => ({ load: { error: String(error) } });
+        treeUnread(read, error);
+        return;
     }
     if (takesRead(read)) {
-        set(change);
+        const link = linkShown?.answered(read) ? { link: LINK_UP } : {};
+        // A session that is gone, with its task or repository, cannot stay in the centre.
+        set((state) => ({ ...readAgain(state, projects), ...link }));
     }
 }
+
+/**
+ * Tree read `read` failed. What an earlier one read stays on screen, and with it everything that is
+ * open; only a window that never read one has nothing but the failure to show.
+ */
+function treeUnread(read: number, error: unknown) {
+    const { load, report } = useStore.getState();
+    if (load === "ready") {
+        report(error);
+    } else if (takesRead(read)) {
+        useStore.setState({ load: { error: String(error) } });
+    }
+    linkShown?.failed(read);
+}
+
+/** What follows the link of a window elsewhere, while one is connected; the app's own have none. */
+let linkShown: LinkShown | null = null;
 
 /**
  * The events the core publishes and never stores. Reading the history again finds none of
@@ -3471,7 +3496,7 @@ export const useStore = create<State>((set, get) => ({
         }
         const now = Math.floor(Date.now() / 1000);
         set((state) => ({ projects: withRead(state.projects, sessionId, now) }));
-        api.sessionMarkRead(sessionId).catch(get().report);
+        void markedRead(api, sessionId);
     },
     agentsVersion: 0,
     agentsChanged: () => set((state) => ({ agentsVersion: state.agentsVersion + 1 })),
@@ -3492,6 +3517,10 @@ export const useStore = create<State>((set, get) => ({
             const queueEdits = editsQueued(state.queueEdits, sessionId, queues[sessionId]);
             return { queues, queueEdits };
         });
+    },
+    readQueue: (api, sessionId) => {
+        queuesUnread.add(sessionId);
+        queuesRead(api);
     },
     queueEdits: {},
     openQueueEdit: (sessionId, message, draft) =>
@@ -3621,6 +3650,8 @@ export const useStore = create<State>((set, get) => ({
     },
     onePane: false,
     showOnePane: (one) => set((state) => onePaneShown(state, one)),
+    link: LINK_UP,
+    retryLink: () => linkShown?.retry(),
     fullWindow: readFlag(FULL_WINDOW, false),
     showFullWindow: (fullWindow) => {
         writeFlag(FULL_WINDOW, fullWindow);
@@ -3708,7 +3739,7 @@ export const useStore = create<State>((set, get) => ({
             const sessionIds = gone.flatMap((task) => task.sessions.map((session) => session.id));
             return forgotten(state, sessionIds, taskIds);
         }),
-    report: (problem) => set({ problem: String(problem) }),
+    report: (problem) => set((state) => reported(state, problem)),
     dismissProblem: () => set({ problem: null }),
 }));
 
@@ -4494,6 +4525,9 @@ function reloaded(api: Api) {
     for (const read of askedReads.values()) {
         read.lagged = true;
     }
+    for (const read of loading.values()) {
+        read.missedEvent = true;
+    }
     // A turn's end may be among what was missed, and with it the end of its running count.
     // The messages shown whole are kept by where they stood in the list read again, whose
     // places can differ: they fold again.
@@ -4520,6 +4554,7 @@ function reloaded(api: Api) {
     void refresh(api);
     for (const sessionId of panes) {
         void shown(api, sessionId);
+        queuesUnread.add(sessionId);
     }
     unsentLookedAt(api);
 }
@@ -4530,12 +4565,30 @@ function reloaded(api: Api) {
  * was not heard, and one no longer on screen would otherwise be kept for good.
  */
 function unsentLookedAt(api: Api) {
-    const { halfAnswers, queueEdits, queueAnswer, report } = useStore.getState();
+    const { halfAnswers, queueEdits } = useStore.getState();
     for (const id of Object.keys(halfAnswers).map(Number)) {
         answersLookedAt(api, id);
     }
     for (const id of Object.keys(queueEdits).map(Number)) {
-        queueAnswer(id, api.sessionQueue(id)).catch(report);
+        queuesUnread.add(id);
+    }
+    queuesRead(api);
+}
+
+/** The sessions whose queue is to be read, as events were dropped or the link was down. */
+const queuesUnread = new Set<number>();
+
+/** Reads the queues that are still to be read, each kept among them if the link fails it. */
+function queuesRead(api: Api) {
+    const { queueAnswer, report } = useStore.getState();
+    for (const id of queuesUnread) {
+        queuesUnread.delete(id);
+        queueAnswer(id, api.sessionQueue(id)).catch((error: unknown) => {
+            if (error instanceof LinkError) {
+                queuesUnread.add(id);
+            }
+            report(error);
+        });
     }
 }
 
@@ -4547,6 +4600,73 @@ function answersLookedAt(api: Api, id: number) {
     if (useStore.getState().halfAnswers[id] !== undefined) {
         void historyRead(api, id);
     }
+}
+
+/**
+ * What reporting `problem` changes: nothing where the line about the link (`phone/LinkLine.tsx`)
+ * says it already, that the Mac was not reached. That a change may be done all the same, or not, it
+ * does not say.
+ */
+function reported(state: State, problem: unknown): Partial<State> {
+    const unreached = problem instanceof LinkError && !(problem instanceof AnswerLost);
+    return state.onePane && !state.link.up && unreached ? {} : { problem: String(problem) };
+}
+
+/**
+ * Tells the Mac that session `sessionId` was read. Nobody pressed anything, so a link that is down
+ * is no word to them: it is marked again once that is back (`readOnceUp`).
+ */
+async function markedRead(api: Api, sessionId: number) {
+    try {
+        await api.sessionMarkRead(sessionId);
+    } catch (error) {
+        if (!(error instanceof LinkError)) {
+            useStore.getState().report(error);
+        }
+    }
+}
+
+/**
+ * Keeps `state.link` in step with the link of a window elsewhere, and reads what could not be read
+ * meanwhile once it is up. Returns what stops that.
+ */
+function linkFollowed(api: Api): () => void {
+    if (!api.remote) {
+        return () => undefined;
+    }
+    const followed = new LinkShown(
+        api.remote,
+        {
+            last: () => treeReads.asked,
+            begin: () => void useStore.getState().refresh(api),
+        },
+        (link) => useStore.setState({ link }),
+    );
+    linkShown = followed;
+    const unwatch = useStore.subscribe((state, before) => {
+        if (state.link.up && !before.link.up) {
+            readOnceUp(api);
+        }
+    });
+    return () => {
+        unwatch();
+        followed.stop();
+        if (linkShown === followed) {
+            linkShown = null;
+        }
+    };
+}
+
+/**
+ * Reads what is on screen and was not read as the link came up, or failed to be since: all else
+ * was read again as the link was made (`reloaded`). What someone saw while it was down is read now.
+ */
+function readOnceUp(api: Api) {
+    for (const sessionId of useStore.getState().panes) {
+        void historyRead(api, sessionId);
+    }
+    unsentLookedAt(api);
+    readIfSeen(api);
 }
 
 /**
@@ -4676,6 +4796,7 @@ function unsubscribed(subscriptions: Promise<() => void>[]) {
  */
 function connected(api: Api): () => void {
     const { refresh, apply } = useStore.getState();
+    const unlinked = linkFollowed(api);
     void refresh(api);
     problemsSaid = "";
     readConfiguration(api);
@@ -4728,6 +4849,7 @@ function connected(api: Api): () => void {
         api.onDictation((event) => useStore.getState().hearDictation(api, event)),
     ];
     return () => {
+        unlinked();
         inView?.removeEventListener("focus", seenRead);
         unsubscribed(subscriptions);
     };

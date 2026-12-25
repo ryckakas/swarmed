@@ -56,12 +56,11 @@ export function MessageQueue({ sessionId, busy, hearsMidTurn }: Props) {
     // The messages open for editing, which the queue does not send until the edit is over.
     const edits = useStore((state) => state.queueEdits[sessionId] ?? NO_EDITS);
     const queueAnswer = useStore((state) => state.queueAnswer);
+    const readQueue = useStore((state) => state.readQueue);
     const report = useStore((state) => state.report);
 
     // Changes arrive as events; this is what was waiting before the session was opened.
-    useEffect(() => {
-        queueAnswer(sessionId, api.sessionQueue(sessionId)).catch(report);
-    }, [sessionId, queueAnswer, report]);
+    useEffect(() => readQueue(api, sessionId), [sessionId, readQueue]);
 
     if (queue.length === 0) {
         return null;
