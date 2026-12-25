@@ -4274,7 +4274,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swarmed"
-version = "0.4.39"
+version = "0.4.40"
 dependencies = [
  "anyhow",
  "clap",
@@ -4288,7 +4288,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-app"
-version = "0.4.39"
+version = "0.4.40"
 dependencies = [
  "block2",
  "mac-notification-sys",
@@ -4311,7 +4311,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-core"
-version = "0.4.39"
+version = "0.4.40"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4344,7 +4344,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-dictation"
-version = "0.4.39"
+version = "0.4.40"
 dependencies = [
  "cpal",
  "speech",
@@ -4354,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-serve"
-version = "0.4.39"
+version = "0.4.40"
 dependencies = [
  "getrandom 0.4.3",
  "http-body-util",
