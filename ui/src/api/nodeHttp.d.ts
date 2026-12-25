@@ -11,6 +11,7 @@ declare module "node:http" {
         writeHead(status: number, headers: Record<string, string>): this;
         write(text: string): boolean;
         end(text?: string): this;
+        destroy(): this;
     }
     export interface Server {
         listen(port: number, host: string, ready: () => void): this;

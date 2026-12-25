@@ -8,11 +8,15 @@ import { LINK_UP } from "./client";
 // - The link is down from the first moment something speaks against it: the page comes back into
 //   view, the network changes, a call fails, the events end. A phone may have been away for
 //   minutes, and a link that died meanwhile still looks alive. One heard from a moment ago is only
-//   asked about; any other is made anew at once.
-// - Nothing that changes something goes out late (`press`): refused while the link is down, and
-//   dropped if it went down since it was asked for, however long it waited behind another.
+//   asked about; any other is lost, and made anew at once.
+// - Nothing that changes something goes out late (`press`): refused while the link is lost, and
+//   dropped if it was lost since it was asked for, however long it waited behind another. A link
+//   that is only asked about still carries it: what is typed in a terminal as the page comes back
+//   into view must arrive, and mostly the Mac is there.
 // - What is sent and not answered is given up once the Mac proved out of reach (`Host.giveUp`), and
-//   not merely because the events ended: the Mac ends them whenever what it serves changes.
+//   not merely because the events ended: the Mac ends them whenever what it serves changes. But
+//   once the next link is made it has a limit (`Host.overtaken`), as its answer may never come and
+//   what runs in order waits for it.
 // - Whether this device is offline (`cause`) only names why a link is down. It never takes one
 //   down: a Mac without a network still reaches itself.
 // - Times are the clock's own, which goes on while a phone sleeps; a page's own count may not.
@@ -111,8 +115,10 @@ export function changes(command: string): boolean {
 export class Standing {
     private value: LinkStanding = LINK_UP;
     private heardAt = Date.now();
-    /** How often the link went down, by which a call knows whether it did since it was asked for. */
-    private downs = 0;
+    /** Whether the link has to be made anew, and is not only asked about. */
+    private lost = false;
+    /** How often it was lost, by which a call knows whether it was since it was asked for. */
+    private losses = 0;
     private readonly listeners = new Set<() => void>();
 
     /** `cause` is what this device knows by itself of why the Mac is out of reach. */
@@ -137,25 +143,36 @@ export class Standing {
     }
 
     up() {
+        this.lost = false;
         this.say(LINK_UP);
     }
 
+    /** The link there is may be dead, and the Mac is asked whether it is. */
+    asked() {
+        this.sayDown({ trying: true, proven: false });
+    }
+
     /**
-     * The link is down, and is tried right now or not. While that is only suspected (`proven` is
-     * false) nothing this device knows by itself is named as the cause.
+     * The link is lost, and is tried right now or not. While the Mac is not known to be out of
+     * reach (`proven` is false) nothing this device knows by itself is named as the cause.
      */
-    down({ trying, proven }: { trying: boolean; proven: boolean }) {
-        if (this.value.up) {
-            this.downs += 1;
+    down(how: { trying: boolean; proven: boolean }) {
+        if (!this.lost) {
+            this.lost = true;
+            this.losses += 1;
         }
-        const named = proven || !this.value.up ? this.cause() : null;
-        this.say({ up: false, kind: named ?? "silent", since: this.heardAt, trying });
+        this.sayDown(how);
     }
 
     /** What says, for something asked for now, whether it may still be sent. */
     press(): () => boolean {
-        const { downs, value } = this;
-        return () => value.up && this.value.up && this.downs === downs;
+        const { lost, losses } = this;
+        return () => !lost && this.losses === losses;
+    }
+
+    private sayDown({ trying, proven }: { trying: boolean; proven: boolean }) {
+        const named = proven || !this.value.up ? this.cause() : null;
+        this.say({ up: false, kind: named ?? "silent", since: this.heardAt, trying });
     }
 
     private say(next: LinkStanding) {
@@ -213,6 +230,14 @@ export class Attempt {
     }
 }
 
+/** How long what was sent over an earlier link still has for its answer, in milliseconds. */
+export interface Overtaken {
+    /** What only reads. */
+    reads: number;
+    /** What changes something. */
+    changes: number;
+}
+
 /** What the keeper of the link needs of the Mac it leads to. */
 export interface Host {
     /** Follows the Mac's events over `attempt` until they end; never rejects. */
@@ -222,10 +247,10 @@ export interface Host {
     /** Gives up every call sent and not answered: the Mac is out of reach. */
     giveUp(): void;
     /**
-     * A link was made in place of one in doubt since `when`: what was sent before that may have
-     * gone the way of the old one, and never be answered.
+     * A link was made in place of the one there was until `when`: what was sent by then may have
+     * gone its way, and never be answered. Gives up what is not answered within `limits`.
      */
-    overtaken(when: number): void;
+    overtaken(when: number, limits: Overtaken): void;
     /** Whether there is a Mac to ask: only one that knows this browser answers. */
     paired(): boolean;
     /** Resolves once this browser is paired. */
@@ -242,8 +267,12 @@ export class LinkKeeper {
     private hurried = false;
     /** The question under way whether the Mac is still there. */
     private looking: AbortController | null = null;
-    /** When the link or the try was given up that the one under way stands in for. */
-    private replacedAt: number | null = null;
+    /** Resolves once the last such question is answered, or needs no answer any more. */
+    private verdict: Promise<void> = Promise.resolve();
+    /** When a link or a try was last given up for another since one was made; 0 for never. */
+    private replacedAt = 0;
+    /** When one last ended by itself since then, though the Mac was there; 0 for never. */
+    private endedAt = 0;
 
     constructor(
         private readonly host: Host,
@@ -308,6 +337,8 @@ export class LinkKeeper {
         const dead = link.expired || !link.answered;
         if (dead) {
             this.host.giveUp();
+        } else {
+            this.endedAt = Date.now();
         }
         this.standing.down({ trying: false, proven: dead });
     }
@@ -329,14 +360,20 @@ export class LinkKeeper {
         return asked;
     }
 
-    /** The link is made, and the Mac said what it serves. */
+    /**
+     * The link is made, and the Mac said what it serves. What was sent over one given up for it has
+     * little time left: what only reads is asked again with the new link, but the answer to a
+     * change may be on its way still, as to one pressed just before the phone was put away. Over
+     * one that ended by itself the Mac mostly goes on with what it was asked.
+     */
     made(link: Attempt) {
         link.made = true;
         this.alive(link);
-        if (this.replacedAt !== null) {
-            this.host.overtaken(this.replacedAt);
-            this.replacedAt = null;
-        }
+        const { answer, silence } = this.limits;
+        this.host.overtaken(this.replacedAt, { reads: 0, changes: answer });
+        this.host.overtaken(this.endedAt, { reads: silence, changes: silence });
+        this.replacedAt = 0;
+        this.endedAt = 0;
         this.standing.up();
     }
 
@@ -351,13 +388,23 @@ export class LinkKeeper {
         if (!(this.following && this.host.paired())) {
             return;
         }
-        this.standing.down({ trying: true, proven: false });
         if (this.current?.made && this.standing.heardWithin(this.limits.recent)) {
-            void this.look(this.current);
+            this.standing.asked();
+            this.verdict = this.look(this.current);
         } else {
+            this.standing.down({ trying: true, proven: false });
             this.tryNow();
         }
     };
+
+    /** Resolves once no question is under way whether the Mac is still there. */
+    async looked(): Promise<void> {
+        let last: Promise<void>;
+        do {
+            last = this.verdict;
+            await last;
+        } while (last !== this.verdict);
+    }
 
     /** A call failed for want of the link, which was thought up: so is it? */
     callFailed() {
@@ -372,10 +419,16 @@ export class LinkKeeper {
         }
     }
 
-    /** `RemoteLink.retry`. One pressed again right after leaves the try it began alone. */
+    /**
+     * `RemoteLink.retry`. One pressed again right after leaves the try it began alone. So does any
+     * while the Mac is being asked whether it is there: asked anew each time, it would never be
+     * told that it is not.
+     */
     retry() {
-        const link = this.current;
-        if (!this.standing.now().up && (link === null || link.age >= this.limits.hangs)) {
+        if (this.standing.now().up || this.looking !== null) {
+            return;
+        }
+        if (this.current === null || this.current.age >= this.limits.hangs) {
             this.doubt();
         }
     }
@@ -388,10 +441,13 @@ export class LinkKeeper {
         const limit = setTimeout(() => asking.abort(), this.limits.answer);
         const there = await this.host.answers(asking.signal);
         clearTimeout(limit);
-        if (this.looking !== asking || this.current !== link) {
+        if (this.looking !== asking) {
             return;
         }
         this.looking = null;
+        if (this.current !== link) {
+            return;
+        }
         if (there) {
             this.standing.up();
             link.lasts(this.limits.ping);

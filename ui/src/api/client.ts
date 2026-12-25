@@ -178,10 +178,13 @@ export class LinkError extends Error {
     }
 }
 
-/** What would change something was not sent, as the link is down, or was since it was asked for. */
+/**
+ * What would change something was not sent, as the link is lost, or was since it was asked for, or
+ * as what it waited for got no answer.
+ */
 export class NotSent extends LinkError {
-    constructor() {
-        super("Not sent: the Mac cannot be reached right now.");
+    constructor(said = "Not sent: the Mac cannot be reached right now.") {
+        super(said);
     }
 }
 

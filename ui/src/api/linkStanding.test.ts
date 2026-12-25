@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type LinkCause, LinkError } from "./client";
-import { changes, Standing } from "./linkStanding";
+import { type Attempt, changes, LIMITS, LinkKeeper, Standing } from "./linkStanding";
 import { SERVED, SHELL } from "./mockPairing";
 
 describe("what goes through while the link is down", () => {
@@ -85,7 +85,19 @@ describe("how the link stands", () => {
         expect(told).toHaveBeenCalledTimes(3);
     });
 
-    it("lets go nothing pressed before it went down, though it is up again", () => {
+    it("still lets go what is pressed while the link is only asked about", () => {
+        const standing = new Standing(() => null);
+        const early = standing.press();
+        standing.asked();
+        const meanwhile = standing.press();
+        expect(standing.now()).toMatchObject({ up: false, trying: true });
+        expect([early(), meanwhile()]).toEqual([true, true]);
+        standing.down({ trying: true, proven: true });
+        standing.up();
+        expect([early(), meanwhile()]).toEqual([false, false]);
+    });
+
+    it("lets go nothing pressed before it was lost, though it is up again", () => {
         const standing = new Standing(() => null);
         const early = standing.press();
         expect(early()).toBe(true);
@@ -107,6 +119,98 @@ describe("how the link stands", () => {
         cause = null;
         standing.down({ trying: true, proven: true });
         expect(standing.now()).toMatchObject({ kind: "silent" });
+    });
+});
+
+describe("a try asked for by hand", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    /** A keeper that follows a Mac which takes everything and says nothing. */
+    function silent() {
+        const tries: Attempt[] = [];
+        const asked: AbortSignal[] = [];
+        const ended = (signal: AbortSignal) =>
+            new Promise<void>((done) => signal.addEventListener("abort", () => done()));
+        const keeper = new LinkKeeper(
+            {
+                stream: (attempt) => {
+                    tries.push(attempt);
+                    return ended(attempt.signal);
+                },
+                answers: async (signal) => {
+                    asked.push(signal);
+                    await ended(signal);
+                    return false;
+                },
+                giveUp: () => undefined,
+                overtaken: () => undefined,
+                paired: () => true,
+                untilPaired: () => new Promise(() => undefined),
+            },
+            new Standing(() => null),
+            LIMITS,
+            () => 600_000,
+            undefined,
+        );
+        void keeper.follow();
+        return { keeper, tries, asked };
+    }
+
+    it("is one, however often it is asked for in a row, until it seems to hang", async () => {
+        const { keeper, tries } = silent();
+        await vi.advanceTimersByTimeAsync(LIMITS.attempt);
+        expect(keeper.standing.now()).toMatchObject({ up: false, trying: false });
+        for (const wait of [0, 0, LIMITS.hangs - 1]) {
+            await vi.advanceTimersByTimeAsync(wait);
+            keeper.retry();
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        expect(tries).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(LIMITS.hangs);
+        keeper.retry();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(tries).toHaveLength(3);
+    });
+
+    it("does not put off the word on a link that is being asked about", async () => {
+        const { keeper, tries, asked } = silent();
+        const [link] = tries;
+        if (link === undefined) {
+            throw new Error("the keeper tries at once");
+        }
+        keeper.made(link);
+        await vi.advanceTimersByTimeAsync(LIMITS.hangs);
+        keeper.doubt();
+        await vi.advanceTimersByTimeAsync(LIMITS.answer - 1);
+        keeper.retry();
+        expect(asked).toHaveLength(1);
+        expect(tries).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(tries).toHaveLength(2);
+        // Nor does that word stand in the way of the next, once the link ended by itself.
+        const [, next] = tries;
+        next?.end();
+        await vi.advanceTimersByTimeAsync(0);
+        keeper.retry();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(tries).toHaveLength(3);
+    });
+
+    it("begins at once where the link ended while it was being asked about", async () => {
+        const { keeper, tries } = silent();
+        const [link] = tries;
+        if (link === undefined) {
+            throw new Error("the keeper tries at once");
+        }
+        keeper.made(link);
+        keeper.doubt();
+        link.end();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(keeper.standing.now()).toMatchObject({ up: false, trying: false });
+        keeper.retry();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(tries).toHaveLength(2);
     });
 });
 

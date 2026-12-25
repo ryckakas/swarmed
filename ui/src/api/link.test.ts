@@ -83,6 +83,14 @@ class Mac {
         this.streams.clear();
     }
 
+    /** Breaks every link off, as a network does that drops one connection and not the others. */
+    breakLinks() {
+        for (const stream of this.streams) {
+            stream.destroy();
+        }
+        this.streams.clear();
+    }
+
     answerHeld() {
         for (const to of this.held.splice(0)) {
             said(to, null);
@@ -152,10 +160,14 @@ interface Page {
     doubt: () => void;
 }
 
-/** A page over a Mac just started, with whatever `mac` and `more` say otherwise. */
+/**
+ * A page over a Mac just started, with whatever `mac` and `more` say otherwise. `asks` is told of
+ * every request.
+ */
 async function page(
     mac: Partial<Pick<Mac, "mute" | "pings">> = {},
     more: Partial<Transport> = {},
+    asks: (init?: RequestInit) => void = () => undefined,
 ): Promise<Page> {
     const real = Object.assign(new Mac(), mac);
     macs.push(real);
@@ -164,7 +176,10 @@ async function page(
     ends.push(end);
     let doubt = () => undefined as undefined;
     const api = createHttpApi({
-        fetch: (url, init) => fetch(`http://127.0.0.1:${real.port}${url}`, init),
+        fetch: (url, init) => {
+            asks(init);
+            return fetch(`http://127.0.0.1:${real.port}${url}`, init);
+        },
         storage: {
             getItem: (key) => (key === TOKEN_KEY ? "t0k" : null),
             setItem: () => undefined,
@@ -322,7 +337,7 @@ describe("a Mac that goes quiet with its connections open", () => {
 
 describe("a link that only ended", () => {
     it("leaves what was sent its answer, as when what the Mac serves changes", async () => {
-        const one = await linked();
+        const one = await linked({}, { limits: { ...SHORT, silence: 5000 } });
         one.mac.holds.add("session_send");
         const sent = pressed(one.api.sessionSend(1, "hi"));
         await vi.waitFor(() => expect(one.mac.got).toEqual(["session_send"]));
@@ -333,6 +348,25 @@ describe("a link that only ended", () => {
         await later();
         one.mac.answerHeld();
         await expect(sent).resolves.toBeNull();
+    });
+
+    it("has no call that is never answered hold up what is pressed from then on", async () => {
+        const one = await linked();
+        one.mac.holds.add("session_interrupt");
+        const first = pressed(one.api.sessionInterrupt(1));
+        await vi.waitFor(() => expect(one.mac.got).toEqual(["session_interrupt"]));
+        one.mac.breakLinks();
+        await vi.waitFor(() => expect(one.mac.asked.events).toBe(2));
+        await isUp(one);
+        const second = pressed(one.api.sessionInterrupt(2));
+        await expect(first).rejects.toBeInstanceOf(AnswerLost);
+        // It would go out long after it was pressed, with nothing to say that it had not yet.
+        await expect(second).rejects.toBeInstanceOf(NotSent);
+        await expect(second).rejects.toThrow("the Mac did not answer what came before it");
+        expect(one.now()).toEqual({ up: true });
+        expect(one.mac.got).toEqual(["session_interrupt"]);
+        await expect(one.api.sessionAllow(1, "r")).resolves.toBeNull();
+        expect(one.mac.got).toEqual(["session_interrupt", "session_allow"]);
     });
 });
 
@@ -345,6 +379,16 @@ describe("a call that fails while the link is thought up", () => {
         await isUp(one);
         expect(one.mac.asked).toEqual({ listing: 2, events: 1 });
     });
+
+    it("has what waited behind it sent once the Mac said that it is there", async () => {
+        const one = await linked();
+        one.mac.cuts.add("session_interrupt");
+        const first = pressed(one.api.sessionInterrupt(1));
+        const second = pressed(one.api.sessionAllow(1, "r").then(() => one.mac.asked.listing));
+        await expect(first).rejects.toBeInstanceOf(AnswerLost);
+        await expect(second).resolves.toBe(2);
+        expect(one.mac.got).toEqual(["session_interrupt", "session_allow"]);
+    });
 });
 
 describe("a page back in view", () => {
@@ -352,12 +396,33 @@ describe("a page back in view", () => {
         const one = await linked();
         one.doubt();
         expect(one.now()).toMatchObject({ up: false, trying: true });
-        // What is pressed before that is refused, not kept.
-        await expect(one.api.sessionInterrupt(1)).rejects.toBeInstanceOf(NotSent);
+        await isUp(one);
+        expect(one.mac.asked).toEqual({ listing: 2, events: 1 });
+    });
+
+    it("still sends what is pressed while the link it had is only asked about", async () => {
+        const one = await linked();
+        one.doubt();
+        await one.api.sessionInterrupt(1);
         await isUp(one);
         await later();
-        expect(one.mac.got).toEqual([]);
-        expect(one.mac.asked).toEqual({ listing: 2, events: 1 });
+        expect(one.mac.got).toEqual(["session_interrupt"]);
+        expect(one.mac.asked.events).toBe(1);
+    });
+
+    it("never sends what still waited its turn as that link proved dead", async () => {
+        const one = await linked();
+        one.mac.mute = true;
+        const first = pressed(one.api.sessionInterrupt(1));
+        await vi.waitFor(() => expect(one.mac.got).toEqual(["session_interrupt"]));
+        one.doubt();
+        const second = pressed(one.api.sessionInterrupt(2));
+        await expect(first).rejects.toBeInstanceOf(AnswerLost);
+        await expect(second).rejects.toBeInstanceOf(NotSent);
+        one.mac.mute = false;
+        await isUp(one);
+        await later();
+        expect(one.mac.got).toEqual(["session_interrupt"]);
     });
 
     it("makes a new link where the old one says nothing though the Mac answers", async () => {
@@ -377,7 +442,9 @@ describe("a page back in view", () => {
         const slow = pressed(one.api.sessionInterrupt(1));
         await vi.waitFor(() => expect(one.mac.got).toHaveLength(2));
         one.doubt();
+        await expect(one.api.sessionInterrupt(2)).rejects.toBeInstanceOf(NotSent);
         await isUp(one);
+        expect(one.mac.got).toHaveLength(2);
         expect(one.mac.asked.events).toBe(2);
         // What was sent over the old link is not waited for without end.
         await expect(read).rejects.toBeInstanceOf(LinkError);
@@ -393,6 +460,27 @@ describe("a page back in view", () => {
         await isUp(one);
         one.mac.answerHeld();
         await expect(sent).resolves.toBeNull();
+    });
+
+    it("gives nothing up any more once the link is ended for good", async () => {
+        const end = new AbortController();
+        ends.push(end);
+        const signals: (AbortSignal | null | undefined)[] = [];
+        const one = await linked(
+            {},
+            { limits: { ...SHORT, recent: 0 }, signal: end.signal },
+            (init) => signals.push(init?.signal),
+        );
+        one.mac.holds.add("session_send");
+        pressed(one.api.sessionSend(1, "hi"));
+        await vi.waitFor(() => expect(one.mac.got).toHaveLength(1));
+        const sent = signals.at(-1);
+        one.doubt();
+        await isUp(one);
+        end.abort();
+        await later();
+        await later();
+        expect(sent?.aborted).toBe(false);
     });
 });
 

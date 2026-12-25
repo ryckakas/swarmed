@@ -15,6 +15,7 @@ import {
     LIMITS,
     LinkKeeper,
     type LinkLimits,
+    type Overtaken,
     Standing,
 } from "./linkStanding";
 import { commandsOver, type Invoke } from "./tauri";
@@ -53,9 +54,10 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   window's first reads, would be missed otherwise. The Mac ends every link when what it
 //   serves changes, so that this happens.
 // - How that link stands (`RemoteLink.standing`) is `linkStanding.ts`'s: up, or down since the Mac
-//   was last heard from. While it is down, a call that changes something is refused (`NotSent`),
-//   and one that waited its turn as the link went down is dropped: nothing is ever sent late. One
-//   sent and not answered may be done all the same (`AnswerLost`). What only reads is let through.
+//   was last heard from. While it is lost, a call that changes something is refused (`NotSent`),
+//   and one that waited its turn as the link was lost, or behind a call that was given up, is
+//   dropped: nothing is ever sent late. One sent and not answered may be done all the same
+//   (`AnswerLost`). What only reads is let through.
 // - What this device knows of itself, whether it has a network and whether the page is in view, is
 //   asked of `Transport` (`cause`, `onDoubt`) and nowhere else in the UI: the phone app brings its
 //   own.
@@ -306,12 +308,39 @@ function sameCommands(before: Map<string, boolean>, now: Map<string, boolean>): 
     );
 }
 
-/** A call sent to the Mac that it has not answered yet. */
-interface OpenCall {
-    command: string;
+/** Why a change is not sent that waited behind a call the Mac never answered. */
+const NOT_SENT_AFTER = "Not sent: the Mac did not answer what came before it.";
+
+/** A call sent to the Mac that it has not answered yet, to be given up by `given`. */
+class OpenCall {
     /** When it was sent, in milliseconds since 1970. */
-    sent: number;
-    given: AbortController;
+    readonly sent = Date.now();
+    private readonly limits = new Set<ReturnType<typeof setTimeout>>();
+
+    constructor(
+        readonly command: string,
+        private readonly given: AbortController,
+    ) {}
+
+    giveUp() {
+        this.given.abort();
+    }
+
+    /** Gives it up unless it is answered within `ms` milliseconds. */
+    within(ms: number) {
+        if (ms === 0) {
+            this.giveUp();
+        } else {
+            this.limits.add(setTimeout(() => this.giveUp(), ms));
+        }
+    }
+
+    /** It is waited for no more. */
+    over() {
+        for (const limit of this.limits) {
+            clearTimeout(limit);
+        }
+    }
 }
 
 /** The link to the Mac: the token, what it serves, the calls in order, and its events. */
@@ -327,7 +356,9 @@ class Link implements Host {
     private uiChanged = false;
     private readonly calls = new CallsUnderWay();
     /** The last call that runs in order, which the next waits for. */
-    private chain: Promise<unknown> = Promise.resolve();
+    private chain: Promise<void> = Promise.resolve();
+    /** How many of those were given up. */
+    private skipped = 0;
     private readonly pairedListeners = new Set<(paired: boolean) => void>();
     private readonly offersListeners = new Set<() => void>();
     private readonly uiListeners = new Set<() => void>();
@@ -362,6 +393,9 @@ class Link implements Host {
         const undoubted = transport.onDoubt?.(this.keeper.doubt);
         transport.signal?.addEventListener("abort", () => {
             this.endPauses();
+            for (const call of this.open) {
+                call.over();
+            }
             undoubted?.();
         });
     }
@@ -476,7 +510,7 @@ class Link implements Host {
         init: RequestInit,
         given = new AbortController(),
     ): Promise<unknown> {
-        const call: OpenCall = { command, sent: Date.now(), given };
+        const call = new OpenCall(command, given);
         this.open.add(call);
         try {
             const response = await this.request(path, { ...init, signal: given.signal });
@@ -493,27 +527,21 @@ class Link implements Host {
             }
             throw changes(command) ? new AnswerLost() : new LinkError();
         } finally {
+            call.over();
             this.open.delete(call);
         }
     }
 
     giveUp() {
-        for (const { given } of this.open) {
-            given.abort();
+        for (const call of this.open) {
+            call.giveUp();
         }
     }
 
-    /**
-     * What only reads is asked again with the new link, so it is given up at once. The answer to a
-     * change may be on its way still, as to one pressed just before the phone was put away.
-     */
-    overtaken(when: number) {
-        const before = [...this.open].filter(({ sent }) => sent <= when);
-        for (const { command, given } of before) {
-            if (changes(command)) {
-                setTimeout(() => given.abort(), this.keeper.limits.answer);
-            } else {
-                given.abort();
+    overtaken(when: number, limits: Overtaken) {
+        for (const call of this.open) {
+            if (call.sent <= when) {
+                call.within(changes(call.command) ? limits.changes : limits.reads);
             }
         }
     }
@@ -664,19 +692,21 @@ class Link implements Host {
         this.calls.run(() => this.invoked<T>(command, args));
 
     /**
-     * Runs `command`. What changes something goes out only while the link has been up since it was
+     * Runs `command`. What changes something goes out only if the link was not lost since it was
      * asked for: looked at last just before it is sent, as it may have waited for what the Mac
-     * serves, or behind another call, while the user saw that nothing could be done.
+     * serves, or behind another call, while the user saw that nothing could be done. Nor does it
+     * go out after one that was given up, which it may have waited for just as long.
      */
     private async invoked<T>(command: string, args?: Record<string, unknown>): Promise<T> {
         const change = changes(command);
-        const mayGo = this.keeper.standing.press();
-        const looked = () => {
-            if (change && !mayGo()) {
-                throw new NotSent();
+        const { standing } = this.keeper;
+        const mayGo = standing.press();
+        const looked = (skipped: boolean) => {
+            if (change && (skipped || !mayGo())) {
+                throw new NotSent(skipped && standing.now().up ? NOT_SENT_AFTER : undefined);
             }
         };
-        looked();
+        looked(false);
         const { commands, maxBody } = await this.listing().catch((error: unknown) => {
             throw change && error instanceof LinkError ? new NotSent() : error;
         });
@@ -689,26 +719,36 @@ class Link implements Host {
         if (maxBody !== null && overLimit(body, maxBody)) {
             throw tooLargeSaid(maxBody);
         }
-        const sent = async () => {
-            looked();
-            return this.answered(command, `/api/call/${command}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body,
-            });
+        const given = new AbortController();
+        const sent = async (skipped: boolean) => {
+            looked(skipped);
+            const headers = { "Content-Type": "application/json" };
+            const init = { method: "POST", headers, body };
+            return this.answered(command, `/api/call/${command}`, init, given);
         };
-        return (await this.inOrder(ordered, sent)) as T;
+        const answer = ordered ? this.inOrder(sent, given.signal) : sent(false);
+        return (await answer) as T;
     }
 
-    /** Runs `call` after the call before it in order has answered, if it runs in order too. */
-    private inOrder(ordered: boolean, call: () => Promise<unknown>): Promise<unknown> {
-        if (!ordered) {
-            return call();
-        }
-        const answer = this.chain.then(call);
+    /**
+     * Runs `call` once the one before it in order has answered or failed, and says to it whether
+     * one it waited for was given up instead. `given` tells whether `call` itself was. After one
+     * that failed the next waits until it is known whether the Mac is still there.
+     */
+    private inOrder(
+        call: (skipped: boolean) => Promise<unknown>,
+        given: AbortSignal,
+    ): Promise<unknown> {
+        const { skipped } = this;
+        const answer = this.chain.then(() => call(this.skipped !== skipped));
         this.chain = answer.then(
             () => undefined,
-            () => undefined,
+            () => {
+                if (given.aborted) {
+                    this.skipped += 1;
+                }
+                return this.keeper.looked();
+            },
         );
         return answer;
     }
