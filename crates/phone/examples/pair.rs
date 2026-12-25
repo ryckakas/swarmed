@@ -9,8 +9,8 @@
 //! keeps those in its history. The key it pairs is made as it starts and is written nowhere: once
 //! it ends, nothing can reach the host with it, and the device is only left to be revoked.
 //!
-//! Not with `--all-features`: with `loopback` on, a code's relays are taken only if they are on this
-//! computer.
+//! Not with `--all-features`: with `loopback` on, a code's relays are taken only if they are on
+//! this computer.
 
 use std::error::Error;
 use std::io::{BufRead, Write, stderr, stdin, stdout};

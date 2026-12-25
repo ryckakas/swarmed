@@ -15,10 +15,10 @@
 //!   closes behind it, so the code it closed with counts where no word came. [`swarmed_protocol`]
 //!   has the messages, and why they are as they are.
 //! - **Only a definite "not paired" is one** ([`ReachError::NotPaired`], [`Ended::NotPaired`]),
-//!   since the app then forgets all it holds of that host. Pairing never says it. Only a phone that was revoked hears it.
-//!   One the host does not know is refused before it is connected ([`Unreached::Refused`]), where
-//!   nobody has proven anything yet, so that takes nothing from the app. Whatever the phone does
-//!   not understand is "try again".
+//!   since the app then forgets all it holds of that host. Pairing never says it. Only a phone that
+//!   was revoked hears it. One the host does not know is refused before it is connected
+//!   ([`Unreached::Refused`]), where nobody has proven anything yet, so that takes nothing from the
+//!   app. Whatever the phone does not understand is "try again".
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
 //!   and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
 //!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address
