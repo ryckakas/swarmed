@@ -2,6 +2,8 @@
 //! Nothing here leaves the machine: both ends bind to loopback alone, and `Host` takes no other
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
+mod pairing;
+
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -16,8 +18,8 @@ use tokio::runtime::Runtime;
 use tokio::time::{sleep, timeout};
 use tokio_stream::StreamExt;
 
+use crate::call::Limits;
 use crate::earlier::Earlier;
-use crate::phone::Limits;
 use crate::{BadHost, Ended, Host, Link, Phone, PhoneKey, ReachError, Side, Unreached};
 
 /// The version the app says it has.
@@ -201,7 +203,7 @@ async fn met(does: Does) -> Met {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
     let phone = phone().with_limits(Limits {
-        first_word: Duration::from_secs(1),
+        word: Duration::from_secs(1),
         ..Limits::default()
     });
     let (reached, seen) = reaches(&phone, &host, &endpoint, does).await;
