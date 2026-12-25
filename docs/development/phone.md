@@ -22,8 +22,9 @@ to each other; `crates/phone`, the app's side of it; and `ui/src/phone/`, the sc
 
 ## Rules
 
-- **An agent only ever makes test builds.** The real app is built and signed by the maintainer, and
-  an agent never touches its key.
+- **An agent only ever makes test builds.** The real app is built, signed and installed by the
+  maintainer, with [`pnpm phone:install`](commands.md#the-phone-app), which an agent never runs. Nor
+  does it touch [the key](../../RELEASING.md#the-phone-apps-signing-key).
 - **What only the app's user would notice goes into `phone/CHANGELOG.md`**, not into
   `CHANGELOG.md`, which becomes the notes of a release that has no app in it.
 - **The app stays out of `README.md` and `docs/features.md`** until it is out.

@@ -107,3 +107,56 @@ until it is allowed under System Settings → Privacy & Security → Open Anyway
 when installed. `install.sh` downloads with curl, which leaves no such mark. Signing and
 notarising in `release.yml` needs a Developer ID certificate and an app-specific password as
 secrets.
+
+## The phone app's signing key
+
+Android takes an update of an app only if it is signed with the key the app already has, and
+uninstalling the app loses its pairings. So the phone app has one key from its first build on. It is
+on the maintainer's Mac alone: CI never holds it, and no release carries an APK.
+`pnpm phone:install` signs with it, and how to install is in
+[Building, running and checking](docs/development/commands.md#the-phone-app).
+
+Make it once:
+
+1. Have the password manager make a password of at least 20 letters and digits, and nothing else:
+   macOS can print one with other characters in another form, which does not open the key.
+2. Make the key. It asks for the password twice (`Enter keystore password:`, then
+   `Re-enter new password:`) and shows nothing of what you type. Never give the password as an
+   argument: every program on the Mac could read it there.
+
+   ```sh
+   keytool -genkeypair -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000 \
+       -alias swarmed-phone -dname "CN=Swarmed" -keystore ~/.android/swarmed-phone.p12
+   chmod 600 ~/.android/swarmed-phone.p12
+   ```
+
+3. Store the password in the keychain. It asks for it twice again (`password data for new item:`,
+   then `retype password for new item:`). `-w` stays last, since only there does it ask, and `-T ""`
+   means that no program is trusted with the password.
+
+   ```sh
+   security add-generic-password -a "$USER" -s "Swarmed phone app signing key" -T "" -w
+   ```
+
+4. Keep a copy of `~/.android/swarmed-phone.p12` and of its password in the password manager. On
+   another Mac, save the file at the same place, run the `chmod` of step 2, then step 3.
+
+What to know when you use it:
+
+- **macOS asks each time**, in a window that says `security` wants to use what is stored in "Swarmed
+  phone app signing key". It may ask for the Mac's password as well. Agents run as the same user as
+  you, and could otherwise sign an update to the app on the phone.
+- **Press Allow, never Always Allow.** After Always Allow, any program can have the password
+  without you being asked. You notice it by macOS no longer asking. To undo it, delete the entry,
+  then store it again as in step 3:
+
+  ```sh
+  security delete-generic-password -s "Swarmed phone app signing key"
+  ```
+
+- **If it asks while you are not running the command, press Deny.** Something else wants the key.
+- **Run the command only from a checkout that no agent is working in.** It runs that checkout's code
+  and signs what comes out.
+
+Lose the key or its password and the app on the phone can take no further update: it has to be
+uninstalled, installed with a new key and paired again.
