@@ -4,10 +4,11 @@ import { CLAUDE } from "../claude";
 import { deepestFirst, descendantsOf, type KeptSession } from "../closing";
 import { EXPORT_ENDING } from "../exportFile";
 import { movedAmong, pinnedAmong, projectSibling } from "../ordering";
+import { openRequests } from "../pending";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { asksToCompact } from "../statusline";
-import { PLAN_TOOL } from "../transcript";
+import { PLAN_TOOL, toItems } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
 import {
@@ -23,6 +24,7 @@ import { MockActionRuns, placeOf } from "./mockActionRuns";
 import { CURSOR_MODELS, MORE_AGENTS, MockClaudeModels, plainAgent } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
+import { askLaterCalls, mockAskLater } from "./mockAskLater";
 import { BESIDE_ASKED, BESIDE_REVIEW, BESIDE_TITLE, besideAsked } from "./mockBeside";
 import { browserApi, MockBrowsers } from "./mockBrowser";
 import { builtinMcpApi } from "./mockBuiltinMcp";
@@ -221,7 +223,9 @@ import type {
 // anyone's real projects.
 //
 // The agent behaves like the core's FakeBackend: plain text is echoed, `run: <command>` asks
-// permission first, `ask` puts questions (`ask one`: one), `delegate` starts sub-agents
+// permission first, `ask` puts questions (`ask one`: one), `ask later` ends its turn and asks
+// permission by itself about five seconds later, and three seconds after that a second time beside
+// it (`mockAskLater.ts`), `delegate` starts sub-agents
 // (`delegate background`: one in the background), `show` answers with an HTML view, `stream`
 // writes a long reply a piece at a time, with code, a table and calls (`mockStream.ts`), `wake`
 // leaves a command in the background, ends its turn and answers in a turn of its own when the
@@ -620,9 +624,13 @@ import type {
 //   and refuses any other code in the Mac's words. `update ui` in any of them updates the
 //   Mac under the open page.
 // - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
-//   screen as small as a phone's; look at them at 412 px. They open on Tasks: storefront's
-//   "Fix the redirect loop after login" waits with a permission request, docked over the message
-//   box, "Write a regression test for the loop" is at work, "Review the export while the dev server
+//   screen as small as a phone's; look at them at 412 px. They open on Waiting: storefront's
+//   "Fix the redirect loop after login" waits with a permission request, on its card and in its
+//   conversation docked over the message box, and bonsai-lint's failed session says how it stopped.
+//   `ask later` in another session, then Back within five seconds, has a card join the list while
+//   it is open, and a second request join the first on that card; sent in one and then watched from
+//   the other's conversation, it brings up the strip that leads there. On Tasks, "Write a
+//   regression test for the loop" is at work, "Review the export while the dev server
 //   runs" is idle with work in the background, bonsai-lint has sessions that work for each other, a
 //   failed one and a snoozed one, storefront a finished task, and fsum none. In any conversation
 //   there `stream` writes its answer as it goes, `run: <command>` asks permission, `ask` puts
@@ -3418,7 +3426,7 @@ class MockAgent {
     /** What to do when a session's pending permission request is answered. */
     private readonly decisions = new Map<
         number,
-        (allowed: boolean, answers?: Record<string, string>) => void
+        (allowed: boolean, answers?: Record<string, string>, requestId?: string) => void
     >();
     private readonly interrupts = new Map<number, () => void>();
     /** The command each session's turn waits on, while `long:` runs one. */
@@ -4355,6 +4363,7 @@ class MockAgent {
             "device unread": () => this.unreadDevice(id, done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
+            "ask later": () => this.askLater(id, done),
             [GROUP_WORD]: () => this.addGroup(id, done),
             [UPDATE_WORD]: () => this.updateUi(id, done),
             picture: () => this.pastePicture(id, done),
@@ -5364,6 +5373,35 @@ class MockAgent {
         });
     }
 
+    /**
+     * Ends the turn, then asks by itself for two commands, one after the other (`ask later`), and
+     * goes on once both are answered.
+     */
+    private askLater(id: number, done: AgentEvent) {
+        const turn = `later-${this.nextId++}`;
+        const left = new Set(askLaterCalls(turn));
+        const answered = (allowed: boolean, _answers: unknown, requestId = "") => {
+            const call = requestId.slice("request-".length);
+            left.delete(call);
+            const content = allowed ? "ok" : "The user declined this action.";
+            const result: AgentEvent = {
+                type: "tool_result",
+                tool_use_id: call,
+                content,
+                is_error: !allowed,
+            };
+            this.later(id, result, null, 2);
+            if (left.size > 0) {
+                this.decisions.set(id, answered);
+                return;
+            }
+            this.later(id, { type: "text", text: "Both are answered." }, "working", 6);
+            this.later(id, done, "idle", 8);
+        };
+        this.decisions.set(id, answered);
+        this.played(id, mockAskLater(turn, done));
+    }
+
     decide(id: number, requestId: string, allowed: boolean, answers?: Record<string, string>) {
         const decision = this.decisions.get(id);
         this.decisions.delete(id);
@@ -5372,9 +5410,11 @@ class MockAgent {
             request_id: requestId,
             allowed,
         };
-        this.publish(id, answered, "working");
+        const others = openRequests(toItems([...this.history(id), answered]));
+        const asks = others.some((item) => item.kind === "permission");
+        this.publish(id, answered, asks ? "waiting" : "working");
         if (decision) {
-            decision(allowed, answers);
+            decision(allowed, answers, requestId);
         } else {
             // The request shown in the sample transcript: just end the turn.
             const content = allowed ? "Everything up-to-date" : "The user declined this action.";

@@ -2132,6 +2132,40 @@ describe("the mock's sites in the tasks' browsers", () => {
     });
 });
 
+describe("the mock's agent that asks by itself", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("ends its turn, asks twice, and waits until both are answered", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const statusNow = async () => (await sessionOf(api, 11))?.status;
+        const asked = async () =>
+            (await api.sessionEvents(11)).events.flatMap((event) =>
+                event.type === "permission_request" ? [event.request_id] : [],
+            );
+        await api.sessionSend(11, "ask later");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await statusNow()).toBe("idle");
+        expect(await asked()).toEqual([]);
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("waiting");
+        expect(await asked()).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(3000);
+        const [first = "", second = ""] = await asked();
+        await api.sessionAllow(11, second);
+        expect(await statusNow()).toBe("waiting");
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("waiting");
+        await api.sessionAllow(11, first);
+        expect(await statusNow()).toBe("working");
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("idle");
+    });
+});
+
 describe("the mock's switch to another account after a limit", () => {
     afterEach(() => vi.useRealTimers());
 
