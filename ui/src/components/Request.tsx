@@ -79,10 +79,12 @@ export function SafePresses({ children }: { children: ReactNode }) {
     const since = useRef(Number.POSITIVE_INFINITY);
     const fingers = useRef<Finger[]>([]);
     const covered = useCovered();
-    // In the very commit that puts it within reach again, before a press can land on it.
-    // biome-ignore lint/correctness/useExhaustiveDependencies: starts again as this changes.
+    // In the very commit that puts it within reach again, before a press can land on it. Not as it
+    // is covered: what lies over it may be a dialog it opened itself, whose presses pass through here.
     useLayoutEffect(() => {
-        since.current = performance.now();
+        if (!covered) {
+            since.current = performance.now();
+        }
     }, [covered]);
     useLayoutEffect(() => {
         // Heard on the whole page: a finger is lifted wherever it has gone since.

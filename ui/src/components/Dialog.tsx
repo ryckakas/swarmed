@@ -11,6 +11,7 @@ import {
 import { useClosedByBack } from "../back";
 import { closesBeside, dialogStart } from "../dialogs";
 import { CloseIcon, IconButton } from "./IconButton";
+import { Covered, useCovering } from "./touch";
 
 /**
  * How wide a dialog is, by what it holds: a question, a form or a list, the settings, or two
@@ -96,7 +97,8 @@ function useModalDialog() {
  * and a footer with its buttons that stays put. It is modal, so the keyboard stays inside, and
  * Esc, the × and the footer's way out all close it unless it must stay open for an action's
  * result. A dialog opened from another is closed by Esc on its own, and the one under it stays.
- * On the phone screens Back closes it as Esc does (`back.ts`).
+ * On the phone screens Back closes it as Esc does (`back.ts`), and they are told that it lies over
+ * them (`useCovering`): the second tap of a double tap beside it lands on what it covered.
  */
 export function Dialog(props: Props) {
     const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
@@ -104,6 +106,7 @@ export function Dialog(props: Props) {
     const dialog = useModalDialog();
     const titleId = useId();
     useClosedByBack(dismissDisabled ? null : onClose);
+    useCovering("dialog");
     // A click that began inside, such as text selected past the edge, is no click beside it.
     const pressedBeside = useRef(false);
 
@@ -159,7 +162,7 @@ export function Dialog(props: Props) {
                 onClose={onClose}
             />
             <div className="dialog-body" data-panes={props.panes || undefined}>
-                {props.children}
+                <Covered value={false}>{props.children}</Covered>
             </div>
             {props.problem && (
                 <p className="dialog-problem" role="alert">

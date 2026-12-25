@@ -84,7 +84,9 @@ all there is, at any width.
 - **What lies drawn under something else starts its guard again as it is uncovered**, however that
   came about: a conversation also goes by itself, as its session is closed on the Mac. Whatever lies
   over a part of the screens that stays drawn says so to it with `Covered` (`components/touch.ts`),
-  in the commit that puts it out of reach and back, and nothing under it is mounted anew.
+  in the commit that puts it out of reach and back, and nothing under it is mounted anew. What lies
+  over all of them calls `useCovering`, as `Sheet` and `Dialog` do: the second tap of a double tap
+  beside a picture opened from a conversation would else allow what is docked under it.
 - **What holds for every screen is said in one place**, `Top` (`phone/Top.tsx`), above them all and
   in the flow: a line that something failed or waits, or a mark of which host this is.
 - **A choice is a `Sheet`** (`phone/Sheet.tsx`), from the bottom; a question that waits for an
