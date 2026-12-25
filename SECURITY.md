@@ -458,7 +458,8 @@ connected, and is refused like a stranger after that. Nothing tells it to delete
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
 While all of these are taken, whoever else calls without room of their own is refused without a
-look.
+look. So whoever has the host ID can keep these places taken, and by that keep a new phone from
+pairing, but never a paired phone from getting in.
 
 **What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
 fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
