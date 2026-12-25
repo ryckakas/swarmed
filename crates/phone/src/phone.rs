@@ -41,6 +41,10 @@ impl Default for Limits {
 }
 
 /// The phone, as one host knows it.
+///
+/// The app has one for each host, counting all its processes together. A relay passes what comes
+/// for a key only to the endpoint that connected with it last, so a second `Phone` with the same
+/// key would cut the first off from the relay until the second closes.
 pub struct Phone {
     key: PhoneKey,
     version: String,

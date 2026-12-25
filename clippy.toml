@@ -56,7 +56,8 @@ allowed-duplicate-crates = [
 # Each crate opens its iroh endpoint in one function, which turns off what iroh does by default and
 # Swarmed never does: asking a router for a port, public DNS servers, n0's own DNS. That function
 # expects this lint, with its reason; anywhere else an endpoint would open with those on. Early data
-# can be replayed, and comes before the other side's key is proven, so nothing expects that one.
+# can be replayed, and comes before the other side's key is proven, so only a test expects that one,
+# to see that the host does not answer to it.
 disallowed-methods = [
     { path = "iroh::endpoint::Builder::bind", reason = "open the endpoint in the crate's one function for it" },
     { path = "iroh::Endpoint::bind", reason = "open the endpoint in the crate's one function for it" },
