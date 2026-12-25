@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
-    CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, Error, MAX_TRIES, NewTaskOptions,
-    PairedDevice, PairingStart, REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
+    CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, DeviceKind, Error, MAX_TRIES,
+    NewTaskOptions, PairedDevice, PairingStart, REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -281,12 +281,18 @@ async fn what_front_ends_read_is_written_with_these_names() {
     let device = PairedDevice {
         id: 3,
         name: "Phone".to_string(),
+        kind: DeviceKind::Browser,
         paired_at: 2,
         last_seen_at: None,
     };
     assert_eq!(
         serde_json::to_value(&device).expect("writes"),
-        serde_json::json!({ "id": 3, "name": "Phone", "paired_at": 2, "last_seen_at": null })
+        serde_json::json!({ "id": 3, "name": "Phone", "kind": "browser", "paired_at": 2,
+            "last_seen_at": null })
+    );
+    assert_eq!(
+        serde_json::to_value(DeviceKind::PhoneApp).expect("writes"),
+        "phone_app"
     );
 
     let status = core.remote_status();

@@ -781,6 +781,24 @@ const MIGRATIONS: &[&str] = &[
         last_seen_at INTEGER
     );
 ",
+    // The phone apps paired with this Swarmed (`phone_app.rs`). A table of their own, and not a
+    // kind of `paired_devices`: an older Swarmed on the same data takes every row there for a
+    // browser. It reads past this one. Ids are drawn from `paired_devices`' sequence, never this
+    // table's own, so that an id names one device whichever table it is in. `phone_key` is the
+    // phone's public key and `host_key_hash` the SHA-256 of the host key it was paired under,
+    // both in hex: a row counts only while that host key is the one there. Times are in seconds
+    // since 1970.
+    "
+    CREATE TABLE phone_apps (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        name          TEXT NOT NULL,
+        phone_key     TEXT NOT NULL,
+        host_key_hash TEXT NOT NULL,
+        paired_at     INTEGER NOT NULL,
+        last_seen_at  INTEGER,
+        UNIQUE (host_key_hash, phone_key)
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

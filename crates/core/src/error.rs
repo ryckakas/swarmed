@@ -788,6 +788,20 @@ pub enum Error {
     /// A paired device's name that cannot be kept as written; says why (`pairing.rs`).
     #[error("{0}")]
     DeviceNameInvalid(String),
+    /// The phone app's host key is there and cannot be used (`phone_app.rs`): it cannot be read,
+    /// or is not a key. Never a reason to make another, which would unpair every phone.
+    #[error(
+        "the host key of the phone app, {}, cannot be used: {reason}. Until it is, no paired phone \
+         gets in. Put it back from a backup, or delete it while no Swarmed runs: a new one is \
+         then made, and every phone has to be paired again",
+        .path.display()
+    )]
+    HostKeyUnusable {
+        /// The key's file.
+        path: PathBuf,
+        /// What is wrong with it, for the user. Nothing of what it holds.
+        reason: String,
+    },
     /// No paired device has this id (`pairing.rs`).
     #[error("device {0} is not paired: list the paired devices to see which there are")]
     DeviceNotPaired(i64),

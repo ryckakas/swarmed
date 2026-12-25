@@ -59,6 +59,7 @@ mod parents;
 mod pasted;
 mod peer_tasks;
 mod peers;
+mod phone_app;
 mod pick;
 mod pinned;
 mod project_secrets;
