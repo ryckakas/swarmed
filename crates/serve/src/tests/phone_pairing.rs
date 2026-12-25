@@ -207,6 +207,12 @@ impl Called {
         PairingWord::read(&self.body().await)
     }
 
+    /// Whether it still waits: the host says nothing more and stays, for longer than it takes to
+    /// look at the core again.
+    async fn still_waits(&mut self) -> bool {
+        timeout(A_MOMENT, self.word()).await.is_err() && self.connection.close_reason().is_none()
+    }
+
     async fn says(&mut self, frame: &[u8]) {
         self.to_host.write_all(frame).await.expect("says");
     }
@@ -670,6 +676,33 @@ async fn of_two_connections_that_wait_the_later_one_is_told() {
     assert_eq!(closed_with(&waiting[0].connection).await, CloseCode::Done);
     assert!(pairs.answers(true));
     assert_eq!(waiting[1].word().await, PairingWord::Paired);
+}
+
+/// A store that is busy or a key that is away for a moment says nothing of what the user answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_it_cannot_be_told_how_a_pairing_stands_its_phone_goes_on_waiting() {
+    let pairs = pairs().await;
+    let key = PhoneKey::generate();
+    pairs.claimed_for(&key).await;
+    let mut asking = pairs.called(secret(&key)).await;
+    asking.answers().await;
+    let word = asking.word().await;
+    assert!(matches!(word, PairingWord::Number { .. }), "{word:?}");
+
+    pairs.host.pairings_readable(false);
+    assert!(asking.still_waits().await, "without the store");
+    pairs.host.pairings_readable(true);
+
+    let file = pairs.host.paths.phone_host_key();
+    let whole = std::fs::read(&file).expect("reads");
+    std::fs::write(&file, &whole[..7]).expect("cuts it short");
+    let unusable = |now: &PhoneConnection| matches!(now, PhoneConnection::HostKey(_));
+    pairs.host.stands(unusable).await;
+    assert!(asking.still_waits().await, "without the host key");
+    std::fs::write(&file, &whole).expect("puts it back");
+
+    assert!(pairs.answers(true));
+    assert_eq!(asking.word().await, PairingWord::Paired);
 }
 
 /// The time a pairing stays known after its end keeps nothing open against the user's switches.

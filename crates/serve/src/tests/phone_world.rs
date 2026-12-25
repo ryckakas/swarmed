@@ -145,11 +145,21 @@ impl World {
 
     /// Makes the phones' table unreadable, as a damaged store is, or readable again.
     pub(super) fn store_readable(&self, readable: bool) {
+        self.table_readable("phone_apps", readable);
+    }
+
+    /// Does the same to the pairings' table.
+    pub(super) fn pairings_readable(&self, readable: bool) {
+        self.table_readable("phone_pairings", readable);
+    }
+
+    fn table_readable(&self, table: &str, readable: bool) {
         let store = rusqlite::Connection::open(self.paths.db_file()).expect("opens");
+        let gone = format!("{table}_gone");
         let (from, to) = if readable {
-            ("phone_apps_gone", "phone_apps")
+            (gone.as_str(), table)
         } else {
-            ("phone_apps", "phone_apps_gone")
+            (table, gone.as_str())
         };
         store
             .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))

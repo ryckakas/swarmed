@@ -13,7 +13,8 @@
 //!   at a time: the phone that asks may come again, from another network, and the newest is the one
 //!   that is told.
 //! - **The core is asked again every moment** (`Limits::asks_every`). The yes is said in another
-//!   process, which tells this one nothing.
+//!   process, which tells this one nothing. While the store or the host key cannot be read, the
+//!   phone hears nothing and goes on waiting: only an end is told as one.
 //! - **The word that ends it has to arrive.** The connection stays until it has, or its time is over.
 //!   That is also why the endpoint stays open for a while after a pairing has ended.
 
@@ -84,6 +85,8 @@ fn last_of(now: PairingWord, number: &str) -> Option<PairingWord> {
         PairingWord::Number { number: now, .. } if now == number => None,
         // The phone has claimed another code since, and calls for that one's number.
         PairingWord::Number { .. } => Some(PairingWord::Ended),
+        // No end: how it stands cannot be told now, and may be at the next look.
+        PairingWord::TryAgain => None,
         word => Some(word),
     }
 }
