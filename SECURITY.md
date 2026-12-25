@@ -302,7 +302,9 @@ their commands are refused from then on, every open event stream ends, so that e
 reads again what it is served, and the tasks' browsers and emulators the devices showed are
 hidden. A device's pictures of a task's browser or emulator are sent only to that device while
 it shows them, and hidden once it goes. Revoke a device you lost, and one whose browser storage
-someone else may have read.
+someone else may have read. After putting back an older copy of the data directory, look through the
+list of paired devices: one you revoked after that copy was made, a browser or a phone app, is
+paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`) or the phone app
@@ -418,7 +420,8 @@ of yours.
 only one, is cut off and hears "not paired": at once when the Swarmed that serves it revoked it, and
 within 15 seconds when another one on the same data did. One that is away hears it when it next
 reaches this Mac, which it can do only while another phone is paired, since the way in closes with
-the last one. Until it hears it, it keeps what it holds of this Mac.
+the last one. Until it hears it, it keeps what it holds of this Mac. Putting back an older copy of
+the data directory can pair a revoked phone again, [as it can a browser](#remote-access).
 
 To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
 nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
