@@ -142,7 +142,7 @@ fn what_is_sent_today_still_has_all_an_example_has() {
     }
 }
 
-/// Nothing more: a stranger who finds the port must not learn which version runs there.
+/// A revoked phone is a stranger again, and learns nothing else of the host.
 #[test]
 fn not_paired_says_nothing_more() {
     assert_eq!(

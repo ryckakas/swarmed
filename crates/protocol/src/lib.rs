@@ -4,9 +4,9 @@
 //!
 //! - **The host speaks first.** Once a phone is connected, the host opens one two-way stream and
 //!   writes its [`Hello`]; the app writes its [`Answer`] back on it. A connection alone says
-//!   nothing: iroh reports one to the phone about a millisecond before a refusal arrives, so the
-//!   app counts as connected only once it has read a welcome. Neither side waits for the other to
-//!   end the stream.
+//!   nothing: iroh reports one to the phone about a millisecond before a "not paired" arrives, so
+//!   the app counts as connected only once it has read a welcome. Neither side waits for the other
+//!   to end the stream.
 //! - **The shape of these two messages never changes.** Fields may be added, and a kind of hello.
 //!   So each side always learns the other's version, even when nothing else fits, and [`ALPN`],
 //!   the name the connection is asked for by, needs no number.
@@ -20,8 +20,8 @@
 //! - **What a side cannot read costs only itself.** An unknown field is skipped. A hello the app
 //!   does not know counts as [`Hello::TryAgain`], never as [`Hello::NotPaired`], which makes the
 //!   app forget all it holds of that host.
-//! - **"Not paired" says nothing more,** so a stranger who reaches the host does not learn which
-//!   version runs there.
+//! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
+//!   stranger gets no connection at all, and so learns nothing of the host.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed.
 //! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is

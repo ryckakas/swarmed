@@ -2,14 +2,15 @@
 
 /// Why one side ended the connection, as the number that goes with its end.
 ///
-/// The end carries this number and no words, so that it tells a stranger nothing. Numbers are only
-/// added, never given another meaning. One a side does not know says only that the connection
-/// ended.
+/// The end carries this number and no words, so that it says nothing else of either side. Numbers
+/// are only added, never given another meaning. One a side does not know says only that the
+/// connection ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseCode {
     /// Nothing is wrong: the phone is done, or a side went away without a word.
     Done,
-    /// The host does not know the phone's key, or no longer does: the phone was revoked.
+    /// The phone was paired once and is not any more: it was revoked. A phone the host never knew
+    /// gets no connection that could end.
     NotPaired,
     /// The host cannot tell whether it knows the phone, or has no room for it now.
     TryAgain,

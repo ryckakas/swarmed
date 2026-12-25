@@ -18,7 +18,8 @@ const FINGERPRINT_LENGTH: usize = 64;
 pub enum Hello {
     /// The host knows the phone.
     Welcome(Welcome),
-    /// The host does not know the phone, or no longer does. The app forgets what it holds of it.
+    /// The phone was paired once and is not any more: it was revoked. The app forgets what it holds
+    /// of the host. A phone the host never knew gets no connection, and so no hello.
     NotPaired,
     /// The host cannot tell. The app keeps everything and asks again later.
     ///
