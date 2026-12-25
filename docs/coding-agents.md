@@ -747,8 +747,9 @@ is asked for, what it changes and when sending then pauses is under
 
 The conversation shows Swarmed's own line instead, from counts alone, such as `Sent by Swarmed:
 2 failed checks, a conflict with its base and 3 reviews and comments on pull request #142`, so
-forking, handing off, rewinding and search carry nothing GitHub wrote. A message sent so wakes no snoozed session. Agents cannot turn it on, raise how often it may send
-or turn on Push the fixes through `configure`, not even as a proposal.
+forking, handing off, rewinding and search carry nothing GitHub wrote. A message sent so wakes no
+snoozed session. Agents cannot turn it on, raise how often it may send or turn on Push the fixes
+through `configure`, not even as a proposal.
 
 ## Taking in a conversation started outside Swarmed
 

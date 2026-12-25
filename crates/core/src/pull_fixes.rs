@@ -26,7 +26,7 @@
 //!   `gh api graphql` call only when the pull request's `updatedAt` moved past what was taken
 //!   in. Whatever is due in one look goes as one message, which the cap counts once.
 //! - **The first look takes stock and sends nothing**: with nothing kept, for another pull
-//!   request on the branch, and after a resume. What is there then counts as sent.
+//!   request on the branch, and after a pause ended. What is there then counts as sent.
 //! - **Capped.** Past [`Settings::fix_pull_requests_per_hour`](crate::Settings) sends in an
 //!   hour, sending pauses for that task, and says so once, as
 //!   [`PullChange::FixesPaused`], stored in the session news goes to, which notices word.
@@ -38,6 +38,11 @@
 //!   longer than the hour lets them would go round for good. So sending pauses after as many
 //!   sends in a row without the user as the cap says, and says that this was why (`without_you`).
 //!   With no push asked for, each round waits for the user's push, and the hour alone counts.
+//!   Such a pause is over as soon as the user writes in the task, not only with a resume: the
+//!   next look does what a resume does, and says so once ([`PullChange::FixesResumed`]). The
+//!   pause's own reason decides that, whatever the setting says by then; one at the hour's cap
+//!   lasts until a resume. When the user wrote is read from what was said in the task, so it is
+//!   read only for such a pause, or with a send to count.
 //! - **Through the queue, never into a turn,** into the session news goes to
 //!   (`session_for_news`; for a member of a group's task, a session of its group's task's may
 //!   be it, and is told which repository's worktree to fix it in: `groups/pulls.rs`), as a
@@ -115,7 +120,7 @@ pub struct PullFix {
 /// How sending a task's news by itself stands, for its pull request's card.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullFixes {
-    /// Whether it paused at the cap, until the user resumes it.
+    /// Whether it paused at the cap, until the user resumes it, or writes if `without_you`.
     pub paused: bool,
     /// How many times an hour it may send.
     pub per_hour: u32,
@@ -215,9 +220,14 @@ impl Core {
         }
         let text = self.store().pull_fixes_text(task.id)?;
         let kept = text.as_deref().and_then(state::read);
+        let ended = self.pause_ended(task.id, &seen.pull, kept.as_ref())?;
+        let kept = kept.filter(|_| !ended);
         let (old, ask) = match state::before(kept, &seen.pull, &seen.head, updated_at) {
             Before::Stock(stock) => {
-                return self.fixes_swap(task.id, text.as_deref(), &stock).map(drop);
+                // Said by the look that wins, once.
+                let won = self.fixes_swap(task.id, text.as_deref(), &stock)?;
+                let resumed = (won && ended).then_some(PullChange::FixesResumed);
+                return self.tell_news(task.id, &seen.pull, resumed.into_iter().collect());
             }
             Before::Paused => return Ok(()),
             Before::Look { old, remarks } => (old, remarks),
@@ -234,7 +244,10 @@ impl Core {
             push: push_asked(fixing.push, seen),
             ..fixing
         };
-        let counted_since = if fixing.push {
+        // The time first: a message this look does not see yet is then no earlier than a pause
+        // it comes to, and ends it (`pause_ended`).
+        let now = seconds_now();
+        let counted_since = if fixing.push && !old.sent.is_empty() {
             Some(self.store().user_wrote_at(task.id)?.unwrap_or(0))
         } else {
             None
@@ -242,7 +255,7 @@ impl Core {
         let found = Found {
             heard: heard_after(&old.heard, updated_at, heard.as_ref()),
             remarks: heard.as_ref().map_or(0, |heard| heard.remarks.len()),
-            now: seconds_now(),
+            now,
             per_hour: fixing.per_hour,
             counted_since,
             session: session.is_some(),
@@ -252,6 +265,19 @@ impl Core {
         let decided = (text.as_deref(), next, fixing);
         self.fix_act(gh, (task, seen), decided, (session, remarks))
             .await
+    }
+
+    /// Whether `kept` holds a pause of sending `pull`'s news that came of sending without the
+    /// user, and they wrote in task `task` since: it is over then, as if they had resumed it.
+    fn pause_ended(&self, task: i64, pull: &Pull, kept: Option<&FixState>) -> Result<bool> {
+        let kept = kept.filter(|kept| kept.number == pull.number);
+        let Some(paused_at) = kept.and_then(FixState::waits_for_the_user) else {
+            return Ok(false);
+        };
+        let wrote = self.store().user_wrote_at(task)?;
+        // Times are whole seconds. What the user wrote before the look that paused is what it
+        // counted from, so a message of that same second came after it.
+        Ok(wrote.is_some_and(|wrote| wrote >= paused_at))
     }
 
     /// Does what a look came to, `kept` being what the task kept when it began and `fixing` the

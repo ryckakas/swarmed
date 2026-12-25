@@ -157,7 +157,7 @@ pub enum PullChange {
     Closed,
     /// Sending its news to the agent by itself paused for the task, having sent as many times
     /// as the settings allow, in the last hour or without the user (`pull_fixes.rs`), until the
-    /// user resumes it.
+    /// user resumes it, or in the second case writes in the task.
     FixesPaused {
         /// How many times an hour it may send.
         per_hour: u32,
@@ -167,7 +167,8 @@ pub enum PullChange {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         without_you: bool,
     },
-    /// The user resumed sending its news by itself for the task.
+    /// Sending its news by itself goes on for the task: the user resumed it, or wrote in the
+    /// task after a pause that came of sending without them.
     FixesResumed,
     /// News that was to be sent to the agent by itself could not be (`pull_fixes.rs`): its
     /// session closed or went since, or its agent did not start. It is not sent again.

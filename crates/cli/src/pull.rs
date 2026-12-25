@@ -163,9 +163,14 @@ fn paused_line(fixes: &PullFixes, project: &str, name: &str) -> Option<String> {
     } else {
         "in an hour"
     };
+    let or_you = if fixes.without_you {
+        "a message of yours in the task or "
+    } else {
+        ""
+    };
     Some(format!(
         "paused: its news went to the agent unasked {} {within}, the most it may; \
-         `swarmed task pull {project} {name} --resume` resumes it",
+         {or_you}`swarmed task pull {project} {name} --resume` resumes it",
         times(fixes.per_hour)
     ))
 }
@@ -341,16 +346,18 @@ pub(crate) fn changed(repository: Option<&str>, number: u64, change: &PullChange
         PullChange::FixesPaused {
             per_hour,
             without_you,
-        } => format!(
-            "its news went to the agent unasked {} {}: paused until resumed \
-             (`swarmed task pull --resume`)",
-            times(*per_hour),
-            if *without_you {
-                WITHOUT_YOU
+        } => {
+            let (within, until) = if *without_you {
+                (WITHOUT_YOU, "you write in the task or resume it")
             } else {
-                "in an hour"
-            }
-        ),
+                ("in an hour", "resumed")
+            };
+            format!(
+                "its news went to the agent unasked {} {within}: paused until {until} \
+                 (`swarmed task pull --resume`)",
+                times(*per_hour)
+            )
+        }
         PullChange::FixesResumed => "its news goes to the agent unasked again".to_string(),
         PullChange::FixNotSent { why } => {
             format!("could not send its news to the agent: {why}")
@@ -435,7 +442,8 @@ mod tests {
         assert_eq!(
             changed(None, 142, &paused(true)),
             "pull request #142: its news went to the agent unasked 3 times without a message \
-             from you: paused until resumed (`swarmed task pull --resume`)"
+             from you: paused until you write in the task or resume it (`swarmed task pull \
+             --resume`)"
         );
         assert_eq!(
             changed(None, 142, &PullChange::FixesResumed),
@@ -483,7 +491,8 @@ mod tests {
             paused_line(&fixes, "demo", "one").as_deref(),
             Some(
                 "paused: its news went to the agent unasked 3 times without a message from you, \
-                 the most it may; `swarmed task pull demo one --resume` resumes it"
+                 the most it may; a message of yours in the task or `swarmed task pull demo one \
+                 --resume` resumes it"
             )
         );
     }

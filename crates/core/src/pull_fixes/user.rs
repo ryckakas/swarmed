@@ -1,5 +1,6 @@
 //! When the user last wrote in a task: where the count of sends starts over while its agent is
-//! asked to push its fixes ([`Found::counted_since`](super::state::Found)).
+//! asked to push its fixes ([`Found::counted_since`](super::state::Found)), and what ends a
+//! pause that came of sending without them.
 //!
 //! - **Whose sessions:** the task's, and for a member of a group's task its group's task's too,
 //!   open or closed: wherever its pull request's news may go (`session_for_news`).

@@ -5,6 +5,10 @@
 //! the one it was decided from or nothing ([`Store::pull_fixes_swap`]), before anything is
 //! sent: whichever process wins sends, and each piece of news goes once. One this version cannot
 //! read counts as none, so the next look takes stock.
+//!
+//! A pause at the hour's cap lasts until the user resumes it. One that came of sending without
+//! the user ([`FixState::without_you`]) is over once they write too
+//! ([`FixState::waits_for_the_user`]), whatever is asked of the agent by then.
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -47,6 +51,15 @@ pub(crate) struct FixState {
     pub(crate) without_you: bool,
 }
 
+impl FixState {
+    /// Since when it is paused for want of a message of the user's, in seconds since 1970: a
+    /// message from then on ends that pause. None for a pause at the hour's cap, which a
+    /// message does not end, and while it is not paused.
+    pub(crate) fn waits_for_the_user(&self) -> Option<i64> {
+        self.paused_at.filter(|_| self.without_you)
+    }
+}
+
 /// A kept state; nothing for one this version cannot read, which the next look takes stock
 /// in place of.
 pub(crate) fn read(text: &str) -> Option<FixState> {
@@ -80,7 +93,7 @@ pub(crate) fn failed_checks(pull: &Pull) -> Vec<&Check> {
 pub(crate) enum Before {
     /// Takes stock and sends nothing: nothing was kept, or it was of another pull request.
     Stock(FixState),
-    /// Paused at the cap: nothing, until the user resumes it.
+    /// Paused at the cap: nothing, until that is over.
     Paused,
     /// Looks on from what was kept, asking for reviews and comments first if `remarks`: the
     /// pull request changed since they were taken in.
@@ -127,7 +140,8 @@ pub(crate) struct Found {
     pub(crate) per_hour: u32,
     /// The moment since which a send counts however old, in seconds since 1970, while the agent
     /// is asked to push its fixes: when the user last wrote, 0 if they never did. None while no
-    /// push is asked for, when only the last hour's sends count.
+    /// push is asked for, when only the last hour's sends count, and while there is no send to
+    /// count.
     pub(crate) counted_since: Option<i64>,
     /// Whether the task has an open session to send into.
     pub(crate) session: bool,
@@ -551,6 +565,18 @@ mod tests {
             let kept = serde_json::to_string(&paused).expect("writes");
             assert!(!kept.contains("without_you"), "{kept}");
         }
+    }
+
+    #[test]
+    fn only_a_pause_that_came_of_sending_without_the_user_waits_for_them() {
+        let paused = |paused_at, without_you| FixState {
+            paused_at,
+            without_you,
+            ..FixState::default()
+        };
+        assert_eq!(paused(Some(NOW), true).waits_for_the_user(), Some(NOW));
+        assert_eq!(paused(Some(NOW), false).waits_for_the_user(), None);
+        assert_eq!(paused(None, false).waits_for_the_user(), None);
     }
 
     #[test]

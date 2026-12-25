@@ -1291,8 +1291,12 @@ impl Scene {
             return;
         };
         let mut state: serde_json::Value = serde_json::from_str(&kept).expect("json");
+        let earlier = |at: &serde_json::Value| (at.as_i64().expect("a time") - 25 * 60).into();
         for sent in state["sent"].as_array_mut().expect("a list") {
-            *sent = (sent.as_i64().expect("a time") - 25 * 60).into();
+            *sent = earlier(sent);
+        }
+        if let Some(paused_at) = state.get_mut("paused_at") {
+            *paused_at = earlier(paused_at);
         }
         let write = "UPDATE tasks SET pull_fixes = ?1 WHERE name = 'fix-login'";
         db.execute(write, [state.to_string()]).expect("writes");
@@ -1370,7 +1374,7 @@ async fn pauses_without_the_user(scene: &Scene, core: Core) -> Core {
         elsewhere: false,
     };
     let notice = core.notice_for(&event).expect("asks").expect("a notice");
-    let why = "Sent 3 times without a message from you";
+    let why = "Sent 3 times without a message from you: write in the task, or resume it";
     assert!(notice.body.contains(why), "{notice:?}");
 
     let core = scene.failed_on(core, "five", false);
@@ -1399,6 +1403,77 @@ async fn asked_to_push_slow_rounds_pause_once_without_the_user_and_go_on_after_a
     let told = round_sends(&core, scene.written).await;
     assert!(told.ends_with(PUSH), "{told}");
     assert_eq!(standing(&core), (false, 1));
+}
+
+/// How many times it was said in the session the user wrote to that sending goes on.
+fn resumes(scene: &Scene, core: &Core) -> usize {
+    said_times(core, scene.written, &PullChange::FixesResumed)
+}
+
+/// The next round after the user wrote, with a pause that came of sending without them: it
+/// takes stock of the failure on `head`, sends nothing for it, and says once that it goes on.
+/// Gives the core after.
+async fn goes_on_taking_stock(scene: &Scene, core: Core, head: &str) -> Core {
+    let mut core = core;
+    for _ in 0..2 {
+        core = scene.failed_on(core, head, false);
+        core.pulls_follow().await.expect("follows");
+        assert_eq!(standing(&core), (false, 0));
+        assert_eq!(resumes(scene, &core), 1);
+        assert_eq!(fixes_sent(&core, scene.written).len(), 3);
+    }
+    core
+}
+
+#[tokio::test]
+async fn a_pause_without_the_user_is_over_once_they_write_and_the_count_starts_from_nothing() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    // What another session leaves there does not end it.
+    let mut bus = core.subscribe();
+    core.peer_message(scene.latest, scene.written, "done")
+        .expect("leaves it");
+    turn(&mut bus, scene.written).await;
+    let core = scene.failed_on(core, "six", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+
+    types(&core, scene.written, "go on").await;
+    let core = goes_on_taking_stock(&scene, core, "seven").await;
+    let core = scene.failed_on(core, "eight", false);
+    let told = round_sends(&core, scene.written).await;
+    assert!(told.ends_with(PUSH), "{told}");
+    assert_eq!(standing(&core), (false, 1));
+}
+
+#[tokio::test]
+async fn a_message_ends_a_pause_without_the_user_after_pushing_was_turned_off_too() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    pushing(&core, false);
+    types(&core, scene.written, "I push from here on").await;
+    goes_on_taking_stock(&scene, core, "six").await;
+}
+
+#[tokio::test]
+async fn a_pause_at_the_hours_cap_is_not_ended_by_a_message_of_the_users() {
+    let (scene, core) = stock_taken(1).await;
+    pushing(&core, true);
+    let core = scene.failed_on(core, "one", false);
+    round_sends(&core, scene.written).await;
+    // 25 minutes later, so within the hour.
+    let core = scene.failed_on(core, "two", false);
+    core.pulls_follow().await.expect("follows");
+    let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
+    assert!(fixes.is_some_and(|fixes| fixes.paused && !fixes.without_you));
+
+    types(&core, scene.written, "go on").await;
+    let core = scene.failed_on(core, "three", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+    assert_eq!(fixes_sent(&core, scene.written).len(), 1);
 }
 
 #[tokio::test]

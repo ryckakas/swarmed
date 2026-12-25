@@ -32,15 +32,16 @@ notice adds its line under Unreleased.
   whole page down. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
 - **Agents can push what they fix on a pull request, if you want them to.** Until now, the message
-  about failed checks or a conflict always ended by telling the agent not to push. Turn on **Push the
-  fixes** in Settings, under Pull requests, and it asks the agent to commit the fix and push it to
-  the pull request's branch instead, both in what **Send to this session** writes and in what Swarmed
-  sends by itself. It is off by default. With it on, a fix is on GitHub before you have read it, and
-  the checks run again, which costs time and may send the next failure. With **Send failures and
-  reviews** on too, the two go round without you, until as many failures as you allow in an hour
-  were sent in a row without a message from you: then sending pauses and says so. Whether an agent
-  may push without asking you stays with its session's mode, and on a pull request from a fork it is
-  still told not to push. See [Pull requests](docs/configuration.md#pull-requests).
+  about failed checks or a conflict always ended by telling the agent not to push. Turn on **Push
+  the fixes** in Settings, under Pull requests, and it asks the agent to commit the fix and push it
+  to the pull request's branch instead, both in what **Send to this session** writes and in what
+  Swarmed sends by itself. It is off by default. With it on, a fix is on GitHub before you have
+  read it, and the checks run again, which costs time and may send the next failure. With **Send
+  failures and reviews** on too, the two go round without you, until as many failures as you allow
+  in an hour were sent in a row without a message from you: then sending pauses and says so, until
+  you write in the task or press **Resume**. Whether an agent may push without asking you stays
+  with its session's mode, and on a pull request from a fork it is still told not to push. See
+  [Pull requests](docs/configuration.md#pull-requests).
 
 ### Changed
 

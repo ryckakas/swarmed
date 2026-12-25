@@ -158,9 +158,10 @@ pub struct Settings {
     pub fix_pull_requests: bool,
     /// How many times in an hour that may send into one task, within [`FIX_LIMITS`]; past it,
     /// sending pauses for the task until the user resumes it. With `push_pull_request_fixes` on,
-    /// how many times in a row without a message of the user's too, however slow. One out of range in the file is
-    /// read as the default, [`FIXES_PER_HOUR`], and said. Not reachable through `configure`:
-    /// it caps what sending by itself can make agents spend.
+    /// how many times in a row without a message of the user's too, however slow; that pause
+    /// ends with such a message as well. One out of range in the file is read as the default,
+    /// [`FIXES_PER_HOUR`], and said. Not reachable through `configure`: it caps what sending by
+    /// itself can make agents spend.
     pub fix_pull_requests_per_hour: u32,
     /// Whether an agent asked to fix what holds a task's pull request back is asked to commit
     /// the fix and push it to the pull request's branch too, in what is sent by itself

@@ -314,16 +314,16 @@ fn pull_wording(change: &PullChange) -> Option<(NoticeKind, &'static str, String
             per_hour,
             without_you,
         } => {
-            let most = if *without_you {
-                format!("Sent {} without a message from you", times(*per_hour))
+            let why = if *without_you {
+                let sent = times(*per_hour);
+                format!(
+                    "Sent {sent} without a message from you: write in the task, or resume it on \
+                     the pull request"
+                )
             } else {
-                format!("At most {per_hour} an hour")
+                format!("At most {per_hour} an hour: resume it on the pull request")
             };
-            (
-                NoticeKind::Paused,
-                "Stopped sending by itself",
-                format!("{most}: resume it on the pull request"),
-            )
+            (NoticeKind::Paused, "Stopped sending by itself", why)
         }
         PullChange::FixNotSent { why } => (
             NoticeKind::Paused,
@@ -773,13 +773,19 @@ mod tests {
             Some((
                 NoticeKind::Paused,
                 "Stopped sending by itself",
-                format!("{why}: resume it on the pull request"),
+                why.to_string(),
             ))
         };
-        assert_eq!(paused(false), said("At most 3 an hour"));
+        assert_eq!(
+            paused(false),
+            said("At most 3 an hour: resume it on the pull request")
+        );
         assert_eq!(
             paused(true),
-            said("Sent 3 times without a message from you")
+            said(
+                "Sent 3 times without a message from you: write in the task, or resume it on the \
+                 pull request"
+            )
         );
         assert_eq!(changed(PullChange::FixesResumed), None);
         let why = "no agent `gone` is set up".to_string();
