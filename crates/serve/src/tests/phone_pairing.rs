@@ -217,6 +217,14 @@ impl Called {
         self.says(&answer.expect("fits")).await;
     }
 
+    /// Answers as an app that speaks no number the host does, and is told so.
+    async fn does_not_fit(&mut self) {
+        let answer = Answer::to(&[u32::MAX], "9.9.9").framed();
+        self.says(&answer.expect("fits")).await;
+        let code = closed_with(&self.connection).await;
+        assert_eq!(code, CloseCode::VersionsDoNotFit);
+    }
+
     /// Claims the code for the phone of `key`.
     async fn claims(&mut self, name: &str, key: &PhoneKey) {
         self.answers().await;
@@ -262,6 +270,47 @@ async fn a_stranger_is_refused_while_a_code_waits() {
     let told = stranger.pair(&code, "Stranger").await;
     assert_eq!(told.err(), Some(PairError::NotKnown));
     assert!(pairs.waits());
+}
+
+/// Its key is still known from the first code, whose end it must not hear again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_refused_on_one_code_pairs_with_the_next_one_right_after() {
+    let mut pairs = pairs().await;
+    let app = phone(&PhoneKey::generate());
+    let refused = pairs.asked_by(&app).await;
+    pairs.answers(false);
+    assert_eq!(told(&refused).await, Err(PairError::Refused));
+
+    pairs.shows_another();
+    let waits = |now: &PhonePairingStage| matches!(now, PhonePairingStage::Waits { .. });
+    pairs.stands(waits).await;
+    let pairing = pairs.asked_by(&app).await;
+    assert!(pairs.answers(true));
+    assert_eq!(told(&pairing).await, Ok(()));
+    let reached = app.reach(pairs.shown.read().host()).await;
+    reached.expect("gets in");
+}
+
+/// An app calls with its own key before it claims a code, and hangs up when it hears that it may
+/// pair. The user is asked only about a phone that has said that it fits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_does_not_answer_the_host_makes_no_number() {
+    let pairs = pairs().await;
+    let key = PhoneKey::generate();
+    pairs.claimed_for(&key).await;
+    let caller = relayed(secret(&key), &pairs.relay).await;
+    let hangs_up = Called::by(&caller, pairs.at()).await;
+    hangs_up.connection.close(0_u32.into(), b"");
+    let _silent = Called::by(&caller, pairs.at()).await;
+    let mut newer = Called::by(&caller, pairs.at()).await;
+    newer.does_not_fit().await;
+    tokio::time::sleep(A_MOMENT).await;
+    assert!(scanned_by("Phone")(&pairs.stage()), "{:?}", pairs.stage());
+
+    let mut asking = Called::by(&caller, pairs.at()).await;
+    asking.answers().await;
+    let word = asking.word().await;
+    assert!(matches!(word, PairingWord::Number { .. }), "{word:?}");
 }
 
 /// A relay passes what comes for a key to the endpoint alone that came with it last, and both
@@ -456,11 +505,7 @@ async fn a_phone_whose_user_says_nothing_hears_that_nobody_said_yes_in_time() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_whose_protocol_does_not_fit_leaves_the_code_as_it_was() {
     let pairs = pairs().await;
-    let mut newer = pairs.called(pairs.shown.key()).await;
-    let answer = Answer::to(&[u32::MAX], "9.9.9").framed();
-    newer.says(&answer.expect("fits")).await;
-    let code = closed_with(&newer.connection).await;
-    assert_eq!(code, CloseCode::VersionsDoNotFit);
+    pairs.called(pairs.shown.key()).await.does_not_fit().await;
     assert!(pairs.waits());
     pairs.asked_by(&phone(&PhoneKey::generate())).await;
 }
