@@ -68,11 +68,27 @@
     font-weight: 600;
 }
 
+/* Where it is gives way to what else is open there, which can be news. */
 .phone-card-place {
+    display: flex;
+    gap: var(--space-2);
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.phone-card-place > * {
+    min-width: 0;
     overflow: hidden;
     font-family: var(--font-mono);
     text-overflow: ellipsis;
-    white-space: nowrap;
+}
+
+.phone-card-place > .phone-card-also {
+    position: relative;
+    flex: none;
+    max-width: 75%;
+    color: var(--pollen);
+    font-family: inherit;
 }
 
 .phone-card-settled,
@@ -223,8 +239,19 @@
     overflow: hidden;
 }
 
+/* On one line each at any size of text, which would have them wrap on a narrow phone. */
 .phone-waiting :is(.phone-row-title, .phone-session .phone-row-note > *) {
     white-space: nowrap;
+}
+
+.phone-waiting .phone-session .phone-row-place {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-family: var(--font-mono);
+}
+
+.phone-waiting .phone-status {
+    flex: none;
 }
 
 /* A phone on its side: a card's name on one line, and what is asked on the next. */
@@ -270,7 +297,12 @@
 
 /* Text at twice its size on a narrow phone: the title comes before how long it has waited. */
 @container phone-waiting (width < 300px) {
-    .phone-card-name > .phone-row > .phone-row-note {
+    .phone-card-name > .phone-row > .phone-row-note,
+    .phone-card .phone-dock-among > span {
         display: none;
+    }
+
+    .phone-card:has(.phone-dock-among) .phone-card-name > .phone-row {
+        padding-right: calc(96px + 2 * var(--space-2));
     }
 }

@@ -161,14 +161,18 @@ export function readsWhen(entry: Entry): "first" | "later" | null {
     return asksOnItsCard(entry) && !entry.session.interactive ? "first" : null;
 }
 
-/** What a card shows in its room. */
+/**
+ * What a card shows in its room. `also` names what else is open in the conversation and answered
+ * there alone. A proposed change can be past answering, as after Swarmed was started again, so
+ * nothing says that the session waits for it.
+ */
 export type CardShows =
     /** What is answered on the card itself. */
-    | { kind: "requests"; requests: RequestItem[] }
+    | { kind: "requests"; requests: RequestItem[]; also: string[] }
     /** A plan, whose text only the conversation has: approving it takes having read it. */
-    | { kind: "plan" }
-    /** Something else that only the conversation shows. */
-    | { kind: "conversation" }
+    | { kind: "plan"; also: string[] }
+    /** It asks for something that what was read of its conversation does not have. */
+    | { kind: "conversation"; also: string[] }
     /** An interactive helper, which waits in its terminal. */
     | { kind: "terminal" }
     /** How the session stopped; `null` where its conversation does not say. */
@@ -222,9 +226,22 @@ function requestsIn(events: AgentEvent[]): CardShows {
     const open = openRequests(toItems(events));
     const requests = open.filter(answeredOnCard);
     if (requests.length > 0) {
-        return { kind: "requests", requests };
+        return { kind: "requests", requests, also: open.flatMap(inConversation) };
     }
-    return { kind: open.some(isPlan) ? "plan" : "conversation" };
+    const also = open.filter((item) => !isPlan(item)).flatMap(inConversation);
+    return { kind: open.some(isPlan) ? "plan" : "conversation", also };
+}
+
+/** What an open request is called on a card that does not have it. */
+function inConversation(item: RequestItem): string[] {
+    switch (item.kind) {
+        case "proposal":
+            return ["a proposed change"];
+        case "asked":
+            return [`the choices of /${item.command}`];
+        default:
+            return isPlan(item) ? ["a plan"] : [];
+    }
 }
 
 /**

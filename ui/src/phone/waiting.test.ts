@@ -295,8 +295,10 @@ describe("what a card shows", () => {
     });
 
     it("never offers a plan for approval, alone or beside something else", () => {
-        expect(cardShows(asking, read(plan))).toEqual({ kind: "plan" });
-        expect(answerable(cardShows(asking, read(plan, push)))).toEqual(["r1"]);
+        expect(cardShows(asking, read(plan))).toEqual({ kind: "plan", also: [] });
+        const beside = cardShows(asking, read(plan, push));
+        expect(answerable(beside)).toEqual(["r1"]);
+        expect(beside).toMatchObject({ also: ["a plan"] });
     });
 
     it("leaves a proposed change and a command's choices to the conversation", () => {
@@ -310,10 +312,24 @@ describe("what a card shows", () => {
             type: "command_asked",
             request_id: "m1",
             command: "model",
-            questions: [],
+            questions: [
+                {
+                    question: "Which?",
+                    header: "",
+                    multiSelect: false,
+                    options: [{ label: "A", description: "" }],
+                },
+            ],
         };
-        expect(kinds(read(proposed, choices))).toBe("conversation");
-        expect(answerable(cardShows(asking, read(proposed, choices, push)))).toEqual(["r1"]);
+        const also = ["a proposed change", "the choices of /model"];
+        const beside = cardShows(asking, read(proposed, choices, push));
+        expect(answerable(beside)).toEqual(["r1"]);
+        expect(beside).toMatchObject({ also });
+        expect(cardShows(asking, read(plan, proposed, choices))).toEqual({ kind: "plan", also });
+        expect(cardShows(asking, read(proposed))).toEqual({
+            kind: "conversation",
+            also: ["a proposed change"],
+        });
         expect(kinds(read())).toBe("conversation");
     });
 
@@ -357,7 +373,7 @@ describe("what a card shows", () => {
         expect(said("answered")).toBe("Answered.");
         expect(said("snoozed")).toBe("Snoozed until 09:00.");
         expect(said("gone")).toBe("This session is no longer open.");
-        expect(settledSaid({ kind: "plan" }, words, "")).toBeNull();
+        expect(settledSaid({ kind: "plan", also: [] }, words, "")).toBeNull();
     });
 
     it("needs the conversation of what asks first, then of what failed, and no other", () => {

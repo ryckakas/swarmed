@@ -38,7 +38,7 @@ export function WaitingCard({ entry }: { entry: Entry }) {
     const settled = settledSaid(shows, words, wakeTime(session.snoozed_until ?? 0, new Date()));
     return (
         <article className="phone-card" data-shape={shape} data-settled={settled !== null}>
-            <CardHead entry={entry} said={now} />
+            <CardHead entry={entry} said={now} also={"also" in shows ? shows.also : []} />
             {/* There from the start, so that a screen reader tells what it says later. */}
             <div className="phone-card-settled" role="status">
                 {settled !== null && <p>{settled}</p>}
@@ -64,9 +64,22 @@ function statusSaid({ status, unread, background }: Session, words: Words): stri
     return statusPartsSaid(statusParts(kind, words.status[kind][0] ?? "", running));
 }
 
+interface HeadProps {
+    entry: Entry;
+    /** What the session does now. */
+    said: string;
+    /** What else is open in its conversation (`CardShows`), where the head leads. */
+    also: string[];
+}
+
+/** The repository and the task an entry's session is in. */
+export function placeSaid({ project, task }: Entry, words: Words): string {
+    return `${placeName(project, words)} / ${task}`;
+}
+
 /** Whose card it is, on lines that are never more than they are: a new title moves nothing. */
-function CardHead({ entry, said }: { entry: Entry; said: string }) {
-    const { session, project, task, there } = entry;
+function CardHead({ entry, said, also }: HeadProps) {
+    const { session, there } = entry;
     const words = useWords();
     const open = useStore((state) => state.open);
     const now = useNow(true, AGES_EVERY);
@@ -94,7 +107,13 @@ function CardHead({ entry, said }: { entry: Entry; said: string }) {
                         <HighlightWords colour={session.highlight} />
                     </span>
                     <span className="phone-row-note phone-card-place">
-                        {placeName(project, words)} / {task}
+                        <span>{placeSaid(entry, words)}</span>
+                        {also.length > 0 && (
+                            <span className="phone-card-also">
+                                also {also.join(", ")}
+                                <span className="unseen"> in the conversation</span>
+                            </span>
+                        )}
                     </span>
                 </span>
                 {stands && <span className="phone-row-note">{waitedSaid(session, now)}</span>}
@@ -130,7 +149,7 @@ function CardBody({ shows, session, onReadAgain }: BodyProps) {
             return <InTerminal />;
         case "stopped":
             return shows.said === null ? (
-                <Said>Its conversation says how it stopped.</Said>
+                <Said>It stopped with an error. Its conversation says more.</Said>
             ) : (
                 <pre className="phone-card-stopped">{shows.said}</pre>
             );

@@ -16,6 +16,8 @@ import { statusKind } from "../wording";
 
 interface Props {
     session: Session;
+    /** The repository and the task it is in, where the list does not stand under them. */
+    place?: string;
     /** How many steps it is set in, under the ones it works for. */
     depth?: number;
     /** The session it works for, where that one is not listed above it. */
@@ -28,7 +30,8 @@ interface Props {
  * A session in a list of the phone's: its mark, its title, and under it in words what the sidebar
  * leaves to a tooltip, which a finger never sees. All of the row is one button that opens it.
  */
-export function SessionRow({ session, depth = 0, elsewhere = null, asleep = false }: Props) {
+export function SessionRow(props: Props) {
+    const { session, place, depth = 0, elsewhere = null, asleep = false } = props;
     const words = useWords();
     const open = useStore((state) => state.open);
     // Asleep, it does not ask to be read, as the counts and the inbox have it.
@@ -61,6 +64,7 @@ export function SessionRow({ session, depth = 0, elsewhere = null, asleep = fals
                 </span>
                 <span className="phone-row-note">
                     <span className="phone-status">{said}</span>
+                    {place !== undefined && <span className="phone-row-place">{place}</span>}
                     {asleep && (
                         <span>until {wakeTime(session.snoozed_until ?? 0, new Date())}</span>
                     )}

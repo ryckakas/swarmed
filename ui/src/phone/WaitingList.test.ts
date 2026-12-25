@@ -81,6 +81,27 @@ describe("WaitingList", () => {
         expect(card).not.toMatch(/Approve|Allow/);
     });
 
+    it("names what is answered in the conversation alone beside what is asked on the card", () => {
+        const proposed: AgentEvent = {
+            type: "config_proposed",
+            request_id: "c",
+            title: "Add this rule for every agent?",
+            detail: "",
+        };
+        const [card = ""] = cards(sampleProjects(), {
+            [ASKS]: [proposed, ...asks("Bash", { command: "ls" })],
+        });
+        expect(card).toContain(">Allow");
+        expect(card).toContain("also a proposed change");
+        expect(card).not.toContain("Add this rule");
+    });
+
+    it("says where the session of an unread reply is, as a card does", () => {
+        initial.projects = sampleWith(ASKS, { status: "idle", unread: true });
+        const html = renderToStaticMarkup(createElement(WaitingList));
+        expect(html).toContain('class="phone-row-place">storefront / fix-login-redirect<');
+    });
+
     it("says of a helper in a terminal where it is answered", () => {
         const [card = ""] = cards(sampleWith(ASKS, { interactive: true }), {
             [ASKS]: asks("Bash", { command: "ls" }),

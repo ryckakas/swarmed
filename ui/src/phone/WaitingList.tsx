@@ -14,7 +14,7 @@ import type { Words } from "../wording";
 import { Menu } from "./Menu";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
-import { WaitingCard } from "./WaitingCard";
+import { placeSaid, WaitingCard } from "./WaitingCard";
 import { askedSince, type Entry, followed, type List, laidOut, roomsFor } from "./waiting";
 import "./waiting.css";
 
@@ -163,7 +163,14 @@ function EntryDrawn({ entry }: { entry: Entry }) {
     if (entry.there === "gone") {
         return <GoneRow entry={entry} words={words} />;
     }
-    return <SessionRow session={entry.session} asleep={entry.there === "snoozed"} />;
+    const { session, there } = entry;
+    return (
+        <SessionRow
+            session={session}
+            place={placeSaid(entry, words)}
+            asleep={there === "snoozed"}
+        />
+    );
 }
 
 /** The place of a session with an unread reply that is no longer open: there is nothing to press. */
