@@ -73,7 +73,7 @@ function Drawn({ item, sessionId }: Props) {
  * Nothing is disabled meanwhile, which would redraw the buttons a moment later: they only fade
  * in (`touch.css`).
  */
-function SafePresses({ children }: { children: ReactNode }) {
+export function SafePresses({ children }: { children: ReactNode }) {
     const since = useRef(Number.POSITIVE_INFINITY);
     const finger = useRef<Finger | null>(null);
     useLayoutEffect(() => {

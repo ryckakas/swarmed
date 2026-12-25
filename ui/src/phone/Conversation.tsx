@@ -15,6 +15,7 @@ import { findSessionHome } from "../tree";
 import { useWords } from "../useWords";
 import { Dock } from "./Dock";
 import { MessageBox } from "./MessageBox";
+import { NextStrip } from "./NextStrip";
 import "./conversation.css";
 
 /** Stands in for a transcript that has not been read, without a new array on every render. */
@@ -49,7 +50,10 @@ export function Conversation({ session, onBack }: Props) {
             />
             <SetupPanel project={project.name} task={task} />
             {session.interactive ? (
-                <HelperView session={session} events={events ?? NO_EVENTS} />
+                <>
+                    <HelperView session={session} events={events ?? NO_EVENTS} />
+                    <NextStrip sessionId={session.id} />
+                </>
             ) : (
                 <Talk session={session} task={task} events={events} />
             )}
@@ -126,6 +130,7 @@ function Talk({
                     sendsToBackground={sendsToBackground}
                 />
             )}
+            <NextStrip sessionId={session.id} />
             <Dock requests={openRequests(items)} sessionId={session.id} />
             <MessageBox session={session} />
         </>

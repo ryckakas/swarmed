@@ -1,7 +1,8 @@
 /*
  * The Waiting tab (WaitingList.tsx): cards and rows whose height is set as the list is laid out
  * (`--room-…`, `roomsFor`) and never follows what is in them, so that nothing moves by itself. What
- * is longer scrolls in its own card.
+ * is longer scrolls in its own card. The strip in a conversation that leads to the next one that
+ * waits (NextStrip.tsx) is at the end.
  */
 
 /* As the conversation is one (conversation.css): what gives way on a low screen is asked of it. */
@@ -240,7 +241,8 @@
 }
 
 /* On one line each at any size of text, which would have them wrap on a narrow phone. */
-.phone-waiting :is(.phone-row-title, .phone-session .phone-row-note > *) {
+.phone-waiting :is(.phone-row-title, .phone-session .phone-row-note > *),
+.phone-next .phone-row-title {
     white-space: nowrap;
 }
 
@@ -304,5 +306,49 @@
 
     .phone-card:has(.phone-dock-among) .phone-card-name > .phone-row {
         padding-right: calc(96px + 2 * var(--space-2));
+    }
+}
+
+/*
+ * The strip to the next conversation that waits (NextStrip.tsx), between what was said and what is
+ * asked. It is the first to give way: what was said keeps a few lines before there is any of it, and
+ * with less room than its own height it is not there at all.
+ */
+
+.phone-next-room:not(:empty) {
+    container: phone-next / size;
+    flex: 0 99999999 max(48px, 2lh + var(--space-2));
+    min-height: 0;
+}
+
+.phone-conversation > :is(.transcript-frame, .facts-wrap):has(+ .phone-next-room:not(:empty)) {
+    flex: 1 9999 96px;
+}
+
+.phone-next-room > .request-safe {
+    height: 100%;
+}
+
+.phone-next {
+    height: 100%;
+    padding-inline: var(--space-4);
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--pollen-wash);
+}
+
+.phone-next .phone-status {
+    color: var(--pollen);
+}
+
+@container phone-next (height < 48px) {
+    .phone-next-room > .request-safe {
+        display: none;
+    }
+}
+
+@container phone-conversation (height < 420px) {
+    .phone-next-room:not(:empty) {
+        display: none;
     }
 }
