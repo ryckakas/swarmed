@@ -28,8 +28,8 @@
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
 //! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:
 //!   what iroh says of a failure can hold addresses.
-//! - **Nothing is logged**, here or by iroh, which only logs where a program listens to `tracing`
-//!   and none of ours does: no key, no address and no message.
+//! - **Nothing is logged**, here or by iroh, whose log calls are compiled out (`endpoint.rs`): no
+//!   key, no address and no message.
 
 mod endpoint;
 mod meeting;

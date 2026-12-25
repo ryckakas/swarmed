@@ -14,6 +14,8 @@
 //! - **A proxy from the environment,** which would see which relay is used, and iroh's options to
 //!   write a connection's secrets or its packets to a file (`keylog`, `qlog`).
 //!
+//! What iroh logs, the host's ID and addresses among it, is compiled out.
+//!
 //! Every caller is a stranger until its key is proven and found in the store, so a connection
 //! starts with what a stranger may have: no stream and no datagram of its own, and a window that
 //! holds the answer to a welcome twice.
@@ -28,6 +30,16 @@ use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::ALPN;
 
 use super::Wanted;
+
+/// A build in which either of the two could still log does not compile. A dependency that brings a
+/// logger then has nothing of iroh's to print.
+const _: () = assert!(
+    tracing::level_filters::STATIC_MAX_LEVEL
+        .into_level()
+        .is_none()
+        && matches!(log::STATIC_MAX_LEVEL, log::LevelFilter::Off),
+    "`log` and `tracing` have to be off, by `max_level_off` in the root Cargo.toml"
+);
 
 /// How many bytes a caller may have on their way to the host at once.
 pub(super) const WINDOW: u32 = 8 * 1024;

@@ -6010,6 +6010,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "iroh",
+ "log",
  "rusqlite",
  "serde",
  "serde_json",
@@ -6019,6 +6020,7 @@ dependencies = [
  "swarmed-protocol",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
