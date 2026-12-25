@@ -300,7 +300,7 @@
     }
 
     /* The line at the top of the screen says it, close by, and the request has this one's room. */
-    .phone-dock .request-off {
+    .phone-dock .request-off:not([data-lost]) {
         display: none;
     }
 

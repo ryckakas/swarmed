@@ -316,6 +316,18 @@ interface State {
     /** Keeps where the user is among the questions of `requestId` in session `sessionId`. */
     holdAnswer(sessionId: number, requestId: string, asking: Asking): void;
     /**
+     * The requests whose answer was sent and is not known to have reached the Mac, by session:
+     * until what the session asks was read again, which has them no more or has them wait still.
+     */
+    lostAnswers: Record<number, string[]>;
+    /** Notes that no answer came to the one sent to request `requestId`, and has it looked up. */
+    answerLost(api: Api, sessionId: number, requestId: string): void;
+    /**
+     * Forgets what was read of session `sessionId` and reads it again, once the link is up:
+     * something was sent to it, and is done or not.
+     */
+    doubtSession(api: Api, sessionId: number): void;
+    /**
      * What each session's Compact now line (`ContextCard`) holds and has not sent, by the
      * session's id: what to keep when compacting. In memory only, and forgotten with the
      * session, as its draft is.
@@ -1830,6 +1842,7 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         compactKeeps: without(state.compactKeeps, sessionIds),
         sideChats: without(state.sideChats, sessionIds),
         halfAnswers: without(state.halfAnswers, sessionIds),
+        lostAnswers: without(state.lostAnswers, sessionIds),
         queueEdits: without(state.queueEdits, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
@@ -2793,6 +2806,7 @@ async function historyRead(api: Api, sessionId: number) {
             historyUpto: { ...state.historyUpto, [sessionId]: upto },
             subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
             halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
+            lostAnswers: without(state.lostAnswers, [sessionId]),
         }));
     } catch (error) {
         useStore.getState().report(error);
@@ -2846,6 +2860,7 @@ async function askedTaken(api: Api, sessionId: number, read: AskedRead) {
     useStore.setState((state) => ({
         asked: { ...state.asked, [sessionId]: known },
         halfAnswers: answersWaiting(state.halfAnswers, sessionId, known.events),
+        lostAnswers: without(state.lostAnswers, [sessionId]),
     }));
 }
 
@@ -3104,6 +3119,17 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({
             halfAnswers: answerHeld(state.halfAnswers, sessionId, requestId, asking),
         })),
+    lostAnswers: {},
+    answerLost: (api, sessionId, requestId) => {
+        set(({ lostAnswers }) => ({
+            lostAnswers: {
+                ...lostAnswers,
+                [sessionId]: [...(lostAnswers[sessionId] ?? []), requestId],
+            },
+        }));
+        doubted(api, sessionId);
+    },
+    doubtSession: (api, sessionId) => doubted(api, sessionId),
     compactKeeps: {},
     editCompactKeep: (sessionId, text) =>
         set((state) => ({ compactKeeps: withText(state.compactKeeps, sessionId, text) })),
@@ -4557,6 +4583,27 @@ function reloaded(api: Api) {
         queuesUnread.add(sessionId);
     }
     unsentLookedAt(api);
+}
+
+/** See `State.doubtSession`: for one session what `reloaded` does for all of them. */
+function doubted(api: Api, sessionId: number) {
+    const [asked, history] = [askedReads.get(sessionId), loading.get(sessionId)];
+    if (asked) {
+        asked.lagged = true;
+    }
+    if (history) {
+        history.missedEvent = true;
+    }
+    useStore.setState((state) => ({
+        events: without(state.events, [sessionId]),
+        historyUpto: without(state.historyUpto, [sessionId]),
+        asked: without(state.asked, [sessionId]),
+    }));
+    // A card reads what it asks by itself (`useAsked`).
+    const { link, panes } = useStore.getState();
+    if (link.up && panes.includes(sessionId)) {
+        void historyRead(api, sessionId);
+    }
 }
 
 /**

@@ -268,7 +268,7 @@
     }
 
     /* As in a conversation: the line at the top of the screen says it, close by. */
-    .phone-card .request-off {
+    .phone-card .request-off:not([data-lost]) {
         display: none;
     }
 }

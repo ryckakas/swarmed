@@ -1,10 +1,12 @@
 import { type RefObject, useEffect } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
+import { AnswerLost } from "../api/client";
 import type { Session, SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn, withElementToken } from "../elements";
 import { githubOf } from "../githubMentions";
+import { messageLost, type Sending, sendingOf } from "../lostMessages";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../pastes";
@@ -64,7 +66,8 @@ export interface MessageBox {
  * Under a finger (`useTouch`) two things differ. The side chat and the rewind are the desktop's
  * alone, so a command that opens one is left where it stands (`leftToMac`). And a message that
  * could not be sent comes back beside what was written since, where the desktop leaves the box as
- * it is: a phone loses its connection far more often, and nothing typed may go with it.
+ * it is: a phone loses its connection far more often, and nothing typed may go with it. One that
+ * the Mac did not say whether it got is looked up besides (`lostMessages.ts`).
  */
 export function useMessageBox(
     session: Session,
@@ -75,8 +78,6 @@ export function useMessageBox(
     const draft = useStore((state) => state.drafts[id] ?? NO_DRAFT);
     const { text, files, images } = draft;
     const editDraft = useStore((state) => state.editDraft);
-    const putDraftBack = useStore((state) => state.putDraftBack);
-    const putAppContextsBack = useStore((state) => state.putAppContextsBack);
     const report = useStore((state) => state.report);
     const askLatest = useStore((state) => state.askLatest);
     const revision = usePlanRevision(id, input);
@@ -97,6 +98,8 @@ export function useMessageBox(
             return;
         }
         let unsent: Draft = draft;
+        // Once it is handed over: a picture that could not be kept leaves the message unsent.
+        let sending: Sending | undefined;
         editDraft(id, NO_DRAFT);
         recalling.forget();
         // Sent at once or queued, the message and its reply are at the latest: the transcript
@@ -122,17 +125,15 @@ export function useMessageBox(
                 // Kept now: a message that comes back has them as files, not to be kept twice.
                 unsent = { ...draft, files: attached, images: [] };
                 const going = { files: attached, sessions, github, elements };
+                sending = sendingOf(id, message, attached, !atOnce);
                 return sendOrQueue(id, message, going, atOnce, now, revision);
             })
             // Pastes and quotes are only forgotten once they are sent: a message that comes
             // back still has their tokens in it.
             .then(() => forgetTokens(unsent.text))
-            .catch((error: unknown) => {
-                report(error);
-                // Into this session's box, even if another session is on screen by now.
-                (touch ? bringBack : putDraftBack)(id, unsent);
-                putAppContextsBack(id, contexts);
-            });
+            .catch((error: unknown) =>
+                comesBack(touch, id, { draft: unsent, contexts, sending }, error),
+            );
     };
     const send = useSendOrChoose(session, draft, commands, sendMessage);
     const stop = () => void api.sessionInterrupt(id).catch(report);
@@ -165,6 +166,28 @@ export function choiceTyped(draft: Draft, commands: SlashCommand[]): string | nu
     return boxOpensChoice(draft, commands)
         ? (calledCommand(draft.text, commands)?.name ?? null)
         : null;
+}
+
+/** A message that did not go, or that the Mac did not say whether it got. */
+interface Unsent {
+    draft: Draft;
+    contexts: AppContext[];
+    /** What was handed over, if it came to that. */
+    sending: Sending | undefined;
+}
+
+/** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
+function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
+    const { draft, contexts, sending } = unsent;
+    if (touch && sending && error instanceof AnswerLost) {
+        messageLost(api, id, sending, draft, contexts);
+        return;
+    }
+    const { report, putDraftBack, putAppContextsBack } = useStore.getState();
+    report(error);
+    // Into this session's box, even if another session is on screen by now.
+    (touch ? bringBack : putDraftBack)(id, draft);
+    putAppContextsBack(id, contexts);
 }
 
 /**

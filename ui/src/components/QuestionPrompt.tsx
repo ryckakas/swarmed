@@ -1,5 +1,5 @@
 import { Fragment, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
-import { answerRequest, type RequestAnswer } from "../actions";
+import type { RequestAnswer } from "../actions";
 import { commandJustSent } from "../commandSent";
 import { focusIsFree, focusIsIdle } from "../focus";
 import { keyCaps } from "../hotkeys";
@@ -32,6 +32,7 @@ import { useWords } from "../useWords";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
 import { useTouch } from "./touch";
+import { useAnswer } from "./useAnswer";
 
 interface Props {
     sessionId: number;
@@ -51,19 +52,12 @@ interface Props {
  * each new link to the events of a browser elsewhere reads again.
  */
 function useAnswering({ sessionId, requestId, questions, command }: Props) {
-    const report = useStore((state) => state.report);
     const holdAnswer = useStore((state) => state.holdAnswer);
     const held = useStore((state) => state.halfAnswers[sessionId]?.[requestId]);
     const asking = held ?? unanswered(questions);
     const setAsking = (next: Asking) => holdAnswer(sessionId, requestId, next);
-    const [sent, setSent] = useState(false);
-    const settle = (answer: RequestAnswer) => {
-        setSent(true);
-        answerRequest(sessionId, requestId, answer).catch((error: unknown) => {
-            setSent(false);
-            report(error);
-        });
-    };
+    const { sent, answer } = useAnswer<true>(sessionId, requestId);
+    const settle = (as: RequestAnswer) => answer(true, as);
     const skip = () =>
         settle(
             command === undefined
@@ -87,7 +81,7 @@ function useAnswering({ sessionId, requestId, questions, command }: Props) {
             send(next);
         }
     };
-    return { asking, setAsking, sent, send, take, skip };
+    return { asking, setAsking, sent: sent !== null, send, take, skip };
 }
 
 type Answering = ReturnType<typeof useAnswering>;

@@ -6,8 +6,9 @@ import { sampleProjects } from "../api/mock";
 import type { AgentEvent, Session } from "../api/types";
 import { MessageQueue } from "../components/MessageQueue";
 import { HostAway } from "../components/NeedsHost";
-import { Request } from "../components/Request";
+import { LOST_SAID, Request } from "../components/Request";
 import { Touch } from "../components/touch";
+import { type Known, useLostMessages } from "../lostMessages";
 import { openRequests } from "../pending";
 import { useStore } from "../store";
 import { toItems } from "../transcript";
@@ -249,6 +250,42 @@ describe("the phone screens while the Mac cannot be reached", () => {
         initial.asked = {};
         initial.events = { [SESSION]: ASKS };
         expect(pressable(drawn(request, LINK_UP))).toEqual(["Allow", "Deny"]);
+    });
+
+    it("say of an answer that got lost that it did, and take no second one until it is read", () => {
+        initial.events = { [SESSION]: ASKS };
+        initial.lostAnswers = { [SESSION]: ["r"], 9: ["r"] };
+        // At once, before the line says anything, and in place of what it is off for otherwise.
+        const html = drawn(conversation(), DOWN, false);
+        expect(html).toMatch(/role="alert">The Mac did not say whether it got this\.</);
+        expect(html).not.toContain("You can answer");
+        initial.events = {};
+        const [item] = openRequests(toItems(ASKS));
+        const request = item && createElement(Request, { item, sessionId: SESSION });
+        expect(pressable(drawn(request, LINK_UP))).toEqual([]);
+        // Another request of the session says nothing of it.
+        initial.lostAnswers = { [SESSION]: ["other"] };
+        expect(drawn(request, LINK_UP)).not.toContain("did not say");
+    });
+
+    it("say of a message that came back what is known of it, and send none while it is looked up", () => {
+        initial.events = { [SESSION]: [] };
+        initial.drafts = { [SESSION]: { text: "Go on", files: [], images: [] } };
+        const lost = useLostMessages.getInitialState();
+        const known = (as: Known) => {
+            Object.assign(lost, { [SESSION]: [{ known: as }] });
+            return drawn(conversation(), LINK_UP);
+        };
+        try {
+            expect(known("asked")).toContain(LOST_SAID);
+            expect(pressable(known("asked"))).not.toContain("Queue this message");
+            expect(known("unsure")).toContain(LOST_SAID);
+            expect(pressable(known("unsure"))).toContain("Queue this message");
+            expect(known("missing")).not.toContain(LOST_SAID);
+            expect(known("there")).toContain("The Mac got the message that came back here.");
+        } finally {
+            Object.assign(lost, { [SESSION]: undefined });
+        }
     });
 
     it("say of a conversation never loaded that it was not, rather than that it loads", () => {

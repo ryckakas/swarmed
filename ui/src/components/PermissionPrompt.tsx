@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { answerRequest } from "../actions";
+import { useEffect, useRef } from "react";
 import type { Supervision } from "../api/types";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
@@ -12,6 +11,7 @@ import { useWords } from "../useWords";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { useTouch } from "./touch";
+import { useAnswer } from "./useAnswer";
 
 interface Props {
     sessionId: number;
@@ -37,12 +37,9 @@ export function PermissionPrompt(props: Props) {
 
 /** The agent asking to do something. It is the loudest thing on screen until it is answered. */
 function ToolPrompt(props: Props) {
-    const report = useStore((state) => state.report);
     const proposePlanChanges = useStore((state) => state.proposePlanChanges);
     const { sessionId, requestId, toolName, input, description } = props;
-    // The prompt leaves the transcript when the app confirms the answer. Until then the buttons
-    // show the click was taken, and cannot be pressed twice.
-    const [sent, setSent] = useState<"allow" | "deny" | null>(null);
+    const { sent, answer } = useAnswer<"allow" | "deny">(sessionId, requestId);
     const words = usePromptWords(toolName, sessionId);
     const needYou = useWords().status.waiting[0] ?? "Needs you";
     const details = permissionDetails(input);
@@ -61,18 +58,6 @@ function ToolPrompt(props: Props) {
             allow.current?.focus();
         }
     }, []);
-    const answer = (choice: "allow" | "deny") => {
-        setSent(choice);
-        const call = answerRequest(
-            sessionId,
-            requestId,
-            choice === "allow" ? { kind: "allow" } : { kind: "deny", refusal: words.refusal },
-        );
-        call.catch((error: unknown) => {
-            setSent(null);
-            report(error);
-        });
-    };
     return (
         <section
             className="permission"
@@ -99,7 +84,7 @@ function ToolPrompt(props: Props) {
                     ref={allow}
                     type="button"
                     className="button button-primary"
-                    onClick={() => answer("allow")}
+                    onClick={() => answer("allow", { kind: "allow" })}
                     disabled={sent !== null}
                 >
                     {sent === "allow" ? words.allowing : words.allow}
@@ -109,7 +94,7 @@ function ToolPrompt(props: Props) {
                 <button
                     type="button"
                     className="button permission-deny"
-                    onClick={() => answer("deny")}
+                    onClick={() => answer("deny", { kind: "deny", refusal: words.refusal })}
                     disabled={sent !== null}
                 >
                     {sent === "deny" ? words.denying : words.deny}

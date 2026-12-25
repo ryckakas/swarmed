@@ -2,8 +2,11 @@ import { createElement, createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
+import { AnswerLost } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { Session, SessionStatus, SlashCommand } from "../api/types";
+import type { PastedImage } from "../images";
+import { knownOf, useLostMessages } from "../lostMessages";
 import { type Draft, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
@@ -25,7 +28,12 @@ function Probe({ session, tell }: { session: Session; tell: (box: MessageBox) =>
  * phone's. A store drawn on the server is its initial state, whatever was set since, so what it
  * holds goes there for this one drawing; what the box then does goes to the store itself.
  */
-function boxHolding(text: string, touch: boolean, status: SessionStatus = "idle"): MessageBox {
+function boxHolding(
+    text: string,
+    touch: boolean,
+    status: SessionStatus = "idle",
+    images: PastedImage[] = [],
+): MessageBox {
     const projects = sampleProjects().map((project) => ({
         ...project,
         tasks: project.tasks.map((task) => ({
@@ -37,10 +45,11 @@ function boxHolding(text: string, touch: boolean, status: SessionStatus = "idle"
     if (session === undefined) {
         throw new Error("the sample has no session 3");
     }
-    useStore.setState({ projects, drafts: { [ID]: draft(text) }, events: { [ID]: [] } });
+    const drafts = { [ID]: { ...draft(text), images } };
+    useStore.setState({ projects, drafts, events: { [ID]: [] } });
     const initial = useStore.getInitialState();
     const before = { projects: initial.projects, drafts: initial.drafts };
-    Object.assign(initial, { projects, drafts: { [ID]: draft(text) } });
+    Object.assign(initial, { projects, drafts });
     let box: MessageBox | undefined;
     const probe = createElement(Probe, {
         session,
@@ -134,6 +143,41 @@ describe("a message that could not be sent, with another written since", () => {
 
     it("leaves the desktop's box as it is", async () => {
         expect(await failedWhileWriting(false)).toBe("Second.");
+    });
+});
+
+describe("a message the Mac did not say whether it got", () => {
+    beforeEach(() => {
+        useStore.setState({ problem: null });
+        useLostMessages.setState({ [ID]: [] });
+        vi.spyOn(api, "sessionQueue").mockReturnValue(new Promise(() => undefined));
+        vi.spyOn(api, "sessionEvents").mockReturnValue(new Promise(() => undefined));
+    });
+    afterEach(() => useStore.getState().editDraft(ID, NO_DRAFT));
+
+    it("is looked up on the phone, which says so in the box alone", async () => {
+        vi.mocked(api.sessionSend).mockRejectedValue(new AnswerLost());
+        boxHolding("Keep me.", true).send();
+        await vi.waitFor(() => expect(held()).toBe("Keep me."));
+        expect(knownOf(useLostMessages.getState()[ID])).toBe("asked");
+        expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("is said as anything else that went wrong on the desktop", async () => {
+        vi.mocked(api.sessionSend).mockRejectedValue(new AnswerLost());
+        boxHolding("Keep me.", false).send();
+        await vi.waitFor(() => expect(held()).toBe("Keep me."));
+        expect(knownOf(useLostMessages.getState()[ID])).toBeNull();
+        expect(useStore.getState().problem).toContain("did not say whether it got this");
+    });
+
+    it("was not sent where it was a picture of it that got lost", async () => {
+        vi.spyOn(api, "sessionImagesKeep").mockRejectedValue(new AnswerLost());
+        const image = { key: 1, data: "aa", mediaType: "image/png" } as unknown as PastedImage;
+        boxHolding("Look.", true, "idle", [image]).send();
+        await vi.waitFor(() => expect(held()).toBe("Look."));
+        expect(knownOf(useLostMessages.getState()[ID])).toBeNull();
+        expect(useStore.getState().problem).toContain("did not say");
     });
 });
 

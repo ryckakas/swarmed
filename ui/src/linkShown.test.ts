@@ -241,6 +241,56 @@ describe("what could not be read while the link was down", () => {
     });
 });
 
+describe("an answer the Mac did not say whether it got", () => {
+    const history = (...events: AgentEvent[]) => ({ events, upto: 3 });
+
+    it("holds its request until the conversation was read again over the new link", async () => {
+        const sessionEvents = vi.fn<Api["sessionEvents"]>(async () => history(REQUEST));
+        const { api, says } = await phone({ sessionEvents });
+        await store().open(api, 4);
+        says(GONE);
+        store().answerLost(api, 4, "r1");
+        await settled();
+        expect(store().lostAnswers).toEqual({ 4: ["r1"] });
+        sessionEvents.mockResolvedValue(history());
+        // Up without a new link, which would have everything read again by itself.
+        says(LINK_UP);
+        await settled();
+        expect(store().events[4]).toEqual([]);
+        expect(store().lostAnswers).toEqual({});
+    });
+
+    it("is looked up at once where the link stayed up, and not by a read begun before", async () => {
+        const { asked, ask } = answers<{ events: AgentEvent[]; upto: number }>();
+        const { api } = await phone({ sessionEvents: ask as never });
+        void store().open(api, 4);
+        await settled();
+        store().answerLost(api, 4, "r1");
+        asked[0]?.give(history(REQUEST));
+        await settled();
+        expect(store().lostAnswers).toEqual({ 4: ["r1"] });
+        asked[1]?.give(history(REQUEST));
+        await settled();
+        // It waits still, and can be pressed again.
+        expect(store().events[4]).toEqual([REQUEST]);
+        expect(store().lostAnswers).toEqual({});
+    });
+
+    it("is looked up by its card too, which reads only what the session asks", async () => {
+        const { asked, ask } = answers<{ events: AgentEvent[]; upto: number }>();
+        const { api } = await phone({ sessionEvents: ask as never });
+        const first = store().followAsked(api, 4);
+        store().answerLost(api, 4, "r1");
+        asked[0]?.give(history(REQUEST));
+        await settled();
+        expect(store().asked[4]).toBeUndefined();
+        asked[1]?.give(history());
+        await first;
+        expect(store().asked[4]?.events).toEqual([]);
+        expect(store().lostAnswers).toEqual({});
+    });
+});
+
 describe("a session shown while the link is down", () => {
     it("has nobody told that the Mac could not note it as read", async () => {
         const mark = vi.fn<Api["sessionMarkRead"]>(() => Promise.reject(new NotSent()));

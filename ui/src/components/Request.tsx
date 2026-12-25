@@ -1,4 +1,5 @@
 import { type ReactNode, type SyntheticEvent, useLayoutEffect, useRef } from "react";
+import { AnswerLost } from "../api/client";
 import { isOpenRequest, type RequestItem } from "../pending";
 import { type Finger, lifted, pressMeant, pressTold, wentDown } from "../safePress";
 import { useStore } from "../store";
@@ -8,6 +9,9 @@ import { PermissionPrompt } from "./PermissionPrompt";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { SiteAsked } from "./SiteAsked";
 import { useCovered, useTouch } from "./touch";
+
+/** Said where something was sent and no answer came. */
+export const LOST_SAID = String(new AnswerLost());
 
 interface Props {
     item: RequestItem;
@@ -24,7 +28,7 @@ export function Request({ item, sessionId }: Props) {
     const guarded = useTouch() && isOpenRequest(item);
     const drawn = <Drawn item={item} sessionId={sessionId} />;
     return guarded ? (
-        <Guarded key={item.requestId} sessionId={sessionId}>
+        <Guarded key={item.requestId} sessionId={sessionId} requestId={item.requestId}>
             {drawn}
         </Guarded>
     ) : (
@@ -32,18 +36,33 @@ export function Request({ item, sessionId }: Props) {
     );
 }
 
+interface GuardedProps {
+    sessionId: number;
+    requestId: string;
+    children: ReactNode;
+}
+
 /**
  * What can be pressed only once what its session asks was read over the link there is now: until
- * then it is what was asked before the last one was lost, and may have been answered elsewhere since.
+ * then it is what was asked before the last one was lost, and may have been answered elsewhere
+ * since. Or here, where the Mac did not say whether it got the answer: that it says at once, and
+ * whatever the height, as nothing else does.
  */
-function Guarded({ sessionId, children }: { sessionId: number; children: ReactNode }) {
+function Guarded({ sessionId, requestId, children }: GuardedProps) {
+    const lost = useStore(({ lostAnswers }) => lostAnswers[sessionId]?.includes(requestId));
     const off = useStore(
         ({ link, events, asked }) =>
             !link.up || (events[sessionId] === undefined && asked[sessionId] === undefined),
     );
     return (
         <SafePresses off={off}>
-            <WhyOff className="request-off">You can answer when the Mac can be reached.</WhyOff>
+            {lost ? (
+                <p className="request-off" data-lost={true} role="alert">
+                    {LOST_SAID}
+                </p>
+            ) : (
+                <WhyOff className="request-off">You can answer when the Mac can be reached.</WhyOff>
+            )}
             <NeedsHost off={off}>{children}</NeedsHost>
         </SafePresses>
     );
@@ -64,6 +83,7 @@ function Drawn({ item, sessionId }: Props) {
         case "proposal":
             return (
                 <ConfigProposal
+                    sessionId={sessionId}
                     requestId={item.requestId}
                     title={item.title}
                     detail={item.detail}

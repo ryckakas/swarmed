@@ -6,7 +6,9 @@ import { fitHeight, useFitOnResize } from "../components/fitHeight";
 import { MessageQueue } from "../components/MessageQueue";
 import { NeedsHost, WhyOff } from "../components/NeedsHost";
 import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
+import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
+import { knownOf, useLostMessages } from "../lostMessages";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 
@@ -35,12 +37,14 @@ export function MessageBox({ session, asked }: Props) {
     const { draft, edit, leftToMac } = box;
     const { files, images } = draft;
     const queued = useStore((state) => (state.queues[session.id]?.length ?? 0) > 0);
-    const whyOff = asked ? null : (
-        <WhyOff className="phone-box-note">
-            You can send when the Mac can be reached.
-            <span className="phone-box-note-more"> What you write stays here.</span>
-        </WhyOff>
-    );
+    const lost = useLostMessages((all) => knownOf(all[session.id]));
+    const whyOff =
+        asked || lost === "asked" ? null : (
+            <WhyOff className="phone-box-note">
+                You can send when the Mac can be reached.
+                <span className="phone-box-note-more"> What you write stays here.</span>
+            </WhyOff>
+        );
     return (
         <>
             {/* Beside the box, not in one part with it: this gives way, the box never does. */}
@@ -57,6 +61,17 @@ export function MessageBox({ session, asked }: Props) {
             <div className="composer phone-composer">
                 <div className="composer-box phone-box">
                     {!queued && whyOff}
+                    {(lost === "asked" || lost === "unsure") && (
+                        <p className="phone-box-note" role="alert">
+                            {LOST_SAID}
+                        </p>
+                    )}
+                    {lost === "there" && (
+                        <p className="phone-box-note" role="status">
+                            The Mac got the message that came back here.
+                            <span className="phone-box-note-more"> What you wrote stays.</span>
+                        </p>
+                    )}
                     {leftToMac !== null && (
                         <p className="phone-box-note" role="status">
                             <span className="mono">/{leftToMac}</span> is in Swarmed on the Mac.
@@ -76,7 +91,7 @@ export function MessageBox({ session, asked }: Props) {
                     />
                     <div className="phone-box-row">
                         <Words session={session} box={box} input={input} />
-                        <Acts box={box} />
+                        <Acts box={box} looking={lost === "asked"} />
                     </div>
                 </div>
             </div>
@@ -139,9 +154,10 @@ function keepFocus(event: MouseEvent) {
  * Stop and Send, each always in a place of its own: Send at the end, its room kept while there is
  * nothing to send to an agent at work, and Stop before it. So a second tap on Send, which has the
  * agent start to work, never lands on Stop. In an empty box with the agent's own suggestion for
- * the next message, Use puts that into it, to be read and changed before it is sent.
+ * the next message, Use puts that into it, to be read and changed before it is sent. Nothing is
+ * sent while it is `looking` whether the Mac has what came back.
  */
-function Acts({ box }: { box: Box }) {
+function Acts({ box, looking }: { box: Box; looking: boolean }) {
     const { draft, suggestion, canSend, leftToMac, stop } = box;
     const suggested = draft.text === "" ? suggestion : null;
     const queues = box.busy && !box.revising;
@@ -176,7 +192,7 @@ function Acts({ box }: { box: Box }) {
                     type="button"
                     className="round-button round-button-send"
                     aria-label={queues ? "Queue this message" : "Send"}
-                    disabled={!canSend || leftToMac !== null}
+                    disabled={!canSend || leftToMac !== null || looking}
                     onMouseDown={keepFocus}
                     data-alone={stop !== undefined && !canSend}
                     onClick={() => box.send()}
