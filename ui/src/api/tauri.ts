@@ -43,6 +43,7 @@ import type {
     GitHubItems,
     Guide,
     HookOutput,
+    HookRun,
     Issue,
     IssueDetail,
     IssueList,
@@ -60,6 +61,7 @@ import type {
     PairingStart,
     PickedElement,
     Project,
+    Published,
     Pull,
     PullDraft,
     PullFixes,
@@ -316,9 +318,13 @@ export function commandsOver(invoke: Invoke, addresses: Addresses = IN_THE_APP):
             invoke<PullDraft>("task_pull_message", { project, name, session }),
         taskCommitMessage: (project, name, session) =>
             invoke<string>("task_commit_message", { project, name, session }),
-        taskCommit: (project, name, message) =>
-            invoke<void>("task_commit", { project, name, message }),
-        taskPush: (project, name) => invoke<void>("task_push", { project, name }),
+        taskCommit: (project, name, message, pastHook) =>
+            invoke<Published>("task_commit", { project, name, message, pastHook }),
+        taskPush: (project, name, pastHook) =>
+            invoke<Published>("task_push", { project, name, pastHook }),
+        taskHookRuns: (project, name) => invoke<HookRun[]>("task_hook_runs", { project, name }),
+        taskHookStop: (project, name, run) =>
+            invoke<void>("task_hook_stop", { project, name, run }),
         taskSwitch: (project, name, branch) =>
             invoke<void>("task_switch", { project, name, branch }),
         taskPullDraft: (project, name) => invoke<PullDraft>("task_pull_draft", { project, name }),

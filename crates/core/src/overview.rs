@@ -6,6 +6,7 @@ use crate::Core;
 use crate::cloud::CloudTask;
 use crate::devices::DeviceMark;
 use crate::error::Result;
+use crate::publish_hooks::HookMark;
 use crate::pulls::Pull;
 use crate::sessions::Session;
 use crate::setups::SettingUp;
@@ -53,6 +54,9 @@ pub struct TaskOverview {
     /// How its setup stands while it is not over: set up here, by another Swarmed, or cut
     /// short. `None` once it is over, well or not.
     pub setting_up: Option<SettingUp>,
+    /// Its `commit` or `push` hook while one runs, or waits for a place, in this Swarmed
+    /// (`publish_hooks.rs`). The sidebar marks it: running work is never hidden.
+    pub publish_hook: Option<HookMark>,
     /// The pull request of the branch its worktree is on, as Swarmed last read it, if it has
     /// one (`following.rs`).
     pub pull: Option<Pull>,
@@ -100,6 +104,7 @@ impl Core {
                 closed: closed.get(&task.id).copied().unwrap_or(0),
                 stack: None,
                 setting_up: self.setting_up(&task),
+                publish_hook: self.publish_hook_mark(task.id),
                 pull: pulls.remove(&task.id),
                 browser: !task.archived && self.browser_running(task.id),
                 devices: self.devices_of(&task),

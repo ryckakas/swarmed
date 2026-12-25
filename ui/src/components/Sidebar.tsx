@@ -44,6 +44,7 @@ import {
 } from "../ordering";
 import { removalKept, sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
+import { hookMarkSaid } from "../publishHooks";
 import { doneSaid, doneTasks, openTasks } from "../putAway";
 import { clockTime } from "../rateLimit";
 import { removeButtonLabel } from "../removal";
@@ -81,6 +82,7 @@ import {
     GroupIcon,
     PlusIcon,
     PlusMinusIcon,
+    PublishHookIcon,
     RunningDeviceIcon,
     SettingsIcon,
     SnoozeIcon,
@@ -672,7 +674,8 @@ function TaskGroup({
 /**
  * What a task's row shows by itself, the least lasting first: a note that holds something, which
  * a narrow sidebar leaves to the pointer beside the badges (#500), so that the badges stay put
- * when it comes; the browser's badge while it runs, and each device's while it runs or boots,
+ * when it comes; the mark of a `commit` or `push` hook while one runs or waits; the browser's
+ * badge while it runs, and each device's while it runs or boots,
  * a start from this window counted from the press (`devicesStarting`); then, on a member task,
  * the group task it belongs to; then the issue and the pull request, which only a repository's
  * task has; on a group's task, each member's pull request, by its repository.
@@ -684,6 +687,7 @@ function TaskShown({ project, task, kind }: { project: string; task: Task; kind:
     return (
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
+            <HookBadge task={task} />
             <BrowserBadge task={task} />
             {devicesShown(task.devices, starting, windowed).map((mark) => (
                 <DeviceBadge key={mark.platform} task={task} mark={mark} />
@@ -1152,6 +1156,32 @@ function IssueBadge({ project, task }: { project: string; task: Task }) {
             {/* Left out in a narrow sidebar, where the ring alone stands for it (#500). */}
             <span className="issue-number">{ref}</span>
         </button>
+    );
+}
+
+/**
+ * A task whose `commit` or `push` hook runs, or waits for a place, is marked so, as anything
+ * running is, a folded one too. It only says so, under the pointer: the hook itself, with what
+ * it prints and its Stop, is in the task's panel.
+ */
+function HookBadge({ task }: { task: Task }) {
+    const mark = task.publish_hook;
+    if (!mark) {
+        return null;
+    }
+    const label = hookMarkSaid(mark);
+    return (
+        <span
+            className="issue-badge hook-badge"
+            data-waiting={mark.waiting}
+            role="img"
+            title={label}
+            aria-label={label}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <PublishHookIcon waiting={mark.waiting} />
+            </svg>
+        </span>
     );
 }
 

@@ -1627,6 +1627,295 @@ async fn an_agent_sets_an_environments_ports_and_variables_one_by_one() {
 }
 
 #[tokio::test]
+async fn an_environments_proposal_undoes_no_hook_the_user_set_after_it() {
+    let fx = fixture();
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let mut ask =
+        async |change| asked_for(&socket, &mut bus, session.id, ("environment", change)).await;
+    let mut own = Environment {
+        start: "make up".to_string(),
+        push: "make quick".to_string(),
+        ..Environment::default()
+    };
+    core.environment_save("demo", "local", &own)
+        .expect("test setup");
+
+    let change = serde_json::json!({ "name": "local", "start": "make run", "push": "make test" });
+    let (request, _, _) = ask(change).await;
+    own.commit = "make lint".to_string();
+    own.push = "make all".to_string();
+    own.max_hooks = Some(2);
+    core.environment_save("demo", "local", &own).expect("saves");
+    core.config_answer(&request, true).expect("accepts");
+    // What the call named is as proposed, and the rest of these as the user has it now.
+    own.start = "make run".to_string();
+    own.push = "make test".to_string();
+    assert_eq!(core.environments("demo").expect("reads")["local"], own);
+}
+
+/// Asks for `change` as a `configure` call of `kind`, which has to be proposed, and returns
+/// what the user is shown of it.
+async fn asked_for(
+    socket: &std::path::Path,
+    bus: &mut Receiver<SessionEvent>,
+    session: i64,
+    (kind, mut change): (&str, serde_json::Value),
+) -> (String, String, String) {
+    change["kind"] = kind.into();
+    if change.get("op").is_none() {
+        change["op"] = "save".into();
+    }
+    let (ok, said) = configure(socket, session, change).await;
+    assert!(ok && said.contains("NOT in effect"), "{said}");
+    proposed(bus).await
+}
+
+#[tokio::test]
+async fn an_environments_commit_and_push_hooks_are_proposed_with_what_they_loosen() {
+    let fx = fixture();
+    write_config(&fx, "[hooks]\ncommit = \"make lint\"\n");
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let mut ask =
+        async |change| asked_for(&socket, &mut bus, session.id, ("environment", change)).await;
+
+    // Set for the first time: what of the repository's it takes the place of is named.
+    let change = serde_json::json!({
+        "name": "local", "start": "make up", "commit": "make quick\nmake types",
+        "push": "make test", "max_hooks": 1,
+    });
+    let (request, _, detail) = ask(change).await;
+    assert_eq!(
+        detail,
+        "commit now: the repository's own: make lint\n\
+         commit then: make quick\n    make types\n\
+         push now: nothing runs before a push\n\
+         push then: make test\n\
+         max_hooks now: no limit\n\
+         max_hooks then: 1 at once\n\
+         start: make up"
+    );
+    assert!(core.environments("demo").expect("reads").is_empty());
+    core.config_answer(&request, true).expect("accepts");
+    let kept = || core.environments("demo").expect("reads")["local"].clone();
+    assert_eq!(kept().commit, "make quick\nmake types");
+    assert_eq!(
+        (kept().push.as_str(), kept().max_hooks),
+        ("make test", Some(1))
+    );
+
+    // Changed, and what the call does not name is as it was.
+    let change = serde_json::json!({ "name": "local", "push": "true", "max_hooks": 0 });
+    let (request, _, detail) = ask(change).await;
+    assert_eq!(
+        detail,
+        "commit: make quick\n    make types\n\
+         push now: make test\n\
+         push then: true\n\
+         max_hooks now: 1 at once\n\
+         max_hooks then: no limit\n\
+         start: make up"
+    );
+    core.config_answer(&request, true).expect("accepts");
+    assert_eq!((kept().push.as_str(), kept().max_hooks), ("true", Some(0)));
+    assert_eq!(kept().commit, "make quick\nmake types");
+
+    // Cleared, which an empty value alone would not show.
+    let change = serde_json::json!({
+        "name": "local", "commit": "", "push": "", "max_hooks": -1,
+    });
+    let (request, _, detail) = ask(change).await;
+    assert_eq!(
+        detail,
+        "commit now: make quick\n    make types\n\
+         commit then: cleared; the repository's own: make lint\n\
+         push now: true\n\
+         push then: cleared; nothing runs before a push\n\
+         max_hooks now: no limit\n\
+         max_hooks then: cleared; no limit\n\
+         start: make up"
+    );
+    core.config_answer(&request, false).expect("declines");
+
+    // Removed, it takes its hooks along.
+    let remove = serde_json::json!({ "op": "remove", "name": "local" });
+    let (_, title, detail) = ask(remove).await;
+    assert_eq!(title, "Remove the environment `local` of demo?");
+    assert!(
+        detail.starts_with("commit now: make quick\n    make types\ncommit then: gone with it; "),
+        "{detail}"
+    );
+
+    let list = serde_json::json!({ "kind": "environment", "op": "list" });
+    let (_, listed) = configure(&socket, session.id, list).await;
+    for said in [
+        "commit: make lint",
+        "push: true",
+        "`commit` runs before each",
+    ] {
+        assert!(listed.contains(said), "{said} in {listed}");
+    }
+    // Read as no text, it would clear the hook.
+    let odd = serde_json::json!({
+        "kind": "environment", "op": "save", "name": "local", "commit": ["make lint"],
+    });
+    assert!(!configure(&socket, session.id, odd).await.0);
+}
+
+/// A repository's config as a person keeps one.
+const OWN_CONFIG: &str = "# Ours.\nmax_stacks = 3   # the laptop is small\n\n[hooks]\n\
+    setup = 'true'\n# As CI does it.\ncommit = \"make lint\"\n\n[env]\n# A = \"b\"\n";
+
+#[tokio::test]
+async fn hooks_of_the_repository_itself_are_only_proposed_and_change_only_their_keys() {
+    let fx = fixture();
+    write_config(&fx, OWN_CONFIG);
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let own = Environment {
+        push: "make all".to_string(),
+        ..Environment::default()
+    };
+    core.environment_save("demo", "ci", &own)
+        .expect("test setup");
+    let file = fx.paths.project_config("demo");
+    let read = || std::fs::read_to_string(&file).expect("reads");
+    let mut ask = async |change| asked_for(&socket, &mut bus, session.id, ("hooks", change)).await;
+
+    let change = serde_json::json!({ "push": "set -e\nmake test", "commit": "make lint" });
+    let (request, title, detail) = ask(change.clone()).await;
+    // What is set already is no part of it.
+    assert_eq!(
+        title,
+        "Let Swarmed run a command by itself before each push in demo?"
+    );
+    assert_eq!(
+        detail,
+        "push now: nothing runs before a push\n\
+         push then: set -e\n    make test\n\
+         Tasks in the environment `ci` keep its own `push`."
+    );
+    assert_eq!(read(), OWN_CONFIG, "nothing is written before the yes");
+    core.config_answer(&request, false).expect("declines");
+    assert_eq!(read(), OWN_CONFIG);
+
+    // The user edits the file before they answer: that stays.
+    let (request, _, _) = ask(change).await;
+    let edited = OWN_CONFIG.replace("max_stacks = 3 ", "max_stacks = 4 ");
+    std::fs::write(&file, &edited).expect("test setup");
+    core.config_answer(&request, true).expect("accepts");
+    let push = "commit = \"make lint\"\npush = \"\"\"\nset -e\nmake test\"\"\"\n";
+    let with_push = edited.replace("commit = \"make lint\"\n", push);
+    assert_eq!(read(), with_push);
+    let config = core.project_config("demo").expect("reads");
+    assert_eq!(config.hooks.push, "set -e\nmake test");
+
+    let (request, title, detail) = ask(serde_json::json!({ "commit": "", "max_hooks": 2 })).await;
+    assert_eq!(title, "Stop running a command before each commit in demo?");
+    assert_eq!(
+        detail,
+        "commit now: make lint\n\
+         commit then: cleared; nothing runs before a commit\n\
+         max_hooks now: no limit\n\
+         max_hooks then: 2 at once"
+    );
+    core.config_answer(&request, true).expect("accepts");
+    let config = core.project_config("demo").expect("reads");
+    assert_eq!((config.hooks.commit.as_str(), config.max_hooks), ("", 2));
+    assert_eq!(config.hooks.setup, "true");
+    let text = read();
+    assert!(text.contains("# As CI does it.\npush"), "{text}");
+    assert!(!text.contains("commit"), "{text}");
+
+    let list = serde_json::json!({ "kind": "hooks", "op": "list" });
+    let (_, listed) = configure(&socket, session.id, list).await;
+    let expected = "The repository's own:\ncommit: nothing runs before a commit\n\
+        push: set -e\n    make test\nmax_hooks: 2 at once\n\
+        In their place, for tasks in environment `ci`:\npush: make all\nHow they work: ";
+    assert!(listed.starts_with(expected), "{listed}");
+}
+
+#[tokio::test]
+async fn a_change_of_hooks_that_cannot_be_made_is_refused_with_why() {
+    let fx = fixture();
+    write_config(&fx, OWN_CONFIG);
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let file = fx.paths.project_config("demo");
+    for (arguments, why) in [
+        (serde_json::json!({}), "give any of"),
+        (serde_json::json!({ "setup": "make" }), "give any of"),
+        (
+            serde_json::json!({ "commit": " make lint " }),
+            "nothing to change",
+        ),
+        (
+            serde_json::json!({ "push": "", "max_hooks": 0 }),
+            "nothing to change",
+        ),
+        (serde_json::json!({ "commit": 3 }), "`commit` is a command"),
+        (
+            serde_json::json!({ "max_hooks": -1 }),
+            "`max_hooks` is a whole",
+        ),
+        (
+            serde_json::json!({ "max_hooks": "2" }),
+            "`max_hooks` is a whole",
+        ),
+        (serde_json::json!({ "op": "remove" }), "as an empty text"),
+    ] {
+        let mut call = serde_json::json!({ "kind": "hooks", "op": "save" });
+        let given = arguments.as_object().expect("an object").clone();
+        call.as_object_mut().expect("an object").extend(given);
+        let (ok, said) = configure(&socket, session.id, call).await;
+        assert!(!ok && said.contains(why), "{arguments}: {said}");
+    }
+
+    // Broken before the user answers: it is refused, left as it is, and can be tried again.
+    let change = serde_json::json!({ "commit": "make check" });
+    let (request, _, _) = asked_for(&socket, &mut bus, session.id, ("hooks", change)).await;
+    let broken = "[hooks\nsetup = 1\n";
+    std::fs::write(&file, broken).expect("test setup");
+    let refused = core.config_answer(&request, true).expect_err("not TOML");
+    assert!(refused.to_string().contains("is not TOML"), "{refused}");
+    assert_eq!(std::fs::read_to_string(&file).expect("reads"), broken);
+    std::fs::write(&file, OWN_CONFIG).expect("test setup");
+    core.config_answer(&request, true).expect("accepts");
+    let config = core.project_config("demo").expect("reads");
+    assert_eq!(config.hooks.commit, "make check");
+
+    // Neither a chat nor a group has a repository's config.
+    let options = NewTaskOptions::default;
+    core.task_new(CHATS, "a-question", options(), &hooks::discard)
+        .await
+        .expect("makes a chat");
+    let web = fx.repo.with_file_name("web");
+    let cloned = [
+        "clone",
+        "--quiet",
+        &fx.repo.to_string_lossy(),
+        &web.to_string_lossy(),
+    ]
+    .map(str::to_string);
+    let cloned: Vec<&str> = cloned.iter().map(String::as_str).collect();
+    common::git(&fx.repo, &cloned);
+    core.project_add(&web, None).await.expect("adds");
+    core.group_add("shop", &["web".to_string(), "demo".to_string()])
+        .expect("groups them");
+    core.task_new("shop", "both", options(), &hooks::discard)
+        .await
+        .expect("makes a group's task");
+    for (project, task, why) in [
+        (CHATS, "a-question", "a chat has none"),
+        ("shop", "both", "a group has none of its own"),
+    ] {
+        let asker = core
+            .session_new(project, task, &SessionOptions::default())
+            .expect("creates");
+        let call = serde_json::json!({ "kind": "hooks", "op": "save", "commit": "make" });
+        let (ok, said) = configure(&socket, asker.id, call).await;
+        assert!(!ok && said.contains(why), "{project}: {said}");
+    }
+}
+
+#[tokio::test]
 async fn legacy_cleanup_cannot_disconnect_a_sessions_helper() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);

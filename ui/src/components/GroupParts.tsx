@@ -24,7 +24,7 @@ import { Segmented } from "./Segmented";
  * stands and a way to open the member task; then its work, committed, pushed and opened as a pull
  * request by that repository's own git and `gh`, as its own panel does, and its pull request.
  * Each card folds to its heading, with what must not go unseen: a setup that is not done, work
- * being published and where its pull request stands.
+ * being published, a hook that runs or held it, and where its pull request stands.
  */
 export function GroupMembers({ task }: { task: Task }) {
     const projects = useStore((state) => state.projects);

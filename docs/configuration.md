@@ -96,8 +96,8 @@ The actions, `layout.json` and `terminal.json` affect only their own part: the a
 ## A project's configuration
 
 `swarmed project add` writes a commented template, and `swarmed project config <project>` prints
-where it is. It is read again whenever a task needs it, and a key Swarmed does not know is
-refused rather than passed over.
+where it is. It is read again whenever a task needs it. A key Swarmed does not know is passed over
+and named, as [What Swarmed cannot understand](#what-swarmed-cannot-understand) says.
 
 ```toml
 port_step = 100
@@ -108,6 +108,7 @@ web = 3000
 [hooks]
 setup = "cp {{repo}}/.env .env && npm ci"
 start = "npm run dev -- --port {{port.web}}"
+push = "npm test"
 
 [env]
 WEB_PORT = "{{port.web}}"
@@ -121,8 +122,9 @@ WEB_PORT = "{{port.web}}"
 | `port_step` | `100` | how far apart two tasks' ports are |
 | `max_stacks` | `5` | how many of the project's stacks may run at once |
 | `max_setups` | no limit | how many of the project's tasks may run `setup` at once; the others wait |
+| `max_hooks` | no limit | how many of the project's `commit` and `push` hooks may run at once; the others wait |
 | `open_url` | the first local address `start` prints | what "Open in browser" opens |
-| `hooks` | none | `setup`, `start`, `stop` and `teardown` commands |
+| `hooks` | none | `setup`, `start`, `stop` and `teardown` commands: see [Hooks and the stack](#hooks-and-the-stack); and `commit` and `push`: see [Commit and push hooks](#commit-and-push-hooks) |
 | `env` | none | environment for the hooks and the task's agents |
 | `snapshot_keys` | none | tracked files the dependencies are pinned in, such as `["pnpm-lock.yaml", "composer.lock"]`: see [Snapshots](#snapshots) |
 
@@ -142,7 +144,9 @@ name Swarmed makes up steps on to `name-2` and so on after the prefix.
 
 ## Hooks and the stack
 
-Each hook runs with `sh -c` in the task's worktree, and an empty one is skipped.
+Each hook runs with `sh -c` in the task's worktree, and an empty one is skipped. Those here set a
+task up and run it; two more stand before its commits and pushes, in
+[Commit and push hooks](#commit-and-push-hooks).
 
 1. A new task gets its branch and worktree, then its environment's snapshot, then `setup`. A task
    whose setup failed is kept, and setup can be run again. When `setup` succeeds and the
@@ -156,18 +160,18 @@ Each hook runs with `sh -c` in the task's worktree, and an empty one is skipped.
    one stack more than `max_stacks` is refused: the task's environment's, if it sets one.
 3. Stopping a stack runs `stop`, then ends whatever `start` started, including what it started
    in process groups of their own.
-4. Removing a task stops its agents, its `setup` if that still runs, and its stack, runs
-   `teardown`, ends whatever else still runs in the worktree, and removes the worktree. A
-   `setup` stopped so is not counted as failed: it runs in a process group of its own, which
-   is asked to stop with everything it started and given 15 seconds before it is killed. It is refused while the worktree has
-   uncommitted changes or unpushed commits, or is one git no longer knows, whose work cannot
-   be checked, unless forced; nothing else stops it. A `stop` or
-   `teardown` that fails or takes longer than a minute is passed over, and so is a process that
+4. Removing a task stops its agents, its `setup` if that still runs, its `commit` or `push` hook if
+   one runs, and its stack, runs `teardown`, ends whatever else still runs in the worktree, and
+   removes the worktree. A `setup` stopped so is not counted as failed: it runs in a process group
+   of its own, which is asked to stop with everything it started and given 15 seconds before it is
+   killed. It is refused while the worktree has uncommitted changes or unpushed commits, or is one
+   git no longer knows, whose work cannot be checked, unless forced; nothing else stops it. A `stop`
+   or `teardown` that fails or takes longer than a minute is passed over, and so is a process that
    will not end, and you are told. The worktree is moved aside at once and deleted in the
-   background, so a large one does not keep you waiting. Removed in the app, the task's local
-   branch goes too, unless the task started from it or commits on it are on neither the base
-   nor a remote: then it is kept, and you are told. From the command line the branch stays
-   unless you pass `--delete-branch`. A branch on a remote is never touched.
+   background, so a large one does not keep you waiting. Removed in the app, the task's local branch
+   goes too, unless the task started from it or commits on it are on neither the base nor a remote:
+   then it is kept, and you are told. From the command line the branch stays unless you pass
+   `--delete-branch`. A branch on a remote is never touched.
 
 Tasks put away, and what removals leave behind, can be deleted in Settings, under Storage and
 activity, in **Clean up**: [tasks put away](#finished-tasks), which are removed as the forced
@@ -208,7 +212,8 @@ list of large worktrees takes a while to measure; one that still could not be me
 is marked as not measured and left out of its kind's total, which says how many were.
 
 Quitting the app ends its stacks' processes without running `stop`, and stops a `setup` under
-way, which leaves its task as not set up, to run setup again. From the command line,
+way, which leaves its task as not set up, to run setup again. A `commit` or `push` hook under way
+is stopped too, and nothing is committed or pushed. From the command line,
 `swarmed task new` and `swarmed task setup` end the stack again when they exit, and Ctrl-C
 stops their setup the same way, which leaves a prompt waiting; `swarmed task start` keeps a stack running in the foreground.
 
@@ -241,6 +246,117 @@ A task whose setup another Swarmed on the same data runs, the command line say, 
 set up there, with its log read every two seconds. One whose Swarmed quit or crashed before its
 setup ended shows as interrupted, to set up again or start anyway: a lock beside the log
 (`run/setups/<task id>.lock`), held while a setup runs, tells the two apart.
+
+## Commit and push hooks
+
+Checks that work has to pass before it leaves the worktree are easily forgotten when only a
+prompt asks for them, or run after the push. Set them as the repository's `commit` and `push`
+hooks in its configuration file, and Swarmed runs them by itself, each time:
+
+```toml
+max_hooks = 2
+
+[hooks]
+commit = "npm run lint"
+push = """
+set -e
+npm run typecheck
+npm test
+"""
+```
+
+An [environment](#environments) can have its own in their place, in the **Commit** and **Push**
+fields of the Environments dialog, and an agent can propose either for you to accept.
+
+`commit` runs before each commit in a task's worktree, and `push` before each push from it: yours,
+from the task's panel or with `swarmed task commit` and `swarmed task push`, and every agent's own
+`git commit` and `git push`, whichever agent it is. One that fails stops it, and nothing is
+committed or pushed. An agent is told so by its own command, which fails with what the hook
+printed, so it can fix that and try again. Agents are told of the hooks as they start, and to
+leave a slow one time.
+
+- **How one runs.** As the other hooks do, with `sh -c` in the task's worktree and the same
+  [variables](#variables). Its exit status alone decides. One of several lines ends with the
+  status of its last, so begin it with `set -e` to have any line that fails stop it. The
+  `commit` hook finds what is about to be committed staged, as git's own `pre-commit` does, and
+  what it stages itself is committed too. The repository's own git hooks run after Swarmed's, as
+  they always did. Nothing is written into the repository or its git configuration.
+- **One that makes git repositories of its own,** as a test suite can, begins with
+  `unset GIT_INDEX_FILE` as a `commit` hook. For an agent's `git commit -a`, or one that names
+  files, git keeps what is about to be committed in a file of its own and names it in that
+  variable, for git's own `pre-commit` as for Swarmed's hook. A repository made while it is set
+  writes into it: the commit fails, or takes in a file that is none of yours. Unset it only
+  after the hook has read what is staged, if it does. Git's other variables are not there.
+- **What it runs for.** A commit, an amend, a merge concluded by hand, and a push of branches or
+  tags. Not for each step of a rebase, for a push that has nothing to send or only deletes a
+  branch, nor for commits an agent makes in other repositories, such as those a test suite
+  makes. A push of yours whose branch gained commits while its hook ran is refused, since the
+  hook did not see them: push again.
+- **When it cannot be run.** A hook that names a variable there is not, or a configuration that
+  cannot be read, holds the commit or push like one that failed, and says why. So does an
+  agent's commit when its git cannot reach Swarmed.
+- **No time limit.** A hook runs until it ends or is stopped: by you, by the task's removal, by
+  Swarmed quitting, or because the agent's command that waited for it was ended. Everything it
+  started ends with it, and nothing is committed or pushed. An agent gives its commands a time
+  limit of its own, so keep what is quick in `commit` and the rest in `push`. A hook that exits
+  by itself is over then, as with git: what it left running in the background, such as a
+  server, goes on.
+- **How many at once.** `max_hooks` limits how many of the repository's `commit` and `push` hooks
+  run at once in one Swarmed; the others wait for a place, and say so. There is no limit by
+  default. Waiting counts against the time an agent gives its command.
+- **Changing one** holds from the next commit or push. Only a repository's first hook has to wait
+  for an agent's next start, since that is when its git is told to ask.
+
+In the window, the task's panel shows a hook under Commit and Push while it waits or runs: whose
+commit or push it stands before, for how long, what it prints, and **Stop**, after which nothing is
+committed or pushed. The task is marked in the sidebar meanwhile, a folded one too, as is the card
+in the panel once folded, which marks one that held yours as well. Where yours failed or was
+stopped, it stays with the reason and what it printed, and the commit's message stays in its box.
+**Send to this session** puts the reason and the last lines printed, 150 at most, into the message
+box of the session on screen, for you to read and send. **Commit anyway** or **Push anyway** goes
+past the hook this once; the repository's own git hooks still run. Only you can: no command does
+it, and no agent. An agent's that failed or was stopped is a line that unfolds to the same, without
+a way past it, and one that passed is a line.
+
+What a hook prints may hold secrets. Swarmed keeps only the latest part of it, in memory alone,
+until the task's next hook or its removal; of one of yours that failed, only until you go past
+it. It shows it to whoever committed or pushed, and the last 64 KiB of it in the window. Another
+Swarmed on the same data does not show it, and a paired browser, which has no commit and push,
+does not either.
+
+### What a hook cannot stop
+
+These hooks end forgetting. They are no lock:
+
+- **Your own git** is never asked, in the task's terminal or in any other. Nor is the git of a
+  Claude Code you open in the task's terminal.
+- **`--no-verify`** goes past them, as it goes past git's own. Agents are told never to use it.
+- **An agent with git configuration of its own in `GIT_CONFIG_COUNT`**, set in its `env` in
+  `agents.toml` or in Claude Code's settings, is not held: that takes the place of what Swarmed
+  gives it. Put such configuration into your git configuration instead.
+
+Swarmed reaches an agent's git through that agent's environment alone (`GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_0` and so on). What follows from it:
+
+- **On a git before 2.54** the agent's git gets a `core.hooksPath` of Swarmed's, a folder whose
+  hooks go on to the repository's own. A tool an agent runs to install git hooks sees that path:
+  some refuse, and what one writes there is gone after the agent's next start. Install them in
+  the task's terminal or in `setup`. From git 2.54 on, Swarmed's hooks stand beside the
+  repository's, and no tool sees a difference.
+- **Which git an agent has** is asked as it starts: the first on the `PATH` it gets, which is your
+  shell's unless the repository's `[env]`, its environment or the agent's `env` in `agents.toml`
+  sets another. An agent that then runs another git, older than 2.54 while that one is newer, is
+  not held: the older one does not know the hooks it is told of.
+- **A repository's own `reference-transaction` or `post-index-change` hook,** on a git before
+  2.54, runs for an agent's git only if it was there as the agent started. Git calls these two
+  many times in one command, so Swarmed stands in for them only where there is one.
+- **Codex with `ignore_default_excludes = false`** in its `shell_environment_policy` takes the
+  variables with `KEY` in their name away and leaves the count, so every git command it runs
+  fails with a missing config key
+  ([openai/codex#56955](https://github.com/openai/codex/issues/56955)). Leave that setting out in
+  a repository with hooks.
+- **An agent whose sandbox allows no Unix sockets** cannot ask Swarmed, so its commits and pushes
+  are refused, and say so.
 
 ## Variables
 
@@ -280,14 +396,15 @@ siblings' are [variables](#variables) of its own.
 ## Environments
 
 An environment is another way of setting a task up in the same project, such as with or without
-Docker. It can have its own hooks and `open_url`, which take the place of the project's, and
-ports and variables, which are added to the project's in place of any of the same name. Its own
-`max_stacks`, "Stacks at once" in the app, is how many of the project's stacks, in any
-environment, may be running for one of its tasks to start its own, and its own `max_setups`,
-"Setups at once", how many of the project's setups may run for one of its tasks to run its
-own. Its own `snapshot_keys`, "Dependency files", take the place of the project's. A task
-is created in one environment, or none, and keeps it. An environment cannot be removed while a
-task still uses it.
+Docker. It can have its own hooks, `commit` and `push` among them, and `open_url`, which take the
+place of the project's, and ports and variables, which are added to the project's in place of any of
+the same name. Its own `max_stacks`, "Stacks at once" in the app, is how many of the project's
+stacks, in any environment, may be running for one of its tasks to start its own, and its own
+`max_setups`, "Setups at once", how many of the project's setups may run for one of its tasks to run
+its own. Its own `max_hooks`, "Commit and push hooks at once", is the same for the project's
+`commit` and `push` hooks; 0 is no limit. Its own `snapshot_keys`, "Dependency files", take the
+place of the project's. A task is created in one environment, or none, and keeps it. An environment
+cannot be removed while a task still uses it.
 
 One environment can be the project's default. A new task is set up in it unless another, or the
 project's own setup, is chosen when the task is started: in the new-task view's menu, which
@@ -410,9 +527,10 @@ part of, and has its own panel: its changes, commit, push and pull request work 
 task, by your own git and `gh`. The group task's panel has a section for each repository, with
 its branch, worktree and setup, its commit, push and pull request with its checks, as the
 member's own panel has them, and opens each member's task. A section folds to the repository's
-name, with its pull request and a setup that is not done beside it. The Changes tab shows the
-changes of the repository you pick. A member's pull request links its siblings' in its
-description, and its news reaches the group task's sessions: see
+name, with its pull request, a setup that is not done and a mark for a `commit` or `push` hook
+that runs or held your work beside it. The Changes tab shows the changes of the repository you
+pick. A member's pull request links its siblings' in its description, and its news reaches the
+group task's sessions: see
 [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
 
 A group task cannot take an existing branch, a commit to start at, a pull request, a GitHub,
@@ -989,7 +1107,8 @@ days:
 A rule never puts away a task while work goes on in it: a session at work or waiting for you,
 something an agent left running in the background, a session another Swarmed runs, a session
 set to go on when a usage limit resets, a snoozed session, a [schedule](#schedules) that runs
-or a [watch](#watches) that looks and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
+or a [watch](#watches) that looks and goes into the task or one of its sessions, its setup, or
+its `commit` or `push` hook. It tries again a minute later. Only the
 first Swarmed to arrive on the data directory applies the rules, while the app or
 [`swarmed serve`](#serving-with-no-window) runs.
 

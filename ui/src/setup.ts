@@ -28,31 +28,45 @@ export interface SetupSeen {
     ended: SetupEnd | null;
 }
 
-/** How much of what a setup printed is kept: the end of it, from the start of a line. */
+/**
+ * How much of what a setup printed is kept, or a `commit` or `push` hook: the end of it, from the
+ * start of a line.
+ */
 export const KEPT_BYTES = 64 * 1024;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+// A mark at the start of a piece is text like any other: dropped, places in bytes would be off.
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-function bytesOf(text: string): number {
+/** How many bytes `text` takes, as the core counts them. */
+export function bytesOf(text: string): number {
     return encoder.encode(text).length;
 }
 
 /** `text` without its first `count` bytes. */
-function afterBytes(text: string, count: number): string {
+export function afterBytes(text: string, count: number): string {
     return count <= 0 ? text : decoder.decode(encoder.encode(text).slice(count));
 }
 
-/** `seen` holding no more than [`KEPT_BYTES`], the end of it, from the start of a line. */
-function trimmed(seen: SetupSeen): SetupSeen {
-    const bytes = encoder.encode(seen.text);
+/**
+ * The end of `text`, no more than [`KEPT_BYTES`] of it, from the start of a line, and how many
+ * bytes before it were left out.
+ */
+export function endKept(text: string): { text: string; cut: number } {
+    const bytes = encoder.encode(text);
     if (bytes.length <= KEPT_BYTES) {
-        return seen;
+        return { text, cut: 0 };
     }
-    const cut = bytes.length - KEPT_BYTES;
-    const newline = bytes.indexOf(10, cut);
-    const from = newline === -1 ? cut : newline + 1;
-    return { ...seen, text: decoder.decode(bytes.slice(from)), start: seen.start + from };
+    const over = bytes.length - KEPT_BYTES;
+    const newline = bytes.indexOf(10, over);
+    const cut = newline === -1 ? over : newline + 1;
+    return { text: decoder.decode(bytes.slice(cut)), cut };
+}
+
+/** `seen` holding no more than is kept of what it printed (`endKept`). */
+function trimmed(seen: SetupSeen): SetupSeen {
+    const { text, cut } = endKept(seen.text);
+    return cut === 0 ? seen : { ...seen, text, start: seen.start + cut };
 }
 
 /** `seen` with `more`, which starts at byte `from` of the log, added where it goes on. */

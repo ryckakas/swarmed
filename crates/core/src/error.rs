@@ -135,7 +135,7 @@ pub enum Error {
     /// A project hook exited with a non-zero status.
     #[error("the `{hook}` hook failed with {status}")]
     HookFailed {
-        /// Which hook: `setup`, `start`, `stop` or `teardown`.
+        /// Which hook: `setup`, `start`, `stop`, `teardown`, `commit` or `push`.
         hook: &'static str,
         /// The exit status as the platform describes it.
         status: String,

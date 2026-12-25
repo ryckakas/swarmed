@@ -285,6 +285,8 @@ export interface Words {
     /** Its button that hands the review comments to the session, and what that does. */
     sendToSession: string;
     sendToSessionHint: string;
+    /** What that button does beside a `commit` or `push` hook that did not pass. */
+    sendHookHint: string;
     /** Comparing tasks: a file one did not change, the picker, and a cloud task's changes. */
     notChanged: string;
     notChangedHere: string;
@@ -537,6 +539,8 @@ const PLAIN: Words = {
     },
     sendToSession: "Send to this session",
     sendToSessionHint: "Sends the comments to the session on screen, as one message",
+    sendHookHint:
+        "Puts why the hook did not pass and the last lines it printed into the message box of the session on screen, to read before sending",
     notChanged: "not changed",
     notChangedHere: "Not changed in this task.",
     compareTask: "Compare with another task",
@@ -731,6 +735,8 @@ const SWARM: Words = {
     },
     sendToSession: "Send to this spawn",
     sendToSessionHint: "Sends the comments to the spawn on screen, as one message",
+    sendHookHint:
+        "Puts why the hook did not pass and the last lines it printed into the message box of the spawn on screen, to read before sending",
     notChanged: "no mutations",
     notChangedHere: "No mutations in this task.",
     askingChanges: "Asking for the mutations…",

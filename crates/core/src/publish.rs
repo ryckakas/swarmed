@@ -4,6 +4,11 @@
 //! are made by the user's own git, as them, and the pull request is opened by their own `gh`.
 //! Nothing is added to either.
 //!
+//! A commit and a push each go through the repository's own `commit` or `push` hook first, where
+//! one is set (`publish_hooks.rs`): one that does not pass holds it, which is no error but an
+//! answer of its own ([`Published::Held`]), with what the hook printed. The user can go past it
+//! for one commit or push. The repository's own git hooks run as git runs them, either way.
+//!
 //! What is shown and published follows the branch the worktree is on now
 //! (`git::current_branch`), never `task.branch` in its place, since an agent or the user can
 //! switch it: publishing the recorded branch beside another's work looked as if it had worked.
@@ -19,10 +24,13 @@ use crate::agent_setup::find_program;
 use crate::agents::CLAUDE;
 use crate::changes::untracked;
 use crate::error::Error;
+use crate::hooks::OutputSink;
 use crate::issues::{issue_for_message, titled, with_closes};
+use crate::publish_hooks::environment::config_set_back;
+use crate::publish_hooks::{HookAsked, HookRun, HookState, PublishHook};
 use crate::pulls::Pull;
 use crate::sessions::Session;
-use crate::store::Task;
+use crate::store::{Project, Task};
 use crate::{Core, Result, asking, git};
 
 /// What of a task's work has not left its worktree yet.
@@ -44,6 +52,19 @@ pub struct Unpublished {
     /// Whether a rebase is under way, which leaves the worktree on no branch until it is
     /// finished or aborted.
     pub rebasing: bool,
+}
+
+/// What asking for a commit or a push came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Published {
+    /// It was committed or pushed.
+    Done,
+    /// The repository's hook did not pass, so nothing was committed or pushed.
+    Held {
+        /// The hook, failed or stopped, with the end of what it printed.
+        run: HookRun,
+    },
 }
 
 /// A title and a description to start a pull request from, made of the task's commits.
@@ -272,6 +293,20 @@ async fn branch_at_hand(task: &Task) -> Result<String> {
     ))
 }
 
+/// The commit `branch` is at in a task's worktree; none while it has no commit.
+async fn commit_of(task: &Task, branch: &str) -> Option<String> {
+    let branch = format!("refs/heads/{branch}");
+    let asked = ["rev-parse", "--verify", "--quiet", &branch];
+    git::git(&task.worktree_path, &asked).await.ok()
+}
+
+/// Runs `git <args>`, which commits or pushes in a task's worktree, once its hook has passed or
+/// was gone past: not to be run again by git, in an agent's shell.
+async fn after_hook(task: &Task, args: &[&str]) -> Result<Published> {
+    git::git_inheriting(&task.worktree_path, args, &config_set_back()).await?;
+    Ok(Published::Done)
+}
+
 /// The branch a pull request goes into: the task's base without its remote's name.
 fn base_branch(base_ref: &str) -> &str {
     base_ref.strip_prefix("origin/").unwrap_or(base_ref)
@@ -340,9 +375,20 @@ impl Core {
         Ok(())
     }
 
-    /// Commits everything in a task's worktree, new files included, under `message`.
-    pub async fn task_commit(&self, project: &str, name: &str, message: &str) -> Result<()> {
-        let (_, task) = self.repo_task(project, name)?;
+    /// Commits everything in a task's worktree, new files included, under `message`, once the
+    /// repository's `commit` hook has passed, if it has one. Everything is staged before the hook
+    /// runs, as git's own `pre-commit` finds it, and what the hook stages is committed too.
+    /// `past_hook` goes past that hook, for the user alone to ask for. What it prints goes to
+    /// `sink`.
+    pub async fn task_commit(
+        &self,
+        project: &str,
+        name: &str,
+        message: &str,
+        past_hook: bool,
+        sink: OutputSink<'_>,
+    ) -> Result<Published> {
+        let (project, task) = self.repo_task(project, name)?;
         let message = message.trim();
         if message.is_empty() {
             return Err(refused("a commit needs a message"));
@@ -351,8 +397,32 @@ impl Core {
             return Err(refused("there is nothing to commit"));
         }
         git::git(&task.worktree_path, &["add", "--all"]).await?;
-        git::git(&task.worktree_path, &["commit", "--quiet", "-m", message]).await?;
-        Ok(())
+        let hook = (!past_hook).then_some(PublishHook::Commit);
+        let run = self.hook_first((&project, &task), hook, sink).await;
+        if let Some(run) = run.filter(|run| run.state != HookState::Passed) {
+            return Ok(Published::Held { run });
+        }
+        let done = after_hook(&task, &["commit", "--quiet", "-m", message]).await?;
+        if past_hook {
+            self.publish_hooks_gone_past(task.id);
+        }
+        Ok(done)
+    }
+
+    /// Runs `hook` in `task` of repository `project`, before the user's commit or push there, and
+    /// says how it ended: `None` when none is to run or is set.
+    async fn hook_first(
+        &self,
+        (project, task): (&Project, &Task),
+        hook: Option<PublishHook>,
+        sink: OutputSink<'_>,
+    ) -> Option<HookRun> {
+        let asked = HookAsked {
+            hook: hook?,
+            session: None,
+            index: None,
+        };
+        self.publish_hook_run((project, task), asked, sink).await
     }
 
     /// A commit message for everything in a task's worktree, for the user to read and change
@@ -421,13 +491,38 @@ impl Core {
     }
 
     /// Pushes the branch a task's worktree is on to `origin`, and makes that its upstream:
-    /// the task's own, unless something switched the worktree to another.
-    pub async fn task_push(&self, project: &str, name: &str) -> Result<()> {
-        let (_, task) = self.repo_task(project, name)?;
+    /// the task's own, unless something switched the worktree to another. It is pushed once the
+    /// repository's `push` hook has passed, if it has one: the branch the worktree was on as the
+    /// hook began, and refused if that has other commits by then, which the hook did not see.
+    /// `past_hook` goes past that hook, for the user alone to ask for. What it prints goes to
+    /// `sink`.
+    pub async fn task_push(
+        &self,
+        project: &str,
+        name: &str,
+        past_hook: bool,
+        sink: OutputSink<'_>,
+    ) -> Result<Published> {
+        let (project, task) = self.repo_task(project, name)?;
         let branch = branch_at_hand(&task).await?;
+        let checked = commit_of(&task, &branch).await;
+        let hook = (!past_hook).then_some(PublishHook::Push);
+        match self.hook_first((&project, &task), hook, sink).await {
+            Some(run) if run.state != HookState::Passed => return Ok(Published::Held { run }),
+            Some(_) if commit_of(&task, &branch).await != checked => {
+                return Err(refused(format!(
+                    "`{branch}` got new commits while its push hook ran, which it did not \
+                     check: push again"
+                )));
+            }
+            _ => {}
+        }
         let push = ["push", "--quiet", "--set-upstream", "origin", &branch];
-        git::git(&task.worktree_path, &push).await?;
-        Ok(())
+        let done = after_hook(&task, &push).await?;
+        if past_hook {
+            self.publish_hooks_gone_past(task.id);
+        }
+        Ok(done)
     }
 
     /// A title and description to start the task's pull request from: its commits. For a

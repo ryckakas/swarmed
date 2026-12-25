@@ -22,6 +22,7 @@ mod windows;
 
 use std::borrow::Cow;
 use std::io::Write;
+use std::process::ExitCode;
 use std::sync::{Arc, Weak};
 
 use swarmed_core::agent::{Auth, FakeBackend};
@@ -344,7 +345,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::task_open_editor, commands::task_open_terminal, commands::task_files,
         commands::task_file, commands::task_open_file, commands::task_open_url, commands::open_link, commands::links_waiting,
         commands::task_unpublished, commands::task_commit, commands::task_commit_message, commands::task_pull_message,
-        commands::task_push, commands::task_switch, commands::task_pull_draft, commands::task_pull_create,
+        commands::task_push, commands::task_hook_runs, commands::task_hook_stop, commands::task_switch, commands::task_pull_draft, commands::task_pull_create,
         commands::task_pull, commands::task_pull_failure, commands::task_pull_check_summaries,
         commands::task_pull_open, commands::task_pull_fixes, commands::task_pull_resume,
         commands::project_merge_rules, commands::task_pull_merge, commands::task_pull_auto_merge_off,
@@ -404,24 +405,24 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     ])
 }
 
-/// Answers the arguments that make this executable something other than the app, and says
-/// whether it did: then there is no window to open.
-fn served_without_window() -> bool {
+/// Answers the arguments that make this executable something other than the app. What it then
+/// exits with is returned, and there is no window to open.
+fn served_without_window() -> Option<ExitCode> {
     match std::env::args().nth(1).as_deref() {
-        // Started by an agent as Swarmed's tool server: answer it.
+        // Started by an agent as Swarmed's tool server, or by its git as a hook: answer it.
         Some(TOOL_SERVER_ARG) => {
             let served = serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
-            served.unwrap_or_else(|e| panic!("the tool server stopped: {e}"));
+            Some(served.unwrap_or_else(|e| panic!("the tool server stopped: {e}")))
         }
         // The word after it, if any, says how loud the notice it sends is.
         Some(NOTIFY_CHECK_ARG) => {
             let sample = notify::sample(std::env::args().nth(2).as_deref());
             let found = tauri::async_runtime::block_on(notify::check(&sample));
             writeln!(std::io::stdout(), "{found}").unwrap_or_default();
+            Some(ExitCode::SUCCESS)
         }
-        _ => return false,
+        _ => None,
     }
-    true
 }
 
 /// Serves Swarmed's tools for reaching other sessions to the agents this app starts, saying on
@@ -436,10 +437,15 @@ fn serve_session_tools(core: &Arc<Core>) {
     }
 }
 
-fn main() {
-    if served_without_window() {
-        return;
-    }
+fn main() -> ExitCode {
+    served_without_window().unwrap_or_else(|| {
+        run_app();
+        ExitCode::SUCCESS
+    })
+}
+
+/// Runs the app until it quits.
+fn run_app() {
     // Asked first, while the user is surely still holding it as they start Swarmed.
     let option_held = keys::option_held();
     // Started from the Finder or the Dock, the app has the system's bare `PATH`: ask the

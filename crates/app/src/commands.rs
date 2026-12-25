@@ -26,11 +26,11 @@ use swarmed_core::{
     CleanupRun, CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout,
     Descendant, DeviceChoices, DeviceKey, DevicePlatform, DeviceState, DeviceTouch, DeviceWheel,
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
-    FileVersion, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList,
-    IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput,
+    FileVersion, Found, GitHubItem, GitHubItems, Guide, HookRun, Issue, IssueDetail, IssueFilter,
+    IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput,
     McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
     MouseInput, NewSchedule, NewWatch, Older, OutsideSessions, PairedDevice, PairingStart,
-    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
+    PickedElement, Project, ProjectOverview, Published, Pull, PullDraft, PullFixes, PullListKind,
     PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus, RemoveOptions, ReviewList,
     ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Running,
     Schedule, SearchHit, Session, SessionHistory, Settings, SetupLog, SiblingLink, SideAnswer,
@@ -1159,21 +1159,54 @@ pub(crate) async fn task_pull_message(
     Ok(core.task_pull_message(&project, &name, session).await?)
 }
 
-/// Commits everything in a task's worktree under `message`.
+/// Commits everything in a task's worktree under `message`, unless the repository's `commit`
+/// hook holds it; `past_hook` goes past that hook. What the hook prints is heard as it goes.
 #[tauri::command]
 pub(crate) async fn task_commit(
     core: CoreState<'_>,
     project: String,
     name: String,
     message: String,
-) -> Command<()> {
-    Ok(core.task_commit(&project, &name, &message).await?)
+    past_hook: bool,
+) -> Command<Published> {
+    Ok(core
+        .task_commit(&project, &name, &message, past_hook, &hooks::discard)
+        .await?)
 }
 
-/// Pushes a task's branch to its remote.
+/// Pushes a task's branch to its remote, unless the repository's `push` hook holds it;
+/// `past_hook` goes past that hook. What the hook prints is heard as it goes.
 #[tauri::command]
-pub(crate) async fn task_push(core: CoreState<'_>, project: String, name: String) -> Command<()> {
-    Ok(core.task_push(&project, &name).await?)
+pub(crate) async fn task_push(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    past_hook: bool,
+) -> Command<Published> {
+    Ok(core
+        .task_push(&project, &name, past_hook, &hooks::discard)
+        .await?)
+}
+
+/// A task's `commit` and `push` hooks as they stand, each with the end of what it printed.
+#[tauri::command]
+pub(crate) fn task_hook_runs(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Vec<HookRun>> {
+    Ok(core.task_hook_runs(&project, &name)?)
+}
+
+/// Stops a task's hook numbered `run`: what it stood before is not committed or pushed.
+#[tauri::command]
+pub(crate) async fn task_hook_stop(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    run: u64,
+) -> Command<()> {
+    Ok(core.task_hook_stop(&project, &name, run).await?)
 }
 
 /// Puts a task's worktree on another of the branches it has been on.

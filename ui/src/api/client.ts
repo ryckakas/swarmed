@@ -51,6 +51,7 @@ import type {
     GitHubItems,
     Guide,
     HookOutput,
+    HookRun,
     Issue,
     IssueDetail,
     IssueFilter,
@@ -79,6 +80,7 @@ import type {
     PairingStart,
     PickedElement,
     Project,
+    Published,
     Pull,
     PullDraft,
     PullFixes,
@@ -563,10 +565,32 @@ export interface Api {
     taskCommitMessage(project: string, name: string, session: number | null): Promise<string>;
     /** A title and description written for the task's pull request. Opens nothing. */
     taskPullMessage(project: string, name: string, session: number | null): Promise<PullDraft>;
-    /** Commits everything in a task's worktree under `message`. */
-    taskCommit(project: string, name: string, message: string): Promise<void>;
-    /** Pushes the branch a task's worktree is on to its remote. */
-    taskPush(project: string, name: string): Promise<void>;
+    /**
+     * Commits everything in a task's worktree under `message`, unless the repository's `commit`
+     * hook holds it. `pastHook` goes past that hook. Resolves once it is committed or held,
+     * which can take as long as the hook does.
+     */
+    taskCommit(
+        project: string,
+        name: string,
+        message: string,
+        pastHook: boolean,
+    ): Promise<Published>;
+    /**
+     * Pushes the branch a task's worktree is on to its remote, unless the repository's `push`
+     * hook holds it, as `taskCommit` has it.
+     */
+    taskPush(project: string, name: string, pastHook: boolean): Promise<Published>;
+    /**
+     * A task's `commit` and `push` hooks as they stand, each with the end of what it printed:
+     * every one under way and the last that ended, by number; none when none ran in this Swarmed.
+     */
+    taskHookRuns(project: string, name: string): Promise<HookRun[]>;
+    /**
+     * Stops hook run `run` of a task, with everything it started, and resolves once it is over:
+     * what it stands before is not done.
+     */
+    taskHookStop(project: string, name: string, run: number): Promise<void>;
     /** Puts a task's worktree on another of the branches it has been on. */
     taskSwitch(project: string, name: string, branch: string): Promise<void>;
     /** A title and description to start a task's pull request from: its commits. */

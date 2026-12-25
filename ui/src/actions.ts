@@ -471,9 +471,14 @@ export async function takeInSession(
  */
 export async function draftIntoTask(project: string, task: string, message: string) {
     const sessionId = await sessionOf(project, task);
-    const { drafts, editDraft, open } = useStore.getState();
+    draftInto(sessionId, message);
+    await useStore.getState().open(api, sessionId);
+}
+
+/** Puts `message` into the box of session `sessionId`, after what is typed there. Never sent. */
+export function draftInto(sessionId: number, message: string) {
+    const { drafts, editDraft } = useStore.getState();
     editDraft(sessionId, { text: withMessage(drafts[sessionId]?.text ?? "", message) });
-    await open(api, sessionId);
 }
 
 /** The latest session of a task, or a new one made there if it has none open. */

@@ -10,6 +10,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   your dev server keeps running beside it, and every task gets ports of its own, so two of them
   can run the same app at once. See [Hooks and the stack](configuration.md#hooks-and-the-stack)
   and [Ports](configuration.md#ports).
+- **Checks before a commit or a push.** Set a repository's `commit` and `push` hooks, such as its
+  linter and its tests, and Swarmed runs them before every commit in its tasks and every push
+  from them, yours and every agent's own. One that fails stops it, and the agent is told what to
+  fix. See [Commit and push hooks](configuration.md#commit-and-push-hooks).
 - **Environments and snapshots.** A repository can be set up more than one way, such as with or
   without Docker, and a new task starts from a copy of the files git ignores in one set up
   earlier, so even a large `node_modules` takes seconds. See

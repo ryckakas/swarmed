@@ -410,8 +410,9 @@ code {
     display: none;
 }
 
-/* A turning mark beside a folded heading, while the work under it is being published. */
-.publish-under-way {
+/* Beside a folded heading: a turning mark while the work under it is being published, and one at
+   rest where a hook held it. */
+.publish-mark {
     flex: none;
     display: inline-flex;
 }
@@ -16967,6 +16968,90 @@ kbd {
     gap: var(--space-2);
 }
 
+/*
+ * A repository's own `commit` or `push` hook, under the step it stands before: a card while it is
+ * under way or holds the user's work, with what it printed as a setup's is drawn, else a line.
+ */
+.publish-hook {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: var(--text-sm);
+}
+
+.publish-hook[data-state="failed"],
+.publish-hook[data-state="stopped"] {
+    border-color: var(--clay);
+}
+
+.publish-hook .incubating {
+    flex: none;
+    margin-right: 0;
+}
+
+.publish-hook .setup-head,
+.publish-hook-line {
+    flex-wrap: wrap;
+    row-gap: 0;
+}
+
+.publish-hook-line {
+    align-self: stretch;
+    display: flex;
+    align-items: baseline;
+    column-gap: var(--space-2);
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-sm);
+}
+
+.publish-hook-line strong {
+    font-weight: 500;
+}
+
+/* As wide for "9s" as for "9m 59s", so that no second of it wraps what is after it. */
+.publish-hook .publish-hook-time {
+    min-width: 6ch;
+}
+
+.publish-hook-whose {
+    min-width: 0;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+/* That only the end of what it printed is shown: beside no list here, so with no room of one. */
+.publish-hook .changes-note,
+.publish-hook-folded .changes-note {
+    padding: 0;
+}
+
+/* An agent's own that did not pass: its line, which unfolds the rest under it. */
+.publish-hook-folded {
+    align-self: stretch;
+}
+
+.publish-hook-folded > summary {
+    cursor: default;
+    list-style: none;
+}
+
+.publish-hook-folded > summary::-webkit-details-marker {
+    display: none;
+}
+
+.publish-hook-folded[open] .fold-chevron {
+    transform: rotate(90deg);
+}
+
+.publish-hook-folded > :not(summary) {
+    margin-top: var(--space-2);
+}
+
 /* Under a task in the sidebar while it is set up: how long, and what it said last. */
 .setup-line {
     display: flex;
@@ -17927,6 +18012,55 @@ kbd {
 span.device-badge:hover {
     background: none;
     color: var(--faint);
+}
+
+/*
+ * A task's `commit` or `push` hook under way (`HookBadge`), in the blue of work going on: while
+ * it runs, a part of the ring goes round a tick; while it waits for a place, a broken ring fades
+ * and comes back, quieter. Where motion is reduced, both stand still and are told apart by their
+ * shape. The mark presses nothing, so the pointer changes nothing.
+ */
+.hook-badge,
+.hook-badge:hover {
+    background: none;
+    color: var(--busy);
+}
+
+.hook-badge[data-waiting="true"],
+.hook-badge[data-waiting="true"]:hover {
+    color: var(--muted);
+}
+
+.hook-ring {
+    opacity: 0.3;
+}
+
+.hook-turns {
+    transform-origin: 8px 8px;
+    animation: hook-turn 1.4s linear infinite;
+}
+
+@keyframes hook-turn {
+    to {
+        rotate: 1turn;
+    }
+}
+
+.hook-waits {
+    animation: hook-wait 1.8s ease-in-out infinite;
+}
+
+@keyframes hook-wait {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hook-turns,
+    .hook-waits {
+        animation: none;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

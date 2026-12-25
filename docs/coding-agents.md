@@ -1580,8 +1580,12 @@ the status line's script, and listing the
 where its repository's [issues come from](configuration.md#where-issues-come-from)
 (kind `issues`), and how [notices notify you](configuration.md#notifications) and whether its
 repository is muted (kind `notifications`), and the [devices](configuration.md#the-tasks-devices)
-tasks get, with the Android virtual devices there are (kind `devices`).
-Adding a rule, saving an environment, an action that runs a command (in the
+tasks get, with the Android virtual devices there are (kind `devices`), and its repository's
+[`commit` and `push` hooks](configuration.md#commit-and-push-hooks), each environment's own among
+them (kind `hooks`).
+Adding a rule, saving an environment, its `commit` and `push` hooks among the rest, setting or
+clearing the repository's own `commit` and `push` hooks or how many of them run at once, since they
+hold what agents commit and push, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
 line script, hiding tool calls, adding or removing a schedule or a watch, keeping or removing
 a repository's secret, setting where its repository's issues come from (a Linear team, a

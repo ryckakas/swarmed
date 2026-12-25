@@ -73,6 +73,14 @@ import { outsideApi } from "./mockOutside";
 import { asRemote, MockPairing, pairingApi, SAMPLE_REMOTE_PORT, shellAsked } from "./mockPairing";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import {
+    agentPushes,
+    HOOK_WORDS,
+    type HookAgent,
+    type HookWay,
+    hookedPublishing,
+    MockPublishHooks,
+} from "./mockPublishHooks";
+import {
     MockPullFixes,
     PULL_FIX_REPLY,
     pausedEvents,
@@ -362,6 +370,15 @@ import type {
 // - A new task's setup (`mockSetups.ts`) is quick in storefront's `staging`, never shown on
 //   storefront's own (nothing to run, so it ends within `SETUP_GRACE`), half a minute in
 //   bonsai-lint, and killed the first time in fsum, then fine when run again.
+// - The `commit` and `push` hooks (`mockPublishHooks.ts`): storefront alone has them, one running
+//   at once. In `fix-login-redirect`'s panel, a commit whose message holds `fail` is held by a
+//   hook that fails, one with `slow` in it by one that runs until Stop, and any other passes its
+//   hook and is committed, which leaves a commit to push; the push's hook fails the first time
+//   and passes when it is pushed again. Held, the message stays, and Commit anyway or Push anyway
+//   goes past the hook. `hook`, `hook fail` and `hook slow`, typed in a session's box there, have
+//   its agent push, with a hook that passes, fails or runs until Stop: while that one runs, a
+//   commit or a push waits for its place, from the same task as a second card, and from another
+//   storefront task with a broken ring in the sidebar instead of a turning one.
 // - GitHub issues (`mockIssues.ts`): storefront's and bonsai-lint's, `shop-142` started for
 //   #142, #428's text with HTML GitHub draws and HTML it does not and one comment hidden on
 //   GitHub, and none for fsum, which is not on GitHub, with why. Each counts its comments;
@@ -964,6 +981,7 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         setup: "ok",
         setup_reason: null,
         setting_up: null,
+        publish_hook: null,
         archived: false,
         sessions,
         running: sessions.filter((s) => s.status !== "idle").map((s) => s.id),
@@ -3446,6 +3464,11 @@ class MockAgent {
     readonly claudeModels = new MockClaudeModels();
     /** The `swarmed://` links handed to the app and not taken yet (`mockLinks.ts`). */
     readonly links = new MockLinks();
+    /** The tasks' `commit` and `push` hooks (`mockPublishHooks.ts`). */
+    readonly publishHooks = new MockPublishHooks({
+        projects: () => this.projects,
+        announce: (event) => this.announce(event),
+    });
     /** The background actions' runs (`mockActionRuns.ts`). */
     readonly actionRuns = new MockActionRuns({
         shown: (id, event) => this.showBackground(id, event),
@@ -4324,7 +4347,27 @@ class MockAgent {
                     () => this.handLink(id, link, done),
                 ]),
             ),
+            ...Object.fromEntries(
+                Object.entries(HOOK_WORDS).map(([word, way]) => [
+                    word,
+                    () => this.pushes(id, way, done),
+                ]),
+            ),
         };
+    }
+
+    /** Has session `id`'s agent push from its task, through the hook (`mockPublishHooks.ts`). */
+    private pushes(id: number, way: HookWay, done: AgentEvent) {
+        const task = this.tasks().find((one) => one.sessions.some((held) => held.id === id));
+        const project = this.projects.find((one) => one.id === task?.project_id);
+        if (!(task && project)) {
+            throw new Error(`session ${id} not found`);
+        }
+        const at = { project: project.name, task, session: id, call: `push-${this.nextId++}` };
+        const agent: HookAgent = {
+            publish: (event, status) => this.publish(id, event, status),
+        };
+        void agentPushes(this.publishHooks, at, way, agent, done);
     }
 
     /**
@@ -6366,6 +6409,14 @@ export function createMockApi(search = ""): Api {
         sendQueued: (id) => agent.sendQueued(id),
         send: (id, text) => agent.send(id, text),
     });
+    const publishing = hookedPublishing(
+        agent.publishHooks,
+        () => agent.projects,
+        (_project, name) => {
+            const own = tasks().find((task) => task.name === name)?.branch;
+            return sampleUnpublished(name, own ?? `you/${name}`);
+        },
+    );
     const putAway = putAwayApi({
         projects: () => agent.projects,
         settings: () => settings,
@@ -6437,7 +6488,10 @@ export function createMockApi(search = ""): Api {
             () => agent.projects,
             removeApi(
                 () => agent.projects,
-                (id) => setups.stop(id, "removed"),
+                (id) => {
+                    setups.stop(id, "removed");
+                    agent.publishHooks.stop(id, "removed");
+                },
             ),
         ),
         ...issuesApi(() => agent.projects),
@@ -6490,11 +6544,10 @@ export function createMockApi(search = ""): Api {
         ...cloudApi(() => agent.projects),
         ...taskSetup,
         // A group's members publish each in its own repository (`mockGroups.ts`).
+        taskHookRuns: publishing.taskHookRuns,
+        taskHookStop: publishing.taskHookStop,
         ...membersPublishing(memberPublishing, {
-            taskUnpublished: (_project, name) => {
-                const own = tasks().find((task) => task.name === name)?.branch;
-                return sampleUnpublished(name, own ?? `you/${name}`);
-            },
+            ...publishing,
             taskPullMessage: async () => {
                 await new Promise((done) => setTimeout(done, 900));
                 return {
@@ -6502,8 +6555,6 @@ export function createMockApi(search = ""): Api {
                     body: "**Logging in no longer loops back to the login page.**\n\n## Problem\n\n`next` could point at `/login` itself.\n\n## Change\n\n- Reject a `next` that leads back to the login page.\n- Fall back to the dashboard.",
                 };
             },
-            taskCommit: async () => undefined,
-            taskPush: async () => undefined,
             taskPullDraft: async () => SAMPLE_DRAFT,
             taskPullCreate: async () => agent.pullOpened(),
             taskChanges: sampleChanges,

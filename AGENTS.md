@@ -279,6 +279,9 @@ into one feature's details has them moved to that module.
   review, records nothing.
 - **Work leaves the worktree only when asked** (`publish.rs`): commit, push and pull request are
   each a step the user takes, by their own git and `gh`, as them. Nothing is added to either.
+- **Whatever commits or pushes in a task's worktree goes through its `commit` and `push` hooks**
+  (`publish_hooks.rs`; an agent's own git through `git_hooks.rs`), a new way to do either too.
+  Only the user goes past one.
 - **Follow the branch the worktree is on** (`git::current_branch`): what is shown, pushed and
   opened is that branch's, never `task.branch` in its place, which never changes. A task's name
   is its folder and branch, never changed (`naming.rs`). A remote branch is never deleted or

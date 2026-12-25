@@ -62,7 +62,7 @@ use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus, is_busy_
 use crate::skills::calling;
 use crate::store::Project;
 use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
-use crate::{Core, Task, parents, rewind, roles};
+use crate::{Core, Task, git_hooks, parents, rewind, roles};
 
 mod reading;
 mod tasks;
@@ -1442,14 +1442,39 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
     writing.write_all(format!("{reply}\n").as_bytes()).await
 }
 
+/// A socket this process answers on until this is dropped.
 #[derive(Debug)]
-pub(crate) struct SessionTools {
+pub(crate) struct Served {
     pub(crate) socket: PathBuf,
     _directory: tempfile::TempDir,
     serving: tokio::task::JoinHandle<()>,
 }
 
-impl Drop for SessionTools {
+impl Served {
+    /// Has `answer` answer each connection to a new socket called `name`, in a folder of its own
+    /// that only the user can enter. Called inside a Tokio runtime.
+    fn begin<A, F>(core: &Arc<Core>, name: &str, answer: A) -> Result<Self>
+    where
+        A: Fn(Arc<Core>, UnixStream) -> F + Send + 'static,
+        F: Future<Output = std::io::Result<()>> + Send + 'static,
+    {
+        // A fixed short parent keeps the address within sun_path even with a long TMPDIR.
+        let directory = tempfile::Builder::new()
+            .prefix("swarmed-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")?;
+        let socket = directory.path().join(name);
+        let listener = UnixListener::bind(&socket)?;
+        let serving = tokio::spawn(accept(Arc::downgrade(core), listener, answer));
+        Ok(Self {
+            socket,
+            _directory: directory,
+            serving,
+        })
+    }
+}
+
+impl Drop for Served {
     fn drop(&mut self) {
         self.serving.abort();
     }
@@ -1460,31 +1485,26 @@ impl Core {
     ///
     /// Called inside the front end's Tokio runtime before any session can start or resume.
     /// Each core keeps its listener until it leaves or is dropped.
-    /// Sessions started after this call also receive an address for their task's browser.
+    /// Sessions started after this call also receive an address for their task's browser, and
+    /// their git one of its own to have the repository's hooks run at (`git_hooks.rs`).
     pub fn serve_session_tools(self: &Arc<Self>) -> Result<PathBuf> {
         self.browsers_listen();
         let mut tools = crate::lock(&self.session_tools);
         if let Some(existing) = tools.as_ref() {
             return Ok(existing.socket.clone());
         }
-        // A fixed short parent keeps the address within sun_path even with a long TMPDIR.
-        let directory = tempfile::Builder::new()
-            .prefix("swarmed-")
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in("/tmp")?;
-        let socket = directory.path().join("tools.sock");
-        let listener = UnixListener::bind(&socket)?;
-        let serving = tokio::spawn(accept(Arc::downgrade(self), listener));
-        *tools = Some(SessionTools {
-            socket: socket.clone(),
-            _directory: directory,
-            serving,
-        });
-        Ok(socket)
+        let hooks = Served::begin(self, "hooks.sock", git_hooks::answer)?;
+        *crate::lock(&self.git_hooks) = Some(hooks);
+        let served = tools.insert(Served::begin(self, "tools.sock", answer)?);
+        Ok(served.socket.clone())
     }
 }
 
-async fn accept(home: Weak<Core>, listener: UnixListener) {
+async fn accept<A, F>(home: Weak<Core>, listener: UnixListener, answer: A)
+where
+    A: Fn(Arc<Core>, UnixStream) -> F,
+    F: Future<Output = std::io::Result<()>> + Send + 'static,
+{
     loop {
         let Ok((stream, _)) = listener.accept().await else {
             // A temporary failure such as hitting the open file limit can clear.

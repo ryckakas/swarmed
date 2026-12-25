@@ -80,9 +80,10 @@ pub struct ActionRun {
     pub code: Option<i32>,
 }
 
-/// What a run printed, its latest part.
+/// What a run printed, its latest part. A `commit` or `push` hook's is held so too
+/// (`publish_hooks.rs`).
 #[derive(Default)]
-struct Printed {
+pub(crate) struct Printed {
     /// The end of it: never less than [`background::OUTPUT_LIMIT`] when there was that much,
     /// and never more than twice that.
     bytes: Vec<u8>,
@@ -100,7 +101,7 @@ impl fmt::Debug for Printed {
 }
 
 impl Printed {
-    fn take_in(&mut self, chunk: &[u8]) {
+    pub(crate) fn take_in(&mut self, chunk: &[u8]) {
         self.bytes.extend_from_slice(chunk);
         self.length += chunk.len() as u64;
         let limit = usize::try_from(background::OUTPUT_LIMIT).unwrap_or(usize::MAX);
@@ -110,8 +111,13 @@ impl Printed {
         }
     }
 
+    /// How much it printed in all, in bytes.
+    pub(crate) const fn length(&self) -> u64 {
+        self.length
+    }
+
     /// What it printed from `from` on, read as a file of what an agent left running is.
-    fn read(&self, from: Option<u64>) -> BackgroundOutput {
+    pub(crate) fn read(&self, from: Option<u64>) -> BackgroundOutput {
         let start = background::output_start(self.length, from);
         let held_from = self.length - self.bytes.len() as u64;
         let at = usize::try_from(start.saturating_sub(held_from)).unwrap_or(usize::MAX);

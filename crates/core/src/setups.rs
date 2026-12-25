@@ -33,7 +33,7 @@ use tokio::sync::{Notify, watch};
 use crate::agent::AgentEvent;
 use crate::elsewhere::taken;
 use crate::error::{Error, Result};
-use crate::hooks::OutputSink;
+use crate::hooks::{OutputSink, failed_said, signal_in};
 use crate::sessions::Live;
 use crate::store::{SetupStatus, Task};
 use crate::{Core, lock};
@@ -725,9 +725,8 @@ pub(crate) fn setup_end<T>(result: &Result<T>) -> SetupEnd {
     }
 }
 
-/// Why a setup failed, in words a user can act on. A signal is said for what it means: the
-/// hook was ended from outside, which this Swarmed did not do, since its own stops end as
-/// [`Error::SetupStopped`].
+/// Why a setup failed, in words a user can act on ([`failed_said`]). This Swarmed's own stops
+/// end as [`Error::SetupStopped`].
 pub(crate) fn failure_said(error: &Error) -> String {
     // A group's task's names each member that failed with its own reason (`groups.rs`).
     if let Error::MembersNotSetUp { reasons, .. } = error {
@@ -736,27 +735,10 @@ pub(crate) fn failure_said(error: &Error) -> String {
     let Error::HookFailed { status, .. } = error else {
         return format!("Setup could not run: {error}.");
     };
-    let signal = status
-        .strip_prefix("signal: ")
-        .and_then(|rest| rest.split_whitespace().next())
-        .and_then(|number| number.parse::<u32>().ok());
-    match signal {
-        Some(9) => "`setup` was killed (signal 9, SIGKILL) by something outside it: the \
-                    system, which ends programs like this when memory runs low, or another \
-                    program, such as another Swarmed removing the task. This Swarmed did not \
-                    end it."
-            .to_string(),
-        Some(15) => "`setup` was asked to stop (signal 15, SIGTERM) by something outside it, \
-                     such as the system shutting down or another program. This Swarmed did \
-                     not end it."
-            .to_string(),
-        Some(signal) => format!(
-            "`setup` was ended by signal {signal} from outside it. This Swarmed did not end it."
-        ),
-        None => {
-            let code = status.strip_prefix("exit status: ").unwrap_or(status);
-            format!("`setup` failed: it exited with status {code}. What it printed is in its log.")
-        }
+    let said = failed_said("setup", status);
+    match signal_in(status) {
+        Some(_) => said,
+        None => format!("{said} What it printed is in its log."),
     }
 }
 

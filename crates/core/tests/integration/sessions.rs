@@ -1920,6 +1920,8 @@ async fn a_pull_request_is_written_from_the_branch_and_opens_nothing() {
         "demo",
         "one",
         "feat: add notes\n\nSo there is somewhere to write.",
+        false,
+        &hooks::discard,
     )
     .await
     .expect("commits");

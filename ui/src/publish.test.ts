@@ -3,6 +3,7 @@ import {
     branchesSaid,
     branchNotice,
     nextStep,
+    stepFolded,
     unpublishedSummary,
     unreadableSaid,
 } from "./publish";
@@ -64,6 +65,16 @@ describe("nextStep", () => {
 
     it("offers no pull request for a branch that was never pushed", () => {
         expect(nextStep(state(0, 0, false), false)).toBe("done");
+    });
+});
+
+describe("stepFolded", () => {
+    it("folds a step away, but nothing where nothing is left to do, which has no fold", () => {
+        expect(stepFolded("commit", true)).toBe(true);
+        expect(stepFolded("push", true)).toBe(true);
+        expect(stepFolded("pull", true)).toBe(true);
+        expect(stepFolded("commit", false)).toBe(false);
+        expect(stepFolded("done", true)).toBe(false);
     });
 });
 

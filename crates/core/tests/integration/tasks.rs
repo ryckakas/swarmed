@@ -2460,7 +2460,9 @@ async fn a_tasks_work_is_committed_and_pushed_when_asked() {
         (clean.changed, clean.unpushed, clean.pushed_before),
         (0, 0, false)
     );
-    let nothing = core.task_commit("demo", "one", "feat: nothing").await;
+    let nothing = core
+        .task_commit("demo", "one", "feat: nothing", false, &hooks::discard)
+        .await;
     assert_eq!(
         nothing.expect_err("refused").to_string(),
         "there is nothing to commit"
@@ -2470,22 +2472,32 @@ async fn a_tasks_work_is_committed_and_pushed_when_asked() {
     std::fs::write(task.worktree_path.join("b.txt"), "b").expect("test setup");
     let dirty = core.task_unpublished("demo", "one").await.expect("reads");
     assert_eq!((dirty.changed, dirty.unpushed), (2, 0));
-    let wordless = core.task_commit("demo", "one", "  ").await;
+    let wordless = core
+        .task_commit("demo", "one", "  ", false, &hooks::discard)
+        .await;
     assert_eq!(
         wordless.expect_err("refused").to_string(),
         "a commit needs a message"
     );
 
-    core.task_commit("demo", "one", "feat: two files\n\nBoth are new.")
-        .await
-        .expect("commits");
+    core.task_commit(
+        "demo",
+        "one",
+        "feat: two files\n\nBoth are new.",
+        false,
+        &hooks::discard,
+    )
+    .await
+    .expect("commits");
     let committed = core.task_unpublished("demo", "one").await.expect("reads");
     assert_eq!((committed.changed, committed.unpushed), (0, 1));
     let draft = core.task_pull_draft("demo", "one").await.expect("drafts");
     assert_eq!(draft.title, "feat: two files");
     assert_eq!(draft.body, "Both are new.");
 
-    core.task_push("demo", "one").await.expect("pushes");
+    core.task_push("demo", "one", false, &hooks::discard)
+        .await
+        .expect("pushes");
     let pushed = core.task_unpublished("demo", "one").await.expect("reads");
     assert_eq!((pushed.unpushed, pushed.pushed_before), (0, true));
 }
@@ -2524,9 +2536,15 @@ async fn a_worktree_on_another_branch_is_followed_and_can_be_switched() {
 
     git(worktree, &["switch", "--quiet", "-c", "second"]);
     std::fs::write(worktree.join("a.txt"), "a").expect("test setup");
-    core.task_commit("demo", "one", "feat: on the second branch")
-        .await
-        .expect("commits");
+    core.task_commit(
+        "demo",
+        "one",
+        "feat: on the second branch",
+        false,
+        &hooks::discard,
+    )
+    .await
+    .expect("commits");
     let switched = core.task_unpublished("demo", "one").await.expect("reads");
     assert_eq!(switched.branch.as_deref(), Some("second"));
     assert_eq!(switched.unpushed, 1);
@@ -2540,7 +2558,9 @@ async fn a_worktree_on_another_branch_is_followed_and_can_be_switched() {
     assert!(matches!(removed, Err(Error::TaskNotClean { .. })));
 
     // Pushing sends the branch at hand, and never the task's own in its place.
-    core.task_push("demo", "one").await.expect("pushes");
+    core.task_push("demo", "one", false, &hooks::discard)
+        .await
+        .expect("pushes");
     let there = std::process::Command::new("git")
         .arg("-C")
         .arg(&remote)
@@ -2559,7 +2579,10 @@ async fn a_worktree_on_another_branch_is_followed_and_can_be_switched() {
     let detached = core.task_unpublished("demo", "one").await.expect("reads");
     assert_eq!((detached.branch, detached.rebasing), (None, false));
     assert_eq!(detached.branches, both);
-    let refused = core.task_push("demo", "one").await.expect_err("refused");
+    let refused = core
+        .task_push("demo", "one", false, &hooks::discard)
+        .await
+        .expect_err("refused");
     assert_eq!(
         refused.to_string(),
         "this worktree is on no branch: switch it to one first"
@@ -2632,7 +2655,7 @@ async fn a_rebase_under_way_is_named_and_waited_for() {
         rebase_stops(worktree, &["--quiet", way, &task.base_ref]);
         let rebasing = core.task_unpublished("demo", "one").await.expect("reads");
         assert_eq!((rebasing.branch, rebasing.rebasing), (None, true), "{way}");
-        let pushed = core.task_push("demo", "one").await;
+        let pushed = core.task_push("demo", "one", false, &hooks::discard).await;
         assert_eq!(pushed.expect_err("refused").to_string(), why, "{way}");
         let back = core.task_switch("demo", "one", &task.branch).await;
         assert_eq!(back.expect_err("refused").to_string(), why, "{way}");

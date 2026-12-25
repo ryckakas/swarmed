@@ -62,6 +62,7 @@ mod peers;
 mod pick;
 mod pinned;
 mod project_secrets;
+mod publish_hooks;
 mod put_away;
 mod remote;
 mod returned;

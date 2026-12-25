@@ -437,9 +437,15 @@ async fn a_task_records_its_issue_and_its_pull_request_text_closes_it() {
 
     // The pull request text, from the commits or written, closes the issue.
     std::fs::write(task.worktree_path.join("notes.txt"), "one\n").expect("writes");
-    core.task_commit("demo", "fix-login", "feat: notes\n\nWhy notes.")
-        .await
-        .expect("commits");
+    core.task_commit(
+        "demo",
+        "fix-login",
+        "feat: notes\n\nWhy notes.",
+        false,
+        &hooks::discard,
+    )
+    .await
+    .expect("commits");
     let draft = core
         .task_pull_draft("demo", "fix-login")
         .await
@@ -1219,9 +1225,15 @@ async fn a_task_records_its_tracker_issue_and_its_pull_request_names_it() {
 
     // Its pull request text fixes it; the title is its own.
     std::fs::write(task.worktree_path.join("notes.txt"), "one\n").expect("writes");
-    core.task_commit("demo", "fix-login", "feat: notes\n\nWhy notes.")
-        .await
-        .expect("commits");
+    core.task_commit(
+        "demo",
+        "fix-login",
+        "feat: notes\n\nWhy notes.",
+        false,
+        &hooks::discard,
+    )
+    .await
+    .expect("commits");
     let draft = core
         .task_pull_draft("demo", "fix-login")
         .await
@@ -1397,9 +1409,15 @@ async fn a_jira_tasks_pull_request_names_its_key_in_the_title_and_the_descriptio
         .await
         .expect("makes the task");
     std::fs::write(task.worktree_path.join("notes.txt"), "one\n").expect("writes");
-    core.task_commit("demo", "export", "feat: notes\n\nWhy notes.")
-        .await
-        .expect("commits");
+    core.task_commit(
+        "demo",
+        "export",
+        "feat: notes\n\nWhy notes.",
+        false,
+        &hooks::discard,
+    )
+    .await
+    .expect("commits");
     let draft = core
         .task_pull_draft("demo", "export")
         .await

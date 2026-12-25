@@ -303,6 +303,29 @@ export function TurningGlobeIcon() {
     );
 }
 
+/**
+ * A `commit` or `push` hook under way: a tick being earned. While it runs, a part of the ring
+ * around it goes round; while it waits for a place, there is only a broken ring with a dot in
+ * it, which fades and comes back. Work going on, drawn moving, either way.
+ */
+export function PublishHookIcon({ waiting }: { waiting: boolean }) {
+    if (waiting) {
+        return (
+            <g className="hook-waits">
+                <circle cx="8" cy="8" r="6" strokeDasharray="2.4 2.3" />
+                <circle cx="8" cy="8" r="1" />
+            </g>
+        );
+    }
+    return (
+        <>
+            <circle className="hook-ring" cx="8" cy="8" r="6" />
+            <path className="hook-turns" d="M8 2a6 6 0 0 1 6 6" />
+            <path d="M5.4 8.2l1.8 1.8 3.4-3.7" />
+        </>
+    );
+}
+
 /** A phone: a task's own devices, its iOS Simulator and its Android emulator. */
 export function PhoneIcon() {
     return (

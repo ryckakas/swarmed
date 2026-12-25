@@ -1467,8 +1467,10 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
         nothing.expect_err("no commits"),
         json!("there is nothing to describe yet: the branch has no commits of its own")
     );
-    let commit = json!({ "project": "demo", "name": "one", "message": "feat: notes" });
-    assert_eq!(app.ok("task_commit", commit), json!(null));
+    let commit = json!({
+        "project": "demo", "name": "one", "message": "feat: notes", "pastHook": false,
+    });
+    assert_eq!(app.ok("task_commit", commit), json!({ "outcome": "done" }));
     assert_eq!(
         app.ok("task_unpublished", target.clone()),
         unpublished(0, 1)
@@ -1487,7 +1489,8 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
     let own = json!({ "project": "demo", "name": "one", "branch": branch });
     assert_eq!(app.ok("task_switch", own), json!(null));
     // The test repository has no remote: pushing and opening a pull request both say why not.
-    app.invoke("task_push", target.clone())
+    let push = json!({ "project": "demo", "name": "one", "pastHook": false });
+    app.invoke("task_push", push)
         .expect_err("nowhere to push to");
     let create = json!({
         "project": "demo", "name": "one", "asDraft": true,
@@ -1501,6 +1504,73 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
         alone.expect_err("in no group"),
         json!("`one` is in no group, so it has no siblings to link")
     );
+}
+
+/// A task `one` in a repository with `hooks` as its `[hooks]`, and a file in it to commit.
+fn task_with_hooks(app: &App, hooks: &str) -> Value {
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let config = app.data_dir().join("projects").join("demo.toml");
+    std::fs::write(&config, format!("[hooks]\n{hooks}\n")).expect("config");
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let made = app.ok("overview", json!({}))[0]["tasks"][0].clone();
+    let worktree = Path::new(made["worktree_path"].as_str().expect("a path"));
+    std::fs::write(worktree.join("notes.txt"), "one\n").expect("writes");
+    made
+}
+
+#[test]
+fn a_failing_commit_hook_holds_the_uis_commit_until_it_goes_past_it() {
+    let app = app();
+    task_with_hooks(&app, "commit = \"echo not today; exit 3\"");
+    let target = json!({ "project": "demo", "name": "one" });
+    assert_eq!(app.ok("task_hook_runs", target.clone()), json!([]));
+    let left = || app.ok("task_unpublished", target.clone())["changed"].clone();
+
+    let commit = |past: bool| json!({ "project": "demo", "name": "one", "message": "feat: notes", "pastHook": past });
+    let held = app.ok("task_commit", commit(false));
+    assert_eq!(held["outcome"], "held");
+    let run = &held["run"];
+    let said = json!([run["hook"], run["state"], run["session"], run["output"]]);
+    assert_eq!(said, json!(["commit", "failed", null, "not today\n"]));
+    // What a window opened later asks for is the same run.
+    assert_eq!(app.ok("task_hook_runs", target.clone()), json!([run]));
+    assert_eq!(left(), 1);
+
+    let past = app.ok("task_commit", commit(true));
+    assert_eq!(past, json!({ "outcome": "done" }));
+    assert_eq!(left(), 0);
+    // Nor does one opened after that say that anything is held.
+    assert_eq!(app.ok("task_hook_runs", target), json!([]));
+}
+
+#[test]
+fn the_ui_can_stop_a_push_hook_that_runs() {
+    let app = app();
+    let made = task_with_hooks(&app, "push = \"sleep 60\"");
+    assert_eq!(made["publish_hook"], json!(null));
+    let push = json!({ "project": "demo", "name": "one", "pastHook": false });
+    let pushed = app.invoke_waiting("task_push", push);
+    let deadline = Instant::now() + WAIT_LIMIT;
+    let row = || app.ok("overview", json!({}))[0]["tasks"][0]["publish_hook"].clone();
+    while row()["waiting"] != false {
+        assert!(Instant::now() < deadline, "the push hook never ran");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(row()["hook"], "push");
+
+    let runs = app.ok(
+        "task_hook_runs",
+        json!({ "project": "demo", "name": "one" }),
+    );
+    let run = &runs[0];
+    let stop = json!({ "project": "demo", "name": "one", "run": run["id"] });
+    app.ok("task_hook_stop", stop);
+    let held = pushed.recv_timeout(WAIT_LIMIT).expect("answered");
+    let held = held.expect("held, not refused");
+    assert_eq!(held["outcome"], "held");
+    let said = json!([held["run"]["id"], held["run"]["state"], held["run"]["why"]]);
+    assert_eq!(said, json!([run["id"], "stopped", "user"]));
 }
 
 #[test]

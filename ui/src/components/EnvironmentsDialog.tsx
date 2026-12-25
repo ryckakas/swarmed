@@ -5,6 +5,7 @@ import {
     EMPTY_ENVIRONMENT,
     envFromText,
     envToText,
+    hooksFromText,
     keysFromText,
     keysToText,
     OWN_SETUP,
@@ -40,6 +41,8 @@ interface Draft {
     start: string;
     stop: string;
     teardown: string;
+    commit: string;
+    push: string;
     openUrl: string;
     /** The variables, as lines of `NAME=value`. */
     variables: string;
@@ -49,6 +52,8 @@ interface Draft {
     maxStacks: string;
     /** How many setups may run at once, as typed; empty for the repository's own limit. */
     maxSetups: string;
+    /** How many commit and push hooks may run at once, as typed; empty for the repository's own. */
+    maxHooks: string;
     /** The files its dependencies are pinned in, one to a line; empty for the repository's. */
     snapshotKeys: string;
 }
@@ -63,11 +68,14 @@ const NEW: Draft = {
     start: "",
     stop: "",
     teardown: "",
+    commit: "",
+    push: "",
     openUrl: "",
     variables: "",
     ports: "",
     maxStacks: "",
     maxSetups: "",
+    maxHooks: "",
     snapshotKeys: "",
 };
 
@@ -79,11 +87,14 @@ function draftOf(name: string, environment: Environment): Draft {
         start: environment.start,
         stop: environment.stop,
         teardown: environment.teardown,
+        commit: environment.commit ?? "",
+        push: environment.push ?? "",
         openUrl: environment.open_url,
         variables: envToText(environment.env),
         ports: portsToText(environment.ports ?? {}),
         maxStacks: stacksToText(environment.max_stacks),
         maxSetups: stacksToText(environment.max_setups),
+        maxHooks: stacksToText(environment.max_hooks),
         snapshotKeys: keysToText(environment.snapshot_keys),
     };
 }
@@ -92,6 +103,9 @@ function draftOf(name: string, environment: Environment): Draft {
 function environmentOf(draft: Draft): Environment {
     const maxStacks = stacksFromText(draft.maxStacks);
     const maxSetups = setupsFromText(draft.maxSetups);
+    const maxHooks = hooksFromText(draft.maxHooks);
+    const commit = draft.commit.trim();
+    const push = draft.push.trim();
     const snapshotKeys = keysFromText(draft.snapshotKeys);
     return {
         ...EMPTY_ENVIRONMENT,
@@ -104,6 +118,9 @@ function environmentOf(draft: Draft): Environment {
         env: envFromText(draft.variables),
         ...(maxStacks === undefined ? {} : { max_stacks: maxStacks }),
         ...(maxSetups === undefined ? {} : { max_setups: maxSetups }),
+        ...(commit === "" ? {} : { commit }),
+        ...(push === "" ? {} : { push }),
+        ...(maxHooks === undefined ? {} : { max_hooks: maxHooks }),
         ...(snapshotKeys.length === 0 ? {} : { snapshot_keys: snapshotKeys }),
     };
 }
@@ -416,6 +433,7 @@ function Form({ draft, onChange, onSave }: FormProps) {
                 value={draft.teardown}
                 onChange={(teardown) => set({ teardown })}
             />
+            <PublishHookFields draft={draft} set={set} />
             <label>
                 <span className="settings-label">Address</span>
                 <span className="settings-hint">
@@ -432,6 +450,50 @@ function Form({ draft, onChange, onSave }: FormProps) {
                 />
             </label>
         </form>
+    );
+}
+
+/** The commands that have to pass before work leaves the worktree, and how many run at once. */
+function PublishHookFields({ draft, set }: { draft: Draft; set(change: Partial<Draft>): void }) {
+    const words = useWords();
+    return (
+        <>
+            <Script
+                label="Commit"
+                hint="Runs before each commit in a task's worktree, yours from its panel and an agent's own, and one that fails stops it. In place of the repository's commit hook."
+                placeholder="npm run lint"
+                value={draft.commit}
+                onChange={(commit) => set({ commit })}
+            />
+            <Script
+                label="Push"
+                hint="Runs before each push from a task's worktree, as Commit does before a commit. In place of the repository's push hook."
+                placeholder="npm test"
+                value={draft.push}
+                onChange={(push) => set({ push })}
+            />
+            <label>
+                <span className="settings-label">Commit and push hooks at once</span>
+                <span className="settings-hint">
+                    How many of the repository's commit and push hooks may run at once for a{" "}
+                    {words.terms.task} in this {words.environment.toLowerCase()} to run its own; the
+                    others wait for a place, and say so. Waiting counts against the time an{" "}
+                    {words.terms.agent} gives its own command, so with a low limit that can run out
+                    before the hook does. 0 is no limit. Left empty, the repository's own limit
+                    applies.
+                </span>
+                <input
+                    className="key-input mono environment-stacks"
+                    aria-label="Commit and push hooks at once"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    value={draft.maxHooks}
+                    onChange={(event) => set({ maxHooks: event.target.value })}
+                />
+            </label>
+        </>
     );
 }
 

@@ -18,6 +18,7 @@ mod notify;
 mod pairing;
 mod pr;
 mod prompt;
+mod publish;
 mod pull;
 mod review;
 mod rewind;
@@ -556,7 +557,7 @@ enum TaskCommand {
     },
     /// List what the task's agents left running in the background, and how it ended.
     Background { project: String, name: String },
-    /// Commit everything in the task's worktree.
+    /// Commit everything in the task's worktree, once the repository's `commit` hook passes.
     Commit {
         project: String,
         name: String,
@@ -583,7 +584,8 @@ enum TaskCommand {
         #[arg(long)]
         session: Option<i64>,
     },
-    /// Push the branch the task's worktree is on to its remote.
+    /// Push the branch the task's worktree is on to its remote, once the repository's `push`
+    /// hook passes.
     Push { project: String, name: String },
     /// Put the task's worktree on another of the branches it has been on: the task's own,
     /// unless one is named. Changes that are not committed come along unless they conflict.
@@ -802,8 +804,8 @@ async fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     // Needs no data directory, and must not print anything but the protocol.
     if matches!(cli.command, Command::ToolServer) {
-        swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock())?;
-        return Ok(ExitCode::SUCCESS);
+        let served = swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
+        return Ok(served?);
     }
     let mut core = open_core()?;
     // `swarmed serve` goes on after the turns it runs, as the app does: a session it runs may
@@ -1228,18 +1230,6 @@ async fn cloud(core: &Core, command: CloudCommand) -> Result<()> {
             say(&format!("applied to `{task}`, uncommitted"));
         }
     }
-    Ok(())
-}
-
-/// Commits a task's work and says what is left to push.
-async fn commit(core: &Core, project: &str, name: &str, message: &str) -> Result<()> {
-    core.task_commit(project, name, message).await?;
-    let left = core.task_unpublished(project, name).await?;
-    let on = left.branch.as_deref().unwrap_or("no branch");
-    say(&format!(
-        "committed on {on}; {} commit(s) to push",
-        left.unpushed
-    ));
     Ok(())
 }
 
@@ -1754,10 +1744,7 @@ async fn written(core: &Core, command: TaskCommand) -> Result<Option<TaskCommand
 /// back. Hands any other command back.
 async fn sent_or_switched(core: &Core, command: TaskCommand) -> Result<Option<TaskCommand>> {
     match command {
-        TaskCommand::Push { project, name } => {
-            core.task_push(&project, &name).await?;
-            say("pushed");
-        }
+        TaskCommand::Push { project, name } => publish::push(core, &project, &name).await?,
         TaskCommand::Switch {
             project,
             name,
@@ -1963,7 +1950,7 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             project,
             name,
             message,
-        } => commit(core, &project, &name, &message).await?,
+        } => publish::commit(core, &project, &name, &message).await?,
         // Done by `done_first`, before this.
         TaskCommand::CommitMessage { .. }
         | TaskCommand::PrMessage { .. }

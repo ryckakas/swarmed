@@ -604,7 +604,7 @@ impl Core {
             Ok((command, env)) => {
                 let cwd = &task.worktree_path;
                 let started = |group| setup.started(group);
-                hooks::run_in_group("setup", &command, cwd, &env, sink, &started).await
+                hooks::run_in_group("setup", &command, cwd, (&[], &env), None, sink, &started).await
             }
             Err(error) => Err(error),
         };
@@ -656,11 +656,11 @@ impl Core {
         }
     }
 
-    /// Removes a task: stops its agents, its setup if that is under way, its stack and its
-    /// browser, runs `teardown`, ends whatever still runs in the worktree, takes the worktree
-    /// away and archives the record, which has every front end read the tree again. The
-    /// browser's profile goes once the task is gone. A setup stopped so ends as
-    /// [`Error::SetupStopped`], not failed.
+    /// Removes a task: stops its agents, its setup if that is under way, its `commit` and `push`
+    /// hooks, its stack and its browser, runs `teardown`, ends whatever still runs in the
+    /// worktree, takes the worktree away and archives the record, which has every front end read
+    /// the tree again. The browser's profile goes once the task is gone. A setup stopped so ends
+    /// as [`Error::SetupStopped`], not failed.
     ///
     /// Without `force` this refuses when the worktree holds work that would be lost: changes
     /// not committed, commits not pushed, or a worktree git no longer knows, whose work cannot
@@ -730,6 +730,7 @@ impl Core {
         self.watches_forgotten(task.id)?;
         self.forget_note(&project.name, &task.name)?;
         self.forget_setup_files(task.id);
+        self.publish_hooks_forgotten(task.id);
         notes.extend(self.browser_forget(task.id).await);
         notes.extend(self.device_forget(task.id).await);
         // The task is gone by now: what is left of its checkpoints is the clean-up's to list.
@@ -790,7 +791,8 @@ impl Core {
 
     /// Stops what runs for a task that is being removed: its setup first, before anything else
     /// is ended in the worktree, which would find the hook there and kill it, and before the
-    /// stack, which it would start once done; then the stack, the browser and the devices. Its
+    /// stack, which it would start once done; then its `commit` and `push` hooks, so that
+    /// nothing is committed or pushed after them; then the stack, the browser and the devices. Its
     /// profile and its devices stay until the task is gone: a removal that fails after this
     /// must not have cost what was signed in to, or installed. Returns what did not go as it
     /// should, to be said.
@@ -806,6 +808,7 @@ impl Core {
             .await
             .into_iter()
             .collect();
+        self.publish_hooks_stop_for_removal(task, sink).await;
         notes.extend(self.stop_stack(project, config, task, sink).await);
         notes.extend(self.stop_browser(task.id).await);
         notes.extend(self.stop_devices(task.id).await);

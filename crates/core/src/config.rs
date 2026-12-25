@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 
+mod edit;
+
+pub(crate) use edit::HooksChange;
+
 /// A project's local configuration, one TOML file per project in the data directory. A key it
 /// does not know is read past and named (`ProjectConfig::read`), never refused.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -23,6 +27,10 @@ pub struct ProjectConfig {
     /// over it wait for a place, and say so. 0, the default, is no limit. An environment may
     /// set its own, for the setups of its tasks.
     pub max_setups: u32,
+    /// How many of this project's `commit` and `push` hooks may run at once in one Swarmed;
+    /// those over it wait for a place, and say so. 0, the default, is no limit. An environment
+    /// may set its own, for the hooks of its tasks.
+    pub max_hooks: u32,
     /// A task's port is `base + slot * port_step`; slot 0 is left to the main checkout.
     pub port_step: u16,
     /// Named base ports, available to hooks as `{{port.<name>}}`.
@@ -55,6 +63,12 @@ pub struct Hooks {
     pub stop: String,
     /// Runs before the worktree is removed: destroy containers, volumes and anything else `setup` made.
     pub teardown: String,
+    /// Runs before a commit in the worktree, which is made only if it passes
+    /// (`publish_hooks.rs`).
+    pub commit: String,
+    /// Runs before a push from the worktree, which is made only if it passes
+    /// (`publish_hooks.rs`).
+    pub push: String,
 }
 
 /// The branch pattern of a repository that sets none of its own.
@@ -71,6 +85,7 @@ impl Default for ProjectConfig {
             base_branch: String::new(),
             max_stacks: 5,
             max_setups: 0,
+            max_hooks: 0,
             port_step: 100,
             ports: BTreeMap::new(),
             open_url: String::new(),
@@ -99,6 +114,8 @@ const TEMPLATE: &str = r#"# Swarmed project config. This file is local to this m
 # base_branch = "origin/main"   # default: the remote's default branch
 max_stacks = 5
 # max_setups = 2                # tasks set up at once; the others wait. Default: no limit
+# max_hooks = 2                 # commit and push hooks run at once; the others wait. Default:
+#                               # no limit
 port_step = 100                 # task port = base + slot * port_step
 # open_url = "http://localhost:{{port.web}}"   # what "Open in browser" opens for a task;
 #                                              # without it, the local addresses `start` prints
@@ -114,6 +131,8 @@ port_step = 100                 # task port = base + slot * port_step
 # start = "docker compose -p {{project}}-{{task}} up -d"
 # stop = "docker compose -p {{project}}-{{task}} stop"
 # teardown = "docker compose -p {{project}}-{{task}} down -v"
+# commit = "npm run lint"       # before a commit in a task: one that fails stops it
+# push = "npm test"             # before a push from a task: one that fails stops it
 
 [env]
 # COMPOSE_PROJECT_NAME = "{{project}}-{{task}}"

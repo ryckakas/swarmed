@@ -707,6 +707,14 @@ pub enum AgentEvent {
         /// How far it is.
         progress: crate::SetupProgress,
     },
+    /// How a task's `commit` or `push` hook goes (`publish_hooks.rs`): whether it waits or
+    /// runs, what it printed since the last report, and how it ended. It belongs to no session,
+    /// also when a session's agent committed or pushed: published with session id 0, which no
+    /// session has, and never recorded.
+    PublishHook {
+        /// How it stands. Its `output` is only what is new, from `from` to `to`.
+        progress: crate::HookRun,
+    },
     /// How a clean-up goes (`cleanup.rs`): published as it begins, before and after each thing
     /// it deletes, and as it ends. It belongs to no session: published with session id 0,
     /// which no session has, and never recorded.
@@ -1658,8 +1666,9 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
     /// Starts a session. Must be called from within a tokio runtime.
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle>;
 
-    /// The configured environment for a separate account reader, such as a custom Codex home.
-    /// Values are passed only to the reader's child process and never shown or logged.
+    /// The configured environment for a separate account reader, such as a custom Codex home, and
+    /// for the git the agent is about to find (`git_hooks.rs`). Values are passed only to those
+    /// child processes and never shown or logged.
     fn account_env(&self) -> SecretEnv {
         SecretEnv::default()
     }

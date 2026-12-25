@@ -5,9 +5,9 @@
 //! where no character is drawn and the rest of its sequence reads as words; read for an address
 //! or a reason, a sequence cuts them in two. [`plain`] takes both away, wherever such output is
 //! shown in a window or read: a stack's log, a check's log, an address a dev server printed,
-//! what Claude Code said when it delegated to the cloud. What goes on to a terminal, as the
-//! command line's `task start` does with a stack's log, is left as written, for the terminal to
-//! colour.
+//! what a `commit` or `push` hook printed, what Claude Code said when it delegated to the cloud.
+//! What goes on to a terminal, as the command line's `task start` does with a stack's log, is
+//! left as written, for the terminal to colour.
 
 use std::iter::Peekable;
 use std::str::Chars;
