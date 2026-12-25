@@ -1886,7 +1886,9 @@ Agents cannot turn it on: `configure` refuses it, and does not propose it either
 
 **It needs a relay,** a server on the internet that passes on what it cannot read. Every connection
 begins at one, and goes on directly where the network allows it. While no relay answers, no phone
-gets in, not even at home on the same network. Swarmed tries again by itself.
+gets in, not even at home on the same network. A phone that is already connected directly stays
+connected when the relay goes away, but cannot connect anew until one answers. Swarmed tries again
+by itself.
 
 **macOS may ask** whether Swarmed may reach devices on your local network, the first time it
 connects directly to a phone there. The same question comes when something you run in Swarmed

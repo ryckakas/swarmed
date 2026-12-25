@@ -361,8 +361,9 @@ are connected, how much passes and which of them talk to each other. It never se
 that is encrypted between the phone and the Mac, whichever way it goes. n0 itself [advises
 against](https://docs.iroh.computer/iroh-services/relays/public) using its public relays for
 sensitive or confidential data, offers them for development and hobby use only, and promises no
-uptime. While no relay answers, no phone gets in, not even one on the same network. Where a direct
-connection works, the phone and the Mac see each other's IP addresses.
+uptime. While no relay answers, no phone gets in, not even one on the same network; one already
+connected directly stays connected. Where a direct connection works, the phone and the Mac see each
+other's IP addresses.
 
 **The host ID** is the public half of the key phones know this Mac by. It lets nobody in, and
 Swarmed neither logs nor publishes it: only the relays and your paired phones know it. It is worth
