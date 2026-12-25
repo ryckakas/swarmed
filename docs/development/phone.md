@@ -16,9 +16,13 @@ How to build, check and install it is in
 - **`phone/`** itself holds what is not Android's alone: the scripts behind the `pnpm phone:…`
   commands, the page for people who find the app, and the app's own changelog. An app for iOS would
   go beside the Android one, into `phone/ios/`.
+- **`crates/protocol`** is what a host and the app say to each other, defined once for both, with a
+  recorded example of each message.
+- **`crates/phone`** is the app's side of reaching a host, in Rust. So far only tests use it: no APK
+  has it in it yet.
 
-The change that adds one of these describes it here: `crates/protocol`, what the app and Swarmed say
-to each other; `crates/phone`, the app's side of it; and `ui/src/phone/`, the screens for a phone.
+The change that adds `ui/src/phone/`, the screens for a phone, describes it here. How the crates fit
+together with the core and the server is in [Architecture](../architecture.md#the-phone-app).
 
 ## Rules
 
@@ -27,6 +31,18 @@ to each other; `crates/phone`, the app's side of it; and `ui/src/phone/`, the sc
 - **What only the app's user would notice goes into `phone/CHANGELOG.md`**, not into
   `CHANGELOG.md`, which becomes the notes of a release that has no app in it.
 - **The app stays out of `README.md` and `docs/features.md`** until it is out.
+- **Nothing in Swarmed shows the app until it is turned on or a phone is paired.** Every front end
+  asks the one value in the core for that, `Core::phone_app_shown`, and none decides for itself.
+- **Only a break moves the protocol number.** A break is a change after which something old would be
+  misread; a new field, message or request is none. Each side speaks the newest number and the one
+  before, so a break never cuts an app off at once. A security hole is the one reason to drop the
+  older number at once. There has been no break yet: the only number is 1. The reasons are in the
+  comments of `crates/protocol/src/lib.rs`.
+- **A recorded example is never edited** ([why](../../crates/protocol/recorded/README.md)). A break
+  brings a new folder beside the old one.
+- **A new major version of iroh comes by hand, together with a new APK**, since it does not talk to
+  an older one. Its entry in `phone/CHANGELOG.md` begins with "New APK needed". How iroh moves
+  otherwise is in [Lints, dependencies and CI](lints-and-ci.md#dependencies).
 
 ## Words
 
@@ -38,3 +54,19 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
   `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
   installs beside the real app and can never replace it.
+- **Host**: the Swarmed a phone reaches. The desktop app and `swarmed serve` on one data directory
+  are one host, since they share the host key. Pages for users say "this Mac".
+- **Remote access**: letting devices in from elsewhere, and the setting for it (`remote_access`).
+  [Browsers](../configuration.md#remote-access) need no other; the phone app
+  [has one more](../configuration.md#turning-it-on), `remote_phone`, which counts only with it.
+- **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
+  known by its token, a phone app by its key.
+- **Relay**: a server on the internet that passes on what it cannot read. Every connection from a
+  phone begins at one, and goes on directly where the network allows it.
+- **Host key**: the secret key [phones know a host by](../configuration.md#the-host-key), in
+  `phone-host.key` in the data directory.
+- **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in
+  and is [kept private all the same](../../SECURITY.md#the-phone-app-not-released).
+- **Protocol number**: which version of their common language a host and the app speak. They agree
+  on one as they connect. It is not Swarmed's own version.
+- **Break**: a change that moves the protocol number. What counts as one is in [the rules](#rules).
