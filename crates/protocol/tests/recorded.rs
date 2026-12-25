@@ -43,7 +43,7 @@ fn expected() -> BTreeMap<&'static str, Said> {
     };
     let studio = || "Studio".to_string();
     let number = PairingWord::Number {
-        number: "482 913".into(),
+        number: "4821".into(),
         host: studio(),
     };
     let known = PairingWord::Known { host: studio() };
@@ -200,8 +200,8 @@ fn a_word_nobody_knows_counts_as_try_again() {
         json!({ "said": "paired" }),
         json!("paired"),
         json!({ "pairing": "known" }),
-        json!({ "pairing": "number", "number": "482 913" }),
-        json!({ "pairing": "number", "number": 482_913, "host": "Studio" }),
+        json!({ "pairing": "number", "number": "4821" }),
+        json!({ "pairing": "number", "number": 4821, "host": "Studio" }),
     ] {
         let read = PairingWord::read(unknown.to_string().as_bytes());
         assert_eq!(read, PairingWord::TryAgain, "{unknown}");
@@ -290,12 +290,12 @@ fn names_and_the_number_are_kept_to_one_line() {
     assert_eq!(claim.name, "Pixel[2J 9");
 
     let host = "Studio \u{200b}".repeat(3000);
-    let word = json!({ "pairing": "number", "number": "482\n913".repeat(9), "host": host });
+    let word = json!({ "pairing": "number", "number": "48\n21".repeat(9), "host": host });
     let PairingWord::Number { number, host } = PairingWord::read(word.to_string().as_bytes())
     else {
         panic!("not read as a number");
     };
-    assert_eq!(number, "4829134829134829");
+    assert_eq!(number, "4821482148214821");
     assert_eq!(host.chars().count(), 60);
     assert!(host.starts_with("Studio Studio"), "{host}");
 }
