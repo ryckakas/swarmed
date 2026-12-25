@@ -404,6 +404,11 @@ jobs:
       - name: Build a test build
         run: pnpm phone:build
 
+      # Unsigned, and used for nothing: what breaks only in this variant would otherwise first
+      # show when a release is made.
+      - name: Build the release variant
+        run: phone/gradle.sh :app:assembleRelease
+
   test:
     # Swarmed is a macOS app first, so that is where the tests have to pass. Linux is kept
     # working because nothing in the core should be tied to one platform.

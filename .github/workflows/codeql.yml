@@ -85,6 +85,11 @@ jobs:
       fail-fast: false
       matrix:
         language: ${{ fromJSON(needs.languages.outputs.languages) }}
+    # Has CodeQL say how many files it read, which it leaves out on a pull request. For Kotlin
+    # alone, the one language that is built: a build that CodeQL cannot watch would look the same
+    # as code without findings.
+    env:
+      CODEQL_ACTION_FILE_COVERAGE_ON_PRS: ${{ matrix.language == 'java-kotlin' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,7 +120,7 @@ jobs:
       # CodeQL sees only a compiler that really runs, in a process this step started: nothing may
       # come from a cache, and neither Gradle nor Kotlin's compiler may run in a daemon.
       #
-      # It compiles the app's Kotlin and nothing else. No Rust is built here, also once the app
+      # It compiles the app's Kotlin and nothing else, and must need no Rust, also once the app
       # has some: CodeQL reads that by itself, as `rust` above.
       - name: Compile the phone app's Kotlin
         if: matrix.language == 'java-kotlin'

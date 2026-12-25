@@ -41,7 +41,8 @@ build warns of:
 
 The Android app in `phone/android/` needs JDK 21 and the Android SDK, with platform 37.2 and
 build-tools 36.0.0. The SDK is found where Android Studio puts it; for one in another place, set
-`ANDROID_HOME`. Nothing else is needed: no Rust, and no `pnpm install`.
+`ANDROID_HOME`, or name it in `phone/android/local.properties` as Android Studio does. Nothing else
+is needed: no Rust, and no `pnpm install`.
 
 A build never downloads a missing part of the SDK: it fails and names it. So install both once
 (`sdkmanager` is in the SDK's `cmdline-tools/latest/bin`):
@@ -107,10 +108,11 @@ pnpm build
 
 pnpm phone:check                # the phone app: ktlint, detekt, Android lint, warnings, JUnit
 pnpm phone:build
+phone/gradle.sh :app:assembleRelease    # unsigned: only that this variant builds too
 ```
 
 - **Clippy and the tests run on macOS and on Linux**, so code must compile on both.
-- **The phone app's two** are for a branch that its job in CI runs for:
+- **The phone app's three** are for a branch that its job in CI runs for:
   [which one that is](lints-and-ci.md#ci).
 - **An advisory fails no run.** One is published against crates already locked, so `cargo deny
   check` can report one your change did not bring.
