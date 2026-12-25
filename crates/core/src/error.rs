@@ -802,6 +802,14 @@ pub enum Error {
         /// What is wrong with it, for the user. Nothing of what it holds.
         reason: String,
     },
+    /// The host key that was asked about is not the one that is there: its file is gone, or holds
+    /// another (`phone_app.rs`). Whether a phone is paired under it cannot be told.
+    #[error(
+        "the host key of the phone app that is in use is not in {} any more, so whether a phone is \
+         paired under it cannot be told",
+        .0.display()
+    )]
+    HostKeyGone(PathBuf),
     /// No paired device has this id (`pairing.rs`).
     #[error("device {0} is not paired: list the paired devices to see which there are")]
     DeviceNotPaired(i64),

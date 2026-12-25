@@ -17,8 +17,11 @@
 //!   kind can pass as the other. The key is a public one and is kept as it is: whoever reads it
 //!   in the store can do nothing with it.
 //! - **"Not paired" and "cannot tell" are two answers.** A phone told that it is not paired
-//!   forgets all it holds, so [`Core::phone_app`] says `None` only when it knows. A store or a
-//!   host key that cannot be read is an error, which the phone hears as "try again".
+//!   forgets all it holds, for good, so [`Core::phone_app`] says `None` only when it knows. It is
+//!   asked under the host key the endpoint is open with, and knows only while the file holds just
+//!   that key. A file that is gone may be back in a moment, as while a backup is put back or a
+//!   disk is away, so it is an error ([`Error::HostKeyGone`]), and so is another key in its
+//!   place, or a store or a host key that cannot be read. The phone hears "try again".
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
 //!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
@@ -33,8 +36,9 @@
 //!   since none can reach the host under another key; paired browsers stay. For that each row
 //!   holds a hash of the host key it was paired under, and counts only while that key is the one
 //!   there. So the phones are off the list the moment the file goes, and there is no moment in
-//!   which a new key is there and the old phones still count. Their rows go when a new key is
-//!   made; nothing waits on that.
+//!   which a new key is there and the old phones still count. The endpoint closes with it. Their
+//!   rows go when a new key is made; nothing waits on that, and put back before then, the file
+//!   brings its phones back.
 //! - **A table of its own** (`phone_apps`): an older Swarmed on the same data lists every row of
 //!   `paired_devices` as a browser. The ids of both come from one sequence, `paired_devices`',
 //!   which an older Swarmed goes on from too when it pairs a browser, so that an id names one
@@ -331,36 +335,49 @@ impl Core {
         Ok(key)
     }
 
-    /// The paired phone whose key this is, or none for one that was never paired, was revoked,
-    /// or was paired under another host key: the check of every connection and request of a
-    /// phone. Sets when it was last seen, as [`Core::paired_device`] does.
+    /// The phone with this key, paired under the host key `under`, or none for one that was never
+    /// paired or was revoked: the check of every connection and request of a phone. `under` is
+    /// the key the phone reached this host by, the endpoint's own. Sets when the phone was last
+    /// seen, as [`Core::paired_device`] does.
     ///
     /// An error when that cannot be told, which must never pass for none: a phone told it is not
-    /// paired forgets everything it holds of this host.
-    pub fn phone_app(&self, key: &[u8; KEY_BYTES]) -> Result<Option<PairedDevice>> {
-        let Some(host) = self.phone_host_key()? else {
-            return Ok(None);
-        };
-        let store = self.store();
-        let Some(mut device) = store.phone_app_by_key(&hex(key), &host.hashed())? else {
+    /// paired forgets everything it holds of this host. [`Error::HostKeyGone`] is one: `under` is
+    /// not the key that is there.
+    pub fn phone_app(
+        &self,
+        under: &PhoneHostKey,
+        key: &[u8; KEY_BYTES],
+    ) -> Result<Option<PairedDevice>> {
+        let found = self.store().phone_app_by_key(&hex(key), &under.hashed())?;
+        self.phone_host_key_still(under)?;
+        let Some(mut device) = found else {
             return Ok(None);
         };
         let now = seconds_now();
-        if seen_due(&device, now) && store.phone_app_seen(device.id, now).is_ok() {
+        if seen_due(&device, now) && self.store().phone_app_seen(device.id, now).is_ok() {
             device.last_seen_at = Some(now);
         }
         Ok(Some(device))
     }
 
-    /// The keys of the phones paired now: for the endpoint to keep places for them, by the key a
-    /// caller names before it has proven it. Never for letting one in, which is
-    /// [`Core::phone_app`]'s to say, and it marks none as seen.
-    pub fn phone_app_keys(&self) -> Result<HashSet<[u8; KEY_BYTES]>> {
-        let Some(host) = self.phone_host_key()? else {
-            return Ok(HashSet::new());
-        };
-        let written = self.store().phone_app_keys(&host.hashed())?;
+    /// The keys of the phones paired now under the host key `under`: for the endpoint to keep
+    /// places for them, by the key a caller names before it has proven it. Never for letting one
+    /// in, which is [`Core::phone_app`]'s to say, and it marks none as seen. An error as there.
+    pub fn phone_app_keys(&self, under: &PhoneHostKey) -> Result<HashSet<[u8; KEY_BYTES]>> {
+        let written = self.store().phone_app_keys(&under.hashed())?;
+        self.phone_host_key_still(under)?;
         Ok(written.iter().filter_map(|key| unhexed(key)).collect())
+    }
+
+    /// Refuses unless `under` is the host key that is there. Asked after the store was read:
+    /// making another key deletes the rows of this one, so a row that was not found says
+    /// something only while this key still stands.
+    fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
+        if self.phone_host_key()?.as_ref() == Some(under) {
+            Ok(())
+        } else {
+            Err(Error::HostKeyGone(self.paths.phone_host_key()))
+        }
     }
 
     /// Pairs the phone with this key, called `name`. One that is paired already stays the device

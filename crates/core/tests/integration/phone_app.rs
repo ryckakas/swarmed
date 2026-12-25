@@ -6,7 +6,7 @@ use std::sync::Arc;
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
     Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice,
-    PhoneConnection, SEEN_EVERY,
+    PhoneConnection, PhoneHostKey, SEEN_EVERY,
 };
 
 use crate::common::{Fixture, fixture};
@@ -30,6 +30,11 @@ fn db(fx: &Fixture) -> rusqlite::Connection {
 fn browser(core: &Core, name: &str) -> (String, PairedDevice) {
     let start = core.pairing_start().expect("starts");
     core.pairing_redeem(&start.code, name).expect("pairs")
+}
+
+/// The host key that is there, made if there is none: what the endpoint would be open with.
+fn host_key(core: &Core) -> PhoneHostKey {
+    core.phone_host_key_or_new().expect("has one")
 }
 
 fn ids(core: &Core) -> Vec<i64> {
@@ -65,7 +70,8 @@ fn told(bus: &mut tokio::sync::broadcast::Receiver<swarmed_core::SessionEvent>) 
 fn a_paired_phone_is_known_by_its_key_and_revoked_by_its_id() {
     let fx = fixture();
     let core = core_on(&fx);
-    assert_eq!(core.phone_app(&PHONE).expect("asks"), None);
+    let host = host_key(&core);
+    assert_eq!(core.phone_app(&host, &PHONE).expect("asks"), None);
     let mut bus = core.subscribe();
     let paired = core.phone_app_add("  Pixel ", &PHONE).expect("pairs");
     assert_eq!(
@@ -74,10 +80,11 @@ fn a_paired_phone_is_known_by_its_key_and_revoked_by_its_id() {
     );
     assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
 
-    let found = core.phone_app(&PHONE).expect("asks").expect("knows it");
+    let found = core.phone_app(&host, &PHONE).expect("asks");
+    let found = found.expect("knows it");
     assert_eq!(found.id, paired.id);
     assert!(found.last_seen_at.is_some());
-    assert_eq!(core.phone_app(&STRANGER).expect("asks"), None);
+    assert_eq!(core.phone_app(&host, &STRANGER).expect("asks"), None);
     // A key is no token, however it is written.
     assert_eq!(core.paired_device(&"01".repeat(KEY_BYTES)), None);
 
@@ -90,8 +97,8 @@ fn a_paired_phone_is_known_by_its_key_and_revoked_by_its_id() {
     let beside = core_on(&fx);
     core.pairing_revoke(paired.id).expect("revokes");
     assert_eq!(told(&mut bus), [DEVICES_CHANGED, DEVICES_CHANGED]);
-    assert_eq!(core.phone_app(&PHONE).expect("asks"), None);
-    assert_eq!(beside.phone_app(&PHONE).expect("asks"), None);
+    assert_eq!(core.phone_app(&host, &PHONE).expect("asks"), None);
+    assert_eq!(beside.phone_app(&host, &PHONE).expect("asks"), None);
     let gone = core.pairing_revoke(paired.id);
     assert!(matches!(gone, Err(Error::DeviceNotPaired(_))), "{gone:?}");
 }
@@ -100,19 +107,25 @@ fn a_paired_phone_is_known_by_its_key_and_revoked_by_its_id() {
 fn the_keys_places_are_kept_for_are_the_paired_phones_and_asking_marks_none_as_seen() {
     let fx = fixture();
     let core = core_on(&fx);
-    assert!(core.phone_app_keys().expect("asks").is_empty());
+    let host = host_key(&core);
+    let keys = || core.phone_app_keys(&host);
+    assert!(keys().expect("asks").is_empty());
     let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
     core.phone_app_add("Tablet", &TABLET).expect("pairs");
-    assert_eq!(core.phone_app_keys().expect("asks"), [PHONE, TABLET].into());
+    assert_eq!(keys().expect("asks"), [PHONE, TABLET].into());
     let devices = core.paired_devices().expect("lists");
     assert!(devices.iter().all(|device| device.last_seen_at.is_none()));
 
     core.pairing_revoke(id).expect("revokes");
-    assert_eq!(core.phone_app_keys().expect("asks"), [TABLET].into());
+    assert_eq!(keys().expect("asks"), [TABLET].into());
+    // Nothing is said of them while the host key is not there.
+    let (file, away) = (fx.paths.phone_host_key(), fx.paths.data_dir.join("away"));
+    std::fs::rename(&file, &away).expect("takes it away");
+    assert!(matches!(keys(), Err(Error::HostKeyGone(_))));
+    std::fs::rename(&away, &file).expect("puts it back");
+    assert_eq!(keys().expect("asks"), [TABLET].into());
     break_store(&fx);
-    assert!(core.phone_app_keys().is_err());
-    std::fs::remove_file(fx.paths.phone_host_key()).expect("deletes");
-    assert!(core.phone_app_keys().expect("asks").is_empty());
+    assert!(keys().is_err());
 }
 
 #[test]
@@ -129,9 +142,10 @@ fn a_phone_is_seen_at_most_once_a_minute() {
     let fx = fixture();
     let core = core_on(&fx);
     core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
     let seen = || {
-        let found = core.phone_app(&PHONE).expect("asks").expect("knows it");
-        found.last_seen_at.expect("seen")
+        let found = core.phone_app(&host, &PHONE).expect("asks");
+        found.expect("knows it").last_seen_at.expect("seen")
     };
     let first = seen();
     let seen_at = |at: i64| {
@@ -191,27 +205,60 @@ fn deleting_the_host_key_takes_every_phone_off_the_list_and_leaves_browsers() {
     std::fs::remove_file(&file).expect("deletes");
     // At once, before anything made a new one.
     assert_eq!(ids(&core), [laptop.id]);
-    assert_eq!(core.phone_app(&PHONE).expect("asks"), None);
     assert!(core.paired_device(&token).is_some());
     // Looking makes none.
     assert_eq!(core.phone_host_key().expect("reads"), None);
 
     // Put back before a new one was made, nothing was lost.
     std::fs::write(&file, &kept).expect("writes");
-    assert!(core.phone_app(&PHONE).expect("asks").is_some());
+    assert_eq!(ids(&core).len(), 2);
+    assert!(core.phone_app(&key, &PHONE).expect("asks").is_some());
     std::fs::remove_file(&file).expect("deletes");
 
     // A new one is another, and brings none of them back, in the store either.
     let new = core.phone_host_key_or_new().expect("makes one");
     assert_ne!(new, key);
     assert_eq!(ids(&core), [laptop.id]);
-    assert_eq!(core.phone_app(&PHONE).expect("asks"), None);
+    assert_eq!(core.phone_app(&new, &PHONE).expect("asks"), None);
     let rows: i64 = db(&fx)
         .query_row("SELECT COUNT(*) FROM phone_apps", [], |row| row.get(0))
         .expect("counts");
     assert_eq!(rows, 0);
     let again = core.phone_app_add("Pixel", &PHONE).expect("pairs");
     assert_eq!(ids(&core), [laptop.id, again.id]);
+}
+
+/// "Not paired" is for good, so it is said only under the key that is there.
+#[test]
+fn whether_a_phone_is_paired_cannot_be_told_under_a_host_key_that_is_not_there() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let old = host_key(&core);
+    let gone = |phone: &[u8; KEY_BYTES]| {
+        let asked = core.phone_app(&old, phone);
+        assert!(matches!(asked, Err(Error::HostKeyGone(_))), "{asked:?}");
+    };
+    let file = fx.paths.phone_host_key();
+    let kept = std::fs::read(&file).expect("reads");
+
+    std::fs::remove_file(&file).expect("deletes");
+    gone(&PHONE);
+    gone(&STRANGER);
+    // Nor is it seen meanwhile.
+    std::fs::write(&file, &kept).expect("puts it back");
+    let devices = core.paired_devices().expect("lists");
+    assert_eq!(devices[0].last_seen_at, None);
+    assert!(core.phone_app(&old, &PHONE).expect("asks").is_some());
+    assert_eq!(core.phone_app(&old, &STRANGER).expect("asks"), None);
+
+    // Another in its place, with the phone paired under that one or not.
+    std::fs::remove_file(&file).expect("deletes");
+    let new = host_key(&core);
+    gone(&PHONE);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    gone(&PHONE);
+    assert!(core.phone_app(&new, &PHONE).expect("asks").is_some());
 }
 
 #[test]
@@ -222,6 +269,7 @@ fn a_host_key_that_cannot_be_used_is_said_and_changes_nothing() {
     set(&core, true, true);
     let (_, laptop) = browser(&core, "Laptop");
     let phone = core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
     let file = fx.paths.phone_host_key();
     let kept = std::fs::read(&file).expect("reads");
     std::fs::write(&file, &kept[..12]).expect("cuts it short");
@@ -233,7 +281,7 @@ fn a_host_key_that_cannot_be_used_is_said_and_changes_nothing() {
     let said = unusable(core.phone_host_key().expect_err("is said"));
     assert!(said.contains("32 bytes"), "{said}");
     // Never "not paired", no new key, and no phone paired under one.
-    unusable(core.phone_app(&PHONE).expect_err("cannot tell"));
+    unusable(core.phone_app(&host, &PHONE).expect_err("cannot tell"));
     unusable(core.phone_host_key_or_new().expect_err("makes none"));
     unusable(core.phone_app_add("Tablet", &TABLET).expect_err("none"));
     unusable(core.phone_endpoint_wanted().expect_err("cannot tell"));
@@ -243,7 +291,7 @@ fn a_host_key_that_cannot_be_used_is_said_and_changes_nothing() {
     assert!(core.phone_app_shown());
 
     std::fs::write(&file, &kept).expect("puts it back");
-    assert!(core.phone_app(&PHONE).expect("asks").is_some());
+    assert!(core.phone_app(&host, &PHONE).expect("asks").is_some());
     assert!(core.phone_endpoint_wanted().expect("asks"));
 }
 
@@ -261,9 +309,10 @@ fn of_two_swarmeds_that_need_a_host_key_at_once_both_have_the_same_one() {
         both.for_each(|one| drop(scope.spawn(move || pair(one))));
     });
     // Neither phone was paired under a key that lost.
+    let host = host_key(&cores[0]);
     for core in &cores {
-        assert!(core.phone_app(&PHONE).expect("asks").is_some());
-        assert!(core.phone_app(&TABLET).expect("asks").is_some());
+        assert!(core.phone_app(&host, &PHONE).expect("asks").is_some());
+        assert!(core.phone_app(&host, &TABLET).expect("asks").is_some());
         assert_eq!(ids(core).len(), 2);
     }
 }
@@ -275,9 +324,10 @@ fn a_store_that_cannot_be_read_is_an_error_and_never_not_paired() {
     core.arrive().expect("arrives");
     set(&core, true, true);
     core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
     break_store(&fx);
-    assert!(core.phone_app(&PHONE).is_err());
-    assert!(core.phone_app(&STRANGER).is_err());
+    assert!(core.phone_app(&host, &PHONE).is_err());
+    assert!(core.phone_app(&host, &STRANGER).is_err());
     assert!(core.phone_endpoint_wanted().is_err());
     assert!(core.paired_devices().is_err());
 }

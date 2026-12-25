@@ -207,7 +207,8 @@ async fn turned_off_the_host_says_that_it_goes_and_the_pairing_stands() {
     assert!(host.seen(id), "it is still on the list");
 }
 
-/// Deleting the host key's file is how the user unpairs every phone at once.
+/// Deleting the host key's file is how the user unpairs every phone at once. The phone that is in
+/// does not hear that it is not paired: that is for good, and a file may only be away.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_its_host_key_the_endpoint_closes_and_the_phones_are_off_the_list() {
     let key = PhoneKey::generate();
@@ -221,7 +222,7 @@ async fn without_its_host_key_the_endpoint_closes_and_the_phones_are_off_the_lis
 
     std::fs::remove_file(host.paths.phone_host_key()).expect("deletes it");
     let ended = timeout(PATIENCE, link.ended()).await;
-    assert_eq!(ended.expect("is cut off"), Ended::NotPaired);
+    assert_eq!(ended.expect("is cut off"), Ended::ByHost);
     host.stands(|now| *now == PhoneConnection::Off).await;
     let left = host.core.paired_devices().expect("lists");
     assert_eq!(
@@ -237,6 +238,36 @@ async fn without_its_host_key_the_endpoint_closes_and_the_phones_are_off_the_lis
     app.reach(&new).await.expect("gets in");
 }
 
+/// As while a backup is put back, or while the disk it is on is away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_key_that_is_gone_and_comes_back_brings_its_phones_back() {
+    let key = PhoneKey::generate();
+    let (host, relay, id) = paired(&key).await;
+    let _up = host.up(limited(&relay.map, quick_checks())).await;
+    let at = host.host(&[&relay.url]);
+    let app = phone(&key);
+    let file = host.paths.phone_host_key();
+    let away = file.with_extension("away");
+
+    // For a moment, which a check may see and a look need not.
+    let link = app.reach(&at).await.expect("gets in");
+    std::fs::rename(&file, &away).expect("takes it away");
+    let ended = timeout(PATIENCE, link.ended()).await;
+    assert_eq!(ended.expect("is cut off"), Ended::ByHost);
+    std::fs::rename(&away, &file).expect("puts it back");
+    let link = reached_soon(&app, &at).await;
+
+    // For so long that the endpoint has closed.
+    std::fs::rename(&file, &away).expect("takes it away");
+    let ended = timeout(PATIENCE, link.ended()).await;
+    assert_ne!(ended.expect("is cut off"), Ended::NotPaired);
+    host.stands(|now| *now == PhoneConnection::Off).await;
+    std::fs::rename(&away, &file).expect("puts it back");
+    host.connected().await;
+    reached_soon(&app, &at).await;
+    assert!(host.seen(id), "it is the device it was");
+}
+
 /// Another key in the file's place, without the way in closing in between.
 #[tokio::test(flavor = "multi_thread")]
 async fn with_another_host_key_the_endpoint_opens_again_under_it() {
@@ -244,11 +275,14 @@ async fn with_another_host_key_the_endpoint_opens_again_under_it() {
     let (host, relay, _) = paired(&key).await;
     let _up = host.up(ways(&relay.map)).await;
     let old = host.host(&[&relay.url]);
+    let app = phone(&key);
+    let link = app.reach(&old).await.expect("gets in");
     std::fs::remove_file(host.paths.phone_host_key()).expect("deletes it");
     host.pair(&key);
+    let ended = timeout(PATIENCE, link.ended()).await;
+    assert_eq!(ended.expect("is cut off"), Ended::ByHost);
     let new = host.host(&[&relay.url]);
     assert_ne!(new, old);
-    let app = phone(&key);
     reached_soon(&app, &new).await;
 }
 

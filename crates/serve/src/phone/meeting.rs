@@ -73,7 +73,8 @@ impl Host {
     /// The device with this key. "Not paired" only when the core is sure of it.
     async fn device_of(&self, key: [u8; KEY_BYTES]) -> Result<i64, CloseCode> {
         let core = self.core.upgrade().ok_or(CloseCode::Going)?;
-        match tokio::task::spawn_blocking(move || core.phone_app(&key)).await {
+        let under = self.key.clone();
+        match tokio::task::spawn_blocking(move || core.phone_app(&under, &key)).await {
             Ok(Ok(Some(device))) => Ok(device.id),
             Ok(Ok(None)) => Err(CloseCode::NotPaired),
             _ => Err(CloseCode::TryAgain),

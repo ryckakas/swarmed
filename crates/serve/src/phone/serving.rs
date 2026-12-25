@@ -9,7 +9,8 @@
 //!   the port learns nothing from calling it. Direct paths open later, inside the connection.
 //! - **A check looks up every phone that is in**, at once when the paired devices change here, and
 //!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that is no
-//!   longer paired is closed with "not paired", and with "try again" when that cannot be told.
+//!   longer paired is closed with "not paired", and with "try again" when that cannot be told, as
+//!   while the host key the endpoint is open with is not in its file.
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
 
@@ -18,7 +19,7 @@ use std::sync::{Arc, Weak};
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming, IncomingAddr};
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Core, DEVICES_CHANGED, PhoneConnection, SessionEvent};
+use swarmed_core::{Core, DEVICES_CHANGED, PhoneConnection, PhoneHostKey, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -35,6 +36,8 @@ use crate::Assets;
 /// What every caller is met with.
 pub(super) struct Host {
     pub(super) core: Weak<Core>,
+    /// The key callers know it by, and phones have to be paired under.
+    pub(super) key: PhoneHostKey,
     pub(super) welcome: Welcome,
     pub(super) places: Places,
     pub(super) phones: Phones,
@@ -62,6 +65,7 @@ impl Serving {
         let endpoint = endpoint::open(&wanted, ways).await?;
         let host = Arc::new(Host {
             core: Weak::clone(core),
+            key: wanted.key.clone(),
             welcome: Welcome::new(env!("CARGO_PKG_VERSION"), assets.fingerprint()),
             places: Places::new(&ways.limits),
             phones: Phones::new(&ways.limits),
@@ -210,8 +214,11 @@ async fn check(host: Arc<Host>) {
         return;
     };
     let phones = host.phones.all();
-    let looked =
-        tokio::task::spawn_blocking(move || (core.phone_app_keys(), ending(&core, phones)));
+    let under = host.key.clone();
+    let looked = tokio::task::spawn_blocking(move || {
+        let ending = ending(&core, &under, phones);
+        (core.phone_app_keys(&under), ending)
+    });
     let Ok((keys, ending)) = looked.await else {
         host.phones.end_all(CloseCode::TryAgain);
         return;
@@ -226,9 +233,9 @@ async fn check(host: Arc<Host>) {
 }
 
 /// The connections among `phones` that are to end, and with what.
-fn ending(core: &Core, phones: Vec<Phone>) -> Vec<(Connection, CloseCode)> {
+fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Connection, CloseCode)> {
     let ends = phones.into_iter().filter_map(|phone| {
-        let why = match core.phone_app(&phone.key) {
+        let why = match core.phone_app(under, &phone.key) {
             Ok(Some(device)) if device.id == phone.device => return None,
             Ok(None) => CloseCode::NotPaired,
             // Paired anew since, as another device, or it cannot be told.
