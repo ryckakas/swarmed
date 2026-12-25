@@ -29,13 +29,20 @@ notice adds its line under Unreleased.
   back messages. Everything is large enough for a thumb, and Back closes what is on top. The whole
   window is still there, under the three dots, and leads back from the foot of its sidebar. See
   [On a phone](docs/configuration.md#on-a-phone).
+- **Your phone says when it cannot reach the Mac.** A line at the top tells whether the phone is
+  offline or the Mac has not answered, and since when, with **Try again** beside it; it goes by
+  itself once the Mac answers. Until then nothing that needs the Mac can be pressed, what you write
+  stays, and nothing you pressed before is sent later. If the link breaks just as you allow
+  something or send a message, Swarmed says that it does not know whether the Mac got it, and looks
+  it up as soon as it can: nothing is lost, and nothing is sent twice by itself. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's
   half-given answer now also stays when you open another session or the link to the Mac drops, and
   so does the edit of a waiting message, for as long as its message still waits. A part that
-  cannot be loaded, such as the terminal, offers **Reload** in its place instead of taking the
-  whole page down. See
+  cannot be loaded, such as the terminal, offers **Try again** and **Reload** in its place instead
+  of taking the whole page down, and loads by itself once the Mac can be reached again. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
 
 ### Changed
@@ -47,6 +54,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **A paired browser that lost its link for a moment keeps what it shows.** Its open conversation
+  went blank until it was read again, and one failed read could put an error in place of the whole
+  window.
 - **A task's Android emulator no longer moves to another port although its own was free.** It
   could happen when Swarmed started another program at the moment it looked at the port. The
   emulator then came up under another serial than the one it had.

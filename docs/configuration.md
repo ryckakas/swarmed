@@ -1810,6 +1810,23 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
 - **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
   conversation, whichever others you went on to from it. From the list it leaves the page.
 
+**When the Mac cannot be reached**, a line at the top says so and why: "The phone is offline.", or
+"No answer from the Mac since 14:02.", as when the Mac sleeps, Swarmed is closed there or Tailscale
+is off. The link is looked at as soon as you take the phone out again or its network changes; a Mac
+that goes silent while you read is noticed within a minute. Swarmed then tries by itself until the
+Mac answers, and **Try again** beside the line tries at once.
+
+- **What you have on screen stays**, and so does what you write. What needs the Mac cannot be
+  pressed meanwhile: Allow and the other answers, Send, Stop, the queue's buttons. Nothing you
+  pressed before is sent later.
+- **Once the Mac answers**, what happened meanwhile is read first, then the buttons are back. The
+  line says "The Mac answers again." and keeps its room until you go to another screen, so that
+  Allow does not move under your thumb.
+- **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
+  The request then says "The Mac did not say whether it got this." and takes no second press until
+  the session was read again: then it is gone, or can be pressed once more. A message comes back
+  into the box with the same note. If the Mac turns out to have it, it leaves the box again.
+
 What the phone screens do not have yet is in the full window, at any width: **Open the full
 window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of
 its sidebar, leads back. The browser keeps that choice until you change it.
@@ -1845,7 +1862,9 @@ yet, and the like. The edit of a waiting message stays while its message still w
 message is sent, the edit goes. **Reload** beside the line loads the page at once, and loses what
 is not sent. The page never loads itself while the Mac cannot be reached: it waits until it can. A
 part of the window that could not be loaded, such as the terminal once its file is gone from the
-updated Mac, says so in its place and offers **Reload** too.
+updated Mac, says so in its place and offers **Reload** too. Where only the link was lost, **Try
+again** beside it is enough, and the part also tries once by itself as soon as the Mac can be
+reached.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
 own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.

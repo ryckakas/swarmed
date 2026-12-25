@@ -23,8 +23,9 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   it only through its `index.ts`, loaded lazily (`game/boundary.test.ts`).
 - **A part loaded on demand goes through `lazyPart`** (`components/lazyPart.ts`), never `lazy`
   itself (`components/onDemand.test.ts`): a page open across an update finds the part's file gone,
-  and an error React is handed takes the whole window down. The game, which is no component, offers
-  the same (`ReloadOffer`).
+  or its link to the Mac lost, and an error React is handed takes the whole window down. The part
+  then offers to try again, and does by itself once the link is back (`components/onDemand.ts`). The
+  game, which is no component, is loaded and offers the same way (`OnDemand`, `ReloadOffer`).
 
 ## The phone screens
 
@@ -66,16 +67,39 @@ all there is, at any width.
   is put on a card later fits in that height or scrolls in it, and comes and goes without moving
   the buttons: the number of requests and what else is open lie in the card's head.
 - **The list is laid out anew only where no finger can be on its way**: as the tab is shown, as the
-  page comes back into view, as "1 new" is pressed, and while nothing is on it. Not as a new link
-  brings what happened while the page was away: that can be as long after it came back as the page
-  takes to notice a dead link (`SILENCE` in `api/http.ts`), and someone may be reading the first
-  card by then. It joins under "New".
+  page comes back into view, as "1 new" is pressed, and while nothing is on it. As the page comes
+  back, the link to the Mac is looked at first: the list is laid out once that is up, since before
+  that the sessions are as they were when the phone was put away, and nothing on it can be pressed.
+  Not as a link lost while someone looks at the list is up again: what they read stays where it is,
+  and what happened meanwhile joins under "New".
 - **A card's body is the conversation's `Dock`**, given only what is answered on a card
   (`cardShows`); what a card does not have, it names. A new kind of request is put on one side or
   the other there. Where a card's events come from is `useAsked`'s alone: they are the few that
   wait (`sessionEvents` with `waiting`), some 1.5 KB where a conversation can be megabytes. They are
   kept in `asked` and never put into `events`, which would show a part of a conversation as all of
   it. The core picks them by the rule of `isOpenRequest`: change both in one change.
+- **How the link to the Mac stands is one value**, `state.link`: down as soon as anything speaks
+  against the link (`api/linkStanding.ts`), and up only once the tree was read over the new one
+  (`linkShown.ts`), as nothing is to be pressed on what was true before. No part finds that out by
+  itself: whether the device has a network and the page is in view is asked in `browserTransport`
+  (`api/http.ts`) alone, and the phone app brings a `Transport` of its own. A new cause is one more
+  `LinkCause` with its words in `awaySaid` (`phone/linkSaid.ts`); one without words reads as the Mac
+  not answering.
+- **What needs the Mac is off while that is away**, by `NeedsHost` (`components/NeedsHost.tsx`).
+  `Request` and `Sheet` have it round what they hold, so a new kind of request or a new sheet has
+  to do nothing; a sheet that needs no Mac says `local`. A button anywhere else goes into one, or
+  with its reason into the list in `phone/needsHost.test.ts`, which fails for a file that does
+  neither. Why it is off is said once on a screen, over the first thing that is (`WhyOff`), and
+  never where that would move a button.
+- **`NeedsHost` and `Covered` are two things**: one turns buttons off, the other says that they are
+  under something. Both start the first moment of `SafePresses` again as they end.
+- **Nothing is sent late, and what was not answered is neither done nor undone.** While the link is
+  down a call that changes something rejects with `NotSent`; one whose answer was lost with it
+  rejects with `AnswerLost` (`api/client.ts`). A command counts as a change unless `HARMLESS`
+  (`api/linkStanding.ts`) names it. So a request is answered through `useAnswer`
+  (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
+  own: they say that it is not known, and find out (`lostMessages.ts`). What tries again by itself
+  waits for the link (`tries.ts`), not for a timer alone.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,
@@ -153,5 +177,6 @@ sample state is listed at the top of `ui/src/api/mock.ts`, with details in the `
 it. The README's screenshot and GIF are of this sample data, never of anyone's real projects.
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
-touch screen, in the browser's device toolbar. The on-screen keyboard and the phone's largest text
-need a phone or an emulator.
+touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
+them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while. The
+on-screen keyboard and the phone's largest text need a phone or an emulator.
