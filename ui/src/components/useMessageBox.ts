@@ -13,12 +13,14 @@ import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
 import { scrollKey } from "../scrollSpot";
 import { type Draft, filesWith, NO_DRAFT, waitsItsTurn } from "../sending";
-import { boxOpensChoice, goesAtOnce, sideQuestionOf } from "../slash";
+import { boxOpensChoice, calledCommand, goesAtOnce, sideQuestionOf } from "../slash";
 import { useStore } from "../store";
 import { suggestionOf } from "../suggestion";
+import { bringBack } from "../takeBack";
 import { repositoryOf } from "../tree";
 import { useHearsMidTurn, useSlashCommands } from "./options";
 import { focusSide } from "./SideChat";
+import { useTouch } from "./touch";
 
 /** What the message box of a session holds, and what can be done with it. */
 export interface MessageBox {
@@ -45,18 +47,30 @@ export interface MessageBox {
     repository: string | undefined;
     /** Brings back a message sent earlier, or goes on to a newer one (`useRecall`). */
     recall(direction: Direction): Draft | null;
+    /**
+     * The command it holds that opens something the phone screens do not have, without its slash
+     * (`choiceTyped`): it is not sent, and stays in the box. `null` for none, and always in the
+     * desktop's window, which opens it.
+     */
+    leftToMac: string | null;
 }
 
 /**
- * The message box of an existing session, apart from how it is drawn (`Composer`). What it holds
- * is the session's draft in the store, so it is still there after another session was opened, and
- * no other session sees it.
+ * The message box of an existing session, apart from how it is drawn: the desktop's (`Composer`)
+ * and the phone screens' both send and queue through it. What it holds is the session's draft in
+ * the store, so it is still there after another session was opened, and no other session sees it.
  * `input` is the text box, which takes what is quoted, picked or proposed at its caret.
+ *
+ * Under a finger (`useTouch`) two things differ. The side chat and the rewind are the desktop's
+ * alone, so a command that opens one is left where it stands (`leftToMac`). And a message that
+ * could not be sent comes back beside what was written since, where the desktop leaves the box as
+ * it is: a phone loses its connection far more often, and nothing typed may go with it.
  */
 export function useMessageBox(
     session: Session,
     input: RefObject<HTMLTextAreaElement | null>,
 ): MessageBox {
+    const touch = useTouch();
     const { id, status } = session;
     const draft = useStore((state) => state.drafts[id] ?? NO_DRAFT);
     const { text, files, images } = draft;
@@ -76,9 +90,10 @@ export function useMessageBox(
     useQuoteInto(id, input);
     usePickInto(id, input);
     usePromptInto(id, input);
+    const leftToMac = touch ? choiceTyped(draft, commands) : null;
 
     const sendMessage = (now = false) => {
-        if (!canSend) {
+        if (!canSend || leftToMac !== null) {
             return;
         }
         let unsent: Draft = draft;
@@ -115,7 +130,7 @@ export function useMessageBox(
             .catch((error: unknown) => {
                 report(error);
                 // Into this session's box, even if another session is on screen by now.
-                putDraftBack(id, unsent);
+                (touch ? bringBack : putDraftBack)(id, unsent);
                 putAppContextsBack(id, contexts);
             });
     };
@@ -125,7 +140,7 @@ export function useMessageBox(
         draft,
         edit: (change) => editDraft(id, change),
         canSend,
-        send,
+        send: touch ? sendMessage : send,
         stop: status === "working" ? stop : undefined,
         busy,
         hearsMidTurn,
@@ -134,7 +149,22 @@ export function useMessageBox(
         commands,
         repository,
         recall: recalling.recall,
+        leftToMac,
     };
+}
+
+/**
+ * The command `draft` holds that is never sent but opens something in the desktop's window, as
+ * its name without the slash: `/btw` with what follows it, which the side chat asks, or one that
+ * opens a choice, such as `/rewind` alone. `null` for any other message.
+ */
+export function choiceTyped(draft: Draft, commands: SlashCommand[]): string | null {
+    if (sideQuestionOf(draft.text) !== null) {
+        return "btw";
+    }
+    return boxOpensChoice(draft, commands)
+        ? (calledCommand(draft.text, commands)?.name ?? null)
+        : null;
 }
 
 /**

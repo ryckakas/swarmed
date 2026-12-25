@@ -1,0 +1,235 @@
+/*
+ * What the parts the phone screens share with the desktop look like under a finger. Every rule
+ * is under [data-touch], which only the phone screens' root has, so the desktop's window never
+ * changes with it.
+ *
+ * How large text, icons, rows and controls are comes from the tokens that root sets, as a layout
+ * sets them (layouts.css). Here is what no token reaches: that everything pressed is at least
+ * 48 px either way, that nothing waits for a pointer to show itself, and that nothing speaks of
+ * keys. Heights are least heights, never fixed ones, since a phone's largest text is twice as
+ * large. Only code and tables scroll sideways, each in its own box.
+ */
+
+[data-touch] {
+    /* The small buttons drawn to fixed sizes in app.css, enlarged as a whole. */
+    --button-zoom: 1.5;
+}
+
+/* Whatever is pressed, unless a rule below says why not. */
+[data-touch] :where(button, summary, select, [role="button"], [role="menuitem"]) {
+    min-width: 48px;
+    min-height: 48px;
+    /* No wait for a second tap that would zoom the page. */
+    touch-action: manipulation;
+}
+
+/* Those `--button-zoom` enlarges count their pixels before it. */
+[data-touch]
+    :is(
+        .icon-button,
+        .icon-picker,
+        .round-button,
+        .said-action,
+        .file-chip button,
+        .box-chip-remove
+    ) {
+    min-width: calc(48px / var(--button-zoom));
+    min-height: calc(48px / var(--button-zoom));
+}
+
+/*
+ * What stands in a line of words keeps to that line, or the words would come apart around it: a
+ * button that is a link is pressed a little above and below itself, a mention is a taller chip.
+ */
+[data-touch] .link-button {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+[data-touch] .link-button::after {
+    content: "";
+    position: absolute;
+    inset: -14px -6px;
+}
+
+[data-touch] .mention-chip {
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    margin-block: 2px;
+    padding: 5px var(--space-2);
+}
+
+/* A label as wide as the screen, or wider with the largest text, goes on to a second line. */
+[data-touch] :is(.button, .changes-refresh, .said-more, .html-view-head > .changes-refresh) {
+    flex-shrink: 1;
+    white-space: normal;
+}
+
+[data-touch] :is(.queue-head, .html-view-head) {
+    flex-wrap: wrap;
+}
+
+/* A line that unfolds, where it is not laid out as a row: its words in the middle of it. */
+[data-touch] summary {
+    padding-block: max(0px, calc((48px - 1lh) / 2));
+}
+
+[data-touch] .tool summary {
+    min-height: 48px;
+    padding-block: var(--space-1);
+}
+
+/* The keyboard on the screen covers half of it, and has none of these keys. */
+[data-touch] :is(kbd, .key-line) {
+    display: none;
+}
+
+/* Smaller, a browser zooms in on a field as it takes the keyboard. */
+[data-touch] :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
+    font-size: max(16px, var(--text-md));
+}
+
+[data-touch] :is(.key-input, .question-own input) {
+    min-height: 48px;
+}
+
+/* As narrow as the screen: a field asks for some 200 px of its own, more than large text leaves. */
+[data-touch] :is(.question-body, .question-title, .question-options) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+/* Nothing here is pointed at: what shows under a pointer on the desktop is there all the time. */
+
+[data-touch] .to-latest {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* In a row of its own under the message, not over its words. One that does nothing here cannot
+   say why without a pointer, and is left out. */
+[data-touch] .said-actions {
+    position: static;
+    width: fit-content;
+    margin: 0 calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) auto;
+    opacity: 1;
+}
+
+/* Beside Show all, where there is one, not in a second row under it. */
+[data-touch] .said-more + .said-actions {
+    margin-top: -48px;
+}
+
+[data-touch] :is(.said-action, .copy-button) {
+    border-color: transparent;
+    background: none;
+}
+
+[data-touch] .said-action:disabled {
+    display: none;
+}
+
+/* Under the block it copies, for the same reason. */
+[data-touch] .copyable > .copy-corner {
+    position: static;
+    justify-content: flex-end;
+    opacity: 1;
+}
+
+/* What only the Mac does says so in words, not only by standing inert (`macOnly`). */
+[data-touch] :is(.button, .changes-refresh, .tool-send-background)[data-mac-only]::after {
+    content: "(on the Mac)";
+    margin-left: var(--space-1);
+    font-weight: 400;
+}
+
+/* The × of a chip: as large as a finger beside a name, and over the corner of an image. */
+
+[data-touch] .file-chip:has(.chip-remove) {
+    padding-block: 0;
+    padding-inline-end: 0;
+}
+
+[data-touch] .file-chip {
+    max-width: 100%;
+}
+
+[data-touch] .image-chip .chip-remove {
+    min-width: 0;
+    min-height: 0;
+}
+
+[data-touch] .image-chip .chip-remove::after {
+    content: "";
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 36px;
+    height: 36px;
+}
+
+/* A waiting message, and under it what can be done with it, named (`TouchRow`). */
+
+[data-touch] .queue-row-touch {
+    display: block;
+}
+
+[data-touch] .queue-row-touch + .queue-row-touch,
+[data-touch] .queue-list > li + li {
+    border-top: 1px solid var(--line);
+}
+
+[data-touch] .queue-row-touch .queue-words {
+    margin: 0;
+    padding: 0 var(--space-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
+}
+
+[data-touch] .queue-said {
+    padding-top: var(--space-1);
+}
+
+[data-touch] .queue-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+/* What an agent asks. */
+
+/*
+ * While it takes no press yet (`SafePresses`), it comes in from faint: it is there to be read at
+ * once, nothing in it moves, and it does not look broken when a press does nothing.
+ */
+[data-touch] .request-safe {
+    animation: request-settles 600ms ease-in;
+}
+
+@keyframes request-settles {
+    from {
+        opacity: 0.55;
+    }
+}
+
+[data-touch] .question-change {
+    padding-inline: var(--space-2);
+}
+
+[data-touch] .question-settled {
+    padding-block: 0;
+    padding-inline-end: 0;
+}
+
+[data-touch] .site-always-item {
+    white-space: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-touch] .request-safe {
+        animation: none;
+    }
+}

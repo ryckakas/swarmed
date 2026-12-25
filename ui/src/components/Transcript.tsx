@@ -62,7 +62,7 @@ import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
-import { macOnly, OnTheMac, shellsShown } from "./OnTheMac";
+import { macOnly, OnTheMac, shellsShown, useElsewhere } from "./OnTheMac";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
 import { QuoteButton } from "./QuoteButton";
@@ -73,6 +73,7 @@ import { TaskNoticeCard } from "./TaskNotice";
 import { Thought } from "./Thought";
 import { ToolCall, ToolRun } from "./ToolCall";
 import { LastImage } from "./ToolImages";
+import { useTouch } from "./touch";
 
 interface Props {
     sessionId: number;
@@ -94,16 +95,23 @@ interface Props {
      * the session's own transcript, not in a sub-agent's.
      */
     quotable?: boolean;
+    /**
+     * What `events` read as (`toItems`), from an owner that read them already and shows some of
+     * it elsewhere: the phone screens dock what the agent asks above the message box, and leave
+     * it out here. Read from `events` where absent.
+     */
+    items?: Item[];
 }
 
 export function Transcript(props: Props) {
     const { sessionId, place, events, working, sendsToBackground, quotable = false } = props;
+    const { items: given } = props;
     const words = useWords();
     const toolCalls = useStore((state) => state.settings?.tool_calls ?? "folded");
     const turnEnds = useStore((state) => state.settings?.turn_end_lines ?? true);
     const items = useMemo(
-        () => shownTools(shownLines(toItems(events, words), turnEnds), toolCalls),
-        [events, words, turnEnds, toolCalls],
+        () => shownTools(shownLines(given ?? toItems(events, words), turnEnds), toolCalls),
+        [given, events, words, turnEnds, toolCalls],
     );
     const lastMove = useMemo(() => latestMove(items), [items]);
     // Of each pull request: a group task's session has news of each member's.
@@ -473,19 +481,7 @@ function UserSaid(props: {
             <SentContexts contexts={item.contexts} />
             {!folded && (
                 <div className="said-actions">
-                    <button
-                        type="button"
-                        className="said-action"
-                        aria-label={words.editHere}
-                        title={`${words.editHere}: ${uncapitalized(words.editHereHint)}`}
-                        onClick={() => editFromMessage(sessionId, item.key)}
-                        {...macOnly("session_rewind")}
-                    >
-                        <svg viewBox="0 0 16 16" aria-hidden="true">
-                            <path d="M2.5 3v3.5H6" />
-                            <path d="M2.8 6.5A5.5 5.5 0 1 1 3 10" />
-                        </svg>
-                    </button>
+                    <EditHere sessionId={sessionId} itemKey={item.key} />
                     <button
                         type="button"
                         className="said-action"
@@ -502,6 +498,32 @@ function UserSaid(props: {
                 </div>
             )}
         </div>
+    );
+}
+
+/**
+ * Takes the session back to before a message to write it anew. Not on the phone screens, which
+ * do not have the rewind it asks about.
+ */
+function EditHere({ sessionId, itemKey }: { sessionId: number; itemKey: number }) {
+    const words = useWords();
+    if (useTouch()) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            className="said-action"
+            aria-label={words.editHere}
+            title={`${words.editHere}: ${uncapitalized(words.editHereHint)}`}
+            onClick={() => editFromMessage(sessionId, itemKey)}
+            {...macOnly("session_rewind")}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.5 3v3.5H6" />
+                <path d="M2.8 6.5A5.5 5.5 0 1 1 3 10" />
+            </svg>
+        </button>
     );
 }
 
@@ -777,24 +799,29 @@ function RemoteLine({ item }: { item: Extract<Item, { kind: "remote" }> }) {
 
 /**
  * A command whose screen Claude Code has only in its own terminal, with the button that opens
- * Claude Code there, in the session's terminal and apart from its shell.
+ * Claude Code there, in the session's terminal and apart from its shell; on the phone screens,
+ * where to find that terminal instead.
  */
 function TerminalOnly({ sessionId, command }: { sessionId: number; command: string }) {
     const words = useWords();
     const openClaudeTerminal = useStore((state) => state.openClaudeTerminal);
+    const elsewhere = useElsewhere("claude_terminal_open");
     return (
         <div className="terminal-only">
             <p className="asked">
                 <span className="mono">/{command}</span> only works in Claude Code's own terminal,
                 where it opens a screen.
+                {elsewhere !== null && ` That terminal is in ${elsewhere}.`}
             </p>
-            <button
-                type="button"
-                className="button"
-                onClick={() => openClaudeTerminal(sessionId, command)}
-            >
-                {words.openInClaude}
-            </button>
+            {elsewhere === null && (
+                <button
+                    type="button"
+                    className="button"
+                    onClick={() => openClaudeTerminal(sessionId, command)}
+                >
+                    {words.openInClaude}
+                </button>
+            )}
         </div>
     );
 }
@@ -919,20 +946,23 @@ function PullLine(props: {
 function UsageCredits({ sessionId }: { sessionId: number }) {
     const words = useWords();
     const openClaudeTerminal = useStore((state) => state.openClaudeTerminal);
+    const elsewhere = useElsewhere("claude_terminal_open");
     return (
         <div className="terminal-only">
             <p className="asked">
                 <span className="mono">/usage-credits</span> buys usage credits and sets their cap
-                in Claude Code's own terminal.
+                in Claude Code's own terminal{elsewhere !== null && `, which is in ${elsewhere}`}.
             </p>
-            <button
-                type="button"
-                className="button"
-                onClick={() => openClaudeTerminal(sessionId, "usage-credits")}
-                {...macOnly("claude_terminal_open")}
-            >
-                {words.openInClaude}
-            </button>
+            {elsewhere === null && (
+                <button
+                    type="button"
+                    className="button"
+                    onClick={() => openClaudeTerminal(sessionId, "usage-credits")}
+                    {...macOnly("claude_terminal_open")}
+                >
+                    {words.openInClaude}
+                </button>
+            )}
         </div>
     );
 }
@@ -940,13 +970,21 @@ function UsageCredits({ sessionId }: { sessionId: number }) {
 /**
  * Under the memory screen, the way to what Claude Code remembers of the repository: its
  * memories, read in the window and opened in the editor to change. A chat has no repository,
- * and so none.
+ * and so none. The phone screens do not show them, and say where they are.
  */
 function MemoriesButton({ sessionId }: { sessionId: number }) {
     const project = useStore((state) => memoriesRepository(state.projects, sessionId));
     const showMemories = useStore((state) => state.showMemories);
+    const elsewhere = useElsewhere("memories");
     if (project === null) {
         return null;
+    }
+    if (elsewhere !== null) {
+        return (
+            <p className="asked">
+                What Claude Code remembers of {project} is in {elsewhere}, to read or change.
+            </p>
+        );
     }
     return (
         <div className="terminal-only">

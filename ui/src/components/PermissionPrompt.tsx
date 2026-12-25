@@ -11,6 +11,7 @@ import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
 import { QuestionPrompt } from "./QuestionPrompt";
+import { useTouch } from "./touch";
 
 interface Props {
     sessionId: number;
@@ -46,15 +47,17 @@ function ToolPrompt(props: Props) {
     const needYou = useWords().status.waiting[0] ?? "Needs you";
     const details = permissionDetails(input);
     const allow = useRef<HTMLButtonElement>(null);
+    const touch = useTouch();
     // The shortcuts answer the focused pane's request only: elsewhere their keys would mislead.
     const keyed = useStore((state) => state.selectedSessionId === sessionId);
     // Focused as it appears, so Enter allows and Tab then Enter denies: but only while nothing
     // else has the keyboard, and only in the focused pane. Taken from the message box, the
-    // next key typed would answer.
+    // next key typed would answer. Never under a finger: no key is meant for it, and one on its
+    // way to the message box, or a screen reader's double tap, would answer.
     // biome-ignore lint/correctness/useExhaustiveDependencies: only as the request appears
     useEffect(() => {
         const focused = useStore.getState().selectedSessionId === sessionId;
-        if (focused && focusIsFree(document.activeElement, document.body)) {
+        if (!touch && focused && focusIsFree(document.activeElement, document.body)) {
             allow.current?.focus();
         }
     }, []);

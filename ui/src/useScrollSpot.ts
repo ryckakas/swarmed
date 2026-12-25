@@ -2,8 +2,10 @@ import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
     FOLLOWING,
     forgetMoves,
+    glided,
     type Hand,
     movedFrom,
+    panned,
     placeFor,
     type Row,
     rowAtTop,
@@ -35,8 +37,9 @@ export interface ScrollControl {
  * Every move of the view the hook did not make stands for a spot of its own: taken in when its
  * scroll event comes, or before the view is placed if rows changed size first (`placeFor`).
  * But in the moment right after rows changed, size or which there are, a following view leaves
- * the bottom only when the user moves it up, by a wheel, a key, a pointer held on it or one
- * resting on a frame in it (`watchHand`, `userMoved`). Any other move up then is the browser's,
+ * the bottom only when the user moves it up, by a wheel, a key, a finger and the glide it leaves
+ * (`panned`, `glided`), a pointer held on it or one resting on a frame in it (`watchHand`,
+ * `userMoved`). Any other move up then is the browser's,
  * as it keeps `scrollTop` within a list that is shorter for a moment while the rows at its
  * bottom are swapped at a turn's end, and the view goes straight back to the bottom (`spotOf`).
  * Nor is the browser let move a following view to keep what is in view in place (`anchorFor`).
@@ -122,7 +125,9 @@ export function useScrollSpot(
             return;
         }
         const top = element.scrollTop;
-        const user = userMoved(hand.current, changed.current, performance.now());
+        const now = performance.now();
+        Object.assign(hand.current, glided(hand.current, now));
+        const user = userMoved(hand.current, changed.current, now);
         const move = { up: top < kept.current.last, following: kept.current.spot.following, user };
         const spot = spotOf(scrolledOf(element), rowAt(element, list), move);
         // A move up the user did not make, from the bottom, was the browser's: back down at once.
@@ -224,9 +229,10 @@ type Heard = [EventTarget, string, (event: Event) => void];
 
 /**
  * Watches for the user's hand on the scroller, in `hand`: a wheel turned up over it, a key that
- * scrolls up pressed for it (`keyScrollsUp`), the main pointer button held down on it, each
- * counted a while after (`USER_MOVE_MS`), and the pointer resting on a frame in it. Nothing
- * heard is held up, so the browser scrolls without waiting for it. Says how to stop watching.
+ * scrolls up pressed for it (`keyScrollsUp`), a finger moving on it (`panned`), the main pointer
+ * button held down on it, each counted a while after (`USER_MOVE_MS`), and the pointer resting on
+ * a frame in it. Nothing heard is held up, so the browser scrolls without waiting for it. Says how
+ * to stop watching.
  */
 function watchHand(element: HTMLElement, hand: Hand): () => void {
     const lasts = () => {
@@ -242,8 +248,12 @@ function watchHand(element: HTMLElement, hand: Hand): () => void {
             lasts();
         }
     };
+    const finger = () => {
+        Object.assign(hand, panned(hand, performance.now()));
+    };
     const heard: Heard[] = [
         [element, "wheel", wheel],
+        [element, "touchmove", finger],
         [document, "keydown", key],
         ...buttonHeard(element, hand, lasts),
         ...framesHeard(element, hand),
