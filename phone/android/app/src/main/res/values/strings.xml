@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Swarmed</string>
+    <string name="no_host_heading">No host is paired</string>
+    <string name="no_host_body">This build of the phone app cannot pair with a host yet.</string>
+</resources>

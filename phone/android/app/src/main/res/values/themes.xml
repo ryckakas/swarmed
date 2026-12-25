@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What Android draws before the app does: its background, so that nothing flashes. -->
+    <style name="Theme.Swarmed" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dusk</item>
+    </style>
+</resources>

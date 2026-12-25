@@ -35,3 +35,32 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+
+  # The phone app: its libraries, Gradle's plugins and Gradle itself, all in one pull request.
+  # Dependabot renews Gradle's own checksum, but cannot renew those of the libraries and plugins
+  # (dependabot-core#1996), so that pull request fails until `pnpm phone:checksums` has run on its
+  # branch: once a month, not once for each library.
+  - package-ecosystem: gradle
+    directory: /phone/android
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      gradle:
+        patterns:
+          - "*"
+    ignore:
+      # Kotlin waits for CodeQL, which reads each new version only some time after its release:
+      # patch versions come from here, any other is moved by hand. The compiler's libraries, then
+      # its plugins; kotlinx, which has versions of its own, is neither.
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Each alpha of detekt 2.0 is built for one version of Kotlin, so it is moved by hand,
+      # together with Kotlin.
+      - dependency-name: "dev.detekt*"
+      # The Android that Robolectric runs the tests on. Each Robolectric asks for one by its exact
+      # version, which is not the newest: when Robolectric moves, this is set by hand to match.
+      - dependency-name: "org.robolectric:android-all-instrumented"

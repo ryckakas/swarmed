@@ -1,0 +1,21 @@
+# On top of detekt's own defaults. Any finding fails the build, whatever its rule.
+
+config:
+  # A rule or an option that detekt does not know is a mistake here, not a remark.
+  warningsAsErrors: true
+
+complexity:
+  # The bar of the rest of the repository: complexity 15, nesting 3.
+  CyclomaticComplexMethod:
+    allowedComplexity: 15
+  CognitiveComplexMethod:
+    active: true
+    allowedComplexity: 15
+  NestedBlockDepth:
+    allowedDepth: 3
+
+naming:
+  FunctionNaming:
+    # Compose names a function that draws something like a class, `NoHostScreen`, and its own lint
+    # checks ask for it.
+    ignoreAnnotated: ['Composable']

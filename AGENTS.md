@@ -20,6 +20,7 @@ alone does not tell you.
 | handle a secret, a file path, a terminal, usage figures, or anything an agent, a web page, a branch or GitHub wrote | [Secrets, what is the user's alone, and untrusted content](docs/development/secrets-and-untrusted-content.md) |
 | change what Swarmed does with git, `gh`, hooks or pull requests | [Git, GitHub and publishing](docs/development/git-and-github.md) |
 | touch `ui/` | [The UI](docs/development/ui.md) |
+| touch the phone app, in `phone/` or anywhere else | [The phone app](docs/development/phone.md) |
 | meet a failing lint, add a dependency, or edit a workflow | [Lints, dependencies and CI](docs/development/lints-and-ci.md) |
 | make a release | [Releasing](RELEASING.md) |
 

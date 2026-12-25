@@ -1,0 +1,32 @@
+[versions]
+android-gradle-plugin = "9.5.3"
+# The newest Kotlin that CodeQL reads: a newer one leaves the app unscanned.
+kotlin = "2.4.21"
+# Each alpha is built for one Kotlin; this one for 2.4.
+detekt = "2.0.0-alpha.7"
+ktlint = "1.8.0"
+
+activity-compose = "1.13.1"
+compose-bom = "2026.12.00"
+
+junit = "4.13.2"
+robolectric = "4.18.1"
+# The Android that Robolectric runs the tests on, in the form it asks for: each Robolectric names
+# its own, so the two move together.
+robolectric-android = "16-robolectric-13921718-2-i7"
+
+[libraries]
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+junit = { module = "junit:junit", version.ref = "junit" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-android = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectric-android" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "android-gradle-plugin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

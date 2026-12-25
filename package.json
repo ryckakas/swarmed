@@ -15,7 +15,11 @@
         "app": "cargo build -p swarmed-dictation && tauri dev",
         "app:build": "scripts/app-bundle.sh --bundles app",
         "app:install": "scripts/app-bundle.sh --bundles app && ditto target/release/bundle/macos/Swarmed.app /Applications/Swarmed.app",
-        "app:dmg": "scripts/app-bundle.sh --bundles dmg"
+        "app:dmg": "scripts/app-bundle.sh --bundles dmg",
+        "phone:build": "phone/gradle.sh :app:assembleDebug",
+        "phone:check": "phone/gradle.sh check --continue",
+        "phone:format": "phone/gradle.sh ktlintFormat",
+        "phone:checksums": "phone/renew-checksums.sh"
     },
     "dependencies": {
         "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.0",
