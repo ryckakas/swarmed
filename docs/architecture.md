@@ -206,8 +206,8 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   the files it builds: a SHA-256 over all their names and contents (`ui/src/fingerprint.ts`). The
   app and the command each embed it with the rest of `ui/dist`, so both say the same value for the
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
-  embeds it and again at each read. The server reads it once, as it starts listening
-  (`Assets::fingerprint`), and `GET /api` says it as `ui`.
+  embeds it. The server reads it once, as it starts listening (`Assets::fingerprint`), and
+  `GET /api` says it as `ui`.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.

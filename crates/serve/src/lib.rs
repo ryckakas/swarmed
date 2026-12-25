@@ -99,8 +99,7 @@ pub trait Assets: Send + Sync {
     /// for the same `ui/dist` in the app and in `swarmed serve`, and another once any file of it
     /// changed. The build works it out (`ui/src/fingerprint.ts`) and leaves it beside the files,
     /// since the files as [`Assets::get`] returns them cannot tell: Tauri rewrites the root page
-    /// as it embeds it and puts new nonces into it at every read, so the app would never agree
-    /// with `swarmed serve`, nor with itself.
+    /// as it embeds it, so the app would never agree with `swarmed serve`.
     ///
     /// Anything else in that file's place is none: a build without the UI has no such file, and
     /// the app then answers with its root page.
