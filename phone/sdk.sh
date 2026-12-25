@@ -10,8 +10,10 @@
 sdk=""
 properties="$(dirname "${BASH_SOURCE[0]}")/android/local.properties"
 if [ -f "${properties}" ]; then
-    # Android Studio writes a backslash before some characters, such as a colon.
-    sdk="$(sed -n 's/^sdk\.dir=//p' "${properties}" | sed 's/\\\(.\)/\1/g')"
+    # Gradle also takes spaces around the =, a colon, or a space alone. Android Studio writes a
+    # backslash before some characters, such as a colon.
+    sdk="$(sed -nE 's/^[[:space:]]*sdk\.dir([[:space:]]*[=:]|[[:space:]])[[:space:]]*//p' \
+        "${properties}" | sed 's/\\\(.\)/\1/g')"
 fi
 sdk="${sdk:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}"
 

@@ -20,6 +20,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 app=dev.kauneckas.swarmed
 entry="Swarmed phone app signing key"
 key="${SWARMED_PHONE_KEY:-${HOME}/.android/swarmed-phone.p12}"
+unsigned="${here}/android/app/build/outputs/apk/release/app-release-unsigned.apk"
 keychain=()
 if [ -n "${SWARMED_PHONE_KEYCHAIN:-}" ]; then
     keychain=("${SWARMED_PHONE_KEYCHAIN}")
@@ -31,6 +32,9 @@ fail() {
     echo "FAIL: $*" >&2
     exit 1
 }
+
+# Ctrl-C ends the program that runs, which would then be reported as having failed.
+trap 'exit 130' INT
 
 # Only with -w does this read the password, and only then macOS asks. The + is for macOS's own bash,
 # to which an empty array is an unset one.
@@ -53,32 +57,45 @@ state_of() {
     done
 }
 
-# Property $2 of device $1, or nothing if it does not answer. Every call names the device, so an
-# ANDROID_SERIAL in the environment changes nothing.
-property() {
-    "${adb}" -s "$1" shell getprop "$2" </dev/null 2>/dev/null | tr -d '\r' || true
-}
-
-# By more than the serial, since an emulator connected over TCP has an address there, as a phone on
-# Wi-Fi does. Which of the two properties an emulator has depends on its Android: 17 has both.
-is_emulator() {
-    [[ "$1" == emulator-* ]] ||
-        [ "$(property "$1" ro.kernel.qemu)" = 1 ] || [ "$(property "$1" ro.boot.qemu)" = 1 ]
+# Sets model and emulator (yes or no) to what device $1 says of itself. Every call names the device,
+# so an ANDROID_SERIAL in the environment changes nothing.
+#
+# The serial does not tell an emulator from a phone: connected over TCP it has an address there, as a
+# phone on Wi-Fi does. Which of the two properties it has depends on its Android: 17 has both. The
+# model comes last, so that once it is there, so is the answer about the emulator. Without a model,
+# the device did not say what it is.
+ask_device() {
+    local answer kernel="" boot=""
+    answer="$("${adb}" -s "$1" shell \
+        "getprop ro.kernel.qemu; getprop ro.boot.qemu; getprop ro.product.model" \
+        </dev/null 2>/dev/null | tr -d '\r' || true)"
+    model=""
+    { read -r kernel && read -r boot && read -r model; } <<<"${answer}" || true
+    emulator=no
+    if [[ "$1" == emulator-* ]] || [ "${kernel}" = 1 ] || [ "${boot}" = 1 ]; then
+        emulator=yes
+    fi
 }
 
 # Device $1 in state $2, as a line for people.
 describe() {
-    local model state="$2"
-    model="$(property "$1" ro.product.model)"
-    if is_emulator "$1"; then
-        model="${model:+${model}, }an emulator"
+    local what state="$2"
+    ask_device "$1"
+    what="${model}"
+    if [ "${emulator}" = yes ]; then
+        what="${model:+${model}, }an emulator"
     fi
     case "${state}" in
-    device) state="ready" ;;
+    device)
+        state="ready"
+        if [ -z "${what}" ]; then
+            state="does not say what it is, so it may be an emulator"
+        fi
+        ;;
     unauthorized) state="has not allowed this Mac yet: unlock it and answer its question" ;;
     offline) state="does not answer: unplug it and plug it in again, or reconnect it over Wi-Fi" ;;
     esac
-    echo "    $1${model:+ (${model})}: ${state}"
+    echo "    $1${what:+ (${what})}: ${state}"
 }
 
 # Sets serial to the device given or, without one, to the only one there is. That has to be a phone:
@@ -98,8 +115,11 @@ choose_device() {
     else
         serial="${found%%$'\t'*}"
         # The whole list is this one line, so nothing else is connected.
-        if [ "${found}" = "${serial}"$'\t'device ] && ! is_emulator "${serial}"; then
-            return
+        if [ "${found}" = "${serial}"$'\t'device ]; then
+            ask_device "${serial}"
+            if [ -n "${model}" ] && [ "${emulator}" = no ]; then
+                return
+            fi
         fi
         problem="it is not clear which device to install on: only a phone that is ready, with nothing else connected, is taken by itself."
     fi
@@ -126,17 +146,17 @@ say_settings() {
 
 # Writes the signed app to ${work}/app.apk.
 sign() {
-    local ended
+    local ended words
     set +e
     find_password -w </dev/null 2>"${work}/security" |
         "${apksigner}" sign --ks "${key}" --ks-pass stdin \
-            --in "${here}/android/app/build/outputs/apk/release/app-release-unsigned.apk" \
-            --out "${work}/app.apk" >/dev/null 2>"${work}/apksigner"
+            --in "${unsigned}" --out "${work}/app.apk" >/dev/null 2>"${work}/apksigner"
     ended=("${PIPESTATUS[@]}")
     set -e
     # 141 is a password handed out to an apksigner that had ended already: then that is what failed.
     if [ "${ended[0]}" -ne 0 ] && [ "${ended[0]}" -ne 141 ]; then
-        fail "macOS did not hand out the key's password, so nothing is signed or installed. It asks in a window: run this where you can see one, and press Allow. Its own words: $(cat "${work}/security")"
+        words="$(cat "${work}/security")"
+        fail "macOS did not hand out the key's password, so nothing is signed or installed. It asks in a window: run this where you can see one, and press Allow.${words:+ Its own words: ${words}}"
     fi
     # Without the lines that only say where in apksigner's code it happened.
     grep -vE '^[[:space:]]*(at |\.\.\. )' "${work}/apksigner" >&2 || true
@@ -145,19 +165,21 @@ sign() {
     fi
 }
 
+# Nothing if the phone does not name it.
 installed_version() {
     "${adb}" -s "${serial}" shell dumpsys package "${app}" </dev/null | tr -d '\r' |
-        awk -F = '/^ *versionName=/ && !seen { print $2; seen = 1 }'
+        awk -F = '/^ *versionName=/ && !seen { print $2; seen = 1 }' || true
 }
 
 install_app() {
-    local said
+    local said version
     if said="$("${adb}" -s "${serial}" install -r "${work}/app.apk" 2>&1)"; then
         return
     fi
     case "${said}" in
     *INSTALL_FAILED_VERSION_DOWNGRADE*)
-        fail "${name} has a newer version of the app than this checkout: $(installed_version). Bring the checkout up to date and run this again. ${keep}"
+        version="$(installed_version)"
+        fail "${name} has a newer version of the app${version:+, ${version},} than this checkout. Bring the checkout up to date and run this again. ${keep}"
         ;;
     *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
         fail "the app on ${name} is signed with another key than ${key}, and takes updates only from its own. ${keep}"
@@ -178,11 +200,13 @@ fi
 [ -f "${key}" ] ||
     fail "the signing key is not in ${key}. ${guide} says how to make it, or put its copy back."
 find_password >/dev/null 2>&1 ||
-    fail "the signing key's password is not in the keychain, as \"${entry}\". ${guide} says how to store it."
+    fail "the signing key's password is not in ${SWARMED_PHONE_KEYCHAIN:-the keychain}, as \"${entry}\". ${guide} says how to store it."
 
 # shellcheck source=phone/sdk.sh
 source "${here}/sdk.sh"
 build_tools="$(sed -n 's/^ *buildToolsVersion = "\(.*\)"$/\1/p' "${here}/android/app/build.gradle.kts")"
+[ -n "${build_tools}" ] ||
+    fail "no buildToolsVersion = \"...\" was found in phone/android/app/build.gradle.kts, which says whose apksigner to take"
 adb="${sdk}/platform-tools/adb"
 apksigner="${sdk}/build-tools/${build_tools}/apksigner"
 [ -x "${adb}" ] ||
@@ -191,11 +215,15 @@ apksigner="${sdk}/build-tools/${build_tools}/apksigner"
     fail "there is no apksigner ${build_tools} in ${sdk}. Install it: sdkmanager \"build-tools;${build_tools}\""
 
 choose_device "$@"
-model="$(property "${serial}" ro.product.model)"
+ask_device "${serial}"
 name="${model:-a device} (${serial})"
 echo "Building the phone app for ${name}."
 say_settings
+# So that only what this build makes is signed.
+rm -f "${unsigned}"
 "${here}/gradle.sh" :app:assembleRelease
+[ -f "${unsigned}" ] ||
+    fail "the build did not make ${unsigned}, so nothing is signed"
 
 [ "$(state_of "${serial}")" = device ] ||
     fail "${name} is not connected any more, so nothing is signed. Connect it and run this again."
@@ -204,7 +232,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
 say_settings
-echo "macOS now asks for the signing key's password. Press Allow, not Always Allow: after that, any program could sign with the key unasked."
+echo "macOS now asks for the signing key's password, which goes to ${apksigner}. Press Allow, not Always Allow: after that, any program could sign with the key unasked."
 sign
+echo "Installing it on ${name}. If the phone asks, answer on its screen."
 install_app
-echo "OK: version $(installed_version) is on ${name}"
+version="$(installed_version)"
+echo "OK: ${version:+version }${version:-the app} is on ${name}"
