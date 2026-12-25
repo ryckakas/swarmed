@@ -644,6 +644,22 @@ fn a_stranger_stays_unknown_while_a_code_waits() {
 }
 
 #[test]
+fn a_stranger_stays_unknown_while_a_pairing_that_has_ended_is_still_known() {
+    for (begun, begin) in WAITING {
+        for (what, ending, ..) in endings() {
+            let host = host();
+            let pairing = begin(&host);
+            ending(&host, &pairing);
+            let what = format!("{begun}, then {what}");
+            assert_eq!(host.caller(&STRANGER), PhoneCaller::Unknown, "{what}");
+            // So that is not because its time is over.
+            let of_code = host.caller(&code_key(&pairing));
+            assert_eq!(of_code, PhoneCaller::Code, "{what}");
+        }
+    }
+}
+
+#[test]
 fn a_front_end_hears_what_is_in_the_way_and_the_codes_time_begins_once_a_relay_answers() {
     let host = host();
     let other = core_on(&host.fx);

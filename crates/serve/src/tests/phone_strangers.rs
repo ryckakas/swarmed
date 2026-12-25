@@ -70,10 +70,9 @@ async fn counted(key: SecretKey, relay: &Relay) -> (Endpoint, Heard) {
     (opened(caller).await, heard)
 }
 
-/// A paired phone is reached directly at such an address, so the count sees a packet when there is
-/// one.
+/// The paired phone shows that the count works.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stranger_never_becomes_a_connection_and_no_packet_goes_to_its_address() {
+async fn a_stranger_is_refused_before_there_is_a_connection() {
     let key = PhoneKey::generate();
     let (host, relay, _) = paired(&key).await;
     let _up = host.up(limited(&relay.map, no_checks())).await;

@@ -438,6 +438,10 @@ async fn a_phone_pairs_with_a_code_a_number_and_a_yes_and_then_gets_in() {
         panic!("not paired: {now:?}");
     };
     assert!(pairs.host.seen(device.id));
+    // The yes was for that phone alone.
+    let stranger = phone(&PhoneKey::generate());
+    let reached = stranger.reach(pairs.shown.read().host()).await;
+    assert_eq!(reached.err(), Some(REFUSED));
 }
 
 /// What ends a pairing whose user is asked, and what its phone hears.
@@ -453,17 +457,24 @@ const ENDINGS: [PairingEnd; 3] = [
     ("another code", Pairs::shows_another, PairError::Ended),
 ];
 
-/// With nobody paired, the way in would be shut by then but for the time a pairing stays known.
+/// With nobody paired, the way in would be shut by then but for the time a pairing stays known. That
+/// is for its phone alone: a stranger is refused before the end and after it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_nobody_said_yes_to_hears_why_and_is_not_in() {
+async fn a_phone_nobody_said_yes_to_hears_why_and_is_not_in_and_no_stranger_is_either() {
     for (what, end, told_why) in ENDINGS {
         let mut pairs = pairs().await;
-        let app = phone(&PhoneKey::generate());
+        let (app, stranger) = (phone(&PhoneKey::generate()), phone(&PhoneKey::generate()));
         let pairing = pairs.asked_by(&app).await;
         let host = pairs.shown.read().host().clone();
+        let reached = stranger.reach(&host).await;
+        assert_eq!(reached.err(), Some(REFUSED), "before {what}");
+
         end(&mut pairs);
         assert_eq!(told(&pairing).await, Err(told_why), "{what}");
         assert!(pairs.nobody_is_paired(), "{what}");
+        let reached = stranger.reach(&host).await;
+        assert_eq!(reached.err(), Some(REFUSED), "after {what}");
+        // It is open still, or this one would be refused too.
         let reached = app.reach(&host).await;
         assert_eq!(reached.err(), Some(ReachError::TryAgain), "{what}");
     }
