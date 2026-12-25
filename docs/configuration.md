@@ -1786,10 +1786,10 @@ A narrow paired browser shows screens made for a phone in place of the window: o
 wide, or any phone, however it is held. They come with the page, and nothing is installed.
 
 - **Waiting** is where they open: a card for each session that needs an answer, then those that
-  stopped with an error, then the replies you have not read. The number on its tab says how many need
-  an answer. Snoozed sessions are left out until they wake.
-  - **A card** shows what the agent asks, and takes the answer: a permission, its questions, or a new
-    site for the task's browser. A plan is read and approved in its conversation, where the card
+  stopped with an error, then the replies you have not read. The number on its tab says how many
+  need an answer. Snoozed sessions are left out until they wake.
+  - **A card** shows what the agent asks, and takes the answer: a permission, its questions, or a
+    new site for the task's browser. A plan is read and approved in its conversation, where the card
     leads, and an interactive helper is answered in its terminal. A card of a session that failed
     says how it stopped. Press a card's title to open the conversation.
   - **Nothing on the list moves by itself while it is open.** An answered card keeps its place and
@@ -1811,8 +1811,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   conversation, whichever others you went on to from it. From the list it leaves the page.
 
 What the phone screens do not have yet is in the full window, at any width: **Open the full
-window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of its
-sidebar, leads back. The browser keeps that choice until you change it.
+window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of
+its sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
 
