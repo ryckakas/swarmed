@@ -12,3 +12,15 @@ export const Touch = createContext(false);
 export function useTouch(): boolean {
     return useContext(Touch);
 }
+
+/**
+ * Whether something lies over what is drawn, which stays as it was left under it: the open
+ * conversation over the tabs of the phone screens, or a sheet over all of them. What takes no press
+ * in its first moment has another first moment once that is gone (`SafePresses`).
+ */
+export const Covered = createContext(false);
+
+/** See {@link Covered}. */
+export function useCovered(): boolean {
+    return useContext(Covered);
+}

@@ -5,7 +5,7 @@ import { ConfigProposal } from "./ConfigProposal";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { SiteAsked } from "./SiteAsked";
-import { useTouch } from "./touch";
+import { useCovered, useTouch } from "./touch";
 
 interface Props {
     item: RequestItem;
@@ -69,15 +69,22 @@ function Drawn({ item, sessionId }: Props) {
 /**
  * Stops the presses that were not meant for what it holds (`pressMeant`): a request comes by
  * itself, or takes the place of the one just answered, and may do so under a finger that is
- * already on its way down to something else. Its key is the request's, so each starts anew.
+ * already on its way down to something else. Its key is the request's, so each starts anew. So does
+ * one that was drawn all along, each time what lay over it is gone (`Covered`): a conversation that
+ * closes by itself bares the list under a finger on its way to the conversation's own buttons.
  * Nothing is disabled meanwhile, which would redraw the buttons a moment later: they only fade
  * in (`touch.css`).
  */
 export function SafePresses({ children }: { children: ReactNode }) {
     const since = useRef(Number.POSITIVE_INFINITY);
     const fingers = useRef<Finger[]>([]);
+    const covered = useCovered();
+    // In the very commit that puts it within reach again, before a press can land on it.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: starts again as this changes.
     useLayoutEffect(() => {
         since.current = performance.now();
+    }, [covered]);
+    useLayoutEffect(() => {
         // Heard on the whole page: a finger is lifted wherever it has gone since.
         const up = (event: PointerEvent) => {
             fingers.current = lifted(fingers.current, event.pointerId, event.timeStamp);
