@@ -8,8 +8,8 @@ use tokio::task::JoinSet;
 use tokio::time::{Duration, sleep, timeout};
 
 use super::{
-    APP, PATIENCE, Relay, call, closed_with, endpoint_on, found_at, hello, reaches, relay, welcome,
-    welcomes,
+    APP, PATIENCE, Relay, call, closed_with, endpoint_on, found_at, framed, hello, reaches, relay,
+    welcome, welcomes,
 };
 use crate::call::Limits;
 use crate::{
@@ -207,6 +207,11 @@ async fn refuses_all(endpoint: &Endpoint) {
 /// packet, the second now and then looks like another call, which nobody goes through with. So
 /// this takes calls side by side, as the real host does.
 async fn connection(endpoint: &Endpoint) -> Connection {
+    let connection = timeout(PATIENCE, first_through(endpoint)).await;
+    connection.expect("the phone calls")
+}
+
+async fn first_through(endpoint: &Endpoint) -> Connection {
     let mut handshakes = JoinSet::new();
     loop {
         tokio::select! {
@@ -374,7 +379,6 @@ async fn a_pairing_that_ends_after_the_number_says_why() {
         (PairingWord::Expired, PairError::Unanswered),
         (PairingWord::Refused, PairError::Refused),
         (PairingWord::Ended, PairError::Ended),
-        (PairingWord::TryAgain, PairError::TryAgain),
     ];
     let world = world().await;
     for (word, ending) in endings {
@@ -503,6 +507,22 @@ async fn a_connection_lost_while_the_user_is_asked_is_made_again() {
     assert_eq!(answered(&pairing).await, Ok(()));
 }
 
+/// The host still asks its user, whose yes would otherwise pair a phone that has given up.
+#[tokio::test]
+async fn a_host_that_cannot_say_while_its_user_is_asked_is_called_again() {
+    let world = world().await;
+    let of_a_later_version = br#"{"pairing":"wait","seconds":5}"#;
+    for word in [&br#"{"pairing":"try_again"}"#[..], of_a_later_version] {
+        let (pairing, mut shown) = world.asked().await;
+        let said = shown.asked.to_phone.write_all(&framed(word)).await;
+        said.expect("the word");
+        // It says so to the next call too, and then has its store back.
+        let _still = world.says(&[PairingWord::TryAgain]).await;
+        let _last = world.says(&[number(NUMBER), PairingWord::Paired]).await;
+        assert_eq!(answered(&pairing).await, Ok(()));
+    }
+}
+
 #[tokio::test]
 async fn a_phone_that_missed_the_answer_learns_it_as_it_calls_again() {
     let world = world().await;
@@ -601,7 +621,8 @@ async fn nobody_is_waited_for_without_end() {
         yes: Duration::from_millis(1500),
         ..limits()
     };
-    let (silent, gone) = tokio::join!(world_with(quick), world_with(quick));
+    let (silent, gone, cannot_say) =
+        tokio::join!(world_with(quick), world_with(quick), world_with(quick));
     let (waits, _shown) = silent.asked().await;
     assert_eq!(
         answered(&waits).await,
@@ -615,6 +636,11 @@ async fn nobody_is_waited_for_without_end() {
         Err(PairError::NotReached(Unreached::NoAnswer)),
         "nobody takes the phone's calls any more"
     );
+    let (waits, mut shown) = cannot_say.asked().await;
+    let try_again = [PairingWord::TryAgain];
+    shown.asked.says(&try_again[0]).await;
+    let answer = answered_by(&waits, cannot_say.says_each_time(&try_again)).await;
+    assert_eq!(answer, Err(PairError::TryAgain));
 }
 
 #[tokio::test]

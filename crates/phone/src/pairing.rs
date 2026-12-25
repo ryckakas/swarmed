@@ -4,14 +4,16 @@
 //!   already: nobody is asked, the code stays usable, and the phone goes by the code's relays from
 //!   then on. So the app has nothing to say about whether it was paired before.
 //! - **Refused, or told that it is not paired, it claims the code.** The code holds the seed of a
-//!   key, which the host lets in as long as the code waits. With it the phone says what it is called
-//!   and which key is its own. That key gets an endpoint of its own, which closes right after.
+//!   key, which the host lets in as long as the code waits. With it the phone says what it is
+//!   called and which key is its own. That key gets an endpoint of its own, which closes right
+//!   after.
 //! - **Then it calls with its own key again,** which proves that it has it. The host says a number,
 //!   and both show it while the user is asked.
 //! - **A claim that gets no reply may have arrived,** so the phone calls with its own key all the
 //!   same. Claiming a code twice with one key does no harm: the host gives the same answer.
 //! - **A connection lost while the user is asked is made again,** until the time is over. If the
-//!   host welcomes the phone then, the user has said yes.
+//!   host welcomes the phone then, the user has said yes. A host that says "try again" meanwhile,
+//!   or a word this version does not know, is called again too: it may still be asking.
 //! - **"Not paired" never comes out of here.** The app forgets all it holds of a host at these
 //!   words, while a phone that was revoked is just about to be let in again, with the same key.
 
@@ -36,9 +38,9 @@ const NAME_LENGTH: usize = 60;
 
 /// How often in a row a host has to refuse a phone that waits for the yes before that counts.
 ///
-/// It also refuses while it has no room, and for about 3 seconds as it quits. Another Swarmed on its
-/// data may then take over, which knows the pairing. With the pause between two calls, this many
-/// are at least 10 seconds.
+/// It also refuses while it has no room, and for about 3 seconds as it quits. Another Swarmed on
+/// its data may then take over, which knows the pairing. With the pause between two calls, this
+/// many are at least 10 seconds.
 const REFUSALS: u32 = 10;
 
 /// A pairing code, as the phone scanned it or its user pasted it.
@@ -115,7 +117,9 @@ pub enum PairError {
     /// [`Unreached::Refused`], which is [`PairError::NotKnown`] here.
     #[error("the host was not reached")]
     NotReached(Unreached),
-    /// The host answered and cannot say now, or said something this version does not know.
+    /// The host answered and cannot say now, or said something this version does not know. After
+    /// the number was shown, the phone calls again by itself, and this is only how it stood once
+    /// the time was over.
     #[error("the host cannot answer now")]
     TryAgain,
     /// The app itself ended it: it called again with the same [`Phone`], or closed it.
@@ -348,17 +352,21 @@ impl Waiting {
         answered.unwrap_or(Err(unreached))
     }
 
-    /// Waits for the word that ends the pairing, and calls again as often as the connection is
-    /// lost. Why there is none at the moment stands in `unreached`, for when the time is over.
+    /// Waits for the word that ends the pairing, and calls again as often as the connection is lost
+    /// or the host cannot say. Why the phone does not wait on a connection at the moment stands in
+    /// `unreached`, for when the time is over.
     async fn wait(&self, mut call: Call, unreached: &mut PairError) -> Result<(), PairError> {
         loop {
-            call = match call.word().await {
+            *unreached = match call.word().await.map(|word| answer(&word)) {
+                // The host may still be asking its user, whose yes would pair the phone.
+                Ok(Err(PairError::TryAgain)) => PairError::TryAgain,
                 // The connection ends as `call` goes, which tells the host that its word arrived.
-                Ok(word) => return answer(&word),
-                Err(_lost) => match self.call_again(unreached).await? {
-                    Some(again) => again,
-                    None => return Ok(()),
-                },
+                Ok(answer) => return answer,
+                Err(_lost) => PairError::NotReached(Unreached::NoAnswer),
+            };
+            call = match self.call_again(unreached).await? {
+                Some(again) => again,
+                None => return Ok(()),
             };
             *unreached = PairError::NotReached(Unreached::Silent);
         }
@@ -367,7 +375,6 @@ impl Waiting {
     /// The connection the phone waits on from now on, or none if it is paired by now.
     async fn call_again(&self, unreached: &mut PairError) -> Result<Option<Call>, PairError> {
         let mut refusals = 0;
-        *unreached = PairError::NotReached(Unreached::NoAnswer);
         loop {
             self.still_wanted()?;
             sleep(self.caller.limits.pause).await;
