@@ -22,6 +22,7 @@
 //! - **A phone pairs in two calls** (`pairing.rs`): with the key its code holds, and then with its
 //!   own. Neither gets in by them, and the endpoint is open for them also where no phone is paired:
 //!   while a code waits, and for two minutes after its end, so that the phone hears how it ended.
+//!   Those minutes let nobody else in, and with either switch off it closes at once all the same.
 //! - **The host speaks first** (`meeting.rs`), once the whole handshake is through and the caller
 //!   has proven its key: welcome, "not paired", or "try again" when that cannot be told.
 //!   `swarmed-protocol` has the words. A connection's early data is never looked at: it can be

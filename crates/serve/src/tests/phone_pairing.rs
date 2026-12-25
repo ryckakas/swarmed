@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, SecretKey};
-use swarmed_core::{PhonePairingStage, PhonePairingTimes};
+use swarmed_core::{PhoneConnection, PhonePairingStage, PhonePairingTimes};
 use swarmed_phone::{Code, Pair, PairError, Pairing, Phone, PhoneKey, ReachError};
 use swarmed_protocol::{
     ALPN, Answer, Claim, CloseCode, Hello, PairingCode, PairingWord, SPOKEN, frame,
@@ -225,6 +225,15 @@ impl Called {
             key: key.public(),
         };
         self.says(&claim.framed().expect("fits")).await;
+    }
+}
+
+/// Limits under which no caller's time is over before a test has given up: what ends or is free by
+/// then is so for another reason.
+fn no_end() -> Limits {
+    Limits {
+        meeting: PATIENCE * 2,
+        ..no_checks()
     }
 }
 
@@ -534,7 +543,7 @@ async fn a_revoked_phone_is_asked_for_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_claim_over_its_limit_is_refused_by_its_length_alone() {
-    let pairs = pairs().await;
+    let pairs = Pairs::on(world(), no_end()).await;
     let mut caller = pairs.called(pairs.shown.key()).await;
     caller.answers().await;
     let long = vec![b' '; frame::CLAIM + 1];
@@ -584,8 +593,7 @@ async fn a_phone_that_waits_for_the_yes_holds_no_place() {
     let two_places = Limits {
         shared: 2,
         refused: Duration::ZERO,
-        meeting: PATIENCE,
-        ..no_checks()
+        ..no_end()
     };
     let pairs = Pairs::on(host, two_places).await;
     let app = phone(&PhoneKey::generate());
@@ -617,6 +625,24 @@ async fn of_two_connections_that_wait_the_later_one_is_told() {
     assert_eq!(closed_with(&waiting[0].connection).await, CloseCode::Done);
     assert!(pairs.answers(true));
     assert_eq!(waiting[1].word().await, PairingWord::Paired);
+}
+
+/// The time a pairing stays known after its end keeps nothing open against the user's switches.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_waits_is_cut_off_as_soon_as_either_switch_is_off() {
+    for (access, app) in [(true, false), (false, true)] {
+        let pairs = pairs().await;
+        let key = PhoneKey::generate();
+        pairs.claimed_for(&key).await;
+        let mut asking = pairs.called(secret(&key)).await;
+        asking.answers().await;
+        let word = asking.word().await;
+        assert!(matches!(word, PairingWord::Number { .. }), "{word:?}");
+        pairs.host.set(access, app);
+        assert_eq!(closed_with(&asking.connection).await, CloseCode::Going);
+        let off = |now: &PhoneConnection| *now == PhoneConnection::Off;
+        pairs.host.stands(off).await;
+    }
 }
 
 /// As when the Swarmed that keeps house is started anew while the user is asked.
