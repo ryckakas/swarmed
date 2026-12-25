@@ -704,7 +704,7 @@ function ArtifactsButton({ events }: { events: AgentEvent[] }) {
  * What a session that has not said anything yet will work with: its model by the name its agent
  * gives it on the session's account, or as it is where that has none.
  */
-function Facts({ session, task }: { session: Session; task: Task }) {
+export function Facts({ session, task }: { session: Session; task: Task }) {
     const words = useWords();
     const swarm = useStore((state) => isSwarm(state.settings?.style));
     const agent = useAgents().find((one) => one.id === session.agent);

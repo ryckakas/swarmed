@@ -1,0 +1,95 @@
+import type { CSSProperties } from "react";
+import { api } from "../api";
+import type { Mark, Session } from "../api/types";
+import { HighlightWords } from "../components/Highlight";
+import { ProviderMark } from "../components/ProviderMark";
+import { RoleChip } from "../components/Role";
+import { StatusMark, useStatusParts } from "../components/StatusMark";
+import { DRAWN_DEPTH, hangsOff } from "../components/TreeParts";
+import { statusPartsSaid } from "../inBackground";
+import { agentName, iconForAgent } from "../providerIcons";
+import { clockTime } from "../rateLimit";
+import { wakeTime } from "../snooze";
+import { useStore } from "../store";
+import { useWords } from "../useWords";
+import { statusKind } from "../wording";
+
+interface Props {
+    session: Session;
+    /** How many steps it is set in, under the ones it works for. */
+    depth?: number;
+    /** The session it works for, where that one is not listed above it. */
+    elsewhere?: number | null;
+    /** Whether it is listed as snoozed, saying when it wakes. */
+    asleep?: boolean;
+}
+
+/**
+ * A session in a list of the phone's: its mark, its title, and under it in words what the sidebar
+ * leaves to a tooltip, which a finger never sees. All of the row is one button that opens it.
+ */
+export function SessionRow({ session, depth = 0, elsewhere = null, asleep = false }: Props) {
+    const words = useWords();
+    const open = useStore((state) => state.open);
+    // Asleep, it does not ask to be read, as the counts and the inbox have it.
+    const unread = session.unread && !asleep;
+    const said = statusPartsSaid(useStatusParts(session.status, unread, session.background));
+    const parent = depth > 0 ? session.parent : null;
+    return (
+        <button
+            type="button"
+            className="phone-row phone-session"
+            data-status={statusKind(session.status, unread)}
+            data-nested={depth > 0}
+            data-highlight={session.highlight ?? undefined}
+            style={{ "--depth": Math.min(depth, DRAWN_DEPTH) } as CSSProperties}
+            onClick={() => void open(api, session.id)}
+        >
+            {/* The words beside it say the same. */}
+            <span className="phone-row-mark" aria-hidden="true">
+                <StatusMark
+                    status={session.status}
+                    unread={unread}
+                    background={session.background}
+                    label={said}
+                />
+            </span>
+            <span className="phone-row-text">
+                <span className="phone-row-title">
+                    {session.title || words.untitled}
+                    <HighlightWords colour={session.highlight} />
+                </span>
+                <span className="phone-row-note">
+                    <span className="phone-status">{said}</span>
+                    {asleep && (
+                        <span>until {wakeTime(session.snoozed_until ?? 0, new Date())}</span>
+                    )}
+                    {session.continue_at !== null && (
+                        <span>goes on at {clockTime(session.continue_at, new Date())}</span>
+                    )}
+                    {elsewhere !== null && <span>{words.worksFor(elsewhere)}</span>}
+                    {session.mark && <MarkSaid mark={session.mark} />}
+                    {parent !== null && (
+                        <span className="unseen">{hangsOff(words, session, parent)}</span>
+                    )}
+                </span>
+            </span>
+            <RoleChip role={session.role} />
+            <ProviderMark icon={iconForAgent(session.agent)} label={agentName(session.agent)} />
+        </button>
+    );
+}
+
+/** The mark an agent put on its session: its colour, and its words if it has any. */
+function MarkSaid({ mark }: { mark: Mark }) {
+    return (
+        <span className={`session-mark mark-${mark.colour}`}>
+            <span className="session-mark-dot" aria-hidden="true" />
+            {mark.label === "" ? (
+                <span className="unseen">Marked {mark.colour}</span>
+            ) : (
+                <span className="session-mark-label">{mark.label}</span>
+            )}
+        </span>
+    );
+}

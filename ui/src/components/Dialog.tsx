@@ -8,6 +8,7 @@ import {
     useId,
     useRef,
 } from "react";
+import { useClosedByBack } from "../back";
 import { closesBeside, dialogStart } from "../dialogs";
 import { CloseIcon, IconButton } from "./IconButton";
 
@@ -95,12 +96,14 @@ function useModalDialog() {
  * and a footer with its buttons that stays put. It is modal, so the keyboard stays inside, and
  * Esc, the × and the footer's way out all close it unless it must stay open for an action's
  * result. A dialog opened from another is closed by Esc on its own, and the one under it stays.
+ * On the phone screens Back closes it as Esc does (`back.ts`).
  */
 export function Dialog(props: Props) {
     const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
     const dismissDisabled = busy && props.keepOpenWhileBusy === true;
     const dialog = useModalDialog();
     const titleId = useId();
+    useClosedByBack(dismissDisabled ? null : onClose);
     // A click that began inside, such as text selected past the edge, is no click beside it.
     const pressedBeside = useRef(false);
 

@@ -31,6 +31,7 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
+import { useTouch } from "./touch";
 
 interface Props {
     sessionId: number;
@@ -97,14 +98,17 @@ type Answering = ReturnType<typeof useAnswering>;
  * pane, where several sessions are on screen. Taken from the message box, a digit typed would
  * answer. One the user has just asked for themselves, by sending a command (`byCommand`), also
  * takes them from the message box it was sent from, as long as nothing new is typed there.
+ * Under a finger it takes none: there are no keys to choose with, and the on-screen keyboard
+ * would close under what is being typed.
  */
 function useKeysOnArrival(sessionId: number, byCommand: boolean) {
     const card = useRef<HTMLElement>(null);
+    const touch = useTouch();
     // biome-ignore lint/correctness/useExhaustiveDependencies: only as the question appears
     useEffect(() => {
         const focused = useStore.getState().selectedSessionId === sessionId;
         const free = byCommand ? focusIsIdle : focusIsFree;
-        if (focused && free(document.activeElement, document.body)) {
+        if (!touch && focused && free(document.activeElement, document.body)) {
             card.current?.focus();
         }
     }, []);
@@ -286,6 +290,7 @@ interface OptionsProps extends Part {
  */
 function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
     const { asking, setAsking, sent, send, take } = answering;
+    const touch = useTouch();
     const question = questions[asking.at];
     const picked = asking.picked[asking.at];
     if (!(question && picked)) {
@@ -293,7 +298,8 @@ function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
     }
     const rows = question.options.length;
     const onOwnKey = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (event.key === "Enter" && allAnswered(questions, asking)) {
+        // On an on-screen keyboard Enter is what closes it: the button sends, in full view then.
+        if (!touch && event.key === "Enter" && allAnswered(questions, asking)) {
             send(asking);
         } else if (event.key === "Enter" || event.key === "Escape") {
             card.current?.focus();
@@ -343,6 +349,7 @@ function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
                         value={picked.other}
                         placeholder="Something else…"
                         aria-label="An answer of your own"
+                        enterKeyHint={touch ? "done" : undefined}
                         onChange={(event) =>
                             setAsking(typeOwn(questions, asking, event.target.value))
                         }
