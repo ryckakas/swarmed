@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inTurn } from "./useAsked";
+import type { AgentEvent } from "../api/types";
+import { askedNow, inTurn } from "./useAsked";
 
 /** A read that ends when `end` is called, and notes in `started` that it was begun. */
 function read(started: string[], name: string) {
@@ -46,6 +47,23 @@ describe("inTurn", () => {
         other?.end();
         await expect(later).resolves.toBeUndefined();
         expect(started).toEqual(["one", "other"]);
+    });
+});
+
+describe("askedNow", () => {
+    const old: AgentEvent[] = [{ type: "text", text: "old" }];
+    const now: AgentEvent[] = [{ type: "text", text: "now" }];
+
+    it("goes by the last it had after a new link, until it is read again", () => {
+        expect(askedNow(undefined, false, undefined)).toEqual({ state: "reading" });
+        expect(askedNow(old, false, undefined)).toEqual({ state: "read", events: old });
+        expect(askedNow(undefined, false, old)).toEqual({ state: "read", events: old });
+        expect(askedNow(now, false, old)).toEqual({ state: "read", events: now });
+    });
+
+    it("says that a read failed, even where it had something before", () => {
+        expect(askedNow(undefined, true, undefined)).toEqual({ state: "failed" });
+        expect(askedNow(undefined, true, old)).toEqual({ state: "failed" });
     });
 });
 

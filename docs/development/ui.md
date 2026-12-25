@@ -72,7 +72,10 @@ all there is, at any width.
   card by then. It joins under "New".
 - **A card's body is the conversation's `Dock`**, given only what is answered on a card
   (`cardShows`); what a card does not have, it names. A new kind of request is put on one side or
-  the other there. Where a card's events come from is `useAsked`'s alone.
+  the other there. Where a card's events come from is `useAsked`'s alone: they are the few that
+  wait (`sessionEvents` with `waiting`), some 1.5 KB where a conversation can be megabytes. They are
+  kept in `asked` and never put into `events`, which would show a part of a conversation as all of
+  it. The core picks them by the rule of `isOpenRequest`: change both in one change.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,

@@ -25,23 +25,27 @@ export async function inTurn(read: () => Promise<void>, first: boolean): Promise
     }
 }
 
-/** What is known of a session's conversation, and the way to read it again once that failed. */
+/** What is known of what a session waits on, and the way to read it again once that failed. */
 export interface Asking {
     asked: Asked;
     readAgain(): void;
 }
 
 /**
- * What a card knows of session `sessionId`'s conversation, read `when` it says (`readsWhen`), and
+ * What a card knows of what session `sessionId` waits on, read `when` it says (`readsWhen`), and
  * nothing read for `null`. All that says where the events come from is in here.
  *
- * They are the store's, which keeps them in step once they are read and forgets them with each new
- * link to the host: until they are read again, the card goes by the last it had, so that a request
- * does not go and come under a finger. A new link also has it try again what could not be read.
+ * They are the few that say it, as a whole conversation is hundreds of times as large and a card
+ * shows none of the rest; or the conversation's, where that was opened. The store keeps either in
+ * step once it is read, and forgets both with each new link to the host: until they are read again,
+ * the card goes by the last it had, so that a request does not go and come under a finger. A new
+ * link also has it try again what could not be read.
  */
 export function useAsked(sessionId: number, when: "first" | "later" | null): Asking {
-    const stored = useStore((state) => (when === null ? undefined : state.events[sessionId]));
-    const followHistory = useStore((state) => state.followHistory);
+    const stored = useStore((state) =>
+        when === null ? undefined : (state.events[sessionId] ?? state.asked[sessionId]?.events),
+    );
+    const followAsked = useStore((state) => state.followAsked);
     const [failed, setFailed] = useState(false);
     const readAgain = useCallback(() => setFailed(false), []);
     const last = useRef<AgentEvent[] | undefined>(undefined);
@@ -54,7 +58,7 @@ export function useAsked(sessionId: number, when: "first" | "later" | null): Ask
             return;
         }
         let current = true;
-        inTurn(() => followHistory(api, sessionId), when === "first").catch(() => {
+        inTurn(() => followAsked(api, sessionId), when === "first").catch(() => {
             if (current) {
                 setFailed(true);
             }
@@ -62,7 +66,7 @@ export function useAsked(sessionId: number, when: "first" | "later" | null): Ask
         return () => {
             current = false;
         };
-    }, [missing, sessionId, when, followHistory]);
+    }, [missing, sessionId, when, followAsked]);
     useEffect(() => {
         const listening = api.onEventsLagged(readAgain);
         return () => void listening.then((stop) => stop());
@@ -70,7 +74,8 @@ export function useAsked(sessionId: number, when: "first" | "later" | null): Ask
     return { asked: askedNow(stored, failed, last.current), readAgain };
 }
 
-function askedNow(
+/** What is known of what a session waits on: `last`, until what was forgotten is read again. */
+export function askedNow(
     stored: AgentEvent[] | undefined,
     failed: boolean,
     last: AgentEvent[] | undefined,

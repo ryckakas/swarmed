@@ -2135,6 +2135,16 @@ describe("the mock's sites in the tasks' browsers", () => {
 describe("the mock's agent that asks by itself", () => {
     afterEach(() => vi.useRealTimers());
 
+    it("is read for only what waits, and for how one stopped, as the core has it", async () => {
+        const api = createMockApi();
+        const types = async (id: number) =>
+            (await api.sessionEvents(id, true)).events.map((event) => event.type);
+        expect(await types(1)).toEqual(["permission_request"]);
+        expect(await types(4)).toEqual(["exited"]);
+        expect(await types(3)).toEqual([]);
+        expect((await api.sessionEvents(1)).events.length).toBeGreaterThan(1);
+    });
+
     it("ends its turn, asks twice, and waits until both are answered", async () => {
         vi.useFakeTimers();
         const api = createMockApi();

@@ -4,7 +4,7 @@ import { CLAUDE } from "../claude";
 import { deepestFirst, descendantsOf, type KeptSession } from "../closing";
 import { EXPORT_ENDING } from "../exportFile";
 import { movedAmong, pinnedAmong, projectSibling } from "../ordering";
-import { openRequests } from "../pending";
+import { eventsWaiting, openRequests } from "../pending";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { asksToCompact } from "../statusline";
@@ -197,6 +197,7 @@ import type {
     SearchHit,
     Session,
     SessionEvent,
+    SessionHistory,
     SessionSetup,
     SessionStatus,
     Settings,
@@ -3669,6 +3670,20 @@ class MockAgent {
         return events;
     }
 
+    /**
+     * Session `id`'s history, or with `waiting` what of it the core picks: what the session waits
+     * on, and how its agent ended if it failed.
+     */
+    read(id: number, waiting: boolean): SessionHistory {
+        const upto = this.lastEventId;
+        if (!waiting) {
+            return { events: [...this.history(id)], upto };
+        }
+        const failed = this.configure(id, {}).status === "errored";
+        const events = eventsWaiting(this.history(id));
+        return { events: events.filter((event) => failed || event.type !== "exited"), upto };
+    }
+
     publish(sessionId: number, event: AgentEvent, status: SessionStatus | null) {
         this.history(sessionId).push(event);
         this.lastEventId += 1;
@@ -6724,7 +6739,7 @@ export function createMockApi(search = ""): Api {
         sessionFork: async (id, from, onAgent) => sampleFork(agent, tasks(), id, from, onAgent),
         sessionForkInto: async (id, projectName, taskName) =>
             sampleForkInto(agent, tasks(), id, projectName, taskName),
-        sessionEvents: async (id) => ({ events: [...agent.history(id)], upto: agent.lastEventId }),
+        sessionEvents: async (id, waiting) => agent.read(id, waiting ?? false),
         sessionSend: async (id, text, files, sessions, github, elements) =>
             agent.send(id, composed(id, text, { files, sessions, github, elements })),
         ...mentionsApi(() => agent.projects),

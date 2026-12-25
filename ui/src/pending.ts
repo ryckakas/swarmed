@@ -57,7 +57,11 @@ export function revisionsAfter(
  */
 export type RequestItem = Extract<Item, { kind: "permission" | "asked" | "proposal" | "site" }>;
 
-/** Whether an item of a transcript is a request that still waits for the user. */
+/**
+ * Whether an item of a transcript is a request that still waits for the user. The core picks what
+ * waits from a stored history by the same rule, over what `toItems` makes of it (`places` in
+ * `crates/core/src/sessions/waiting.rs`): change both in one change.
+ */
 export function isOpenRequest(item: Item): item is RequestItem {
     switch (item.kind) {
         case "permission":
@@ -80,6 +84,20 @@ export function isOpenRequest(item: Item): item is RequestItem {
  */
 export function openRequests(items: Item[]): RequestItem[] {
     return items.filter(isOpenRequest);
+}
+
+/**
+ * The few of a session's `events` that say what it waits on: those that opened a request which is
+ * still open, and the one its agent ended with, if no message was sent since. The core answers with
+ * the same for a session that failed (`sessionEvents` with `waiting`), and without the last for any
+ * other.
+ */
+export function eventsWaiting(events: AgentEvent[]): AgentEvent[] {
+    const open = new Set(openRequests(toItems(events)).map((item) => item.key));
+    const last = events.findLastIndex(
+        (one) => one.type === "exited" || one.type === "user_message",
+    );
+    return events.filter((one, at) => open.has(at) || (at === last && one.type === "exited"));
 }
 
 /** The answers half given in each session, by its id and then by the request they answer. */
