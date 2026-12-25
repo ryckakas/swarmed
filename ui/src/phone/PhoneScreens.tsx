@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import { LoadError, Splash } from "../App";
 import type { Session } from "../api/types";
 import { BackLayers, historyOf, Layers, useClosedByBack } from "../back";
-import { Touch } from "../components/touch";
+import { Covered, Touch, useCovered } from "../components/touch";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useAppearance } from "../useAppearance";
@@ -47,12 +47,14 @@ export function PhoneScreens({ always }: Props) {
                 <SheetRoomContext value={sheetRoom}>
                     <FullWindowOffered value={!always}>
                         <div className="phone" data-touch="" style={room}>
-                            <div className="phone-under" inert={sheets > 0}>
-                                <Top />
-                                {load === "loading" && <Splash />}
-                                {load === "ready" && <Stage />}
-                                {typeof load === "object" && <LoadError message={load.error} />}
-                            </div>
+                            <Covered value={sheets > 0}>
+                                <div className="phone-under" inert={sheets > 0}>
+                                    <Top />
+                                    {load === "loading" && <Splash />}
+                                    {load === "ready" && <Stage />}
+                                    {typeof load === "object" && <LoadError message={load.error} />}
+                                </div>
+                            </Covered>
                             <div ref={setInto} className="phone-sheets" />
                         </div>
                     </FullWindowOffered>
@@ -85,13 +87,16 @@ function Stage() {
     const session = useStore((state) => findSession(state.projects, state.selectedSessionId));
     // For the entries a page loaded again finds of layers that are not open in it.
     useLayoutEffect(() => pageLayers.settleSoon(), []);
+    const underSheet = useCovered();
     const covered = session !== undefined;
     return (
         <div className="phone-stage">
-            <div className="phone-home" data-covered={covered} inert={covered}>
-                <tab.Screen />
-                <TabBar shown={tab} />
-            </div>
+            <Covered value={underSheet || covered}>
+                <div className="phone-home" data-covered={covered} inert={covered}>
+                    <tab.Screen />
+                    <TabBar shown={tab} />
+                </div>
+            </Covered>
             {session && <OpenConversation session={session} />}
         </div>
     );

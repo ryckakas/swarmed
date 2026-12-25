@@ -209,6 +209,11 @@
     animation: request-settles 600ms ease-in;
 }
 
+/* Without one under what lies over it, it comes in again as that goes. */
+[data-touch] [inert] .request-safe {
+    animation: none;
+}
+
 @keyframes request-settles {
     from {
         opacity: 0.55;

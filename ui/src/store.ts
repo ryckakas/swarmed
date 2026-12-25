@@ -129,6 +129,7 @@ import {
     answerHeld,
     answersAfter,
     answersWaiting,
+    eventsWaiting,
     type HalfAnswers,
     type PlanRevision,
     revisionPending,
@@ -534,6 +535,12 @@ interface State {
      * It goes with the transcript.
      */
     historyUpto: Record<number, number>;
+    /**
+     * What sessions still wait on, of which a card says so without the conversation around it
+     * (`followAsked`): the events `eventsWaiting` picks, and how far their read went. A part of a
+     * history, it never passes for the whole one, and so stands apart from `events`.
+     */
+    asked: Record<number, SessionHistory>;
     /** Per task id, a count that goes up whenever its agents may have changed files. */
     edits: Record<number, number>;
     /**
@@ -671,6 +678,12 @@ interface State {
      * a pane keeps its place, any other takes the focused pane's.
      */
     open(api: Api, sessionId: number): Promise<void>;
+    /**
+     * Reads into `asked` what session `sessionId` still waits on, without opening it, so that it
+     * stays unread, and has it follow the session's events from then on. A read that fails is told
+     * to whoever asked alone.
+     */
+    followAsked(api: Api, sessionId: number): Promise<void>;
     /**
      * Opens a session beside the focused one, after it, and focuses it: in its place when
      * there is no room, and as `open` does when nothing is on screen.
@@ -1466,6 +1479,42 @@ export function withHeldEvent(
 }
 
 /**
+ * What a session waits on after a published event, unless its read held that already
+ * (`heldAlready`); the same as before if it changes nothing. `null` after a rewind, which counts by
+ * messages that are not in it: it has to be read again.
+ */
+function askedAfter(asked: SessionHistory | null, published: SessionEvent): SessionHistory | null {
+    if (asked === null || heldAlready({ [published.session_id]: asked.upto }, published)) {
+        return asked;
+    }
+    if (published.event.type === "rewound") {
+        return null;
+    }
+    const events = eventsWaiting([...asked.events, published.event]);
+    const same = events.length === asked.events.length;
+    return same && events.every((one, at) => one === asked.events[at])
+        ? asked
+        : { ...asked, events };
+}
+
+/** What each session waits on after a published event, of those a card asked for. */
+function withAsked(
+    asked: Record<number, SessionHistory>,
+    published: SessionEvent,
+): Record<number, SessionHistory> {
+    const id = published.session_id;
+    const held = asked[id];
+    if (held === undefined) {
+        return asked;
+    }
+    const after = askedAfter(held, published);
+    if (after === held) {
+        return asked;
+    }
+    return after === null ? without(asked, [id]) : { ...asked, [id]: after };
+}
+
+/**
  * A session's events with one more, if its transcript is open. A background action's run is
  * nothing said in the conversation: only its count, on the session's row, follows it.
  */
@@ -1795,6 +1844,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         ...leaving(state, sessionIds),
         events: without(state.events, sessionIds),
         historyUpto: without(state.historyUpto, sessionIds),
+        ...askedForgotten(state, sessionIds),
         subAgents: without(state.subAgents, sessionIds),
         turnBegan: without(state.turnBegan, sessionIds),
         turnTokens: withoutPlaces(state.turnTokens, sessionIds),
@@ -1919,6 +1969,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         ),
         // Put away, it cannot be written to; and its task can go while it is put away.
         ...withoutUnsent(state, [sessionId], []),
+        ...askedForgotten(state, [sessionId]),
         planRevisions: without(state.planRevisions, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
@@ -2723,6 +2774,64 @@ async function historyRead(api: Api, sessionId: number) {
     }
 }
 
+/** A read of what a session waits on that is under way. */
+interface AskedRead {
+    done: Promise<void>;
+    /** What was heard of the session since the read began, which its answer may not hold. */
+    heard: SessionEvent[];
+    /** Whether events were dropped since, so that `heard` is not all there was. */
+    lagged: boolean;
+}
+
+const askedReads = new Map<number, AskedRead>();
+
+/** Reads what session `sessionId` waits on, once however many ask, unless that is known. */
+function askedFollowed(api: Api, sessionId: number): Promise<void> {
+    if (useStore.getState().asked[sessionId]) {
+        return Promise.resolve();
+    }
+    const under = askedReads.get(sessionId);
+    if (under) {
+        return under.done;
+    }
+    const read: AskedRead = { done: Promise.resolve(), heard: [], lagged: false };
+    askedReads.set(sessionId, read);
+    read.done = askedTaken(api, sessionId, read).finally(() => {
+        // Gone meanwhile, the session may be back and being read anew.
+        if (askedReads.get(sessionId) === read) {
+            askedReads.delete(sessionId);
+        }
+    });
+    return read.done;
+}
+
+/** Reads what session `sessionId` waits on and keeps it, unless the session went meanwhile. */
+async function askedTaken(api: Api, sessionId: number, read: AskedRead) {
+    let asked: SessionHistory | null = null;
+    while (asked === null) {
+        read.heard = [];
+        read.lagged = false;
+        const answer = await api.sessionEvents(sessionId, true);
+        asked = read.lagged ? null : read.heard.reduce(askedAfter, answer as SessionHistory | null);
+    }
+    if (askedReads.get(sessionId) !== read) {
+        return;
+    }
+    const known = asked;
+    useStore.setState((state) => ({
+        asked: { ...state.asked, [sessionId]: known },
+        halfAnswers: answersWaiting(state.halfAnswers, sessionId, known.events),
+    }));
+}
+
+/** Forgets what sessions wait on: a session `ids` names is gone. */
+function askedForgotten(state: State, ids: number[]): Pick<State, "asked"> {
+    for (const id of ids) {
+        askedReads.delete(id);
+    }
+    return { asked: without(state.asked, ids) };
+}
+
 /** What showing one session at a time (`one`) changes: the focused one stays, any other leaves. */
 function onePaneShown(state: State, one: boolean): Partial<State> {
     if (!one) {
@@ -3083,6 +3192,7 @@ export const useStore = create<State>((set, get) => ({
     startFromPull: (project, link) => set((state) => startedFromPull(state, project, link)),
     events: {},
     historyUpto: {},
+    asked: {},
     subAgents: {},
     subView: null,
     openSub: async (api, sessionId, id) => {
@@ -3501,6 +3611,7 @@ export const useStore = create<State>((set, get) => ({
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
     open: (api, sessionId) => openedWith(api, sessionId, opened),
+    followAsked: askedFollowed,
     openBeside: (api, sessionId) => openedWith(api, sessionId, besideFocused),
     focusPane: (sessionId) => set((state) => paneFocused(state, sessionId)),
     toggleSplit: (api, next) => splitTurned(api, next),
@@ -3548,9 +3659,11 @@ export const useStore = create<State>((set, get) => ({
         if (reading) {
             heardWhileReading(reading, published.event);
         }
+        askedReads.get(published.session_id)?.heard.push(published);
         set((state) => ({
             ...withEventApplied(state, published),
             ...withHeard(state, published),
+            asked: withAsked(state.asked, published),
             planRevisions: revisionsAfter(
                 state.planRevisions,
                 state.events[published.session_id],
@@ -3558,7 +3671,7 @@ export const useStore = create<State>((set, get) => ({
             ),
             halfAnswers: answersAfter(
                 state.halfAnswers,
-                state.events[published.session_id],
+                state.events[published.session_id] ?? state.asked[published.session_id]?.events,
                 published,
             ),
             edits: countEdit(state, published),
@@ -4378,12 +4491,16 @@ function linkOpened(api: Api, opened: LinkOpened, keyboard: LinkKeyboard) {
  */
 function reloaded(api: Api) {
     const { panes, refresh } = useStore.getState();
+    for (const read of askedReads.values()) {
+        read.lagged = true;
+    }
     // A turn's end may be among what was missed, and with it the end of its running count.
     // The messages shown whole are kept by where they stood in the list read again, whose
     // places can differ: they fold again.
     useStore.setState({
         events: {},
         historyUpto: {},
+        asked: {},
         planRevisions: {},
         openMessages: {},
         accountUsages: null,

@@ -493,12 +493,19 @@ impl Core {
     /// left out and published later, so a front end that adds only what it hears above that id
     /// shows nothing twice.
     pub(crate) fn events_noticed(&self, id: i64) -> Result<SessionHistory> {
+        let upto = self.others_noticed()?;
+        let events = self.store().events_upto(id, upto)?;
+        Ok(SessionHistory { events, upto })
+    }
+
+    /// Passes on the events other processes stored, and says how far a read of a session's
+    /// events goes that starts now: the highest event id dealt with ([`Core::events_noticed`]).
+    pub(crate) fn others_noticed(&self) -> Result<i64> {
         let passing = lock(&self.elsewhere.passing);
         let (events, upto) = self.store().events_elsewhere()?;
         self.pass_on(events);
         drop(passing);
-        let events = self.store().events_upto(id, upto)?;
-        Ok(SessionHistory { events, upto })
+        Ok(upto)
     }
 
     /// Takes the house if the Swarmed that kept it has gone, for a front end that stays (the app

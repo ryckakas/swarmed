@@ -19,6 +19,7 @@ import type {
     PullFixes,
     Session,
     SessionEvent,
+    SessionHistory,
     SideAnswer,
     SideTurn,
     Style,
@@ -66,6 +67,8 @@ beforeEach(() => {
         projects: [],
         events: {},
         historyUpto: {},
+        asked: {},
+        halfAnswers: {},
         planRevisions: {},
         selectedSessionId: null,
         panes: [],
@@ -532,6 +535,204 @@ describe("open", () => {
         };
         await useStore.getState().open(api, 7);
         expect(useStore.getState().problem).toBe("Error: session 7 not found");
+    });
+});
+
+describe("followAsked", () => {
+    const request = (id: string, tool = "Bash"): AgentEvent => ({
+        type: "permission_request",
+        request_id: id,
+        tool_name: tool,
+        input: { command: "git push" },
+        description: null,
+    });
+    const answered = (id: string): AgentEvent => ({
+        type: "permission_answered",
+        request_id: id,
+        allowed: true,
+    });
+    const stored = (event_id: number, event: AgentEvent) => ({ ...published(7, event), event_id });
+    const asked = () => useStore.getState().asked[7]?.events;
+    const { followAsked } = useStore.getState();
+
+    /** A session whose history is `whole`, of which only `waiting` waits, up to event `upto`. */
+    const holding = (whole: AgentEvent[], waiting: AgentEvent[], upto: number): Api => ({
+        ...createMockApi(),
+        sessionEvents: async (_, part) => ({ events: part ? waiting : whole, upto }),
+    });
+    /** Answers with each of `answers` once `release` is called for it. */
+    const slowly = (...answers: SessionHistory[]) => {
+        const waiting: (() => void)[] = [];
+        const api: Api = {
+            ...createMockApi(),
+            sessionEvents: () =>
+                new Promise((resolve) => {
+                    const answer = answers.shift() ?? { events: [], upto: 0 };
+                    waiting.push(() => resolve(answer));
+                }),
+        };
+        const release = async () => {
+            waiting.shift()?.();
+            await new Promise((resolve) => setTimeout(resolve));
+        };
+        return { api, release, reads: () => waiting.length };
+    };
+
+    it("reads only what waits, once, and opens nothing", async () => {
+        const reads: (boolean | undefined)[] = [];
+        const mock = holding([text("said"), request("r1")], [request("r1")], 9);
+        const api: Api = {
+            ...mock,
+            sessionEvents: (id, part) => {
+                reads.push(part);
+                return mock.sessionEvents(id, part);
+            },
+        };
+        await Promise.all([followAsked(api, 7), followAsked(api, 7)]);
+        await followAsked(api, 7);
+        expect(reads).toEqual([true]);
+        expect(asked()).toEqual([request("r1")]);
+        const { events, historyUpto, panes, selectedSessionId } = useStore.getState();
+        expect({ events, historyUpto, panes, selectedSessionId }).toEqual({
+            events: {},
+            historyUpto: {},
+            panes: [],
+            selectedSessionId: null,
+        });
+    });
+
+    it("never passes for the conversation, which is read whole once it is opened", async () => {
+        const whole = [text("said"), request("r1")];
+        const api = holding(whole, [request("r1")], 9);
+        await followAsked(api, 7);
+        await useStore.getState().open(api, 7);
+        expect(useStore.getState().events[7]).toEqual(whole);
+        expect(useStore.getState().historyUpto[7]).toBe(9);
+        expect(asked()).toEqual([request("r1")]);
+    });
+
+    it("loses nothing published while it is read, and shows nothing of it twice", async () => {
+        const { api, release } = slowly({ events: [request("r1")], upto: 9 });
+        const reading = followAsked(api, 7);
+        const { apply } = useStore.getState();
+        // The answer holds the first already; the second came after it.
+        apply(stored(9, request("r1")));
+        apply(stored(10, request("r2")));
+        await release();
+        await reading;
+        expect(asked()).toEqual([request("r1"), request("r2")]);
+        // Heard only after the answer, which held it.
+        apply(stored(9, request("r1")));
+        expect(asked()).toEqual([request("r1"), request("r2")]);
+    });
+
+    it("leaves out what was answered while it was read", async () => {
+        const { api, release } = slowly({ events: [request("r1")], upto: 9 });
+        const reading = followAsked(api, 7);
+        useStore.getState().apply(stored(10, answered("r1")));
+        await release();
+        await reading;
+        expect(asked()).toEqual([]);
+    });
+
+    it("follows the session: what is answered goes, what is asked next comes", async () => {
+        await followAsked(holding([], [request("r1")], 9), 7);
+        const { apply } = useStore.getState();
+        const before = useStore.getState().asked;
+        apply(stored(10, text("still thinking")));
+        expect(useStore.getState().asked).toBe(before);
+        apply(stored(11, answered("r1")));
+        expect(asked()).toEqual([]);
+        apply(stored(12, request("r2")));
+        expect(asked()).toEqual([request("r2")]);
+        const exited: AgentEvent = { type: "exited", code: 1, stderr: "boom" };
+        apply(stored(13, exited));
+        expect(asked()).toEqual([exited]);
+    });
+
+    it("drops a half-given answer whose request was answered elsewhere", async () => {
+        await followAsked(holding([], [request("q1", "AskUserQuestion")], 9), 7);
+        const half = unanswered([]);
+        useStore.setState({ halfAnswers: { 7: { q1: half } } });
+        useStore.getState().apply(stored(10, text("still there")));
+        expect(useStore.getState().halfAnswers).toEqual({ 7: { q1: half } });
+        useStore.getState().apply(stored(11, answered("q1")));
+        expect(useStore.getState().halfAnswers).toEqual({});
+    });
+
+    it("has to be read again after a rewind, which counts by what it leaves out", async () => {
+        await followAsked(holding([], [request("r1")], 9), 7);
+        const rewound: AgentEvent = { type: "rewound", to: 1 };
+        useStore.getState().apply(stored(10, rewound));
+        expect(asked()).toBeUndefined();
+
+        const { api, release, reads } = slowly(
+            { events: [request("r1")], upto: 9 },
+            { events: [], upto: 12 },
+        );
+        const reading = followAsked(api, 7);
+        useStore.getState().apply(stored(12, rewound));
+        await release();
+        expect(reads()).toBe(1);
+        await release();
+        await reading;
+        expect(asked()).toEqual([]);
+    });
+
+    it("tells whoever asked of a read that fails, and nobody else", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            sessionEvents: () => Promise.reject(new Error("no link")),
+        };
+        await expect(followAsked(api, 7)).rejects.toThrow("no link");
+        expect(useStore.getState().problem).toBeNull();
+        await followAsked(holding([], [request("r1")], 9), 7);
+        expect(asked()).toEqual([request("r1")]);
+    });
+
+    it("goes with its session, a read of it that is under way too", async () => {
+        const api: Api = {
+            ...holding([], [request("r1")], 9),
+            sessionDelete: async () => undefined,
+            sessionClose: async (id) => [id],
+        };
+        await followAsked(api, 7);
+        await useStore.getState().close(api, 7, false);
+        expect(asked()).toBeUndefined();
+        const slow = slowly({ events: [request("r1")], upto: 9 });
+        const reading = followAsked(slow.api, 7);
+        await useStore.getState().deleteSession(api, 7);
+        await slow.release();
+        await reading;
+        expect(asked()).toBeUndefined();
+    });
+
+    it("is forgotten and read anew with a new link, a read from before it too", async () => {
+        let lagged: () => void = () => undefined;
+        const { api, release, reads } = slowly(
+            { events: [request("r1")], upto: 9 },
+            { events: [request("r2")], upto: 20 },
+        );
+        const linked: Api = {
+            ...api,
+            onEventsLagged: async (heard) => {
+                lagged = heard;
+                return () => undefined;
+            },
+        };
+        const disconnect = connect(linked);
+        await new Promise((resolve) => setTimeout(resolve));
+        useStore.setState({ asked: { 8: { events: [request("r0")], upto: 3 } } });
+        const reading = followAsked(linked, 7);
+        lagged();
+        expect(useStore.getState().asked).toEqual({});
+        await release();
+        expect(asked()).toBeUndefined();
+        expect(reads()).toBe(1);
+        await release();
+        await reading;
+        expect(asked()).toEqual([request("r2")]);
+        disconnect();
     });
 });
 

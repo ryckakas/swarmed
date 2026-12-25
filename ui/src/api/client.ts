@@ -980,9 +980,11 @@ export interface Api {
     sessionSideStop(id: number): Promise<void>;
     /**
      * Everything the session has said and been told, oldest first, and how far the read went
-     * by event id: what is heard later with an id up to there, the history holds already.
+     * by event id: what is heard later with an id up to there, the history holds already. With
+     * `waiting`, only the few events that say what it still waits on (`eventsWaiting`): a part of
+     * the history, which never stands in for it.
      */
-    sessionEvents(id: number): Promise<SessionHistory>;
+    sessionEvents(id: number, waiting?: boolean): Promise<SessionHistory>;
     /**
      * Starts a turn, starting the session's agent first if it is not running. `files` are
      * listed under the message by their paths, and the `sessions` and the pull requests and
