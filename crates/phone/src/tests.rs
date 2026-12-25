@@ -301,6 +301,24 @@ async fn a_host_that_is_not_there_is_not_reached() {
     );
 }
 
+/// As the host does with a phone it does not know. The app could not offer to pair again if this
+/// looked like a host that is asleep, and would forget the host if it looked like "not paired".
+#[tokio::test]
+async fn a_host_that_refuses_the_call_is_told_from_one_that_is_not_there() {
+    let relay = relay().await;
+    let (endpoint, host) = host_on(&relay).await;
+    let phone = phone();
+    let refuses = async { call(&endpoint).await.refuse() };
+    let both = async { tokio::join!(phone.reach(&host), refuses) };
+    let (reached, ()) = timeout(PATIENCE, both).await.expect("an end");
+    assert_eq!(
+        reached.expect_err("the host refused"),
+        ReachError::NotReached(Unreached::Refused)
+    );
+    let (link, _seen) = reaches(&phone, &host, &endpoint, welcomes()).await;
+    assert_eq!(link.expect("a welcome after all").has_ended(), None);
+}
+
 #[tokio::test]
 async fn versions_that_do_not_fit_say_which_side_is_older() {
     let newer = Does::Says(hello(&Hello::Welcome(welcome(&[91, 90]))));

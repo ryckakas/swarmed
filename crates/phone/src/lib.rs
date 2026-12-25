@@ -7,14 +7,16 @@
 //!   has a `Phone` for each host it is paired with, and reaches only the one it shows.
 //! - **One connection at a time.** Each begins at a relay, which a new one would not beside one
 //!   that is open, so calling again ends the earlier first (`earlier.rs`).
-//! - **The host's first word decides.** iroh reports a connection about a millisecond before a
-//!   refusal arrives, so [`Phone::reach`] gives a [`Link`] only once the host said welcome and the
-//!   two agreed on a protocol number. A refusal's words can be lost as the connection closes
-//!   behind them, so the code it closed with counts where no word came.
-//!   [`swarmed_protocol`] has the messages, and why they are as they are.
+//! - **The host's first word decides.** iroh reports a connection about a millisecond before the
+//!   host's "not paired" arrives, so [`Phone::reach`] gives a [`Link`] only once the host said
+//!   welcome and the two agreed on a protocol number. The host's word can be lost as the connection
+//!   closes behind it, so the code it closed with counts where no word came. [`swarmed_protocol`]
+//!   has the messages, and why they are as they are.
 //! - **Only a definite "not paired" is one** ([`ReachError::NotPaired`], [`Ended::NotPaired`]),
-//!   since the app then forgets all it holds of that host. Whatever the phone does not understand
-//!   is "try again".
+//!   since the app then forgets all it holds of that host. Only a phone that was revoked hears it.
+//!   One the host does not know is refused before it is connected ([`Unreached::Refused`]), where
+//!   nobody has proven anything yet, so that takes nothing from the app. Whatever the phone does
+//!   not understand is "try again".
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
 //!   and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
 //!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address

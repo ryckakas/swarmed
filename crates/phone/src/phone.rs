@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use iroh::endpoint::{
     ConnectError, ConnectingError, Connection, ConnectionError, ReadError, ReadExactError,
-    RecvStream, SendStream,
+    RecvStream, SendStream, TransportErrorCode,
 };
 use iroh::{Endpoint, RelayUrl};
 use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, Older, SPOKEN, Welcome, frame, older};
@@ -64,8 +64,9 @@ struct Opened {
 /// Why a host was not reached.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReachError {
-    /// The host does not know the phone, or no longer does. The app forgets what it holds of it.
-    #[error("the host does not know this phone")]
+    /// The phone was paired with the host once and is not any more: it was revoked. The app forgets
+    /// what it holds of the host. One the host never knew hears [`Unreached::Refused`].
+    #[error("the host no longer knows this phone")]
     NotPaired,
     /// The host answered and cannot say now, or said something this version does not know. The
     /// pairing stands.
@@ -79,8 +80,8 @@ pub enum ReachError {
         /// The Swarmed version of the host.
         host_version: String,
     },
-    /// The host did not answer. It may be asleep, offline or on a major version of iroh this app
-    /// cannot talk to.
+    /// The host did not come to say anything. It may be asleep, offline, on a major version of iroh
+    /// this app cannot talk to, or not take this phone. The pairing stands.
     #[error("the host was not reached")]
     NotReached(Unreached),
 }
@@ -94,13 +95,20 @@ pub enum Side {
     Host,
 }
 
-/// How far the phone came towards a host that did not answer.
+/// How far the phone came towards a host it heard no word from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay led to the host, or it did not answer there.
+    /// No relay led to the host, or nothing answered there.
     NoAnswer,
+    /// The host is there and does not take this phone now. It may not know the phone, or have no
+    /// room for a moment.
+    ///
+    /// Nobody has proven anything at that point, and a relay could say it too. So this never counts
+    /// as "not paired": the app keeps everything, tries again, and offers to pair again if it stays
+    /// that way.
+    Refused,
     /// The host connected, and then said nothing.
     Silent,
 }
@@ -294,13 +302,18 @@ async fn filled(from_host: &mut RecvStream, room: &mut [u8]) -> Result<bool, Rea
 }
 
 /// What a connection that ended before the host's word was read says: the host's code if it closed
-/// it, and otherwise that the phone came as far as `unreached`.
+/// it, that it was refused before it began, or that the phone came as far as `unreached`.
 fn refused(error: Option<&ConnectionError>, unreached: Unreached) -> ReachError {
     match error {
         Some(error @ ConnectionError::ApplicationClosed(_)) => match link::closed_with(error) {
             Some(CloseCode::NotPaired) => ReachError::NotPaired,
             _ => ReachError::TryAgain,
         },
+        Some(ConnectionError::ConnectionClosed(close))
+            if close.error_code == TransportErrorCode::CONNECTION_REFUSED =>
+        {
+            ReachError::NotReached(Unreached::Refused)
+        }
         _ => ReachError::NotReached(unreached),
     }
 }
