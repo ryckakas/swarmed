@@ -1,8 +1,9 @@
 import { type FormEvent, useState } from "react";
-import { api } from "../api";
-import { useStore } from "../store";
+import { NeedsHost, useHostOff } from "./NeedsHost";
+import { useAnswer } from "./useAnswer";
 
 interface Props {
+    sessionId: number;
     requestId: string;
     /** What is asked, in a line. */
     title: string;
@@ -20,15 +21,16 @@ interface Props {
  * and nothing is kept until it is accepted here. A repository's secret is asked for by name
  * alone, and its value is typed here (`SecretAsked`).
  */
-export function ConfigProposal({ requestId, title, detail, secret, accepted }: Props) {
+export function ConfigProposal({ secret, accepted, ...asked }: Props) {
+    const { title, detail } = asked;
     if (accepted !== null) {
         return <Answered title={title} detail={detail} secret={secret} accepted={accepted} />;
     }
-    if (secret !== null) {
-        return <SecretAsked requestId={requestId} title={title} detail={detail} name={secret} />;
-    }
-    return <Proposed requestId={requestId} title={title} detail={detail} />;
+    return secret === null ? <Proposed {...asked} /> : <SecretAsked {...asked} name={secret} />;
 }
+
+/** What is asked, while it waits. */
+type Asked = Pick<Props, "sessionId" | "requestId" | "title" | "detail">;
 
 /** How a proposal was answered, in a line where it was made. */
 function Answered({
@@ -36,7 +38,7 @@ function Answered({
     detail,
     secret,
     accepted,
-}: Omit<Props, "requestId" | "accepted"> & {
+}: Pick<Props, "title" | "detail" | "secret"> & {
     accepted: boolean;
 }) {
     const why = detail.split("\n")[0] ?? "";
@@ -58,17 +60,9 @@ function Answered({
     );
 }
 
-function Proposed({ requestId, title, detail }: Pick<Props, "requestId" | "title" | "detail">) {
-    const report = useStore((state) => state.report);
-    // Until the app confirms the answer the buttons show the click was taken.
-    const [sent, setSent] = useState<boolean | null>(null);
-    const answer = (yes: boolean) => {
-        setSent(yes);
-        api.configAnswer(requestId, yes).catch((error: unknown) => {
-            setSent(null);
-            report(error);
-        });
-    };
+function Proposed({ sessionId, requestId, title, detail }: Asked) {
+    const { sent, answer: send } = useAnswer<boolean>(sessionId, requestId);
+    const answer = (accepted: boolean) => send(accepted, { kind: "proposal", accepted });
     return (
         <section className="permission" aria-label="Proposed change" aria-busy={sent !== null}>
             <p className="permission-ask">{title}</p>
@@ -103,29 +97,25 @@ function Proposed({ requestId, title, detail }: Pick<Props, "requestId" | "title
  * A repository's secret an agent asked for by its name, with why. The user types its value
  * here, and Keep sends it with the answer straight to the keychain: the agent never sees it,
  * and every agent of the repository's tasks gets it as a variable of that name from its next
- * start.
+ * start. While the Mac cannot be reached it can be typed all the same, and not sent.
  */
-function SecretAsked(props: Pick<Props, "requestId" | "title" | "detail"> & { name: string }) {
-    const { requestId, title, detail, name } = props;
-    const report = useStore((state) => state.report);
+function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { name: string }) {
     // The value lives in this card alone, and is cleared once sent, kept or not. Unlike unsent
     // text in a message box it is never put in the store's drafts, recall or the inbox: each is
     // one more place it could be read from or carried on, and a secret goes to the keychain only.
     const [value, setValue] = useState("");
-    const [sent, setSent] = useState<boolean | null>(null);
-    const answer = (sending: Promise<void>, yes: boolean) => {
-        setSent(yes);
-        setValue("");
-        sending.catch((error: unknown) => {
-            setSent(null);
-            report(error);
-        });
-    };
+    const { sent, answer } = useAnswer<boolean>(sessionId, requestId);
+    const off = useHostOff();
     const keep = (event: FormEvent) => {
         event.preventDefault();
-        if (value.trim() !== "" && sent === null) {
-            answer(api.configAnswerSecret(requestId, value), true);
+        if (value.trim() !== "" && sent === null && !off) {
+            answer(true, { kind: "secret", value });
+            setValue("");
         }
+    };
+    const decline = () => {
+        answer(false, { kind: "proposal", accepted: false });
+        setValue("");
     };
     return (
         <form
@@ -151,23 +141,25 @@ function SecretAsked(props: Pick<Props, "requestId" | "title" | "detail"> & { na
                 Every command the agent runs in this repository's tasks can read it, and so could
                 print it. It is kept in the macOS Keychain; the conversation never holds it.
             </p>
-            <div className="permission-actions">
-                <button
-                    type="submit"
-                    className="button button-primary"
-                    disabled={sent !== null || value.trim() === ""}
-                >
-                    {sent === true ? "Keeping…" : "Keep"}
-                </button>
-                <button
-                    type="button"
-                    className="button"
-                    onClick={() => answer(api.configAnswer(requestId, false), false)}
-                    disabled={sent !== null}
-                >
-                    {sent === false ? "Declining…" : "Decline"}
-                </button>
-            </div>
+            <NeedsHost>
+                <div className="permission-actions">
+                    <button
+                        type="submit"
+                        className="button button-primary"
+                        disabled={sent !== null || value.trim() === ""}
+                    >
+                        {sent === true ? "Keeping…" : "Keep"}
+                    </button>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={decline}
+                        disabled={sent !== null}
+                    >
+                        {sent === false ? "Declining…" : "Decline"}
+                    </button>
+                </div>
+            </NeedsHost>
         </form>
     );
 }

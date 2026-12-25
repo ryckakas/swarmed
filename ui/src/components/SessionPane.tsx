@@ -781,7 +781,7 @@ function StatusWords({ session }: { session: Session }) {
     return (
         <p className="session-statuses">
             {parts.word !== null && (
-                <span className={`session-status status-${session.status}`}>
+                <span className={`session-status status-${standing(session)}`}>
                     {mark}
                     {parts.word}
                 </span>

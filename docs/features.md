@@ -460,12 +460,15 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
-- **Screens made for a phone.** On a narrow screen a paired browser shows a list of your tasks and
-  their sessions in place of the window, with what each one does or waits for in words, and a
-  conversation that fills the screen. What the agent asks stands above the message box, within a
-  thumb's reach, and with the phone upright it stays in view while you type; on its side, the
-  keyboard leaves room for the field you type in alone. Back closes what is on top, one at a time.
-  The whole window is one choice away, under the three dots. See
+- **Screens made for a phone.** On a narrow screen a paired browser opens on what waits for you, in
+  place of the window: a card for each session that asks for something, where you allow, refuse or
+  answer it without opening the conversation, then what stopped with an error and the replies you
+  have not read. Nothing on that list moves by itself, so that no button comes under your thumb.
+  Beside it are your tasks and their sessions, with what each one does or waits for in words. A
+  conversation fills the screen, and leads straight to the next one that waits. What the agent asks
+  stands above the message box, within a thumb's reach, and with the phone upright it stays in view
+  while you type; on its side, the keyboard leaves room for the field you type in alone. Back closes
+  what is on top, one at a time. The whole window is one choice away, under the three dots. See
   [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command

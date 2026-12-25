@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LINK_UP } from "./api/client";
 import type { Project, QueuedMessage } from "./api/types";
 import { withAppContexts } from "./mcpApps";
 import { NO_DRAFT } from "./sending";
@@ -212,6 +213,31 @@ describe("a message taken back that the queue has still", () => {
         const tries = mac.api.sessionQueue.mock.calls.length;
         await vi.advanceTimersByTimeAsync(RENEW_MS * 5);
         expect(mac.api.sessionQueue).toHaveBeenCalledTimes(tries);
+    });
+
+    it("waits for the link while that is down, and is tried first thing once it is up", async () => {
+        const mac = new MacQueue("Fix the test.");
+        mac.removes = false;
+        const link = (up: boolean) =>
+            useStore.setState({
+                link: up ? LINK_UP : { up: false, kind: "silent", since: 0, trying: false },
+            });
+        await press(mac);
+        expect(said()).toBe(STILL_WAITS);
+        // In the middle of the wait for the next try.
+        await vi.advanceTimersByTimeAsync(RENEW_MS / 2);
+        mac.reached = false;
+        link(false);
+        mac.api.sessionQueue.mockClear();
+        await vi.advanceTimersByTimeAsync(RENEW_MS * 5);
+        expect(mac.api.sessionQueue).not.toHaveBeenCalled();
+        expect(said()).toBe(STILL_WAITS);
+        mac.reached = true;
+        mac.removes = true;
+        link(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mac.waiting).toEqual([]);
+        expect(said()).toBeNull();
     });
 
     it("is said the same way where it was taken out and only the answer was lost", async () => {

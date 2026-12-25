@@ -328,6 +328,39 @@ async fn grok_s_cost_goes_on_from_the_total_stored_when_its_session_starts_again
     assert_eq!(counted_costs(&core), (counted, counted));
 }
 
+#[tokio::test]
+async fn an_answer_to_a_request_of_an_earlier_run_leaves_the_next_run_s_open() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    core.session_send(id, "run: ls").expect("sends");
+    let earlier = permission_request(&mut bus).await;
+    core.session_stop(id);
+    while !matches!(next(&mut bus).await.event, AgentEvent::Exited { .. }) {}
+    core.session_start(id, Auth::Subscription)
+        .expect("restarts");
+    // The agent gives this one the number it gave the first.
+    core.session_send(id, "run: ls").expect("sends");
+    let later = permission_request(&mut bus).await;
+    assert_ne!(earlier, later);
+
+    core.session_allow(id, &earlier).expect("does nothing");
+    let waiting = core.session_waiting(id).expect("reads").events;
+    assert!(
+        matches!(
+            waiting.as_slice(),
+            [AgentEvent::PermissionRequest { request_id, .. }] if *request_id == later
+        ),
+        "{waiting:?}"
+    );
+    // The first answer the agent hears is the one meant for it.
+    core.session_deny(id, &later, "Not now").expect("sends");
+    let events = turn(&mut bus, id).await;
+    assert!(events.contains(&text("not allowed")), "{events:?}");
+}
+
 /// The pieces of the reply published until the turn ends, joined.
 async fn streamed_pieces(bus: &mut Receiver<SessionEvent>) -> String {
     let mut pieces = String::new();

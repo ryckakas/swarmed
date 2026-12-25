@@ -5,7 +5,7 @@ import { kindLabel, stopOffered, stopRow, unstoppableSaid } from "../background"
 import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
-import { lazyPart } from "./lazyPart";
+import { lazyPart, type MissingPart } from "./lazyPart";
 import { ReloadOffer } from "./ReloadOffer";
 import { Skeleton } from "./Skeleton";
 
@@ -116,11 +116,11 @@ function OutputRoom() {
     );
 }
 
-function MissingOutput() {
+function MissingOutput(part: MissingPart) {
     return (
         <div className="background-output">
             <div className="background-output-terminal">
-                <ReloadOffer said="What it printed could not be shown." />
+                <ReloadOffer said="What it printed could not be shown." {...part} />
             </div>
         </div>
     );

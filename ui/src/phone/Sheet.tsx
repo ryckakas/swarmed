@@ -1,31 +1,21 @@
-import {
-    createContext,
-    type ReactNode,
-    useContext,
-    useEffect,
-    useId,
-    useLayoutEffect,
-    useRef,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useClosedByBack } from "../back";
 import { CloseIcon } from "../components/IconButton";
+import { NeedsHost } from "../components/NeedsHost";
+import { Covered, useCovering } from "../components/touch";
 import { useFocusBack } from "./useFocusBack";
 
 /** Where the phone screens draw their sheets, over everything else of theirs. */
-export interface SheetRoom {
-    into: HTMLElement;
-    /** Puts what lies under a sheet out of reach, until what this returns is called. */
-    cover(): () => void;
-}
-
-export const SheetRoomContext = createContext<SheetRoom | null>(null);
+export const SheetRoom = createContext<HTMLElement | null>(null);
 
 interface Props {
     /** Its heading, which also names it to a screen reader. */
     title: string;
     /** Called by Back, its ×, a press beside it and Esc. */
     onClose(): void;
+    /** Whether nothing in it needs the Mac, so that all of it can be pressed without. */
+    local?: boolean;
     children: ReactNode;
 }
 
@@ -34,13 +24,14 @@ interface Props {
  * As high as what it holds, up to most of the screen, past which its body scrolls. A question that
  * waits for an answer, or anything the desktop shows too, is a `Dialog` instead.
  */
-export function Sheet({ title, onClose, children }: Props) {
-    const room = useContext(SheetRoomContext);
+export function Sheet({ title, onClose, local = false, children }: Props) {
+    const room = useContext(SheetRoom);
     const panel = useRef<HTMLElement>(null);
     const titleId = useId();
     useClosedByBack(onClose);
     useFocusBack();
-    useLayoutEffect(() => room?.cover(), [room]);
+    // Puts what lies under it out of reach.
+    useCovering("sheet");
     useEffect(() => panel.current?.focus({ preventScroll: true }), []);
     if (room === null) {
         return null;
@@ -75,9 +66,13 @@ export function Sheet({ title, onClose, children }: Props) {
                         </svg>
                     </button>
                 </header>
-                <div className="phone-sheet-body">{children}</div>
+                <div className="phone-sheet-body">
+                    <Covered value={false}>
+                        {local ? children : <NeedsHost>{children}</NeedsHost>}
+                    </Covered>
+                </div>
             </section>
         </div>,
-        room.into,
+        room,
     );
 }

@@ -388,6 +388,7 @@ fn the_ui_can_go_from_an_empty_app_to_an_answered_permission_request() {
 
     app.ok("session_send", json!({ "id": id, "text": "run: ls" }));
     let request = app.wait_for_event(id, "permission_request");
+    waits_only_for(&app, id, &request);
     let overview = app.ok("overview", json!({}));
     assert_eq!(overview[0]["tasks"][1]["running"], json!([id]));
     assert_eq!(overview[0]["tasks"][1]["sessions"][0]["title"], "run: ls");
@@ -412,6 +413,16 @@ fn the_ui_can_go_from_an_empty_app_to_an_answered_permission_request() {
     app.wait_for_event(id, "turn_done");
 
     unread_until_marked_read(&app, id);
+}
+
+/// A read of what session `id` still waits on holds `request` alone, and goes as far as a read
+/// of everything.
+fn waits_only_for(app: &App, id: &Value, request: &Value) {
+    let whole = app.ok("session_events", json!({ "id": id, "waiting": false }));
+    assert!(whole["events"].as_array().is_some_and(|all| all.len() > 1));
+    let waiting = app.ok("session_events", json!({ "id": id, "waiting": true }));
+    let expected = json!({ "events": [request], "upto": whole["upto"] });
+    assert_eq!(waiting, expected);
 }
 
 /// The finished turn of session `id`, the second task's first, is unread until the UI says the
