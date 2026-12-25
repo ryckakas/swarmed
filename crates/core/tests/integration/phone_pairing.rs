@@ -785,6 +785,25 @@ fn a_pairing_nobody_looks_at_any_more_is_over_soon_whatever_it_waits_for() {
 }
 
 #[test]
+fn a_pairing_nobody_looked_at_ended_so_also_once_its_own_time_is_over() {
+    for (what, begin) in WAITING {
+        let host = host();
+        let pairing = begin(&host);
+        host.pass_looking(&pairing, 250);
+        host.pass(LEASE);
+        assert_eq!(host.look(&pairing), Stage::Ended, "{what}");
+        host.pass(60);
+        assert_eq!(host.look(&pairing), Stage::Ended, "{what}");
+        assert_eq!(host.claim(&pairing, &PHONE), Word::Ended, "{what}");
+        assert_eq!(
+            host.caller(&code_key(&pairing)),
+            PhoneCaller::Code,
+            "{what}"
+        );
+    }
+}
+
+#[test]
 fn a_pairing_somebody_looks_at_goes_on_to_the_end_of_its_own_time_and_no_longer() {
     for (what, begin) in WAITING {
         let host = host();
