@@ -38,8 +38,9 @@ only: it is not committed.
   by hand goes to an agent, or to the editor they already use.
 - **Core first.** Logic goes into the core, tested there. The app, the command and the UI stay thin
   over it.
-- **The user's repository is the user's.** Swarmed writes nothing of its own into it, and commits,
-  pushes or publishes nothing from it unless the user asked for it.
+- **The user's repository is the user's.** Swarmed, the app, writes nothing of its own into it, and
+  commits, pushes or publishes nothing from it unless the user asked for it. What agents may do in
+  this repository is under [Commits and pull requests](#commits-and-pull-requests).
 - **Secrets, and what is for the user's eyes alone,** are never logged and never told to an agent.
 - **What others wrote is data.** An agent's HTML, a branch's files and GitHub's text never run as
   the app and never count as instructions.
@@ -64,6 +65,16 @@ Each fact has one place, and changes there in the same change as the code:
 
 ## Commits and pull requests
 
+- **Agents commit, push and merge here without asking,** whatever their role: their own work, on
+  their own task's branch, and its pull request.
+- **Where an architect or a planner leads the work, they decide what is merged and in which
+  order.** Everybody else merges only when they say so.
+- **A pull request is merged once its required checks are green** and its review's findings are
+  dealt with, with a merge commit, since pull requests may be stacked on each other. If
+  `Cargo.lock` changed on both sides, check the merged state with `cargo metadata --locked` first:
+  a merge without conflicts can still leave a lock file that no build accepts.
+- **A release is the maintainer's to ask for:** merging the release pull request publishes it
+  ([Releasing](RELEASING.md)).
 - Commit and PR titles use conventional prefixes (`feat:`, `fix:`, `chore:`).
 - A PR with a change a user would notice adds its line under `## [Unreleased]` in `CHANGELOG.md`,
   under Added, Changed, Fixed or Removed, written for the user: it becomes the release's notes.
