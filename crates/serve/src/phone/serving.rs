@@ -5,8 +5,10 @@
 //!   the checks, which ask the store, have one too: a call that waits to be taken costs memory, and
 //!   could then wait for a store that is busy.
 //! - **A connection begins at a relay.** A phone knows the host by its ID and its relays, so that
-//!   is where it calls. A call straight to the port is dropped without an answer: whoever finds
-//!   the port learns nothing from calling it. Direct paths open later, inside the connection.
+//!   is where it calls. A call straight to the port is dropped without an answer. The port is not
+//!   silent for all that, since iroh answers some other packets by itself: whoever finds it can
+//!   learn that some program speaks QUIC there, and no more. Direct paths open later, inside the
+//!   connection.
 //! - **A check looks up every phone that is in**, at once when the paired devices change here, and
 //!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that is no
 //!   longer paired is closed with "not paired", and with "try again" when that cannot be told, as
@@ -290,37 +292,43 @@ mod tests {
         ends.acquire().await.expect("is let").forget();
     }
 
-    /// Whether another check starts, once every task has done all it can. For the test's one
-    /// thread, which runs whatever is ready each time this gives way.
-    async fn starts_another(started: &mut UnboundedReceiver<()>) -> bool {
+    /// Waits for the check that is to start now.
+    async fn starts(started: &mut UnboundedReceiver<()>, what: &str) {
+        let start = timeout(Duration::from_secs(20), started.recv()).await;
+        assert_eq!(start.ok().flatten(), Some(()), "none started {what}");
+    }
+
+    /// Sees that no other check starts. The test has one thread, which runs whatever is ready each
+    /// time this gives way, so one that was going to start has by then.
+    async fn none_starts(started: &mut UnboundedReceiver<()>, what: &str) {
         for _ in 0..20 {
             tokio::task::yield_now().await;
         }
-        started.try_recv().is_ok()
+        assert!(started.try_recv().is_err(), "one started {what}");
     }
 
     #[tokio::test]
     async fn checks_never_run_side_by_side_and_what_came_in_meanwhile_gets_one_more() {
         let wanted = Arc::new(Notify::new());
         let ends = Arc::new(Semaphore::new(0));
-        let (starts, mut started) = unbounded_channel();
+        let (starting, mut started) = unbounded_channel();
         let let_go = Arc::clone(&ends);
-        let check = move || slow(starts.clone(), Arc::clone(&let_go));
+        let check = move || slow(starting.clone(), Arc::clone(&let_go));
         // None is due again while the test runs.
         let hour = Duration::from_secs(3600);
         let mut checks = JoinSet::new();
         checks.spawn(one_at_a_time(hour, Arc::clone(&wanted), check));
-        assert!(starts_another(&mut started).await, "the first, at once");
+        starts(&mut started, "at once").await;
 
         wanted.notify_one();
-        assert!(!starts_another(&mut started).await, "beside the first");
+        none_starts(&mut started, "beside the first").await;
         wanted.notify_one();
-        assert!(!starts_another(&mut started).await, "beside the first");
+        none_starts(&mut started, "beside the first").await;
         ends.add_permits(1);
-        assert!(starts_another(&mut started).await, "for both");
+        starts(&mut started, "for both").await;
         ends.add_permits(1);
-        assert!(!starts_another(&mut started).await, "for nothing");
+        none_starts(&mut started, "for nothing").await;
         wanted.notify_one();
-        assert!(starts_another(&mut started).await, "for one more");
+        starts(&mut started, "for one more").await;
     }
 }
