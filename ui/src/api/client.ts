@@ -150,6 +150,52 @@ export type Unsubscribe = () => void;
 export const ON_THE_MAC = "This is done only on the Mac itself.";
 
 /**
+ * Why the Mac cannot be reached: this device itself has no network, or the Mac says nothing. The
+ * phone app will know more of them (`Transport.cause`); one a screen does not know reads as the
+ * second.
+ */
+export type LinkCause = "offline" | "silent";
+
+/**
+ * How the link to the Mac stands: up, or down since the Mac last gave a sign of life, `since` in
+ * milliseconds since 1970, and whether it is being tried right now or waits for its next try.
+ */
+export type LinkStanding =
+    | { up: true }
+    | { up: false; kind: LinkCause; since: number; trying: boolean };
+
+/** A link that is up, as the app's own windows always have. */
+export const LINK_UP: LinkStanding = { up: true };
+
+/** A call that failed for want of the link, not by the Mac's word. As text it is what is said. */
+export class LinkError extends Error {
+    constructor(said = "The Mac did not answer.") {
+        super(said);
+    }
+
+    override toString(): string {
+        return this.message;
+    }
+}
+
+/**
+ * What would change something was not sent, as the link is lost, or was since it was asked for, or
+ * as what it waited for got no answer.
+ */
+export class NotSent extends LinkError {
+    constructor(said = "Not sent: the Mac cannot be reached right now.") {
+        super(said);
+    }
+}
+
+/** What changes something was sent, and no answer came: it may be done, or not. */
+export class AnswerLost extends LinkError {
+    constructor() {
+        super("The Mac did not say whether it got this.");
+    }
+}
+
+/**
  * A window in a browser that reaches the Mac over the network (`http.ts`), paired with it by a
  * one-time code. Only such a window has one: the app's own windows reach it directly.
  */
@@ -193,6 +239,12 @@ export interface RemoteLink {
      * waited for, and with pairing lost this may never resolve.
      */
     settled(): Promise<void>;
+    /** How the link stands now. While it is down, what would change something is refused. */
+    standing(): LinkStanding;
+    /** Calls `listener` whenever `standing` says something else than before. */
+    onStanding(listener: () => void): Unsubscribe;
+    /** Tries the link at once, however long it would wait for its next try; nothing while it is up. */
+    retry(): void;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */
@@ -980,9 +1032,11 @@ export interface Api {
     sessionSideStop(id: number): Promise<void>;
     /**
      * Everything the session has said and been told, oldest first, and how far the read went
-     * by event id: what is heard later with an id up to there, the history holds already.
+     * by event id: what is heard later with an id up to there, the history holds already. With
+     * `waiting`, only the few events that say what it still waits on (`eventsWaiting`): a part of
+     * the history, which never stands in for it.
      */
-    sessionEvents(id: number): Promise<SessionHistory>;
+    sessionEvents(id: number, waiting?: boolean): Promise<SessionHistory>;
     /**
      * Starts a turn, starting the session's agent first if it is not running. `files` are
      * listed under the message by their paths, and the `sessions` and the pull requests and

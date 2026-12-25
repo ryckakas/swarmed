@@ -31,7 +31,7 @@ export function Menu() {
                 </svg>
             </button>
             {open && (
-                <Sheet title="Menu" onClose={() => setOpen(false)}>
+                <Sheet title="Menu" onClose={() => setOpen(false)} local={true}>
                     <button
                         type="button"
                         className="phone-sheet-row"

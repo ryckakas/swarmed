@@ -1,19 +1,32 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { LoadError, Splash } from "../App";
 import type { Session } from "../api/types";
 import { BackLayers, historyOf, Layers, useClosedByBack } from "../back";
-import { Touch } from "../components/touch";
+import { HostAway } from "../components/NeedsHost";
+import {
+    Covered,
+    Covering,
+    type LiesOver,
+    Touch,
+    useCovered,
+    withCover,
+    withoutCover,
+} from "../components/touch";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useAppearance } from "../useAppearance";
 import { useSnoozeWakes } from "../useSnoozeWakes";
 import { Conversation } from "./Conversation";
+import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
-import { type SheetRoom, SheetRoomContext } from "./Sheet";
+import { SheetRoom } from "./Sheet";
 import { Top } from "./Top";
 import { TabBar, tabShown } from "./tabs";
 import { useFocusBack } from "./useFocusBack";
 import { useVisibleRoom } from "./useVisibleRoom";
+
+/** Nothing lies over the screens, without a new array for it. */
+const NOTHING: readonly LiesOver[] = [];
 
 /** What Back closes on this page, for as long as it lasts (`Layers` says why). */
 const pageLayers = new Layers(historyOf(window));
@@ -38,42 +51,42 @@ export function PhoneScreens({ always }: Props) {
     useSnoozeWakes();
     const load = useStore((state) => state.load);
     const room = useVisibleRoom();
+    const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);
-    const [sheets, setSheets] = useState(0);
-    const sheetRoom = useMemo(() => into && sheetsIn(into, setSheets), [into]);
+    const [over, setOver] = useState(NOTHING);
+    const cover = useCallback((by: LiesOver) => {
+        setOver((others) => withCover(others, by));
+        return () => setOver((others) => withoutCover(others, by));
+    }, []);
     return (
         <Touch value={true}>
-            <BackLayers value={pageLayers}>
-                <SheetRoomContext value={sheetRoom}>
-                    <FullWindowOffered value={!always}>
-                        <div className="phone" data-touch="" style={room}>
-                            <div className="phone-under" inert={sheets > 0}>
-                                <Top />
-                                {load === "loading" && <Splash />}
-                                {load === "ready" && <Stage />}
-                                {typeof load === "object" && <LoadError message={load.error} />}
-                            </div>
-                            <div ref={setInto} className="phone-sheets" />
-                        </div>
-                    </FullWindowOffered>
-                </SheetRoomContext>
-            </BackLayers>
+            <HostAway value={line.says === "away"}>
+                <BackLayers value={pageLayers}>
+                    <SheetRoom value={into}>
+                        <Covering value={cover}>
+                            <FullWindowOffered value={!always}>
+                                <div className="phone" data-touch="" style={room}>
+                                    <Covered value={over.length > 0}>
+                                        {/* Never for a dialog: it is drawn in here, and keeps the rest out
+                                        of reach by itself. */}
+                                        <div className="phone-under" inert={over.includes("sheet")}>
+                                            <Top line={line} />
+                                            {load === "loading" && <Splash />}
+                                            {load === "ready" && <Stage />}
+                                            {typeof load === "object" && (
+                                                <LoadError message={load.error} />
+                                            )}
+                                        </div>
+                                    </Covered>
+                                    <div ref={setInto} className="phone-sheets" />
+                                </div>
+                            </FullWindowOffered>
+                        </Covering>
+                    </SheetRoom>
+                </BackLayers>
+            </HostAway>
         </Touch>
     );
-}
-
-/** The room for sheets in `into`, telling `count` how many lie there. */
-function sheetsIn(
-    into: HTMLElement,
-    count: (change: (sheets: number) => number) => void,
-): SheetRoom {
-    return {
-        into,
-        cover: () => {
-            count((sheets) => sheets + 1);
-            return () => count((sheets) => sheets - 1);
-        },
-    };
 }
 
 /**
@@ -85,13 +98,16 @@ function Stage() {
     const session = useStore((state) => findSession(state.projects, state.selectedSessionId));
     // For the entries a page loaded again finds of layers that are not open in it.
     useLayoutEffect(() => pageLayers.settleSoon(), []);
+    const underAnother = useCovered();
     const covered = session !== undefined;
     return (
         <div className="phone-stage">
-            <div className="phone-home" data-covered={covered} inert={covered}>
-                <tab.Screen />
-                <TabBar shown={tab} />
-            </div>
+            <Covered value={underAnother || covered}>
+                <div className="phone-home" data-covered={covered} inert={covered}>
+                    <tab.Screen />
+                    <TabBar shown={tab} />
+                </div>
+            </Covered>
             {session && <OpenConversation session={session} />}
         </div>
     );

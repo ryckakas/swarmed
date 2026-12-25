@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { AgentEvent, Session, Task } from "../api/types";
 import { placeName } from "../chats";
 import { HelperView } from "../components/HelperView";
+import { HostAway } from "../components/NeedsHost";
 import { useSendsToBackground } from "../components/options";
 import { Facts } from "../components/SessionPane";
 import { SetupPanel } from "../components/SetupPanel";
@@ -15,6 +16,7 @@ import { findSessionHome } from "../tree";
 import { useWords } from "../useWords";
 import { Dock } from "./Dock";
 import { MessageBox } from "./MessageBox";
+import { NextStrip } from "./NextStrip";
 import "./conversation.css";
 
 /** Stands in for a transcript that has not been read, without a new array on every render. */
@@ -33,7 +35,7 @@ interface Props {
  */
 export function Conversation({ session, onBack }: Props) {
     const projects = useStore((state) => state.projects);
-    const events = useStore((state) => state.events[session.id]);
+    const events = useLastRead(useStore((state) => state.events[session.id]));
     const words = useWords();
     const home = findSessionHome(projects, session);
     if (!home) {
@@ -49,12 +51,28 @@ export function Conversation({ session, onBack }: Props) {
             />
             <SetupPanel project={project.name} task={task} />
             {session.interactive ? (
-                <HelperView session={session} events={events ?? NO_EVENTS} />
+                <>
+                    <HelperView session={session} events={events ?? NO_EVENTS} />
+                    <NextStrip sessionId={session.id} />
+                </>
             ) : (
                 <Talk session={session} task={task} events={events} />
             )}
         </article>
     );
+}
+
+/**
+ * `events`, or the last there were while there are none: every link made to the Mac has them read
+ * again (`reloaded`), and what one is reading does not go meanwhile. For the conversation of one
+ * session, as each has a `Conversation` of its own.
+ */
+export function useLastRead(events: AgentEvent[] | undefined): AgentEvent[] | undefined {
+    const [last, setLast] = useState(events);
+    if (events !== undefined && events !== last) {
+        setLast(events);
+    }
+    return events ?? last;
 }
 
 /** Whose conversation it is, and the way back. */
@@ -112,9 +130,10 @@ function Talk({
     const sendsToBackground = useSendsToBackground(session.agent);
     const items = useMemo(() => toItems(events ?? NO_EVENTS, words), [events, words]);
     const said = useMemo(() => items.filter((item) => !isOpenRequest(item)), [items]);
+    const asked = openRequests(items);
     return (
         <>
-            {events === undefined && <p className="aside loading">{words.loadingConversation}</p>}
+            {events === undefined && <Unread />}
             {events?.length === 0 && <Facts session={session} task={task} />}
             {events !== undefined && events.length > 0 && (
                 <Transcript
@@ -126,8 +145,22 @@ function Talk({
                     sendsToBackground={sendsToBackground}
                 />
             )}
-            <Dock requests={openRequests(items)} sessionId={session.id} />
-            <MessageBox session={session} />
+            <NextStrip sessionId={session.id} />
+            <Dock requests={asked} sessionId={session.id} />
+            <MessageBox session={session} asked={asked.length > 0} />
         </>
+    );
+}
+
+/** In place of a conversation that was never read: that it is being read, or cannot be for now. */
+function Unread() {
+    const words = useWords();
+    const away = useContext(HostAway);
+    return (
+        <p className="aside loading">
+            {away
+                ? "This conversation was not loaded yet. It is once the Mac can be reached again."
+                : words.loadingConversation}
+        </p>
     );
 }

@@ -3,13 +3,13 @@ import { App, Splash } from "../App";
 import { api } from "../api";
 import { connect, useStore } from "../store";
 import { usePhoneScreens } from "../usePhoneScreens";
-import { lazyPart } from "./lazyPart";
+import { lazyPart, type MissingPart } from "./lazyPart";
 import { ReloadOffer } from "./ReloadOffer";
 
-function MissingPhone() {
+function MissingPhone(part: MissingPart) {
     return (
         <div className="screens-waiting">
-            <ReloadOffer said="The phone screens could not be loaded." />
+            <ReloadOffer said="The phone screens could not be loaded." {...part} />
         </div>
     );
 }

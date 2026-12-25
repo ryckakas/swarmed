@@ -62,6 +62,7 @@ import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
+import { NeedsHost } from "./NeedsHost";
 import { macOnly, OnTheMac, shellsShown, useElsewhere } from "./OnTheMac";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
@@ -649,16 +650,18 @@ function RewoundLine(props: {
                 {commits && ` ${commits}`}
             </p>
             {item.key === putBackKey && (
-                <button
-                    type="button"
-                    className="button"
-                    disabled={putting}
-                    title="Puts the files back as they were just before they were taken back, if nothing changed them since."
-                    onClick={putBack}
-                    {...macOnly("session_files_put_back")}
-                >
-                    Put the files back
-                </button>
+                <NeedsHost>
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={putting}
+                        title="Puts the files back as they were just before they were taken back, if nothing changed them since."
+                        onClick={putBack}
+                        {...macOnly("session_files_put_back")}
+                    >
+                        Put the files back
+                    </button>
+                </NeedsHost>
             )}
             {dropped.length > 0 && (
                 <details className="rewound-part">
@@ -714,30 +717,34 @@ function LimitLine(props: { sessionId: number; item: LimitItem; latest: boolean 
                 {item.text}
             </p>
             {offer?.state === "offered" && (
-                <button
-                    type="button"
-                    className="button"
-                    disabled={asking}
-                    title="Sends “Continue where you stopped.” to the session when the limit resets. Writing to it, or Stop, cancels that."
-                    onClick={() => ask(() => api.sessionContinueAtReset(sessionId))}
-                    {...macOnly("session_continue_at_reset")}
-                >
-                    Continue {resetWhen(offer.at, now)}
-                </button>
-            )}
-            {offer?.state === "set" && (
-                <p className="aside limit-continues">
-                    Goes on by itself {resetWhen(offer.at, now)}.{" "}
+                <NeedsHost>
                     <button
                         type="button"
-                        className="link-button"
+                        className="button"
                         disabled={asking}
-                        onClick={() => ask(() => api.sessionContinueCancel(sessionId))}
-                        {...macOnly("session_continue_cancel")}
+                        title="Sends “Continue where you stopped.” to the session when the limit resets. Writing to it, or Stop, cancels that."
+                        onClick={() => ask(() => api.sessionContinueAtReset(sessionId))}
+                        {...macOnly("session_continue_at_reset")}
                     >
-                        Cancel
+                        Continue {resetWhen(offer.at, now)}
                     </button>
-                </p>
+                </NeedsHost>
+            )}
+            {offer?.state === "set" && (
+                <div className="aside limit-continues">
+                    Goes on by itself {resetWhen(offer.at, now)}.{" "}
+                    <NeedsHost>
+                        <button
+                            type="button"
+                            className="link-button"
+                            disabled={asking}
+                            onClick={() => ask(() => api.sessionContinueCancel(sessionId))}
+                            {...macOnly("session_continue_cancel")}
+                        >
+                            Cancel
+                        </button>
+                    </NeedsHost>
+                </div>
             )}
         </div>
     );
@@ -865,16 +872,18 @@ function Moved(props: {
         <div className="worktree-moved">
             <p className="asked">{movedSaid(item.from, item.to, item.betweenTurns, words)}</p>
             {offered && state !== "done" && (
-                <button
-                    type="button"
-                    className="button"
-                    disabled={state === "switching"}
-                    title={`Runs git switch ${back}. Changes that are not ${words.terms.committed} come along unless they conflict.`}
-                    onClick={switchBack}
-                    {...macOnly("task_switch")}
-                >
-                    Switch back to {back}
-                </button>
+                <NeedsHost>
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={state === "switching"}
+                        title={`Runs git switch ${back}. Changes that are not ${words.terms.committed} come along unless they conflict.`}
+                        onClick={switchBack}
+                        {...macOnly("task_switch")}
+                    >
+                        Switch back to {back}
+                    </button>
+                </NeedsHost>
             )}
             {state === "done" && <p className="asked">Back on {back}.</p>}
         </div>

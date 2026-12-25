@@ -142,6 +142,21 @@ describe("Back", () => {
         expect(history.left).toBe(true);
     });
 
+    it("takes one step to the list from a conversation that went straight on to others", () => {
+        const { history, layers, settle, closed, back } = page();
+        // The phone screens' one layer for a conversation, whichever session it shows by now.
+        let shown = "first";
+        layers.add({ place: layers.nextPlace(), close: () => closed.push(shown) });
+        settle();
+        for (const next of ["second", "third"]) {
+            shown = next;
+            settle();
+        }
+        expect(history.entries).toEqual([null, { depth: 1 }]);
+        back();
+        expect(closed).toEqual(["third"]);
+    });
+
     it("closes what lies on top, though what holds it was added after it", () => {
         const { layers, open, settle, closed, back } = page();
         // Drawn at once: the conversation takes its place first, its sheet's effect runs first.

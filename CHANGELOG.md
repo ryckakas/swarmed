@@ -17,19 +17,32 @@ notice adds its line under Unreleased.
 
 ### Added
 
-- **Screens made for a phone.** A paired browser on a narrow screen now opens on a list of your
-  tasks and their sessions, and shows a conversation over the whole screen: read it as it goes,
-  answer a permission request or a question right above the message box, send, queue and take back
-  messages. Everything is large enough for a thumb, and Back closes what is on top. The whole window
-  is still there, under the three dots, and leads back from the foot of its sidebar. See
+- **Answer your agents from one list on your phone.** The phone screens open on **Waiting**: a card
+  for each session that needs you, where you allow, refuse or answer without opening it, then the
+  sessions that stopped with an error and the replies you have not read. Nothing on it moves by
+  itself, so no button slips under your thumb: what is answered stays where it is, and what is new
+  joins at the end. In a conversation, a line leads straight to the next session that waits. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Screens made for a phone.** A paired browser on a narrow screen now shows a list of your tasks
+  and their sessions in place of the window, and a conversation over the whole screen: read it as it
+  goes, answer a permission request or a question right above the message box, send, queue and take
+  back messages. Everything is large enough for a thumb, and Back closes what is on top. The whole
+  window is still there, under the three dots, and leads back from the foot of its sidebar. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Your phone says when it cannot reach the Mac.** A line at the top tells whether the phone is
+  offline or the Mac has not answered, and since when, with **Try again** beside it; it goes by
+  itself once the Mac answers. Until then nothing that needs the Mac can be pressed, what you write
+  stays, and nothing you pressed before is sent later. If the link breaks just as you allow
+  something or send a message, Swarmed says that it does not know whether the Mac got it, and looks
+  it up as soon as it can: nothing is lost, and nothing is sent twice by itself. See
   [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's
   half-given answer now also stays when you open another session or the link to the Mac drops, and
   so does the edit of a waiting message, for as long as its message still waits. A part that
-  cannot be loaded, such as the terminal, offers **Reload** in its place instead of taking the
-  whole page down. See
+  cannot be loaded, such as the terminal, offers **Try again** and **Reload** in its place instead
+  of taking the whole page down, and loads by itself once the Mac can be reached again. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
 
 ### Changed
@@ -45,9 +58,17 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **One failed read of your projects no longer takes the open conversation off the screen.** In the
+  app as in a paired browser, an error stood in its place until they could be read again. It is now
+  a line above what you have open, which stays.
 - **A task's Android emulator no longer moves to another port although its own was free.** It
   could happen when Swarmed started another program at the moment it looked at the port. The
   emulator then came up under another serial than the one it had.
+- **An answer to an old permission request no longer reaches a newer one.** An agent may
+  number its requests from the start again each time it is started. A window or a phone that still
+  showed a request from before could then allow whatever had that number now, a plan included,
+  without anyone having seen it. Swarmed now gives each of these requests an id of its own, and an
+  answer to one that is long settled does nothing.
 
 ## [0.4.40] - 2026-12-25
 

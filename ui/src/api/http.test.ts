@@ -186,8 +186,9 @@ async function settling(
         linking = true;
         streams.at(-1)?.end();
     };
-    /** The questions whether the Mac answers, apart from the listings each link reads. */
-    const questions = () => asked.filter(({ url, init }) => url === "/api" && init?.signal);
+    /** The questions whether the Mac answers, apart from the listing each link reads first. */
+    const questions = () =>
+        asked.filter(({ url }, at) => url === "/api" && asked[at - 1]?.url !== "/api/events");
     return { api, held, links, questions, settled, start, linkAgain };
 }
 
@@ -572,7 +573,7 @@ describe("a window elsewhere", () => {
                 return stream.response;
             }),
             "t0k",
-            { silence: 20 },
+            { limits: { silence: 20 } },
         );
         let lagged = 0;
         await api.onEventsLagged(() => {
