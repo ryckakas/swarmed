@@ -20,7 +20,7 @@ import { type QueueEdit, queueEditUnchanged, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
 import { useStore } from "../store";
-import { takeBack } from "../takeBack";
+import { RENEW_MS, takeBack, useLeaving } from "../takeBack";
 import { splitFiles } from "../transcript";
 import { findSession, repositoryOf } from "../tree";
 import { usePastedImages } from "../usePastedImages";
@@ -35,12 +35,6 @@ const NONE: QueuedMessage[] = [];
 
 /** Stands in for a queue none of whose messages is edited, for the same reason. */
 const NO_EDITS: Record<number, QueueEdit> = {};
-
-/**
- * How often an open edit box renews its hold on the message: well within the core's ten
- * seconds, after which a hold nobody renews lapses.
- */
-const RENEW_MS = 3000;
 
 interface Props {
     sessionId: number;
@@ -274,8 +268,9 @@ function TouchRow(props: RowProps & { text: string; files: string[] }) {
     const { sessionId, message, busy, sendNowLabel, onSave, onSendNow, onTellNow } = props;
     const { text, files } = props;
     const report = useStore((state) => state.report);
-    // Pressed twice, it would come back twice.
     const [taking, setTaking] = useState(false);
+    // In the box already, though the queue would not let it go yet.
+    const leaving = useLeaving((state) => state[sessionId]?.some(({ id }) => id === message.id));
     const takeItBack = () => {
         setTaking(true);
         takeBack(api, sessionId, message)
@@ -299,7 +294,12 @@ function TouchRow(props: RowProps & { text: string; files: string[] }) {
                         Remove
                     </button>
                 ) : (
-                    <button type="button" className="button" disabled={taking} onClick={takeItBack}>
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={taking || leaving}
+                        onClick={takeItBack}
+                    >
                         Take back
                     </button>
                 )}
