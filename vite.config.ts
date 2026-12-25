@@ -67,6 +67,10 @@ function fingerprinted(): Plugin {
 // The front end lives in ui/. Tauri loads the dev server in development and ui/dist in a build.
 export default defineConfig({
     root: "ui",
+    // Vite copies a public folder into ui/dist past the bundle, where the fingerprint would miss a
+    // change of it (`fingerprinted`). With none, a file put there is not served in development
+    // either, so whoever puts it there notices: import it, and it is one of the files built.
+    publicDir: false,
     plugins: [react(), katexWoff2Only(), fingerprinted()],
     // Tauri reports Rust errors in the same terminal; do not let Vite clear them away.
     clearScreen: false,

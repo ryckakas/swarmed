@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { Project } from "./api/types";
+import { CHATS } from "./chats";
 import { typeOwn, unanswered } from "./questions";
 import type { ReviewComment } from "./review";
 import { draftKey, emptyDraft } from "./reviewing";
 import { type Draft, NO_DRAFT } from "./sending";
 import { sideChatNew } from "./side";
-import { type UnsentPlace, type UnsentState, unsentPlaces } from "./unsent";
+import { type UnsentPlace, type UnsentState, unsentPlaces, unsentWhere } from "./unsent";
 
 const NOTHING: UnsentState = {
     drafts: {},
@@ -64,9 +66,9 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { kind: "answer", sessionId: 4 },
     ],
     [
-        "a waiting message being edited",
+        "a waiting message whose edit changed something",
+        { queueEdits: { 4: { 7: { draft: typed("next, then"), opened: typed("next") } } } },
         { queueEdits: { 4: { 7: { draft: typed("next"), opened: typed("next") } } } },
-        { queueEdits: { 4: { 7: { draft: typed(""), opened: typed("next") } } } },
         { kind: "queued", sessionId: 4 },
     ],
     [
@@ -100,9 +102,19 @@ describe("unsentPlaces", () => {
         expect(unsentPlaces(NOTHING)).toEqual([]);
     });
 
-    it.each(KINDS)("counts %s, and no longer once it is emptied", (_, held, emptied, place) => {
-        expect(unsentPlaces({ ...NOTHING, ...held })).toEqual([place]);
-        expect(unsentPlaces({ ...NOTHING, ...emptied })).toEqual([]);
+    it.each(KINDS)(
+        "counts %s, and no longer once it is emptied or as it was",
+        (_, held, emptied, place) => {
+            expect(unsentPlaces({ ...NOTHING, ...held })).toEqual([place]);
+            expect(unsentPlaces({ ...NOTHING, ...emptied })).toEqual([]);
+        },
+    );
+
+    it("counts a waiting message whose edit emptied it, which saving takes out", () => {
+        const queueEdits = { 4: { 7: { draft: typed(""), opened: typed("next") } } };
+        expect(unsentPlaces({ ...NOTHING, queueEdits })).toEqual([
+            { kind: "queued", sessionId: 4 },
+        ]);
     });
 
     it("counts what was typed before ↑ only while ↓ can bring it back", () => {
@@ -133,5 +145,68 @@ describe("unsentPlaces", () => {
             { kind: "message", sessionId: 5 },
             { kind: "comments", taskId: 9 },
         ]);
+    });
+});
+
+describe("unsentWhere", () => {
+    /** A repository or the chats, its sessions by id and title in one task. */
+    const project = (name: string, id: number, task: string, titles: Record<number, string>) => ({
+        name,
+        chats: name === CHATS,
+        tasks: [
+            {
+                id,
+                name: task,
+                sessions: Object.entries(titles).map(([one, title]) => ({
+                    id: Number(one),
+                    title,
+                })),
+            },
+        ],
+    });
+    const PROJECTS = [
+        project(CHATS, 1, "chat-1", { 3: "What is a monad" }),
+        project("shop", 9, "vat", { 4: "Fix the login", 5: "Tidy the docs", 6: "", 7: " " }),
+    ] as unknown as Project[];
+    const message = (sessionId: number): UnsentPlace => ({ kind: "message", sessionId });
+    const where = (...places: UnsentPlace[]) => unsentWhere(places, PROJECTS);
+
+    it("names a session and a task by their title, and a repository by its name", () => {
+        expect(where(message(3))).toBe("“What is a monad”");
+        expect(where({ kind: "commit", taskId: 9 })).toBe("“vat”");
+        expect(where({ kind: "new-task", project: "shop" })).toBe("“shop”");
+    });
+
+    it("names each once, whatever it holds", () => {
+        expect(where(message(4), { kind: "answer", sessionId: 4 }, message(5))).toBe(
+            "“Fix the login” and “Tidy the docs”",
+        );
+    });
+
+    it("names two at most, and counts the rest", () => {
+        const two = [message(4), message(5)];
+        expect(where(...two, message(3))).toBe("“Fix the login”, “Tidy the docs” and 1 more");
+        expect(where(...two, message(3), { kind: "comments", taskId: 9 })).toBe(
+            "“Fix the login”, “Tidy the docs” and 2 more",
+        );
+    });
+
+    it("counts one with no title, and names nothing where none has one", () => {
+        const closed = message(99);
+        const chats: UnsentPlace = { kind: "new-task", project: CHATS };
+        expect(where(message(6), message(4), closed)).toBe("“Fix the login” and 2 more");
+        expect(where(message(6), message(7), closed, chats)).toBeNull();
+        expect(where({ kind: "commit", taskId: 99 }, { kind: "comments", taskId: 1 })).toBeNull();
+        expect(where()).toBeNull();
+    });
+
+    it("cuts a long title, between characters", () => {
+        const titled = (title: string) =>
+            unsentWhere([message(4)], [
+                project("shop", 9, "vat", { 4: title }),
+            ] as unknown as Project[]);
+        expect(titled("a".repeat(40))).toBe(`“${"a".repeat(40)}”`);
+        expect(titled("a".repeat(41))).toBe(`“${"a".repeat(39)}…”`);
+        expect(titled("🙂".repeat(41))).toBe(`“${"🙂".repeat(39)}…”`);
     });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ON_THE_MAC } from "./client";
+import { type Api, ON_THE_MAC } from "./client";
 import {
     CallsUnderWay,
     createHttpApi,
@@ -77,6 +77,7 @@ afterEach(() => {
     for (const end of ends.splice(0)) {
         end.abort();
     }
+    vi.useRealTimers();
 });
 
 /** A window elsewhere over a fake Mac answering with `answer`, holding `token` if given. */
@@ -138,6 +139,64 @@ function changing(listed: Listed) {
         return stream.response;
     };
     return { answer, streams };
+}
+
+/** Long enough for `settled()` to have resolved, were nothing in its way. */
+const longer = () => new Promise((done) => setTimeout(done, 250));
+
+/**
+ * A page linked to a Mac whose `GET /api` is answered from then on with what `ask` gives, or
+ * its listing for `null`. A message sent is answered once the test calls what `held` holds,
+ * and a stop is refused as by a Mac that no longer knows the browser. A question that failed is
+ * asked again after `pause`; `linkAgain` has the next link made at once.
+ */
+async function settling(
+    ask: () => Response | Promise<Response> | null,
+    pause: (attempt: number) => number = () => 60_000,
+) {
+    const { answer, streams } = changing({ now: LISTING, refused: null });
+    const held: (() => void)[] = [];
+    let linked = false;
+    let linking = false;
+    const retryIn = (attempt: number) => {
+        const now = linking;
+        linking = false;
+        return now ? 0 : pause(attempt);
+    };
+    const mac: Answer = (url, init) => {
+        if (url === "/api" && linked) {
+            return hanging(init, ask() ?? json(LISTING));
+        }
+        if (url === "/api/call/session_send") {
+            return new Promise((done) => held.push(() => done(json(null))));
+        }
+        if (url === "/api/call/session_interrupt") {
+            return json({ error: "revoked" }, 401);
+        }
+        return answer(url, init);
+    };
+    const { api, asked } = elsewhere(mac, "t0k", { retryIn });
+    const links = vi.fn();
+    await api.onEventsLagged(links);
+    await vi.waitFor(() => expect(links).toHaveBeenCalledTimes(1));
+    linked = true;
+    const settled = vi.fn();
+    const start = () => void api.remote?.settled().then(settled);
+    const linkAgain = () => {
+        linking = true;
+        streams.at(-1)?.end();
+    };
+    /** The questions whether the Mac answers, apart from the listings each link reads. */
+    const questions = () => asked.filter(({ url, init }) => url === "/api" && init?.signal);
+    return { api, held, links, questions, settled, start, linkAgain };
+}
+
+/** `answer`, or a failure as a real `fetch` has once its request is given up. */
+function hanging(init: RequestInit | undefined, answer: Response | Promise<Response>) {
+    const gone = new Promise<Response>((_, fail) => {
+        init?.signal?.addEventListener("abort", () => fail(new Error("aborted")));
+    });
+    return Promise.race([answer, gone]);
 }
 
 function header(init: RequestInit | undefined, name: string): string | undefined {
@@ -751,46 +810,6 @@ describe("the calls under way", () => {
         expect(asked.filter(({ url }) => url !== "/api")).toHaveLength(2);
     });
 
-    /** Long enough for `settled()` to have resolved, were nothing in its way. */
-    const longer = () => new Promise((done) => setTimeout(done, 250));
-
-    /**
-     * A page linked to a Mac whose `GET /api` is answered from then on with what `ask` gives, or
-     * its listing for `null`. A message sent is answered once the test calls what `held` holds.
-     */
-    async function settling(ask: () => Response | Promise<Response> | null) {
-        const { answer, streams } = changing({ now: LISTING, refused: null });
-        const held: (() => void)[] = [];
-        let linked = false;
-        const { api, asked } = elsewhere((url, init) => {
-            if (url === "/api" && linked) {
-                return hanging(init, ask() ?? json(LISTING));
-            }
-            if (url === "/api/call/session_send") {
-                return new Promise((done) => held.push(() => done(json(null))));
-            }
-            return answer(url, init);
-        });
-        let links = 0;
-        await api.onEventsLagged(() => {
-            links += 1;
-        });
-        await vi.waitFor(() => expect(links).toBe(1));
-        linked = true;
-        const settled = vi.fn();
-        const start = () => void api.remote?.settled().then(settled);
-        const linkAgain = () => streams.at(-1)?.end();
-        return { api, asked, held, settled, start, linkAgain };
-    }
-
-    /** `answer`, or a failure as a real `fetch` has once its request is given up. */
-    function hanging(init: RequestInit | undefined, answer: Response | Promise<Response>) {
-        const gone = new Promise<Response>((_, fail) => {
-            init?.signal?.addEventListener("abort", () => fail(new Error("aborted")));
-        });
-        return Promise.race([answer, gone]);
-    }
-
     it("are not settled while the Mac cannot be reached, and are once it is linked to again", async () => {
         let down = true;
         const { settled, start, linkAgain } = await settling(() =>
@@ -826,6 +845,35 @@ describe("the calls under way", () => {
         await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
     });
 
+    it("have the Mac asked again after a pause, while the link to it stays up", async () => {
+        const attempts: number[] = [];
+        let failing = 2;
+        const { links, questions, settled, start } = await settling(
+            () => {
+                failing -= 1;
+                return failing < 0 ? null : json({ error: "busy" }, 503);
+            },
+            (attempt) => {
+                attempts.push(attempt);
+                return 10;
+            },
+        );
+        start();
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+        expect(questions()).toHaveLength(3);
+        expect(attempts).toEqual([0, 1, 2]);
+        expect(links).toHaveBeenCalledTimes(1);
+    });
+
+    it("leave nothing waiting for the next link once the Mac answered", async () => {
+        const { links, questions, settled, start, linkAgain } = await settling(() => null);
+        start();
+        await vi.waitFor(() => expect(settled).toHaveBeenCalledTimes(1));
+        linkAgain();
+        await vi.waitFor(() => expect(links).toHaveBeenCalledTimes(2));
+        expect(questions().map(({ init }) => init?.signal?.aborted)).toEqual([false]);
+    });
+
     it("count one made while the Mac is asked whether it answers", async () => {
         const answers: (() => void)[] = [];
         const { api, held, settled, start } = await settling(
@@ -848,14 +896,46 @@ describe("the calls under way", () => {
     });
 
     it("are waited for with nothing running once pairing is lost", async () => {
-        const { api, asked, settled, start } = await settling(() =>
+        vi.useFakeTimers();
+        const { api, questions, settled, start } = await settling(() =>
             json({ error: "revoked" }, 401),
         );
         start();
         await vi.waitFor(() => expect(api.remote?.paired()).toBe(false));
-        const tries = asked.length;
-        await longer();
-        expect(asked).toHaveLength(tries);
+        await vi.advanceTimersByTimeAsync(250);
+        // Only the watch over the link gone quiet, which the Mac has not ended yet.
+        expect(vi.getTimerCount()).toBe(1);
+        expect(questions()).toHaveLength(1);
+        expect(settled).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, (api: Api, endLink: () => void) => Promise<void> | void]>([
+        [
+            "pairing is lost",
+            async (api, endLink) => {
+                await expect(api.sessionInterrupt(1)).rejects.toContain("pair it again");
+                // As the Mac ends the link of a browser it no longer knows.
+                endLink();
+            },
+        ],
+        ["the page is done with", () => ends.at(-1)?.abort()],
+    ])("leave no timer behind once %s in the pause before the next question", async (_, end) => {
+        vi.useFakeTimers();
+        // A minute before the next question, and no wait for the link itself, whose own timer
+        // is not what this is about.
+        const pauses = [60_000];
+        const { api, questions, settled, start, linkAgain } = await settling(
+            () => json({ error: "busy" }, 503),
+            () => pauses.shift() ?? 0,
+        );
+        start();
+        await vi.waitFor(() => expect(questions()).toHaveLength(1));
+        // The pause, and the watch over a link gone quiet.
+        await vi.waitFor(() => expect(vi.getTimerCount()).toBe(2));
+        await end(api, linkAgain);
+        await vi.waitFor(() => expect(vi.getTimerCount()).toBe(0));
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(questions()).toHaveLength(1);
         expect(settled).not.toHaveBeenCalled();
     });
 

@@ -44,6 +44,17 @@ export function queueEditChanged(
     return withQueueEdit(edits, id, message, draft === null ? null : { ...edit, draft });
 }
 
+/**
+ * Whether an edit leaves the message as it was opened: the same words, the same files and no image
+ * pasted in. White space around the words is no part of them: a message is sent without it.
+ */
+export function queueEditUnchanged({ draft, opened }: QueueEdit): boolean {
+    const sameFiles =
+        opened.files.length === draft.files.length &&
+        opened.files.every((file, at) => draft.files[at] === file);
+    return draft.text.trim() === opened.text.trim() && sameFiles && draft.images.length === 0;
+}
+
 /** The edits once session `id`'s queue holds `queue`: that of a message no longer in it goes. */
 export function editsQueued(
     edits: QueueEdits,

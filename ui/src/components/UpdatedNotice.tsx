@@ -1,5 +1,5 @@
 import { useStore } from "../store";
-import { unsentPlaces } from "../unsent";
+import { unsentPlaces, unsentWhere } from "../unsent";
 import { ReloadButton } from "./ReloadOffer";
 
 /**
@@ -13,12 +13,14 @@ export function UpdatedNotice() {
     return waits ? <UpdatedLine /> : null;
 }
 
-/** The line itself, whatever is unsent. */
+/** The line itself, which names where to look for what is unsent, as that can be anywhere. */
 function UpdatedLine() {
+    const where = useStore((state) => unsentWhere(unsentPlaces(state), state.projects));
+    const typed = where === null ? "what you typed" : `what you typed in ${where}`;
     return (
         <div className="updated-notice" role="status">
             <p>
-                Swarmed was updated. This page loads again by itself once what you typed is sent or
+                Swarmed was updated. This page loads again by itself once {typed} is sent or
                 cleared. Reloading now loses it.
             </p>
             <ReloadButton />

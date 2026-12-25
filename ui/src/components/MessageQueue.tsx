@@ -1,14 +1,15 @@
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef } from "react";
+import { type ClipboardEvent, type KeyboardEvent, type RefObject, useEffect, useRef } from "react";
 import { api } from "../api";
 import type { QueuedMessage } from "../api/types";
 import { editFor } from "../editing";
 import { elementsIn } from "../elements";
+import { editTakesKeys } from "../focus";
 import { githubOf, typedAgain } from "../githubMentions";
 import { splitAppContexts, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, nothingWritten, tokensAgain, withToken } from "../pastes";
 import { pullFixSaid } from "../pullFixes";
-import { type QueueEdit, queueHeading } from "../queue";
+import { type QueueEdit, queueEditUnchanged, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
 import { useStore } from "../store";
@@ -171,6 +172,8 @@ function QueuedRow(props: RowProps) {
     const edit = useStore((state) => state.queueEdits[sessionId]?.[message.id]);
     const openQueueEdit = useStore((state) => state.openQueueEdit);
     const editQueued = useStore((state) => state.editQueued);
+    // Whether the edit was opened here by its button, rather than found open as this was drawn.
+    const opened = useRef(false);
     useHold(sessionId, message.id, edit !== undefined);
     const split = splitFiles(message.text);
     // The sessions, pull requests and issues it mentions stand as their tokens again, as typed.
@@ -190,6 +193,7 @@ function QueuedRow(props: RowProps) {
                             text={shown}
                             sessionId={sessionId}
                             onEdit={() => {
+                                opened.current = true;
                                 // Its pastes and quotes behind tokens again, sent in full once saved.
                                 const editing = {
                                     ...said,
@@ -226,16 +230,16 @@ function QueuedRow(props: RowProps) {
             </div>
         );
     }
-    const { draft, opened } = edit;
     const close = () => editQueued(sessionId, message.id, null);
     return (
         <QueueEditBox
             sessionId={sessionId}
-            draft={draft}
+            draft={edit.draft}
+            opened={opened}
             onChange={(next) => editQueued(sessionId, message.id, next)}
             onDone={(edited) => {
                 close();
-                if (!unchanged(opened, edited)) {
+                if (!queueEditUnchanged(edit)) {
                     onSave({ ...edited, text: withAppContexts(edited.text, contexts) });
                 }
             }}
@@ -294,18 +298,11 @@ function QueuedText(props: { text: string; sessionId: number; onEdit(): void }) 
     );
 }
 
-/** Whether an edit left the message as it was opened: the same words, and the same files. */
-function unchanged(opened: Draft, edited: Edited): boolean {
-    const files = opened.files;
-    const sameFiles =
-        files.length === edited.files.length &&
-        files.every((file, at) => edited.files[at] === file);
-    return expandTokens(opened.text) === edited.text && sameFiles;
-}
-
 interface EditProps {
     sessionId: number;
     draft: Draft;
+    /** Whether the user opened the edit here, and so expects to type into it. */
+    opened: RefObject<boolean>;
     onChange(draft: Draft): void;
     /** The edit is over, with the message as it is to be sent now. */
     onDone(edited: Edited): void;
@@ -317,7 +314,8 @@ interface EditProps {
  * way to take it off, and images can be pasted in. Images pasted are kept as the session's
  * files before the edit is over, so that the message never waits without them.
  */
-function QueueEditBox({ sessionId, draft, onChange, onDone, onCancel }: EditProps) {
+function QueueEditBox(props: EditProps) {
+    const { sessionId, draft, opened, onChange, onDone, onCancel } = props;
     const report = useStore((state) => state.report);
     // The repository whose pull requests and issues the message may name.
     const project = useStore((state) => {
@@ -326,9 +324,17 @@ function QueueEditBox({ sessionId, draft, onChange, onDone, onCancel }: EditProp
     });
     // Keeping images takes a moment: Enter and leaving the box then must not save twice.
     const finishing = useRef(false);
-    // The queue scrolls under its head: the message opened, its files included, is shown whole.
     const box = useRef<HTMLDivElement>(null);
+    const input = useRef<HTMLTextAreaElement>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only as the box appears
     useEffect(() => {
+        const chosen = useStore.getState().selectedSessionId === sessionId;
+        if (
+            editTakesKeys({ opened: opened.current, chosen }, document.activeElement, document.body)
+        ) {
+            input.current?.focus();
+        }
+        // The queue scrolls under its head: the message opened, its files included, is shown whole.
         box.current?.scrollIntoView({ block: "nearest" });
     }, []);
     const takeImages = usePastedImages(draft.images, (images) => onChange({ ...draft, images }));
@@ -389,12 +395,11 @@ function QueueEditBox({ sessionId, draft, onChange, onDone, onCancel }: EditProp
                 }
             />
             <textarea
+                ref={input}
                 className="queue-edit"
                 aria-label="Waiting message"
                 rows={Math.min(8, draft.text.split("\n").length)}
                 value={draft.text}
-                // biome-ignore lint/a11y/noAutofocus: the box appears because the user chose to edit
-                autoFocus
                 onChange={(event) => onChange({ ...draft, text: event.target.value })}
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}

@@ -22,8 +22,9 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
   it only through its `index.ts`, loaded lazily (`game/boundary.test.ts`).
 - **A part loaded on demand goes through `lazyPart`** (`components/lazyPart.ts`), never `lazy`
-  itself: a page open across an update finds the part's file gone, and an error React is handed
-  takes the whole window down. The game, which is no component, offers the same (`ReloadOffer`).
+  itself (`components/onDemand.test.ts`): a page open across an update finds the part's file gone,
+  and an error React is handed takes the whole window down. The game, which is no component, offers
+  the same (`ReloadOffer`).
 
 ## How it looks and moves
 

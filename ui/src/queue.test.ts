@@ -3,11 +3,12 @@ import {
     changesHeard,
     editsQueued,
     oneMoreHeard,
+    queueEditUnchanged,
     queueHeading,
     queuesAnswered,
     withQueueEdit,
 } from "./queue";
-import { NO_DRAFT } from "./sending";
+import { type Draft, NO_DRAFT } from "./sending";
 
 const queue = [
     { id: 1, text: "first" },
@@ -52,6 +53,28 @@ describe("the edits of waiting messages", () => {
         expect(editsQueued(edits, 7, queue.slice(1))).toEqual({ 7: { 2: edit }, 8: { 1: edit } });
         expect(editsQueued(edits, 7, [])).toEqual({ 8: { 1: edit } });
         expect(editsQueued(edits, 7, undefined)).toEqual({ 8: { 1: edit } });
+    });
+});
+
+describe("queueEditUnchanged", () => {
+    const opened: Draft = { ...NO_DRAFT, text: "first [Pasted #1: 40 lines]", files: ["/a", "/b"] };
+    const edited = (change: Partial<Draft>) =>
+        queueEditUnchanged({ draft: { ...opened, ...change }, opened });
+
+    it("is an edit only opened, or whose change was taken back", () => {
+        expect(edited({})).toBe(true);
+        expect(edited({ text: `${opened.text}\n`, files: ["/a", "/b"] })).toBe(true);
+    });
+
+    it("is none whose words, files or images differ, emptied ones included", () => {
+        expect(edited({ text: "first" })).toBe(false);
+        expect(edited({ text: "" })).toBe(false);
+        expect(edited({ files: ["/a"] })).toBe(false);
+        expect(edited({ files: ["/b", "/a"] })).toBe(false);
+        expect(edited({ files: ["/a", "/b", "/c"] })).toBe(false);
+        expect(edited({ images: [{ key: "k" } as unknown as Draft["images"][number]] })).toBe(
+            false,
+        );
     });
 });
 

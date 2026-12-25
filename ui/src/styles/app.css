@@ -5659,9 +5659,12 @@ button.diff-author:focus-visible {
     margin-top: var(--space-2);
 }
 
+/* A title in it can be one long word, which breaks. Never narrower than it can be read, or the
+   whole line would break by the letter where the sidebar leaves the page next to no room. */
 .updated-notice p {
     flex: 1 1 16rem;
-    min-width: 0;
+    min-width: 10rem;
+    overflow-wrap: anywhere;
 }
 
 /* In the room of a part whose code could not be loaded: what is missing, and Reload. */

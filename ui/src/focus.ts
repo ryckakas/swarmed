@@ -11,6 +11,20 @@ export function focusIsFree(active: unknown, body: unknown): boolean {
 }
 
 /**
+ * Whether the box a waiting message is edited in takes the keyboard as it appears: always once
+ * the user `opened` it there. It also appears by itself, as its session comes back on screen with
+ * the edit still open: then only in the session `chosen`, and while nothing has the keyboard, or
+ * the next Enter of what the user types elsewhere would save the message with it.
+ */
+export function editTakesKeys(
+    { opened, chosen }: { opened: boolean; chosen: boolean },
+    active: unknown,
+    body: unknown,
+): boolean {
+    return opened || (chosen && focusIsFree(active, body));
+}
+
+/**
  * Whether a question the user asked for themselves, by sending a command such as `/model`, may
  * take the keyboard: while nothing has it, or while it is in a text box with nothing typed,
  * which is where sending the command left it. Anything typed is the user's next message.

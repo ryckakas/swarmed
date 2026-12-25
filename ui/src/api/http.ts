@@ -297,7 +297,9 @@ class Link {
     /** Those waiting for pairing, to go on with. */
     private waiting: (() => void)[] = [];
     /** Those waiting for the next link to the events (`reached`). */
-    private awaitingLink: (() => void)[] = [];
+    private readonly awaitingLink = new Set<() => void>();
+    /** Their pauses before they ask the Mac again without one. */
+    private readonly pauses = new Set<ReturnType<typeof setTimeout>>();
     private following = false;
     readonly heard: Heard = {
         session: new Set(),
@@ -311,6 +313,7 @@ class Link {
 
     constructor(private readonly transport: Transport) {
         this.token = transport.storage.getItem(TOKEN_KEY);
+        transport.signal?.addEventListener("abort", () => this.endPauses());
     }
 
     readonly remote: RemoteLink = {
@@ -365,6 +368,7 @@ class Link {
         this.transport.storage.removeItem(TOKEN_KEY);
         this.listed = null;
         this.known = null;
+        this.endPauses();
         this.told(false);
     }
 
@@ -443,20 +447,62 @@ class Link {
     }
 
     /**
-     * Resolves once the Mac has just answered: asked now, and where it does not answer, again with
-     * each link to its events made. With pairing lost there is none, and nothing is asked. A
-     * question still open as a link is made is given up, as one asked before the network changed
-     * can stay open for minutes.
+     * Resolves once the Mac has just answered: asked now, and where it does not answer, again
+     * after a pause, a little longer each time, or as soon as a link to its events is made. With
+     * pairing lost there is neither, and nothing is asked. A question still open as a link is made
+     * is given up, as one asked before the network changed can stay open for minutes.
      */
     private async reached(): Promise<void> {
-        for (;;) {
-            const asking = new AbortController();
-            const linked = new Promise<void>((made) => this.awaitingLink.push(made));
-            void linked.then(() => asking.abort());
-            if (await this.answers(asking.signal)) {
-                return;
-            }
-            await linked;
+        const retryIn = this.transport.retryIn ?? backoff;
+        let attempt = 0;
+        while (!(await this.answersNow(retryIn(attempt)))) {
+            attempt += 1;
+        }
+    }
+
+    /**
+     * Whether the Mac answers, asked once. If not, says so only when it is time to ask again: a
+     * link was made since the question, or `pause` milliseconds have passed after it.
+     */
+    private async answersNow(pause: number): Promise<boolean> {
+        const linked = new AbortController();
+        const onLink = () => linked.abort();
+        this.awaitingLink.add(onLink);
+        const answered = await this.answers(linked.signal);
+        if (!(answered || linked.signal.aborted)) {
+            await new Promise<void>((goOn) => {
+                linked.signal.addEventListener("abort", () => goOn());
+                this.pauseThen(pause, goOn);
+            });
+        }
+        this.awaitingLink.delete(onLink);
+        return answered;
+    }
+
+    /** Calls `goOn` in `ms` milliseconds, unless a link is made first or there is no Mac to ask. */
+    private pauseThen(ms: number, goOn: () => void) {
+        if (this.token === null || this.transport.signal?.aborted) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            this.pauses.delete(timer);
+            goOn();
+        }, ms);
+        this.pauses.add(timer);
+    }
+
+    private endPauses() {
+        for (const timer of this.pauses) {
+            clearTimeout(timer);
+        }
+        this.pauses.clear();
+    }
+
+    /** Has those who wait for the Mac ask it at once: a link to its events was made. */
+    private linkMade() {
+        this.endPauses();
+        for (const goOn of this.awaitingLink) {
+            goOn();
         }
     }
 
@@ -591,9 +637,7 @@ class Link {
             }
             made = true;
             heardFrom();
-            for (const goOn of this.awaitingLink.splice(0)) {
-                goOn();
-            }
+            this.linkMade();
             await this.listAgain();
             this.said({ lagged: true });
             await this.read(response.body, heardFrom);
