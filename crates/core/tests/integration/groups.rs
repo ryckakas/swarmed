@@ -1468,7 +1468,7 @@ fn printed_pull(
         r#"{{"number": {number}, "title": "feat: the login", "url": "{url}",
             "state": "{state}", "isDraft": false, "reviewDecision": "", "mergeable": "MERGEABLE",
             "headRefName": "{branch}", "headRefOid": "abc", "baseRefName": "main",
-            "updatedAt": "2026-12-20T10:00:00Z",
+            "isCrossRepository": false, "updatedAt": "2026-12-20T10:00:00Z",
             "statusCheckRollup": [{{"__typename": "CheckRun", "name": "Test", "workflowName": "CI",
               "status": "{status}", "conclusion": "{conclusion}",
               "detailsUrl": "https://github.com/o/{repository}/actions/runs/1/job/2"}}]}}"#
@@ -1746,18 +1746,19 @@ async fn told_next(bus: &mut Receiver<SessionEvent>, id: i64) -> String {
     panic!("no news was told to session {id}");
 }
 
-#[tokio::test]
-async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository() {
-    let fx = fixture();
-    let gh = Gh::new(&fx.paths.data_dir);
-    let core = core_asking(&fx, &gh, true);
+/// Group `shop`'s task `login` with its news sent by itself, its agents asked to push what they
+/// fix if `push`: the core that keeps house, the branch of the member in `demo`, and the
+/// session of the group's task the user wrote to.
+async fn fixing_members(fx: &common::Fixture, gh: &Gh, push: bool) -> (Core, String, i64) {
+    let core = core_asking(fx, gh, true);
     core.project_add(&fx.repo, None).await.expect("test setup");
-    with_web(&core, &fx).await;
+    with_web(&core, fx).await;
     shop(&core);
     let task = group_task(&core, "login").await.expect("makes the task");
     let branch = members_of(&core, &task)[0].task.branch.clone();
     let settings = Settings {
         fix_pull_requests: true,
+        push_pull_request_fixes: push,
         ..core.settings().expect("reads")
     };
     core.set_settings(&settings).expect("saves");
@@ -1766,6 +1767,14 @@ async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository()
         .expect("new")
         .id;
     written_to(&core, group).await;
+    (core, branch, group)
+}
+
+#[tokio::test]
+async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let (core, branch, group) = fixing_members(&fx, &gh, false).await;
     let listed = |conclusion| {
         let printed = printed_pull(("demo", 3), &branch, "OPEN", conclusion);
         gh.says("demo", "list.json", &format!("[{printed}]"));
@@ -1829,6 +1838,51 @@ async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository()
     );
     assert!(told.contains("fix it in this worktree, and say"), "{told}");
     assert!(!told.contains("repository's"), "{told}");
+}
+
+#[tokio::test]
+async fn a_push_asked_for_names_the_worktree_of_the_members_repository() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let (core, branch, group) = fixing_members(&fx, &gh, true).await;
+    let listed = |conclusion| {
+        let printed = printed_pull(("demo", 3), &branch, "OPEN", conclusion);
+        gh.says("demo", "list.json", &format!("[{printed}]"));
+        printed
+    };
+    let ending = |worktree: &str| {
+        format!(
+            " Commit what you changed in {worktree}, and push it to the pull request's branch \
+             with an ordinary `git push`. Never force a push, push to another branch or merge the \
+             pull request, and do not reply on GitHub. If the push is refused, say why."
+        )
+    };
+    let by_folder = "the `demo` repository's worktree, `demo/`";
+
+    listed("");
+    core.pulls_follow().await.expect("follows");
+    let failed = listed("FAILURE");
+    drop(core);
+    let core = core_asking(&fx, &gh, true);
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    let told = told_next(&mut bus, group).await;
+    assert!(told.ends_with(&ending(by_folder)), "{told}");
+
+    gh.says("demo", "view.json", &failed);
+    let own = core
+        .session_new("demo", "login", &SessionOptions::default())
+        .expect("new")
+        .id;
+    for (session, worktree) in [
+        (Some(group), by_folder),
+        (Some(own), "this worktree"),
+        (None, "the `demo` repository's worktree"),
+    ] {
+        let message = core.task_pull_failure("demo", "login", session).await;
+        let message = message.expect("a message");
+        assert!(message.ends_with(&ending(worktree)), "{message}");
+    }
 }
 
 /// Group `shop`'s task `login`, of `web` and `demo` in that order, with its members and a
