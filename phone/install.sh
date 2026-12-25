@@ -113,6 +113,17 @@ choose_device() {
     exit 1
 }
 
+# Said before the build and again when it signs, since the build's output pushes the first out of
+# sight: nobody is to sign with another key without seeing it.
+say_settings() {
+    if [ -n "${SWARMED_PHONE_KEY:-}" ]; then
+        echo "SWARMED_PHONE_KEY is set: this signs with the key in ${key}"
+    fi
+    if [ -n "${SWARMED_PHONE_KEYCHAIN:-}" ]; then
+        echo "SWARMED_PHONE_KEYCHAIN is set: the key's password comes from ${SWARMED_PHONE_KEYCHAIN}"
+    fi
+}
+
 # Writes the signed app to ${work}/app.apk.
 sign() {
     local ended
@@ -183,6 +194,7 @@ choose_device "$@"
 model="$(property "${serial}" ro.product.model)"
 name="${model:-a device} (${serial})"
 echo "Building the phone app for ${name}."
+say_settings
 "${here}/gradle.sh" :app:assembleRelease
 
 [ "$(state_of "${serial}")" = device ] ||
@@ -191,6 +203,7 @@ echo "Building the phone app for ${name}."
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
+say_settings
 echo "macOS now asks for the signing key's password. Press Allow, not Always Allow: after that, any program could sign with the key unasked."
 sign
 install_app

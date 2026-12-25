@@ -86,7 +86,8 @@ pnpm phone:install '<serial>'   # on this device of those that `adb devices` lis
 - **An agent never runs it.** The one exception is to try a change to the script itself: with a key
   made for the trial, on the task's emulator, named by its serial. `SWARMED_PHONE_KEY` names that
   key's file, and `SWARMED_PHONE_KEYCHAIN` the file of a keychain made for the trial that holds its
-  password under the same name.
+  password under the same name. The command says when one of them is set, before it builds and again
+  when it signs, so that nobody signs with another key unawares.
 - **By cable** the phone needs USB debugging. Tap Build number, under About phone in its settings,
   seven times: that brings up Developer options, where USB debugging is. Then connect the phone and
   allow this Mac when the phone asks.
