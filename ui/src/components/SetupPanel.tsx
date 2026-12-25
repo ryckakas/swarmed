@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Task } from "../api/types";
 import {
@@ -76,18 +76,30 @@ export function SetupPanel({ project, task }: { project: string; task: Task }) {
     );
 }
 
-/** What the setup printed, the end of it, following what comes while it is at the bottom. */
-function SetupOutput({ text }: { text: string }) {
+/**
+ * What a setup, or a task's `commit` or `push` hook, printed, the end of it as plain text,
+ * following what comes while it is at the bottom. In a card that is folded away it has no bottom
+ * to go to, so it goes there once it is shown.
+ */
+export function SetupOutput({ text }: { text: string }) {
     const box = useRef<HTMLPreElement>(null);
     const following = useRef(true);
     const said = lastLines(text, SHOWN_LINES);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: `said` is what moves the bottom
-    useLayoutEffect(() => {
+    const follow = useCallback(() => {
         const pre = box.current;
         if (pre && following.current) {
             pre.scrollTop = pre.scrollHeight;
         }
-    }, [said]);
+    }, []);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: `said` is what moves the bottom
+    useLayoutEffect(follow, [said]);
+    useEffect(() => {
+        const observer = new ResizeObserver(follow);
+        if (box.current) {
+            observer.observe(box.current);
+        }
+        return () => observer.disconnect();
+    }, [follow]);
     return (
         <pre
             ref={box}

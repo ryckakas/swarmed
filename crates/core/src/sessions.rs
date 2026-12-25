@@ -34,6 +34,7 @@ use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
 use crate::fork;
 use crate::git::Head;
+use crate::git_hooks::GitHooks;
 use crate::github_mentions;
 use crate::groups;
 use crate::marks::{Mark, MarkColour};
@@ -162,6 +163,7 @@ impl SessionStatus {
             | AgentEvent::AgentUsage { .. }
             | AgentEvent::UsageReadFailed { .. }
             | AgentEvent::Setup { .. }
+            | AgentEvent::PublishHook { .. }
             | AgentEvent::Cleanup { .. }
             | AgentEvent::Background { .. }
             | AgentEvent::View { .. }
@@ -501,6 +503,8 @@ struct Guided<'a> {
     /// Where the conversation it took in as a copy began, and where it works now
     /// (`outside::copy_guidance`); `None` for any other.
     copied: Option<&'a str>,
+    /// The hooks its own git goes through (`git_hooks.rs`); `None` when there are none.
+    hooks: Option<&'a GitHooks>,
     /// Where Claude Code keeps its files for the session's account, its skills among them.
     claude: &'a ClaudeDirs,
 }
@@ -1632,7 +1636,12 @@ impl Core {
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
         // The variables name the devices the servers and the guidance do: one reading of them.
         let ids = devices.as_ref().map(|devices| &devices.ids);
-        let env = self.agent_env(&session, &task, endpoint, ids)?;
+        let mut env = self.agent_env(&session, &task, endpoint, ids)?;
+        // Its own git goes through the repository's hooks, as a commit of the user's does.
+        let hooks = self.git_hooks_for((&session, &task), &env)?;
+        if let Some(hooks) = &hooks {
+            hooks.add_to(&mut env);
+        }
         // What it is for and who works with it; the others only where it can reach them.
         let relations = self.store().relations(session.id)?;
         let reach = self.tool_server.is_some().then_some(&relations);
@@ -1651,6 +1660,7 @@ impl Core {
             team: team.as_deref(),
             helper_of: session.parent.filter(|_| session.interactive),
             copied: copied.as_deref(),
+            hooks: hooks.as_ref(),
             claude: &claude,
         };
         let guidance = self.guidance(&settings, &session.agent, &task, told)?;
@@ -1772,15 +1782,17 @@ impl Core {
         self.live.devices_known(id)
     }
 
-    /// The folder for what the agent of session `id` is handed as a file.
-    fn private_dir(&self, id: i64) -> PathBuf {
+    /// The folder for what the agent of session `id` is handed as a file, and for the scripts
+    /// its git runs (`git_hooks.rs`).
+    pub(crate) fn private_dir(&self, id: i64) -> PathBuf {
         let folder = self.paths.data_dir.join(PRIVATE_DIR);
         folder.join(id.to_string())
     }
 
     /// What every agent is told by Swarmed, on top of what it knows by itself: the user's own
     /// rules, if they wrote any; to keep to its task's branch and worktree, or in a chat that
-    /// it has neither; where a conversation it took in as a copy began (`outside.rs`); about
+    /// it has neither; the hooks its commits and pushes go through (`git_hooks.rs`); where a
+    /// conversation it took in as a copy began (`outside.rs`); about
     /// the other sessions, when there is a tool server to reach them through; its role, and who
     /// of the others works with it; about the task's browser, when the session has an address
     /// of it; about the task's devices, for each platform the settings pick one for; about
@@ -1799,6 +1811,7 @@ impl Core {
             team,
             helper_of,
             copied,
+            hooks,
             claude,
         } = told;
         let rules = settings.rules.trim();
@@ -1813,9 +1826,11 @@ impl Core {
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
         let browser = browser.map(|browser| browser::instructions(browser, settings.browser_sites));
         let devices = devices.and_then(device_agents::instructions);
+        let hooks = hooks.map(GitHooks::guidance);
         let parts = [
             rules.as_deref(),
             Some(branch.as_str()),
+            hooks.as_deref(),
             copied,
             sessions,
             team,
@@ -2879,6 +2894,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::WatchPaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
+            | AgentEvent::PublishHook { .. }
             | AgentEvent::Cleanup { .. }
             | AgentEvent::ActionRun { .. }
             | AgentEvent::Beside { .. }

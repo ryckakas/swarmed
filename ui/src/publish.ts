@@ -10,7 +10,8 @@ import { type Words, wordsFor } from "./wording";
  */
 export type UnpublishedReading =
     | { kind: "unread" }
-    | { kind: "read"; state: Unpublished }
+    /** `asked` is when the core was asked, in milliseconds since 1970. */
+    | { kind: "read"; state: Unpublished; asked: number }
     | { kind: "unreadable"; why: string };
 
 /** The line said where what is left to publish stands, when the worktree could not be read. */
@@ -54,6 +55,15 @@ export function nextStep(state: Unpublished, hasPull: boolean): PublishStep {
         return "push";
     }
     return state.pushed_before && !hasPull ? "pull" : "done";
+}
+
+/**
+ * Whether the next step is folded away, with the task's hooks under it. With nothing left to do
+ * the card has no fold to press, so the hooks that ran last show there, whatever was folded
+ * before.
+ */
+export function stepFolded(step: PublishStep, folded: boolean): boolean {
+    return folded && step !== "done";
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -54,21 +54,24 @@ impl Core {
         }
     }
 
-    /// Ends the setups, stacks, browsers and devices Swarmed leaves behind when it quits: the
-    /// setups it runs, and every stack, browser and device if this Swarmed keeps house, and
-    /// otherwise only the ones it started itself. The built-in repolore's page goes too, which
-    /// only the house starts, and so do the actions it runs in the background
-    /// (`action_runs.rs`), which only the one that started them holds, and the dictation it
-    /// runs (`dictation.rs`). The agents' navigations it holds fail first, which Chrome would
-    /// let through once its connections go (`browser/hold.rs`).
+    /// Ends the setups, hooks, stacks, browsers and devices Swarmed leaves behind when it quits:
+    /// the setups and the `commit` and `push` hooks it runs (`publish_hooks.rs`), and every
+    /// stack, browser and device if this Swarmed keeps house, and otherwise only the ones it
+    /// started itself. The built-in repolore's page goes too, which only the house starts, and
+    /// so do the actions it runs in the background (`action_runs.rs`), which only the one that
+    /// started them holds, and the dictation it runs (`dictation.rs`). The agents' navigations
+    /// it holds fail first, which Chrome would let through once its connections go
+    /// (`browser/hold.rs`).
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
+        lock(&self.git_hooks).take();
         self.browsers_hold_leave().await;
         // The microphone goes off with the window that asked for it.
         self.dictate_stop();
         self.repolore_page_leave();
-        // A setup under way goes first: it would start its stack once done.
-        self.setups_stop_all().await;
+        // A setup under way goes first: it would start its stack once done. So does a `commit` or
+        // `push` hook, which may be using that stack.
+        tokio::join!(self.setups_stop_all(), self.publish_hooks_stop_all());
         let first = lock(&self.house).is_some();
         if first {
             tokio::join!(

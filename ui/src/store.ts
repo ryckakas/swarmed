@@ -13,11 +13,13 @@ import type {
     DevicePlatform,
     DictationEvent,
     Guide,
+    HookRun,
     Issue,
     IssueSource,
     LinkOpened,
     NoteTarget,
     Project,
+    PublishHook,
     Pull,
     PullFixes,
     QueuedMessage,
@@ -31,6 +33,7 @@ import type {
     Stylesheet,
     Template,
     TerminalConfig,
+    Unpublished,
     UpdateState,
     Watch,
     WindowClosed,
@@ -120,6 +123,17 @@ import {
 } from "./panes";
 import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
 import { type PromptBox, promptBox } from "./promptBox";
+import {
+    hookHeard,
+    hooksAnswered,
+    hooksDoubted,
+    missesOutput,
+    movedOn,
+    NO_HOOKS,
+    type TaskHooks,
+    wentPast,
+    withoutDone,
+} from "./publishHooks";
 import { pullNewsHeard } from "./pullFixes";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
@@ -185,6 +199,13 @@ export type Banner = "about" | "shortcuts";
 
 /** What is being done to a task's stack until it is done. */
 export type StackChange = "starting" | "stopping";
+
+/** A task the core is asked about: its repository and name, and the id what is kept of it goes by. */
+export interface TaskTarget {
+    project: string;
+    task: string;
+    taskId: number;
+}
 
 /**
  * The repository whose pull requests the centre shows in place of a session, and the session
@@ -484,6 +505,26 @@ interface State {
     commitDrafts: Record<number, string>;
     editCommitDraft(taskId: number, message: string): void;
     /**
+     * Commits what a task changed, under what its commit message box holds, or pushes its
+     * branch, noted in `publishing` meanwhile; `pastHook` goes past the repository's hook. The
+     * message leaves the box only once it is committed: held by the hook, or refused, it stays
+     * to try again with.
+     */
+    publish(api: Api, target: TaskTarget, act: PublishHook, pastHook: boolean): Promise<void>;
+    /**
+     * Each task's `commit` and `push` hooks under way and the last that ended, by the task's id
+     * (`publishHooks.ts`), as this window heard of them and the core answered, and whether it
+     * was asked. In memory only: what a hook prints may be secret.
+     */
+    publishHooks: Record<number, TaskHooks>;
+    /** Asks the core for a task's runs, as a window opened meanwhile needs. */
+    readPublishHooks(api: Api, target: TaskTarget): Promise<void>;
+    /**
+     * What is left to publish of a task was read, asked for at `asked`: a run that held what is
+     * done by now is forgotten (`withoutDone`).
+     */
+    noteUnpublished(taskId: number, left: Unpublished, asked: number): void;
+    /**
      * The file each task's Files tab shows in place of its list, by the task's id: kept here, as
      * the tab is drawn only while chosen, so going to Changes and back finds the file still
      * shown, the comments on it beside the diff's. Only in memory.
@@ -562,11 +603,7 @@ interface State {
      */
     cleanUp(api: Api, ask: CleanupAsk): Promise<void>;
     /** Reads the end of a task's setup log into `setups`; `began` names the run under way, if any. */
-    readSetupLog(
-        api: Api,
-        target: { project: string; task: string; taskId: number },
-        began: number | null,
-    ): Promise<void>;
+    readSetupLog(api: Api, target: TaskTarget, began: number | null): Promise<void>;
     /**
      * The task each repository's new-task view is making, by the repository's name, until it is
      * written down and its first session opened: `NAMING` while a model names it.
@@ -1048,7 +1085,8 @@ interface State {
     /**
      * The tasks whose work is being committed or pushed, their pull request opened or their
      * branch switched, from the panel: marked on their card's heading too, so that folding it
-     * never hides that it runs.
+     * never hides that it runs. A `commit` or `push` hook can have that take minutes, in which
+     * the card is drawn anew whenever another task is opened and this one again.
      */
     publishing: number[];
     notePublishing(taskId: number, underWay: boolean): void;
@@ -1245,6 +1283,7 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "tree_changed",
     "account_usage",
     "setup",
+    "publish_hook",
     "cleanup",
     "pull_read",
     "task_removed",
@@ -1654,6 +1693,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         stackChanges: without(state.stackChanges, taskIds),
         setups: without(state.setups, taskIds),
         commitDrafts: without(state.commitDrafts, taskIds),
+        publishHooks: without(state.publishHooks, taskIds),
         fileShown: without(state.fileShown, taskIds),
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
@@ -2906,6 +2946,11 @@ export const useStore = create<State>((set, get) => ({
     commitDrafts: {},
     editCommitDraft: (taskId, message) =>
         set((state) => ({ commitDrafts: withCommitDraft(state.commitDrafts, taskId, message) })),
+    publish: (api, target, act, pastHook) => published(api, target, act, pastHook),
+    publishHooks: {},
+    readPublishHooks: (api, target) => readPublishHooksOf(api, target),
+    noteUnpublished: (taskId, left, asked) =>
+        changeHooks(taskId, (hooks) => withoutDone(hooks, left, asked)),
     fileShown: {},
     showFile: (taskId, path) =>
         set((state) => ({ fileShown: withEntry(state.fileShown, taskId, path) })),
@@ -3698,9 +3743,9 @@ function heardPullNews(published: SessionEvent) {
  * usage, which every session shows; a configuration file changed on disk, and the
  * configuration is read again, or the schedules or the watches alone when they changed, one ran
  * or one looked; a task put away long enough removed by itself, forgotten and said
- * (`heardOfRemoval`); how a clean-up goes (`cleaning`); or a schedule or a watch that paused
- * by itself, and said. Nothing else is
- * done with it. Whether the event was that.
+ * (`heardOfRemoval`); how a task's setup, or its `commit` or `push` hook, goes (`heardOfSetup`,
+ * `heardOfPublishHook`); how a clean-up goes (`cleaning`); or a schedule or a watch that paused
+ * by itself, and said. Nothing else is done with it. Whether the event was that.
  */
 function heardApart(api: Api, event: SessionEvent): boolean {
     if (event.session_id !== 0) {
@@ -3728,6 +3773,8 @@ function heardApart(api: Api, event: SessionEvent): boolean {
         heardPullNews(event);
     } else if (heard.type === "setup") {
         heardOfSetup(api, heard.progress);
+    } else if (heard.type === "publish_hook") {
+        heardOfPublishHook(api, heard.progress);
     } else if (heard.type === "cleanup") {
         useStore.setState((state) => ({ cleaning: laterRun(state.cleaning, heard.run) }));
     } else if (heard.type === "config_changed") {
@@ -3735,12 +3782,17 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
     } else if (heard.type === "schedule_paused" || heard.type === "watch_paused") {
-        const words = wordsFor(useStore.getState().settings?.style);
-        const why = whyPaused(heard.kind, heard.why, words);
-        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
-        useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
+        heardOfPause(heard);
     }
     return true;
+}
+
+/** A schedule or a watch paused by itself: said beside the problems, with why. */
+function heardOfPause(heard: Extract<AgentEvent, { type: "schedule_paused" | "watch_paused" }>) {
+    const words = wordsFor(useStore.getState().settings?.style);
+    const why = whyPaused(heard.kind, heard.why, words);
+    const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
+    useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
 }
 
 /**
@@ -3817,7 +3869,7 @@ function pausedSaid(what: "schedule" | "watch", why: string): string {
 /** Reads the end of a task's setup log into the store. Not reading it costs nothing. */
 async function readSetupLogOf(
     api: Api,
-    { project, task, taskId }: { project: string; task: string; taskId: number },
+    { project, task, taskId }: TaskTarget,
     began: number | null,
 ) {
     try {
@@ -3844,6 +3896,124 @@ function heardOfSetup(api: Api, progress: SetupProgress) {
     const begun = before?.began !== progress.began;
     if (begun || progress.ended !== null) {
         void useStore.getState().refresh(api);
+    }
+}
+
+/** Changes what is kept of a task's hooks; nothing is drawn anew if that is nothing. */
+function changeHooks(taskId: number, change: (hooks: TaskHooks) => TaskHooks) {
+    useStore.setState((state) => {
+        const before = state.publishHooks[taskId] ?? NO_HOOKS;
+        const after = change(before);
+        return after === before
+            ? state
+            : { publishHooks: { ...state.publishHooks, [taskId]: after } };
+    });
+}
+
+/**
+ * How often events were dropped (`reloaded`). What a task's hooks came to in an answer asked for
+ * before that may since have ended unheard, so such an answer is not taken but asked for again.
+ */
+const dropped = { times: 0 };
+
+/**
+ * Asks for a task's runs, and takes the answer, which can be older than what was heard since
+ * (`hooksAnswered`). Not hearing it is an answer too, and costs nothing: the next report shows.
+ * Its task can have gone meanwhile, with everything kept of it: then nothing is kept again.
+ */
+async function readPublishHooksOf(api: Api, target: TaskTarget): Promise<void> {
+    const { project, task, taskId } = target;
+    const before = dropped.times;
+    const known = (useStore.getState().publishHooks[taskId] ?? NO_HOOKS).runs.map((run) => run.id);
+    const told = await api.taskHookRuns(project, task).catch(() => null);
+    if (taskTarget(useStore.getState().projects, taskId) === null) {
+        return;
+    }
+    if (before !== dropped.times) {
+        return readPublishHooksOf(api, target);
+    }
+    changeHooks(taskId, (hooks) =>
+        told === null ? { ...hooks, asked: "answered" } : hooksAnswered(hooks, known, told),
+    );
+}
+
+/** Where task `taskId` is, for asking the core about it; `null` for one not in the tree. */
+function taskTarget(projects: Project[], taskId: number): TaskTarget | null {
+    for (const { name, tasks } of projects) {
+        const task = tasks.find((one) => one.id === taskId);
+        if (task) {
+            return { project: name, task: task.name, taskId };
+        }
+    }
+    return null;
+}
+
+/**
+ * Keeps what a task's `commit` or `push` hook said of itself. The core says no change of the tree
+ * for one, so the tree, whose mark in the sidebar it is, is read again as a run begins, gets its
+ * place and ends. If something it printed was not heard, the core is asked for it.
+ */
+function heardOfPublishHook(api: Api, told: HookRun) {
+    const { publishHooks, projects, refresh } = useStore.getState();
+    const before = (publishHooks[told.task_id] ?? NO_HOOKS).runs;
+    changeHooks(told.task_id, (hooks) => hookHeard(hooks, told));
+    const target = missesOutput(before, told) ? taskTarget(projects, told.task_id) : null;
+    if (target !== null) {
+        void readPublishHooksOf(api, target);
+    }
+    if (movedOn(before, told)) {
+        void refresh(api);
+    }
+}
+
+/** What committing or pushing came to, as `publish` says it; the run that held it is kept. */
+async function publishedOnce(
+    api: Api,
+    { project, task, taskId }: TaskTarget,
+    act: PublishHook,
+    pastHook: boolean,
+) {
+    const message = useStore.getState().commitDrafts[taskId] ?? "";
+    const came =
+        act === "commit"
+            ? await api.taskCommit(project, task, message, pastHook)
+            : await api.taskPush(project, task, pastHook);
+    if (came.outcome === "held") {
+        const { run } = came;
+        // Its task can have been removed, which stopped the hook.
+        if (taskTarget(useStore.getState().projects, taskId) !== null) {
+            changeHooks(taskId, (hooks) => hookHeard(hooks, run));
+        }
+        return;
+    }
+    useStore.setState((state) => ({
+        // What was typed while the hook ran is the next commit's.
+        commitDrafts:
+            act === "commit" && state.commitDrafts[taskId] === message
+                ? without(state.commitDrafts, [taskId])
+                : state.commitDrafts,
+    }));
+    if (pastHook) {
+        changeHooks(taskId, wentPast);
+    }
+    await useStore.getState().loadPull(api, project, task, taskId);
+}
+
+/**
+ * Commits or pushes a task's work as `publish` says, marked as under way until that is over.
+ * However it went, what is left to publish is read again: the hook may have changed files.
+ */
+async function published(api: Api, target: TaskTarget, act: PublishHook, pastHook: boolean) {
+    const { taskId } = target;
+    const { notePublishing } = useStore.getState();
+    notePublishing(taskId, true);
+    try {
+        await publishedOnce(api, target, act, pastHook);
+    } catch (error) {
+        useStore.getState().report(error);
+    } finally {
+        notePublishing(taskId, false);
+        useStore.getState().worktreeMoved(taskId);
     }
 }
 
@@ -4037,6 +4207,14 @@ function reloaded(api: Api) {
         accountUsages: null,
         turnTokens: {},
     });
+    // The end of a hook may be among it too: each card asks again, and shows what it has until
+    // it is answered.
+    dropped.times += 1;
+    useStore.setState((state) => ({
+        publishHooks: Object.fromEntries(
+            Object.entries(state.publishHooks).map(([id, hooks]) => [id, hooksDoubted(hooks)]),
+        ),
+    }));
     readAccountUsage(api);
     readSchedulesIfShown(api);
     readWatchesIfShown(api);

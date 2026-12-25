@@ -244,6 +244,42 @@ async fn no_rule_puts_away_a_task_whose_agent_is_at_work() {
     assert_eq!(put.len(), 1, "once the turn is over it goes");
 }
 
+/// Returns once a `commit` or `push` hook of the task runs.
+async fn hook_under_way(core: &Core) {
+    while core
+        .task_hook_runs("demo", "one")
+        .expect("reads")
+        .is_empty()
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn no_rule_puts_away_a_task_whose_commit_hook_runs() {
+    let fx = fixture();
+    let hook = "until [ -e ../go ]; do sleep 0.02; done; exit 1";
+    common::write_config(&fx, &format!("[hooks]\ncommit = \"{hook}\"\n"));
+    let core = house_with_merged_task(&fx).await;
+    core.set_settings(&settings(|s| s.put_away_merged = true))
+        .expect("saves");
+    let worktree = task(&core).worktree_path;
+    std::fs::write(worktree.join("new.txt"), "new\n").expect("writes");
+
+    let committed = core.task_commit("demo", "one", "feat: new", false, &hooks::discard);
+    let looked = async {
+        hook_under_way(&core).await;
+        let put = core.tasks_put_away_due().await.expect("looks");
+        std::fs::write(worktree.with_file_name("go"), "").expect("writes");
+        put
+    };
+    let (committed, put) = tokio::join!(committed, looked);
+    committed.expect("an answer");
+    assert_eq!(put, []);
+    let put = core.tasks_put_away_due().await.expect("looks");
+    assert_eq!(put.len(), 1, "once the hook is over it goes");
+}
+
 #[tokio::test]
 async fn the_idle_rule_counts_from_the_last_thing_its_sessions_recorded() {
     let fx = fixture();

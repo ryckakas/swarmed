@@ -26,6 +26,7 @@ import type {
     FileDiff,
     LineAuthors,
     Project,
+    Published,
     Pull,
     PullChange,
     PullDraft,
@@ -830,17 +831,24 @@ export function membersPublishing(
                 (member) => publishing.unpublished(member),
                 () => inner.taskUnpublished(project, name),
             ),
-        taskCommit: (project, name, message) =>
-            either(
+        // fsum, whose member has work to commit, has no hooks (`mockPublishHooks.ts`).
+        taskCommit: (project, name, message, pastHook) =>
+            either<Published>(
                 [project, name],
-                (member) => publishing.commit(member),
-                () => inner.taskCommit(project, name, message),
+                (member) => {
+                    publishing.commit(member);
+                    return { outcome: "done" };
+                },
+                () => inner.taskCommit(project, name, message, pastHook),
             ),
-        taskPush: (project, name) =>
-            either(
+        taskPush: (project, name, pastHook) =>
+            either<Published>(
                 [project, name],
-                (member) => publishing.push(member),
-                () => inner.taskPush(project, name),
+                (member) => {
+                    publishing.push(member);
+                    return { outcome: "done" };
+                },
+                () => inner.taskPush(project, name, pastHook),
             ),
         taskPullDraft: (project, name) =>
             either(

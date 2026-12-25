@@ -15,17 +15,20 @@
 //!
 //! Started with [`HOOK_ENV`] set, the same executable is instead one of an interactive helper's
 //! hooks (`helpers.rs`): it tells the core which hook ran, and nothing else of what the hook
-//! was given.
+//! was given. Started with [`GIT_HOOK_ENV`] set, it is one of git's, in an agent's own `git
+//! commit` or `git push`: it has the core run the repository's hook (`git_hooks.rs`).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent::{AgentEvent, Effort};
+use crate::git_hooks::{self, GIT_HOOK_ENV};
 
 /// The argument that makes a front end's executable serve the tools instead of starting up.
 pub const TOOL_SERVER_ARG: &str = "tool-server";
@@ -493,10 +496,13 @@ fn configure_tool() -> Value {
             colours and more), one JSON object; list it for its schema, save the whole of it \
             as `json`. \
             environment: how a task's stack is set up, started and stopped in this repository; \
-            give `name` and any of `setup`, `start`, `stop`, `teardown`, `open_url`, `ports`, \
-            `variables`. When asked to set a repository up, read how it starts (README, \
-            package scripts, compose files, Makefile), list this kind first for the rules \
-            and the variables that keep tasks apart, try the commands, then save. \
+            give `name` and any of `setup`, `start`, `stop`, `teardown`, `commit`, `push`, \
+            `max_hooks`, `open_url`, `ports`, `variables`. When asked to set a repository up, \
+            read how it starts (README, package scripts, compose files, Makefile), list this \
+            kind first for the rules and the variables that keep tasks apart, try the commands, \
+            then save. \
+            hooks: what has to pass before a commit or a push in this repository: any of \
+            `commit`, `push`, `max_hooks`; list first. \
             schedule: a prompt sent later by itself; give `text` and `rule` ({kind: once, at}, \
             {kind: every, hours, from}, {kind: daily, time}, {kind: weekdays, days: [mon, …], \
             time}; local times as YYYY-MM-DD HH:MM and HH:MM). It goes into this session, or \
@@ -523,13 +529,13 @@ fn configure_tool() -> Value {
             list devicetypes` and `xcrun simctl list runtimes` give them), `android_avd` by \
             name; an empty text picks none, or for the runtime the newest; list shows the picks \
             and the AVDs there are. \
-            Rules, environments, schedules, watches, secrets, an issue source, notifications, \
-            the devices tasks get, a command for an action and a script for the status line \
-            are not made at once: they are proposed to the user, who accepts or declines them \
-            in the conversation. API keys, MCP servers, sign-ins, permissions, notes, how many \
-            devices run, how long they stay unused, Android's quick boot, where the emulator is \
-            shown and the Android SDK cannot be changed this way. List before you change \
-            something you have not seen.",
+            Rules, environments, hooks, schedules, watches, secrets, an issue source, \
+            notifications, the devices tasks get, a command for an action and a script for the \
+            status line are not made at once: they are proposed to the user, who accepts or \
+            declines them in the conversation. API keys, MCP servers, sign-ins, permissions, \
+            notes, how many devices run, how long they stay unused, Android's quick boot, where \
+            the emulator is shown and the Android SDK cannot be changed this way. List before \
+            you change something you have not seen.",
         "inputSchema": {
             "type": "object",
             "properties": configure_properties(),
@@ -541,12 +547,12 @@ fn configure_tool() -> Value {
 /// What the `configure` tool takes, each argument with what it is for.
 fn configure_properties() -> Value {
     let text = |description: &str| json!({ "type": "string", "description": description });
-    json!({
+    let mut properties = json!({
         "kind": {
             "type": "string",
             "enum": [
                 "prompt", "action", "rule", "status_line", "appearance", "layout",
-                "terminal", "environment", "schedule", "watch", "secret", "issues",
+                "terminal", "environment", "hooks", "schedule", "watch", "secret", "issues",
                 "notifications", "devices",
             ],
         },
@@ -614,7 +620,16 @@ fn configure_properties() -> Value {
         "ios_device_type": text("The device type each task's simulator is made as; empty for none."),
         "ios_runtime": text("The iOS runtime each task's simulator runs; empty for the newest."),
         "android_avd": text("The Android virtual device each task's emulator is copied from; empty for none."),
-    })
+    });
+    // Apart from the rest, which is as much as `json!` takes at once.
+    properties["commit"] = text("The command that has to pass before a commit; empty clears it.");
+    properties["push"] = text("The command that has to pass before a push; empty clears it.");
+    properties["max_hooks"] = json!({
+        "type": "integer",
+        "description": "How many of those may run at once; 0 is no limit, -1 leaves an \
+            environment's to the repository.",
+    });
+    properties
 }
 
 /// The tool an agent marks its own session with.
@@ -928,7 +943,12 @@ fn answer(message: &Value, link: &Link) -> Option<Value> {
 ///
 /// A line that is not JSON is passed over, as the protocol has no one to report it to. Views
 /// are handed to the core through the folder its environment names, when the core set one.
-pub fn serve_tools(input: impl BufRead, output: impl Write) -> std::io::Result<()> {
+///
+/// Returns what the process is to exit with, which only git reads, of a hook of its own.
+pub fn serve_tools(input: impl BufRead, output: impl Write) -> std::io::Result<ExitCode> {
+    if let Some(hook) = std::env::var_os(GIT_HOOK_ENV) {
+        return Ok(git_hooks::client::run(&hook, input));
+    }
     let link = Link {
         spool: std::env::var_os(VIEW_SPOOL_ENV).map(PathBuf::from),
         socket: std::env::var_os(SOCKET_ENV).map_or_else(PathBuf::new, PathBuf::from),
@@ -939,9 +959,10 @@ pub fn serve_tools(input: impl BufRead, output: impl Write) -> std::io::Result<(
     };
     if std::env::var_os(HOOK_ENV).is_some() {
         report_hook(input, &link);
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
-    serve(input, output, &link)
+    serve(input, output, &link)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Tells the core which of an interactive helper's hooks ran: the hook's name, and for a

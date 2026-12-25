@@ -6,26 +6,30 @@
 //! - **Done at once**: prompts, actions that send a prompt, what the status line shows, and
 //!   the app's appearance, the menu bar's icon among it (`menu_bar_icon`), which only shows
 //!   elsewhere what the window shows. The worst a mistake does there is undone in a moment.
-//! - **Proposed to the user**: rules, environments, actions that run a command, the status
-//!   line's script, hiding tool calls, adding or removing a schedule or a watch, where a
+//! - **Proposed to the user**: rules, environments, a repository's own `commit` and `push`
+//!   hooks and how many may run at once (`configure/hooks.rs`), actions that run a command, the
+//!   status line's script, hiding tool calls, adding or removing a schedule or a watch, where a
 //!   repository's issues are read from, how notices notify: each kind's level, the sound
 //!   and a repository's mute, and which iOS Simulator and Android virtual device tasks' own
 //!   devices are made from (`ios_device_type`, `ios_runtime`, `android_avd`,
 //!   `configure/devices.rs`); listing any of them is done at once. These outlive the
-//!   session: a rule is given to every agent from then on, a command runs later, a schedule
-//!   starts agent work unattended later (`schedules.rs`), a watch starts it on text a stranger
-//!   wrote on GitHub (`watches.rs`), an issue source chooses which of the user's sign-ins
-//!   (`gh`, Linear, Atlassian) Swarmed reads with for the repository (`configure/issues.rs`),
-//!   with tool calls hidden no conversation shows what its agent does, and what notifies
-//!   decides what the user hears of agents' work (`configure/notifying.rs`): quietened, a
-//!   request an agent is about to make goes unheard, and a device picked boots a simulator or
-//!   an emulator of gigabytes on the user's machine, made in their own set of simulators, for
-//!   every task an agent asks one for. An agent that read something hostile on
-//!   a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
-//!   as it would be made, and made when the user accepts it there, whatever the agent's own
-//!   permissions are. A repository's secret is proposed too, though it holds a value
-//!   (`secret.rs`): the agent asks for it by name and says why, and the user types the value
-//!   into the proposal, so that it never passes through the agent's words or the conversation.
+//!   session: a rule is given to every agent from then on, a command runs later, a `commit` or
+//!   `push` hook runs by itself before every commit or push and holds what agents commit and
+//!   push (an agent must not loosen one unseen, so its proposal, and an environment's, says
+//!   what holds now and what will), a schedule starts agent work unattended later
+//!   (`schedules.rs`), a watch starts it on text a stranger wrote on GitHub (`watches.rs`), an
+//!   issue source chooses which of the user's sign-ins (`gh`, Linear, Atlassian) Swarmed reads
+//!   with for the repository (`configure/issues.rs`), with tool calls hidden no conversation
+//!   shows what its agent does, and what notifies decides what the user hears of agents' work
+//!   (`configure/notifying.rs`): quietened, a request an agent is about to make goes unheard,
+//!   and a device picked boots a simulator or an emulator of gigabytes on the user's machine,
+//!   made in their own set of simulators, for every task an agent asks one for. An agent that
+//!   read something hostile on a page or in a repository could plant any of them. So the change
+//!   is only shown in the conversation, exactly as it would be made, and made when the user
+//!   accepts it there, whatever the agent's own permissions are. A repository's secret is
+//!   proposed too, though it holds a value (`secret.rs`): the agent asks for it by name and says
+//!   why, and the user types the value into the proposal, so that it never passes through the
+//!   agent's words or the conversation.
 //!   Every command the repository's agents run can read it from then on, which is for the user
 //!   to agree to.
 //! - **Not reachable at all**: API keys, MCP servers and their secrets, Swarmed's built-in servers
@@ -115,6 +119,7 @@ use crate::{
 };
 
 mod devices;
+mod hooks;
 mod issues;
 mod notifying;
 mod secret;
@@ -139,13 +144,27 @@ enum Change {
         project: String,
         name: String,
         environment: Environment,
+        /// Which of its `commit` and `push` hooks and their limit the change itself sets. The
+        /// others stay as they are by the time the user agrees: one the user set meanwhile
+        /// holds what agents commit and push, and is not undone unseen.
+        named: Vec<hooks::Part>,
+        /// What the user is shown of its `commit` and `push` hooks: what holds now and what
+        /// will, for one that changes.
+        hooks: Vec<String>,
         /// The variables this change itself sets or removes, as the user is shown them.
         /// Those the environment already had stay out of the conversation, where another
         /// agent could read them.
         variables: String,
     },
-    /// An environment taken away.
-    EnvironmentRemove { project: String, name: String },
+    /// An environment taken away, with what the user is shown of the `commit` and `push` hooks
+    /// that go with it.
+    EnvironmentRemove {
+        project: String,
+        name: String,
+        hooks: Vec<String>,
+    },
+    /// A repository's own `commit` and `push` hooks.
+    HooksSet(hooks::OwnHooks),
     /// Tool calls left out of every conversation.
     ToolCallsHidden,
     /// A new schedule, with what the user is shown of it.
@@ -196,6 +215,13 @@ fn line(label: &str, value: &str) -> Option<String> {
     (!value.trim().is_empty()).then(|| format!("{label}: {}", value.trim()))
 }
 
+/// `lines` as a proposal's detail. A value of several lines has the later ones set in, so that
+/// what an agent wrote never reads as a line of Swarmed's own.
+fn shown_apart(lines: impl IntoIterator<Item = String>) -> String {
+    let lines = lines.into_iter().map(|line| line.replace('\n', "\n    "));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 impl Change {
     /// The part of the configuration it changes, as front ends are told.
     const fn kind(&self) -> &'static str {
@@ -204,6 +230,7 @@ impl Change {
             Self::ActionSave { .. } => "action",
             Self::StatusCommand(_) => "status_line",
             Self::EnvironmentSave { .. } | Self::EnvironmentRemove { .. } => "environment",
+            Self::HooksSet(_) => "hooks",
             Self::ToolCallsHidden => "appearance",
             Self::ScheduleAdd { .. } | Self::ScheduleRemove { .. } => "schedule",
             Self::WatchAdd { .. } | Self::WatchRemove { .. } => "watch",
@@ -244,9 +271,10 @@ impl Change {
             Self::EnvironmentSave { project, name, .. } => {
                 format!("Save the environment `{name}` of {project}?")
             }
-            Self::EnvironmentRemove { project, name } => {
+            Self::EnvironmentRemove { project, name, .. } => {
                 format!("Remove the environment `{name}` of {project}?")
             }
+            Self::HooksSet(own) => own.title(),
             Self::ToolCallsHidden => "Hide tool calls in every conversation?".to_string(),
             Self::ScheduleAdd { .. } => "Add this schedule?".to_string(),
             Self::ScheduleRemove { .. } => "Remove this schedule?".to_string(),
@@ -280,10 +308,11 @@ impl Change {
             Self::StatusCommand(command) => command.clone(),
             Self::EnvironmentSave {
                 environment,
+                hooks,
                 variables,
                 ..
             } => {
-                let lines = [
+                let others = [
                     line("setup", &environment.setup),
                     line("start", &environment.start),
                     line("stop", &environment.stop),
@@ -292,9 +321,12 @@ impl Change {
                     line("ports", &pairs(&environment.ports)),
                     line("variables", variables),
                 ];
-                lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+                // First, or what a change loosens could be missed below the rest.
+                let hooks = hooks.iter().cloned();
+                shown_apart(hooks.chain(others.into_iter().flatten()))
             }
-            Self::EnvironmentRemove { .. } => String::new(),
+            Self::EnvironmentRemove { hooks, .. } => shown_apart(hooks.iter().cloned()),
+            Self::HooksSet(own) => own.detail(),
             Self::ToolCallsHidden => HIDDEN_CALLS.to_string(),
             Self::ScheduleAdd { detail, .. }
             | Self::ScheduleRemove { detail, .. }
@@ -481,9 +513,17 @@ impl Core {
                 project,
                 name,
                 environment,
+                named,
                 ..
-            } => self.environment_save(project, name, environment),
-            Change::EnvironmentRemove { project, name } => self.environment_remove(project, name),
+            } => {
+                let now = self.environments(project)?.remove(name).unwrap_or_default();
+                let environment = hooks::with_named(environment, named, &now);
+                self.environment_save(project, name, &environment)
+            }
+            Change::EnvironmentRemove { project, name, .. } => {
+                self.environment_remove(project, name)
+            }
+            Change::HooksSet(own) => self.project_hooks_set(&own.project, &own.change),
             Change::ToolCallsHidden => {
                 let mut settings = self.settings()?;
                 settings.tool_calls = ToolCalls::Hidden;
@@ -783,25 +823,36 @@ impl Core {
         }
         let project = project.name;
         let environments = self.environments(&project)?;
+        let config = self.project_config(&project)?;
         if op == "list" {
             let lines: Vec<String> = environments
                 .iter()
                 .map(|(name, environment)| environment_line(name, environment))
                 .collect();
-            let own = project_line(&self.project_config(&project)?);
+            let own = project_line(&config);
             let listed = listed(&lines, "This repository has no environments.");
             return Ok(format!("{own}\n{listed}\n{ENVIRONMENT_GUIDE}"));
         }
         let name = asked.word("name").to_string();
         crate::paths::validate_name(&name)?;
-        if op != "save" && !environments.contains_key(&name) {
-            return Err(refused(format!("there is no environment `{name}`")));
-        }
+        let there = environments.get(&name);
         if op != "save" {
-            return self.propose(from, Change::EnvironmentRemove { project, name });
+            let there =
+                there.ok_or_else(|| refused(format!("there is no environment `{name}`")))?;
+            let hooks = hooks::environment_lines(&config, there, None);
+            return self.propose(
+                from,
+                Change::EnvironmentRemove {
+                    project,
+                    name,
+                    hooks,
+                },
+            );
         }
         // What the call does not name stays as it is, ports and variables one by one.
-        let mut environment = environments.get(&name).cloned().unwrap_or_default();
+        let was = there.cloned().unwrap_or_default();
+        let mut environment = was.clone();
+        let named = asked.hooks_into(&mut environment)?;
         merge(&mut environment.ports, asked.ports()?);
         let given = asked.variables()?;
         let variables = shown(&given);
@@ -817,9 +868,11 @@ impl Core {
             *part = asked.word(key).to_string();
         }
         let change = Change::EnvironmentSave {
+            hooks: hooks::environment_lines(&config, &was, Some(&environment)),
             project,
             name,
             environment,
+            named,
             variables,
         };
         self.propose(from, change)
@@ -975,6 +1028,7 @@ impl Core {
             "layout" => self.configure_layout(op, &asked),
             "terminal" => self.configure_terminal(op, &asked),
             "environment" => self.configure_environment(from, op, &asked),
+            "hooks" => self.configure_hooks(from, op, &asked),
             "schedule" => self.configure_schedule(from, op, &asked),
             "watch" => self.configure_watch(from, op, &asked),
             "secret" => self.configure_secret(from, op, &asked),
@@ -989,7 +1043,7 @@ impl Core {
             | "paired_devices" => Err(refused(REMOTE_OUT_OF_REACH)),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule, watch, secret, issues, notifications, \
+                 terminal, environment, hooks, schedule, watch, secret, issues, notifications, \
                  devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
                  many devices run at once, how long they are left unused, the Android SDK and \
                  its quick boot, remote access, how many sessions may work for one, the roles' \
@@ -1115,9 +1169,11 @@ const GROUP_ENVIRONMENTS: &str = "an environment belongs to one repository, and 
 const ENVIRONMENT_GUIDE: &str = "How an environment works: `setup` runs once after a task's \
     worktree is made and has to finish (install, build, seed); `start` is started after it and \
     left running (the dev stack, in the foreground); `stop` runs before what `start` left \
-    running is ended; `teardown` runs before the worktree is removed. Each runs with `sh -c` in \
-    the task's worktree. Several tasks run side by side, so nothing may use a fixed port or a \
-    fixed name: declare each port under `ports` with its base number and write \
+    running is ended; `teardown` runs before the worktree is removed; `commit` runs before each \
+    commit and `push` before each push, your own among them, in place of the repository's own, \
+    and one that fails stops it. Each runs with `sh -c` in the task's worktree. Several tasks \
+    run side by side, so nothing may use a fixed port or a fixed name: declare each port under \
+    `ports` with its base number and write \
     `{{port.<name>}}` wherever it is needed, in commands, variables and `open_url`; a task \
     gets base + slot * step. Also usable: {{project}} {{task}} {{branch}} {{slot}} \
     {{worktree}} {{repo}} {{user}}; the same reach commands as SWARMED_PROJECT, SWARMED_TASK, \
@@ -1159,11 +1215,15 @@ fn merge<V>(kept: &mut std::collections::BTreeMap<String, V>, given: Vec<(String
 /// What the repository's own config sets up, which every environment starts from.
 fn project_line(config: &crate::config::ProjectConfig) -> String {
     let variables: Vec<&str> = config.env.keys().map(String::as_str).collect();
+    let own_limit = (config.max_hooks > 0).then(|| config.max_hooks.to_string());
     let parts = [
         line("setup", &config.hooks.setup),
         line("start", &config.hooks.start),
         line("stop", &config.hooks.stop),
         line("teardown", &config.hooks.teardown),
+        line("commit", &config.hooks.commit),
+        line("push", &config.hooks.push),
+        line("max_hooks", &own_limit.unwrap_or_default()),
         line("address", &config.open_url),
         line("ports", &pairs(&config.ports)),
         line("variables (values withheld)", &variables.join(", ")),
@@ -1178,11 +1238,15 @@ fn project_line(config: &crate::config::ProjectConfig) -> String {
 
 fn environment_line(name: &str, environment: &Environment) -> String {
     let variables: Vec<&str> = environment.env.keys().map(String::as_str).collect();
+    let own_limit = environment.max_hooks.map(|limit| limit.to_string());
     let parts = [
         line("setup", &environment.setup),
         line("start", &environment.start),
         line("stop", &environment.stop),
         line("teardown", &environment.teardown),
+        line("commit", &environment.commit),
+        line("push", &environment.push),
+        line("max_hooks", &own_limit.unwrap_or_default()),
         line("address", &environment.open_url),
         line("ports", &pairs(&environment.ports)),
         line("variables (values withheld)", &variables.join(", ")),

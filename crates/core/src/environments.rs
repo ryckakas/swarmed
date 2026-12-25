@@ -1,10 +1,11 @@
 //! Named environments of a project: different ways of setting a task up on this machine.
 //!
 //! An environment is a `setup` command, a `start` command for what is to keep running, `stop`
-//! and `teardown` commands, environment variables, the address of what it runs, how many
-//! stacks may run at once and the files its dependencies are pinned in. Each is laid over the
-//! project's own configuration, so one says only what it does differently. A task is created
-//! in one of them, or in none, and keeps it.
+//! and `teardown` commands, `commit` and `push` commands that have to pass before work leaves
+//! the worktree, environment variables, the address of what it runs, how many stacks may run at
+//! once and the files its dependencies are pinned in. Each is laid over the project's own
+//! configuration, so one says only what it does differently. A task is created in one of them,
+//! or in none, and keeps it.
 //!
 //! They live in a file of their own beside the project's configuration, written from a front
 //! end. Their variables may hold credentials: the file is readable by the user alone, and the
@@ -45,6 +46,12 @@ pub struct Environment {
     pub stop: String,
     /// Runs before a task's worktree is removed, in place of the project's `teardown` hook.
     pub teardown: String,
+    /// Runs before a commit in a task's worktree, in place of the project's `commit` hook.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub commit: String,
+    /// Runs before a push from a task's worktree, in place of the project's `push` hook.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub push: String,
     /// Where a task's running stack is reached in a browser, in place of the project's.
     pub open_url: String,
     /// Named base ports, on top of the project's: a task gets `base + slot * port_step` as
@@ -62,6 +69,11 @@ pub struct Environment {
     /// limit. `None` leaves the project's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_setups: Option<u32>,
+    /// How many of the project's `commit` and `push` hooks may run at once for one of this
+    /// environment's tasks to run its own, in place of the project's `max_hooks`; 0 is no
+    /// limit. `None` leaves the project's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_hooks: Option<u32>,
     /// The tracked files this environment's dependencies are pinned in, in place of the
     /// project's `snapshot_keys`: once one differs from what its snapshot was taken with, the
     /// next task started from the base takes its place.
@@ -77,11 +89,14 @@ impl std::fmt::Debug for Environment {
             .field("start", &self.start)
             .field("stop", &self.stop)
             .field("teardown", &self.teardown)
+            .field("commit", &self.commit)
+            .field("push", &self.push)
             .field("open_url", &self.open_url)
             .field("ports", &self.ports)
             .field("env", &self.env.keys().collect::<Vec<_>>())
             .field("max_stacks", &self.max_stacks)
             .field("max_setups", &self.max_setups)
+            .field("max_hooks", &self.max_hooks)
             .field("snapshot_keys", &self.snapshot_keys)
             .finish()
     }
@@ -94,6 +109,8 @@ impl Environment {
         replace(&self.start, &mut config.hooks.start);
         replace(&self.stop, &mut config.hooks.stop);
         replace(&self.teardown, &mut config.hooks.teardown);
+        replace(&self.commit, &mut config.hooks.commit);
+        replace(&self.push, &mut config.hooks.push);
         replace(&self.open_url, &mut config.open_url);
         config.ports.extend(self.ports.clone());
         config.env.extend(self.env.clone());
@@ -102,6 +119,9 @@ impl Environment {
         }
         if let Some(limit) = self.max_setups {
             config.max_setups = limit;
+        }
+        if let Some(limit) = self.max_hooks {
+            config.max_hooks = limit;
         }
         if !self.snapshot_keys.is_empty() {
             config.snapshot_keys.clone_from(&self.snapshot_keys);
@@ -381,6 +401,33 @@ mod tests {
         assert_eq!(unlimited.over(config).max_setups, 0);
         let plain = toml::to_string(&Environment::default()).expect("writes");
         assert!(!plain.contains("max_setups"), "{plain}");
+    }
+
+    #[test]
+    fn an_environments_commit_and_push_hooks_take_the_place_of_the_projects() {
+        let mut config = ProjectConfig {
+            max_hooks: 2,
+            ..ProjectConfig::default()
+        };
+        config.hooks.commit = "make lint".to_string();
+        config.hooks.push = "make test".to_string();
+        let own = Environment {
+            push: "make test-quick".to_string(),
+            max_hooks: Some(0),
+            ..Environment::default()
+        };
+        let seen = own.over(config.clone());
+        assert_eq!(seen.hooks.commit, "make lint");
+        assert_eq!(seen.hooks.push, "make test-quick");
+        assert_eq!(seen.max_hooks, 0);
+        assert_eq!(Environment::default().over(config).max_hooks, 2);
+        // One that uses none of them is written as before there were any.
+        let plain = toml::to_string(&Environment::default()).expect("writes");
+        for key in ["commit", "push", "max_hooks"] {
+            assert!(!plain.contains(key), "{plain}");
+        }
+        let written = toml::to_string(&own).expect("writes");
+        assert_eq!(toml::from_str::<Environment>(&written).ok(), Some(own));
     }
 
     #[test]

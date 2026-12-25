@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../api";
-import type { PullDraft, Task, Unpublished } from "../api/types";
+import type { PublishHook, PullDraft, Task, Unpublished } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { linkFailuresSaid, linkRefusedSaid, linkSiblingsSaid, openSiblingPulls } from "../groups";
 import {
@@ -8,15 +8,18 @@ import {
     branchesSaid,
     branchNotice,
     nextStep,
+    stepFolded,
     type UnpublishedReading,
     unpublishedSummary,
     unreadableSaid,
 } from "../publish";
+import { foldedSaid, usersUnderWay } from "../publishHooks";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
 import { OutcomeIcon } from "./Checks";
 import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
+import { PublishHooks, useHookRuns } from "./PublishHook";
 import { Skeleton } from "./Skeleton";
 
 interface Props {
@@ -35,8 +38,9 @@ function useUnpublished(project: string, task: Task, version: number): Unpublish
     // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is what asks again
     useEffect(() => {
         let current = true;
+        const asked = Date.now();
         api.taskUnpublished(project, task.name).then(
-            (state) => current && setReading({ kind: "read", state }),
+            (state) => current && setReading({ kind: "read", state, asked }),
             (error: unknown) =>
                 current && setReading({ kind: "unreadable", why: problemOf(error) }),
         );
@@ -45,6 +49,51 @@ function useUnpublished(project: string, task: Task, version: number): Unpublish
         };
     }, [project, task.name, version]);
     return reading;
+}
+
+/**
+ * What is left to publish, and with it how the task's hooks stand: neither is shown before the
+ * other is there, or a hook's card would come under the buttons a moment later and move what is
+ * below. The core is asked for the hooks once, whatever was heard of one, since another may run
+ * that prints nothing; and again after events were dropped, while what is kept stands. A run that
+ * held what is done by now is forgotten as that is read, before it is drawn.
+ */
+function useLeft(project: string, task: Task, version: number): UnpublishedReading {
+    const { name, id } = task;
+    const reading = useUnpublished(project, task, version);
+    const readPublishHooks = useStore((state) => state.readPublishHooks);
+    const noteUnpublished = useStore((state) => state.noteUnpublished);
+    const asked = useStore((state) => state.publishHooks[id]?.asked ?? "not_yet");
+    const runs = useHookRuns(id);
+    useEffect(() => {
+        if (asked !== "answered") {
+            void readPublishHooks(api, { project, task: name, taskId: id });
+        }
+    }, [project, name, id, asked, readPublishHooks]);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: `runs` can come after the reading
+    useLayoutEffect(() => {
+        if (reading.kind === "read") {
+            noteUnpublished(id, reading.state, reading.asked);
+        }
+    }, [reading, runs, id, noteUnpublished]);
+    return reading.kind === "read" && asked === "not_yet" ? { kind: "unread" } : reading;
+}
+
+/**
+ * Committing and pushing a task's work, and whether either is under way: from here, or, as its
+ * hook says, from another window. Both are the store's, so the card says so however often it is
+ * drawn anew.
+ */
+function usePublishing(project: string, task: Task) {
+    const { name, id } = task;
+    const publish = useStore((state) => state.publish);
+    const underWay = useStore((state) => state.publishing.includes(id));
+    const runs = useHookRuns(id);
+    return {
+        publishing: underWay || usersUnderWay(runs),
+        publish: (act: PublishHook) =>
+            void publish(api, { project, task: name, taskId: id }, act, false),
+    };
 }
 
 /**
@@ -73,10 +122,12 @@ async function openPull(
 
 /**
  * The way out for a task's work, one step at a time: commit what changed, push the commits,
- * open a pull request. Each is done only when its button is pressed. With nothing beside it, as
- * in a member's card of a group task, a line holds its room while what is left is read. The next
- * step folds away under the line that says what is left, which turns a mark while it is done;
- * which branch the worktree is on never folds.
+ * open a pull request. Each is done only when its button is pressed, and a commit and a push
+ * once the repository's own hook for it passed, which shows under them (`PublishHooks`). With
+ * nothing beside it, as in a member's card of a group task, a line holds its room while what is
+ * left is read. The next step and the hooks fold away under the line that says what is left,
+ * which marks what runs or was held meanwhile (`PublishingMark`); which branch the worktree is on
+ * never folds.
  */
 export function Publish({ project, task, aside }: Props) {
     const words = useWords();
@@ -89,16 +140,17 @@ export function Publish({ project, task, aside }: Props) {
     // group task's, whose agent works in every member's worktree.
     const sessionId = useStore((state) => state.selectedSessionId);
     const [done, setDone] = useState(0);
-    const busy = useStore((state) => state.publishing.includes(task.id));
     const notePublishing = useStore((state) => state.notePublishing);
+    const { publishing: busy, publish } = usePublishing(project, task);
     const folded = usePanelFolded("publish", task.id);
-    const reading = useUnpublished(project, task, edits + done);
+    const reading = useLeft(project, task, edits + done);
     if (reading.kind !== "read") {
         return <PublishPending reading={reading} aside={aside} />;
     }
     const { state } = reading;
     const notice = branchNotice(state, task.branch);
     const step = nextStep(state, hasPull);
+    const away = stepFolded(step, folded);
     /** Runs one step, then reads again what is left. */
     const run = (action: Promise<unknown>) => {
         notePublishing(task.id, true);
@@ -133,16 +185,16 @@ export function Publish({ project, task, aside }: Props) {
                         </FoldButton>
                     )}
                 </p>
-                {folded && <PublishingMark task={task} />}
+                {away && <PublishingMark task={task} />}
                 {aside}
             </div>
-            <FoldBody folded={folded}>
+            <FoldBody folded={away}>
                 {step === "commit" && (
                     <CommitForm
                         taskId={task.id}
                         busy={busy}
                         write={() => api.taskCommitMessage(project, task.name, sessionId)}
-                        onCommit={(message) => run(api.taskCommit(project, task.name, message))}
+                        onCommit={() => publish("commit")}
                     />
                 )}
                 {step === "push" && (
@@ -151,7 +203,7 @@ export function Publish({ project, task, aside }: Props) {
                         className="button"
                         disabled={busy}
                         title={`Pushes ${state.branch ?? task.branch} to origin`}
-                        onClick={() => run(api.taskPush(project, task.name))}
+                        onClick={() => publish("push")}
                     >
                         {busy
                             ? `${capitalized(words.terms.pushing)}…`
@@ -175,27 +227,38 @@ export function Publish({ project, task, aside }: Props) {
                         }
                     />
                 )}
+                <PublishHooks project={project} task={task} state={state} busy={busy} />
             </FoldBody>
         </section>
     );
 }
 
 /**
- * Beside a folded card's heading, a turning mark while a step of the task's is under way
- * (`publishing`) or its message is being written: the button that says so is folded away. Else
- * nothing.
+ * Beside a folded card's heading, what must not go unseen of what is folded away (`foldedSaid`):
+ * a turning mark while a step of the task's is under way (`publishing`), its message is being
+ * written, or a hook of its waits or runs, an agent's too; and one at rest where a hook held the
+ * user's own commit or push. Else nothing.
  */
 export function PublishingMark({ task }: { task: Task }) {
     const words = useWords();
+    const projects = useStore((state) => state.projects);
     const publishing = useStore((state) => state.publishing.includes(task.id));
     const { writing } = useWriting(task.id);
-    if (!(publishing || writing)) {
-        return null;
-    }
-    const said = publishing ? `Working on its ${words.terms.branch}…` : "Writing its message…";
+    const runs = useHookRuns(task.id);
+    const { underWay, held } = foldedSaid({ publishing, writing }, runs, projects, words);
     return (
-        <span className="publish-under-way" role="status" title={said}>
-            <OutcomeIcon outcome="running" />
+        <>
+            {underWay !== null && <FoldedMark outcome="running" said={underWay} />}
+            {held !== null && <FoldedMark outcome="failed" said={held} />}
+        </>
+    );
+}
+
+/** One such mark: its words under the pointer, and read out. */
+function FoldedMark({ outcome, said }: { outcome: "running" | "failed"; said: string }) {
+    return (
+        <span className="publish-mark" role="status" title={said}>
+            <OutcomeIcon outcome={outcome} />
             <span className="unseen">{said}</span>
         </span>
     );
@@ -298,7 +361,8 @@ interface CommitFormProps {
     busy: boolean;
     /** Has a message written for what changed. */
     write(): Promise<string>;
-    onCommit(message: string): void;
+    /** Commits under the message in the box, which empties once that is done (`publish`). */
+    onCommit(): void;
 }
 
 /** How many lines the commit box shows: as many as the message has, within reason. */
@@ -318,8 +382,7 @@ function CommitForm({ taskId, busy, write, onCommit }: CommitFormProps) {
         if (busy || message.trim() === "") {
             return;
         }
-        onCommit(message);
-        setMessage("");
+        onCommit();
     };
     const generate = () => {
         setWriting(true);

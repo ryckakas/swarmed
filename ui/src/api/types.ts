@@ -142,6 +142,8 @@ export interface Task {
     setup_reason: string | null;
     /** How its setup stands while it is not over; `null` once it is, well or not. */
     setting_up: SettingUp | null;
+    /** Its `commit` or `push` hook while one runs, or waits for a place, in this Swarmed. */
+    publish_hook: HookMark | null;
     archived: boolean;
     sessions: Session[];
     /** Ids of the sessions whose agent is running. */
@@ -241,11 +243,70 @@ export interface SetupLog {
     end: number;
 }
 
+/** What a repository's own command stands before: a commit in a task's worktree, or a push from it. */
+export type PublishHook = "commit" | "push";
+
+/**
+ * Why a hook was stopped before it ended: by the user, because whatever waited for it went (such
+ * as an agent's command that was killed), for its task's removal, or because Swarmed quit.
+ */
+export type HookStop = "user" | "gone" | "removed" | "asked";
+
+/** How a hook stands: waiting for a place (`max_hooks`), running, or over, one way or another. */
+export type HookState =
+    | { state: "waiting" }
+    | { state: "running" }
+    | { state: "passed" }
+    | { state: "failed"; reason: string }
+    | { state: "stopped"; why: HookStop; reason: string };
+
+/**
+ * One run of a task's `commit` or `push` hook. In a `publish_hook` event `output` is only what is
+ * new since the report before; anywhere else it is the latest part of all it printed.
+ */
+export type HookRun = {
+    /** Its number, which stops it. A later run has a higher one. */
+    id: number;
+    task_id: number;
+    hook: PublishHook;
+    /** The session whose agent commits or pushes; `null` when the user does. */
+    session: number | null;
+    /** When it began to wait or, once it runs, to run, in milliseconds since 1970. */
+    began: number;
+    /** How long it took from then on, in milliseconds, once it is over. */
+    took: number | null;
+    /** What it printed, as plain text, each line ending in a newline. */
+    output: string;
+    /** Where in all it printed `output` starts and ends, in bytes. */
+    from: number;
+    to: number;
+} & HookState;
+
+/** A hook under way, as the sidebar marks its task. */
+export interface HookMark {
+    hook: PublishHook;
+    /** Whether it waits for a place, instead of running. */
+    waiting: boolean;
+    /** When it began to, in milliseconds since 1970. */
+    began: number;
+}
+
+/** What asking for a commit or a push came to: done, or held by its hook, which did not pass. */
+export type Published = { outcome: "done" } | { outcome: "held"; run: HookRun };
+
 /** A task just started from a prompt, and its first session, whose prompt waits for the setup. */
 export interface TaskStarted {
     task: Omit<
         Task,
-        "sessions" | "running" | "url" | "urls" | "has_note" | "closed" | "stack" | "setting_up"
+        | "sessions"
+        | "running"
+        | "url"
+        | "urls"
+        | "has_note"
+        | "closed"
+        | "stack"
+        | "setting_up"
+        | "publish_hook"
     >;
     session: Session;
 }
@@ -1390,6 +1451,15 @@ export interface Environment {
      * tasks to run its own; 0 is no limit. Left out, the project's own `max_setups`.
      */
     max_setups?: number;
+    /** Runs before a commit in a task's worktree. Left out, the project's own `commit` hook. */
+    commit?: string;
+    /** Runs before a push from a task's worktree. Left out, the project's own `push` hook. */
+    push?: string;
+    /**
+     * How many of the project's `commit` and `push` hooks may run at once for one of this
+     * environment's tasks to run its own; 0 is no limit. Left out, the project's own `max_hooks`.
+     */
+    max_hooks?: number;
     /**
      * The tracked files its dependencies are pinned in: once one changes on the base branch, the
      * next task started from it keeps a newer snapshot. Left out, the project's `snapshot_keys`.
@@ -2897,6 +2967,12 @@ export type AgentEvent =
      * session: it comes with session id 0, and is never stored.
      */
     | { type: "setup"; progress: SetupProgress }
+    /**
+     * How a task's `commit` or `push` hook goes: whether it waits or runs, what it printed since
+     * the last report, and how it ended. It belongs to no session, also when a session's agent
+     * commits or pushes: it comes with session id 0, and is never stored.
+     */
+    | { type: "publish_hook"; progress: HookRun }
     /**
      * How a clean-up goes: as it begins, before and after each thing it deletes, and as it
      * ends. It belongs to no session: it comes with session id 0, and is never stored.

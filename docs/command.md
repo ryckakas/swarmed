@@ -200,6 +200,13 @@ stderr; `--with-workers` closes them too, however far down and in whichever task
 first. If another Swarmed runs any of them, nothing is closed. See
 [Who works for whom](coding-agents.md#who-works-for-whom).
 
+`task commit` and `task push` run the repository's `commit` or `push` hook first, if it has one, and
+print what it prints. One that does not pass ends the command with a failure, and nothing is
+committed or pushed. Ctrl-C ends the hook with everything it started, and so do ending the command
+with `kill` and closing its terminal. No option goes past the hook: that is yours to do, in the
+task's panel in the window. See
+[Commit and push hooks](configuration.md#commit-and-push-hooks).
+
 `task rm` refuses while the worktree has uncommitted changes or unpushed commits, or is one git
 no longer knows; `--force` removes it anyway. A failing `teardown` does not stop it: what it had
 to pass over is printed.

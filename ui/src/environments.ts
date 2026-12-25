@@ -99,6 +99,14 @@ export function setupsFromText(text: string): number | undefined {
     return limitFromText(text, 0, "setups");
 }
 
+/**
+ * The limit on `commit` and `push` hooks at once typed, or `undefined` when nothing is, which
+ * leaves the project's own. 0 is no limit; anything but a whole number from 0 is an error.
+ */
+export function hooksFromText(text: string): number | undefined {
+    return limitFromText(text, 0, "hooks");
+}
+
 /** A limit typed: a whole number from `least`, or `undefined` for nothing typed. */
 function limitFromText(text: string, least: number, of: string): number | undefined {
     const typed = text.trim();

@@ -50,6 +50,7 @@ mod following;
 mod fork;
 mod front_matter;
 mod git;
+mod git_hooks;
 mod github_mentions;
 mod go_on;
 mod groups;
@@ -95,6 +96,7 @@ mod plain_text;
 mod prefix;
 mod presence;
 mod publish;
+mod publish_hooks;
 mod pull_fixes;
 mod pulls;
 mod put_away;
@@ -245,7 +247,8 @@ pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use prefix::{EXAMPLE_TASK, branch_example};
-pub use publish::{PullDraft, Unpublished};
+pub use publish::{Published, PullDraft, Unpublished};
+pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};
 pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes};
 pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
@@ -341,7 +344,10 @@ pub struct Core {
     apps: apps::AppStore,
     /// The executable that serves Swarmed's own tools to agents, if a front end named one.
     tool_server: Option<PathBuf>,
-    session_tools: Mutex<Option<peers::SessionTools>>,
+    session_tools: Mutex<Option<peers::Served>>,
+    /// Where the git of the agents this process runs asks for the repositories' hooks
+    /// (`git_hooks.rs`).
+    git_hooks: Mutex<Option<peers::Served>>,
     /// Whether this process goes on after a turn it runs has ended, as the window does.
     stays: bool,
     /// The lock that says this was the first Swarmed to arrive on its data, once it has it.
@@ -351,6 +357,9 @@ pub struct Core {
     names_claimed: Mutex<std::collections::HashSet<(i64, String)>>,
     /// The tasks' `setup` hooks this process runs now, so that one can be stopped on purpose.
     setups: Arc<setups::Setups>,
+    /// The tasks' `commit` and `push` hooks this process runs, and each task's last one
+    /// (`publish_hooks.rs`).
+    publish_hooks: Arc<publish_hooks::PublishHooks>,
     /// What this core knows of other Swarmed processes on the same data.
     elsewhere: elsewhere::Elsewhere,
     /// How the pull requests of tasks are followed (`following.rs`).
@@ -423,10 +432,12 @@ impl Core {
             apps: apps::AppStore::default(),
             tool_server: None,
             session_tools: Mutex::default(),
+            git_hooks: Mutex::default(),
             stays: false,
             house: Mutex::new(None),
             names_claimed: Mutex::default(),
             setups: Arc::default(),
+            publish_hooks: Arc::default(),
             elsewhere: elsewhere::Elsewhere::default(),
             following: following::Following::default(),
             merging: merging::Merging::default(),

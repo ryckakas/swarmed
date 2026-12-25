@@ -146,7 +146,11 @@ async fn what_only_a_repository_has_is_refused_for_a_chat() {
     assert!(no_repository(
         core.task_unpublished(CHATS, "question").await.map(drop)
     ));
-    assert!(no_repository(core.task_push(CHATS, "question").await));
+    assert!(no_repository(
+        core.task_push(CHATS, "question", false, &hooks::discard)
+            .await
+            .map(drop)
+    ));
     assert!(no_repository(
         core.task_diff(CHATS, "question", "a.txt").await.map(drop)
     ));
@@ -154,7 +158,9 @@ async fn what_only_a_repository_has_is_refused_for_a_chat() {
         core.task_switch(CHATS, "question", "main").await
     ));
     assert!(no_repository(
-        core.task_commit(CHATS, "question", "a message").await
+        core.task_commit(CHATS, "question", "a message", false, &hooks::discard)
+            .await
+            .map(drop)
     ));
     assert!(no_repository(
         core.task_pull(CHATS, "question").await.map(drop)

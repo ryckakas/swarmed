@@ -276,12 +276,12 @@ describe("the mock's groups", () => {
         vi.useFakeTimers();
         const api = createMockApi();
         await addGroup(api);
-        await api.taskCommit("fsum", SAMPLE_GROUP_TASK, "feat: take a receipt's checksum");
+        await api.taskCommit("fsum", SAMPLE_GROUP_TASK, "feat: take a receipt's checksum", false);
         expect(await api.taskUnpublished("fsum", SAMPLE_GROUP_TASK)).toMatchObject({
             changed: 0,
             unpushed: 1,
         });
-        await api.taskPush("fsum", SAMPLE_GROUP_TASK);
+        await api.taskPush("fsum", SAMPLE_GROUP_TASK, false);
         expect(await api.taskUnpublished("fsum", SAMPLE_GROUP_TASK)).toMatchObject({
             unpushed: 0,
             pushed_before: true,

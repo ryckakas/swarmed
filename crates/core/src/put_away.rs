@@ -536,8 +536,8 @@ impl Core {
     /// Whether work goes on in `task` alone: a session at work, waiting for the user, run by
     /// another Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work
     /// an agent left running or an action run in the background (`action_runs.rs`), its
-    /// setup, or a schedule that runs or a watch that looks and points at it or one of its
-    /// sessions (`schedules.rs`, `watches.rs`).
+    /// setup, its `commit` or `push` hook (`publish_hooks.rs`), or a schedule that runs or a
+    /// watch that looks and points at it or one of its sessions (`schedules.rs`, `watches.rs`).
     fn works_on_one(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
@@ -547,8 +547,9 @@ impl Core {
         );
         let scheduled = self.store().schedule_live_into_task(task.id)?
             || self.store().watch_live_into_task(task.id)?;
-        let running =
-            self.background_running(task.id)? || self.store().action_running_in_task(task.id)?;
+        let running = self.background_running(task.id)?
+            || self.store().action_running_in_task(task.id)?
+            || self.publish_hook_mark(task.id).is_some();
         Ok(busy || setting_up || scheduled || running)
     }
 

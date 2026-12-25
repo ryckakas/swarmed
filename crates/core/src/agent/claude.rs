@@ -2922,6 +2922,44 @@ mod tests {
         assert_eq!(given(), flag, "not wanted");
     }
 
+    #[tokio::test]
+    async fn what_has_git_run_the_hooks_reaches_claude_code() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let program = dir.path().join("claude");
+        let said = dir.path().join("said");
+        let body = format!(
+            "#!/bin/sh\nenv | grep GIT_CONFIG | sort > '{0}.new'\nmv '{0}.new' '{0}'\n",
+            said.display()
+        );
+        std::fs::write(&program, body).expect("written");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&program, mode).expect("made runnable");
+        let mut env = crate::secrets::SecretEnv(vec![
+            ("GIT_CONFIG_COUNT".to_string(), "0".to_string()),
+            ("CLAUDE_CODE_NEVER".to_string(), "passed on".to_string()),
+        ]);
+        let pairs = [("core.hooksPath", "/run/hooks".to_string())];
+        crate::publish_hooks::environment::config_added(&mut env.0, &pairs);
+        let spec = SessionSpec {
+            cwd: dir.path().to_path_buf(),
+            env,
+            ..SessionSpec::default()
+        };
+        let mut handle = start_noting(&ClaudeBackend { program }, &spec).await;
+        let exited = tokio::time::timeout(Duration::from_secs(10), until_exited(&mut handle));
+        exited.await.expect("the child exits");
+        let said = std::fs::read_to_string(&said).expect("the child wrote");
+        // Whatever else of git's these tests were started with.
+        let mut missing = vec![
+            "GIT_CONFIG_COUNT=1",
+            "GIT_CONFIG_KEY_0=core.hooksPath",
+            "GIT_CONFIG_VALUE_0=/run/hooks",
+            "SWARMED_GIT_CONFIG_BEFORE=0",
+        ];
+        missing.retain(|given| !said.lines().any(|line| line == *given));
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
     /// What `command` is told of each variable: its value, or `None` for one taken away.
     fn envs_of(command: &Command) -> BTreeMap<String, Option<String>> {
         let text = |value: &OsStr| value.to_string_lossy().into_owned();

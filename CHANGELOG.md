@@ -21,9 +21,21 @@ notice adds its line under Unreleased.
   repository's name in a group's task, the pull request's number or what is not committed yet,
   and the rest of the card folds away under it; the card with Files, Changes and Background folds
   to its tabs. What stays open gets the room. A folded card still says what matters: how the
-  checks stand, a setup that runs or failed, a commit, a push or a message being written. What you
-  typed in it stays, and so does what you folded when Swarmed starts again: for each task by
-  itself, and for your actions in the whole repository. See [The task panel](docs/features.md#from-issue-to-pull-request).
+  checks stand, a setup that runs or failed, a commit, a push or a message being written, and a
+  `commit` or `push` hook that runs or held your work. What you typed in it stays, and so does
+  what you folded when Swarmed starts again: for each task by itself, and for your actions in the
+  whole repository. See [The task panel](docs/features.md#from-issue-to-pull-request).
+- **Your repository's checks now run before every commit and push, whoever makes it.** Set a
+  `commit` or `push` hook in the repository's configuration or in an environment, such as your
+  linter and your tests, and Swarmed runs it before each commit in a task and each push from
+  it: yours from the window or with `swarmed task commit` and `swarmed task push`, and every
+  agent's own `git commit` and `git push`. One that fails stops it. The agent is told why, so it
+  can fix it and try again, and you see what the hook printed in the task's panel, where you can
+  stop it, send what it printed to the agent, or commit or push anyway. `max_hooks` limits how
+  many run at once. An agent can propose these hooks for you to accept. Nothing is written into
+  your repository, and its own git hooks still run. A session that is already open is held once
+  its agent starts again. See
+  [Commit and push hooks](docs/configuration.md#commit-and-push-hooks).
 
 ### Fixed
 

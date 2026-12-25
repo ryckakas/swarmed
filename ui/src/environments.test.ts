@@ -5,6 +5,7 @@ import {
     environmentOptions,
     environmentShown,
     envToText,
+    hooksFromText,
     keysFromText,
     keysToText,
     OWN_SETUP,
@@ -15,6 +16,16 @@ import {
     stacksToText,
     taskTooltip,
 } from "./environments";
+
+describe("how many commit and push hooks run at once", () => {
+    it("is the repository's own for nothing typed, and no limit for 0", () => {
+        expect(hooksFromText(" ")).toBeUndefined();
+        expect(hooksFromText("0")).toBe(0);
+        expect(hooksFromText("2")).toBe(2);
+        expect(() => hooksFromText("-1")).toThrow("write a whole number from 0");
+        expect(() => hooksFromText("some")).toThrow('"some" is not a number of hooks');
+    });
+});
 
 describe("an environment's variables", () => {
     it("are typed as lines, the way a .env file has them", () => {

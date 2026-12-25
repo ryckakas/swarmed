@@ -13,6 +13,7 @@ import type {
     AgentEvent,
     CleanupRun,
     Guide,
+    HookRun,
     LinkOpened,
     Project,
     PullFixes,
@@ -21,6 +22,7 @@ import type {
     SideAnswer,
     SideTurn,
     Style,
+    Unpublished,
     UsageOfAccount,
 } from "./api/types";
 import { CHATS } from "./chats";
@@ -2416,6 +2418,259 @@ describe("what a task's panel holds", () => {
         expect(useStore.getState().stackChanges).toEqual({});
         expect(useStore.getState().commitDrafts).toEqual({ 2: "Export the VAT column" });
         expect(useStore.getState().fileShown).toEqual({ 2: "README.md" });
+    });
+});
+
+describe("a task's commit and push hooks", () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const TASK = { project: "storefront", task: "fix-login-redirect", taskId: 1 };
+    const run = (told: Partial<HookRun> = {}): HookRun => {
+        const output = told.output ?? "";
+        const from = told.from ?? 0;
+        const to = from + new TextEncoder().encode(output).length;
+        const plain = { id: 1, task_id: TASK.taskId, hook: "commit", session: null } as const;
+        const state = { state: "running" } as const;
+        return {
+            ...plain,
+            ...state,
+            began: 1000,
+            took: null,
+            output,
+            from,
+            to,
+            ...told,
+        } as HookRun;
+    };
+    const failure = { state: "failed", reason: "It exited with status 1.", took: 2000 } as const;
+    const told = (progress: HookRun) => published(0, { type: "publish_hook", progress });
+    const hooks = () => useStore.getState().publishHooks[TASK.taskId];
+    const kept = () => hooks()?.runs;
+    const left = (changed: number): Unpublished => ({
+        changed,
+        unpushed: 0,
+        pushed_before: false,
+        branch: "you/fix-login-redirect",
+        branches: ["you/fix-login-redirect"],
+        rebasing: false,
+    });
+
+    /** Questions for a task's runs that wait to be answered, each by its place in `answers`. */
+    const held = () => {
+        const answers: ((runs: HookRun[]) => void)[] = [];
+        const taskHookRuns = () =>
+            new Promise<HookRun[]>((answer) => {
+                answers.push(answer);
+            });
+        return { answers, taskHookRuns };
+    };
+
+    /** The window connected to the mock as `over` changes it, and how it hears an event. */
+    const listening = async (over: Partial<Api> = {}) => {
+        let hear: (event: SessionEvent) => void = () => {};
+        const api: Api = {
+            ...createMockApi(),
+            onSessionEvent: async (listener) => {
+                hear = listener;
+                return () => {};
+            },
+            ...over,
+        };
+        const disconnect = connect(api);
+        await settle();
+        return { api, hear: (event: SessionEvent) => hear(event), disconnect };
+    };
+
+    beforeEach(() => {
+        useStore.setState({ publishHooks: {}, publishing: [], commitDrafts: {}, pulls: {} });
+    });
+
+    it("are kept as they are heard, in no transcript, and have the tree read as they move on", async () => {
+        let refreshes = 0;
+        const base = createMockApi();
+        const { hear, disconnect } = await listening({
+            overview: async () => {
+                refreshes += 1;
+                return base.overview();
+            },
+        });
+        const before = refreshes;
+        hear(told(run()));
+        hear(told(run({ output: "✓ eins\n" })));
+        hear(told(run({ output: "✗ zwei\n", from: 9 })));
+        // Read for its beginning, and not for each line.
+        expect(refreshes).toBe(before + 1);
+        expect(kept()?.[0]?.output).toBe("✓ eins\n✗ zwei\n");
+        hear(told(run({ ...failure, from: 18 })));
+        expect(refreshes).toBe(before + 2);
+        expect(kept()?.[0]).toMatchObject({ state: "failed", output: "✓ eins\n✗ zwei\n" });
+        expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+
+    it("are asked about where something was missed, and a late answer brings nothing back", async () => {
+        const { taskHookRuns, answers } = held();
+        const { api, hear, disconnect } = await listening({ taskHookRuns });
+        const reading = useStore.getState().readPublishHooks(api, TASK);
+        // Under way when the window opened: what it printed before is asked for.
+        hear(told(run({ output: "two\n", from: 4 })));
+        expect(answers).toHaveLength(2);
+        hear(told(run({ ...failure, from: 8 })));
+        answers[0]?.([run({ output: "one\n" })]);
+        answers[1]?.([run({ output: "one\ntwo\n" })]);
+        await reading;
+        await settle();
+        expect(kept()).toHaveLength(1);
+        expect(kept()?.[0]).toMatchObject({ state: "failed", output: "one\ntwo\n" });
+        disconnect();
+    });
+
+    it("are not taken as asked about because one was heard: a silent one is still found", async () => {
+        const agents = run({ id: 1, session: 3, hook: "push" });
+        const users = run({ id: 2 });
+        const { api, hear, disconnect } = await listening({
+            taskHookRuns: async () => [agents, users],
+        });
+        hear(told(run({ id: 2 })));
+        expect(hooks()?.asked).toBe("not_yet");
+        await useStore.getState().readPublishHooks(api, TASK);
+        expect(hooks()?.asked).toBe("answered");
+        expect(kept()).toEqual([agents, users]);
+        disconnect();
+    });
+
+    it("are shown without an answer once asking failed", async () => {
+        const { api, disconnect } = await listening({
+            taskHookRuns: () => Promise.reject("task not found"),
+        });
+        await useStore.getState().readPublishHooks(api, TASK);
+        expect(hooks()).toMatchObject({ runs: [], asked: "answered" });
+        expect(useStore.getState().problem).toBeNull();
+        disconnect();
+    });
+
+    it("stand after events were dropped until the core is asked again", async () => {
+        const { taskHookRuns, answers } = held();
+        let lagged: () => void = () => {};
+        const { api, hear, disconnect } = await listening({
+            taskHookRuns,
+            onEventsLagged: async (heard) => {
+                lagged = heard;
+                return () => {};
+            },
+        });
+        hear(told(run()));
+        const first = useStore.getState().readPublishHooks(api, TASK);
+        answers[0]?.([run()]);
+        await first;
+        // Asked before events were dropped, its end maybe among them, and answered after.
+        const second = useStore.getState().readPublishHooks(api, TASK);
+        lagged();
+        expect(hooks()?.asked).toBe("again");
+        expect(kept()).toHaveLength(1);
+        answers[1]?.([run()]);
+        await settle();
+        expect(hooks()?.asked).toBe("again");
+        expect(answers).toHaveLength(3);
+        answers[2]?.([]);
+        await second;
+        expect(hooks()).toMatchObject({ runs: [], asked: "answered" });
+        disconnect();
+    });
+
+    it("forget what held a commit that was made some other way, for good", async () => {
+        const refused = run(failure);
+        const { api, hear, disconnect } = await listening({ taskHookRuns: async () => [refused] });
+        const store = useStore.getState();
+        hear(told(refused));
+        // Asked for before the hook was over, when there was nothing to commit yet.
+        store.noteUnpublished(TASK.taskId, left(0), 2000);
+        expect(kept()).toHaveLength(1);
+        const before = useStore.getState();
+        store.noteUnpublished(TASK.taskId, left(2), 4000);
+        expect(useStore.getState()).toBe(before);
+        // Committed in the terminal, then something else changed.
+        store.noteUnpublished(TASK.taskId, left(0), 5000);
+        expect(kept()).toEqual([]);
+        store.noteUnpublished(TASK.taskId, left(1), 6000);
+        await store.readPublishHooks(api, TASK);
+        expect(kept()).toEqual([]);
+        disconnect();
+    });
+
+    it("hold a commit, whose message stays, and going past them commits it", async () => {
+        const asked: [string, boolean][] = [];
+        const refused = run({ ...failure, output: "no\n" });
+        const { api, disconnect } = await listening({
+            taskCommit: async (_project, _name, message, pastHook) => {
+                asked.push([message, pastHook]);
+                return pastHook ? { outcome: "done" } : { outcome: "held", run: refused };
+            },
+        });
+        const store = useStore.getState();
+        store.editCommitDraft(TASK.taskId, "Fix the redirect loop");
+        const committing = store.publish(api, TASK, "commit", false);
+        expect(useStore.getState().publishing).toEqual([TASK.taskId]);
+        await committing;
+        expect(useStore.getState().publishing).toEqual([]);
+        expect(useStore.getState().commitDrafts).toEqual({
+            [TASK.taskId]: "Fix the redirect loop",
+        });
+        expect(kept()).toEqual([refused]);
+
+        await store.publish(api, TASK, "commit", true);
+        expect(asked).toEqual([
+            ["Fix the redirect loop", false],
+            ["Fix the redirect loop", true],
+        ]);
+        expect(useStore.getState().commitDrafts).toEqual({});
+        expect(kept()).toEqual([]);
+        disconnect();
+    });
+
+    it("leave a message typed while the commit ran, and one whose commit was refused", async () => {
+        let finish: () => void = () => {};
+        const { api, disconnect } = await listening({
+            taskCommit: () =>
+                new Promise((resolve) => {
+                    finish = () => resolve({ outcome: "done" });
+                }),
+        });
+        const store = useStore.getState();
+        store.editCommitDraft(TASK.taskId, "Fix the redirect loop");
+        const committing = store.publish(api, TASK, "commit", false);
+        store.editCommitDraft(TASK.taskId, "Test the redirect loop");
+        finish();
+        await committing;
+        expect(useStore.getState().commitDrafts[TASK.taskId]).toBe("Test the redirect loop");
+
+        const refusing: Api = { ...api, taskCommit: () => Promise.reject("no name set") };
+        await store.publish(refusing, TASK, "commit", false);
+        expect(useStore.getState().problem).toContain("no name set");
+        expect(useStore.getState().publishing).toEqual([]);
+        expect(useStore.getState().commitDrafts[TASK.taskId]).toBe("Test the redirect loop");
+        disconnect();
+    });
+
+    it("are forgotten with a removed task, whatever is answered after it", async () => {
+        const { taskHookRuns, answers } = held();
+        const { api, hear, disconnect } = await listening({ taskHookRuns });
+        hear(told(run(failure)));
+        // Its report had the tree read, which still has the task.
+        await settle();
+        const reading = useStore.getState().readPublishHooks(api, TASK);
+        useStore.setState((state) => ({
+            publishing: [TASK.taskId],
+            projects: state.projects.map((project) => ({
+                ...project,
+                tasks: project.tasks.filter((task) => task.id !== TASK.taskId),
+            })),
+        }));
+        useStore.getState().forgetTasks([TASK.taskId]);
+        answers[0]?.([run(failure)]);
+        await reading;
+        expect(useStore.getState().publishHooks).toEqual({});
+        expect(useStore.getState().publishing).toEqual([]);
+        disconnect();
     });
 });
 

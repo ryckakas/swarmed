@@ -5,6 +5,8 @@
 - "run: <command>": reports a tool call, asks permission, then reports the outcome;
 - "permission details": asks about interleaved edit, MCP and sparse tool calls;
 - "slow": works until the turn is cancelled;
+- "git: <arguments>": runs git with them in its worktree, with its own variables, and says how
+  it ended and what it printed;
 - "guidance": says whether Swarmed's guidance came along with the message;
 - "fail": answers the prompt with an error;
 - "mcp": names the MCP servers it was given; "mcp args" says what each runs;
@@ -93,6 +95,8 @@ before the turn ends, and Grok's own turn begins at once after it.
 """
 import json
 import os
+import shlex
+import subprocess
 import sys
 import time
 
@@ -735,7 +739,12 @@ def on_prompt(request_id, params):
     if HEARD:
         with open(HEARD, "a") as heard:
             heard.write(text)
-    if text == "guidance":
+    if text.startswith("git: "):
+        ran = subprocess.run(["git", *shlex.split(text)[1:]], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        chunk(session, "git ended with %d: %s" % (ran.returncode, ran.stdout))
+        finish()
+    elif text == "guidance":
         # Whatever came with the message besides the user's own words.
         extra = [block["text"] for block in params["prompt"][1:]]
         chunk(session, "guidance: " + ("yes" if any("html-view" in e for e in extra) else "none"))

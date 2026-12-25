@@ -240,7 +240,7 @@ with its own screen, which offers `Artifact`, in a terminal the user watches and
 reports back to you with what it did.";
 
 /// A word for a POSIX shell that reads back as `word` and nothing else.
-fn shell_word(word: &str) -> String {
+pub(crate) fn shell_word(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 

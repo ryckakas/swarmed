@@ -14,6 +14,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::error::{Error, Result};
+use crate::hooks::{Inherited, inherit};
 
 /// `git <args>` to run in `dir`, with what every git Swarmed runs has: no asking for a password
 /// that nobody would type.
@@ -29,7 +30,19 @@ fn command(dir: &Path, args: &[&str]) -> Command {
 
 /// Runs `git <args>` in `dir` and returns trimmed stdout.
 pub(crate) async fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let output = command(dir, args).output().await?;
+    git_inheriting(dir, args, &[]).await
+}
+
+/// Runs `git <args>` in `dir` as [`git`] does, with `changes` made to the environment it
+/// inherits.
+pub(crate) async fn git_inheriting(
+    dir: &Path,
+    args: &[&str],
+    changes: &[Inherited],
+) -> Result<String> {
+    let mut command = command(dir, args);
+    inherit(&mut command, changes);
+    let output = command.output().await?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
@@ -376,6 +389,34 @@ pub(crate) fn head_now(worktree: &Path) -> Option<Head> {
         .status
         .success()
         .then(|| Head((!branch.is_empty()).then_some(branch)))
+}
+
+/// What `git <args>` prints in `dir` to a program Swarmed starts with `env` on top of the `PATH`
+/// it gives everything it starts and of what that inherits, `inherited` changed: the git is the
+/// one that program finds. `None` if it fails. Asked without waiting on a runtime.
+pub(crate) fn printed_to(
+    (inherited, env): (&[Inherited], &[(String, String)]),
+    dir: &Path,
+    args: &[&str],
+) -> Option<String> {
+    let mut command = Command::new("git");
+    command.env("PATH", crate::shellenv::path());
+    inherit(&mut command, inherited);
+    command
+        .args(args)
+        .current_dir(dir)
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .stdin(Stdio::null());
+    let output = command.as_std_mut().output().ok()?;
+    let printed = output.status.success().then_some(output.stdout)?;
+    Some(String::from_utf8_lossy(&printed).trim().to_string())
+}
+
+/// The first two numbers of what `git version` printed.
+pub(crate) fn version_in(printed: &str) -> Option<(u32, u32)> {
+    let version = printed.strip_prefix("git version ")?;
+    let mut numbers = version.split('.').map(|number| number.trim().parse().ok());
+    Some((numbers.next()??, numbers.next()??))
 }
 
 /// Why git would not take `name` as a branch's name, by its own rules
@@ -826,6 +867,18 @@ pub(crate) async fn available_branches(repo: &Path) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_is_read_from_what_every_git_prints() {
+        assert_eq!(version_in("git version 2.53.0\n"), Some((2, 53)));
+        assert_eq!(
+            version_in("git version 2.39.5 (Apple Git-154)\n"),
+            Some((2, 39))
+        );
+        assert_eq!(version_in("git version 2.54\n"), Some((2, 54)));
+        assert_eq!(version_in("git version unknown\n"), None);
+        assert_eq!(version_in(""), None);
+    }
 
     #[test]
     fn worktree_records_are_read_field_by_field() {

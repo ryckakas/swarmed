@@ -45,6 +45,7 @@ tokio = { workspace = true, features = [
     "time",
 ] }
 toml = { workspace = true }
+toml_edit = { workspace = true }
 url = { workspace = true }
 
 # The Keychain, where API keys are kept, cloning a whole folder in one call for snapshots,
