@@ -35,9 +35,12 @@ jobs:
           fetch-depth: 0
 
       # Every language CodeQL reads that the repository has, each with the files that are its
-      # code: the workflows, the UI, the test fixture's agent, the Homebrew cask and the crates.
-      # CodeQL fails on a language with no code, so one is added here when its first file is.
-      # A change to this workflow scans them all.
+      # code: the workflows, the UI, the phone app, the test fixture's agent, the Homebrew cask
+      # and the crates. CodeQL fails on a language with no code, so one is added here when its
+      # first file is. A change to this workflow scans them all.
+      #
+      # Kotlin has the phone app's whole Gradle project beside its files: a new version of Kotlin
+      # changes none of them, and may be one that CodeQL cannot read.
       - name: Pick the languages
         id: pick
         env:
@@ -47,6 +50,7 @@ jobs:
         run: |
           languages=(
             'actions=^\.github/(workflows|actions)/'
+            'java-kotlin=\.(kts?|java)$|^phone/android/'
             'javascript-typescript=\.([cm]?[jt]sx?|html)$|(^|/)(package|tsconfig[^/]*)\.json$'
             'python=\.py$'
             'ruby=\.rb$|(^|/)Gemfile'
@@ -86,12 +90,38 @@ jobs:
         with:
           persist-credentials: false
 
-      # None of them needs building to be read, Rust included.
+      # Kotlin is the one language here that CodeQL reads only while it is compiled, so it alone
+      # gets a JDK and a build. The JDK and the cache are those of ci.yml's phone app job. The
+      # cache is only read: this build downloads less than that job, and what it saved under the
+      # same name would leave that one short.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: '21.0.13+2'
+          cache: gradle
+          cache-read-only: true
+          cache-dependency-path: |
+            phone/android/gradle/verification-metadata.xml
+            phone/android/gradle/wrapper/gradle-wrapper.properties
+
+      # The others need no building to be read, Rust included.
       - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.language == 'java-kotlin' && 'manual' || 'none' }}
           queries: security-extended
+
+      # CodeQL sees only a compiler that really runs, in a process this step started: nothing may
+      # come from a cache, and neither Gradle nor Kotlin's compiler may run in a daemon.
+      #
+      # It compiles the app's Kotlin and nothing else. No Rust is built here, also once the app
+      # has some: CodeQL reads that by itself, as `rust` above.
+      - name: Compile the phone app's Kotlin
+        if: matrix.language == 'java-kotlin'
+        run: |
+          phone/gradle.sh --no-daemon --no-build-cache --no-configuration-cache \
+            -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
 
       # The category is the one GitHub's default setup used, so its alerts carry over.
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4

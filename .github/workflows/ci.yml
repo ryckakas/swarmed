@@ -314,6 +314,96 @@ jobs:
       - name: Build
         run: pnpm build
 
+  phone-changes:
+    # Picked inside the run, as codeql.yml picks its languages, and not with `paths:` above: a
+    # workflow that never starts reports nothing, and a required check then waits forever.
+    name: Phone app changes
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.pick.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The history, for the merge base the pull request's changes are counted from.
+          fetch-depth: 0
+
+      # What the app is made of: its folder, its Rust in two crates that are still to come, what
+      # pins their dependencies and Rust itself, and the job. git does the matching, so a file
+      # moved out of one of them counts too. main is always built, and is where a change to
+      # package.json's `phone:` commands alone is first run.
+      - name: Pick whether the phone app can have changed
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          paths=(
+            phone
+            crates/protocol
+            crates/phone
+            Cargo.lock
+            rust-toolchain.toml
+            .github/workflows/ci.yml
+          )
+          changed=yes
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only "$BASE...$HEAD" -- "${paths[@]}")"
+            if [ -z "$files" ]; then
+              changed=no
+            fi
+          fi
+          echo "The phone app can have changed: $changed"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  phone:
+    name: Phone app
+    needs: phone-changes
+    # Skipped only when picking said no. GitHub counts a skipped job as passed, and skips one
+    # whose `needs` failed: left at that, a pull request whose picking broke would pass a
+    # required check with nothing built. `!cancelled()` runs the job then as well, and still
+    # leaves a cancelled run cancelled.
+    if: ${{ !cancelled() && needs.phone-changes.outputs.changed != 'no' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The wrapper's jar is a program kept in the repository, and no diff shows what is in it:
+      # it has to be one that Gradle released, before anything here runs it.
+      - name: Check Gradle's wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # The Android SDK is the runner's own. The cache is named after the two files that pin
+      # what Gradle downloads, Gradle itself among it, so another version of anything is another
+      # cache. CodeQL's scan of Kotlin installs the same JDK and reads this cache: change both.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13+2'
+          cache: gradle
+          cache-dependency-path: |
+            phone/android/gradle/verification-metadata.xml
+            phone/android/gradle/wrapper/gradle-wrapper.properties
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      # pnpm only names the commands here, the same ones people and agents use, so that a check
+      # that passes for them passes here. The scripts need none of its packages.
+      - name: Install pnpm
+        run: corepack enable
+
+      # The formatter, the linters, the compiler's warnings and the tests, without a device.
+      - name: Check
+        run: pnpm phone:check
+
+      - name: Build a test build
+        run: pnpm phone:build
+
   test:
     # Swarmed is a macOS app first, so that is where the tests have to pass. Linux is kept
     # working because nothing in the core should be tied to one platform.
