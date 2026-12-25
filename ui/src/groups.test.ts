@@ -22,6 +22,7 @@ import {
     linkSiblingsSaid,
     type MemberTask,
     memberFolder,
+    memberHeadSaid,
     memberOfSaid,
     memberPulls,
     memberRows,
@@ -244,6 +245,21 @@ describe("a group's task", () => {
                 failed: false,
             },
         ]);
+    });
+
+    it("says a member's setup in its folded card until it is done, else its branch", () => {
+        const { projects, task } = withGroup();
+        const said = (folded: boolean) =>
+            memberRows(projects, task.id).map((row) => memberHeadSaid(row, folded));
+        const [fsum] = membersOf(projects, task.id);
+        const branch = { said: "you/checkout", of: "branch" };
+        expect(said(true)).toEqual([branch, branch]);
+        if (fsum) {
+            fsum.task.setup = "failed";
+            fsum.task.setup_reason = "killed";
+        }
+        expect(said(true)).toEqual([{ said: "Setup failed: killed", of: "setup" }, branch]);
+        expect(said(false)).toEqual([branch, branch]);
     });
 });
 

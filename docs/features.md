@@ -344,7 +344,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   numbered and its code coloured, comments on any of their lines sent back to the agent as one
   message (on a file git ignores, such as `.env`, without the line's text), a commit whose
   message the agent writes, push, and a pull request whose title and description are written for
-  you, with its checks by workflow, a build matrix as tiles.
+  you, with its checks by workflow, a build matrix as tiles. Each of its cards folds to its first
+  line, and the tabs to their names, so that what you left open gets the room.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
   as a line in the conversation and a notification, and a failure or a conflict with the base
   goes to the agent with one press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and

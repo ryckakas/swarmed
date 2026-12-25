@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api } from "../api";
 import type { Project, Task } from "../api/types";
-import { groupTaskOf, hasRepository, membersOf, sharedBranch } from "../groups";
+import { groupTaskOf, hasRepository, membersOf, namesSaid, sharedBranch } from "../groups";
 import { PANEL_WIDTH } from "../resize";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
@@ -16,6 +16,7 @@ import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./Ic
 import { IssuePart } from "./IssuePart";
 import { macOnly, OnTheMac, remoteWindow } from "./OnTheMac";
 import { editorName } from "./options";
+import { FoldChevron, usePanelFolded } from "./PanelFold";
 import { Picker } from "./Picker";
 import { Publish } from "./Publish";
 import { PullSection } from "./PullRequest";
@@ -75,7 +76,8 @@ type Tab = "files" | "changes" | "background";
  * The lower part of the panel, one tab at a time: the task's files, what the task changed, and
  * what its agents left running. The last tab says how many of those still run. A group's task
  * shows its members' changes, one repository at a time. A chat has no repository, and so no
- * changes: its files come first.
+ * changes: its files come first. The card folds to its tabs, which leaves the panel to the cards
+ * above; choosing a tab shows it again.
  */
 function Tabs({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
@@ -83,38 +85,75 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
     const [tab, setTab] = useState<Tab>(changing ? "changes" : "files");
     const { tasks, read } = useBackground(project.name, task.name);
     const running = runningCount(tasks);
+    const folded = usePanelFolded("tabs", task.id);
+    const togglePart = useStore((state) => state.togglePanelPart);
+    const fold = () => togglePart("tabs", task.id);
+    const choose = (id: Tab) => {
+        setTab(id);
+        if (folded) {
+            fold();
+        }
+    };
     const changes: [Tab, string][] = changing ? [["changes", words.changes]] : [];
     const tabs: [Tab, string][] = [
         ["files", words.files],
         ...changes,
         ["background", words.background],
     ];
+    const named = namesSaid(tabs.map(([, label]) => label));
     return (
-        <div className="panel-tabs-card">
-            <div
-                className="panel-tabs"
-                role="tablist"
-                aria-label={`What to show of the ${words.terms.task}`}
-            >
-                {tabs.map(([id, label]) => (
-                    <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        className="panel-tab"
-                        aria-selected={tab === id}
-                        onClick={() => setTab(id)}
-                    >
-                        {label}
-                        {id === "background" && running > 0 && (
-                            <>
-                                {" "}
-                                <span className="panel-tab-count">({running})</span>
-                            </>
-                        )}
-                    </button>
-                ))}
+        <div className="panel-tabs-card" data-folded={folded}>
+            <div className="panel-tabs">
+                <button
+                    type="button"
+                    className="panel-tabs-fold"
+                    aria-expanded={!folded}
+                    aria-label={named}
+                    title={folded ? `Shows ${named}` : `Folds ${named} away`}
+                    onClick={fold}
+                >
+                    <FoldChevron open={!folded} />
+                </button>
+                <div
+                    className="panel-tabs-list"
+                    role="tablist"
+                    aria-label={`What to show of the ${words.terms.task}`}
+                >
+                    {tabs.map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            className="panel-tab"
+                            aria-selected={tab === id && !folded}
+                            onClick={() => choose(id)}
+                        >
+                            {label}
+                            {id === "background" && running > 0 && (
+                                <>
+                                    {" "}
+                                    <span className="panel-tab-count">({running})</span>
+                                </>
+                            )}
+                        </button>
+                    ))}
+                </div>
             </div>
+            {!folded && (
+                <TabShown tab={tab} project={project} task={task}>
+                    <Background tasks={tasks} onChanged={() => void read()} />
+                </TabShown>
+            )}
+        </div>
+    );
+}
+
+/** What the chosen tab shows; `children` is the list of what runs in the background. */
+function TabShown(props: { tab: Tab; project: Project; task: Task; children: ReactNode }) {
+    const { tab, project, task, children } = props;
+    const words = useWords();
+    return (
+        <>
             {tab === "files" && <Files project={project} task={task} />}
             {tab === "changes" &&
                 (project.group ? (
@@ -124,12 +163,10 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
                 ))}
             {tab === "background" && (
                 <section className="changes" aria-label={words.background}>
-                    <div className="changes-scroll">
-                        <Background tasks={tasks} onChanged={() => void read()} />
-                    </div>
+                    <div className="changes-scroll">{children}</div>
                 </section>
             )}
-        </div>
+        </>
     );
 }
 
@@ -204,7 +241,7 @@ function HeadCards({ project, task }: { project: Project; task: Task }) {
         <>
             {hasRepository(project) && <IssuePart project={project.name} task={task} />}
             <div className="panel-card">
-                <ActionBar project={project.name} />
+                <ActionBar project={project} />
                 {hasRepository(project) && <StackControls project={project.name} task={task} />}
             </div>
             {hasRepository(project) && <RepositoryParts project={project} task={task} />}

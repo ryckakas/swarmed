@@ -3884,6 +3884,64 @@ describe("a pull request card's failed checks", () => {
     });
 });
 
+describe("the parts of the task panel", () => {
+    const stored = new Map<string, string>();
+    const remembered = () => JSON.parse(stored.get("swarmed.folded-panel-parts") ?? "null");
+    beforeEach(() => {
+        stored.clear();
+        vi.stubGlobal("localStorage", {
+            getItem: (key: string) => stored.get(key) ?? null,
+            setItem: (key: string, value: string) => stored.set(key, value),
+        });
+        useStore.setState({ panelFolds: {}, publishing: [], messageWriting: [] });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("fold for the task they were folded in, and are remembered on this machine", () => {
+        const { togglePanelPart } = useStore.getState();
+        togglePanelPart("pull", 4);
+        togglePanelPart("tabs", 4);
+        togglePanelPart("pull", 1);
+        expect(remembered()).toEqual({ pull: [4, 1], tabs: [4] });
+        togglePanelPart("pull", 4);
+        expect(useStore.getState().panelFolds).toEqual({ pull: [1], tabs: [4] });
+        expect(remembered()).toEqual({ pull: [1], tabs: [4] });
+    });
+
+    it("are forgotten with their task, removed here or anywhere else", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.setState({
+            panelFolds: { pull: [1, 2, 4], actions: [1, 999] },
+            publishing: [4],
+            messageWriting: [4],
+        });
+        useStore.getState().forgetTasks([4]);
+        expect(useStore.getState().panelFolds).toEqual({ pull: [1, 2], actions: [1, 999] });
+        expect(useStore.getState().publishing).toEqual([]);
+        expect(useStore.getState().messageWriting).toEqual([]);
+
+        await api.taskRemove("storefront", "fix-login-redirect", true);
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().panelFolds).toEqual({ pull: [2], actions: [1] });
+        expect(remembered()).toEqual({ pull: [2], actions: [1] });
+    });
+
+    it("say while a task's work is published, once however often it is noted", () => {
+        const { notePublishing, noteMessageWriting } = useStore.getState();
+        notePublishing(4, true);
+        notePublishing(4, true);
+        notePublishing(1, true);
+        expect(useStore.getState().publishing).toEqual([4, 1]);
+        notePublishing(4, false);
+        expect(useStore.getState().publishing).toEqual([1]);
+        noteMessageWriting(4, true);
+        expect(useStore.getState().messageWriting).toEqual([4]);
+        noteMessageWriting(4, false);
+        expect(useStore.getState().messageWriting).toEqual([]);
+    });
+});
+
 describe("the sessions opened last", () => {
     beforeEach(() => useStore.setState({ recentSessions: [] }));
 

@@ -10,6 +10,7 @@ import {
     countsInOrder,
     failedRule,
     failureSaid,
+    foldedPullSaid,
     groupedChecks,
     groupSaid,
     itemChecks,
@@ -159,6 +160,41 @@ describe("pullMark", () => {
         expect(pullMark(pull([check("a", "passed")], { state: "closed" }))).toBeNull();
         expect(pullMark(pull([]))).toBeNull();
         expect(pullMark(pull([check("a", "skipped")]))).toBeNull();
+    });
+});
+
+describe("a pull request folded to its number", () => {
+    const [passed, failed, running] = [
+        check("a", "passed"),
+        check("b", "failed"),
+        check("c", "running"),
+    ];
+
+    it("says how its checks stand, with the shape of the worst", () => {
+        expect(foldedPullSaid(pull([passed, running]))).toEqual({
+            outcome: "running",
+            said: "1 of 2 checks passed, 1 running",
+        });
+        expect(foldedPullSaid(pull([passed, failed, running]))?.outcome).toBe("failed");
+        expect(foldedPullSaid(pull([]))).toBeNull();
+    });
+
+    it("says a conflict with its base first, with checks or without", () => {
+        expect(foldedPullSaid(pull([passed], { conflicts: true }))).toEqual({
+            outcome: "failed",
+            said: "Conflicts with its base, 1 of 1 check passed",
+        });
+        for (const none of [[], [check("a", "skipped")]]) {
+            expect(foldedPullSaid(pull(none, { conflicts: true }))).toEqual({
+                outcome: "failed",
+                said: "Conflicts with its base",
+            });
+        }
+    });
+
+    it("says nothing of one that is merged or closed", () => {
+        expect(foldedPullSaid(pull([failed], { state: "merged" }))).toBeNull();
+        expect(foldedPullSaid(pull([], { state: "closed", conflicts: true }))).toBeNull();
     });
 });
 

@@ -15,6 +15,8 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
+import { OutcomeIcon } from "./Checks";
+import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
 import { Skeleton } from "./Skeleton";
 
 interface Props {
@@ -72,7 +74,9 @@ async function openPull(
 /**
  * The way out for a task's work, one step at a time: commit what changed, push the commits,
  * open a pull request. Each is done only when its button is pressed. With nothing beside it, as
- * in a member's card of a group task, a line holds its room while what is left is read.
+ * in a member's card of a group task, a line holds its room while what is left is read. The next
+ * step folds away under the line that says what is left, which turns a mark while it is done;
+ * which branch the worktree is on never folds.
  */
 export function Publish({ project, task, aside }: Props) {
     const words = useWords();
@@ -85,7 +89,9 @@ export function Publish({ project, task, aside }: Props) {
     // group task's, whose agent works in every member's worktree.
     const sessionId = useStore((state) => state.selectedSessionId);
     const [done, setDone] = useState(0);
-    const [busy, setBusy] = useState(false);
+    const busy = useStore((state) => state.publishing.includes(task.id));
+    const notePublishing = useStore((state) => state.notePublishing);
+    const folded = usePanelFolded("publish", task.id);
     const reading = useUnpublished(project, task, edits + done);
     if (reading.kind !== "read") {
         return <PublishPending reading={reading} aside={aside} />;
@@ -95,12 +101,12 @@ export function Publish({ project, task, aside }: Props) {
     const step = nextStep(state, hasPull);
     /** Runs one step, then reads again what is left. */
     const run = (action: Promise<unknown>) => {
-        setBusy(true);
+        notePublishing(task.id, true);
         action
             .then(() => loadPull(api, project, task.name, task.id))
             .catch(report)
             .finally(() => {
-                setBusy(false);
+                notePublishing(task.id, false);
                 setDone((count) => count + 1);
             });
     };
@@ -118,47 +124,88 @@ export function Publish({ project, task, aside }: Props) {
                 />
             )}
             <div className="publish-head">
-                <p className="publish-summary">{unpublishedSummary(state, words)}</p>
+                <p className="publish-summary">
+                    {step === "done" ? (
+                        unpublishedSummary(state, words)
+                    ) : (
+                        <FoldButton part="publish" id={task.id} what="the next step">
+                            {unpublishedSummary(state, words)}
+                        </FoldButton>
+                    )}
+                </p>
+                {folded && <PublishingMark task={task} />}
                 {aside}
             </div>
-            {step === "commit" && (
-                <CommitForm
-                    taskId={task.id}
-                    busy={busy}
-                    write={() => api.taskCommitMessage(project, task.name, sessionId)}
-                    onCommit={(message) => run(api.taskCommit(project, task.name, message))}
-                />
-            )}
-            {step === "push" && (
-                <button
-                    type="button"
-                    className="button"
-                    disabled={busy}
-                    title={`Pushes ${state.branch ?? task.branch} to origin`}
-                    onClick={() => run(api.taskPush(project, task.name))}
-                >
-                    {busy ? `${capitalized(words.terms.pushing)}…` : capitalized(words.terms.push)}
-                </button>
-            )}
-            {step === "pull" && (
-                <PullForm
-                    project={project}
-                    task={task}
-                    busy={busy}
-                    write={() => api.taskPullMessage(project, task.name, sessionId)}
-                    onOpen={(draft, asDraft, link) =>
-                        run(
-                            openPull(
-                                { project, task: task.name, draft, asDraft, link },
-                                words,
-                                report,
-                            ),
-                        )
-                    }
-                />
-            )}
+            <FoldBody folded={folded}>
+                {step === "commit" && (
+                    <CommitForm
+                        taskId={task.id}
+                        busy={busy}
+                        write={() => api.taskCommitMessage(project, task.name, sessionId)}
+                        onCommit={(message) => run(api.taskCommit(project, task.name, message))}
+                    />
+                )}
+                {step === "push" && (
+                    <button
+                        type="button"
+                        className="button"
+                        disabled={busy}
+                        title={`Pushes ${state.branch ?? task.branch} to origin`}
+                        onClick={() => run(api.taskPush(project, task.name))}
+                    >
+                        {busy
+                            ? `${capitalized(words.terms.pushing)}…`
+                            : capitalized(words.terms.push)}
+                    </button>
+                )}
+                {step === "pull" && (
+                    <PullForm
+                        project={project}
+                        task={task}
+                        busy={busy}
+                        write={() => api.taskPullMessage(project, task.name, sessionId)}
+                        onOpen={(draft, asDraft, link) =>
+                            run(
+                                openPull(
+                                    { project, task: task.name, draft, asDraft, link },
+                                    words,
+                                    report,
+                                ),
+                            )
+                        }
+                    />
+                )}
+            </FoldBody>
         </section>
     );
+}
+
+/**
+ * Beside a folded card's heading, a turning mark while a step of the task's is under way
+ * (`publishing`) or its message is being written: the button that says so is folded away. Else
+ * nothing.
+ */
+export function PublishingMark({ task }: { task: Task }) {
+    const words = useWords();
+    const publishing = useStore((state) => state.publishing.includes(task.id));
+    const { writing } = useWriting(task.id);
+    if (!(publishing || writing)) {
+        return null;
+    }
+    const said = publishing ? `Working on its ${words.terms.branch}…` : "Writing its message…";
+    return (
+        <span className="publish-under-way" role="status" title={said}>
+            <OutcomeIcon outcome="running" />
+            <span className="unseen">{said}</span>
+        </span>
+    );
+}
+
+/** Whether a task's message is being written for the user, and the way to note that it is. */
+function useWriting(taskId: number): { writing: boolean; setWriting(underWay: boolean): void } {
+    const writing = useStore((state) => state.messageWriting.includes(taskId));
+    const note = useStore((state) => state.noteMessageWriting);
+    return { writing, setWriting: (underWay) => note(taskId, underWay) };
 }
 
 /**
@@ -266,7 +313,7 @@ function CommitForm({ taskId, busy, write, onCommit }: CommitFormProps) {
     const editCommitDraft = useStore((state) => state.editCommitDraft);
     // A message written while another task is open still lands in this task's box.
     const setMessage = (text: string) => editCommitDraft(taskId, text);
-    const [writing, setWriting] = useState(false);
+    const { writing, setWriting } = useWriting(taskId);
     const commit = () => {
         if (busy || message.trim() === "") {
             return;
@@ -380,7 +427,7 @@ function PullForm({ project, task, busy, write, onOpen }: PullFormProps) {
     const [draft, setDraft] = useState<PullDraft | null>(null);
     const [asDraft, setAsDraft] = useState(false);
     const [link, setLink] = useState(true);
-    const [writing, setWriting] = useState(false);
+    const { writing, setWriting } = useWriting(task.id);
     const generate = () => {
         setWriting(true);
         write()
