@@ -56,9 +56,10 @@ pnpm phone:build                # a test build, as an APK
 pnpm phone:check                # everything that is checked: see Checks
 pnpm phone:format               # formats the Kotlin code and the build scripts
 pnpm phone:checksums            # after a dependency changed: its checksums, written anew
+pnpm phone:install              # the real app, signed, onto a phone: only the maintainer runs it
 ```
 
-All four go through `phone/gradle.sh`, which also runs any other Gradle task:
+All five go through `phone/gradle.sh`, which also runs any other Gradle task:
 `phone/gradle.sh <arguments>`. What a test build is, is in [The phone app](phone.md#words), and
 when to renew the checksums in [Lints, dependencies and CI](lints-and-ci.md#gradle).
 
@@ -71,6 +72,32 @@ adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.a
 ```
 
 `-r` installs over the build that is there and keeps its data.
+
+**The real app** is built, signed with the maintainer's key and installed by one command, over the
+one that is there, which keeps its pairings. It runs on a Mac, and says what is missing before it
+builds. [RELEASING.md](../../RELEASING.md#the-phone-apps-signing-key) says how the key is made and
+kept, and what to answer when macOS asks for its password.
+
+```sh
+pnpm phone:install              # on the phone, if it is the only device connected
+pnpm phone:install '<serial>'   # on this device of those that `adb devices` lists
+```
+
+- **An agent never runs it.** The one exception is to try a change to the script itself: with a key
+  made for the trial, on the task's emulator, named by its serial. `SWARMED_PHONE_KEY` names that
+  key's file, and `SWARMED_PHONE_KEYCHAIN` the file of a keychain made for the trial that holds its
+  password under the same name. The command says when one of them is set, before it builds and again
+  when it signs, so that nobody signs with another key unawares.
+- **By cable** the phone needs USB debugging. Tap Build number, under About phone in its settings,
+  seven times: that brings up Developer options, where USB debugging is. Then connect the phone and
+  allow this Mac when the phone asks.
+- **By Wi-Fi**, from Android 11 on, turn on Wireless debugging in Developer options, with the phone
+  and the Mac on the same network. "Pair device with pairing code" there shows an address and a code
+  for `adb pair <address>:<port>`, needed once. Then `adb connect <address>:<port>`, with the
+  address and port that the Wireless debugging page itself shows, unless `adb devices` lists the
+  phone already.
+- **The phone may block it.** Some makers' phones have a protection of their own against installing
+  over USB. Turn it off in the phone's settings for the install, and on again afterwards.
 
 ## Running it while you work
 
