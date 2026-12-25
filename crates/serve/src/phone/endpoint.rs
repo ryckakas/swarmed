@@ -88,6 +88,8 @@ pub(crate) struct Limits {
     pub(crate) meeting: Duration,
     /// How long a refusal has to arrive before the connection is closed behind it.
     pub(crate) farewell: Duration,
+    /// How often the core is asked whether the user has said yes to the phone that waits.
+    pub(crate) asks_every: Duration,
     /// Connections one phone may have: with one more, its oldest goes.
     pub(crate) of_one_phone: usize,
     /// Connections all phones together may have: one more is told to try again.
@@ -107,6 +109,7 @@ impl Default for Limits {
             handshake: Duration::from_secs(4),
             meeting: Duration::from_secs(10),
             farewell: Duration::from_millis(500),
+            asks_every: Duration::from_millis(300),
             of_one_phone: 3,
             in_all: 32,
             check_every: crate::events::PING_EVERY,

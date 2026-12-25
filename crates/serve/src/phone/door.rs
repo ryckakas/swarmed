@@ -9,7 +9,9 @@
 //!   but hears "try again".
 //! - **Any other key is looked up while its call waits.** It may be a phone that another Swarmed on
 //!   the data paired seconds ago, which gets in. It may be one the user revoked, which has to hear
-//!   that. Everybody else is refused, and so is a caller that cannot be looked up.
+//!   that. It may be the key of a pairing code that waits, or of the phone that claimed one, which
+//!   are met in `pairing.rs`. Everybody else is refused, also while a code waits, and so is a caller
+//!   that cannot be looked up.
 //! - **There are few looks at once.** Each takes one of the shared places, and a refused caller
 //!   keeps its place for a moment longer (`Limits::refused`). Nobody who holds none is looked up.
 

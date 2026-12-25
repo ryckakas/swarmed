@@ -17,8 +17,11 @@
 //! - **A connection begins at a relay** (`serving.rs`), and a call straight to the port is dropped.
 //!   Direct paths open later, inside a connection that began there.
 //! - **A stranger's call is refused** before it is a connection (`door.rs`): it learns nothing of
-//!   this Mac and costs it no handshake. Only a paired phone's is taken, and that of one the user
-//!   revoked, which has to hear it.
+//!   this Mac and costs it no handshake. Only a paired phone's is taken, that of one the user
+//!   revoked, which has to hear it, and that of whoever pairs.
+//! - **A phone pairs in two calls** (`pairing.rs`): with the key its code holds, and then with its
+//!   own. Neither gets in by them, and the endpoint is open for them also where no phone is paired:
+//!   while a code waits, and for two minutes after its end, so that the phone hears how it ended.
 //! - **The host speaks first** (`meeting.rs`), once the whole handshake is through and the caller
 //!   has proven its key: welcome, "not paired", or "try again" when that cannot be told.
 //!   `swarmed-protocol` has the words. A connection's early data is never looked at: it can be
@@ -31,17 +34,21 @@
 //!   up again as soon as the paired devices change here, and at every check for a revoke by
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
 //! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:
-//!   what iroh says of a failure can hold addresses.
+//!   what iroh says of a failure can hold addresses. It also goes to the pairing that is open, by
+//!   `Core::phone_pairing_stands`: the command that shows its code is another process, and waits
+//!   for a relay.
 //! - **Nothing is logged**, here or by iroh, whose log calls are compiled out (`endpoint.rs`): no
 //!   key, no address and no message.
 
 mod door;
 mod endpoint;
 mod meeting;
+mod pairing;
 mod phones;
 mod places;
 mod relay;
 mod serving;
+mod talk;
 
 use std::sync::{Arc, Weak};
 
@@ -112,7 +119,7 @@ pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways
         problem: None,
     };
     while way_in.turn(&mut looks, &mut heard).await {
-        way_in.say();
+        way_in.say().await;
     }
     way_in.close().await;
 }
@@ -176,13 +183,18 @@ impl WayIn {
         }
     }
 
-    /// Tells the core how the way in stands. The same as before is told to nobody.
-    fn say(&self) {
+    /// Tells the core how the way in stands. The same as before is told to nobody but a pairing that
+    /// was started since.
+    async fn say(&self) {
         let relay = || self.serving.as_ref().map(Serving::stands);
         let stands = self.problem.clone().or_else(relay).unwrap_or_default();
-        if let Some(core) = self.core.upgrade() {
-            core.phone_connection_set(stands);
-        }
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        core.phone_connection_set(stands.clone());
+        // Where it cannot be written, the next look says it again.
+        let said = tokio::task::spawn_blocking(move || core.phone_pairing_stands(&stands));
+        let _written = said.await;
     }
 }
 

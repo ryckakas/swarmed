@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use swarmed_core::DEVICES_CHANGED;
+use swarmed_core::{DEVICES_CHANGED, PhonePairingStage};
 
 use super::client::{Asked, Next};
 use super::served;
@@ -175,6 +175,15 @@ fn a_code_that_pairs_nothing_is_refused_and_a_name_that_cannot_be_kept_is_said()
     assert!(used.error().contains("wrong, used or expired"), "{used:?}");
     // Never made, as an expired one is to the core (`pairing.rs` tests expiry).
     assert_eq!(pair("ZZZZZZZZ", "Phone").status, 403);
+    // For the phone app, which it still pairs afterwards.
+    let for_phones = served.core.phone_pairing_start().expect("a code");
+    assert_eq!(pair(&for_phones.code, "Phone").status, 403);
+    let stands = served.core.phone_pairing_look(for_phones.id);
+    let stands = stands.expect("looks");
+    assert!(
+        matches!(stands, PhonePairingStage::NotServed(_)),
+        "{stands:?}"
+    );
     let shapeless = served.send(&Asked::new("POST", "/api/pair").json(&json!({ "code": 1 })));
     assert_eq!(shapeless.status, 400, "{shapeless:?}");
     assert_eq!(served.send(&Asked::new("GET", "/api/pair")).status, 405);

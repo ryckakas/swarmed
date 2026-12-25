@@ -18,7 +18,7 @@ use iroh::{
     Endpoint, EndpointAddr, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
 };
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Core, Paths, PhoneConnection};
+use swarmed_core::{Core, Paths, PhoneConnection, PhonePairingTimes};
 use swarmed_phone::{Host, Link, Phone, PhoneKey, ReachError, Unreached};
 use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
 use tempfile::TempDir;
@@ -99,7 +99,15 @@ pub(super) fn world_beside_the_house() -> World {
 
 /// A host that keeps house, with everything on. Nobody is paired yet.
 pub(super) fn world() -> World {
-    let world = world_beside_the_house();
+    world_with(PhonePairingTimes::default())
+}
+
+/// The same, where the parts of a pairing last as long as `times` says.
+pub(super) fn world_with(times: PhonePairingTimes) -> World {
+    let mut world = world_beside_the_house();
+    let core = Arc::get_mut(&mut world.core);
+    core.expect("nobody else has it yet")
+        .set_phone_pairing_times(times);
     world.core.arrive().expect("arrives");
     assert!(world.core.house_here());
     world.set(true, true);
