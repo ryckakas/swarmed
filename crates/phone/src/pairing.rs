@@ -101,7 +101,7 @@ pub enum PairError {
     ///
     /// A phone that was revoked hears "not paired" once its new pairing is long over, and that is
     /// this one too.
-    #[error("the host does not know this code")]
+    #[error("the host refused the call: it does not know this code, or has no room for a moment")]
     NotKnown,
     /// The two speak no protocol number in common. The code stays usable, so the same one pairs
     /// once the older side is updated, if it is still valid.
