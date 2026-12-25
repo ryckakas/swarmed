@@ -19,7 +19,7 @@ import { pullFixSaid } from "../pullFixes";
 import { type QueueEdit, queueEditUnchanged, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
-import { useStore } from "../store";
+import { reportUnasked, useStore } from "../store";
 import { RENEW_MS, takeBack, useLeaving } from "../takeBack";
 import { splitFiles } from "../transcript";
 import { findSession, repositoryOf } from "../tree";
@@ -153,24 +153,24 @@ interface RowProps {
 /**
  * Holds the message in the core for as long as `open`, renewing the hold, so that the queue
  * does not send it in the middle of an edit. Closing lets go: a send held back for the edit
- * goes then, with whatever text the edit saved before.
+ * goes then, with whatever text the edit saved before. So does one whose hold could not be
+ * renewed for a while, or let go of.
  */
 function useHold(sessionId: number, message: number, open: boolean) {
-    const report = useStore((state) => state.report);
     useEffect(() => {
         if (!open) {
             return;
         }
         const hold = () => {
-            api.sessionQueueHold(sessionId, message).catch(report);
+            api.sessionQueueHold(sessionId, message).catch(reportUnasked);
         };
         hold();
         const renewing = setInterval(hold, RENEW_MS);
         return () => {
             clearInterval(renewing);
-            api.sessionQueueLetGo(sessionId, message).catch(report);
+            api.sessionQueueLetGo(sessionId, message).catch(reportUnasked);
         };
-    }, [sessionId, message, open, report]);
+    }, [sessionId, message, open]);
 }
 
 function QueuedRow(props: RowProps) {

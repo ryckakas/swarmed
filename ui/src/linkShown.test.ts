@@ -11,7 +11,7 @@ import {
 import { createMockApi } from "./api/mock";
 import type { AgentEvent, Project } from "./api/types";
 import { READ_AGAIN } from "./linkShown";
-import { connect, useStore } from "./store";
+import { connect, reportUnasked, useStore } from "./store";
 
 const GONE: LinkStanding = { up: false, kind: "silent", since: 1000, trying: false };
 
@@ -311,14 +311,31 @@ describe("a session shown while the link is down", () => {
     });
 });
 
+describe("what is sent without a press", () => {
+    it("says nothing of a link that is down, on no screen, and anything else", async () => {
+        const { says } = await phone();
+        says(GONE);
+        for (const onePane of [true, false]) {
+            useStore.setState({ onePane });
+            for (const error of [new LinkError(), new NotSent(), new AnswerLost()]) {
+                reportUnasked(error);
+            }
+            expect(store().problem).toBeNull();
+        }
+        reportUnasked("no session 9");
+        expect(store().problem).toBe("no session 9");
+    });
+});
+
 describe("a problem with the link", () => {
     it("is left to the line on the phone screens while the link is down", async () => {
         const { says } = await phone();
         says(GONE);
         store().report(new LinkError());
-        store().report(new NotSent());
         expect(store().problem).toBeNull();
-        // Whether the Mac got it, the line does not say.
+        // Someone pressed that: what became of it, the line does not say.
+        store().report(new NotSent("Not sent: the Mac did not answer what came before it."));
+        expect(store().problem).toContain("did not answer what came before it");
         store().report(new AnswerLost());
         expect(store().problem).toBe("The Mac did not say whether it got this.");
         store().report("no session 9");

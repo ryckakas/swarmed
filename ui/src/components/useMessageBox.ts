@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import { AnswerLost } from "../api/client";
+import { AnswerLost, NotSent } from "../api/client";
 import type { Session, SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn, withElementToken } from "../elements";
@@ -176,15 +176,19 @@ interface Unsent {
     sending: Sending | undefined;
 }
 
+/** Said of a message whose pictures the Mac may have: without a word on them it never goes. */
+const PICTURES_LOST = "Not sent: the Mac did not say whether it got the pictures.";
+
 /** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
 function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
     const { draft, contexts, sending } = unsent;
-    if (touch && sending && error instanceof AnswerLost) {
+    const lost = error instanceof AnswerLost;
+    if (touch && sending && lost) {
         messageLost(api, id, sending, draft, contexts);
         return;
     }
     const { report, putDraftBack, putAppContextsBack } = useStore.getState();
-    report(error);
+    report(lost && sending === undefined ? new NotSent(PICTURES_LOST) : error);
     // Into this session's box, even if another session is on screen by now.
     (touch ? bringBack : putDraftBack)(id, draft);
     putAppContextsBack(id, contexts);

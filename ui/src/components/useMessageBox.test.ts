@@ -174,10 +174,14 @@ describe("a message the Mac did not say whether it got", () => {
     it("was not sent where it was a picture of it that got lost", async () => {
         vi.spyOn(api, "sessionImagesKeep").mockRejectedValue(new AnswerLost());
         const image = { key: 1, data: "aa", mediaType: "image/png" } as unknown as PastedImage;
-        boxHolding("Look.", true, "idle", [image]).send();
-        await vi.waitFor(() => expect(held()).toBe("Look."));
-        expect(knownOf(useLostMessages.getState()[ID])).toBeNull();
-        expect(useStore.getState().problem).toContain("did not say");
+        for (const touch of [true, false]) {
+            useStore.setState({ problem: null });
+            boxHolding("Look.", touch, "idle", [image]).send();
+            await vi.waitFor(() => expect(held()).toBe("Look."));
+            expect(knownOf(useLostMessages.getState()[ID])).toBeNull();
+            expect(useStore.getState().problem).toMatch(/^Not sent: .* the pictures\.$/);
+        }
+        expect(api.sessionSend).not.toHaveBeenCalled();
     });
 });
 

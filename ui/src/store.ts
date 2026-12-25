@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { MAIN_ACCOUNT, usageKey, usagesByKey } from "./accounts";
 import { runSaid, type Starting, startingWith, startingWithout } from "./actionbar";
-import { AnswerLost, type Api, LINK_UP, LinkError, type LinkStanding } from "./api/client";
+import { AnswerLost, type Api, LINK_UP, LinkError, type LinkStanding, NotSent } from "./api/client";
 import type {
     AccountUsage,
     Action,
@@ -4651,26 +4651,28 @@ function answersLookedAt(api: Api, id: number) {
 
 /**
  * What reporting `problem` changes: nothing where the line about the link (`phone/LinkLine.tsx`)
- * says it already, that the Mac was not reached. That a change may be done all the same, or not, it
- * does not say.
+ * says it already, that something could not be read. That what someone pressed was not sent, or may
+ * be done or not, it does not say.
  */
 function reported(state: State, problem: unknown): Partial<State> {
-    const unreached = problem instanceof LinkError && !(problem instanceof AnswerLost);
-    return state.onePane && !state.link.up && unreached ? {} : { problem: String(problem) };
+    const pressed = problem instanceof NotSent || problem instanceof AnswerLost;
+    const unread = problem instanceof LinkError && !pressed;
+    return state.onePane && !state.link.up && unread ? {} : { problem: String(problem) };
 }
 
 /**
- * Tells the Mac that session `sessionId` was read. Nobody pressed anything, so a link that is down
- * is no word to them: it is marked again once that is back (`readOnceUp`).
+ * Reports why something could not be done that nobody pressed anything for: a link that is down is
+ * no word to them, and it is done again by itself.
  */
-async function markedRead(api: Api, sessionId: number) {
-    try {
-        await api.sessionMarkRead(sessionId);
-    } catch (error) {
-        if (!(error instanceof LinkError)) {
-            useStore.getState().report(error);
-        }
+export function reportUnasked(problem: unknown) {
+    if (!(problem instanceof LinkError)) {
+        useStore.getState().report(problem);
     }
+}
+
+/** Tells the Mac that session `sessionId` was read; again once the link is back (`readOnceUp`). */
+async function markedRead(api: Api, sessionId: number) {
+    await api.sessionMarkRead(sessionId).catch(reportUnasked);
 }
 
 /**
