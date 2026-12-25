@@ -6,9 +6,12 @@
 // session, queued, at most so many times an hour per task (`pull_fixes.rs`). What the session
 // records is Swarmed's own line, marked `pull_fix` with the counts alone: GitHub's text went to
 // the agent only, and is never shown, kept or searched here. Past the cap, sending pauses for
-// the task until the user resumes it on the pull request's card. The card asks how sending
-// stands once it shows, and again when a reading of the pull request or a change of it is
-// heard for the task (`pullNewsTasks`), and after Resume: never on a timer.
+// the task until the user resumes it on the pull request's card. With the agent asked to push
+// its fixes (`push_pull_request_fixes`), it also pauses after as many in a row without a message
+// from the user, which one ends too: the house's next look says so, and until then the card
+// still offers Resume. The card asks how sending stands once it shows, and again when a reading
+// of the pull request or a change of it is heard for the task (`pullNewsTasks`), and after
+// Resume: never on a timer.
 
 import type { AgentEvent, Project, PullFix, PullFixes, SessionEvent } from "./api/types";
 import { membersOf, type PullsByTask } from "./groups";
@@ -73,6 +76,20 @@ function agoSaid(at: number, now: number): string {
 }
 
 /**
+ * Why sending paused and what ends it: so many times in an hour, which the user resumes, or
+ * without a message from them, which one in the task ends too.
+ */
+function pausedSaid(fixes: PullFixes, words: Words): string {
+    const { agent, task } = words.terms;
+    const went = `Paused: its news went to the ${agent} ${timesSaid(fixes.per_hour)}`;
+    if (fixes.without_you) {
+        return `${went} without a message from you, the most it may. Nothing more goes until you write in the ${task} or resume.`;
+    }
+    const within = fixes.sent_last_hour >= fixes.per_hour ? "in the last hour" : "in an hour";
+    return `${went} ${within}, the most it may. Nothing more goes until you resume.`;
+}
+
+/**
  * What a pull request's card says of its news going to the agent by itself, with the setting
  * on: that failures, conflicts and reviews go unasked, at most so many an hour, and how often
  * they went in the last hour; or, paused, why. `fixes` is `null` before anything was kept for
@@ -84,12 +101,10 @@ export function pullFixesSaid(
     now: number,
     words: Words = wordsFor("plain"),
 ): string {
-    const agent = words.terms.agent;
     if (fixes?.paused) {
-        const within = fixes.sent_last_hour >= fixes.per_hour ? "in the last hour" : "in an hour";
-        return `Paused: its news went to the ${agent} ${timesSaid(fixes.per_hour)} ${within}, the most it may. Nothing more goes until you resume.`;
+        return pausedSaid(fixes, words);
     }
-    const goes = `Failed checks, conflicts and reviews go to the ${agent} unasked, at most ${fixes?.per_hour ?? perHour} an hour.`;
+    const goes = `Failed checks, conflicts and reviews go to the ${words.terms.agent} unasked, at most ${fixes?.per_hour ?? perHour} an hour.`;
     if (!fixes || fixes.sent_last_hour === 0 || fixes.last_sent_at === null) {
         return goes;
     }

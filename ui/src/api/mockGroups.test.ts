@@ -374,6 +374,11 @@ describe("the mock's groups", () => {
         );
         const forOwn = await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK, null);
         expect(forOwn).toContain("fix the cause in this worktree, and tell me");
+        // And so does the push, where one is asked for.
+        await api.setSettings({ ...(await api.settings()), push_pull_request_fixes: true });
+        expect(await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK, session.id)).toContain(
+            "Commit what you changed in the `storefront` repository's worktree, `storefront/`, and push it",
+        );
     });
 });
 

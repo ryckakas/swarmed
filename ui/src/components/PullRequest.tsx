@@ -269,8 +269,8 @@ function PullNotes({ pull }: { pull: Pull }) {
 
 /**
  * With the setting on, a quiet line under an open pull request: its failures, conflicts and
- * reviews go to the agent unasked, and how often they went in the last hour; or, paused past
- * the hourly cap, why, with Resume. What it says is kept by task in the store (`pullFixes`).
+ * reviews go to the agent unasked, and how often they went in the last hour; or, paused at the
+ * cap, why, with Resume. What it says is kept by task in the store (`pullFixes`).
  * Until the task's first answer, the line it says with nothing kept holds its room, unseen, in
  * as many lines as it takes at the panel's width.
  */

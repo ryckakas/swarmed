@@ -143,6 +143,20 @@ describe("findSettings", () => {
         expect(pulls.map((entry) => entry.label)).toContain("Send failures and reviews");
     });
 
+    it("finds having agents push their fixes, right under sending the failures", () => {
+        const plainEntries = settingsIndex(plain, "plain");
+        const labels = plainEntries.map((entry) => entry.label);
+        expect(labels.indexOf("Push the fixes")).toBe(
+            labels.indexOf("Send failures and reviews") + 1,
+        );
+        for (const typed of ["push", "commit", "failed checks", "pull request"]) {
+            const found = findSettings(plainEntries, typed, plain);
+            expect(found.map((entry) => entry.label)).toContain("Push the fixes");
+        }
+        const [first] = findSettings(entries, "push the fixes", colony);
+        expect(first).toMatchObject({ tab: "sessions", label: "Push the fixes" });
+    });
+
     it("finds each kind of notice, the sound and the muted repositories under Sessions", () => {
         const [finished] = findSettings(entries, "checks passed", colony);
         expect(finished).toMatchObject({ tab: "sessions", label: "Checks passed" });
