@@ -112,6 +112,11 @@ deny = [
     { crate = "tracing-subscriber", wrappers = [
         "iroh-relay",
     ], reason = "nothing may print what iroh logs, the host ID and addresses among it; iroh's relay has it for its own program, and only the tests build that part" },
+    # iroh's own UDP crate turns on tracing's `log` feature, which hands what iroh logs to any
+    # logger of the `log` crate too, where nothing else subscribes to it.
+    { crate = "env_logger", reason = "nothing may print what iroh logs, the host ID and addresses among it" },
+    { crate = "tauri-plugin-log", reason = "nothing may print what iroh logs, the host ID and addresses among it" },
+    { crate = "android_logger", reason = "nothing may print what iroh logs, the host ID and addresses among it" },
 ]
 
 # The updater and the trackers go through the system's TLS because reqwest prefers it to rustls
