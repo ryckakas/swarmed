@@ -16,9 +16,9 @@
 //!
 //! What iroh logs, the host's ID and addresses among it, is compiled out.
 //!
-//! Every caller is a stranger until its key is proven and found in the store, so a connection
-//! starts with what a stranger may have: no stream and no datagram of its own, and a window that
-//! holds the answer to a welcome twice.
+//! A caller has proven nothing until its handshake is through, so a connection starts with what
+//! anybody may have: no stream and no datagram of its own, and a window that holds the answer to a
+//! welcome twice.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -73,13 +73,16 @@ pub(crate) struct Nameservers {
 /// How many may be here at once, and how long things may take.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
-    /// Places for all strangers together. A place is held from the first packet until the caller
-    /// is known or gone.
-    pub(crate) strangers: usize,
+    /// Places all callers share. A place is held from the first packet until the caller is known or
+    /// gone.
+    pub(crate) shared: usize,
     /// Places a paired phone has of its own, on top of those.
     pub(crate) named: usize,
-    /// How long a stranger has, from its first packet, to finish its handshake. A caller in a place
-    /// of a paired phone has all of `meeting` for it.
+    /// How long a caller nobody knows keeps its place once it is refused. With the shared places it
+    /// says how often strangers have the store looked into, whatever keys they use.
+    pub(crate) refused: Duration,
+    /// How long a caller that is not paired has to finish its handshake. A paired phone, which may
+    /// be on a slow network, has all of `meeting` for it.
     pub(crate) handshake: Duration,
     /// How long a caller has, from its first packet, for all of the first messages.
     pub(crate) meeting: Duration,
@@ -98,8 +101,9 @@ pub(crate) struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            strangers: 8,
+            shared: 8,
             named: 2,
+            refused: Duration::from_millis(250),
             handshake: Duration::from_secs(4),
             meeting: Duration::from_secs(10),
             farewell: Duration::from_millis(500),
@@ -123,7 +127,7 @@ pub(crate) async fn open(wanted: &Wanted, ways: &Ways) -> Result<Endpoint, Strin
         .secret_key(SecretKey::from_bytes(wanted.key.bytes()))
         .alpns(vec![ALPN.to_vec()])
         .relay_mode(RelayMode::Custom(relays))
-        .transport_config(for_a_stranger())
+        .transport_config(for_anybody())
         .dns_resolver(names(ways.nameservers.as_ref()))
         .portmapper_config(PortmapperConfig::Disabled)
         .net_report_config(report);
@@ -147,7 +151,7 @@ fn relay_map(addresses: &[String]) -> Result<RelayMap, String> {
 /// What a connection may do before the host knows whose it is.
 // #859: a phone that got in needs streams and a wider window, which `Connection` can still be
 // given then (`set_max_concurrent_bi_streams`, `set_receive_window`).
-fn for_a_stranger() -> QuicTransportConfig {
+fn for_anybody() -> QuicTransportConfig {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(0))
         .max_concurrent_uni_streams(VarInt::from_u32(0))

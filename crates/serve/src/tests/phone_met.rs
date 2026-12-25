@@ -10,8 +10,8 @@ use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, SPOKEN, frame};
 use tokio::time::timeout;
 
 use super::phone_world::{
-    PATIENCE, Relay, UI, World, closed_with, core_on, limited, no_checks, opened, phone, raw,
-    reached_soon, relay, through, until, ways, welcomed, world,
+    PATIENCE, REFUSED, Relay, UI, World, closed_with, core_on, limited, no_checks, opened, phone,
+    raw, reached_soon, relay, through, until, ways, welcomed, world,
 };
 use crate::phone::Limits;
 
@@ -56,16 +56,45 @@ async fn a_paired_phone_is_welcomed_and_seen() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_nobody_paired_hears_just_that() {
+async fn a_phone_nobody_paired_is_refused() {
     let (host, relay, id) = paired(&PhoneKey::generate()).await;
     let _up = host.up(ways(&relay.map)).await;
     let stranger = PhoneKey::generate();
     let reached = phone(&stranger).reach(&host.host(&[&relay.url])).await;
-    assert_eq!(reached.err(), Some(ReachError::NotPaired));
+    assert_eq!(reached.err(), Some(REFUSED));
     assert!(!host.seen(id));
+}
 
-    // And no version: nothing else comes before the connection is closed, with the same reason.
-    let caller = opened(raw(SecretKey::generate(), Some(&relay.map))).await;
+/// It forgets the host then, so it has to hear it whenever it calls next.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_phone_hears_that_it_is_not_paired_at_every_later_call() {
+    let (key, other) = (PhoneKey::generate(), PhoneKey::generate());
+    let (host, relay, id) = paired(&key).await;
+    host.pair(&other);
+    let up = host.up(limited(&relay.map, no_checks())).await;
+    let at = host.host(&[&relay.url]);
+    let app = phone(&key);
+    // Revoked by another Swarmed, which this one has not heard of yet.
+    let elsewhere = core_on(&host.paths);
+    elsewhere.pairing_revoke(id).expect("revokes");
+    assert_eq!(app.reach(&at).await.err(), Some(ReachError::NotPaired));
+    drop(up);
+
+    // Started again, it knows the key from the store alone.
+    let _up = host.up(limited(&relay.map, no_checks())).await;
+    assert_eq!(app.reach(&at).await.err(), Some(ReachError::NotPaired));
+    assert_eq!(app.reach(&at).await.err(), Some(ReachError::NotPaired));
+
+    host.pair(&key);
+    app.reach(&at).await.expect("gets in, paired again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_phone_hears_no_word_but_that_it_is_not_paired() {
+    let (host, relay, _) = paired(&PhoneKey::generate()).await;
+    let _up = host.up(ways(&relay.map)).await;
+    let key = SecretKey::from_bytes(&host.revoked().to_bytes());
+    let caller = opened(raw(key, Some(&relay.map))).await;
     let connection = caller.connect(through(&relay, host.id()), ALPN).await;
     let connection = connection.expect("connects");
     let (_to_host, mut from_host) = connection.accept_bi().await.expect("a first word");
@@ -73,6 +102,19 @@ async fn a_phone_nobody_paired_hears_just_that() {
     let word = word.expect("reads");
     assert_eq!(word, Hello::NotPaired.framed().expect("fits"));
     assert_eq!(closed_with(&connection).await, CloseCode::NotPaired);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_another_swarmed_paired_a_moment_ago_gets_in_at_its_first_call() {
+    let (host, relay, _) = paired(&PhoneKey::generate()).await;
+    let _up = host.up(limited(&relay.map, no_checks())).await;
+    let at = host.host(&[&relay.url]);
+    let key = PhoneKey::generate();
+    let app = phone(&key);
+    assert_eq!(app.reach(&at).await.err(), Some(REFUSED));
+    let paired = core_on(&host.paths).phone_app_add("Phone", &key.public());
+    paired.expect("pairs");
+    app.reach(&at).await.expect("gets in");
 }
 
 /// A phone told that it is not paired forgets all it holds, so what cannot be told is never that.
@@ -89,8 +131,9 @@ async fn while_the_store_cannot_be_read_phones_are_asked_to_try_again() {
     let ended = timeout(PATIENCE, link.ended()).await;
     assert_eq!(ended.expect("is cut off"), Ended::ByHost);
     assert_eq!(app.reach(&at).await.err(), Some(ReachError::TryAgain));
+    // Whoever cannot be looked up is no phone that the host knew.
     let stranger = phone(&other).reach(&at).await;
-    assert_eq!(stranger.err(), Some(ReachError::TryAgain));
+    assert_eq!(stranger.err(), Some(REFUSED));
 
     host.store_readable(true);
     app.reach(&at).await.expect("gets in again");
@@ -110,6 +153,8 @@ async fn while_the_host_key_cannot_be_used_phones_are_asked_to_try_again() {
         .await;
     let app = phone(&key);
     assert_eq!(app.reach(&at).await.err(), Some(ReachError::TryAgain));
+    let stranger = phone(&PhoneKey::generate()).reach(&at).await;
+    assert_eq!(stranger.err(), Some(REFUSED));
     assert_eq!(std::fs::read(&file).expect("reads"), &whole[..7]);
 
     std::fs::write(&file, &whole).expect("puts it back");
@@ -266,6 +311,31 @@ async fn a_host_key_that_is_gone_and_comes_back_brings_its_phones_back() {
     host.connected().await;
     reached_soon(&app, &at).await;
     assert!(host.seen(id), "it is the device it was");
+}
+
+/// The endpoint stays open until its next look, and says no more than it knows meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_its_host_key_is_away_a_known_phone_is_asked_to_try_again_and_a_stranger_refused() {
+    let key = PhoneKey::generate();
+    let (host, relay, _) = paired(&key).await;
+    let _up = host.up(limited(&relay.map, no_checks())).await;
+    let at = host.host(&[&relay.url]);
+    let (app, stranger) = (phone(&key), phone(&PhoneKey::generate()));
+    let file = host.paths.phone_host_key();
+    let away = file.with_extension("away");
+    let while_away = async || {
+        std::fs::rename(&file, &away).expect("takes it away");
+        let told = (app.reach(&at).await.err(), stranger.reach(&at).await.err());
+        std::fs::rename(&away, &file).expect("puts it back");
+        told
+    };
+    let mut told = while_away().await;
+    // A look that came just then has closed the endpoint, so there was nobody to answer.
+    while told != (Some(ReachError::TryAgain), Some(REFUSED)) {
+        assert_ne!(told.0, Some(ReachError::NotPaired));
+        host.connected().await;
+        told = while_away().await;
+    }
 }
 
 /// Another key in the file's place, without the way in closing in between.

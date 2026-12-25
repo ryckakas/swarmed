@@ -10,22 +10,24 @@
 //!   learn that some program speaks QUIC there, and no more. Direct paths open later, inside the
 //!   connection.
 //! - **A check looks up every phone that is in**, at once when the paired devices change here, and
-//!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that is no
-//!   longer paired is closed with "not paired", and with "try again" when that cannot be told, as
-//!   while the host key the endpoint is open with is not in its file.
+//!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that was
+//!   revoked is closed with "not paired", and with "try again" when that cannot be told, as while
+//!   the host key the endpoint is open with is not in its file. A check also keeps the places of
+//!   the phones that are paired now.
 //! - **One check at a time** ([`one_at_a_time`]). Of two side by side, the one that read the store
 //!   first could be the last to act on it, and a phone paired in between would have no places until
 //!   the next one.
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming, IncomingAddr};
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Core, DEVICES_CHANGED, PhoneConnection, PhoneHostKey, SessionEvent};
+use swarmed_core::{Core, DEVICES_CHANGED, KEY_BYTES, PhoneConnection, PhoneHostKey, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -34,6 +36,7 @@ use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio::time::{MissedTickBehavior, timeout};
 
 use super::endpoint::Limits;
+use super::meeting::Call;
 use super::phones::{Phone, Phones, close};
 use super::places::Places;
 use super::{Wanted, Ways, endpoint, meeting, relay};
@@ -41,6 +44,8 @@ use crate::Assets;
 
 /// What every caller is met with.
 pub(super) struct Host {
+    /// Told when something came in that asks for a check before the next one is due.
+    pub(super) check_wanted: Arc<Notify>,
     pub(super) core: Weak<Core>,
     /// The key callers know it by, and phones have to be paired under.
     pub(super) key: PhoneHostKey,
@@ -67,31 +72,33 @@ impl Serving {
         assets: &Arc<dyn Assets>,
         ways: &Ways,
     ) -> Result<Self, String> {
-        let events = core.upgrade().ok_or("Swarmed is quitting")?.subscribe();
+        let there = core.upgrade().ok_or("Swarmed is quitting")?;
+        let events = there.subscribe();
+        // Before the first call, so that no paired phone is ever taken for a stranger.
+        let keys = keys(there, wanted.key.clone()).await?;
         let endpoint = endpoint::open(&wanted, ways).await?;
         let host = Arc::new(Host {
+            check_wanted: Arc::new(Notify::new()),
             core: Weak::clone(core),
             key: wanted.key.clone(),
             welcome: Welcome::new(env!("CARGO_PKG_VERSION"), assets.fingerprint()),
-            places: Places::new(&ways.limits),
+            places: Places::new(&ways.limits, &keys),
             phones: Phones::new(&ways.limits),
             limits: ways.limits,
         });
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
         let mut at_work = JoinSet::new();
         at_work.spawn(relay::follow(endpoint.home_relay_status(), says));
-        let check_wanted = Arc::new(Notify::new());
         let checked = Arc::clone(&host);
         let checks = at_work.spawn(one_at_a_time(
             ways.limits.check_every,
-            Arc::clone(&check_wanted),
+            Arc::clone(&host.check_wanted),
             move || check(Arc::clone(&checked)),
         ));
         let open = Open {
             endpoint,
             host,
             events,
-            check_wanted,
             checks,
             at_work,
         };
@@ -134,8 +141,6 @@ struct Open {
     endpoint: Endpoint,
     host: Arc<Host>,
     events: Receiver<SessionEvent>,
-    /// Told when something came in that asks for a check before the next one is due.
-    check_wanted: Arc<Notify>,
     checks: AbortHandle,
     /// The callers being met, the phones that are in, the checks, and the watch on the relay.
     at_work: JoinSet<()>,
@@ -158,7 +163,7 @@ impl Open {
 
     fn go_on(&mut self, next: Next) {
         match next {
-            Next::Check => self.check_wanted.notify_one(),
+            Next::Check => self.host.check_wanted.notify_one(),
             Next::Take(incoming) => self.take(*incoming),
             Next::Nothing => {}
         }
@@ -180,20 +185,26 @@ impl Open {
 
     /// Has a caller met, if it comes through a relay and there is a place for it.
     fn take(&mut self, incoming: Incoming) {
-        let IncomingAddr::Relay { endpoint_id, .. } = incoming.remote_addr() else {
+        let IncomingAddr::Relay {
+            endpoint_id: named, ..
+        } = incoming.remote_addr()
+        else {
             // Not refused, which would be an answer. It would also end the call of a phone that
             // calls by every way it knows at once, before the relay has brought it.
             incoming.ignore();
             return;
         };
-        let Some(place) = self.host.places.take(&endpoint_id) else {
+        let Some(place) = self.host.places.take(&named) else {
             incoming.refuse();
             return;
         };
-        if let Ok(accepting) = incoming.accept() {
-            let host = Arc::clone(&self.host);
-            self.at_work.spawn(meeting::meet(host, accepting, place));
-        }
+        let call = Call {
+            incoming,
+            named,
+            place,
+        };
+        self.at_work
+            .spawn(meeting::meet(Arc::clone(&self.host), call));
     }
 
     /// Tells every phone why, and gives the port back.
@@ -205,6 +216,15 @@ impl Open {
         self.at_work.shutdown().await;
         let _told = timeout(self.host.limits.closing, self.endpoint.close()).await;
     }
+}
+
+/// The keys of the phones paired now, or why they cannot be read, for the user.
+async fn keys(core: Arc<Core>, under: PhoneHostKey) -> Result<HashSet<[u8; KEY_BYTES]>, String> {
+    let read = tokio::task::spawn_blocking(move || core.phone_app_keys(&under));
+    let read = read
+        .await
+        .map_err(|_| "the paired phones cannot be told".to_string())?;
+    read.map_err(|error| error.to_string())
 }
 
 /// What an event of the core's asks for, or none once the core has gone.
@@ -268,11 +288,11 @@ async fn check(host: Arc<Host>) {
 /// The connections among `phones` that are to end, and with what.
 fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Connection, CloseCode)> {
     let ends = phones.into_iter().filter_map(|phone| {
-        let why = match core.phone_app(under, &phone.key) {
-            Ok(Some(device)) if device.id == phone.device => return None,
-            Ok(None) => CloseCode::NotPaired,
-            // Paired anew since, as another device, or it cannot be told.
-            Ok(Some(_)) | Err(_) => CloseCode::TryAgain,
+        let why = match meeting::device(core, under, &phone.key) {
+            Ok(device) if device == phone.device => return None,
+            // Paired anew since, as another device.
+            Ok(_) => CloseCode::TryAgain,
+            Err(why) => why,
         };
         Some((phone.connection, why))
     });

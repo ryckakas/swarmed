@@ -117,7 +117,7 @@ async fn a_call_straight_to_the_port_gets_no_packet_back_and_takes_no_place() {
     let key = PhoneKey::generate();
     let known = Known::new(&key).await;
     let one_place = Limits {
-        strangers: 1,
+        shared: 1,
         named: 1,
         handshake: PATIENCE,
         ..no_checks()
@@ -135,10 +135,10 @@ async fn a_call_straight_to_the_port_gets_no_packet_back_and_takes_no_place() {
     }
     assert!(!known.host.seen(known.id), "it counts as seen");
 
-    // Both places are free: a stranger's, and the phone's own.
+    // Both places are free: the one all share, and the phone's own.
     let at = known.host.host(&[&known.relay.url]);
-    let stranger = phone(&PhoneKey::generate()).reach(&at).await;
-    assert_eq!(stranger.err(), Some(ReachError::NotPaired));
+    let revoked = phone(&known.host.revoked()).reach(&at).await;
+    assert_eq!(revoked.err(), Some(ReachError::NotPaired));
     phone(&key).reach(&at).await.expect("gets in");
 }
 

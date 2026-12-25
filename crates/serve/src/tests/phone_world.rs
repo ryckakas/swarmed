@@ -19,7 +19,7 @@ use iroh::{
 };
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{Core, Paths, PhoneConnection};
-use swarmed_phone::{Host, Link, Phone, PhoneKey};
+use swarmed_phone::{Host, Link, Phone, PhoneKey, ReachError, Unreached};
 use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -121,6 +121,13 @@ impl World {
         paired.expect("pairs").id
     }
 
+    /// The key of a phone that was paired here until the user revoked it.
+    pub(super) fn revoked(&self) -> PhoneKey {
+        let key = PhoneKey::generate();
+        self.core.pairing_revoke(self.pair(&key)).expect("revokes");
+        key
+    }
+
     /// Whether device `id` was ever seen.
     pub(super) fn seen(&self, id: i64) -> bool {
         let devices = self.core.paired_devices().expect("lists");
@@ -208,6 +215,10 @@ pub(super) async fn until<T>(what: &str, seen: impl Fn() -> Option<T>) -> T {
     }
 }
 
+/// What a caller is told that is turned away before it connects: a stranger, or anybody while there
+/// is no place for it.
+pub(super) const REFUSED: ReachError = ReachError::NotReached(Unreached::Refused);
+
 /// Reaches `host` with `phone`, a few times over if need be: for a host that is only about to
 /// take it.
 pub(super) async fn reached_soon(phone: &Phone, host: &Host) -> Link {
@@ -218,6 +229,15 @@ pub(super) async fn reached_soon(phone: &Phone, host: &Host) -> Link {
         reached = phone.reach(host).await;
     }
     reached.expect("gets in")
+}
+
+/// Waits until a call of `phone` ends with `wanted`.
+pub(super) async fn until_told(phone: &Phone, host: &Host, wanted: &ReachError) {
+    let enough = Instant::now() + PATIENCE;
+    while phone.reach(host).await.err().as_ref() != Some(wanted) {
+        assert!(Instant::now() < enough, "never told {wanted}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// A relay on 127.0.0.1, iroh's own, which runs as long as this is held.
@@ -356,6 +376,31 @@ pub(super) fn no_checks() -> Limits {
     Limits {
         check_every: Duration::from_secs(3600),
         ..Limits::default()
+    }
+}
+
+/// A socket on loopback that counts what comes to it: for a caller to name as an address of its own.
+pub(super) struct Heard {
+    pub(super) at: SocketAddr,
+    count: Arc<AtomicUsize>,
+    _listening: Running,
+}
+
+impl Heard {
+    pub(super) async fn new() -> Self {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let socket = socket.expect("a port");
+        let count = Arc::default();
+        Self {
+            at: socket.local_addr().expect("an address"),
+            count: Arc::clone(&count),
+            _listening: run(packets_counted(socket, count)),
+        }
+    }
+
+    /// How many packets came.
+    pub(super) fn packets(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
     }
 }
 

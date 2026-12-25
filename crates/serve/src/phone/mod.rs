@@ -16,13 +16,17 @@
 //!   this crate can name.
 //! - **A connection begins at a relay** (`serving.rs`), and a call straight to the port is dropped.
 //!   Direct paths open later, inside a connection that began there.
+//! - **A stranger's call is refused** before it is a connection (`door.rs`): it learns nothing of
+//!   this Mac and costs it no handshake. Only a paired phone's is taken, and that of one the user
+//!   revoked, which has to hear it.
 //! - **The host speaks first** (`meeting.rs`), once the whole handshake is through and the caller
 //!   has proven its key: welcome, "not paired", or "try again" when that cannot be told.
 //!   `swarmed-protocol` has the words. A connection's early data is never looked at: it can be
 //!   replayed, and comes before the key is proven.
-//! - **Strangers get little** (`places.rs`, `endpoint.rs`): a few places for all of them together,
-//!   each for a few seconds, no stream, no datagram and a window of [`endpoint::WINDOW`] bytes.
-//!   Paired phones have places of their own, so strangers cannot keep them out.
+//! - **A caller gets little until it is in** (`places.rs`, `endpoint.rs`): a few places for all
+//!   together, each for a few seconds, no stream, no datagram and a window of
+//!   [`endpoint::WINDOW`] bytes. Paired phones have places of their own, so nobody can keep them
+//!   out.
 //! - **A revoked phone is cut off** (`phones.rs`, `serving.rs`): every phone that is in is looked
 //!   up again as soon as the paired devices change here, and at every check for a revoke by
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
@@ -31,6 +35,7 @@
 //! - **Nothing is logged**, here or by iroh, whose log calls are compiled out (`endpoint.rs`): no
 //!   key, no address and no message.
 
+mod door;
 mod endpoint;
 mod meeting;
 mod phones;
@@ -47,6 +52,8 @@ use tokio::time::{Interval, MissedTickBehavior};
 pub(crate) use self::endpoint::Ways;
 #[cfg(test)]
 pub(crate) use self::endpoint::{Limits, Nameservers, open};
+#[cfg(test)]
+pub(crate) use self::meeting::proven;
 use self::serving::Serving;
 use crate::{Assets, LOOK_EVERY, next_look};
 
