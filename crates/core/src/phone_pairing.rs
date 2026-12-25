@@ -32,7 +32,8 @@
 //! - **One at a time** for each data directory: a new pairing ends the one before.
 //! - **The claim is one transaction.** The same phone claiming again, since it lost the answer, gets
 //!   the same one. Another phone hears that the code was used. A phone that is paired already is told
-//!   so and changes nothing.
+//!   so and changes nothing. Only the claim that uses the code up writes: whoever has the code can
+//!   claim as often as they like, and must not hold up what others write.
 //! - **Known for two minutes after its end** ([`PhonePairingTimes::known`]), and the way in stays
 //!   open that long, so that a phone can hear why it was not paired, also where no other phone is.
 //!   That is for the code's key and the phone that claimed it alone. Then the row goes, the phone's
@@ -399,6 +400,37 @@ struct Claiming<'a> {
     phone_key: &'a str,
 }
 
+/// What a claim comes to.
+enum Claimed {
+    /// The phone hears this, and nothing changes.
+    Hears(PairingWord),
+    /// It uses up the code of the pairing with this id.
+    UsesUp(i64),
+}
+
+/// What `claim` comes to by what is in the store now. Changes nothing.
+fn claimed_on(on: &Connection, claim: &Claiming<'_>, now: i64) -> Result<Claimed> {
+    let which = "code_key = ?1 AND host_key_hash = ?2 AND known_until > ?3";
+    let known = params![claim.code_key, claim.host_key_hash, now];
+    let Some(held) = held_by(on, which, known)? else {
+        return Ok(Claimed::Hears(PairingWord::Ended));
+    };
+    if phone_app_by_key_on(on, claim.phone_key, claim.host_key_hash)?.is_some() {
+        let host = held.host_name;
+        return Ok(Claimed::Hears(PairingWord::Known { host }));
+    }
+    let by_this_phone = held.phone.as_ref().map(|by| by.key == claim.phone_key);
+    Ok(Claimed::Hears(match (held.end(now), by_this_phone) {
+        // Everyone who saw the code has this key, so it is nobody's own.
+        _ if claim.phone_key == claim.code_key => PairingWord::TryAgain,
+        // The latter was paired by it once, and revoked since.
+        (_, Some(false)) | (Some(End::Paired), _) => PairingWord::Used,
+        (Some(end), _) => end.word(),
+        (None, Some(true)) => PairingWord::CallAgain,
+        (None, None) => return Ok(Claimed::UsesUp(held.id)),
+    }))
+}
+
 /// The pairing that `which` finds, by `values`.
 fn held_by(
     on: &Connection,
@@ -525,36 +557,20 @@ impl Store {
         now: i64,
         times: &PhonePairingTimes,
     ) -> Result<PairingWord> {
+        if let Claimed::Hears(word) = claimed_on(&self.conn, claim, now)? {
+            return Ok(word);
+        }
         let claiming = self.alone()?;
-        let which = "code_key = ?1 AND host_key_hash = ?2 AND known_until > ?3";
-        let known = params![claim.code_key, claim.host_key_hash, now];
-        let Some(held) = held_by(&claiming, which, known)? else {
-            return Ok(PairingWord::Ended);
+        // Asked again, now that nobody writes beside: another phone may have been first.
+        let id = match claimed_on(&claiming, claim, now)? {
+            Claimed::Hears(word) => return Ok(word),
+            Claimed::UsesUp(id) => id,
         };
-        if phone_app_by_key_on(&claiming, claim.phone_key, claim.host_key_hash)?.is_some() {
-            let host = held.host_name;
-            return Ok(PairingWord::Known { host });
-        }
-        // Everyone who saw the code has this key, so it is nobody's own.
-        if claim.phone_key == claim.code_key {
-            return Ok(PairingWord::TryAgain);
-        }
-        let claimed_by = held.phone.as_ref().map(|phone| phone.key.as_str());
-        if claimed_by.is_some_and(|key| key != claim.phone_key) {
-            return Ok(PairingWord::Used);
-        }
-        match held.end(now) {
-            // Paired by it once and revoked since.
-            Some(End::Paired) => return Ok(PairingWord::Used),
-            Some(end) => return Ok(end.word()),
-            None if claimed_by.is_some() => return Ok(PairingWord::CallAgain),
-            None => {}
-        }
         // The time for the yes begins. The lease is the looks' to renew.
         let sql = "UPDATE phone_pairings SET phone_name = ?2, phone_key = ?3, time_until = ?4, \
                    known_until = MIN(lease_until, ?4) + ?5 WHERE id = ?1";
         let phone = params![
-            held.id,
+            id,
             claim.phone_name,
             claim.phone_key,
             now + times.answer,

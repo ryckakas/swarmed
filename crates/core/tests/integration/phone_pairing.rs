@@ -434,6 +434,55 @@ fn of_two_phones_that_claim_a_code_at_once_one_has_it() {
     }
 }
 
+/// The second has read that the code waits, and comes to write once the first has.
+#[test]
+fn a_phone_that_comes_to_a_code_just_as_another_uses_it_up_hears_that_it_was_used() {
+    let host = host();
+    let pairing = host.waiting();
+    let (mut first, beside) = (host.db(), core_on(&host.fx));
+    let writing = first.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate);
+    let writing = writing.expect("writes alone");
+    let sql = "UPDATE phone_pairings SET phone_name = 'First', phone_key = ?1";
+    let changed = writing.execute(sql, ["02".repeat(KEY_BYTES)]);
+    assert_eq!(changed.expect("uses it up"), 1);
+    let (code, under) = (code_key(&pairing), host.key());
+    let word = std::thread::scope(|scope| {
+        let second = scope.spawn(|| beside.phone_pairing_claim(&under, &code, "Second", &PHONE));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!second.is_finished(), "it did not wait for its turn");
+        writing.commit().expect("commits");
+        second.join().expect("claims")
+    });
+    assert_eq!(word.expect("can be told"), Word::Used);
+    let stage = host.look(&pairing);
+    assert!(
+        matches!(&stage, Stage::Scanned { name, .. } if name == "First"),
+        "{stage:?}"
+    );
+}
+
+/// Whoever has a code can claim many times a second.
+#[test]
+fn a_claim_that_changes_nothing_waits_for_nobody_who_writes() {
+    let host = host();
+    let known = [3; KEY_BYTES];
+    host.core.phone_app_add("Fold", &known).expect("pairs");
+    let earlier = host.waiting();
+    let pairing = host.waiting();
+    assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
+    let mut other = host.db();
+    let writing = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate);
+    let writing = writing.expect("writes alone");
+    // Each would be an error by now if it had to write too.
+    assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
+    assert_eq!(host.claim(&pairing, &TABLET), Word::Used);
+    assert_eq!(host.claim(&pairing, &code_key(&pairing)), Word::TryAgain);
+    assert_eq!(host.claim(&earlier, &TABLET), Word::Ended);
+    let word = host.claim(&pairing, &known);
+    assert!(matches!(word, Word::Known { .. }), "{word:?}");
+    writing.rollback().expect("ends");
+}
+
 #[test]
 fn a_phone_that_calls_twice_at_once_has_one_number() {
     for _ in 0..10 {
