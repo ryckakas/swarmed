@@ -10,8 +10,8 @@ use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, SPOKEN, frame};
 use tokio::time::timeout;
 
 use super::phone_world::{
-    PATIENCE, REFUSED, Relay, UI, World, closed_with, core_on, limited, no_checks, opened, phone,
-    raw, reached_soon, relay, through, until, ways, welcomed, world,
+    PATIENCE, REFUSED, Relay, UI, World, closed_with, core_on, ending_of, limited, no_checks,
+    opened, phone, raw, reached_soon, relay, through, until, ways, welcomed, world,
 };
 use crate::phone::Limits;
 
@@ -78,8 +78,12 @@ async fn a_revoked_phone_hears_that_it_is_not_paired_at_every_later_call() {
     let elsewhere = core_on(&host.paths);
     elsewhere.pairing_revoke(id).expect("revokes");
     assert_eq!(app.reach(&at).await.err(), Some(ReachError::NotPaired));
-    drop(up);
 
+    // Off once the endpoint is gone, which refuses whoever calls while it closes.
+    host.set(true, false);
+    host.stands(|now| *now == PhoneConnection::Off).await;
+    drop(up);
+    host.set(true, true);
     // Started again, it knows the key from the store alone.
     let _up = host.up(limited(&relay.map, no_checks())).await;
     assert_eq!(app.reach(&at).await.err(), Some(ReachError::NotPaired));
@@ -97,11 +101,12 @@ async fn a_revoked_phone_hears_no_word_but_that_it_is_not_paired() {
     let caller = opened(raw(key, Some(&relay.map))).await;
     let connection = caller.connect(through(&relay, host.id()), ALPN).await;
     let connection = connection.expect("connects");
+    let ending = ending_of(&connection);
     let (_to_host, mut from_host) = connection.accept_bi().await.expect("a first word");
     let word = from_host.read_to_end(frame::FIRST_MESSAGE).await;
     let word = word.expect("reads");
     assert_eq!(word, Hello::NotPaired.framed().expect("fits"));
-    assert_eq!(closed_with(&connection).await, CloseCode::NotPaired);
+    assert_eq!(closed_with(ending).await, CloseCode::NotPaired);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -187,9 +192,10 @@ async fn an_app_with_no_number_in_common_is_told_that_the_versions_do_not_fit() 
         let caller = opened(caller).await;
         let connection = caller.connect(through(&relay, host.id()), ALPN).await;
         let connection = connection.expect("connects");
+        let ending = ending_of(&connection);
         let (mut to_host, _from_host) = connection.accept_bi().await.expect("a welcome");
         to_host.write_all(&said.expect("fits")).await.expect("says");
-        assert_eq!(closed_with(&connection).await, code);
+        assert_eq!(closed_with(ending).await, code);
     }
 }
 
@@ -369,13 +375,12 @@ async fn a_phone_with_too_many_connections_loses_its_oldest() {
     // calls through the relay alone: a direct path would take its next call away from there.
     let caller = raw(SecretKey::from_bytes(&key.to_bytes()), Some(&relay.map));
     let caller = opened(caller.clear_ip_transports()).await;
-    let mut connections = Vec::new();
-    for _ in 0..3 {
-        connections.push(welcomed(&caller, through(&relay, host.id())).await);
-    }
-    assert_eq!(closed_with(&connections[0]).await, CloseCode::Done);
-    assert_eq!(connections[1].close_reason(), None);
-    assert_eq!(connections[2].close_reason(), None);
+    let again = async || welcomed(&caller, through(&relay, host.id())).await;
+    let oldest = again().await;
+    let ending = ending_of(&oldest);
+    let newer = [again().await, again().await];
+    assert_eq!(closed_with(ending).await, CloseCode::Done);
+    assert_eq!(newer.map(|stays| stays.close_reason()), [None, None]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

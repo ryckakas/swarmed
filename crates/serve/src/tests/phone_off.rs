@@ -307,8 +307,11 @@ async fn after_the_last_pairing_it_stays_open_for_its_phone_to_hear_the_end_and_
     let (id, mut code) = started(&host);
     code.relays = vec![relay.url.to_string()];
     let _up = host.up(at(&relay.map, port)).await;
-    let now = host.core.phone_pairing_look(id).expect("looks");
-    assert!(matches!(now, PhonePairingStage::Waits { .. }), "{now:?}");
+    until("the code to wait", || {
+        let now = host.core.phone_pairing_look(id).expect("looks");
+        matches!(now, PhonePairingStage::Waits { .. }).then_some(())
+    })
+    .await;
     let app = phone(&PhoneKey::generate());
     let code = Code::read(&code.written()).expect("a code");
     let Ok(Pair::Asked(pairing)) = app.pair(&code, "Phone").await else {

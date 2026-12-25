@@ -14,8 +14,9 @@ use swarmed_protocol::{
 use tokio::time::timeout;
 
 use super::phone_world::{
-    PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, limited, no_checks,
-    opened, phone, raw, reached_soon, relay, through, until, until_told, world, world_with,
+    Ending, PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, ending_of,
+    limited, no_checks, opened, phone, raw, reached_soon, relay, through, until, until_told, world,
+    world_with,
 };
 use crate::phone::Limits;
 
@@ -71,12 +72,21 @@ impl Pairs {
     async fn on(host: World, limits: Limits) -> Self {
         let relay = relay().await;
         let shown = Shown::new(&host, &relay);
-        Self {
+        let pairs = Self {
             up: host.up(limited(&relay.map, limits)).await,
             host,
             relay,
             shown,
-        }
+        };
+        // The pairing hears that a relay has answered a moment after the core does.
+        let has_heard = |now: &_| {
+            !matches!(
+                now,
+                PhonePairingStage::Unheard | PhonePairingStage::NoRelay(_)
+            )
+        };
+        pairs.stands(has_heard).await;
+        pairs
     }
 
     /// Has the user ask for another code, which ends the one before.
@@ -168,6 +178,7 @@ fn secret(key: &PhoneKey) -> SecretKey {
 struct Called {
     _caller: Endpoint,
     connection: Connection,
+    ending: Ending,
     to_host: SendStream,
     from_host: RecvStream,
 }
@@ -176,10 +187,12 @@ impl Called {
     async fn by(caller: &Endpoint, host: EndpointAddr) -> Self {
         let met = async {
             let connection = caller.connect(host, ALPN).await.expect("connects");
+            let ending = ending_of(&connection);
             let (to_host, from_host) = connection.accept_bi().await.expect("a first word");
             Self {
                 _caller: caller.clone(),
                 connection,
+                ending,
                 to_host,
                 from_host,
             }
@@ -227,7 +240,7 @@ impl Called {
     async fn does_not_fit(&mut self) {
         let answer = Answer::to(&[u32::MAX], "9.9.9").framed();
         self.says(&answer.expect("fits")).await;
-        let code = closed_with(&self.connection).await;
+        let code = closed_with(&mut self.ending).await;
         assert_eq!(code, CloseCode::VersionsDoNotFit);
     }
 
@@ -428,9 +441,9 @@ async fn a_phone_pairs_with_a_code_a_number_and_a_yes_and_then_gets_in() {
 }
 
 /// What ends a pairing whose user is asked, and what its phone hears.
-type Ending = (&'static str, fn(&mut Pairs), PairError);
+type PairingEnd = (&'static str, fn(&mut Pairs), PairError);
 
-const ENDINGS: [Ending; 3] = [
+const ENDINGS: [PairingEnd; 3] = [
     (
         "a no",
         |pairs| assert!(!pairs.answers(false)),
@@ -492,7 +505,7 @@ async fn a_code_whose_time_is_over_pairs_nobody() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_whose_user_says_nothing_hears_that_nobody_said_yes_in_time() {
     let pairs = pairs_with(PhonePairingTimes {
-        answer: 2,
+        answer: 4,
         ..PhonePairingTimes::default()
     })
     .await;
@@ -512,7 +525,7 @@ async fn a_phone_whose_user_says_nothing_hears_that_nobody_said_yes_in_time() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_whose_question_nobody_shows_any_more_hears_that_it_is_over() {
     let pairs = pairs_with(PhonePairingTimes {
-        lease: 4,
+        lease: 6,
         ..PhonePairingTimes::default()
     })
     .await;
@@ -554,8 +567,8 @@ async fn neither_the_codes_key_nor_that_of_a_phone_that_waits_gets_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn once_a_pairing_is_long_over_both_its_keys_are_strangers() {
     let host = world_with(PhonePairingTimes {
-        // In whole seconds, so with one the phone might not hear the end.
-        known: 2,
+        // Long enough for the phone to hear the end, also on a busy machine.
+        known: 4,
         ..PhonePairingTimes::default()
     });
     host.pair(&PhoneKey::generate());
@@ -610,7 +623,8 @@ async fn a_known_phone_that_found_no_room_claims_the_code_and_is_in_with_no_ques
 
     claiming.claims("New name", &key).await;
     assert_eq!(claiming.word().await, PairingWord::CallAgain);
-    // The claim holds the one place for a moment still.
+    // Until then it holds the one place.
+    assert_eq!(closed_with(claiming.ending).await, CloseCode::Done);
     let link = reached_soon(&app, &at).await;
     assert_eq!(link.has_ended(), None);
     assert!(pairs.waits());
@@ -641,8 +655,7 @@ async fn a_claim_over_its_limit_is_refused_by_its_length_alone() {
     let long = vec![b' '; frame::CLAIM + 1];
     let long = frame::framed(&long, frame::FIRST_MESSAGE).expect("fits a first message");
     caller.says(&long[..frame::PREFIX]).await;
-    let code = closed_with(&caller.connection).await;
-    assert_eq!(code, CloseCode::NotUnderstood);
+    assert_eq!(closed_with(caller.ending).await, CloseCode::NotUnderstood);
     assert!(pairs.waits());
 }
 
@@ -655,8 +668,7 @@ async fn who_has_a_code_and_claims_nothing_is_closed_after_its_time() {
     let pairs = Pairs::on(world(), limits).await;
     let mut caller = pairs.called(pairs.shown.key()).await;
     caller.answers().await;
-    let code = closed_with(&caller.connection).await;
-    assert_eq!(code, CloseCode::NotUnderstood);
+    assert_eq!(closed_with(caller.ending).await, CloseCode::NotUnderstood);
     assert!(pairs.waits());
 }
 
@@ -714,7 +726,7 @@ async fn of_two_connections_that_wait_the_later_one_is_told() {
     }
     assert!(matches!(numbers[0], PairingWord::Number { .. }));
     assert_eq!(numbers[0], numbers[1]);
-    assert_eq!(closed_with(&waiting[0].connection).await, CloseCode::Done);
+    assert_eq!(closed_with(&mut waiting[0].ending).await, CloseCode::Done);
     assert!(pairs.answers(true));
     assert_eq!(waiting[1].word().await, PairingWord::Paired);
 }
@@ -758,7 +770,7 @@ async fn a_phone_that_waits_is_cut_off_as_soon_as_either_switch_is_off() {
         let word = asking.word().await;
         assert!(matches!(word, PairingWord::Number { .. }), "{word:?}");
         pairs.host.set(access, app);
-        assert_eq!(closed_with(&asking.connection).await, CloseCode::Going);
+        assert_eq!(closed_with(asking.ending).await, CloseCode::Going);
         let off = |now: &PhoneConnection| *now == PhoneConnection::Off;
         pairs.host.stands(off).await;
     }

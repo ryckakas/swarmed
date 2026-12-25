@@ -6,12 +6,13 @@
 //! preset, nor its default relays.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use iroh::dns::{DnsResolver, NameserverConfig};
-use iroh::endpoint::{Builder, Connection, ConnectionError, PortmapperConfig, presets};
+use iroh::endpoint::{Builder, Closed, Connection, ConnectionError, PortmapperConfig, presets};
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{
@@ -378,10 +379,21 @@ pub(super) async fn welcomed(caller: &Endpoint, host: EndpointAddr) -> Connectio
     through.expect("in time")
 }
 
-/// The code the host closed `connection` with.
-pub(super) async fn closed_with(connection: &Connection) -> CloseCode {
-    let closed = timeout(PATIENCE, connection.closed()).await;
-    match closed.expect("the host closes it") {
+/// How a connection ends, heard by listening from its start on.
+///
+/// Who asks the connection later is told what came last, and that need not be the host's code: an
+/// endpoint soon forgets a connection it closed, and answers what still comes for it with a reset.
+pub(super) type Ending = Pin<Box<dyn Future<Output = Option<Closed>> + Send>>;
+
+/// Begins to listen for how `connection` ends: to be called as soon as it is there.
+pub(super) fn ending_of(connection: &Connection) -> Ending {
+    Box::pin(connection.weak_handle().closed())
+}
+
+/// The code the host closed a connection with, by how that ended.
+pub(super) async fn closed_with(ending: impl Future<Output = Option<Closed>>) -> CloseCode {
+    let closed = timeout(PATIENCE, ending).await.expect("an end");
+    match closed.expect("it was open").reason {
         ConnectionError::ApplicationClosed(close) => {
             CloseCode::from_number(close.error_code.into_inner()).expect("a known code")
         }
