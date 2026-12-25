@@ -356,7 +356,8 @@ alone.
 - public name servers, such as Google's or Cloudflare's, when your system's give no answer;
 - publishing where this Mac can be reached, in n0's DNS or anywhere else;
 - reading early data, which a caller may send before it has proven its key, and which someone who
-  recorded it could send again. Such a caller gets no answer until it has proven its key.
+  recorded it could send again. Nor does Swarmed say a word to such a caller before its key is
+  proven.
 
 **What a relay sees.** The keys the Mac and the phone are known by, their IP addresses, when they
 are connected, how much passes and which of them talk to each other. It never sees what they say:
