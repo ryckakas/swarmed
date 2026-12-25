@@ -77,9 +77,24 @@ export interface Panes {
     focused: number | null;
 }
 
-/** What says which sessions are on screen, for the page to open again once loaded: ids alone. */
-export function panesWritten({ panes, focused }: Panes): string {
-    return JSON.stringify({ panes, focused });
+/**
+ * The panes where one session shows at a time, as on the phone screens: the focused one alone.
+ * Any other would count as on screen, and so as read (`readIfSeen` in `store.ts`), while nobody
+ * can see it.
+ */
+export function focusedAlone({ panes, focused }: Panes): Panes {
+    const alone = panes.find((id) => id === focused) ?? panes[0];
+    return alone === undefined ? { panes, focused: null } : { panes: [alone], focused: alone };
+}
+
+/** What a page loaded again opens with: the panes, and the phone screens' tab, if they had one. */
+export interface OnScreen extends Panes {
+    tab: string | null;
+}
+
+/** What says what is on screen, for the page to open again once loaded: ids alone. */
+export function panesWritten({ panes, focused, tab }: OnScreen): string {
+    return JSON.stringify({ panes, focused, tab });
 }
 
 /** Whether `value` can be a session's id. */
@@ -88,11 +103,12 @@ function isId(value: unknown): value is number {
 }
 
 /**
- * The panes as `panesWritten` wrote them; none for anything else that was kept there. Whether
- * the sessions are still there is the tree's to say.
+ * What `panesWritten` wrote; nothing on screen for anything else that was kept there. Whether the
+ * sessions are still there is the tree's to say, and whether there is such a tab the phone
+ * screens': an older Swarmed wrote none, and one may name a tab that is gone.
  */
-export function panesRead(written: string | null): Panes {
-    let said: { panes?: unknown; focused?: unknown } | null;
+export function panesRead(written: string | null): OnScreen {
+    let said: { panes?: unknown; focused?: unknown; tab?: unknown } | null;
     try {
         said = JSON.parse(written ?? "null");
     } catch {
@@ -100,7 +116,8 @@ export function panesRead(written: string | null): Panes {
     }
     const ids = Array.isArray(said?.panes) ? said.panes.filter(isId) : [];
     const panes = [...new Set(ids)].slice(0, MOST_PANES);
-    return { panes, focused: panes.find((id) => id === said?.focused) ?? panes[0] ?? null };
+    const focused = panes.find((id) => id === said?.focused) ?? panes[0] ?? null;
+    return { panes, focused, tab: typeof said?.tab === "string" ? said.tab : null };
 }
 
 /**

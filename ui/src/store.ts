@@ -116,8 +116,9 @@ import {
     arrangementOf,
     besideCaller,
     besideFocused,
+    focusedAlone,
+    type OnScreen,
     opened,
-    type Panes,
     paneStepped,
     panesRead,
     panesWritten,
@@ -260,6 +261,22 @@ interface State {
     panes: number[];
     /** How several panes are arranged, the user's choice, kept on this machine. */
     arrangement: Arrangement;
+    /**
+     * Whether one session shows at a time, as on the phone screens: `panes` then hold the focused
+     * one alone, whatever would put another beside it. What is on screen counts as read.
+     */
+    onePane: boolean;
+    /** Shows one session at a time, or lets others stand beside it again. */
+    showOnePane(one: boolean): void;
+    /**
+     * Whether a narrow browser elsewhere shows the full window in place of the phone screens
+     * (`phoneScreens.ts`): the user's choice, kept in that browser.
+     */
+    fullWindow: boolean;
+    showFullWindow(full: boolean): void;
+    /** The phone screens' tab, by its id (`phone/tabs.tsx`); `null` until one was chosen. */
+    phoneTab: string | null;
+    showPhoneTab(tab: string): void;
     /**
      * The sessions popped out of the main window into windows of their own (`windows.ts`), in
      * memory only. A session is in one place at a time: none of these is in `panes`, and
@@ -1516,6 +1533,7 @@ const DEVICE_PANE_OPEN = "swarmed.device-open-tasks";
 const STATUS_OPEN = "swarmed.status-open";
 const STATUS_IN_SPLIT = "swarmed.status-in-split";
 const ARRANGEMENT = "swarmed.pane-arrangement";
+const FULL_WINDOW = "swarmed.full-window";
 const FOLDED = "swarmed.folded-projects";
 const FOLDED_TASKS = "swarmed.folded-tasks";
 const PANEL_FOLDS = "swarmed.folded-panel-parts";
@@ -1619,29 +1637,31 @@ function statusToggled(state: State): Partial<State> {
 }
 
 /**
- * The sessions on screen as the page was loaded again, for the page that comes: in the tab's own
- * storage, taken out by it. Their ids alone, never what they say or are called.
+ * The sessions on screen as the page was loaded again, and the phone screens' tab, for the page
+ * that comes: in the browser tab's own storage, taken out by it. Ids alone, never what a session
+ * says or is called.
  */
 const ON_SCREEN = "swarmed.on-screen";
 
 /**
- * Keeps which sessions are on screen for the page loaded next to open. A session's own window
- * has its session in its address instead.
+ * Keeps what is on screen for the page loaded next to open. A session's own window has its
+ * session in its address instead.
  */
 export function keepOnScreen() {
-    const { panes, selectedSessionId, windowOf } = useStore.getState();
+    const { panes, selectedSessionId, phoneTab, windowOf } = useStore.getState();
     if (windowOf !== null) {
         return;
     }
     try {
-        sessionStorage.setItem(ON_SCREEN, panesWritten({ panes, focused: selectedSessionId }));
+        const onScreen = { panes, focused: selectedSessionId, tab: phoneTab };
+        sessionStorage.setItem(ON_SCREEN, panesWritten(onScreen));
     } catch {
         // Without storage the page opens as it does the first time.
     }
 }
 
-/** The sessions the page before this one kept (`keepOnScreen`), once; none if nothing usable. */
-function takeOnScreen(): Panes {
+/** What the page before this one kept (`keepOnScreen`), once; nothing if nothing usable. */
+function takeOnScreen(): OnScreen {
     try {
         const written = sessionStorage.getItem(ON_SCREEN);
         sessionStorage.removeItem(ON_SCREEN);
@@ -2703,6 +2723,23 @@ async function historyRead(api: Api, sessionId: number) {
     }
 }
 
+/** What showing one session at a time (`one`) changes: the focused one stays, any other leaves. */
+function onePaneShown(state: State, one: boolean): Partial<State> {
+    if (!one) {
+        return { onePane: false };
+    }
+    const { panes, focused } = focusedAlone({
+        panes: state.panes,
+        focused: state.selectedSessionId,
+    });
+    return {
+        onePane: true,
+        panes,
+        selectedSessionId: focused,
+        subView: subViewKept(state.subView, panes),
+    };
+}
+
 /** What focusing the pane of session `sessionId` changes: nothing, if it is in no pane. */
 function paneFocused(state: State, sessionId: number): Partial<State> {
     return state.panes.includes(sessionId) ? { selectedSessionId: sessionId } : {};
@@ -2730,9 +2767,9 @@ async function splitTurned(api: Api, next: number | null) {
  * (`readIfSeen`), as an answer in a pane is.
  */
 async function placedBeside(api: Api, caller: number, sessionId: number) {
-    const { projects, panes, windowed, windowOf } = useStore.getState();
+    const { projects, panes, windowed, windowOf, onePane } = useStore.getState();
     // A session's own window holds that session alone, and one in a window is not put in a pane.
-    const placeable = windowOf === null && !windowed.includes(sessionId);
+    const placeable = windowOf === null && !onePane && !windowed.includes(sessionId);
     const known = placeable && findSession(projects, sessionId) !== undefined;
     const placed = known ? besideCaller(panes, caller, sessionId) : panes;
     if (placed === panes) {
@@ -2756,8 +2793,8 @@ async function openedWith(
         return;
     }
     useStore.setState((state) => {
-        const panes = placing(state.panes, state.selectedSessionId, sessionId);
-        return openedIn(state, sessionId, panes);
+        const place = state.onePane ? opened : placing;
+        return openedIn(state, sessionId, place(state.panes, state.selectedSessionId, sessionId));
     });
     await shown(api, sessionId);
 }
@@ -3471,6 +3508,15 @@ export const useStore = create<State>((set, get) => ({
         writeStored(ARRANGEMENT, arrangement);
         set({ arrangement });
     },
+    onePane: false,
+    showOnePane: (one) => set((state) => onePaneShown(state, one)),
+    fullWindow: readFlag(FULL_WINDOW, false),
+    showFullWindow: (fullWindow) => {
+        writeFlag(FULL_WINDOW, fullWindow);
+        set({ fullWindow });
+    },
+    phoneTab: null,
+    showPhoneTab: (phoneTab) => set({ phoneTab }),
     nextArrangement: () => {
         const { arrangement, panes, arrange } = get();
         if (panes.length > 1) {
@@ -4403,12 +4449,17 @@ function readIfSeen(api: Api) {
 }
 
 /**
- * Shows the sessions the page before this one had on screen, from before the tree is read, so
- * that nothing else shows first. One that is gone leaves with the first tree read, as any
+ * Shows what the page before this one had on screen, from before the tree is read, so that
+ * nothing else shows first. A session that is gone leaves with the first tree read, as any
  * session on screen does, and says nothing: their transcripts are read only after it.
  */
 function openedAgain() {
-    const { panes, focused } = takeOnScreen();
+    const kept = takeOnScreen();
+    if (kept.tab !== null) {
+        useStore.setState({ phoneTab: kept.tab });
+    }
+    // Kept by a full window with several side by side, they may open on the phone screens.
+    const { panes, focused } = useStore.getState().onePane ? focusedAlone(kept) : kept;
     if (panes.length > 0) {
         useStore.setState({ panes, selectedSessionId: focused });
     }

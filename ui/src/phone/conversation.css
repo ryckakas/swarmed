@@ -1,0 +1,459 @@
+/*
+ * A conversation on the phone screens (Conversation.tsx): its head, what was said, what the agent
+ * asks and the message box, in a column as high as what can be seen of the screen. The column is
+ * a container, so that every limit below is a part of that height (`cqh`), not of the window's:
+ * with the on-screen keyboard open the two are far apart, and the message box and the buttons of
+ * a request stay above it. What was said gives way first, then the request, which scrolls inside.
+ */
+
+.phone-conversation {
+    container: phone-conversation / size;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    background: var(--dusk);
+}
+
+/* The head. */
+
+.phone-conversation-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 56px;
+    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-1);
+    border-bottom: 1px solid var(--line);
+}
+
+.phone-conversation-head > .phone-icon-button {
+    color: var(--text);
+}
+
+.phone-conversation-name {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Two lines at most: a long title still says what it is about, and leaves the rest its room. */
+.phone-conversation-name h1 {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--bright);
+    font-size: var(--text-md);
+    font-weight: 650;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.phone-conversation-name p {
+    overflow: hidden;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What was said: the whole width but a margin. With no room left for it, none of it shows. */
+
+.phone-conversation .transcript-frame {
+    overflow: hidden;
+}
+
+/* `break-word`, not `anywhere`: a table keeps its columns' width, and scrolls in its own box. */
+.phone-conversation .transcript {
+    padding: var(--space-4) var(--space-4) var(--space-6);
+    overflow-wrap: break-word;
+    overscroll-behavior: contain;
+}
+
+/* A notice is as wide as its words, which only `anywhere` lets be narrower than the longest. */
+.phone-conversation .item-notice {
+    overflow-wrap: anywhere;
+}
+
+.phone-conversation :is(.loading, .facts-wrap) {
+    min-height: 0;
+    padding: var(--space-4);
+    overflow-y: auto;
+}
+
+.phone-conversation .helper-view {
+    padding: var(--space-4);
+}
+
+/* Under a setup that failed, only the room that is left: what went wrong comes first. */
+.phone-conversation .facts-wrap {
+    flex: 1 1 0;
+}
+
+/* A setup's log leaves room for the rest, however long it is. */
+.phone-conversation .setup-panel {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 45cqh;
+    margin: var(--space-2) var(--space-3) 0;
+    overflow-y: auto;
+}
+
+/* A few lines of it at least: with less room than that, the panel scrolls. */
+.phone-conversation .setup-output {
+    min-height: min(7rem, 30cqh);
+}
+
+/* What the agent asks: a panel of its own over the message box, under a line in pollen. */
+
+.phone-dock {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 55cqh;
+    border-top: 2px solid var(--pollen);
+    background: var(--panel);
+}
+
+.phone-dock-among {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding-inline: var(--space-4) var(--space-1);
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.phone-dock-among > span {
+    flex: 1;
+}
+
+.phone-dock-among .phone-icon-button:disabled {
+    color: var(--faint);
+    opacity: 0.5;
+}
+
+/* An agent's words can hold a path or an address with nowhere to break. */
+.phone-dock-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+}
+
+/* The dock is the card. */
+.phone-dock :is(.permission, .question) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
+/* One thing scrolls, not a box in a box. */
+.phone-dock .permission-what {
+    max-block-size: none;
+}
+
+.phone-dock .permission {
+    padding-bottom: 0;
+}
+
+.phone-dock :is(.permission-actions, .question-foot) {
+    padding-block: var(--space-2);
+    background: var(--panel);
+}
+
+/* In view whatever the request says above them, where there is room for both (Dock.tsx). */
+.phone-dock-body[data-held="true"] :is(.permission-actions, .question-foot) {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+}
+
+/* All three of a question's buttons in one row, where the text is not larger than usual. */
+.phone-dock .question-foot {
+    gap: var(--space-1);
+}
+
+.phone-dock .question-foot .button {
+    padding-inline: var(--space-2);
+}
+
+/* The ring round the field typed in is seen whole. */
+.phone-dock input {
+    scroll-margin-block: var(--space-2);
+}
+
+/*
+ * What waits over the message box: one thing that scrolls, in a part of the height, and the first
+ * to give way, so that the box is whole at any size of text.
+ */
+
+.phone-above {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 30cqh;
+    padding-inline: var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.phone-above > * {
+    margin-block: var(--space-2) 0;
+}
+
+.phone-above .queue-list {
+    max-height: none;
+    overflow: visible;
+}
+
+/* A request, or a setup that failed, can shrink further than this and still be read. */
+:is(.phone-dock, .setup-panel) ~ .phone-above {
+    flex-shrink: 0;
+}
+
+/* The message box. */
+
+.phone-composer {
+    padding: var(--space-2) var(--space-3);
+}
+
+.phone-box {
+    border-radius: 25px;
+}
+
+/* Stop and Send go under the words where they would leave them no room. */
+.phone-box-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+
+.phone-conversation .phone-box textarea {
+    flex: 1 1 min(6rem, 40cqw);
+    min-width: 0;
+    min-height: 48px;
+    max-height: 30cqh;
+    padding: 12px 0 12px var(--space-4);
+    line-height: 1.5;
+}
+
+/* With nothing to read in it, room to touch is enough. */
+.phone-conversation .phone-box textarea:placeholder-shown {
+    flex-basis: 3.5rem;
+}
+
+/* What the empty box says stands on the one line it has. */
+.phone-box textarea::placeholder {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-box-note {
+    padding: var(--space-2) var(--space-4) 0;
+    color: var(--pollen);
+    font-size: var(--text-sm);
+}
+
+.phone-box-acts {
+    flex: none;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0 1px 1px var(--space-1);
+}
+
+.phone-box-use {
+    border-radius: 24px;
+    color: var(--sky);
+}
+
+/* Nothing to send while the agent works: Stop stands alone, and Send's room is kept beside it. */
+.phone-box .round-button-send[data-alone="true"] {
+    visibility: hidden;
+}
+
+/* A screen this low is only read and typed in. */
+@container phone-conversation (height < 420px) {
+    .phone-dock {
+        max-height: 70cqh;
+    }
+
+    :is(.phone-dock, .setup-panel) ~ .phone-above {
+        max-height: 18cqh;
+    }
+
+    .phone-dock .permission {
+        gap: var(--space-1);
+        padding-top: var(--space-2);
+    }
+
+    .phone-dock .permission-what {
+        padding-block: var(--space-1);
+    }
+
+    /* Its padding alone would take the room the setup needs. */
+    .phone-conversation .setup-panel ~ .facts-wrap {
+        padding-block: 0;
+    }
+}
+
+/*
+ * A phone on its side: every line goes to what is asked, so that the command can be read over the
+ * buttons that allow it (`buttonsHeld`). What waits is back once the request is answered.
+ */
+@container phone-conversation (height < 300px) {
+    .phone-dock ~ .phone-above .queue {
+        display: none;
+    }
+
+    .phone-dock .question-head {
+        padding-block: 0;
+    }
+
+    .phone-dock .question-body {
+        padding-top: var(--space-1);
+    }
+
+    .phone-conversation .phone-box textarea {
+        max-height: 25cqh;
+    }
+}
+
+/* What else there is to say goes on the title's line: the command has the one under it. */
+@container phone-conversation (height < 300px) and (width >= 300px) {
+    .phone-dock {
+        flex-direction: row-reverse;
+    }
+
+    .phone-dock-among {
+        align-self: flex-start;
+        gap: var(--space-1);
+        padding-inline: var(--space-1);
+        border-bottom: 0;
+    }
+
+    .phone-dock-among-more {
+        display: none;
+    }
+
+    .phone-dock-body {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .phone-dock .permission:not(.site-asked) .permission-title {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-3);
+    }
+
+    .phone-dock :is(.permission-head, .permission-title, .permission-title > .permission-why) {
+        min-width: 0;
+    }
+
+    .phone-dock .permission-title > .permission-ask {
+        flex: none;
+        max-width: 100%;
+    }
+
+    .phone-dock .permission-title > .permission-why {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+/* Lower than a phone on its side in a browser is: the keyboard is open. */
+@container phone-conversation (height < 220px) {
+    .phone-conversation-head,
+    .phone-conversation .setup-panel {
+        display: none;
+    }
+}
+
+/*
+ * On its side with the keyboard open: a browser leaves some 50 px, the phone app some 110. That is
+ * one field, so only the one being typed in shows, and the rest is back as the keyboard goes.
+ */
+@container phone-conversation (height < 160px) {
+    .phone-composer {
+        padding-block: 0;
+    }
+
+    .phone-above,
+    .phone-box .file-chips,
+    .phone-dock:has(input:focus) .phone-dock-among,
+    .phone-dock:has(~ .phone-composer textarea:focus),
+    .phone-dock:has(input:focus) ~ .phone-composer {
+        display: none;
+    }
+
+    .phone-dock {
+        max-height: none;
+    }
+
+    .phone-dock input {
+        scroll-margin-block: 0;
+    }
+
+    .phone-conversation .phone-box textarea {
+        max-height: 100cqh;
+        padding-block: max(0px, (48px - 1lh) / 2);
+    }
+}
+
+/* No line fits beside the field: what it says is there again as the keyboard goes. */
+@container phone-conversation (height < 100px) {
+    .phone-box-note {
+        display: none;
+    }
+}
+
+/* Text at twice its size on a narrow phone: a row takes a second line for its words. */
+@container phone-conversation (width < 300px) {
+    .phone-conversation :is(.tool summary, .activity, .setup-head) {
+        flex-wrap: wrap;
+    }
+
+    .phone-conversation .tool summary > :is(.tool-label, .tool-summary) {
+        flex: 1 1 5rem;
+    }
+
+    .phone-conversation .activity-message {
+        flex: 1 1 4rem;
+    }
+
+    /* The title stays beside its mark, with the time after it, or under it. */
+    .phone-conversation .setup-head > .incubating {
+        margin-right: 0;
+    }
+
+    .phone-conversation .setup-head > strong {
+        flex: 1 1 3rem;
+        max-width: max-content;
+    }
+
+    .phone-box-note-more,
+    .phone-dock-among-more {
+        display: none;
+    }
+}
+
+/* And with the keyboard open: the words, and Stop and Send under them. */
+@container phone-conversation (width < 300px) and (height < 160px) {
+    .phone-box-note {
+        display: none;
+    }
+
+    .phone-conversation .phone-box textarea {
+        max-height: calc(100cqh - 52px);
+    }
+}

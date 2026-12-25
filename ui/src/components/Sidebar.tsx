@@ -63,6 +63,7 @@ import {
     saysNoSessions,
 } from "../tree";
 import { newVersion, updateLine } from "../updates";
+import { useSuitsPhone } from "../usePhoneScreens";
 import { useWords } from "../useWords";
 import { onScreen } from "../windows";
 import { capitalized, type Words, withArticle, wordsFor } from "../wording";
@@ -77,6 +78,7 @@ import {
     CloudIcon,
     FolderPlusIcon,
     GroupIcon,
+    PhoneIcon,
     PlusIcon,
     PlusMinusIcon,
     RunningDeviceIcon,
@@ -126,6 +128,7 @@ export function Sidebar() {
     const { needYou, unread } = inboxCount(projects, now, onScreen(panes, windowed));
     const words = useStore((state) => wordsFor(state.settings?.style));
     const startDrag = useRowDrag(moveRow);
+    const suitsPhone = useSuitsPhone();
     const chats = chatsOf(projects);
     const repositories = repositoriesOf(projects);
     // The groups among the repositories, in the core's order.
@@ -200,11 +203,17 @@ export function Sidebar() {
                     )}
                 </div>
             </div>
-            {repositories.length > 0 && (
+            {repositories.length > 0 ? (
                 <SidebarBottom
                     repositories={repositories.length}
                     onSettings={() => showSettings(true)}
                 />
+            ) : (
+                suitsPhone && (
+                    <div className="sidebar-bottom">
+                        <PhoneScreensButton />
+                    </div>
+                )
             )}
         </nav>
     );
@@ -216,6 +225,7 @@ export function Sidebar() {
  */
 function SidebarBottom({ repositories, onSettings }: { repositories: number; onSettings(): void }) {
     const words = useWords();
+    const suitsPhone = useSuitsPhone();
     const [grouping, setGrouping] = useState(false);
     const newGroup = `New ${words.terms.group}…`;
     return (
@@ -257,8 +267,27 @@ function SidebarBottom({ repositories, onSettings }: { repositories: number; onS
                 </svg>
                 <span>{words.settings}</span>
             </button>
+            {suitsPhone && <PhoneScreensButton />}
             {grouping && <NewGroupDialog onClose={() => setGrouping(false)} />}
         </div>
+    );
+}
+
+/** The way back to the phone screens, in a narrow browser elsewhere that chose the full window. */
+function PhoneScreensButton() {
+    const showFullWindow = useStore((state) => state.showFullWindow);
+    return (
+        <button
+            type="button"
+            className="quiet-button sidebar-bottom-button"
+            title="Phone screens: made for a narrow screen"
+            onClick={() => showFullWindow(false)}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <PhoneIcon />
+            </svg>
+            <span>Phone screens</span>
+        </button>
     );
 }
 

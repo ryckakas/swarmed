@@ -3,6 +3,7 @@ import {
     arrangementOf,
     besideCaller,
     besideFocused,
+    focusedAlone,
     MOST_PANES,
     nextArrangement,
     opened,
@@ -173,14 +174,37 @@ describe("statusShown", () => {
     });
 });
 
-describe("the panes kept over a load of the page", () => {
-    it("are read as they were written", () => {
-        const kept = { panes: [3, 1, 2], focused: 1 };
-        expect(panesRead(panesWritten(kept))).toEqual(kept);
+describe("focusedAlone", () => {
+    it("keeps the focused pane and leaves every other", () => {
+        expect(focusedAlone({ panes: [3, 1, 2], focused: 1 })).toEqual({ panes: [1], focused: 1 });
+        expect(focusedAlone({ panes: [3], focused: 3 })).toEqual({ panes: [3], focused: 3 });
     });
 
-    it("are none for storage that holds nothing, or rubbish", () => {
-        const none = { panes: [], focused: null };
+    it("keeps the first where none is focused, and nothing of nothing", () => {
+        expect(focusedAlone({ panes: [3, 1], focused: null })).toEqual({ panes: [3], focused: 3 });
+        expect(focusedAlone({ panes: [], focused: null })).toEqual({ panes: [], focused: null });
+    });
+});
+
+describe("what is kept on screen over a load of the page", () => {
+    it("is read as it was written", () => {
+        const kept = { panes: [3, 1, 2], focused: 1, tab: "tasks" };
+        expect(panesRead(panesWritten(kept))).toEqual(kept);
+        const windowed = { panes: [3], focused: 3, tab: null };
+        expect(panesRead(panesWritten(windowed))).toEqual(windowed);
+    });
+
+    it("is read as an older version wrote it, which had no tabs", () => {
+        const older = JSON.stringify({ panes: [3, 1], focused: 1 });
+        expect(panesRead(older)).toEqual({ panes: [3, 1], focused: 1, tab: null });
+    });
+
+    it("takes only a name for a tab", () => {
+        expect(panesRead(JSON.stringify({ panes: [], focused: null, tab: 2 })).tab).toBeNull();
+    });
+
+    it("is nothing for storage that holds nothing, or rubbish", () => {
+        const none = { panes: [], focused: null, tab: null };
         for (const rubbish of [
             null,
             "",
@@ -195,10 +219,10 @@ describe("the panes kept over a load of the page", () => {
         }
     });
 
-    it("take only what can be a session's id, once each, and no more than fit", () => {
+    it("takes only what can be a session's id, once each, and no more than fit", () => {
         const odd = JSON.stringify({ panes: [1, "2", -3, 1.5, null, 1, 4], focused: "4" });
-        expect(panesRead(odd)).toEqual({ panes: [1, 4], focused: 1 });
+        expect(panesRead(odd)).toEqual({ panes: [1, 4], focused: 1, tab: null });
         const many = JSON.stringify({ panes: [1, 2, 3, 4, 5, 6], focused: 6 });
-        expect(panesRead(many)).toEqual({ panes: [1, 2, 3, 4], focused: 1 });
+        expect(panesRead(many)).toEqual({ panes: [1, 2, 3, 4], focused: 1, tab: null });
     });
 });

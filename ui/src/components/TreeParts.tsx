@@ -7,8 +7,8 @@ import type { Words } from "../wording";
 import { GroupIcon, PublishHookIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 
-// What the sidebar draws of the tree of repositories, tasks and sessions. Nothing here is pressed:
-// what a row offers is its list's own.
+// What the sidebar and the phone screens' list both draw of the tree of repositories, tasks and
+// sessions. Nothing here is pressed: what a row offers is its list's own.
 
 /**
  * What kind of thing a row of the tree is in: a repository, the chats' home, or a group, whose
