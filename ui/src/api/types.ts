@@ -2069,6 +2069,11 @@ export interface Settings {
      * even by proposing it.
      */
     remote_shell: boolean;
+    /**
+     * Whether the phone app may reach Swarmed, while remote access is on. Left out while it is
+     * off, as it is by default. Agents cannot change it, not even by proposing it.
+     */
+    remote_phone?: boolean;
 }
 
 /**
