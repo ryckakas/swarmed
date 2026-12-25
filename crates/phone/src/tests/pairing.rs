@@ -538,8 +538,6 @@ async fn a_phone_that_missed_the_answer_learns_it_as_it_calls_again() {
         (PairingWord::Paired, Ok(())),
         (PairingWord::Refused, Err(PairError::Refused)),
         (PairingWord::Expired, Err(PairError::Unanswered)),
-        // The user is asked about a number that is not the one on the phone's screen.
-        (number("1284"), Err(PairError::NotKnown)),
     ];
     for (word, answer) in words {
         let (pairing, shown) = world.asked().await;
@@ -548,6 +546,19 @@ async fn a_phone_that_missed_the_answer_learns_it_as_it_calls_again() {
         let heard = answered_by(&pairing, on_host).await;
         assert_eq!(heard, answer, "{word:?}");
     }
+}
+
+/// As when the phone has claimed another code since. Nobody is asked about the number on its screen
+/// any more, and each further call would cut off the connection that waits with the other number.
+#[tokio::test]
+async fn a_phone_that_hears_another_number_does_not_call_again() {
+    let world = world().await;
+    let (pairing, shown) = world.asked().await;
+    shown.asked.goes();
+    let _other = world.says(&[number("1284")]).await;
+    assert_eq!(answered(&pairing).await, Err(PairError::Ended));
+    let more = timeout(Duration::from_millis(300), first_through(&world.endpoint)).await;
+    assert!(more.is_err(), "the pairing is over");
 }
 
 #[tokio::test]

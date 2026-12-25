@@ -396,7 +396,8 @@ impl Waiting {
                 Ok(Some(call))
             }
             // The number on the phone's screen is no longer the one the host's user is asked about.
-            (_, Heard::Word(PairingWord::Number { .. })) => Err(PairError::NotKnown),
+            // No refusal, after which it would call again: the host says that this one is over.
+            (_, Heard::Word(PairingWord::Number { .. })) => Err(PairError::Ended),
             (_, Heard::Word(word)) => answer(&word).map(|()| None),
         }
     }
