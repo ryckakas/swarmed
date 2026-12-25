@@ -176,5 +176,7 @@ the phone's part. It asks for the text under the QR code that `swarmed device pa
 cargo run -p swarmed-phone --example pair
 ```
 
-Both are for a person, on their own Mac: an agent never pairs a device. The program forgets its key
-as it ends, so revoke the device it paired afterwards, with `swarmed device revoke ID`.
+Both are for a person, against their own Swarmed: an agent runs neither. Leave out `--all-features`:
+with `loopback` on, the program takes a code's relays only if they are on this computer. It is
+called "Test program for pairing" in the question and in the list of devices. Its key is written
+nowhere, so all that is left to do afterwards is to revoke it, with `swarmed device revoke ID`.
