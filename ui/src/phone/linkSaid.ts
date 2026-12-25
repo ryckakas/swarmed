@@ -2,16 +2,21 @@ import { useCallback, useEffect, useState } from "react";
 import type { LinkStanding } from "../api/client";
 import { clockTime } from "../rateLimit";
 import { useStore } from "../store";
-import { useBackInView } from "./useBackInView";
+import { onceSeenFor, useBackInView } from "./useBackInView";
 
 // When the line about the link to the Mac is there, and what it says (`LinkLine.tsx`).
 //
-// It comes a moment after the link is down, as most losses are over before anyone could read of
-// them. Its words go by themselves once the Mac answers. Its room does not: what is under it would
-// move up just as Allow can be pressed again. That goes with the screen it stands on, or as the
-// phone is taken out again.
+// It comes once the link has been down for a moment while someone looked, as most losses are over
+// before anyone could read of them. A phone that was put away has mostly lost its link as it is
+// taken out again, and has it back in less: so nobody finds a line there that they did not see
+// come, and nothing moves as they aim. One they did see stays while the phone is away, with its
+// room, for the same reason.
+//
+// Its words go by themselves once the Mac answers. Its room does not: what is under it would move up
+// just as Allow can be pressed again. That goes with the screen it stands on, or as the phone is
+// taken out again after the Mac answered.
 
-/** How long the link is down before that is said. */
+/** How long the link is down before that is said, with the page in view all the while. */
 export const SAID_AFTER = 1500;
 
 type Down = LinkStanding & { up: false };
@@ -61,11 +66,9 @@ export function useLinkLine(): Line {
         if (!unsaid) {
             return;
         }
-        const timer = setTimeout(
-            () => setLine((now) => lineOnceDown(now, useStore.getState().link)),
-            SAID_AFTER,
+        return onceSeenFor(SAID_AFTER, () =>
+            setLine((now) => lineOnceDown(now, useStore.getState().link)),
         );
-        return () => clearTimeout(timer);
     }, [unsaid]);
     useBackInView(useCallback(() => setLine((now) => (now.says === "back" ? NO_LINE : now)), []));
     return line;

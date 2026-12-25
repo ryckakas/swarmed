@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_UP, type LinkStanding } from "../api/client";
-import { awaySaid, type Line, lineAfter, lineOnceDown, NO_LINE } from "./linkSaid";
+import { awaySaid, type Line, lineAfter, lineOnceDown, NO_LINE, SAID_AFTER } from "./linkSaid";
+import { onceSeenFor } from "./useBackInView";
 
 const at = (kind: "offline" | "silent", since: number, trying = false) =>
     ({ up: false, kind, since, trying }) as const;
@@ -43,6 +44,53 @@ describe("the line about the link", () => {
     it("follows the cause, and stays the very same as the link is tried again and again", () => {
         expect(lineAfter(away, at("silent", 1000, true), "a")).toBe(away);
         expect(lineAfter(away, at("offline", 1000), "a").last).toMatchObject({ kind: "offline" });
+    });
+});
+
+describe("the moment before the line comes", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+
+    /** A page put away and taken out again by `inView`, and how often the line was said on it. */
+    function page() {
+        const events = new EventTarget();
+        const document = Object.assign(events, { visibilityState: "visible" });
+        vi.stubGlobal("document", document);
+        const say = vi.fn();
+        const stop = onceSeenFor(SAID_AFTER, say);
+        const inView = (visible: boolean) => {
+            document.visibilityState = visible ? "visible" : "hidden";
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        return { say, stop, inView };
+    }
+
+    it("runs only while the page is in view, and anew as it comes back", () => {
+        const { say, inView } = page();
+        vi.advanceTimersByTime(SAID_AFTER - 1);
+        inView(false);
+        // As the phone is taken out again long after, the link is only just being made anew.
+        vi.advanceTimersByTime(60_000);
+        inView(true);
+        vi.advanceTimersByTime(SAID_AFTER - 1);
+        expect(say).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(say).toHaveBeenCalledTimes(1);
+        inView(true);
+        vi.advanceTimersByTime(SAID_AFTER);
+        expect(say).toHaveBeenCalledTimes(1);
+    });
+
+    it("is over with the link up again, wherever the phone is", () => {
+        const { say, stop, inView } = page();
+        inView(false);
+        stop();
+        inView(true);
+        vi.advanceTimersByTime(SAID_AFTER);
+        expect(say).not.toHaveBeenCalled();
     });
 });
 
