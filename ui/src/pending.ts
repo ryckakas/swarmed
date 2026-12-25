@@ -51,6 +51,12 @@ export function revisionsAfter(
     return kept;
 }
 
+/**
+ * What an agent, or a command the user sent, asks in the conversation: to allow something, to
+ * answer questions, to accept a change to Swarmed's configuration, or to allow a site.
+ */
+export type RequestItem = Extract<Item, { kind: "permission" | "asked" | "proposal" | "site" }>;
+
 /** The answers half given in each session, by its id and then by the request they answer. */
 export type HalfAnswers = Record<number, Record<string, Asking>>;
 

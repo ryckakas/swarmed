@@ -53,7 +53,6 @@ import { watchedSaid } from "../watches";
 import type { Words } from "../wording";
 import { activityWords, pickWord, uncapitalized, wordsFor } from "../wording";
 import { SentContexts } from "./AppContexts";
-import { ConfigProposal } from "./ConfigProposal";
 import { CopyButton } from "./Copyable";
 import { FileChips } from "./FileChips";
 import { GoOnButton } from "./GoOnButton";
@@ -64,13 +63,11 @@ import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
 import { MessageFold } from "./MessageFold";
 import { macOnly, OnTheMac, shellsShown } from "./OnTheMac";
-import { PermissionPrompt } from "./PermissionPrompt";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
-import { QuestionPrompt } from "./QuestionPrompt";
 import { QuoteButton } from "./QuoteButton";
+import { Request } from "./Request";
 import { SaidText } from "./SaidText";
-import { SiteAsked } from "./SiteAsked";
 import { Spawning, Swarming } from "./Spawning";
 import { TaskNoticeCard } from "./TaskNotice";
 import { Thought } from "./Thought";
@@ -327,27 +324,10 @@ function ItemView(props: ItemProps) {
         case "last-image":
             return <LastImage sessionId={sessionId} path={item.path} />;
         case "permission":
-            return (
-                <PermissionPrompt
-                    sessionId={sessionId}
-                    requestId={item.requestId}
-                    toolName={item.toolName}
-                    input={item.input}
-                    description={item.description}
-                />
-            );
         case "proposal":
-            return (
-                <ConfigProposal
-                    requestId={item.requestId}
-                    title={item.title}
-                    detail={item.detail}
-                    secret={item.secret}
-                    accepted={item.accepted}
-                />
-            );
         case "site":
-            return <SiteAsked sessionId={sessionId} item={item} />;
+        case "asked":
+            return <Request item={item} sessionId={sessionId} />;
         case "denied":
             if (item.toolName === PLAN_TOOL) {
                 return <p className="asked">You sent the plan back for changes.</p>;
@@ -380,22 +360,6 @@ function ItemView(props: ItemProps) {
                     {item.command === "usage" && <UsageCredits sessionId={sessionId} />}
                     {item.command === "memory" && <MemoriesButton sessionId={sessionId} />}
                 </>
-            );
-        case "asked":
-            if (item.said !== null) {
-                return (
-                    <p className="asked">
-                        <span className="mono">/{item.command}</span> {item.said}
-                    </p>
-                );
-            }
-            return (
-                <QuestionPrompt
-                    sessionId={sessionId}
-                    requestId={item.requestId}
-                    questions={item.questions}
-                    command={item.command}
-                />
             );
         case "terminal-only":
             return <TerminalOnly sessionId={sessionId} command={item.command} />;
