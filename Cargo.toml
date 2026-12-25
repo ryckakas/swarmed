@@ -33,7 +33,8 @@ swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
 # What a host and the phone app say to each other (#857), which the server speaks on one side and
 # `crates/phone` on the other. Exactly this version, as swarmed-core: it makes no promise about its
 # API either, so a `swarmed` from crates.io must build with the one it was released with and no
-# other. What must stay readable is what crosses, which its recorded examples hold.
+# other. release-prep.sh moves it. What must stay readable is what crosses, which its recorded
+# examples hold.
 swarmed-protocol = { path = "crates/protocol", version = "=0.4.40" }
 anyhow = "1.0.104"
 # For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
