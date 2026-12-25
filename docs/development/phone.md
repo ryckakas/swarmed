@@ -18,8 +18,9 @@ How to build, check and install it is in
   go beside the Android one, into `phone/ios/`.
 - **`crates/protocol`** is what a host and the app say to each other, defined once for both, with a
   recorded example of each message.
-- **`crates/phone`** is the app's side of reaching a host, in Rust. So far only tests use it: no APK
-  has it in it yet.
+- **`crates/phone`** is the app's side of reaching a host and of pairing with it, in Rust. So far
+  only tests use it, and [a test program](commands.md#tests) that pairs as the app will: no APK has
+  it in it yet.
 
 The change that adds `ui/src/phone/`, the screens for a phone, describes it here. How the crates fit
 together with the core and the server is in [Architecture](../architecture.md#the-phone-app).
@@ -34,6 +35,11 @@ together with the core and the server is in [Architecture](../architecture.md#th
 - **The app stays out of `README.md` and `docs/features.md`** until it is out.
 - **Nothing in Swarmed shows the app until it is turned on or a phone is paired.** Every front end
   asks the one value in the core for that, `Core::phone_app_shown`, and none decides for itself.
+- **A phone gets in by the user's yes alone.** `Core::phone_pairing_answer` is the one place that
+  adds one. A front end calls it with a yes only after it showed the user the number and got their
+  answer to it. What is typed or pressed before the number shows is no answer.
+- **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
+  deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
   misread; a new field, message or request is none. Each side speaks the newest number and the one
   before, so a break never cuts an app off at once. A security hole is the one reason to drop the
@@ -65,9 +71,17 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Not paired**: what a phone that the user revoked hears, and no other. The app then deletes what
   it holds of that host, so a host says it only when it is sure. Otherwise it says "try again", and
   the phone keeps everything.
-- **Stranger**: whoever calls a host that knows them neither as paired nor as revoked. They are
-  refused before there is a connection. A refusal says nothing of a pairing, so a phone that gets
-  one keeps everything too.
+- **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
+  pair by. A browser's is another: eight letters, or an address with them in it.
+- **The code's key**: the key a phone calls with to use the code up, whose seed is in the code. It
+  lets nobody in. From then on the phone calls with its own key.
+- **The number**: four digits that the phone and the host both show, for the user to compare. It is
+  no code: nobody types it.
+- **The yes**: the user's answer, on the host, that the two numbers are the same. Nothing else pairs
+  a phone app.
+- **Stranger**: whoever calls a host that knows them neither as paired nor as revoked, nor by a
+  pairing. They are refused before there is a connection. A refusal says nothing of a pairing, so a
+  phone that gets one keeps everything too.
 - **Relay**: a server on the internet that passes on what it cannot read. Every connection from a
   phone begins at one, and goes on directly where the network allows it.
 - **Host key**: the secret key [phones know a host by](../configuration.md#the-host-key), in

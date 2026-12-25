@@ -58,8 +58,8 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
   it: WebSocket to the task's Chrome (`browser/ws.rs`), and the gRPC of a task's Android
   emulator, HTTP/2 over the `h2` crate, for the Device pane (`devices/pane/link.rs`).
 - **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
-  both connects out and listens on every interface. It is open only while the user turned it on
-  and a phone is paired: see [The phone app](#the-phone-app).
+  both connects out and listens on every interface. It is open only while the user turned it on and
+  a phone is paired or being paired: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers.
@@ -233,9 +233,11 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | Part | Does |
 | --- | --- |
 | `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones and the keys of revoked ones |
-| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, keeps the phones that got in and cuts off a revoked one |
-| `swarmed-protocol` | the first messages and the protocol numbers, for both sides. Knows nothing of iroh |
-| `swarmed-phone` | the phone's side. The server's tests dial the real server with it |
+| `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
+| `phone_pairing.rs` in the command | `swarmed device pair --app`, so far the only front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
+| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in and cuts off a revoked one |
+| `swarmed-protocol` | the first messages, those of pairing, the code's format and the protocol numbers, for both sides. Knows nothing of iroh |
+| `swarmed-phone` | the phone's side, reaching a host and pairing with it. The server's tests dial the real server with it |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told

@@ -168,3 +168,13 @@ Without it `cargo test -p swarmed-phone` runs none of them, and passes. The comm
 ```sh
 cargo test -p swarmed-phone --features loopback
 ```
+
+To see a pairing of the phone app over the relays it really uses, there is a test program that does
+the phone's part. It asks for the text under the QR code that `swarmed device pair --app` shows:
+
+```sh
+cargo run -p swarmed-phone --example pair
+```
+
+Both are for a person, on their own Mac: an agent never pairs a device. The program forgets its key
+as it ends, so revoke the device it paired afterwards, with `swarmed device revoke ID`.
