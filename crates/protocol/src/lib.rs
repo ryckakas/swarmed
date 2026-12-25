@@ -20,7 +20,7 @@
 //! - **What a side cannot read costs only itself.** An unknown field is skipped. A hello the app
 //!   does not know counts as [`Hello::TryAgain`], never as [`Hello::NotPaired`], which makes the
 //!   app forget all it holds of that host.
-//! - **"Not paired" says nothing more,** so a stranger who finds the port does not learn which
+//! - **"Not paired" says nothing more,** so a stranger who reaches the host does not learn which
 //!   version runs there.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed.
