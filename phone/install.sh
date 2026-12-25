@@ -60,7 +60,7 @@ property() {
 }
 
 # By more than the serial, since an emulator connected over TCP has an address there, as a phone on
-# Wi-Fi does. Android 12 gave the property its second name.
+# Wi-Fi does. Which of the two properties an emulator has depends on its Android: 17 has both.
 is_emulator() {
     [[ "$1" == emulator-* ]] ||
         [ "$(property "$1" ro.kernel.qemu)" = 1 ] || [ "$(property "$1" ro.boot.qemu)" = 1 ]
