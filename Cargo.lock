@@ -5903,9 +5903,12 @@ version = "0.4.40"
 dependencies = [
  "anyhow",
  "clap",
+ "ed25519-dalek",
  "jiff 1.0.3",
+ "rustix",
  "serde_json",
  "swarmed-core",
+ "swarmed-protocol",
  "swarmed-serve",
  "tempfile",
  "tokio",

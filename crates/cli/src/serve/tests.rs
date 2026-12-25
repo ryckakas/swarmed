@@ -6,11 +6,11 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Paths, TailscaleState};
+use swarmed_core::TailscaleState;
 use tempfile::TempDir;
 
 use super::*;
+use crate::testing::core_on;
 
 /// How long the server is waited for: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
@@ -178,19 +178,8 @@ fn root_page(port: u16) -> Option<String> {
 /// A core on data of its own, as `main` opens one for `serve`, that listens on loopback alone
 /// at a free port: nothing asks Tailscale or listens on the machine's tailnet.
 fn serving_core(root: &Path) -> (Arc<Core>, u16) {
-    let paths = Paths {
-        data_dir: root.join("data"),
-        worktrees_root: root.join("worktrees"),
-        claude_config: root.join("claude.json"),
-        codex_config: root.join("codex.toml"),
-        opencode_config_dir: root.join("opencode"),
-        grok_config: root.join("grok/config.toml"),
-        cursor_mcp: root.join("cursor/mcp.json"),
-        chrome_caches: None,
-    };
-    let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+    let mut core = core_on(root);
     core.set_stays();
-    core.set_remote_loopback_only();
     let core = Arc::new(core);
     let port = two_free_ports();
     let settings = Settings {
@@ -304,4 +293,66 @@ async fn a_second_ending_while_it_leaves_cuts_leaving_short() {
     let ending = || async {};
     let served = serve_until(core, Arc::new(Files), ending, |_: &str| {}).await;
     assert_eq!(served.expect("ends"), Ended::Cut);
+}
+
+#[test]
+fn how_phones_reach_this_mac_is_said_with_the_relay_or_why_there_is_none() {
+    let relay = || "https://relay.example./".to_string();
+    assert_eq!(
+        phones_way_in(&PhoneConnection::Relay { relay: relay() }),
+        "Phones reach this Mac from any network, by the relay https://relay.example./"
+    );
+    let none = PhoneConnection::NoRelay {
+        since: 1_000_000,
+        why: "the relay could not be reached".to_string(),
+    };
+    let said = phones_way_in(&none);
+    assert!(said.starts_with("No relay has answered since "), "{said}");
+    assert!(
+        said.ends_with(": the relay could not be reached. It is tried again by itself."),
+        "{said}"
+    );
+    for soon in [PhoneConnection::Off, PhoneConnection::Connecting] {
+        assert_eq!(phones_way_in(&soon), PHONES_SOON);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn how_the_phone_apps_way_in_stands_is_said_only_while_the_phone_app_is_on() {
+    let dir = TempDir::new().expect("temp dir");
+    let (core, _) = serving_core(&dir.path().canonicalize().expect("temp dir resolves"));
+    core.arrive_without_window().expect("arrives");
+    let set = |change: fn(&mut Settings)| {
+        let mut settings = core.settings().expect("reads");
+        change(&mut settings);
+        core.set_settings(&settings).expect("saves");
+    };
+    // The test says how it stands: nothing here opens it.
+    let stands = |now: PhoneConnection| core.phone_connection_set(now);
+    let relay = PhoneConnection::Relay {
+        relay: "https://relay.example./".to_string(),
+    };
+    let by_relay = phones_way_in(&relay);
+    let (stop, first) = tokio::sync::oneshot::channel::<()>();
+    let told = Mutex::new(Vec::<String>::new());
+    let tell = |line: &str| told.lock().expect("told").push(line.to_string());
+    let checking = async {
+        // Off, not a word of it, however it stands.
+        stands(relay.clone());
+        told_at(&told, OFF).await;
+        set(|settings| settings.remote_phone = true);
+        tokio::time::sleep(LOOK_EVERY + Duration::from_millis(500)).await;
+        assert_eq!(*told.lock().expect("told"), [OFF], "remote access is off");
+
+        set(|settings| settings.remote_access = true);
+        told_at(&told, &by_relay).await;
+        stands(PhoneConnection::Off);
+        told_at(&told, NO_PHONE).await;
+        set(|settings| settings.remote_phone = false);
+        stands(relay.clone());
+        tokio::time::sleep(LOOK_EVERY + Duration::from_millis(500)).await;
+        stop.send(()).expect("stops");
+    };
+    tokio::join!(told_until(&core, once(Some(first)), &tell), checking);
+    assert_eq!(*told.lock().expect("told"), [OFF, &by_relay, NO_PHONE]);
 }

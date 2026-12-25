@@ -33,6 +33,9 @@
 //!   it. Nothing is said while the server has yet to try. Nothing of what passes through the
 //!   server is printed, as it logs nothing. `remote_shell` is the user's alone, in Settings or
 //!   in `settings.toml`: `serve` neither turns it on nor has a flag for it.
+//! - **The phone app's way in** is told of in a line of its own, and only while the user has
+//!   turned the phone app on: the relay phones find this host at, or since when none answers and
+//!   why. Neither the host ID nor an address of this machine is in it.
 //! - **Ending** leaves as the app does (`Core::leave`): every stack, browser and device if this
 //!   process kept house, otherwise only what it started. SIGHUP ends it too, so closing its
 //!   terminal or ssh session leaves cleanly, and `nohup` does not keep it: to run it in the
@@ -45,12 +48,13 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    Core, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices, follow_others,
-    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
+    Core, PhoneConnection, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices,
+    follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
 };
 use swarmed_serve::{Assets, LOOK_EVERY, follow_remote};
 use tokio::time::MissedTickBehavior;
 
+use crate::phone_pairing::no_way_in;
 use crate::{aside, pairing, say};
 
 // The window's files, as `build.rs` found them in `ui/dist`: `static FILES`, sorted by path.
@@ -90,6 +94,13 @@ const SHELL_KEPT: &str = "Terminals, Claude Code's screens, the tasks' browsers 
 /// Said while the setting is on and this Swarmed keeps house, but the server could not listen.
 const NOT_SERVED: &str = "Remote access is on, but nothing is served: listening is tried again \
                           every few seconds.";
+
+/// Said while the phone app is on and its way in is closed, since nobody needs it.
+const NO_PHONE: &str = "The phone app is on. Its way in is closed until a phone is paired or a \
+                        pairing code waits.";
+
+/// Said while the way in for phones is being opened.
+const PHONES_SOON: &str = "The way in for the phone app is being opened: it connects to a relay.";
 
 /// Said once it is told to end, as it leaves.
 const LEAVING: &str = "Ending: stopping what this Swarmed runs. A second Ctrl-C ends it at once.";
@@ -210,7 +221,7 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
     let mut looks = tokio::time::interval_at(first, LOOK_EVERY);
     // A look that waited on Tailscale is not made up for by looks at once.
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut last = Vec::new();
+    let (mut last, mut last_of_phones) = (Vec::new(), Vec::new());
     loop {
         tokio::select! {
             () = &mut stop => return,
@@ -218,20 +229,33 @@ async fn told_until(core: &Arc<Core>, stop: impl Future<Output = ()>, tell: &imp
         }
         // Blocks while Tailscale is asked.
         let reading = Arc::clone(core);
-        let Ok(status) = tokio::task::spawn_blocking(move || reading.remote_status()).await else {
+        let look = move || {
+            let status = reading.remote_status();
+            let phones = phones(&reading, &status);
+            (status, phones)
+        };
+        let Ok((status, phones)) = tokio::task::spawn_blocking(look).await else {
             continue;
         };
         // Settings that cannot be read count as off, as they do for remote access.
         let shell = core.settings().is_ok_and(|settings| settings.remote_shell);
         let said = standing(&status, core.remote_serving(), shell);
-        if said.is_empty() || said == last {
-            continue;
+        if !said.is_empty() {
+            tell_anew(said, &mut last, tell);
         }
-        for line in &said {
-            tell(line);
-        }
-        last = said;
+        tell_anew(phones.into_iter().collect(), &mut last_of_phones, tell);
     }
+}
+
+/// Tells `said`, unless it is what was told `last`.
+fn tell_anew(said: Vec<String>, last: &mut Vec<String>, tell: &impl Fn(&str)) {
+    if said == *last {
+        return;
+    }
+    for line in &said {
+        tell(line);
+    }
+    *last = said;
 }
 
 /// How remote access stands, in lines for the user: serving, with whether `shell` serves
@@ -253,6 +277,32 @@ fn standing(status: &RemoteStatus, serving: RemoteServing, shell: bool) -> Vec<S
     state.into_iter().chain(status.problem.clone()).collect()
 }
 
+/// How the way in for phones stands, in a line for the user. None while the phone app is off, or
+/// while this Swarmed answers no phone for a reason that is said of remote access already.
+fn phones(core: &Core, status: &RemoteStatus) -> Option<String> {
+    let on = core.settings().is_ok_and(|settings| settings.remote_phone);
+    if !on || !status.on || status.elsewhere {
+        return None;
+    }
+    let stands = core.phone_connection();
+    // Off, it may also be about to open.
+    let closed =
+        stands == PhoneConnection::Off && matches!(core.phone_endpoint_wanted(), Ok(false));
+    Some(if closed {
+        NO_PHONE.to_string()
+    } else {
+        phones_way_in(&stands)
+    })
+}
+
+/// How the way in for phones stands, while it is wanted.
+fn phones_way_in(stands: &PhoneConnection) -> String {
+    if let PhoneConnection::Relay { relay } = stands {
+        return format!("Phones reach this Mac from any network, by the relay {relay}");
+    }
+    no_way_in(stands).unwrap_or_else(|| PHONES_SOON.to_string())
+}
+
 /// Whether terminals and the tasks' browsers are served too, and how to change that.
 const fn shells(served: bool) -> &'static str {
     if served { SHELL_SERVED } else { SHELL_KEPT }
@@ -272,7 +322,7 @@ fn served_at(status: &RemoteStatus) -> String {
 
 /// Done at Ctrl-C, or on Unix at SIGTERM, as launchd and systemd stop a service, or SIGHUP, as
 /// a terminal or ssh session that closes sends.
-async fn ended() {
+pub(crate) async fn ended() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
