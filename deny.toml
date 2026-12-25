@@ -114,6 +114,13 @@ deny = [
     ], reason = "nothing may print what iroh logs, the host ID and addresses among it; iroh's relay has it for its own program, and only the tests build that part" },
 ]
 
+# The updater and the trackers go through the system's TLS because reqwest prefers it to rustls
+# where both are built in, as they are since iroh. With `http3` on it would prefer rustls.
+[[bans.features]]
+crate = "reqwest"
+deny = ["http3"]
+reason = "it would move the updater and the trackers from the system's TLS to rustls"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
