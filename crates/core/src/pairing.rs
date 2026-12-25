@@ -394,7 +394,7 @@ impl Core {
     /// Deletes device `id`, whichever kind it is; says whether it was there.
     fn paired_device_gone(&self, id: i64) -> Result<bool> {
         let store = self.store();
-        Ok(store.paired_device_delete(id)? || store.phone_app_delete(id)?)
+        Ok(store.paired_device_delete(id)? || store.phone_app_revoke(id)?)
     }
 
     /// Tells this process's front ends that a device was paired or revoked.

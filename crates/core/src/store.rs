@@ -787,7 +787,8 @@ const MIGRATIONS: &[&str] = &[
     // table's own, so that an id names one device whichever table it is in. `phone_key` is the
     // phone's public key and `host_key_hash` the SHA-256 of the host key it was paired under,
     // both in hex: a row counts only while that host key is the one there. Times are in seconds
-    // since 1970.
+    // since 1970. `phone_apps_revoked` holds the keys the user revoked, and nothing else of them,
+    // so that such a phone can be told: every key in neither table is refused before it connects.
     "
     CREATE TABLE phone_apps (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -797,6 +798,11 @@ const MIGRATIONS: &[&str] = &[
         paired_at     INTEGER NOT NULL,
         last_seen_at  INTEGER,
         UNIQUE (host_key_hash, phone_key)
+    );
+    CREATE TABLE phone_apps_revoked (
+        phone_key     TEXT NOT NULL,
+        host_key_hash TEXT NOT NULL,
+        PRIMARY KEY (phone_key, host_key_hash)
     );
 ",
 ];

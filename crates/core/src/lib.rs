@@ -247,7 +247,7 @@ pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
-pub use phone_app::{KEY_BYTES, PHONE_RELAYS, PhoneConnection, PhoneHostKey};
+pub use phone_app::{KEY_BYTES, PHONE_RELAYS, PhoneCaller, PhoneConnection, PhoneHostKey};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};

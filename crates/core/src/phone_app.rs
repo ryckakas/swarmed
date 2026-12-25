@@ -22,6 +22,11 @@
 //!   that key. A file that is gone may be back in a moment, as while a backup is put back or a
 //!   disk is away, so it is an error ([`Error::HostKeyGone`]), and so is another key in its
 //!   place, or a store or a host key that cannot be read. The phone hears "try again".
+//! - **An unknown key is refused before it connects,** so that a stranger learns nothing of this
+//!   Mac and costs it no handshake. [`Core::phone_caller`] says who calls, by the key alone. A
+//!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
+//!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
+//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and is to leave none.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
 //!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
@@ -141,6 +146,17 @@ pub enum PhoneConnection {
     CouldNotOpen(String),
 }
 
+/// Who is calling, by its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneCaller {
+    /// A phone that is paired.
+    Paired,
+    /// A phone that was paired until the user revoked it, and is to hear that.
+    Revoked,
+    /// Anybody else.
+    Unknown,
+}
+
 /// The key in the file at `path`, or none if there is no file. Anything else that is there is an
 /// error, never none: none is what a new one is made for. Only the user can read the file
 /// afterwards.
@@ -252,7 +268,7 @@ fn device_id_drawn(drawing: &Transaction<'_>) -> Result<i64> {
 impl Store {
     /// Keeps a phone paired now, by its key, under the host key with this hash. One paired under
     /// it already stays the device it is, and takes the new name: two rows for one key would
-    /// leave a way in when one is revoked.
+    /// leave a way in when one is revoked. It is no revoked one any more.
     fn phone_app_put(
         &self,
         name: &str,
@@ -279,6 +295,8 @@ impl Store {
             let new = params![id, name, phone_key, host_key_hash, now];
             adding.query_row(&sql, new, phone_from_row)?
         };
+        let sql = "DELETE FROM phone_apps_revoked WHERE phone_key = ?1 AND host_key_hash = ?2";
+        adding.execute(sql, params![phone_key, host_key_hash])?;
         adding.commit()?;
         Ok(device)
     }
@@ -296,6 +314,25 @@ impl Store {
             .query_row(&sql, params![phone_key, host_key_hash], phone_from_row)
             .optional()?;
         Ok(found)
+    }
+
+    /// Whose this key is, under the host key with this hash.
+    fn phone_caller(&self, phone_key: &str, host_key_hash: &str) -> Result<PhoneCaller> {
+        // One statement, so that no pairing or revoke comes between the two answers.
+        let sql = "SELECT \
+                   EXISTS (SELECT 1 FROM phone_apps \
+                           WHERE phone_key = ?1 AND host_key_hash = ?2), \
+                   EXISTS (SELECT 1 FROM phone_apps_revoked \
+                           WHERE phone_key = ?1 AND host_key_hash = ?2)";
+        let both = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+        let found = self
+            .conn
+            .query_row(sql, params![phone_key, host_key_hash], both)?;
+        Ok(match found {
+            (true, _) => PhoneCaller::Paired,
+            (false, true) => PhoneCaller::Revoked,
+            (false, false) => PhoneCaller::Unknown,
+        })
     }
 
     /// The phones paired under the host key with this hash, or every one kept for none.
@@ -323,16 +360,28 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes phone `id`; says whether it was there.
-    pub(crate) fn phone_app_delete(&self, id: i64) -> Result<bool> {
-        let sql = "DELETE FROM phone_apps WHERE id = ?1";
-        Ok(self.conn.execute(sql, params![id])? > 0)
+    /// Deletes phone `id` and keeps its key as a revoked one; says whether it was there. The key
+    /// is kept under the host key the phone was paired under, which its row alone knows while the
+    /// key's file cannot be read.
+    pub(crate) fn phone_app_revoke(&self, id: i64) -> Result<bool> {
+        let revoking = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let kept = "INSERT OR IGNORE INTO phone_apps_revoked (phone_key, host_key_hash) \
+                    SELECT phone_key, host_key_hash FROM phone_apps WHERE id = ?1";
+        revoking.execute(kept, params![id])?;
+        let gone = revoking.execute("DELETE FROM phone_apps WHERE id = ?1", params![id])?;
+        revoking.commit()?;
+        Ok(gone > 0)
     }
 
-    /// Deletes the phones paired under any host key but the one with this hash.
+    /// Deletes the phones paired under any host key but the one with this hash, and the keys that
+    /// were revoked under one.
     fn phone_apps_forget_others(&self, host_key_hash: &str) -> Result<()> {
-        let sql = "DELETE FROM phone_apps WHERE host_key_hash <> ?1";
-        self.conn.execute(sql, params![host_key_hash])?;
+        let forgetting = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for table in ["phone_apps", "phone_apps_revoked"] {
+            let sql = format!("DELETE FROM {table} WHERE host_key_hash <> ?1");
+            forgetting.execute(&sql, params![host_key_hash])?;
+        }
+        forgetting.commit()?;
         Ok(())
     }
 }
@@ -380,6 +429,23 @@ impl Core {
             device.last_seen_at = Some(now);
         }
         Ok(Some(device))
+    }
+
+    /// Who calls with this key, for a host that phones know by the key `under`: asked before the
+    /// call is answered, by the key the caller is named by and has not proven yet. So it lets
+    /// nobody in, which is [`Core::phone_app`]'s to say, and marks none as seen. An error as
+    /// there.
+    pub fn phone_caller(&self, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Result<PhoneCaller> {
+        let found = self.store().phone_caller(&hex(key), &under.hashed())?;
+        self.phone_host_key_still(under)?;
+        Ok(found)
+    }
+
+    /// Whether a key nobody knows may call, rather than be refused before it connects: never.
+    // #858: only while a pairing code waits, which a phone not yet paired answers.
+    #[must_use]
+    pub fn phone_unknown_may_call(&self) -> bool {
+        false
     }
 
     /// The keys of the phones paired now under the host key `under`: for the endpoint to keep

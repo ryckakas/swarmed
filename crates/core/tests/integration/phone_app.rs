@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
-    Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice,
+    Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice, PhoneCaller,
     PhoneConnection, PhoneHostKey, SEEN_EVERY,
 };
 
@@ -54,6 +54,12 @@ fn set(core: &Core, access: bool, phone: bool) {
 fn break_store(fx: &Fixture) {
     let sql = "ALTER TABLE phone_apps RENAME TO phone_apps_gone";
     db(fx).execute_batch(sql).expect("renames");
+}
+
+/// How many keys are kept as revoked ones, under any host key.
+fn revoked(fx: &Fixture) -> i64 {
+    let sql = "SELECT COUNT(*) FROM phone_apps_revoked";
+    db(fx).query_row(sql, [], |row| row.get(0)).expect("counts")
 }
 
 /// The kinds of configuration change `bus` holds by now.
@@ -126,6 +132,87 @@ fn the_keys_places_are_kept_for_are_the_paired_phones_and_asking_marks_none_as_s
     assert_eq!(keys().expect("asks"), [TABLET].into());
     break_store(&fx);
     assert!(keys().is_err());
+}
+
+#[test]
+fn a_revoked_phone_is_told_from_one_nobody_knows_until_it_is_paired_again() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let host = host_key(&core);
+    let who = |key: &[u8; KEY_BYTES]| core.phone_caller(&host, key).expect("asks");
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    core.phone_app_add("Tablet", &TABLET).expect("pairs");
+    let all = || [PHONE, TABLET, STRANGER].map(|key| who(&key));
+    let (paired, unknown) = (PhoneCaller::Paired, PhoneCaller::Unknown);
+    assert_eq!(all(), [paired, paired, unknown]);
+    let devices = core.paired_devices().expect("lists");
+    assert!(devices.iter().all(|device| device.last_seen_at.is_none()));
+
+    core.pairing_revoke(id).expect("revokes");
+    assert_eq!(all(), [PhoneCaller::Revoked, paired, unknown]);
+    assert_eq!(core.phone_app(&host, &PHONE).expect("asks"), None);
+    assert_eq!(revoked(&fx), 1);
+    // Another Swarmed on the data, as after a start, says the same.
+    let beside = core_on(&fx).phone_caller(&host, &PHONE);
+    assert_eq!(beside.expect("asks"), PhoneCaller::Revoked);
+
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    assert_eq!(all(), [paired, paired, unknown]);
+    assert_eq!(revoked(&fx), 0);
+    break_store(&fx);
+    assert!(core.phone_caller(&host, &STRANGER).is_err());
+}
+
+/// With the host key away nobody is unknown for sure, and the right key is the one the phone was
+/// paired under.
+#[test]
+fn a_phone_revoked_while_the_host_key_cannot_be_read_is_a_revoked_one_once_it_can() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    let host = host_key(&core);
+    let file = fx.paths.phone_host_key();
+    let kept = std::fs::read(&file).expect("reads");
+    std::fs::write(&file, &kept[..12]).expect("cuts it short");
+    core.pairing_revoke(id).expect("revokes");
+    let asked = core.phone_caller(&host, &PHONE);
+    assert!(matches!(asked, Err(Error::HostKeyUnusable { .. })));
+
+    std::fs::write(&file, &kept).expect("puts it back");
+    let asked = core.phone_caller(&host, &PHONE);
+    assert_eq!(asked.expect("asks"), PhoneCaller::Revoked);
+}
+
+#[test]
+fn a_new_host_key_forgets_the_revoked_phones_too() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    core.pairing_revoke(id).expect("revokes");
+    let old = host_key(&core);
+    std::fs::remove_file(fx.paths.phone_host_key()).expect("deletes");
+    let asked = core.phone_caller(&old, &PHONE);
+    assert!(matches!(asked, Err(Error::HostKeyGone(_))), "{asked:?}");
+    assert_eq!(revoked(&fx), 1);
+
+    let new = host_key(&core);
+    let asked = core.phone_caller(&new, &PHONE);
+    assert_eq!(asked.expect("asks"), PhoneCaller::Unknown);
+    assert_eq!(revoked(&fx), 0);
+}
+
+/// #858 opens it, while a pairing code waits and at no other time.
+#[test]
+fn an_unknown_key_may_never_call() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    assert!(!core.phone_unknown_may_call());
+    core.arrive().expect("arrives");
+    set(&core, true, true);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    // A code for browsers is none for phones.
+    core.pairing_start().expect("starts");
+    assert!(!core.phone_unknown_may_call());
 }
 
 #[test]
