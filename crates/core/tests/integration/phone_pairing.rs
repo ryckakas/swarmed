@@ -460,6 +460,19 @@ fn a_phone_revoked_right_after_it_was_paired_is_a_revoked_one_at_once() {
     host.nobody_is_in("revoked", &[PHONE]);
 }
 
+/// The first pairing is known still when the second one is over.
+#[test]
+fn a_phone_refused_then_paired_and_then_revoked_is_a_revoked_one_at_once() {
+    let host = host();
+    host.no(&host.asking(&PHONE));
+    assert_eq!(host.caller(&PHONE), PhoneCaller::Asking);
+    assert!(host.yes(&host.asking(&PHONE)));
+    assert_eq!(host.caller(&PHONE), PhoneCaller::Paired);
+    let id = host.core.paired_devices().expect("lists")[0].id;
+    host.core.pairing_revoke(id).expect("revokes");
+    assert_eq!(host.caller(&PHONE), PhoneCaller::Revoked);
+}
+
 #[test]
 fn a_stranger_stays_unknown_while_a_code_waits() {
     let host = host();

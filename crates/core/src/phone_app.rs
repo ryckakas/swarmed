@@ -342,17 +342,18 @@ impl Store {
 
     /// Whose this key is `now`, under the host key with this hash.
     fn phone_caller(&self, key: &str, host_key_hash: &str, now: i64) -> Result<PhoneCaller> {
-        // One statement, so that no pairing or revoke comes between the answers. A phone that
-        // asked and was paired is on the list, or was revoked since and is to hear that.
+        // One statement, so that no pairing or revoke comes between the answers. A phone goes by
+        // the last pairing it was in: if that one paired it, it is on the list, or was revoked
+        // since and is to hear that.
         let sql = "SELECT CASE \
                    WHEN EXISTS (SELECT 1 FROM phone_apps \
                                 WHERE phone_key = ?1 AND host_key_hash = ?2) THEN 'paired' \
                    WHEN EXISTS (SELECT 1 FROM phone_pairings \
                                 WHERE code_key = ?1 AND host_key_hash = ?2 AND known_until > ?3) \
                                 THEN 'code' \
-                   WHEN EXISTS (SELECT 1 FROM phone_pairings \
-                                WHERE phone_key = ?1 AND host_key_hash = ?2 AND known_until > ?3 \
-                                AND ended IS NOT 'paired') THEN 'asking' \
+                   WHEN (SELECT ended IS NOT 'paired' FROM phone_pairings \
+                         WHERE phone_key = ?1 AND host_key_hash = ?2 AND known_until > ?3 \
+                         ORDER BY id DESC LIMIT 1) THEN 'asking' \
                    WHEN EXISTS (SELECT 1 FROM phone_apps_revoked \
                                 WHERE phone_key = ?1 AND host_key_hash = ?2) THEN 'revoked' \
                    END";
