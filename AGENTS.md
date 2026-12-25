@@ -32,6 +32,9 @@ only: it is not committed.
 
 ## Rules for every change
 
+- **Agents do the work; people oversee it.** A feature lets agents do what the work needs, or shows
+  people what runs, what waits and what changed. Swarmed is not an editor: what someone would edit
+  by hand goes to an agent, or to the editor they already use.
 - **Core first.** Logic goes into the core, tested there. The app, the command and the UI stay thin
   over it.
 - **The user's repository is the user's.** Swarmed writes nothing of its own into it, and commits,
