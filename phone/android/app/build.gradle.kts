@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.detekt)
 }
 
 val repository = rootProject.layout.projectDirectory.dir("../..")
@@ -15,11 +14,21 @@ val swarmedVersion: Provider<List<String>> =
             ?: throw GradleException("No version X.Y.Z under [workspace.package] in Cargo.toml.")
     }
 
-fun git(vararg arguments: String): Provider<String> =
-    providers
-        .exec { commandLine("git", "-C", repository.asFile.path, *arguments) }
-        .standardOutput.asText
-        .map(String::trim)
+/** What git answers. It fails with git's own words, since guessing would call any build a release. */
+fun git(vararg arguments: String): Provider<String> {
+    val run =
+        providers.exec {
+            commandLine("git", "-C", repository.asFile.path, *arguments)
+            isIgnoreExitValue = true
+        }
+    val said = run.standardError.asText
+    return run.result.zip(run.standardOutput.asText) { result, answer ->
+        if (result.exitValue != 0) {
+            throw GradleException("No version for the app, as git failed: ${said.get().trim()}")
+        }
+        answer.trim()
+    }
+}
 
 /** The version alone for a release, and with the commit for every build between two of them. */
 fun versionName(): Provider<String> {
@@ -34,7 +43,15 @@ fun versionName(): Provider<String> {
 /** Grows with each version, as Android asks: 0.4.40 is 4040, 1.2.3 is 1002003. */
 fun versionCode(): Provider<Int> =
     swarmedVersion.map { numbers ->
-        numbers.map(String::toInt).fold(0) { code, number -> code * 1_000 + number }
+        numbers.fold(0) { code, number ->
+            if (number.length > 3) {
+                throw GradleException(
+                    "Version ${numbers.joinToString(".")} has a number of 1000 or more, which the" +
+                        " phone app's version code has no room for.",
+                )
+            }
+            code * 1_000 + number.toInt()
+        }
     }
 
 android {
@@ -70,21 +87,6 @@ android {
         compose = true
     }
 
-    lint {
-        abortOnError = true
-        warningsAsErrors = true
-        checkTestSources = true
-        // They speak up on the day somebody else publishes a release, and so would fail a build in
-        // which nothing changed. Dependabot moves the versions, and the target moves by hand.
-        disable +=
-            setOf(
-                "AndroidGradlePluginVersion",
-                "GradleDependency",
-                "NewerVersionAvailable",
-                "OldTargetApi",
-            )
-    }
-
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -99,28 +101,6 @@ androidComponents {
             output.versionCode = versionCode()
         }
     }
-}
-
-kotlin {
-    compilerOptions {
-        allWarningsAsErrors = true
-    }
-}
-
-detekt {
-    buildUponDefaultConfig = true
-    config.setFrom(rootProject.file("config/detekt.yml"))
-    // The task named detekt reads without types. The app's code is read with them, by the tasks
-    // below, which leaves the build scripts to it.
-    source.setFrom(
-        rootProject.file("build.gradle.kts"),
-        rootProject.file("settings.gradle.kts"),
-        buildFile,
-    )
-}
-
-tasks.check {
-    dependsOn("detektMain", "detektTest")
 }
 
 val robolectricAndroid =

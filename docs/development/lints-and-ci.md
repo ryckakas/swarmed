@@ -21,9 +21,12 @@ The policy is in `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, `biome.json`
 ### Kotlin
 
 The phone app is held to the same bar. Its policy is in `phone/android/`: `.editorconfig` for
-ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexity, and the build
-scripts for Android's lint and the compiler. What they do not say:
+ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexity, and the root
+`build.gradle.kts` for Android's lint and the compiler. What they do not say:
 
+- **The root build holds every module to it**: an app, an Android library, a plain Kotlin module. So
+  a module's own script says nothing about it. A kind of module it does not know yet fails the
+  build.
 - **Every finding fails the build**, a warning of the compiler or of Android's lint too. As above:
   restructure the code instead of loosening a limit.
 - **A rule that is off says why**, beside the line that turns it off.
