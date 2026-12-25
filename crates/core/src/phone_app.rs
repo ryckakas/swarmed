@@ -25,8 +25,10 @@
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
 //!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
-//!   an entry and is locked under launchd and ssh. It is never logged, and its `Debug` shows
-//!   nothing. Whoever has it can pretend to be this host to its phones, and is let in nowhere.
+//!   an entry and is locked under launchd and ssh. A file that others can read, such as one put
+//!   back from a backup, is set back to the user alone as it is read, and not used if that fails.
+//!   The key is never logged, and its `Debug` shows nothing. Whoever has it can pretend to be
+//!   this host to its phones, and is let in nowhere.
 //! - **Made once, whole or not at all.** The key is written beside its place, flushed to the
 //!   disk, and moved there without ever replacing one that is there, so that of two Swarmeds
 //!   making it at once the second takes the first one's. It is made only when one is needed, as
@@ -51,6 +53,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -139,7 +142,8 @@ pub enum PhoneConnection {
 }
 
 /// The key in the file at `path`, or none if there is no file. Anything else that is there is an
-/// error, never none: none is what a new one is made for.
+/// error, never none: none is what a new one is made for. Only the user can read the file
+/// afterwards.
 fn host_key_read(path: &Path) -> Result<Option<PhoneHostKey>> {
     let unusable = |reason: String| Error::HostKeyUnusable {
         path: path.to_path_buf(),
@@ -152,7 +156,8 @@ fn host_key_read(path: &Path) -> Result<Option<PhoneHostKey>> {
     };
     // One byte more than a key has, so that a longer file is seen to be one.
     let mut held = Vec::with_capacity(KEY_BYTES + 1);
-    file.take(KEY_BYTES as u64 + 1)
+    (&file)
+        .take(KEY_BYTES as u64 + 1)
         .read_to_end(&mut held)
         .map_err(|error| unusable(format!("it cannot be read ({error})")))?;
     let key = <[u8; KEY_BYTES]>::try_from(held)
@@ -161,7 +166,24 @@ fn host_key_read(path: &Path) -> Result<Option<PhoneHostKey>> {
     if key == [0; KEY_BYTES] {
         return Err(unusable("it holds nothing but zeros".to_string()));
     }
+    users_alone(&file).map_err(|error| {
+        unusable(format!(
+            "others can read it, and that cannot be changed ({error})"
+        ))
+    })?;
     Ok(Some(PhoneHostKey(key)))
+}
+
+/// Takes from everyone but the user what the file's mode lets them do. On the open file, so that
+/// it is the one the key was read from.
+fn users_alone(file: &File) -> std::io::Result<()> {
+    let mut allowed = file.metadata()?.permissions();
+    let for_others = allowed.mode() & 0o077;
+    if for_others != 0 {
+        allowed.set_mode(0o600);
+        file.set_permissions(allowed)?;
+    }
+    Ok(())
 }
 
 /// Makes a key at `path`, whole or not at all, and never in place of one that is there: the key
@@ -473,8 +495,6 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
     fn unusable(read: Result<Option<PhoneHostKey>>) -> String {
@@ -500,6 +520,26 @@ mod tests {
         // Nothing is left beside it.
         let beside = std::fs::read_dir(dir.path().join("data")).expect("lists");
         assert_eq!(beside.count(), 1);
+    }
+
+    #[test]
+    fn a_key_that_others_can_read_is_the_users_alone_again_once_it_was_read() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("phone-host.key");
+        let key = host_key_made(&path).expect("makes one");
+        // The last is the user's alone already, and stays as the user set it.
+        for (put_back, after) in [
+            (0o644, 0o600),
+            (0o640, 0o600),
+            (0o604, 0o600),
+            (0o400, 0o400),
+        ] {
+            let allowed = std::fs::Permissions::from_mode(put_back);
+            std::fs::set_permissions(&path, allowed).expect("sets");
+            assert_eq!(host_key_read(&path).expect("reads"), Some(key.clone()));
+            let file = std::fs::metadata(&path).expect("is there");
+            assert_eq!(file.permissions().mode() & 0o777, after, "{put_back:o}");
+        }
     }
 
     #[test]
