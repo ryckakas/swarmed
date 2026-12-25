@@ -40,7 +40,9 @@
 //!   pairing starts; while the phone app is off, nothing looks. A code no relay was up for ends at
 //!   once.
 //! - **Off is off, also meanwhile.** With `remote_access` or `remote_phone` turned off, everything
-//!   closes at the next look, whether a code waits or a phone waits for the yes.
+//!   closes at the next look, whether a code waits or a phone waits for the yes. A yes pairs nobody
+//!   then, nor while no Swarmed keeps house: the phone it is for cannot be there. The pairing stays
+//!   as it is, so that the question can come again. A no counts always.
 //! - **What a phone calls itself is a stranger's text:** made one short line, without what is not
 //!   seen or turns the direction of text ([`shown_name`]), and never a reason to refuse the claim.
 //! - **This host's own name** is the computer's, told in pairing and nowhere else: a suggestion for
@@ -710,9 +712,9 @@ impl Core {
     }
 
     /// The user's answer to the phone that asks in pairing `id`: the one place that lets a phone
-    /// in. Gives the device a yes paired. None after a no, and after a yes that no longer counts:
-    /// no phone has asked with a number yet, or the pairing is over, which
-    /// [`Core::phone_pairing_look`] says more of.
+    /// in. Gives the device a yes paired. None after a no, and after a yes that does not count: no
+    /// phone has asked with a number yet, the pairing is over, or no Swarmed answers phones now,
+    /// which changes nothing of the pairing. [`Core::phone_pairing_look`] says which.
     ///
     /// Whoever calls it with a yes has it from the user, who compared the number on both sides.
     pub fn phone_pairing_answer(&self, id: i64, yes: bool) -> Result<Option<PairedDevice>> {
@@ -720,6 +722,9 @@ impl Core {
         if !yes {
             self.store()
                 .phone_pairing_over(id, End::Refused, now, &times)?;
+            return Ok(None);
+        }
+        if self.phone_unserved()?.is_some() {
             return Ok(None);
         }
         let Some(host) = self.phone_host_key()? else {

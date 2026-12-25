@@ -302,6 +302,48 @@ fn a_yes_after_the_end_pairs_nobody_and_the_phone_hears_which_end_it_was() {
     }
 }
 
+/// `host` once nobody answers phones any more, for the reason `why`.
+fn unserved(host: Host, why: PhoneUnserved) -> Host {
+    match why {
+        PhoneUnserved::RemoteAccessOff => set(&host.core, false, true),
+        PhoneUnserved::PhoneAppOff => set(&host.core, true, false),
+        PhoneUnserved::NoHouse => {
+            let Host { fx, core } = host;
+            drop(core);
+            let core = core_on(&fx);
+            return Host { fx, core };
+        }
+    }
+    host
+}
+
+#[test]
+fn while_nobody_answers_phones_a_yes_pairs_nobody_and_can_be_said_again_and_a_no_counts() {
+    use PhoneUnserved::{NoHouse, PhoneAppOff, RemoteAccessOff};
+    for why in [RemoteAccessOff, PhoneAppOff, NoHouse] {
+        let host = host();
+        let pairing = host.asking(&PHONE);
+        let asked = host.look(&pairing);
+        let host = unserved(host, why);
+        assert!(!host.yes(&pairing), "{why:?}");
+        host.nobody_is_in(&format!("{why:?}"), &[PHONE]);
+        assert_eq!(host.look(&pairing), Stage::NotServed(why));
+
+        set(&host.core, true, true);
+        if why == NoHouse {
+            host.core.arrive().expect("arrives");
+        }
+        assert_eq!(host.look(&pairing), asked, "{why:?}");
+        assert!(host.yes(&pairing), "{why:?}");
+
+        let host = self::host();
+        let pairing = host.asking(&PHONE);
+        let host = unserved(host, why);
+        host.no(&pairing);
+        assert_eq!(host.look(&pairing), Stage::Refused, "{why:?}");
+    }
+}
+
 #[test]
 fn a_yes_under_another_host_key_pairs_nobody() {
     let host = host();
