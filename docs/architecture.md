@@ -208,6 +208,18 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
   embeds it and again at each read. The server reads it once, as it starts listening
   (`Assets::fingerprint`), and `GET /api` says it as `ui`.
+- **Compressed when the request takes it** (`compress.rs`). The UI's files and the answers to
+  calls, refusals among them, go in gzip to a request whose `Accept-Encoding` takes it, from 1 KB
+  on and only of a type that shrinks: text, JSON, SVG and WebAssembly, not fonts or pictures,
+  which are compressed already. Any other request gets the same bytes plain, and either says
+  `Vary: Accept-Encoding`. The event stream is never compressed, since its lines are small and
+  have to leave at once; neither is `GET /api`, which is asked for once a link, `POST /api/pair`,
+  whose answer holds the token, or the views port. What stays on the Mac is blanked before an
+  answer is compressed. Answers are compressed as they are sent; a file of the UI once, and its
+  copy is kept in memory for exactly the bytes it was made from, by their SHA-256, since the app
+  gives another `index.html` at every read. At most 64 paths have a copy, and one more starts
+  them over: the app answers any path it does not have with its root page, to anyone who reaches
+  the server.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.
