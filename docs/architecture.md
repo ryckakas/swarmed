@@ -10,7 +10,10 @@ crates/
 ├── core/       swarmed-core: projects, tasks, worktrees, agents, sessions, the store; no UI
 ├── cli/        swarmed: the command, a thin front end over the core
 ├── app/        swarmed-app: the desktop app, a Tauri shell over the core
-├── serve/      swarmed-serve: the HTTP server for paired browsers, published for the command
+├── protocol/   swarmed-protocol: what a host and its phone app say to each other, published too
+├── phone/      swarmed-phone: the phone app's side of reaching a host, never published
+├── serve/      swarmed-serve: the server for paired browsers and the phone app's way in, published
+│               for the command
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
 ```
@@ -54,6 +57,9 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
   clients more each talk to one program of the task's own on `127.0.0.1`, written by hand for
   it: WebSocket to the task's Chrome (`browser/ws.rs`), and the gRPC of a task's Android
   emulator, HTTP/2 over the `h2` crate, for the Device pane (`devices/pane/link.rs`).
+- **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
+  both connects out and listens on every interface. It is open only while the user turned it on
+  and a phone is paired: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers.
@@ -216,6 +222,25 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.
+
+## The phone app
+
+The phone app is not released, and its way in is off and shown nowhere until it is turned on by
+hand. It is a second way into the same core, beside the server for browsers and independent of it:
+`follow_remote` runs both, each with a problem of its own, so that a port another program holds
+stops no phone and a missing relay no browser.
+
+| Part | Does |
+| --- | --- |
+| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key and the paired phones |
+| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, meets who calls, keeps the phones that got in and cuts off a revoked one |
+| `swarmed-protocol` | the first messages and the protocol numbers, for both sides. Knows nothing of iroh |
+| `swarmed-phone` | the phone's side. The server's tests dial the real server with it |
+
+A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
+the endpoint connects to and listens on, and what iroh does by default that is turned off, is told
+to users in [SECURITY.md](../SECURITY.md#the-phone-app-not-released); the reasons are in the module
+comments.
 
 ## Math in replies
 
