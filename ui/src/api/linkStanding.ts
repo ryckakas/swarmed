@@ -44,9 +44,10 @@ export const LIMITS: LinkLimits = {
 
 /**
  * The commands that go through while the link is down, by name: they change nothing, or only what
- * this very window is shown and at which size, so that one answered late does no harm. Any other
- * counts as a change, one the Mac serves later too. Whether the Mac runs a command in order says
- * nothing of this: `session_send` it does not, and `roles` it does.
+ * this very window is shown and at which size, so that one answered late does no harm. The one
+ * exception is `browser_show` (below). Any other command counts as a change, one the Mac serves
+ * later too. Whether the Mac runs a command in order says nothing of this: `session_send` it does
+ * not, and `roles` it does.
  */
 const HARMLESS: ReadonlySet<string> = new Set([
     "overview",
@@ -87,8 +88,12 @@ const HARMLESS: ReadonlySet<string> = new Set([
     // What a frame of this window loads.
     "view_put",
     "app_put",
-    // Asked as the page comes back into view, while the link is being looked at: a pane refused
-    // then would say that it failed.
+    // Asked as the page comes back into view, while the link is being looked at. A Browser pane
+    // refused then says that it failed, and does not show itself again over the new link.
+    //
+    // `browser_show` also starts the task's Chrome where it does not run, so one that arrives late
+    // can start it then. That is accepted: only a pane on screen asks, which has it started as it
+    // opens anyway, and one nobody uses is stopped again, unless it has a window of its own.
     "browser_show",
     "browser_hide",
     "device_show",

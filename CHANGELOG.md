@@ -54,9 +54,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
-- **A paired browser that lost its link for a moment keeps what it shows.** Its open conversation
-  went blank until it was read again, and one failed read could put an error in place of the whole
-  window.
+- **One failed read of your projects no longer takes the open conversation off the screen.** In the
+  app as in a paired browser, an error stood in its place until they could be read again. It is now
+  a line above what you have open, which stays.
 - **A task's Android emulator no longer moves to another port although its own was free.** It
   could happen when Swarmed started another program at the moment it looked at the port. The
   emulator then came up under another serial than the one it had.
