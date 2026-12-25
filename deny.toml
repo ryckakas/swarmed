@@ -107,6 +107,8 @@ skip = [
     { crate = "lru@0.18", reason = "iroh's DNS resolver; iroh-relay takes 0.19" },
     { crate = "rand@0.8", reason = "oauth2, through rmcp's sign-in; iroh takes 0.10" },
 ]
+# The loggers are a second guard: a release build has no log call left in it (`log` and `tracing` in
+# `Cargo.toml`), which holds for a logger that is not named here too. A development build has them.
 deny = [
     { crate = "portmapper", reason = "it asks the router to open a port, which Swarmed never does" },
     { crate = "tracing-subscriber", wrappers = [

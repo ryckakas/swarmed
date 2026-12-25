@@ -17,8 +17,8 @@
 //!   is "try again".
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery
 //!   there, and packets to the host's own addresses. `endpoint.rs` turns off the rest of what
-//!   iroh does by itself. Nothing here logs, no error carries an address or a key, and `Debug`
-//!   shows neither.
+//!   iroh does by itself. Nothing here logs, and a release build has iroh's own logging compiled
+//!   out. No error carries an address or a key, and `Debug` shows neither.
 //! - **Everything has a time limit** (`Limits`), since a host that is asleep answers nothing.
 //! - **No type of iroh's is public,** and every type owns what it holds: the app calls this from
 //!   Kotlin.

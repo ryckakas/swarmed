@@ -5982,10 +5982,12 @@ name = "swarmed-phone"
 version = "0.4.40"
 dependencies = [
  "iroh",
+ "log",
  "swarmed-protocol",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
+ "tracing",
 ]
 
 [[package]]
