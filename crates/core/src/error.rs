@@ -792,8 +792,8 @@ pub enum Error {
     /// or is not a key. Never a reason to make another, which would unpair every phone.
     #[error(
         "the host key of the phone app, {}, cannot be used: {reason}. Until it is, no paired phone \
-         gets in. Put it back from a backup, or delete it while no Swarmed runs: a new one is \
-         then made, and every phone has to be paired again",
+         gets in. Put it back from a backup, or delete it: a new one is then made, and every phone \
+         has to be paired again",
         .path.display()
     )]
     HostKeyUnusable {
