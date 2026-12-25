@@ -14,10 +14,13 @@ use crate::common::{Fixture, fixture};
 
 type Key = [u8; KEY_BYTES];
 
-/// The keys of three phones, made up.
+/// The keys of phones that are not paired, made up.
 const PHONE: Key = [1; KEY_BYTES];
 const TABLET: Key = [2; KEY_BYTES];
 const STRANGER: Key = [9; KEY_BYTES];
+
+/// The key of a phone that is paired before a pairing starts.
+const FOLD: Key = [3; KEY_BYTES];
 
 /// How long a pairing stays open at most that nobody looks at.
 const LEASE: i64 = 30;
@@ -231,6 +234,8 @@ fn a_yes_pairs_the_phone_that_asks_and_no_other() {
     assert_eq!(host.call(&PHONE), Word::Paired);
     assert!(host.gets_in(&PHONE));
     assert!(!host.gets_in(&code_key(&pairing)));
+    // It scans the same code once more, and is in as it calls again.
+    assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
 
     // Said again, it pairs nobody else, and a no takes nothing back.
     assert!(!host.yes(&pairing));
@@ -465,22 +470,29 @@ fn a_phone_that_comes_to_a_code_just_as_another_uses_it_up_hears_that_it_was_use
 #[test]
 fn a_claim_that_changes_nothing_waits_for_nobody_who_writes() {
     let host = host();
-    let known = [3; KEY_BYTES];
-    host.core.phone_app_add("Fold", &known).expect("pairs");
+    host.core.phone_app_add("Fold", &FOLD).expect("pairs");
     let earlier = host.waiting();
     let pairing = host.waiting();
+    // Each would be an error if it had to write too.
+    let while_another_writes = |claims: &[(&PhonePairing, Key, Word)]| {
+        let mut other = host.db();
+        let writing = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate);
+        let _writing = writing.expect("writes alone");
+        for (pairing, key, word) in claims {
+            assert_eq!(host.claim(pairing, key), *word);
+        }
+    };
+    while_another_writes(&[
+        (&pairing, FOLD, Word::CallAgain),
+        (&pairing, code_key(&pairing), Word::TryAgain),
+        (&earlier, TABLET, Word::Ended),
+    ]);
     assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
-    let mut other = host.db();
-    let writing = other.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate);
-    let writing = writing.expect("writes alone");
-    // Each would be an error by now if it had to write too.
-    assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
-    assert_eq!(host.claim(&pairing, &TABLET), Word::Used);
-    assert_eq!(host.claim(&pairing, &code_key(&pairing)), Word::TryAgain);
-    assert_eq!(host.claim(&earlier, &TABLET), Word::Ended);
-    let word = host.claim(&pairing, &known);
-    assert!(matches!(word, Word::Known { .. }), "{word:?}");
-    writing.rollback().expect("ends");
+    while_another_writes(&[
+        (&pairing, PHONE, Word::CallAgain),
+        (&pairing, TABLET, Word::Used),
+        (&pairing, FOLD, Word::Used),
+    ]);
 }
 
 #[test]
@@ -509,16 +521,12 @@ fn a_phone_that_calls_twice_at_once_has_one_number() {
 #[test]
 fn a_phone_that_is_paired_already_changes_nothing() {
     let host = host();
-    let paired = host.core.phone_app_add("Fold", &PHONE).expect("pairs");
+    let paired = host.core.phone_app_add("Fold", &FOLD).expect("pairs");
     let pairing = host.waiting();
     let before = host.look(&pairing);
-    let word = host.claim(&pairing, &PHONE);
-    assert!(
-        matches!(&word, Word::Known { host } if !host.is_empty()),
-        "{word:?}"
-    );
+    assert_eq!(host.claim(&pairing, &FOLD), Word::CallAgain);
     assert_eq!(host.look(&pairing), before);
-    assert_eq!(host.caller(&PHONE), PhoneCaller::Paired);
+    assert_eq!(host.caller(&FOLD), PhoneCaller::Paired);
     let devices = host.core.paired_devices().expect("lists");
     assert_eq!(
         (devices[0].id, devices[0].name.as_str()),
@@ -526,6 +534,37 @@ fn a_phone_that_is_paired_already_changes_nothing() {
     );
     // The code is there for another still.
     assert_eq!(host.claim(&pairing, &TABLET), Word::CallAgain);
+}
+
+/// A claim proves nothing of the key it names, so whoever has the code can name any.
+#[test]
+fn whoever_names_the_key_of_a_paired_phone_hears_what_a_key_nobody_knows_would() {
+    let same = |host: &Host, pairing: &PhonePairing, what: &str| {
+        let heard = host.claim(pairing, &FOLD);
+        assert_eq!(heard, host.claim(pairing, &STRANGER), "{what}");
+        heard
+    };
+    for (what, ending, _, word) in endings() {
+        let begun: [(Waiting, Word); 2] = [
+            (Host::waiting, word),
+            (|host| host.asking(&PHONE), Word::Used),
+        ];
+        for (begin, hears) in begun {
+            let host = host();
+            host.core.phone_app_add("Fold", &FOLD).expect("pairs");
+            let pairing = begin(&host);
+            ending(&host, &pairing);
+            assert_eq!(same(&host, &pairing, what), hears, "{what}");
+            host.pass(121);
+            assert_eq!(same(&host, &pairing, "forgotten"), Word::Ended, "{what}");
+        }
+    }
+    let host = host();
+    host.core.phone_app_add("Fold", &FOLD).expect("pairs");
+    let pairing = host.asking(&PHONE);
+    assert_eq!(same(&host, &pairing, "it was used"), Word::Used);
+    assert!(host.yes(&pairing));
+    assert_eq!(same(&host, &pairing, "a yes"), Word::Used);
 }
 
 #[test]

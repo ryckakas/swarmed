@@ -15,7 +15,7 @@ use tokio::time::timeout;
 
 use super::phone_world::{
     PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, limited, no_checks,
-    opened, phone, raw, relay, through, until, until_told, world, world_with,
+    opened, phone, raw, reached_soon, relay, through, until, until_told, world, world_with,
 };
 use crate::phone::Limits;
 
@@ -584,16 +584,39 @@ async fn a_known_phone_is_in_with_no_question_and_uses_no_code_up() {
     };
     assert_eq!(link.has_ended(), None);
     assert!(pairs.waits());
-
-    // Also when it claims the code all the same.
-    let mut claiming = pairs.called(pairs.shown.key()).await;
-    claiming.claims("New name", &key).await;
-    let word = claiming.word().await;
-    assert!(matches!(word, PairingWord::Known { .. }), "{word:?}");
-    assert!(pairs.waits());
     let devices = pairs.host.core.paired_devices().expect("lists");
     assert_eq!(devices.len(), 1);
     assert_eq!((devices[0].id, devices[0].name.as_str()), (id, "Phone"));
+}
+
+/// It takes the refusal for that of a host that does not know it, and claims the code as a new
+/// phone would.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_known_phone_that_found_no_room_claims_the_code_and_is_in_with_no_question() {
+    let key = PhoneKey::generate();
+    let host = world();
+    host.pair(&key);
+    let one_place = Limits {
+        shared: 1,
+        named: 0,
+        refused: Duration::ZERO,
+        ..no_end()
+    };
+    let pairs = Pairs::on(host, one_place).await;
+    let app = phone(&key);
+    let at = pairs.host.host(&[&pairs.relay.url]);
+    let mut claiming = pairs.called(pairs.shown.key()).await;
+    assert_eq!(app.reach(&at).await.err(), Some(REFUSED));
+
+    claiming.claims("New name", &key).await;
+    assert_eq!(claiming.word().await, PairingWord::CallAgain);
+    // The claim holds the one place for a moment still.
+    let link = reached_soon(&app, &at).await;
+    assert_eq!(link.has_ended(), None);
+    assert!(pairs.waits());
+    let devices = pairs.host.core.paired_devices().expect("lists");
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].name, "Phone");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -31,9 +31,13 @@
 //!   neither.
 //! - **One at a time** for each data directory: a new pairing ends the one before.
 //! - **The claim is one transaction.** The same phone claiming again, since it lost the answer, gets
-//!   the same one. Another phone hears that the code was used. A phone that is paired already is told
-//!   so and changes nothing. Only the claim that uses the code up writes: whoever has the code can
-//!   claim as often as they like, and must not hold up what others write.
+//!   the same one. Another phone hears that the code was used. Only the claim that uses the code up
+//!   writes: whoever has the code can claim as often as they like, and must not hold up what others
+//!   write.
+//! - **No claim hears that a phone is paired.** The key it names is not proven, so whoever has the
+//!   code could ask for any. A phone that is in already, and claims while the code waits, hears only
+//!   that it is to call again, and the code stays for another: called with its own key, it is let
+//!   in. At any other time it hears what a phone nobody knows would.
 //! - **Known for two minutes after its end** ([`PhonePairingTimes::known`]), and the way in stays
 //!   open that long, so that a phone can hear why it was not paired, also where no other phone is.
 //!   That is for the code's key and the phone that claimed it alone. Then the row goes, the phone's
@@ -46,8 +50,8 @@
 //!   as it is, so that the question can come again. A no counts always.
 //! - **What a phone calls itself is a stranger's text:** made one short line, without what is not
 //!   seen or turns the direction of text ([`shown_name`]), and never a reason to refuse the claim.
-//! - **This host's own name** is the computer's, told in pairing and nowhere else: a suggestion for
-//!   what the app calls it.
+//! - **This host's own name** is the computer's, told with the number and nowhere else: a suggestion
+//!   for what the app calls it.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and nothing of
 //!   it is logged.
 
@@ -415,16 +419,17 @@ fn claimed_on(on: &Connection, claim: &Claiming<'_>, now: i64) -> Result<Claimed
     let Some(held) = held_by(on, which, known)? else {
         return Ok(Claimed::Hears(PairingWord::Ended));
     };
-    if phone_app_by_key_on(on, claim.phone_key, claim.host_key_hash)?.is_some() {
-        let host = held.host_name;
-        return Ok(Claimed::Hears(PairingWord::Known { host }));
-    }
+    let paired = phone_app_by_key_on(on, claim.phone_key, claim.host_key_hash)?.is_some();
     let by_this_phone = held.phone.as_ref().map(|by| by.key == claim.phone_key);
     Ok(Claimed::Hears(match (held.end(now), by_this_phone) {
         // Everyone who saw the code has this key, so it is nobody's own.
         _ if claim.phone_key == claim.code_key => PairingWord::TryAgain,
-        // The latter was paired by it once, and revoked since.
-        (_, Some(false)) | (Some(End::Paired), _) => PairingWord::Used,
+        (_, Some(false)) => PairingWord::Used,
+        // It is let in as it calls again. While the code waits, that leaves it for another. After
+        // that only the phone hears this which the code has paired.
+        (None | Some(End::Paired), _) if paired => PairingWord::CallAgain,
+        // Revoked since.
+        (Some(End::Paired), _) => PairingWord::Used,
         (Some(end), _) => end.word(),
         (None, Some(true)) => PairingWord::CallAgain,
         (None, None) => return Ok(Claimed::UsesUp(held.id)),
