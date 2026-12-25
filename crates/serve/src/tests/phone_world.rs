@@ -20,7 +20,7 @@ use iroh::{
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{Core, Paths, PhoneConnection};
 use swarmed_phone::{Host, Link, Phone, PhoneKey};
-use swarmed_protocol::CloseCode;
+use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -301,6 +301,26 @@ pub(super) async fn behind(valve: &Valve, relay: &Relay, key: SecretKey) -> Endp
     caller
 }
 
+/// Has `caller`, whose key is a paired phone's, call the host and answer its welcome, as the app
+/// does: for what the app does not show of its connection.
+pub(super) async fn welcomed(caller: &Endpoint, host: EndpointAddr) -> Connection {
+    let through = async {
+        let connection = caller.connect(host, ALPN).await.expect("connects");
+        let (mut to_host, mut from_host) = connection.accept_bi().await.expect("a first word");
+        let word = from_host.read_to_end(frame::FIRST_MESSAGE).await;
+        assert!(word.expect("reads").len() > frame::PREFIX);
+        let answer = Answer::to(SPOKEN, "0.1.0 (tests)").framed();
+        to_host
+            .write_all(&answer.expect("fits"))
+            .await
+            .expect("says");
+        to_host.finish().expect("says all");
+        connection
+    };
+    let through = timeout(PATIENCE, through).await;
+    through.expect("in time")
+}
+
 /// The code the host closed `connection` with.
 pub(super) async fn closed_with(connection: &Connection) -> CloseCode {
     let closed = timeout(PATIENCE, connection.closed()).await;
@@ -325,19 +345,22 @@ pub(super) fn through(relay: &Relay, id: iroh::EndpointId) -> EndpointAddr {
     EndpointAddr::new(id).with_relay_url(relay.url.clone())
 }
 
-/// A UDP port nobody has now, below those a system hands out by itself, so that no other test is
-/// given it meanwhile.
+/// A port nobody has now, over UDP and over TCP, and the next one over TCP too: the server for
+/// browsers takes two in a row. Below those a system hands out by itself, so that no other test is
+/// given one of them meanwhile.
 pub(super) fn free_port() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     let first = 20_000 + u16::try_from(std::process::id() % 8_000).expect("a small number");
+    let over_tcp = |port: u16| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok();
     loop {
-        let port = first + NEXT.fetch_add(1, Ordering::Relaxed);
-        if port_is_free(port) {
+        let port = first + NEXT.fetch_add(2, Ordering::Relaxed);
+        if port_is_free(port) && over_tcp(port) && over_tcp(port + 1) {
             return port;
         }
     }
 }
 
+/// Whether nobody has `port` over UDP.
 pub(super) fn port_is_free(port: u16) -> bool {
     std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }

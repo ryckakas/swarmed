@@ -11,7 +11,7 @@ use tokio::time::timeout;
 
 use super::phone_world::{
     PATIENCE, Relay, UI, World, closed_with, core_on, limited, no_checks, opened, phone, raw,
-    reached_soon, relay, through, until, ways, world,
+    reached_soon, relay, through, until, ways, welcomed, world,
 };
 use crate::phone::Limits;
 
@@ -261,16 +261,17 @@ async fn a_phone_with_too_many_connections_loses_its_oldest() {
         ..no_checks()
     };
     let _up = host.up(limited(&relay.map, limits)).await;
-    let at = host.host(&[&relay.url]);
-    let app = phone(&key);
-    let mut links = Vec::new();
+    // The app has one connection at a time, so this is a caller of the tests' own, and one that
+    // calls through the relay alone: a direct path would take its next call away from there.
+    let caller = raw(SecretKey::from_bytes(&key.to_bytes()), Some(&relay.map));
+    let caller = opened(caller.clear_ip_transports()).await;
+    let mut connections = Vec::new();
     for _ in 0..3 {
-        links.push(app.reach(&at).await.expect("gets in"));
+        connections.push(welcomed(&caller, through(&relay, host.id())).await);
     }
-    let ended = timeout(PATIENCE, links[0].ended()).await;
-    assert_eq!(ended.expect("is cut off"), Ended::ByHost);
-    assert_eq!(links[1].has_ended(), None);
-    assert_eq!(links[2].has_ended(), None);
+    assert_eq!(closed_with(&connections[0]).await, CloseCode::Done);
+    assert_eq!(connections[1].close_reason(), None);
+    assert_eq!(connections[2].close_reason(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
