@@ -29,10 +29,13 @@
 //!   longer served, or once the server stops.
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
-//!   `GET /api` lists what is served, the views port as `views` and the largest body a call
-//!   may have as `max_body_bytes`, the one place that limit is told; `POST /api/call/<command>`
-//!   runs one (`table.rs`); and `GET /api/events` streams the events as lines of JSON
-//!   (`events.rs`).
+//!   `GET /api` lists what is served, the views port as `views`, the largest body a call may
+//!   have as `max_body_bytes`, the one place that limit is told, and the fingerprint of the
+//!   UI's files as `ui`; `POST /api/call/<command>` runs one (`table.rs`); and
+//!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
+//! - **An open page knows when its host has a newer UI** (#846): a page stays open for days
+//!   while Swarmed updates, so it compares the `ui` it was first told with the one it is told
+//!   at each new link to the events. [`Assets::fingerprint`] says where the value comes from.
 //! - **Agents' HTML on a port of its own** (`views.rs`): the next after the UI's
 //!   (`remote_views_port`), on the same addresses, both listened on or neither. `GET /<id>`
 //!   there is a view or an MCP app that `view_put` or `app_put` handed out under that random
@@ -80,12 +83,33 @@ use crate::server::Listening;
 /// How often the server looks at whether it should serve, and where.
 pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 
+/// The file of the UI that holds its fingerprint, written by `vite.config.ts`.
+const FINGERPRINT: &str = "fingerprint.txt";
+
 /// The UI's files, served to the browser: the app's own, as its webview is, or the copy
 /// `swarmed serve` carries, built into the command from `ui/dist`.
 pub trait Assets: Send + Sync {
     /// The file at `path`, without its leading `/` (`index.html` for the root), with its MIME
-    /// type; none for a path that has no file.
+    /// type; none for a path that has no file. The app answers such a path with its root page.
     fn get(&self, path: &str) -> Option<(Vec<u8>, String)>;
+
+    /// The fingerprint of these files, or none when they came without one.
+    ///
+    /// A SHA-256 over every file's name and content, as 64 lowercase hex characters: the same
+    /// for the same `ui/dist` in the app and in `swarmed serve`, and another once any file of it
+    /// changed. The build works it out (`ui/src/fingerprint.ts`) and leaves it beside the files,
+    /// since the files as [`Assets::get`] returns them cannot tell: Tauri rewrites the root page
+    /// as it embeds it and puts new nonces into it at every read, so the app would never agree
+    /// with `swarmed serve`, nor with itself.
+    ///
+    /// Anything else in that file's place is none: a build without the UI has no such file, and
+    /// the app then answers with its root page.
+    fn fingerprint(&self) -> Option<String> {
+        let (bytes, _) = self.get(FINGERPRINT)?;
+        let said = String::from_utf8(bytes).ok()?;
+        let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        (said.len() == 64 && said.bytes().all(hex)).then_some(said)
+    }
 }
 
 /// What the server should serve, as last looked at, while it should.

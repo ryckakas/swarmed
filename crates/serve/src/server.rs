@@ -27,6 +27,9 @@
 //!   stream open (`events.rs`), so that each browser reads what is served again. A change to
 //!   off hides every task's browser and emulator a device showed, and so does the server
 //!   stopping (`watched.rs`).
+//! - **Which UI it serves** is read once, as it starts listening ([`Assets::fingerprint`]), and
+//!   said by `GET /api` as `ui`: the files are part of the program, so they stay the same for as
+//!   long as it runs, and a newer UI comes with a new server.
 //! - **What each device shows** (`watched.rs`): a `browser_show` or `device_show` is noted for
 //!   the device that called it as it is asked, so that the first pictures reach it, and kept
 //!   once it succeeded; its `browser_hide` or `device_hide` forgets it. Its event streams carry
@@ -122,6 +125,8 @@ pub(crate) type Hooks = broadcast::Sender<HookLine>;
 pub(crate) struct Server {
     core: Weak<Core>,
     assets: Arc<dyn Assets>,
+    /// The fingerprint of `assets`, as read when the server started listening.
+    ui: Option<String>,
     /// The `Host` values a request to the UI's port may carry (`guard.rs`).
     hosts: Vec<String>,
     /// The views port's side, and the documents handed out for it.
@@ -195,6 +200,7 @@ impl Listening {
         let watched = Arc::new(Watched::default());
         let server = Arc::new(Server {
             core: Weak::clone(core),
+            ui: assets.fingerprint(),
             assets,
             hosts: guard::hosts(&bound),
             views: Views::new(&views_bound, ui_port),
@@ -470,9 +476,7 @@ impl Server {
             return refusal(StatusCode::UNAUTHORIZED, said);
         };
         match (&asked.method, path) {
-            (&Method::GET, "/api") => {
-                json_answer(StatusCode::OK, &listing(self.views.port(), self.shells()))
-            }
+            (&Method::GET, "/api") => json_answer(StatusCode::OK, &self.listing()),
             (&Method::GET, "/api/events") => {
                 let open = self.watched.opened(&self.core, paired.device);
                 let shell = self.shell.clone();
@@ -490,6 +494,26 @@ impl Server {
     /// served now (`remote_shell`).
     fn shells(&self) -> bool {
         *self.shell.borrow()
+    }
+
+    /// What `GET /api` says: the version, each command served with whether it runs in order,
+    /// those of terminals and the tasks' browsers and emulators only while they are served
+    /// (`remote_shell`), the port agents' views are served at, `views`, and the largest body a
+    /// call may have, `max_body_bytes`, so that the window refuses a larger one in words before
+    /// it sends it: a body said to be longer is refused unread, and the browser may lose that
+    /// answer. `ui` is the fingerprint of the UI's files, `null` without one, by which a page
+    /// still open from before an update knows it is an old one.
+    fn listing(&self) -> Value {
+        let commands: Vec<Value> = table::offered(self.shells())
+            .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
+            .collect();
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "commands": commands,
+            "views": self.views.port(),
+            "max_body_bytes": MAX_BODY_BYTES,
+            "ui": self.ui,
+        })
     }
 
     /// Before `device`'s call on a pane runs: a hide forgets the pane, so that the device's
@@ -634,23 +658,6 @@ async fn paired(core: &Arc<Core>, asked: &Parts) -> Option<Paired> {
     let device = tokio::task::spawn_blocking(move || core.paired_device(&checked)).await;
     let device = device.ok().flatten()?.id;
     Some(Paired { token, device })
-}
-
-/// What `GET /api` says: the version, each command served with whether it runs in order, those
-/// of terminals and the tasks' browsers and emulators only while `shell` says they are served
-/// (`remote_shell`), the port agents' views are served at, `views`, and the largest body a
-/// call may have, `max_body_bytes`, so that the window refuses a larger one in words before it
-/// sends it: a body said to be longer is refused unread, and the browser may lose that answer.
-fn listing(views: u16, shell: bool) -> Value {
-    let commands: Vec<Value> = table::offered(shell)
-        .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
-        .collect();
-    json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "commands": commands,
-        "views": views,
-        "max_body_bytes": MAX_BODY_BYTES,
-    })
 }
 
 /// Whether a body that says it is `length` bytes long is longer than `limit`.
