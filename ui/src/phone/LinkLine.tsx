@@ -1,3 +1,4 @@
+import { TryAgain } from "../components/TryAgain";
 import { useStore } from "../store";
 import { awaySaid, type Line } from "./linkSaid";
 
@@ -9,7 +10,6 @@ import { awaySaid, type Line } from "./linkSaid";
 export function LinkLine({ line: { says, last } }: { line: Line }) {
     const link = useStore((state) => state.link);
     const retryLink = useStore((state) => state.retryLink);
-    const trying = !link.up && link.trying;
     return (
         <div className="phone-link" data-says={says}>
             {/* There from the start, so that a screen reader tells what comes into it. */}
@@ -20,17 +20,7 @@ export function LinkLine({ line: { says, last } }: { line: Line }) {
                     <p className="phone-link-back">The Mac answers again.</p>
                 )}
             </div>
-            {last !== null && (
-                <button
-                    type="button"
-                    className="button phone-link-try"
-                    data-trying={trying}
-                    onClick={retryLink}
-                >
-                    <span>Try again</span>
-                    <span>Trying…</span>
-                </button>
-            )}
+            {last !== null && <TryAgain trying={!link.up && link.trying} onTry={retryLink} />}
         </div>
     );
 }

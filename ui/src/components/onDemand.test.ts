@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LINK_UP, type LinkStanding } from "../api/client";
+import { useStore } from "../store";
+import { OnDemand } from "./onDemand";
 
 // The UI's sources as text. Vite leaves the file globbing out of what it globs, so this file's
 // fixtures, written in the very spellings it must catch, are not read as sources.
@@ -47,5 +50,130 @@ describe("a part loaded on demand", () => {
                 "../fine.ts": 'import { lazy } from "./other";\nimport { useState } from "react";',
             }),
         ).toEqual(["./A.tsx", "./B.tsx", "./C.tsx", "./D.tsx", "../e.ts", "../f.ts"]);
+    });
+});
+
+const DOWN: LinkStanding = { up: false, kind: "offline", since: 0, trying: false };
+
+/** Code whose every load is ended by the test, in its order. */
+function code() {
+    const loads: { done(code: string): void; fail(error: Error): void }[] = [];
+    const load = () =>
+        new Promise<string>((done, fail) => {
+            loads.push({ done, fail });
+        });
+    const piece = new OnDemand(load);
+    return {
+        piece,
+        loads,
+        /** Ends the load under way, and waits for what comes of it. */
+        end: async (how: "loaded" | "failed") => {
+            const under = loads.at(-1);
+            if (how === "loaded") {
+                under?.done("code");
+            } else {
+                under?.fail(new Error("404"));
+            }
+            await settled();
+        },
+    };
+}
+
+/** Lets all that waits for nothing but its turn have it. */
+const settled = () => new Promise((done) => setTimeout(done));
+
+const stands = async (link: LinkStanding) => {
+    useStore.setState({ link });
+    await settled();
+};
+
+describe("code loaded on demand", () => {
+    beforeEach(() => stands(LINK_UP));
+    afterEach(() => stands(LINK_UP));
+
+    it("is loaded once for all who ask, and stays", async () => {
+        const { piece, loads, end } = code();
+        void piece.tryNow();
+        const asked = piece.tryNow();
+        await settled();
+        expect(piece.read()).toEqual({ code: null, missing: false, trying: true });
+        await end("loaded");
+        await asked;
+        await piece.tryNow();
+        expect(piece.read()).toEqual({ code: "code", missing: false, trying: false });
+        expect(loads).toHaveLength(1);
+    });
+
+    it("stays missing while it is tried again, until it is loaded", async () => {
+        const { piece, end } = code();
+        const said: string[] = [];
+        const stop = piece.follow(() => {
+            const { missing, trying } = piece.read();
+            said.push(`${missing ? "missing" : "held"}${trying ? ", trying" : ""}`);
+        });
+        for (const how of ["failed", "failed", "loaded"] as const) {
+            void piece.tryNow();
+            await settled();
+            await end(how);
+        }
+        stop();
+        expect(said).toEqual([
+            "held, trying",
+            "missing",
+            "missing, trying",
+            "missing",
+            "missing, trying",
+            "held",
+        ]);
+    });
+
+    it("is tried once each time the link comes up, while someone shows that it is missing", async () => {
+        const { piece, loads, end } = code();
+        void piece.tryNow();
+        await settled();
+        await end("failed");
+        const stops = [piece.follow(() => undefined), piece.follow(() => undefined)];
+        await stands(DOWN);
+        expect(loads).toHaveLength(1);
+        await stands(LINK_UP);
+        expect(loads).toHaveLength(2);
+        await end("failed");
+        expect(loads).toHaveLength(2);
+        stops[0]?.();
+        await stands(DOWN);
+        await stands(LINK_UP);
+        expect(loads).toHaveLength(3);
+        await end("failed");
+        stops[1]?.();
+        await stands(DOWN);
+        await stands(LINK_UP);
+        expect(loads).toHaveLength(3);
+    });
+
+    it("is tried once more when the link came up during a try that then failed", async () => {
+        const { piece, loads, end } = code();
+        await stands(DOWN);
+        const first = piece.tryNow();
+        await settled();
+        await stands(LINK_UP);
+        expect(loads).toHaveLength(1);
+        await end("failed");
+        expect(loads).toHaveLength(2);
+        await end("loaded");
+        // Whoever waited for the first try has the code of the second.
+        await first;
+        expect(piece.read().code).toBe("code");
+    });
+
+    it("is not asked for again once it is there", async () => {
+        const { piece, loads, end } = code();
+        const stop = piece.follow(() => undefined);
+        void piece.tryNow();
+        await settled();
+        await end("loaded");
+        await stands(DOWN);
+        await stands(LINK_UP);
+        stop();
+        expect(loads).toHaveLength(1);
     });
 });

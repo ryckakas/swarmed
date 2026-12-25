@@ -118,39 +118,12 @@
     overflow-wrap: anywhere;
 }
 
-.phone-link-said > *,
-.phone-link-try > * {
+.phone-link-said > * {
     grid-area: 1 / 1;
 }
 
-.phone-link-try {
-    flex: none;
-    display: grid;
-    justify-items: center;
-    align-items: center;
-}
-
-/* Both words keep their room in it: it is as wide while it tries. */
-.phone-link-try[data-trying="false"] > :last-child,
-.phone-link-try[data-trying="true"] > :first-child,
-.phone-link[data-says="back"] :is(.phone-link-away, .phone-link-try) {
+.phone-link[data-says="back"] :is(.phone-link-away, .try-again) {
     visibility: hidden;
-}
-
-.phone-link-try[data-trying="true"] > :last-child {
-    animation: phone-link-trying 1.2s ease-in-out infinite alternate;
-}
-
-@keyframes phone-link-trying {
-    from {
-        opacity: 0.45;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .phone-link-try[data-trying="true"] > :last-child {
-        animation: none;
-    }
 }
 
 /* The height it never gives to what is above it: lower than that, only what is typed has room. */

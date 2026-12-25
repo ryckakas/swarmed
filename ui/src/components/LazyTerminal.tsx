@@ -1,12 +1,12 @@
 import { type ComponentProps, Suspense } from "react";
-import { lazyPart } from "./lazyPart";
+import { lazyPart, type MissingPart } from "./lazyPart";
 import { ReloadOffer } from "./ReloadOffer";
 import type { TerminalBox } from "./TerminalBox";
 
-function MissingTerminal() {
+function MissingTerminal(part: MissingPart) {
     return (
         <div className="terminal-box">
-            <ReloadOffer said="The terminal could not be loaded." />
+            <ReloadOffer said="The terminal could not be loaded." {...part} />
         </div>
     );
 }

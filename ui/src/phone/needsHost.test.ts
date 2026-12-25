@@ -40,10 +40,13 @@ const NEED_NO_HOST: Record<string, string> = {
     "./tabs.tsx": "goes to another tab",
 };
 
+/** A button, or a part that is one. */
+const BUTTON = /<(?:button|TryAgain)\b/;
+
 /** The files with a button that neither know `NeedsHost` nor are known to need none. */
 function strays(files: Readonly<Record<string, string>>): string[] {
     return Object.entries(files)
-        .filter(([, text]) => /<button\b/.test(text) && !/<NeedsHost\b/.test(text))
+        .filter(([, text]) => BUTTON.test(text) && !/<NeedsHost\b/.test(text))
         .map(([key]) => key)
         .filter((key) => !(key in NEED_NO_HOST));
 }
@@ -53,7 +56,7 @@ describe("the buttons of the phone screens", () => {
         expect(strays(sources)).toEqual([]);
         // None that is gone, or that has it by now.
         for (const key of Object.keys(NEED_NO_HOST)) {
-            expect(sources[key], key).toMatch(/<button\b/);
+            expect(sources[key], key).toMatch(BUTTON);
             expect(sources[key], key).not.toMatch(/<NeedsHost\b/);
         }
     });

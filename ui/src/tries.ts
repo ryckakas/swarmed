@@ -1,7 +1,21 @@
 import { useStore } from "./store";
 
-// When something that did not get through is tried again (`takeBack.ts`, `lostMessages.ts`): as
-// soon as the link to the Mac is back, and never while it is down, where a try only fails.
+// When something that did not get through is tried again (`takeBack.ts`, `lostMessages.ts`,
+// `components/onDemand.ts`): as soon as the link to the Mac is back, and never by itself while it is
+// down, where a try only fails.
+
+/** Calls `run` each time the link to the Mac comes up again, until what it returns is called. */
+export function eachLinkUp(run: () => void): () => void {
+    // By what it saw itself: begun as the store says that the link is up, it is told of that too.
+    let { up } = useStore.getState().link;
+    return useStore.subscribe(({ link }) => {
+        const cameUp = link.up && !up;
+        up = link.up;
+        if (cameUp) {
+            run();
+        }
+    });
+}
 
 /** Resolves once the link to the Mac is up, at once where it is. */
 export function linkUp(): Promise<void> {
