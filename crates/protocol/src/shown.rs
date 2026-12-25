@@ -24,7 +24,7 @@ pub(crate) fn number<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Er
 
 /// The name of a phone or a host, in whatever language it is.
 pub(crate) fn name<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
-    Ok(named(&String::deserialize(from)?))
+    Ok(shown_name(&String::deserialize(from)?))
 }
 
 /// `written` without all but the letters, digits and signs of ASCII.
@@ -36,9 +36,15 @@ fn plain(written: &str, most: usize) -> String {
         .collect()
 }
 
-/// `written` as one line, without what moves a terminal's cursor or is not seen.
-fn named(written: &str) -> String {
-    let seen: String = written
+/// What somebody `said` that they, or their computer, are called: as one line of at most 60
+/// characters that can be shown beside a question. It is empty when nothing is left.
+///
+/// [`Claim`](crate::Claim) and [`PairingWord`](crate::PairingWord) read every name by this. It is
+/// here for the core too, which stores a phone's name and makes the host's own.
+#[must_use]
+pub fn shown_name(said: &str) -> String {
+    // White space parts words, a line's end among it, which is a control character.
+    let seen: String = said
         .chars()
         .filter(|letter| letter.is_whitespace() || !(letter.is_control() || is_unseen(*letter)))
         .collect();
@@ -47,47 +53,98 @@ fn named(written: &str) -> String {
     cut.trim_end().to_string()
 }
 
-/// Whether `letter` shows nothing itself, but may hide in a name or turn the direction it is drawn
-/// in, so that it reads otherwise than it is written.
-fn is_unseen(letter: char) -> bool {
+/// Whether `letter` shows nothing itself, or changes how what stands beside it is read: what Unicode
+/// has programs leave out where they cannot draw it, the marks that turn the direction of text,
+/// those that lay one text over another, and blanks that do not count as white space.
+const fn is_unseen(letter: char) -> bool {
     matches!(
         letter,
         '\u{ad}'
+            | '\u{34f}'
             | '\u{61c}'
-            | '\u{180e}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
             | '\u{200b}'..='\u{200f}'
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
-            | '\u{fff9}'..='\u{fffb}'
-            | '\u{e0000}'..='\u{e007f}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_LENGTH, named, plain};
+    use super::{NAME_LENGTH, plain, shown_name};
 
     #[test]
     fn a_name_in_any_language_stays_as_it_is() {
         for name in ["Pixel 9", "Zoë\u{2019}s phone", "手机", "טלפון", "📱 one"] {
-            assert_eq!(named(name), name);
+            assert_eq!(shown_name(name), name);
         }
     }
 
     #[test]
     fn a_name_is_one_line_of_what_can_be_seen() {
-        assert_eq!(named("  a\r\n\tb\u{2028}c  "), "a b c");
-        assert_eq!(named("\u{1b}[2Ja\u{7}\u{9b}b"), "[2Jab");
-        assert_eq!(named("a\u{202e}b\u{200b}c\u{e0041}"), "abc");
-        assert_eq!(named("\u{200b}\n"), "");
+        assert_eq!(shown_name("  a\r\n\tb\u{2028}c  "), "a b c");
+        assert_eq!(shown_name("\u{1b}[2Ja\u{7}\u{9b}b"), "[2Jab");
+        assert_eq!(shown_name("a\u{202e}b\u{200b}c\u{e0041}"), "abc");
+        assert_eq!(
+            shown_name("Pixel\r\n\n  is\tpaired\u{2028}!"),
+            "Pixel is paired !"
+        );
+        assert_eq!(shown_name("\u{1b}[31mPixel\u{7}\u{0}\u{9b}"), "[31mPixel");
+        assert_eq!(shown_name("Pi\u{200b}x\u{202e}el\u{2066}\u{feff}"), "Pixel");
+    }
+
+    #[test]
+    fn a_name_holds_nothing_that_shows_nothing_or_lays_text_over_text() {
+        for unseen in [
+            '\u{ad}',
+            '\u{34f}',
+            '\u{61c}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{180b}',
+            '\u{180e}',
+            '\u{2060}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{fe00}',
+            '\u{fe0f}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{1bca0}',
+            '\u{1d173}',
+            '\u{e0100}',
+        ] {
+            let name = format!("Pi{unseen}xel{unseen}");
+            assert_eq!(shown_name(&name), "Pixel", "{:x}", u32::from(unseen));
+        }
+        for nothing in [
+            "",
+            " \n ",
+            "\u{200b}\n",
+            "\u{200b}\u{3164} \u{2800}",
+            "\u{202e}",
+        ] {
+            assert_eq!(shown_name(nothing), "", "{nothing:?}");
+        }
     }
 
     #[test]
     fn a_long_name_is_cut_without_a_space_at_its_end() {
-        assert_eq!(named(&"é".repeat(500)), "é".repeat(NAME_LENGTH));
+        assert_eq!(shown_name(&"é".repeat(500)), "é".repeat(NAME_LENGTH));
         let cut_at_a_space = format!("{} b", "a".repeat(NAME_LENGTH - 1));
-        assert_eq!(named(&cut_at_a_space), "a".repeat(NAME_LENGTH - 1));
+        assert_eq!(shown_name(&cut_at_a_space), "a".repeat(NAME_LENGTH - 1));
     }
 
     #[test]

@@ -48,13 +48,11 @@ use std::process::{Command, Stdio};
 
 use ed25519_dalek::SigningKey;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
-use swarmed_protocol::{PairingCode, PairingWord};
+use swarmed_protocol::{PairingCode, PairingWord, shown_name};
 
 use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
-use crate::pairing::{
-    CODE_LIFETIME, MAX_NAME_CHARS, PairedDevice, hashed, hex, qr_rows, random_bytes,
-};
+use crate::pairing::{CODE_LIFETIME, PairedDevice, hashed, hex, qr_rows, random_bytes};
 use crate::phone_app::{
     KEY_BYTES, PhoneConnection, PhoneHostKey, phone_app_by_key_on, phone_app_put_on,
 };
@@ -299,47 +297,14 @@ impl Held {
     }
 }
 
-/// Whether `c` cannot be seen, or changes how what stands beside it is read: what Unicode has
-/// programs leave out where they cannot draw it, the marks that turn the direction of text, those
-/// that lay one text over another, and a blank that does not count as a space.
-const fn hides(c: char) -> bool {
-    matches!(
-        c,
-        '\u{AD}'
-            | '\u{34F}'
-            | '\u{61C}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180B}'..='\u{180F}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{2800}'
-            | '\u{3164}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF0}'..='\u{FFFB}'
-            | '\u{1BCA0}'..='\u{1BCA3}'
-            | '\u{1D173}'..='\u{1D17A}'
-            | '\u{E0000}'..='\u{E0FFF}'
-    )
-}
-
-/// What somebody `said` they are called, as one line of at most [`MAX_NAME_CHARS`] characters that
-/// can be shown beside a question, or `otherwise` when nothing is left of it.
-fn shown_name(said: &str, otherwise: &str) -> String {
-    // Each piece of white space parts words, a line's end among it, which is a control character.
-    let seen: String = said
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|c| !c.is_control() && !hides(*c))
-        .collect();
-    let line = seen.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = line.chars().take(MAX_NAME_CHARS).collect();
-    match short.trim_end() {
-        "" => otherwise.to_string(),
-        name => name.to_string(),
+/// What somebody `said` they are called, as it can be shown ([`shown_name`]), or `otherwise` when
+/// nothing is left of it.
+fn name_or(said: &str, otherwise: &str) -> String {
+    let name = shown_name(said);
+    if name.is_empty() {
+        otherwise.to_string()
+    } else {
+        name
     }
 }
 
@@ -355,7 +320,7 @@ fn computer_name() -> String {
         // The network's part of it says nothing to a person.
         Some(host.trim_end().trim_end_matches(".local").to_string())
     });
-    shown_name(&named.unwrap_or_default(), HOST)
+    name_or(&named.unwrap_or_default(), HOST)
 }
 
 /// What `program` prints, or none if it fails or prints nothing.
@@ -776,7 +741,7 @@ impl Core {
         let claim = Claiming {
             code_key: &hex(code_key),
             host_key_hash: &under.hashed(),
-            phone_name: &shown_name(name, PHONE),
+            phone_name: &name_or(name, PHONE),
             phone_key: &hex(phone_key),
         };
         let word =
@@ -853,35 +818,21 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pairing::{MAX_NAME_CHARS, name_kept};
 
+    /// The rule itself is the protocol's, and tested there.
     #[test]
-    fn what_a_phone_calls_itself_is_made_one_short_line_that_can_be_seen() {
-        let phone = |said: &str| shown_name(said, PHONE);
-        assert_eq!(phone("  Pixel 9 "), "Pixel 9");
-        assert_eq!(phone("Zoë's 手机"), "Zoë's 手机");
-        assert_eq!(
-            phone("Pixel\r\n\n  is\tpaired\u{2028}!"),
-            "Pixel is paired !"
-        );
-        // No colour of a terminal's, and nothing that is not seen or turns what stands after it.
-        assert_eq!(phone("\u{1b}[31mPixel\u{7}\u{0}\u{9b}"), "[31mPixel");
-        assert_eq!(
-            phone("Pi\u{200B}x\u{202E}el\u{2066}\u{FEFF}\u{E0041}"),
-            "Pixel"
-        );
-        for nothing in ["", " \n ", "\u{200B}\u{3164} \u{2800}", "\u{202E}"] {
-            assert_eq!(phone(nothing), "Phone", "{nothing:?}");
+    fn what_a_phone_calls_itself_can_always_be_kept_as_a_devices_name() {
+        assert_eq!(name_or(" Pixel\n9 ", PHONE), "Pixel 9");
+        for nothing in ["", "\n", "\u{202E}\u{3164}"] {
+            assert_eq!(name_or(nothing, PHONE), PHONE, "{nothing:?}");
         }
-        let long = phone(&format!(
-            "{} {}",
-            "x".repeat(MAX_NAME_CHARS - 1),
-            "y".repeat(5000)
-        ));
-        assert_eq!(long, "x".repeat(MAX_NAME_CHARS - 1));
-        // What is shown can always be kept as a device's name.
-        for said in ["Pixel", "\n", "a\u{202E}b", &"é".repeat(500)] {
-            let shown = phone(said);
-            let kept = crate::pairing::name_kept(&shown);
+        // The two limits are one number: a longer name is cut to just what is kept.
+        let long = "é".repeat(500);
+        assert_eq!(name_or(&long, PHONE), "é".repeat(MAX_NAME_CHARS));
+        for said in ["Pixel", "\n", "a\u{202E}\u{1b}b", &long] {
+            let shown = name_or(said, PHONE);
+            let kept = name_kept(&shown);
             assert_eq!(kept.expect("is kept"), shown);
         }
     }
@@ -889,7 +840,7 @@ mod tests {
     #[test]
     fn the_computer_has_a_name_of_one_line() {
         let name = computer_name();
-        assert_eq!(shown_name(&name, "none"), name);
+        assert_eq!(shown_name(&name), name);
     }
 
     #[test]
