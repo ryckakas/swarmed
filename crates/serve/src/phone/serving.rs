@@ -4,6 +4,9 @@
 //! - **The task never waits for one caller.** Each is met in a task of its own (`meeting.rs`), and
 //!   so is each check, which asks the store: a call that waits to be taken costs memory, and could
 //!   then wait for a store that is busy.
+//! - **A connection begins at a relay.** A phone knows the host by its ID and its relays, so that
+//!   is where it calls. A call straight to the port is dropped without an answer: whoever finds
+//!   the port learns nothing from calling it. Direct paths open later, inside the connection.
 //! - **A check looks up every phone that is in**, at once when the paired devices change here, and
 //!   every `Limits::check_every` for a revoke by another Swarmed on the data. A phone that is no
 //!   longer paired is closed with "not paired", and with "try again" when that cannot be told.
@@ -13,7 +16,7 @@
 use std::sync::{Arc, Weak};
 
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, Incoming};
+use iroh::endpoint::{Connection, Incoming, IncomingAddr};
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{Core, DEVICES_CHANGED, PhoneConnection, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
@@ -158,9 +161,15 @@ impl Open {
         }
     }
 
-    /// Has a caller met, if there is a place for it.
+    /// Has a caller met, if it comes through a relay and there is a place for it.
     fn take(&mut self, incoming: Incoming) {
-        let Some(place) = self.host.places.take(&incoming.remote_addr()) else {
+        let IncomingAddr::Relay { endpoint_id, .. } = incoming.remote_addr() else {
+            // Not refused, which would be an answer. It would also end the call of a phone that
+            // calls by every way it knows at once, before the relay has brought it.
+            incoming.ignore();
+            return;
+        };
+        let Some(place) = self.host.places.take(&endpoint_id) else {
             incoming.refuse();
             return;
         };

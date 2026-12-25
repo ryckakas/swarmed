@@ -11,6 +11,7 @@ mod kept;
 mod listed;
 mod panes;
 mod phone_beside;
+mod phone_direct;
 mod phone_met;
 mod phone_off;
 mod phone_quiet;

@@ -13,6 +13,8 @@
 //! - **Opened in one place** (`endpoint.rs`), which turns off what iroh does by itself and
 //!   Swarmed never asked for. What a test needs otherwise is in [`Ways`], which nothing outside
 //!   this crate can name.
+//! - **A connection begins at a relay** (`serving.rs`): a call straight to the port is not
+//!   answered. Direct paths open later, inside a connection that began there.
 //! - **The host speaks first** (`meeting.rs`), once the whole handshake is through and the caller
 //!   has proven its key: welcome, "not paired", or "try again" when that cannot be told.
 //!   `swarmed-protocol` has the words. A connection's early data is never looked at: it can be

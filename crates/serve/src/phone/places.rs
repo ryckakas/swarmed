@@ -5,16 +5,16 @@
 //! it. That alone would let strangers keep a paired phone out, by holding every place, so each
 //! paired phone has places of its own too.
 //!
-//! **Only a caller through a relay gets one of those**, since only there is it known who calls
-//! before the handshake: the relay had the caller prove its key, and names it. A phone looks for
-//! the host at its relays, so that is how it comes. The name is taken for this and for nothing
-//! else: who gets in is decided by the key the connection itself proves (`meeting.rs`). Should a
-//! relay lie, it can fill the places of the phones it names, and those of strangers.
+//! **Whose a place is goes by the relay's word.** Every connection begins at a relay
+//! (`serving.rs`), which had the caller prove its key and names it before the handshake. The name
+//! is taken for this and for nothing else: who gets in is decided by the key the connection itself
+//! proves (`meeting.rs`). Should a relay lie, it can fill the places of the phones it names, and
+//! those of strangers.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use iroh::endpoint::IncomingAddr;
+use iroh::EndpointId;
 use swarmed_core::KEY_BYTES;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -52,19 +52,11 @@ impl Places {
         }
     }
 
-    /// A place for whoever calls from `caller`, or none when those it may have are taken.
-    pub(super) fn take(&self, caller: &IncomingAddr) -> Option<Place> {
-        let own = self.own(caller);
+    /// A place for the caller the relay names, or none when those it may have are taken.
+    pub(super) fn take(&self, caller: &EndpointId) -> Option<Place> {
+        let own = self.lock().get(caller.as_bytes()).cloned();
         own.and_then(|places| places.try_acquire_owned().ok())
             .or_else(|| Arc::clone(&self.strangers).try_acquire_owned().ok())
-    }
-
-    /// The places of the paired phone the relay says is calling.
-    fn own(&self, caller: &IncomingAddr) -> Option<Arc<Semaphore>> {
-        let IncomingAddr::Relay { endpoint_id, .. } = caller else {
-            return None;
-        };
-        self.lock().get(endpoint_id.as_bytes()).cloned()
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<[u8; KEY_BYTES], Arc<Semaphore>>> {

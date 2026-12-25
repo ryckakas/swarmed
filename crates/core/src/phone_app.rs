@@ -111,8 +111,9 @@ pub enum PhoneConnection {
         /// The relay's address.
         relay: String,
     },
-    /// No relay answers. It is tried again by itself, and a phone on the same network that
-    /// knows its way may still get in.
+    /// No relay answers, so no phone can call, not even one on the same network: a connection
+    /// begins at a relay. A phone that is connected directly stays so. It is tried again by
+    /// itself.
     NoRelay {
         /// Since when, in seconds since 1970.
         since: i64,
