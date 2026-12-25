@@ -31,7 +31,7 @@ describe("NextStrip", () => {
         expect(html).toContain("1 waiting");
     });
 
-    it("takes no press at once, as it comes by itself close to the buttons of a request", () => {
+    it("stands in SafePresses, as it comes by itself close to the buttons of a request", () => {
         expect(drawn(OTHER)).toMatch(/class="request-safe"><button/);
     });
 

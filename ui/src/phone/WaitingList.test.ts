@@ -64,6 +64,18 @@ describe("WaitingList", () => {
         expect(failed).not.toContain("Go on");
     });
 
+    it("draws its cards from the few events that wait, with no conversation read", async () => {
+        const api = createMockApi();
+        initial.asked = {
+            [ASKS]: await api.sessionEvents(ASKS, true),
+            [FAILED]: await api.sessionEvents(FAILED, true),
+        };
+        const [asked = "", failed = ""] = cards(sampleProjects(), {});
+        expect(asked).toContain("git push -u origin HEAD");
+        expect(asked).toContain(">Allow");
+        expect(failed).toContain("529 overloaded");
+    });
+
     it("holds the place of what is not read yet, with nothing to press but the way to it", () => {
         const [asked = "", failed = ""] = cards(sampleProjects(), {});
         for (const card of [asked, failed]) {
