@@ -125,6 +125,7 @@ Make it once:
    argument: every program on the Mac could read it there.
 
    ```sh
+   mkdir -p ~/.android
    keytool -genkeypair -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000 \
        -alias swarmed-phone -dname "CN=Swarmed" -keystore ~/.android/swarmed-phone.p12
    chmod 600 ~/.android/swarmed-phone.p12

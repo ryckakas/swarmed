@@ -98,8 +98,6 @@ pnpm phone:install '<serial>'   # on this device of those that `adb devices` lis
   phone already.
 - **The phone may block it.** Some makers' phones have a protection of their own against installing
   over USB. Turn it off in the phone's settings for the install, and on again afterwards.
-- **An older version does not go over a newer one.** Bring the checkout up to date instead, and
-  never uninstall the app for it: that loses its pairings.
 
 ## Running it while you work
 
