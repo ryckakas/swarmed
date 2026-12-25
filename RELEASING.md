@@ -13,7 +13,7 @@ and fails if there is none, so a release's `swarmed` always serves the UI.
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-core`, `swarmed-protocol`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation` and `swarmed-phone` are not published | `release.yml` |
+| crates.io | `swarmed-protocol`, `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation` and `swarmed-phone` are not published | `release.yml` |
 
 ## Every release
 
@@ -95,7 +95,7 @@ revoke the token on crates.io, and add it again only for a new crate.
 ### The first release with `swarmed-protocol`
 
 `swarmed-protocol`, what a host and its phone app say to each other, is such a new crate, and
-`swarmed-serve` depends on it. Only the maintainer can do these steps:
+`swarmed-core` and `swarmed-serve` depend on it. Only the maintainer can do these steps:
 
 1. **Before merging that release PR,** make a crates.io API token with the `publish-new` and
    `publish-update` scopes. If you limit it to some crates, use the pattern `swarmed*`: that run
