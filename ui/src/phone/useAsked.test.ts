@@ -3,7 +3,7 @@ import type { Api } from "../api/client";
 import { createMockApi } from "../api/mock";
 import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { useStore } from "../store";
-import { askedNow, inTurn } from "./useAsked";
+import { askedNow, inTurn, type Kept, keptAfter, NOTHING_KEPT } from "./useAsked";
 import { cardShows, followed, laidOut } from "./waiting";
 
 /** A read that ends when `end` is called, and notes in `started` that it was begun. */
@@ -54,20 +54,64 @@ describe("inTurn", () => {
     });
 });
 
-describe("askedNow", () => {
-    const old: AgentEvent[] = [{ type: "text", text: "old" }];
-    const now: AgentEvent[] = [{ type: "text", text: "now" }];
+describe("what a card keeps of what it read", () => {
+    const one: AgentEvent[] = [{ type: "text", text: "one" }];
+    const two: AgentEvent[] = [{ type: "text", text: "two" }];
+    type Moment = ["first" | "later" | null, AgentEvent[] | undefined];
 
-    it("goes by the last it had after a new link, until it is read again", () => {
-        expect(askedNow(undefined, false, undefined)).toEqual({ state: "reading" });
-        expect(askedNow(old, false, undefined)).toEqual({ state: "read", events: old });
-        expect(askedNow(undefined, false, old)).toEqual({ state: "read", events: old });
-        expect(askedNow(now, false, old)).toEqual({ state: "read", events: now });
+    /** What a card shows at each of `moments`, one after the other, from what it kept so far. */
+    function course(from: Kept, ...moments: Moment[]) {
+        let kept = from;
+        return moments.map(([when, stored]) => {
+            kept = keptAfter(kept, when, stored);
+            const asked = askedNow(stored, kept);
+            return asked.state === "read" ? asked.events : asked.state;
+        });
+    }
+
+    it("is the last it had while the session still asks, as after a new link", () => {
+        const shown = course(
+            NOTHING_KEPT,
+            ["first", undefined],
+            ["first", one],
+            ["first", undefined],
+            ["first", two],
+        );
+        expect(shown).toEqual(["reading", one, one, two]);
     });
 
-    it("says that a read failed, even where it had something before", () => {
-        expect(askedNow(undefined, true, undefined)).toEqual({ state: "failed" });
-        expect(askedNow(undefined, true, old)).toEqual({ state: "failed" });
+    it("is nothing of a request that was answered, once the session asks again", () => {
+        const shown = course(
+            NOTHING_KEPT,
+            ["first", one],
+            [null, undefined],
+            ["first", undefined],
+            ["first", two],
+        );
+        expect(shown).toEqual([one, "reading", "reading", two]);
+    });
+
+    it("has a read that failed told, even where it had something before", () => {
+        expect(course({ last: one, failed: true }, ["first", undefined])).toEqual(["failed"]);
+        expect(course({ last: undefined, failed: true }, ["later", undefined])).toEqual(["failed"]);
+    });
+
+    it("has a read that failed keep nothing from being read that is asked later", () => {
+        const failed = { last: one, failed: true };
+        expect(course(failed, [null, undefined], ["first", undefined])).toEqual([
+            "reading",
+            "reading",
+        ]);
+        // Read since by another way, as by opening the conversation, then forgotten.
+        expect(course(failed, ["first", two], ["first", undefined])).toEqual([two, two]);
+    });
+
+    it("stays the very same while nothing changes, as it is settled each time it is drawn", () => {
+        const kept = keptAfter(NOTHING_KEPT, "first", one);
+        expect(keptAfter(kept, "first", one)).toBe(kept);
+        expect(keptAfter(kept, "first", undefined)).toBe(kept);
+        const none = keptAfter(kept, null, undefined);
+        expect(keptAfter(none, null, undefined)).toBe(none);
     });
 });
 
@@ -117,7 +161,7 @@ describe("a card as its session goes on", () => {
         const shown = () => {
             const state = useStore.getState();
             const card = followed(list, state.projects, Date.now()).entries[0];
-            const asked = askedNow(state.asked[7]?.events, false, undefined);
+            const asked = askedNow(state.asked[7]?.events, NOTHING_KEPT);
             return card && cardShows(card, asked).kind;
         };
         const seen = [shown()];
