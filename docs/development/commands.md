@@ -37,6 +37,41 @@ serve` refuses to start. So does one built from a repository whose path is not U
 build warns of:
 `The window's files are not built into swarmed, so swarmed serve serves nothing: <path> is not UTF-8.`
 
+### The phone app
+
+The Android app in `phone/android/` needs JDK 21 and the Android SDK, with platform 37.2 and
+build-tools 36.0.0. The SDK is found where Android Studio puts it; for one in another place, set
+`ANDROID_HOME`, or name it in `phone/android/local.properties` as Android Studio does. Nothing else
+is needed: no Rust, and no `pnpm install`.
+
+A build never downloads a missing part of the SDK: it fails and names it. So install both once
+(`sdkmanager` is in the SDK's `cmdline-tools/latest/bin`):
+
+```sh
+sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+```
+
+```sh
+pnpm phone:build                # a test build, as an APK
+pnpm phone:check                # everything that is checked: see Checks
+pnpm phone:format               # formats the Kotlin code and the build scripts
+pnpm phone:checksums            # after a dependency changed: its checksums, written anew
+```
+
+All four go through `phone/gradle.sh`, which also runs any other Gradle task:
+`phone/gradle.sh <arguments>`. What a test build is, is in [The phone app](phone.md#words), and
+when to renew the checksums in [Lints, dependencies and CI](lints-and-ci.md#gradle).
+
+To put the test build on a phone or an emulator, take its serial from the list and name it, since
+more than one can be connected (`adb` is in the SDK's `platform-tools`):
+
+```sh
+adb devices
+adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`-r` installs over the build that is there and keeps its data.
+
 ## Running it while you work
 
 ```sh
@@ -62,7 +97,7 @@ typos                           # spelling: _typos.toml
 taplo fmt --check               # TOML formatting: .taplo.toml
 zizmor .github                  # workflow security
 actionlint                      # workflows, and shellcheck on their run: blocks
-shellcheck install.sh scripts/*.sh
+shellcheck install.sh scripts/*.sh phone/*.sh
 gitleaks git --redact           # secrets, in the whole history: .gitleaksignore
 
 pnpm lint                       # Biome, format and lint: biome.json
@@ -70,15 +105,22 @@ pnpm typecheck                  # tsc, strict: tsconfig.json
 pnpm complexity                 # bonsai-lint over ui/src
 pnpm test                       # Vitest
 pnpm build
+
+pnpm phone:check                # the phone app: ktlint, detekt, Android lint, warnings, JUnit
+pnpm phone:build
+phone/gradle.sh :app:assembleRelease    # unsigned: only that this variant builds too
 ```
 
 - **Clippy and the tests run on macOS and on Linux**, so code must compile on both.
+- **The phone app's three** are for a branch that its job in CI runs for:
+  [which one that is](lints-and-ci.md#ci).
 - **An advisory fails no run.** One is published against crates already locked, so `cargo deny
   check` can report one your change did not bring.
 - **A made-up secret in a test** is marked `gitleaks:allow` on its line; one already in the history
   is listed by its fingerprint in `.gitleaksignore`.
 - **CodeQL** (`codeql.yml`) also scans `main` in every language the repository has, and a pull
-  request in the languages whose files it changes.
+  request in the languages whose files it changes. It reads Kotlin only while the phone app is
+  compiled, so that scan builds the app; no other language needs a build.
 
 What the lints ask of the code, and how CI is kept, is in
 [Lints, dependencies and CI](lints-and-ci.md).

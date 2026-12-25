@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Swarmed's default palette, swarm, in dark. -->
+<resources>
+    <color name="dusk">#1a1420</color>
+    <color name="panel">#211929</color>
+    <color name="raised">#2d2236</color>
+    <color name="line">#44324f</color>
+    <color name="text">#ecdfe6</color>
+    <color name="muted">#b39fb6</color>
+    <color name="focus">#e86bbf</color>
+</resources>

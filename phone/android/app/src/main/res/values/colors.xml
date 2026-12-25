@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Swarmed's default palette, swarm, in light: ui/src/styles/palettes.css has the same names.
+     values-night has it in dark. -->
+<resources>
+    <color name="dusk">#f1e8ee</color>
+    <color name="panel">#faf4f8</color>
+    <color name="raised">#ffffff</color>
+    <color name="line">#dfcbd9</color>
+    <color name="text">#2a1a2c</color>
+    <color name="muted">#68506a</color>
+    <color name="focus">#a8257f</color>
+
+    <!-- The backdrop of the artwork, in light and in dark. -->
+    <color name="ic_launcher_background">#24242c</color>
+</resources>

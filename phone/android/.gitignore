@@ -1,0 +1,10 @@
+# Gradle's and Kotlin's own folders
+.gradle/
+.kotlin/
+# What a build makes
+build/
+# Where the Android SDK is on one computer, as Android Studio writes it down
+local.properties
+# Android Studio's own
+.idea/
+*.iml
