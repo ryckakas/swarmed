@@ -385,8 +385,8 @@ alone. A file that others can read, such as one put back from a backup, is set b
 Swarmed reads it, and not used if that fails. Swarmed never logs the key. Whoever has it gets into
 nothing on this Mac, but can pretend to be this Mac to your phones. If it may have been read, delete
 the file and pair your phones again: until then a phone still trusts the old key. Deleting it tells
-your phones nothing, so they keep what they hold: to have a phone delete that, revoke it first. How,
-and what else deleting the key does, is in
+your phones nothing, so they keep what they hold: to have them delete that, revoke them first, while
+they are connected. How, and what else deleting the key does, is in
 [Projects and configuration](docs/configuration.md#the-host-key). A backup of the data directory
 holds the key.
 
@@ -406,19 +406,21 @@ learns this Mac's network addresses, those on the local network among them, as t
 made: that is how the two find the direct way. No request of it is answered, and it is sent nothing
 of yours.
 
-**Revoking.** A revoked phone is cut off at once when the Swarmed that serves it revoked it, and
-within 15 seconds when another one on the same data did. From then on it gets into nothing. When it
-calls again it still gets a connection, for about half a second, and hears "not paired" and nothing
-else. As that connection is made it can learn this Mac's network addresses. It can call only while
-the way in is open, which closes with the last paired phone. For this Swarmed keeps the public key
-of each revoked phone, without its name or a time, until that phone is paired again or there is a
-new host key. The key lets nobody in.
+**Revoking.** A revoked phone gets into nothing here from then on. One that is connected, even the
+only one, is cut off and hears "not paired": at once when the Swarmed that serves it revoked it, and
+within 15 seconds when another one on the same data did. One that is away hears it when it next
+reaches this Mac, which it can do only while another phone is paired, since the way in closes with
+the last one. Until it hears it, it keeps what it holds of this Mac.
+
+To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
+nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
+Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
+paired again or there is a new host key. The key lets nobody in.
 
 Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
 and revokes none.
 
-**Nothing is logged:** no key, no address and nothing of what passes. iroh's own log calls are not
-in the build at all.
+**Nothing is logged:** no key, no address and nothing of what passes.
 
 ## What counts
 

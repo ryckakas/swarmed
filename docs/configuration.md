@@ -1908,10 +1908,11 @@ read it if they have it, as after you put it back from a backup.
   paired devices at once, since none can reach it any more; paired browsers stay. The next pairing
   makes a new key. Swarmed may stay open while you delete it.
 - **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
-  may be gone for a moment only, so a phone that is connected is just asked to try again. To have a
-  phone delete what it holds, revoke it first. It hears that at once if it is connected, else when
-  it next connects, which it can only while another phone is still paired. Delete the key after
-  that.
+  may be gone for a moment only, so a phone that is connected is just asked to try again. To have
+  your phones delete what they hold, revoke them while they are connected, and delete the key after
+  that. A phone that is away hears that it was revoked only when it next reaches this Mac, which it
+  can do only while another phone is paired. [Revoking](../SECURITY.md#the-phone-app-not-released)
+  says more.
 - **Put back before you pair a phone again,** the file brings its phones back: they are on the list
   again and get in.
 - **A file that is damaged or cannot be read** lets no phone in and is never replaced by itself,
