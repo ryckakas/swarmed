@@ -26,9 +26,11 @@
 //!   the pane.
 
 use std::hash::BuildHasher;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::ops::RangeInclusive;
 use std::time::{Duration, Instant, SystemTime};
+
+use tokio::net::TcpSocket;
 
 use super::super::DevicePlatform;
 use super::super::records;
@@ -178,8 +180,20 @@ pub(super) fn scattered() -> u64 {
 
 /// Whether nothing listens on any of the ports of the pair on `port` ([`ports_of`]).
 pub(super) fn port_free(port: u16, grpc: bool) -> bool {
-    ports_of(port, grpc)
-        .all(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() && !answers(port))
+    ports_of(port, grpc).all(|port| bound(port).is_ok() && !answers(port))
+}
+
+/// A socket bound to `port` of `127.0.0.1`, or why there is none: something else is there.
+///
+/// It never listens. A process started at that moment, on any thread, inherits it until its own
+/// program is loaded: a listener would live on in it, answer the connection tried next
+/// ([`answers`]) in place of an emulator, and have a free port count as taken.
+fn bound(port: u16) -> std::io::Result<TcpSocket> {
+    let socket = TcpSocket::new_v4()?;
+    // As std's listener has it: a port whose last connections are still closing is free.
+    socket.set_reuseaddr(true)?;
+    socket.bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
+    Ok(socket)
 }
 
 /// The ports a start on the console port `port` takes: that one, the one after it, which `adb`
@@ -209,6 +223,7 @@ fn answers(port: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
     use std::time::UNIX_EPOCH;
 
     use super::*;
@@ -321,6 +336,16 @@ mod tests {
         for (port, listener) in addresses.into_iter().filter_map(listening_on) {
             assert!(!port_free(port, false), "{listener:?}");
         }
+    }
+
+    #[test]
+    fn a_port_does_not_answer_while_the_look_at_it_holds_it() {
+        let _one_at_a_time = real_ports();
+        let mut free = PORTS.step_by(2).rev().filter(|port| port_free(*port, true));
+        let held = free.find_map(|port| Some((port, bound(port).ok()?)));
+        let (port, socket) = held.expect("a free port");
+        // As a process holds it that was started during the look and inherited it.
+        assert!(!answers(port), "{socket:?}");
     }
 
     #[test]

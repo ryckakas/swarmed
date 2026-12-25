@@ -37,6 +37,12 @@ notice adds its line under Unreleased.
   to nothing and listens on nothing. [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what
   it will do once it is turned on.
 
+### Fixed
+
+- **A task's Android emulator no longer moves to another port although its own was free.** It
+  could happen when Swarmed started another program at the moment it looked at the port. The
+  emulator then came up under another serial than the one it had.
+
 ## [0.4.40] - 2026-12-25
 
 ### Added
