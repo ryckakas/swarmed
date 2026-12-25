@@ -1940,11 +1940,13 @@ the command [pairs a browser](#pairing-a-device).
 2. **It says what stands in the way** and waits, so there is no need to start it again: remote
    access is off, no Swarmed is open to answer the phone, or no relay answers.
 3. **It shows the code** once a relay answers, as a QR code and as text. In a window too narrow for
-   the QR code it shows the text alone. The code can be used once, within five minutes. It is for
-   your own phone alone: show it to nobody.
+   the QR code it shows the text alone. The code can be used once, within five minutes and only
+   while the command runs. It is for your own phone alone: show it to nobody.
 4. **It asks you to compare a number** once a phone has used the code. Within five minutes, look at
    your phone, and type yes only if the same number is on it right now. If your phone shows another
-   number, or none, somebody else has used the code: answer no. Enter alone is a no.
+   number, or none, somebody else has used the code: answer no. Enter alone is a no. If phones are
+   not answered any more at that moment, as with remote access turned off, a yes does not count: the
+   command says what stands in the way, and asks again once that is cleared.
 
 ```text
 A phone asks to be paired. Its number is 0482.
@@ -1960,7 +1962,8 @@ other end pairs nobody and says why, with exit code 1:
 | What ended it | What to do |
 | --- | --- |
 | You said no | the code is used up: run the command again for a new one |
-| Nobody scanned the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
+| No phone used the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
+| This Mac slept, or the command was paused, for about half a minute or longer | run it again: the code pairs nobody any more |
 | Another pairing was started, in another terminal for example | go on there: only the newest code counts |
 | Ctrl-C, or closing the terminal | nothing: the code pairs nobody any more |
 

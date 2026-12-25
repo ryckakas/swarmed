@@ -418,6 +418,9 @@ holds the key.
    have five minutes to answer. Your yes is the one thing that puts the phone on the list of paired
    devices. A no, Enter alone, no answer in time and ending the command all pair nobody.
 
+The code and the question last only while the command runs. Once it is killed or paused, or this Mac
+sleeps, both are good for 30 seconds at most. After that only a new code pairs a phone.
+
 A phone that is paired already gets in by its own key as ever: it only takes over the relays the
 code names, you are not asked, and the code stays unused.
 
@@ -482,7 +485,8 @@ Swarmed keeps the public key of each revoked phone, without its name or a time, 
 paired again or there is a new host key. The key lets nobody in.
 
 Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
-also while a code waits or a phone waits for your yes, and revokes none.
+also while a code waits or a phone waits for your yes, and revokes none. While one of them is off, or
+no Swarmed is open to answer phones, a yes pairs nobody.
 
 **Nothing is logged:** no key, no pairing code, no number, no address and nothing of what passes.
 
