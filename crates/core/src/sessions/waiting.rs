@@ -21,8 +21,12 @@
 //!   here. A session put back to idle because its Swarmed went in the middle of a request still
 //!   has that request here, as its conversation still shows it. And an interactive helper that
 //!   waits in its terminal ([`AgentEvent::HelperState`]) has nothing here.
-//! - **Little is read.** The store leaves out every event that cannot matter
-//!   ([`Store::events_that_may_wait`]), by its type alone, so a long history is never parsed.
+//! - **Ids are taken as unique.** Every proposal, site and command's question has an id of its
+//!   own. An answer here settles all that was asked before it under its id, and the UI's settles
+//!   one request: where one was asked twice under the same id, the two part ways.
+//! - **Little is parsed and sent.** The store leaves out every event that cannot matter
+//!   ([`Store::events_that_may_wait`]), by its type alone. It still reads the text of each to
+//!   tell its type: what a long history saves is the parsing and the sending, not the reading.
 
 use std::collections::HashSet;
 
@@ -99,7 +103,9 @@ fn places(events: &[AgentEvent], failed: bool) -> Vec<usize> {
     let mut turn_closed = false;
     let mut waiting = Vec::new();
     // From the newest back, so that what settles a request is met before it, and an answer
-    // reaches no later request of the same id: an agent started again counts from one again.
+    // reaches no later request of the same id. Histories stored before each request for
+    // permission had an id of its own hold such: an agent started again counts from one again
+    // in them.
     for (at, event) in events.iter().enumerate().rev() {
         answered.extend(settled(event));
         let waits = opened(event).is_some_and(|request| {
