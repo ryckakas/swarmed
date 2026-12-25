@@ -50,6 +50,11 @@ notice adds its line under Unreleased.
 - **A task's Android emulator no longer moves to another port although its own was free.** It
   could happen when Swarmed started another program at the moment it looked at the port. The
   emulator then came up under another serial than the one it had.
+- **An answer to an old permission request no longer reaches a newer one.** An agent may
+  number its requests from the start again each time it is started. A window or a phone that still
+  showed a request from before could then allow whatever had that number now, a plan included,
+  without anyone having seen it. Swarmed now gives each of these requests an id of its own, and an
+  answer to one that is long settled does nothing.
 
 ## [0.4.40] - 2026-12-25
 
