@@ -47,7 +47,7 @@ pub use code::{BadCode, PairingCode};
 pub use first::{Answer, Hello, Numbers, Unreadable, Welcome};
 pub use numbers::{Older, SPOKEN, older, picked};
 pub use pairing::{Claim, PairingWord};
-pub use shown::shown_name;
+pub use shown::{NAME_LENGTH, shown_name};
 
 /// The name a phone asks a host's connection for, and the only one the host answers to.
 ///

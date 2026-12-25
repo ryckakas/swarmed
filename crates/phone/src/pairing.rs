@@ -20,7 +20,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use swarmed_protocol::{BadCode, Claim, Hello, PairingCode, PairingWord, Welcome};
+use swarmed_protocol::{BadCode, Claim, Hello, NAME_LENGTH, PairingCode, PairingWord, Welcome};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::{sleep, timeout};
@@ -31,10 +31,6 @@ use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::Link;
 use crate::phone::{Phone, ReachError, Side, Unreached};
-
-/// The longest name a phone gives itself, in characters. The host keeps no longer one, and a claim
-/// with it is well within its limit in any language.
-const NAME_LENGTH: usize = 60;
 
 /// How often in a row a host has to refuse a phone that waits for the yes before that counts.
 ///

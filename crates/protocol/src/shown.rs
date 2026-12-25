@@ -6,8 +6,9 @@ use serde::{Deserialize, Deserializer};
 /// The longest version one side takes from the other, in characters.
 const VERSION_LENGTH: usize = 64;
 
-/// The longest name of a phone or a host, in characters: as long as a paired device's may be.
-const NAME_LENGTH: usize = 60;
+/// The longest name of a phone or a host, in characters: as long as a paired device's may be. A
+/// claim with it is well within its limit in any language.
+pub const NAME_LENGTH: usize = 60;
 
 /// The longest number two people compare, in characters.
 const NUMBER_LENGTH: usize = 16;
@@ -36,8 +37,8 @@ fn plain(written: &str, most: usize) -> String {
         .collect()
 }
 
-/// What somebody `said` that they, or their computer, are called: as one line of at most 60
-/// characters that can be shown beside a question. It is empty when nothing is left.
+/// What somebody `said` that they, or their computer, are called: as one line that can be shown
+/// beside a question, of at most [`NAME_LENGTH`]. It is empty when nothing is left.
 ///
 /// [`Claim`](crate::Claim) and [`PairingWord`](crate::PairingWord) read every name by this. It is
 /// here for the core too, which stores a phone's name and makes the host's own.
