@@ -1,5 +1,5 @@
 import { typedCode } from "../remoteAccess";
-import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
+import { type Api, LINK_UP, ON_THE_MAC, type RemoteLink } from "./client";
 import { AWAY, CallsUnderWay } from "./http";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
@@ -430,5 +430,8 @@ function sampleLink(
             return () => listeners.delete(listener);
         },
         onOffersChanged: () => () => undefined,
+        standing: () => LINK_UP,
+        onStanding: () => () => undefined,
+        retry: () => undefined,
     };
 }

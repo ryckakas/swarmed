@@ -1,4 +1,22 @@
-import { type Api, ON_THE_MAC, type RemoteLink, type Unsubscribe } from "./client";
+import {
+    AnswerLost,
+    type Api,
+    type LinkCause,
+    LinkError,
+    NotSent,
+    ON_THE_MAC,
+    type RemoteLink,
+    type Unsubscribe,
+} from "./client";
+import {
+    type Attempt,
+    changes,
+    type Host,
+    LIMITS,
+    LinkKeeper,
+    type LinkLimits,
+    Standing,
+} from "./linkStanding";
 import { commandsOver, type Invoke } from "./tauri";
 import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutput } from "./types";
 
@@ -34,6 +52,13 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   (`onEventsLagged`), as for events dropped: what was published before it, after the
 //   window's first reads, would be missed otherwise. The Mac ends every link when what it
 //   serves changes, so that this happens.
+// - How that link stands (`RemoteLink.standing`) is `linkStanding.ts`'s: up, or down since the Mac
+//   was last heard from. While it is down, a call that changes something is refused (`NotSent`),
+//   and one that waited its turn as the link went down is dropped: nothing is ever sent late. One
+//   sent and not answered may be done all the same (`AnswerLost`). What only reads is let through.
+// - What this device knows of itself, whether it has a network and whether the page is in view, is
+//   asked of `Transport` (`cause`, `onDoubt`) and nowhere else in the UI: the phone app brings its
+//   own.
 // - A token the Mac refuses, anywhere, is forgotten: the window asks to be paired again.
 
 /** Where this browser keeps the device token the Mac gave it. */
@@ -44,9 +69,6 @@ const NOT_PAIRED = "This browser is not paired with the Mac.";
 
 /** What a call says when the Mac refused the token, as once the device was revoked. */
 const PAIRING_LOST = "The Mac no longer knows this browser: pair it again.";
-
-/** How long the events may go silent before the link counts as dead: three pings missed. */
-const SILENCE = 45_000;
 
 /** The longest wait between tries at the events. */
 const LONGEST_WAIT = 30_000;
@@ -59,8 +81,15 @@ export interface Transport {
     hostname: string;
     /** How long to wait before try `attempt` at the events, counted from 0 after each success. */
     retryIn?(attempt: number): number;
-    /** How long the events may go silent before the link counts as dead, in milliseconds. */
-    silence?: number;
+    /** How long the link waits for what, where not as `LIMITS` says. */
+    limits?: Partial<LinkLimits>;
+    /**
+     * What this device knows by itself of why the Mac is out of reach, such as having no network;
+     * `null` for nothing. Asked only once it is.
+     */
+    cause?(): LinkCause | null;
+    /** Calls `listener` whenever the page comes back into view and the network changes. */
+    onDoubt?(listener: () => void): Unsubscribe;
     /** Ends everything: no more tries at the events. */
     signal?: AbortSignal;
     /** Opens a link in a tab of this browser; without it, links are left to the Mac. */
@@ -277,8 +306,16 @@ function sameCommands(before: Map<string, boolean>, now: Map<string, boolean>): 
     );
 }
 
+/** A call sent to the Mac that it has not answered yet. */
+interface OpenCall {
+    command: string;
+    /** When it was sent, in milliseconds since 1970. */
+    sent: number;
+    given: AbortController;
+}
+
 /** The link to the Mac: the token, what it serves, the calls in order, and its events. */
-class Link {
+class Link implements Host {
     private token: string | null;
     private listed: Promise<Listing> | null = null;
     private known: Listing | null = null;
@@ -300,7 +337,9 @@ class Link {
     private readonly awaitingLink = new Set<() => void>();
     /** Their pauses before they ask the Mac again without one. */
     private readonly pauses = new Set<ReturnType<typeof setTimeout>>();
-    private following = false;
+    /** The calls sent and not answered, to be given up once the Mac is out of reach. */
+    private readonly open = new Set<OpenCall>();
+    private readonly keeper: LinkKeeper;
     readonly heard: Heard = {
         session: new Set(),
         hook: new Set(),
@@ -313,11 +352,22 @@ class Link {
 
     constructor(private readonly transport: Transport) {
         this.token = transport.storage.getItem(TOKEN_KEY);
-        transport.signal?.addEventListener("abort", () => this.endPauses());
+        this.keeper = new LinkKeeper(
+            this,
+            new Standing(() => transport.cause?.() ?? null),
+            { ...LIMITS, ...transport.limits },
+            transport.retryIn ?? backoff,
+            transport.signal,
+        );
+        const undoubted = transport.onDoubt?.(this.keeper.doubt);
+        transport.signal?.addEventListener("abort", () => {
+            this.endPauses();
+            undoubted?.();
+        });
     }
 
     readonly remote: RemoteLink = {
-        paired: () => this.token !== null,
+        paired: () => this.paired(),
         pair: (code, name) => this.pair(code, name),
         connect: async () => {
             await this.listing();
@@ -340,10 +390,13 @@ class Link {
             return () => this.uiListeners.delete(listener);
         },
         settled: () => this.calls.settled(() => this.reached()),
+        standing: () => this.keeper.standing.now(),
+        onStanding: (listener) => this.keeper.standing.on(listener),
+        retry: () => this.keeper.retry(),
     };
 
     private async pair(code: string, name: string): Promise<void> {
-        const response = await this.transport.fetch("/api/pair", {
+        const response = await this.fetched("/api/pair", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ code, name }),
@@ -385,13 +438,26 @@ class Link {
         }
     }
 
+    /** The Mac's answer, a sign of life whatever it says. Without one it rejects as a `LinkError`. */
+    private async fetched(path: string, init: RequestInit): Promise<Response> {
+        let response: Response;
+        try {
+            response = await this.transport.fetch(path, init);
+        } catch {
+            // In whichever words this browser says it, which are not for the user.
+            throw new LinkError();
+        }
+        this.keeper.standing.heard();
+        return response;
+    }
+
     /** Asks the Mac with the token, forgetting it if the Mac refuses it. */
     private async request(path: string, init: RequestInit = {}): Promise<Response> {
         if (this.token === null) {
             throw NOT_PAIRED;
         }
         const headers = { ...init.headers, Authorization: `Bearer ${this.token}` };
-        const response = await this.transport.fetch(path, { ...init, headers });
+        const response = await this.fetched(path, { ...init, headers });
         if (response.status === 401) {
             this.lose();
             throw PAIRING_LOST;
@@ -399,20 +465,75 @@ class Link {
         return response;
     }
 
+    /**
+     * What the Mac answers to `command`, asked for at `path`, unless it is given up meanwhile
+     * (`giveUp`). Rejects with the Mac's words where it refuses. Where no answer came, a change may
+     * be done all the same, which is another thing to say than that something could not be read.
+     */
+    private async answered(
+        command: string,
+        path: string,
+        init: RequestInit,
+        given = new AbortController(),
+    ): Promise<unknown> {
+        const call: OpenCall = { command, sent: Date.now(), given };
+        this.open.add(call);
+        try {
+            const response = await this.request(path, { ...init, signal: given.signal });
+            if (!response.ok) {
+                throw await refusal(response);
+            }
+            return await response.json();
+        } catch (error) {
+            if (typeof error === "string") {
+                throw error;
+            }
+            if (!given.signal.aborted) {
+                this.keeper.callFailed();
+            }
+            throw changes(command) ? new AnswerLost() : new LinkError();
+        } finally {
+            this.open.delete(call);
+        }
+    }
+
+    giveUp() {
+        for (const { given } of this.open) {
+            given.abort();
+        }
+    }
+
+    /**
+     * What only reads is asked again with the new link, so it is given up at once. The answer to a
+     * change may be on its way still, as to one pressed just before the phone was put away.
+     */
+    overtaken(when: number) {
+        const before = [...this.open].filter(({ sent }) => sent <= when);
+        for (const { command, given } of before) {
+            if (changes(command)) {
+                setTimeout(() => given.abort(), this.keeper.limits.answer);
+            } else {
+                given.abort();
+            }
+        }
+    }
+
     /** What the Mac serves, read once for as long as the token holds. */
     listing(): Promise<Listing> {
-        this.listed ??= this.readListing();
+        this.listed ??= this.readListing(new AbortController());
         return this.listed;
     }
 
     /**
      * Reads what the Mac serves again, as each link to its events is made: it may have changed
-     * while there was none, and the Mac ends every link when it does.
+     * while there was none, and the Mac ends every link when it does. Given up with `link`.
      */
-    private async listAgain(): Promise<void> {
-        this.listed = null;
+    private async listAgain(link: Attempt): Promise<void> {
+        const given = new AbortController();
+        link.signal.addEventListener("abort", () => given.abort());
+        this.listed = this.readListing(given);
         try {
-            await this.listing();
+            await this.listed;
         } catch {
             // Read again by the next call or link; a token refused has lost pairing meanwhile.
         }
@@ -421,15 +542,12 @@ class Link {
     /**
      * Reads what the Mac serves, and tells `onOffersChanged` when its commands are no longer
      * those read before, however it came to be read again: after a link, or by the next call
-     * once reading it after a link failed. Nothing is told of the first read since pairing.
+     * once reading it after a link failed. Nothing is told of the first read since pairing. One
+     * read by a call is given up with the calls, which all wait for it.
      */
-    private async readListing(): Promise<Listing> {
+    private async readListing(given: AbortController): Promise<Listing> {
         try {
-            const response = await this.request("/api");
-            if (!response.ok) {
-                throw await refusal(response);
-            }
-            const listing = listingOf(await response.json());
+            const listing = listingOf(await this.answered("roles", "/api", {}, given));
             const before = this.known;
             this.known = listing;
             this.uiSaid(listing.ui);
@@ -510,7 +628,7 @@ class Link {
      * Whether the Mac answers. Asked apart from `listing`, which every call waits for: one that
      * hangs must hold up none of them.
      */
-    private async answers(signal: AbortSignal): Promise<boolean> {
+    async answers(signal: AbortSignal): Promise<boolean> {
         try {
             const response = await this.request("/api", { signal });
             await response.text();
@@ -545,8 +663,23 @@ class Link {
     readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>
         this.calls.run(() => this.invoked<T>(command, args));
 
+    /**
+     * Runs `command`. What changes something goes out only while the link has been up since it was
+     * asked for: looked at last just before it is sent, as it may have waited for what the Mac
+     * serves, or behind another call, while the user saw that nothing could be done.
+     */
     private async invoked<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-        const { commands, maxBody } = await this.listing();
+        const change = changes(command);
+        const mayGo = this.keeper.standing.press();
+        const looked = () => {
+            if (change && !mayGo()) {
+                throw new NotSent();
+            }
+        };
+        looked();
+        const { commands, maxBody } = await this.listing().catch((error: unknown) => {
+            throw change && error instanceof LinkError ? new NotSent() : error;
+        });
         const ordered = commands.get(command);
         if (ordered === undefined) {
             throw ON_THE_MAC;
@@ -556,7 +689,15 @@ class Link {
         if (maxBody !== null && overLimit(body, maxBody)) {
             throw tooLargeSaid(maxBody);
         }
-        return (await this.inOrder(ordered, () => this.call(command, body))) as T;
+        const sent = async () => {
+            looked();
+            return this.answered(command, `/api/call/${command}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body,
+            });
+        };
+        return (await this.inOrder(ordered, sent)) as T;
     }
 
     /** Runs `call` after the call before it in order has answered, if it runs in order too. */
@@ -572,83 +713,44 @@ class Link {
         return answer;
     }
 
-    private async call(command: string, body: string): Promise<unknown> {
-        const response = await this.request(`/api/call/${command}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body,
-        });
-        if (!response.ok) {
-            throw await refusal(response);
-        }
-        return response.json();
-    }
-
     /** Adds a listener of the events, starting to follow them with the first. */
     listen<T>(listeners: Set<T>, listener: T): Promise<Unsubscribe> {
         listeners.add(listener);
-        if (!this.following) {
-            this.following = true;
-            void this.follow();
-        }
+        void this.keeper.follow();
         return Promise.resolve(() => void listeners.delete(listener));
     }
 
-    /**
-     * Follows the Mac's events for as long as the window lives: made again, a little later each
-     * time, whenever the link ends or goes quiet, and waiting while the browser is not paired.
-     */
-    private async follow(): Promise<void> {
-        const retryIn = this.transport.retryIn ?? backoff;
-        let attempt = 0;
-        while (!this.transport.signal?.aborted) {
-            if (this.token === null) {
-                await new Promise<void>((goOn) => this.waiting.push(goOn));
-                continue;
-            }
-            if (await this.stream()) {
-                attempt = 0;
-            }
-            await sleep(retryIn(attempt));
-            attempt += 1;
-        }
+    paired(): boolean {
+        return this.token !== null;
+    }
+
+    untilPaired(): Promise<void> {
+        return new Promise((goOn) => this.waiting.push(goOn));
     }
 
     /**
-     * One link to the events, until it ends, fails or goes quiet. Says whether it was made. Each
-     * link made reads what the Mac serves again, then tells the window to read everything again,
-     * for what was published before it: between the window's first reads and the first link, or
-     * while the link was down.
+     * One link to the events, until it ends, fails or is given up. Each link made reads what the
+     * Mac serves again, then tells the window to read everything again, for what was published
+     * before it: between the window's first reads and the first link, or while the link was down.
      */
-    private async stream(): Promise<boolean> {
-        const ended = new AbortController();
-        const stop = () => ended.abort();
-        this.transport.signal?.addEventListener("abort", stop);
-        let quiet: ReturnType<typeof setTimeout> | undefined;
-        const heardFrom = () => {
-            clearTimeout(quiet);
-            quiet = setTimeout(stop, this.transport.silence ?? SILENCE);
-        };
-        let made = false;
+    async stream(link: Attempt): Promise<void> {
         try {
-            const response = await this.request("/api/events", { signal: ended.signal });
+            const response = await this.request("/api/events", { signal: link.signal });
+            link.answered = true;
             if (!(response.ok && response.body)) {
-                return false;
+                return;
             }
-            made = true;
-            heardFrom();
             this.linkMade();
-            await this.listAgain();
+            await this.listAgain(link);
+            if (link.signal.aborted) {
+                return;
+            }
+            this.keeper.made(link);
             this.said({ lagged: true });
-            await this.read(response.body, heardFrom);
+            await this.read(response.body, () => this.keeper.alive(link));
         } catch {
-            // Made again by `follow`, or not at all once paired no more.
-        } finally {
-            clearTimeout(quiet);
-            this.transport.signal?.removeEventListener("abort", stop);
-            ended.abort();
+            // Made again by the keeper, or not at all once paired no more.
         }
-        return made;
     }
 
     /** Reads the events' lines as they come, each piece telling `heardFrom` the link is alive. */
@@ -749,5 +851,21 @@ export function browserTransport(): Transport {
         hostname: window.location.hostname,
         // A tab of its own, which learns nothing of this one.
         open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
+        cause: () => (window.navigator.onLine ? null : "offline"),
+        onDoubt: (listener) => {
+            const looked = () => {
+                if (document.visibilityState === "visible") {
+                    listener();
+                }
+            };
+            document.addEventListener("visibilitychange", looked);
+            window.addEventListener("online", listener);
+            window.addEventListener("offline", listener);
+            return () => {
+                document.removeEventListener("visibilitychange", looked);
+                window.removeEventListener("online", listener);
+                window.removeEventListener("offline", listener);
+            };
+        },
     };
 }
