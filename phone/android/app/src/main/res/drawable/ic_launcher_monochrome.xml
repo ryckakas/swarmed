@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The artwork's S as one shape with its pointed head and tail, for icons in the system's
+     colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M74,39 C71,31 63,27 54,27 C42,27 34,33 34,42 C34,51 42,54 52,56 C61,58 65,60 65,65 C65,70 60,72 54,72 C45,72 38,68 32,59 C32,73 41,81 54,81 C67,81 75,74 75,64 C75,54 67,50 56,48 C48,46 44,45 44,41 C44,38 48,36 54,36 C61,36 67,37 74,39 Z" />
+</vector>

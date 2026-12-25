@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#
+# Writes phone/android/gradle/verification-metadata.xml anew: the SHA-256 of every library and
+# plugin that Gradle takes for the phone app, and of the files that describe them. Gradle uses
+# nothing that is not in there, so this runs after each change of a version.
+#
+#   phone/renew-checksums.sh
+#
+# What it writes is what was downloaded just now, so it proves nothing about a version that is new:
+# read the diff, which names each file that changed.
+#
+# From an empty file, since Gradle only ever adds to it and would keep what nothing uses any more.
+# And from a Gradle home of its own, thrown away afterwards: Gradle writes down only what it had to
+# look at, and with everything already in its cache it can leave out files that a computer with an
+# empty one, such as CI's, asks for.
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${root}"
+file=phone/android/gradle/verification-metadata.xml
+
+home="$(mktemp -d)"
+previous="${home}/previous.xml"
+finish() {
+    if [ -f "${previous}" ] && [ ! -f "${file}" ]; then
+        mv "${previous}" "${file}"
+        echo "FAIL: the checksums were not renewed, and are as they were" >&2
+    fi
+    rm -rf "${home}"
+}
+trap finish EXIT
+
+if [ -f "${file}" ]; then
+    mv "${file}" "${previous}"
+fi
+
+# Gradle itself is checked by the wrapper, so the one that is there already will do.
+wrapper="${GRADLE_USER_HOME:-${HOME}/.gradle}/wrapper"
+if [ -d "${wrapper}" ]; then
+    ln -s "${wrapper}" "${home}/wrapper"
+fi
+
+# Every task again, whatever is up to date: some libraries are asked for only as a task runs.
+if ! GRADLE_USER_HOME="${home}" phone/gradle.sh --no-daemon --rerun-tasks --no-configuration-cache \
+    --write-verification-metadata sha256 --continue \
+    check :app:assembleDebug :app:assembleRelease :app:compileDebugKotlin aapt2ForEveryPlatform; then
+    # Kept all the same: a new version can break a check, which nobody could mend without a file
+    # that lets the new version be used.
+    if [ -f "${file}" ]; then
+        echo "FAIL: ${file} is written anew, but by a build that failed, so files may be missing from it: mend the build and run this again" >&2
+    fi
+    exit 1
+fi
+
+echo "OK: ${file} is written anew. Read what changed: git diff ${file}"
