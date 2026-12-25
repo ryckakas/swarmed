@@ -1816,16 +1816,17 @@ is off. The link is looked at as soon as you take the phone out again or its net
 that goes silent while you read is noticed within a minute. Swarmed then tries by itself until the
 Mac answers, and **Try again** beside the line tries at once.
 
-- **What you have on screen stays**, and so does what you write. What needs the Mac cannot be
-  pressed meanwhile: Allow and the other answers, Send, Stop, the queue's buttons. Nothing you
-  pressed before is sent later.
+- **What you have on screen stays**, and so does what you write: you can go on typing, in the
+  message box as in an answer of your own. What needs the Mac cannot be pressed meanwhile: Allow and
+  the other answers, Send, Stop, the queue's buttons. Nothing you pressed before is sent later.
 - **Once the Mac answers**, what happened meanwhile is read first, then the buttons are back. The
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.
 - **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
   The request then says "The Mac did not say whether it got this." and takes no second press until
   the session was read again: then it is gone, or can be pressed once more. A message comes back
-  into the box with the same note. If the Mac turns out to have it, it leaves the box again.
+  into the box with the same note. If the Mac turns out to have it, it leaves the box again. A Mac
+  that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
 
 What the phone screens do not have yet is in the full window, at any width: **Open the full
 window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of

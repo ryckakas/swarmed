@@ -88,18 +88,23 @@ all there is, at any width.
 - **What needs the Mac is off while that is away**, by `NeedsHost` (`components/NeedsHost.tsx`).
   `Request` and `Sheet` have it round what they hold, so a new kind of request or a new sheet has
   to do nothing; a sheet that needs no Mac says `local`. A button anywhere else goes into one, or
-  with its reason into the list in `phone/needsHost.test.ts`, which fails for a file that does
-  neither. Why it is off is said once on a screen, over the first thing that is (`WhyOff`), and
-  never where that would move a button.
+  with its reason into the list in `phone/needsHost.test.ts`, which counts the buttons of each file
+  that stand in none. Why it is off is said once on a screen, over the first thing that is
+  (`WhyOff`), and never where that would move a button.
+- **A field to type in is never off**, or the on-screen keyboard goes and the screen moves with it. A
+  request with one is told by `hasField` (`components/Request.tsx`), has `NeedsHost` round its
+  buttons itself, and sends nothing on Enter while `useHostOff` says so.
 - **`NeedsHost` and `Covered` are two things**: one turns buttons off, the other says that they are
-  under something. Both start the first moment of `SafePresses` again as they end.
+  under something. Both start the first moment of `SafePresses` again as they end. What else moves a
+  request while it can be pressed is handed to it as `moved`, for the same.
 - **Nothing is sent late, and what was not answered is neither done nor undone.** While the link is
-  down a call that changes something rejects with `NotSent`; one whose answer was lost with it
+  lost a call that changes something rejects with `NotSent`; one whose answer was lost with it
   rejects with `AnswerLost` (`api/client.ts`). A command counts as a change unless `HARMLESS`
-  (`api/linkStanding.ts`) names it. So a request is answered through `useAnswer`
-  (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
-  own: they say that it is not known, and find out (`lostMessages.ts`). What tries again by itself
-  waits for the link (`tries.ts`), not for a timer alone.
+  (`api/linkStanding.ts`) names it. Both are reported for what someone pressed, and what is sent
+  without a press goes through `reportUnasked` (`store.ts`). So a request is answered through
+  `useAnswer` (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a
+  call of their own: they say that it is not known, and find out (`lostMessages.ts`). What tries
+  again by itself waits for the link (`tries.ts`), not for a timer alone.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,
