@@ -1,6 +1,6 @@
 import { type ReactNode, type SyntheticEvent, useLayoutEffect, useRef } from "react";
 import { isOpenRequest, type RequestItem } from "../pending";
-import { type Finger, lifted, pressMeant } from "../safePress";
+import { type Finger, lifted, pressMeant, pressTold, wentDown } from "../safePress";
 import { ConfigProposal } from "./ConfigProposal";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { QuestionPrompt } from "./QuestionPrompt";
@@ -75,12 +75,12 @@ function Drawn({ item, sessionId }: Props) {
  */
 function SafePresses({ children }: { children: ReactNode }) {
     const since = useRef(Number.POSITIVE_INFINITY);
-    const finger = useRef<Finger | null>(null);
+    const fingers = useRef<Finger[]>([]);
     useLayoutEffect(() => {
         since.current = performance.now();
         // Heard on the whole page: a finger is lifted wherever it has gone since.
         const up = (event: PointerEvent) => {
-            finger.current = lifted(finger.current, event.pointerId, event.timeStamp);
+            fingers.current = lifted(fingers.current, event.pointerId, event.timeStamp);
         };
         document.addEventListener("pointerup", up, true);
         document.addEventListener("pointercancel", up, true);
@@ -90,7 +90,7 @@ function SafePresses({ children }: { children: ReactNode }) {
         };
     }, []);
     const stopUnmeant = (event: SyntheticEvent) => {
-        if (!pressMeant(since.current, finger.current, event.timeStamp)) {
+        if (!pressMeant(since.current, fingers.current, event.timeStamp)) {
             event.preventDefault();
             event.stopPropagation();
         }
@@ -98,14 +98,14 @@ function SafePresses({ children }: { children: ReactNode }) {
     return (
         <div
             className="request-safe"
-            onPointerDownCapture={(event) => {
-                finger.current = { id: event.pointerId, down: event.timeStamp, up: null };
+            onPointerDownCapture={({ pointerId, timeStamp, isPrimary }) => {
+                fingers.current = wentDown(fingers.current, pointerId, timeStamp, isPrimary);
             }}
             // Told before the click, and what gives a field the keyboard.
             onMouseDownCapture={stopUnmeant}
             onClickCapture={(event) => {
                 stopUnmeant(event);
-                finger.current = null;
+                fingers.current = pressTold(fingers.current);
             }}
         >
             {children}

@@ -53,7 +53,7 @@ describe("what an agent asks", () => {
         expect(openRequests(items)).toHaveLength(1);
     });
 
-    it("holds back a press in its first moment under a finger, whoever draws it", () => {
+    it("is drawn within what judges its presses under a finger, and only there", () => {
         const [item] = openRequests(toItems(EVENTS));
         if (item === undefined) {
             throw new Error("nothing is asked");
