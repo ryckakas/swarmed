@@ -25,9 +25,10 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   does, the trackers' MCP client (`trackers.rs`), which downloads nothing; the app has the updater;
   and `swarmed-serve` has the phone app's iroh endpoint (`phone/`), which also listens on every
   interface. That one opens only where `Core::phone_endpoint_wanted` says so, and in one function,
-  which turns off what iroh does by default: `clippy.toml` refuses opening one anywhere else, and
-  tests hold each part off. [What runs where](../architecture.md#what-runs-where) lists them, and
-  the clients that stay on `127.0.0.1`.
+  which turns off what iroh does by default: `clippy.toml` refuses opening one anywhere else. Tests
+  hold each part off (`phone_quiet.rs`) but port mapping, which the ban on its crate in `deny.toml`
+  keeps out of the build. [What runs where](../architecture.md#what-runs-where) lists them, and the
+  clients that stay on `127.0.0.1`.
 - **TLS is the system's, for all but iroh.** The updater and the trackers use the certificates macOS
   trusts; iroh brings rustls and Mozilla's. Both are in one `reqwest`, which prefers the system's
   unless its `http3` is on, so `deny.toml` refuses that feature.

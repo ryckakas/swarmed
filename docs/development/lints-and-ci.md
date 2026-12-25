@@ -32,7 +32,8 @@ The policy is in `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, `biome.json`
   bans `portmapper`, the crates that would print what iroh logs (`tracing-subscriber`, but for
   iroh's own relay in the tests, and the usual loggers), and `reqwest`'s `http3`. `clippy.toml`
   refuses opening an iroh endpoint outside the one function each crate has for it, and early data.
-  One that fails there means another way to do it, not an exception.
+  One that fails there means another way to do it, not an exception. Only tests have some, to be a
+  caller that does what Swarmed never does.
 - **iroh is pinned exactly and moved by hand**, in a change of its own: the comment at `iroh` in
   `Cargo.toml` says why.
 

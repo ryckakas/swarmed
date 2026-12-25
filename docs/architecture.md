@@ -228,7 +228,7 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 The phone app is not released, and its way in is off and shown nowhere until it is turned on by
 hand. It is a second way into the same core, beside the server for browsers and independent of it:
 `follow_remote` runs both, each with a problem of its own, so that a port another program holds
-stops no phone and a missing relay no browser.
+stops no phone, and an endpoint that cannot open stops no browser.
 
 | Part | Does |
 | --- | --- |

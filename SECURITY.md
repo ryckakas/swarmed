@@ -326,8 +326,9 @@ it until it is turned on by hand or a phone is paired. Hiding it spares people a
 nowhere; it is not a protection. The protection is that Swarmed opens its way in for phones only
 while all of these are so: remote access is on, `remote_phone` is on, a phone app is paired, and
 this Swarmed keeps house on the data directory. Until then it opens no connection for phones,
-listens on no port for them, and asks no relay and no name server. Tests hold this. This version has
-no way to pair a phone, so turned on it still opens nothing.
+listens on no port for them and asks no relay: tests hold this with each of the four missing in
+turn. It asks no name server for them either, since the only names it looks up are the relays'. This
+version has no way to pair a phone, so turned on it still opens nothing.
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -340,21 +341,22 @@ server that passes on what it cannot read, where it does not.
 | Name lookups | the name servers your system uses | the relays' addresses |
 | UDP | your phone's addresses, also on the local network | the direct way |
 
-**What it listens on.** A UDP port the system picks at random, on every network interface, the local
-network's among them: a direct connection needs it. Whoever tries to connect straight to it gets no
-answer: a connection begins at a relay, and a direct path opens only inside one that began there.
-Whoever finds the port can learn at most that some program speaks QUIC there, the protocol iroh is
-built on: not the host ID, not this Mac's other addresses, and nothing gets in. The server for
-browsers still listens on this Mac and its Tailscale address alone.
+**What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
+every network interface, the local network's among them: a direct connection needs them. Whoever
+tries to connect straight to one gets no answer: a connection begins at a relay, and a direct path
+opens only inside one that began there. Whoever finds a port can learn at most that some program
+speaks QUIC there, the protocol iroh is built on: not the host ID, not this Mac's other addresses,
+and nothing gets in. The server for browsers still listens on this Mac and its Tailscale address
+alone.
 
-**What is left out on purpose.** iroh can do more by itself, and Swarmed turns these off:
+**What is left out on purpose.** iroh can do more by itself. Swarmed does none of this:
 
 - asking your router to open a port, which is not in the build at all;
 - the check for a captive portal, such as a hotel's sign-in page, which is an unencrypted request;
 - public name servers, such as Google's or Cloudflare's, when your system's give no answer;
 - publishing where this Mac can be reached, in n0's DNS or anywhere else;
-- early data, which arrives before a phone has proven its key and could be sent again by someone
-  who recorded it: Swarmed never reads it.
+- reading early data, which a caller may send before it has proven its key, and which someone who
+  recorded it could send again. Such a caller gets no answer until it has proven its key.
 
 **What a relay sees.** The keys the Mac and the phone are known by, their IP addresses, when they
 are connected, how much passes and which of them talk to each other. It never sees what they say:
@@ -384,12 +386,13 @@ else: there is no token, and a browser's does not work there. A phone has anothe
 it is paired with, so neither a relay nor two hosts can tell by the key that it is the same phone,
 though its IP address may. Swarmed keeps the public half in `swarmed.db`, which lets nobody in who
 reads it. The key is looked up at every connection. An unknown one is told "not paired" and the
-connection is closed. When Swarmed cannot read its own data it says "try again" and lets nobody in.
-Callers who are not paired share a few places, for a few seconds each, apart from the room kept for
-paired phones.
+connection is closed. When Swarmed cannot read its own data it says "try again", lets nobody in and
+ends the connections there are. Callers who are not paired share a few places, for a few seconds
+each, apart from the room kept for paired phones.
 
-**What a paired phone can do.** In this version it is welcomed and learns which version of Swarmed
-runs. No request of it is answered, and it is sent nothing of yours.
+**What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
+fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. No
+request of it is answered, and it is sent nothing of yours.
 
 **Revoking.** A revoked phone is cut off at once when the Swarmed that serves it revoked it, and
 within 15 seconds when another one on the same data did. From then on its key is unknown. Turning
