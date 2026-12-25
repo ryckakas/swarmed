@@ -18,7 +18,8 @@
 //! `pnpm app` builds this program once, before `tauri dev`: a change to it, or to the core's
 //! `dictation/child.rs`, needs `pnpm app` started again.
 
-// The one exception to the duplicate-version rule besides Tauri's (AGENTS.md).
+// The one exception to the duplicate-version rule besides Tauri's
+// (`docs/development/lints-and-ci.md`).
 #![allow(
     clippy::multiple_crate_versions,
     reason = "cpal's Android backend (ndk 0.9, jni 0.22) brings thiserror 1 and a second \

@@ -1,0 +1,75 @@
+# The core, its front ends and what is stored
+
+[← Back to README](../../README.md)
+
+How it is built is in [Architecture](../architecture.md). These are the rules a change keeps to.
+
+## Where things go
+
+- **Core first.** Everything lands in `swarmed-core`, as typed operations that know nothing of
+  their front ends, and is driven from the CLI before any UI touches it.
+- **The app crate holds no logic.** A command in `crates/app/src/commands.rs` calls one core
+  function; anything new is added to the core and tested there first. A command that reads much
+  or waits runs off the main thread (`#[tauri::command(async)]`); one whose order matters stays
+  on it. A command that is not `async` runs on a thread with no Tokio runtime: nothing it reaches
+  may spawn with Tokio, which aborts the app; use `std::process` (`stacks.rs`, `mcp.rs`).
+- **`crates/app/src/tests.rs` calls every command** as the UI does: a new or changed one gets a
+  call there, with the argument names `ui/src/api/tauri.ts` sends.
+- **Every command `tauri.ts` invokes is classified in `swarmed-serve`** when it is added: served
+  to paired browsers, served only while `remote_shell` is on, or not, with the reason. A served
+  command is held to the app's command of its name, so change both together.
+  [Remote access](../architecture.md#remote-access) says how, and which tests hold it.
+- **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`). The updater
+  plugin's own commands are in no capability.
+- **The core has one HTTP client that leaves this machine**, the trackers' MCP client
+  (`trackers.rs`), which downloads nothing. [What runs where](../architecture.md#what-runs-where)
+  lists it and the clients that stay on `127.0.0.1`.
+
+## Projects, tasks and the disk
+
+- **Nothing is written into a user's repository.** Config and state live in the data directory
+  (`Paths`), worktrees under `~/swarmed/<project>/<task>`. The one exception: an empty first
+  commit for a repository with none (`git::ensure_first_commit`). Checkpoints write nothing there
+  either (`checkpoints/trees.rs`; a test holds `.git` to the byte).
+- **Chats have no repository** (`chats.rs`), and a group has none of its own (`groups.rs`).
+  Make any git call on a project's path through `Project::repo()`, never `repo_path`; what only
+  a repository has is refused with `Error::NoRepository`.
+- **What a task keeps on disk** goes with its removal, counts in `usage.rs`, and is listed by
+  `cleanup.rs` once its task is gone, as browser profiles and checkpoints are.
+
+## Data and compatibility
+
+- **Session events are stored as JSON** (`AgentEvent`): variants and fields are only added, never
+  renamed. Front ends act on a session by its id and hear every session's events on one stream,
+  `Core::subscribe`. Events are stored before they are published, except those only shown
+  (`TextDelta` and the like); one published on session id 0 is never stored. So a front end's
+  list is longer than the core's: point into a conversation by message number (`session_fork`),
+  never by event index.
+- **The store is SQLite** (`store.rs`): schema changes are appended to `MIGRATIONS`, never
+  edited. Every table's integer id is `INTEGER PRIMARY KEY AUTOINCREMENT`, so no id is given
+  twice; a test holds every table to it.
+- **What a version cannot read costs only itself** (`lenient.rs`). Swarmeds of different versions
+  share one data directory: configuration is read with `serde_ignored`, never
+  `deny_unknown_fields`, so an unknown key or a bad value costs only its key or entry and is named
+  in `Core::config_problems`. Saving the settings writes unknown keys back. A new configuration
+  file is read the same way. A value an older Swarmed must not trip on goes in a database column,
+  not a config file (`environments.rs`: the default environment).
+
+## Several Swarmeds on one data directory
+
+What each does beside the others is in
+[Several Swarmeds on one data directory](../architecture.md#several-swarmeds-on-one-data-directory).
+A change keeps to this:
+
+- **What is done once for all is the house's** (`presence.rs`): settling busy sessions, stopping
+  every stack and browser on quitting, notices of what others run, and the followers. Any other
+  Swarmed, and the command line, stops only what it started.
+- **Each process publishes only on its own stream** (`elsewhere.rs`). A window learns of another's
+  work only from what that one stored (events, the tree's rows, run records, configuration files),
+  through `Core::notice_others`.
+- **One process per session's agent** (`run/sessions/<id>.lock`, `claim_run`): starting,
+  stopping, closing, deleting or answering a session, and removing its task or repository even by
+  force, is refused with `Error::RunsElsewhere` while another process runs it
+  (`none_run_elsewhere`, `or_elsewhere`).
+- **Lock order:** the store is never held while the lock on the running sessions is taken
+  (`Core::settings_told`); the lock on `Queues::kept` is taken before the store's, never after.

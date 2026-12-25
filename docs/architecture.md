@@ -1,6 +1,9 @@
-# Architecture and development
+# Architecture
 
 [← Back to README](../README.md)
+
+How Swarmed is built. The rules a change keeps to are beside this page, one for each area, in
+[`docs/development`](development).
 
 ```text
 crates/
@@ -40,9 +43,8 @@ What an agent says becomes `AgentEvent`s. The core stores each one before publis
 stream (`Core::subscribe`) for every session, which the front end reads. The pieces of a reply
 still being written are only published, never stored: the whole reply follows them.
 
-Events are kept as JSON in a SQLite database, `swarmed.db` in the data directory. Their
-variants and fields are only ever added, never renamed, and schema changes are appended to
-`MIGRATIONS` in `store.rs`, never edited.
+Events are kept as JSON in a SQLite database, `swarmed.db` in the data directory. How the two may
+change is in [Data and compatibility](development/core.md#data-and-compatibility).
 
 ## What runs where
 
@@ -58,6 +60,9 @@ variants and fields are only ever added, never renamed, and schema changes are a
 - **Swarmed's own tools for agents** are an MCP server named `swarmed`, served by the same
   program started with a hidden `tool-server` argument (`toolserver.rs`). The agent starts it;
   it reaches the running Swarmed over a socket in that instance's private temporary directory.
+
+## Several Swarmeds on one data directory
+
 - **Two Swarmeds can share a data directory**, such as the installed app beside a development
   build (`presence.rs`). The first to arrive holds a lock on `run/first.lock`, and only it
   settles the sessions an earlier run left busy, and stops on quitting the stacks it did not
@@ -213,46 +218,5 @@ looks inside code.
 
 ## Building from source
 
-Needs Rust (the version in `rust-version` in `Cargo.toml`) and Node with Corepack, and on Linux
-Zig 0.17 on the `PATH`. The core keeps terminals' screens in libghostty-vt, Ghostty's terminal
-library. Ghostty publishes no prebuilt one for Linux, so there it is built from its source. Either
-way the first build downloads it; to build offline, set `GHOSTTY_RELEASE_DIR` to a directory
-holding the release's files.
-
-```sh
-corepack enable && pnpm install
-pnpm app                        # the app, in development
-pnpm dev                        # the UI alone in a browser, on sample data
-pnpm app:build                  # Swarmed.app, in target/release/bundle/macos
-cargo run -p swarmed -- --help  # the command
-```
-
-The app crate and the command embed `ui/dist` when they compile (the command through
-`crates/cli/build.rs`, for `swarmed serve`), so run `pnpm build` once before `cargo clippy` or
-`cargo test` on the whole workspace. A command built with an empty `ui/dist/index.html`, as the
-placeholder for compiling without the UI leaves it, counts as built without the window's files:
-its `swarmed serve` refuses to start. So does one built from a repository whose path is not
-UTF-8, which the build warns of:
-`The window's files are not built into swarmed, so swarmed serve serves nothing: <path> is not UTF-8.`
-
-## Checks
-
-CI runs these, and a pull request passes them locally first:
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
-cargo deny check && cargo shear && typos && taplo fmt --check
-zizmor .github && actionlint && shellcheck install.sh scripts/*.sh
-gitleaks git --redact
-pnpm lint && pnpm typecheck && pnpm complexity && pnpm test
-```
-
-CodeQL also scans `main` in each language it reads, and a pull request in the languages whose
-files it changes (`codeql.yml`).
-
-The lint policy, which forbids `unsafe` and holds functions to a cognitive complexity of 15 in
-Rust and TypeScript alike, is in [AGENTS.md](../AGENTS.md). [RELEASING.md](../RELEASING.md) says
-how a release is made.
+What it needs, and every command to build, run and check it, is in
+[Building, running and checking](development/commands.md).

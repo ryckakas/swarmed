@@ -2,10 +2,10 @@
 //!
 //! In the app, a plain `#[tauri::command]` runs on the main thread, which serves the window:
 //! what is typed, sent, queued or answered keeps its order there, and nothing it reaches may
-//! spawn with Tokio, since that thread has no runtime (AGENTS.md). This thread is the same for
-//! a browser elsewhere: a thread of its own, with no runtime, that takes each command as it
-//! comes and answers once it has run. It ends with the server: once every connection has gone,
-//! no command is left to send it.
+//! spawn with Tokio, since that thread has no runtime (`docs/development/core.md`). This thread
+//! is the same for a browser elsewhere: a thread of its own, with no runtime, that takes each
+//! command as it comes and answers once it has run. It ends with the server: once every
+//! connection has gone, no command is left to send it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;

@@ -21,7 +21,7 @@
 //!   few seconds, and a status read at every look, start no process each time. A process that
 //!   takes longer than [`TAILSCALE_TIMEOUT`] counts as Tailscale not running.
 //! - **Blocking.** Asking Tailscale runs a process with `std::process`, not Tokio's: a command
-//!   of the app that is not `async` has no runtime to spawn on (AGENTS.md). Call
+//!   of the app that is not `async` has no runtime to spawn on (`docs/development/core.md`). Call
 //!   [`Core::remote_status`] and [`remote_bind_addresses`] off an async runtime's threads
 //!   (`spawn_blocking`), or from a thread of their own.
 //! - **One server, the house's.** Only the Swarmed that keeps house serves (`presence.rs`), the
