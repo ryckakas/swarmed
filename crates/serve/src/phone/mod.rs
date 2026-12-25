@@ -1,0 +1,185 @@
+//! The way in for the phone app (#857): one iroh endpoint, which a paired phone reaches from any
+//! network, through a relay or directly. What it is for, whether it is open and who gets in is
+//! the core's to say (`swarmed-core`'s `phone_app.rs`); this opens it, meets who calls, and keeps
+//! the phones that got in.
+//!
+//! - **Beside the server for browsers, never in its way.** `follow_remote` runs both loops, with
+//!   the same looks ([`next_look`]) and each with a problem of its own: a port another program
+//!   holds stops no phone, and an endpoint that cannot open no browser.
+//! - **Opened only on a clear yes.** At each look the core is asked ([`look`]). A yes opens the
+//!   endpoint, a no closes it. Where that cannot be told, one that is open stays, since a store
+//!   that is busy for a moment is no reason to cut phones off, and one that is closed stays
+//!   closed. Another host key, or other relays, close it and open it again.
+//! - **Opened in one place** (`endpoint.rs`), which turns off what iroh does by itself and
+//!   Swarmed never asked for. What a test needs otherwise is in [`Ways`], which nothing outside
+//!   this crate can name.
+//! - **The host speaks first** (`meeting.rs`), once the whole handshake is through and the caller
+//!   has proven its key: welcome, "not paired", or "try again" when that cannot be told.
+//!   `swarmed-protocol` has the words. A connection's early data is never looked at: it can be
+//!   replayed, and comes before the key is proven.
+//! - **Strangers get little** (`places.rs`, `endpoint.rs`): a few places for all of them together,
+//!   each for a few seconds, no stream, no datagram and a window of [`endpoint::WINDOW`] bytes.
+//!   Paired phones have places of their own, so strangers cannot keep them out.
+//! - **A revoked phone is cut off** (`phones.rs`, `serving.rs`): every phone that is in is looked
+//!   up again as soon as the paired devices change here, and at every check for a revoke by
+//!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
+//! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:
+//!   what iroh says of a failure can hold addresses.
+//! - **Nothing is logged**, here or by iroh, which only logs where a program listens to `tracing`
+//!   and none of ours does: no key, no address and no message.
+
+mod endpoint;
+mod meeting;
+mod phones;
+mod places;
+mod relay;
+mod serving;
+
+use std::sync::{Arc, Weak};
+
+use swarmed_core::{Core, Error, PhoneConnection, PhoneHostKey, SessionEvent};
+use tokio::sync::broadcast::Receiver;
+use tokio::time::{Interval, MissedTickBehavior};
+
+pub(crate) use self::endpoint::Ways;
+#[cfg(test)]
+pub(crate) use self::endpoint::{Limits, Nameservers, open};
+use self::serving::Serving;
+use crate::{Assets, LOOK_EVERY, next_look};
+
+/// What the endpoint opens with: another of either is another endpoint.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    pub(crate) key: PhoneHostKey,
+    /// The addresses of the relays it connects to.
+    pub(crate) relays: Vec<String>,
+}
+
+/// What a look at whether the endpoint is to be open found.
+enum Look {
+    Open(Wanted),
+    Closed,
+    /// The host key cannot be used: why.
+    HostKey(String),
+    /// It cannot be told: why.
+    Unclear(String),
+}
+
+/// Asks the core whether the endpoint is to be open now. Blocks on files and the store.
+fn look(core: &Core) -> Look {
+    match wanted(core) {
+        Ok(Some(wanted)) => Look::Open(wanted),
+        Ok(None) => Look::Closed,
+        Err(error @ Error::HostKeyUnusable { .. }) => Look::HostKey(error.to_string()),
+        Err(error) => Look::Unclear(error.to_string()),
+    }
+}
+
+fn wanted(core: &Core) -> Result<Option<Wanted>, Error> {
+    if !core.phone_endpoint_wanted()? {
+        return Ok(None);
+    }
+    // Gone since it was asked is as good as never there: the phones went with it.
+    let key = core.phone_host_key()?;
+    Ok(key.map(|key| Wanted {
+        key,
+        relays: core.phone_relays(),
+    }))
+}
+
+/// Keeps the way in for phones open while the core wants it, for as long as the core is there.
+pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
+    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+        return;
+    };
+    let mut looks = tokio::time::interval(LOOK_EVERY);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut way_in = WayIn {
+        core,
+        assets,
+        ways,
+        serving: None,
+        problem: None,
+    };
+    while way_in.turn(&mut looks, &mut heard).await {
+        way_in.say();
+    }
+    way_in.close().await;
+}
+
+/// The way in, open or not.
+struct WayIn {
+    core: Weak<Core>,
+    assets: Arc<dyn Assets>,
+    ways: Ways,
+    serving: Option<Serving>,
+    /// What the last look found wrong, which is said before how the relay stands.
+    problem: Option<PhoneConnection>,
+}
+
+impl WayIn {
+    /// Waits for the next look, and does it, or for how the relay stands to change. Says `false`
+    /// once the core has gone.
+    async fn turn(&mut self, looks: &mut Interval, heard: &mut Receiver<SessionEvent>) -> bool {
+        tokio::select! {
+            goes_on = next_look(looks, heard) => goes_on && self.look().await,
+            () = stands_anew(self.serving.as_mut()) => true,
+        }
+    }
+
+    async fn look(&mut self) -> bool {
+        let Some(core) = self.core.upgrade() else {
+            return false;
+        };
+        let found = tokio::task::spawn_blocking(move || look(&core))
+            .await
+            .unwrap_or_else(|_| Look::Unclear("whether it is wanted cannot be told".to_string()));
+        self.problem = None;
+        match found {
+            Look::Open(wanted) => self.open(wanted).await,
+            Look::Closed => self.close().await,
+            Look::HostKey(why) => self.problem = Some(PhoneConnection::HostKey(why)),
+            Look::Unclear(why) if self.serving.is_none() => {
+                self.problem = Some(PhoneConnection::CouldNotOpen(why));
+            }
+            Look::Unclear(_) => {}
+        }
+        true
+    }
+
+    /// Opens the endpoint, unless it is open with just this. One that cannot be opened is tried
+    /// again at the next look.
+    async fn open(&mut self, wanted: Wanted) {
+        if self.serving.as_ref().is_some_and(|now| now.with(&wanted)) {
+            return;
+        }
+        self.close().await;
+        match Serving::start(wanted, &self.core, &self.assets, &self.ways).await {
+            Ok(serving) => self.serving = Some(serving),
+            Err(why) => self.problem = Some(PhoneConnection::CouldNotOpen(why)),
+        }
+    }
+
+    async fn close(&mut self) {
+        if let Some(serving) = self.serving.take() {
+            serving.stop().await;
+        }
+    }
+
+    /// Tells the core how the way in stands. The same as before is told to nobody.
+    fn say(&self) {
+        let relay = || self.serving.as_ref().map(Serving::stands);
+        let stands = self.problem.clone().or_else(relay).unwrap_or_default();
+        if let Some(core) = self.core.upgrade() {
+            core.phone_connection_set(stands);
+        }
+    }
+}
+
+/// Waits until how the relay of `serving` stands has changed; for ever when nothing is open.
+async fn stands_anew(serving: Option<&mut Serving>) {
+    match serving {
+        Some(serving) => serving.stands_anew().await,
+        None => std::future::pending().await,
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "swarmed-serve"
-description = "Swarmed's server for a browser elsewhere on the tailnet: HTTP over swarmed-core"
+description = "Swarmed's ways in from elsewhere: HTTP for a browser on the tailnet, and iroh for a paired phone app, over swarmed-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -35,5 +35,7 @@ swarmed-phone = { path = "../phone", features = ["loopback"] }
 # A relay on 127.0.0.1 (`iroh::test_utils`), so that no test reaches a real one. Never use iroh's
 # `N0` preset beside it: with this feature it points at n0's staging servers.
 iroh = { workspace = true, features = ["test-utils"] }
+# Makes the store unreadable, as a damaged one is, while the server runs on it.
+rusqlite = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
