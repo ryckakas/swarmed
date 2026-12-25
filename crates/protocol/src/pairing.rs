@@ -34,14 +34,10 @@ pub struct Claim {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "pairing", rename_all = "snake_case")]
 pub enum PairingWord {
-    /// The code is the phone's now: it is to call with its own key.
+    /// The phone is to call with its own key, and hears on that call how it stands: it is asked
+    /// about, or it is in, as one that was paired before. A claim does not prove the key it names,
+    /// so the answer to it never says which.
     CallAgain,
-    /// The phone is paired already, and stays so. There is nothing to ask the user.
-    Known {
-        /// What the host is called.
-        #[serde(deserialize_with = "shown::name")]
-        host: String,
-    },
     /// The host's user is being asked. The phone shows the same number, and waits.
     Number {
         /// The number both sides show, as the host writes it.

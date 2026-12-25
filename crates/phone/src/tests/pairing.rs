@@ -412,15 +412,13 @@ async fn a_known_phone_is_in_at_once_and_goes_by_the_codes_relays() {
     assert!(matches!(pair, Ok(Pair::Known(_))), "{pair:?}");
 }
 
-/// As when it was paired in the moment between its two calls.
+/// As when the host had no room for its first call. The claim proves nothing of the phone's key, so
+/// the host cannot say then that it knows the phone.
 #[tokio::test]
-async fn a_phone_that_claims_although_it_is_paired_is_known() {
+async fn a_phone_that_claims_although_it_is_paired_is_in_as_it_calls_again() {
     let world = world().await;
-    let known = PairingWord::Known {
-        host: STUDIO.into(),
-    };
     let on_host = async {
-        let claimed = world.hears_a_claim(&known).await;
+        let claimed = world.hears_a_claim(&PairingWord::CallAgain).await;
         let in_now = world.takes(&Hello::Welcome(welcome(&[1]))).await;
         (claimed, in_now)
     };

@@ -41,12 +41,10 @@ fn expected() -> BTreeMap<&'static str, Said> {
             picked,
         })
     };
-    let studio = || "Studio".to_string();
     let number = PairingWord::Number {
         number: "4821".into(),
-        host: studio(),
+        host: "Studio".into(),
     };
-    let known = PairingWord::Known { host: studio() };
     let pair = Numbers {
         version: "0.4.41".into(),
         speaks: vec![1],
@@ -59,7 +57,6 @@ fn expected() -> BTreeMap<&'static str, Said> {
         ("host-pairing-call-again.json", word(PairingWord::CallAgain)),
         ("host-pairing-ended.json", word(PairingWord::Ended)),
         ("host-pairing-expired.json", word(PairingWord::Expired)),
-        ("host-pairing-known.json", word(known)),
         ("host-pairing-number.json", word(number)),
         ("host-pairing-paired.json", word(PairingWord::Paired)),
         ("host-pairing-refused.json", word(PairingWord::Refused)),
@@ -199,7 +196,6 @@ fn a_word_nobody_knows_counts_as_try_again() {
         json!({ "pairing": 7 }),
         json!({ "said": "paired" }),
         json!("paired"),
-        json!({ "pairing": "known" }),
         json!({ "pairing": "number", "number": "4821" }),
         json!({ "pairing": "number", "number": 4821, "host": "Studio" }),
     ] {

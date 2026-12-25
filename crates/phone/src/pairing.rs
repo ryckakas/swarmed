@@ -175,7 +175,7 @@ impl Phone {
         // user need not wait for.
         tokio::spawn(async move { once.close().await });
         let why = match claimed? {
-            Claimed::Heard(PairingWord::CallAgain | PairingWord::Known { .. }) => None,
+            Claimed::Heard(PairingWord::CallAgain) => None,
             Claimed::Heard(word) => return Err(ending(&word)),
             Claimed::Unheard(why) => Some(why),
         };
@@ -294,7 +294,6 @@ const fn ending(word: &PairingWord) -> PairError {
         PairingWord::Refused => PairError::Refused,
         PairingWord::Ended => PairError::Ended,
         PairingWord::CallAgain
-        | PairingWord::Known { .. }
         | PairingWord::Number { .. }
         | PairingWord::Paired
         | PairingWord::TryAgain => PairError::TryAgain,
