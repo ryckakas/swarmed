@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/app", "crates/cli", "crates/core", "crates/dictation", "crates/serve"]
 
 [workspace.package]
-version = "0.4.39"
+version = "0.4.40"
 edition = "2024"
 # An application, not a library others build on, so it tracks current stable.
 rust-version = "1.100"
@@ -16,12 +16,12 @@ categories = ["development-tools"]
 [workspace.dependencies]
 # Exactly this version: swarmed-core makes no promise about its API, so a `swarmed` from crates.io
 # must build with the core it was released with and no other. release-prep.sh moves it.
-swarmed-core = { path = "crates/core", version = "=0.4.39" }
+swarmed-core = { path = "crates/core", version = "=0.4.40" }
 # The server a browser on another device reaches Swarmed through (#714), which the app and
 # `swarmed serve` run. Exactly this version, as swarmed-core: it makes no promise about its API
 # either, so a `swarmed` from crates.io must build with the server it was released with and no
 # other. release-prep.sh moves it.
-swarmed-serve = { path = "crates/serve", version = "=0.4.39" }
+swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
 anyhow = "1.0.104"
 # For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
 # `async_trait` (`trackers/tokens.rs`).
