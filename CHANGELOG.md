@@ -17,6 +17,12 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Screens made for a phone.** A paired browser on a narrow screen now opens on a list of your
+  tasks and their sessions, and shows a conversation over the whole screen: read it as it goes,
+  answer a permission request or a question right above the message box, send, queue and take back
+  messages. Everything is large enough for a thumb, and Back closes what is on top. The whole window
+  is still there, under the three dots, and leads back from the foot of its sidebar. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's

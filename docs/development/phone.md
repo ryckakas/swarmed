@@ -17,8 +17,12 @@ How to build, check and install it is in
   commands, the page for people who find the app, and the app's own changelog. An app for iOS would
   go beside the Android one, into `phone/ios/`.
 
+- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen and
+  the app shows at any width (`always` in `ui/src/phoneScreens.ts`). Their rules are in
+  [The UI](ui.md#the-phone-screens).
+
 The change that adds one of these describes it here: `crates/protocol`, what the app and Swarmed say
-to each other; `crates/phone`, the app's side of it; and `ui/src/phone/`, the screens for a phone.
+to each other; and `crates/phone`, the app's side of it.
 
 ## Rules
 
@@ -36,6 +40,8 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Phone app**: Swarmed's own app for a phone. Not "mobile app": the docs use that for the apps
   agents build on a task's emulator. Its Kotlin part is not a "shell" either: here that word means
   terminals.
+- **Phone screens**: Swarmed's screens for a phone, part of its UI, in a paired browser as in the
+  phone app. The desktop's in a narrow browser is the **full window**.
 - **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
   `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
   installs beside the real app and can never replace it.
