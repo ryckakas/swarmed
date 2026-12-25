@@ -5,10 +5,11 @@
 mod pairing;
 
 use std::net::Ipv4Addr;
+use std::pin::Pin;
 use std::time::Duration;
 
 use iroh::endpoint::{
-    Connection, ConnectionError, Incoming, IncomingAddr, SendStream, VarInt, presets,
+    Closed, Connection, ConnectionError, Incoming, IncomingAddr, SendStream, VarInt, presets,
 };
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
@@ -47,9 +48,16 @@ enum Does {
     Nothing,
 }
 
+/// How a connection ends, heard by listening from its start.
+///
+/// Who asks later is told what came last, and that need not be the phone's code: a phone soon
+/// forgets a connection it closed, and answers what still comes for it with a reset.
+type Ending = Pin<Box<dyn Future<Output = Option<Closed>> + Send>>;
+
 /// What the host saw of the phone.
 struct Seen {
     connection: Connection,
+    ending: Ending,
     answer: Option<Answer>,
     /// Kept, since dropping it would end the stream.
     _to_phone: Option<SendStream>,
@@ -123,6 +131,7 @@ async fn call(endpoint: &Endpoint) -> Incoming {
 async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
     let incoming = call(endpoint).await;
     let connection = incoming.await.expect("the phone's handshake");
+    let ending = ending_of(&connection);
     let (answer, to_phone) = match does {
         Does::Says(bytes) => {
             let (to_phone, answer) = says(&connection, &bytes).await;
@@ -144,6 +153,7 @@ async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
     };
     Seen {
         connection,
+        ending,
         answer,
         _to_phone: to_phone,
     }
@@ -339,7 +349,7 @@ async fn versions_that_do_not_fit_say_which_side_is_older() {
     let answer = newer.seen.answer.expect("the phone still answers");
     assert_eq!((answer.version.as_str(), answer.agreed()), (APP, None));
     assert_eq!(
-        closed_with(&newer.seen.connection).await,
+        closed_with(newer.seen.ending).await,
         CloseCode::VersionsDoNotFit.number()
     );
 }
@@ -349,10 +359,15 @@ async fn end_of(link: &Link) -> Ended {
     timeout(PATIENCE, link.ended()).await.expect("an end")
 }
 
-/// The code the phone closed this connection with.
-async fn closed_with(connection: &Connection) -> u32 {
-    match timeout(PATIENCE, connection.closed()).await {
-        Ok(ConnectionError::ApplicationClosed(close)) => {
+fn ending_of(connection: &Connection) -> Ending {
+    Box::pin(connection.weak_handle().closed())
+}
+
+/// The code the phone closed a connection with, by how that ended.
+async fn closed_with(ending: impl Future<Output = Option<Closed>>) -> u32 {
+    let closed = timeout(PATIENCE, ending).await.expect("an end");
+    match closed.map(|closed| closed.reason) {
+        Some(ConnectionError::ApplicationClosed(close)) => {
             u32::try_from(close.error_code.into_inner()).expect("a small code")
         }
         other => panic!("the phone did not close it: {other:?}"),
@@ -390,8 +405,8 @@ async fn a_link_the_phone_ends_or_drops_ends_for_the_host_too() {
     assert_eq!(link.ended().await, Ended::ByPhone);
     drop(drops.reached.expect("a welcome"));
     let done = CloseCode::Done.number();
-    assert_eq!(closed_with(&ends.seen.connection).await, done);
-    assert_eq!(closed_with(&drops.seen.connection).await, done);
+    assert_eq!(closed_with(ends.seen.ending).await, done);
+    assert_eq!(closed_with(drops.seen.ending).await, done);
 }
 
 /// What a pairing code names: every relay the host may be on, while it is on one.
@@ -452,7 +467,7 @@ async fn calls_again(
     let again = again.expect("a welcome beside an open connection");
     assert_eq!(end_of(&link).await, Ended::ByPhone);
     let done = CloseCode::Done.number();
-    assert_eq!(closed_with(&seen.connection).await, done);
+    assert_eq!(closed_with(seen.ending).await, done);
     assert_eq!(again.has_ended(), None);
     (again, seen_again)
 }
@@ -549,10 +564,7 @@ async fn a_call_that_is_dropped_halfway_leaves_the_way_free() {
     };
     let (link, _seen_again) = reaches(&phone, &host, &endpoint, welcomes()).await;
     assert_eq!(link.expect("a welcome").has_ended(), None);
-    assert_eq!(
-        closed_with(&seen.connection).await,
-        CloseCode::Done.number()
-    );
+    assert_eq!(closed_with(seen.ending).await, CloseCode::Done.number());
 }
 
 /// Every one of these is on in an endpoint of iroh's own making, or would be with its `N0` preset.

@@ -8,8 +8,8 @@ use tokio::task::JoinSet;
 use tokio::time::{Duration, sleep, timeout};
 
 use super::{
-    APP, PATIENCE, Relay, call, closed_with, endpoint_on, found_at, framed, hello, reaches, relay,
-    welcome, welcomes,
+    APP, Ending, PATIENCE, Relay, call, closed_with, ending_of, endpoint_on, found_at, framed,
+    hello, reaches, relay, welcome, welcomes,
 };
 use crate::call::Limits;
 use crate::{
@@ -38,6 +38,7 @@ struct World {
 /// The host's end of a call it took.
 struct Taken {
     connection: Connection,
+    ending: Ending,
     to_phone: SendStream,
     from_phone: RecvStream,
     /// What the phone answered to the hello, if anything.
@@ -226,11 +227,13 @@ async fn first_through(endpoint: &Endpoint) -> Connection {
 /// Takes the next call, says `says`, and hears the phone's answer if there is one.
 async fn takes(endpoint: &Endpoint, says: &Hello) -> Taken {
     let connection = connection(endpoint).await;
+    let ending = ending_of(&connection);
     let (mut to_phone, mut from_phone) = connection.open_bi().await.expect("a stream");
     to_phone.write_all(&hello(says)).await.expect("the hello");
     let answer = heard(&mut from_phone, frame::FIRST_MESSAGE).await;
     Taken {
         connection,
+        ending,
         to_phone,
         from_phone,
         answer: answer.map(|body| Answer::read(&body).expect("an answer")),
@@ -339,14 +342,14 @@ async fn a_phone_pairs_by_a_code_a_number_and_a_yes() {
     let answer = shown.asked.answer.as_ref().expect("the phone's answer");
     assert_eq!((answer.version.as_str(), answer.agreed()), (APP, Some(1)));
     let done = CloseCode::Done.number();
-    assert_eq!(closed_with(&shown.claimed.connection).await, done);
+    assert_eq!(closed_with(shown.claimed.ending).await, done);
 
     let early = timeout(Duration::from_millis(100), pairing.answered()).await;
     assert!(early.is_err(), "nobody has said yes yet: {early:?}");
     shown.asked.says(&PairingWord::Paired).await;
     assert_eq!(answered(&pairing).await, Ok(()));
     assert_eq!(answered(&pairing).await, Ok(()), "the answer stays");
-    assert_eq!(closed_with(&shown.asked.connection).await, done);
+    assert_eq!(closed_with(shown.asked.ending).await, done);
 
     let host = world.code.host();
     let (link, _seen) = reaches(&world.phone, host, &world.endpoint, welcomes()).await;
@@ -598,7 +601,7 @@ async fn versions_that_do_not_fit_leave_the_code_usable() {
         let hello = pair_with(speaks);
         let (error, mut taken) = world.fails(world.takes_a_stranger(&hello)).await;
         assert_eq!(error, does_not_fit(older));
-        assert_eq!(closed_with(&taken.connection).await, closed);
+        assert_eq!(closed_with(&mut taken.ending).await, closed);
         let claim = taken.claim().await;
         assert_eq!(claim, None, "a claim would have used the code up");
         let answer = taken.answer.expect("the phone still says its version");
@@ -654,12 +657,12 @@ async fn whatever_else_the_app_asks_for_ends_the_wait() {
 
     let (dropped, shown) = world.asked().await;
     drop(dropped);
-    assert_eq!(closed_with(&shown.asked.connection).await, done);
+    assert_eq!(closed_with(shown.asked.ending).await, done);
 
     let (closes, shown) = world.asked().await;
     world.phone.close().await;
     assert_eq!(answered(&closes).await, Err(PairError::Stopped));
-    assert_eq!(closed_with(&shown.asked.connection).await, done);
+    assert_eq!(closed_with(shown.asked.ending).await, done);
 
     // The wait is about to call again, which would cut off the connection the app asked for.
     let (waits, shown) = world.asked().await;
