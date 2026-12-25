@@ -4356,12 +4356,15 @@ dependencies = [
 name = "swarmed-serve"
 version = "0.4.40"
 dependencies = [
+ "bytes",
+ "flate2",
  "getrandom 0.4.3",
  "http-body-util",
  "hyper",
  "hyper-util",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "swarmed-core",
  "tempfile",
  "tokio",

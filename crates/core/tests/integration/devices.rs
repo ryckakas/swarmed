@@ -1031,6 +1031,9 @@ async fn a_port_something_else_took_is_moved_to_a_free_one_which_is_kept() {
     let _ends = ends_emulators(&kit);
     let core = core_on(&fx, &kit).await;
     let task = task_called(&core, "one").await;
+    // No other test may be about to start on the port taken here, which it found free, nor
+    // take the one this task's emulator moves to while that is free.
+    let one_at_a_time = one_emulator_start().await;
     // The port the task's emulator had, taken since by another program.
     let (port, taken) = (5554..=5682)
         .step_by(2)
@@ -1040,13 +1043,11 @@ async fn a_port_something_else_took_is_moved_to_a_free_one_which_is_kept() {
     std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
     std::fs::write(&file, format!("{port}\n")).expect("test setup");
 
-    let moved = open(&core, task, ANDROID).await.expect("opens");
+    let moved = core.device_open(task, ANDROID).await.expect("opens");
     let serial = moved.id.expect("a serial");
     assert_ne!(serial, format!("emulator-{port}"));
     let kept = std::fs::read_to_string(&file).expect("kept");
     assert_eq!(format!("emulator-{}", kept.trim()), serial);
-    // No other test may take the port while it is free.
-    let one_at_a_time = one_emulator_start().await;
     core.device_stop(task, ANDROID).await.expect("stops");
 
     let again = core.device_open(task, ANDROID).await.expect("opens");

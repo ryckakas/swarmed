@@ -26,6 +26,19 @@ notice adds its line under Unreleased.
   whole page down. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
 
+### Changed
+
+- **A paired browser loads Swarmed faster over a slow network.** The Mac now sends the page and
+  your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
+  and a long conversation comes to about a third of its size. What your agents do while you watch
+  is still sent the moment it happens.
+
+### Fixed
+
+- **A task's Android emulator no longer moves to another port although its own was free.** It
+  could happen when Swarmed started another program at the moment it looked at the port. The
+  emulator then came up under another serial than the one it had.
+
 ## [0.4.40] - 2026-12-25
 
 ### Added

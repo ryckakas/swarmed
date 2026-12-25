@@ -5,6 +5,7 @@
 mod alike;
 mod client;
 mod commands;
+mod compressed;
 mod fingerprint;
 mod kept;
 mod listed;

@@ -33,6 +33,9 @@
 //!   have as `max_body_bytes`, the one place that limit is told, and the fingerprint of the
 //!   UI's files as `ui`; `POST /api/call/<command>` runs one (`table.rs`); and
 //!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
+//! - **Smaller over a slow network** (`compress.rs`, #845): the UI's files and the answers to
+//!   calls go in gzip to a request that takes it; the events never do, as each line has to
+//!   leave at once.
 //! - **An open page knows when its host has a newer UI** (#846): a page stays open for days
 //!   while Swarmed updates, so it compares the `ui` it was first told with the one it is told
 //!   at each new link to the events. [`Assets::fingerprint`] says where the value comes from.
@@ -56,6 +59,7 @@
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
+mod compress;
 mod events;
 mod guard;
 mod kept;

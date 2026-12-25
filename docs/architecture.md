@@ -208,6 +208,11 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
   embeds it. The server reads it once, as it starts listening (`Assets::fingerprint`), and
   `GET /api` says it as `ui`.
+- **Compressed when the request takes it** (`compress.rs`, which says the rest). The UI's files
+  and the answers to calls go in gzip to a request whose `Accept-Encoding` takes it, unless they
+  are small or of a type that is compressed already. A file of the UI is compressed once and kept.
+  Never compressed are the event stream, whose lines have to leave at once, the answer to a
+  pairing, which holds the token, `GET /api`, a few KB once a link, and the views port.
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.

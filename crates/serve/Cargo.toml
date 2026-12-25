@@ -15,12 +15,15 @@ workspace = true
 
 [dependencies]
 swarmed-core = { workspace = true }
+bytes = { workspace = true }
+flate2 = { workspace = true }
 getrandom = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros"] }
 
 [dev-dependencies]

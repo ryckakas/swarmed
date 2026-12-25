@@ -59,6 +59,9 @@ bytes = "1.12.2"
 http-body-util = { version = "0.1.5", features = ["channel"] }
 hyper = { version = "1.12.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
+# What a browser elsewhere is sent, compressed in gzip (`crates/serve/src/compress.rs`): the UI's
+# files and the answers to calls. The version Tauri's updater already brings in, so no second one.
+flate2 = "1.1.11"
 # The emulator's pictures, written as JPEG for the Device pane (`devices/pane.rs`). Pure Rust, no
 # dependencies; its IJG licence is allowed for it alone in `deny.toml`.
 jpeg-encoder = "0.7.1"
