@@ -1876,7 +1876,7 @@ connects to and listens on, and what others can see, is in
 
 `remote_phone = true` in `settings.toml`. It is off by default, and Swarmed does not write it into
 the file while it is off. It counts only while [remote access](#remote-access) is on
-(`remote_access`).
+(`remote_access`). While `settings.toml` cannot be read, it counts as off.
 
 On is not yet open: Swarmed opens the way in only once a phone is paired too, and only in the
 Swarmed that keeps house, the app or `swarmed serve`. So with this version turning it on changes
@@ -1901,11 +1901,19 @@ macOS may ask again after an update.
 
 Phones know a Mac by a key of its own, not by an address. It is in `phone-host.key` in the
 [data directory](#where-things-are), readable by you alone, and the same for the app and
-`swarmed serve`. Swarmed makes it when it first pairs a phone.
+`swarmed serve`. Swarmed makes it when it first pairs a phone, and takes from others the right to
+read it if they have it, as after you put it back from a backup.
 
 - **Deleting the file** makes this a new Mac to every phone. All phone apps are off the list of
   paired devices at once, since none can reach it any more; paired browsers stay. The next pairing
   makes a new key. Swarmed may stay open while you delete it.
+- **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
+  may be gone for a moment only, so a phone that is connected is just asked to try again. To have a
+  phone delete what it holds, revoke it first. It hears that at once if it is connected, else when
+  it next connects, which it can only while another phone is still paired. Delete the key after
+  that.
+- **Put back before you pair a phone again,** the file brings its phones back: they are on the list
+  again and get in.
 - **A file that is damaged or cannot be read** lets no phone in and is never replaced by itself,
   since that would unpair every phone. Put it back from a backup, or delete it.
 - **Moving the data directory to another machine** takes the key along, and so the pairings.

@@ -133,3 +133,11 @@ new file goes in there as a module, never beside it. One file's tests run with:
 ```sh
 cargo test -p swarmed-core --test integration <file>::
 ```
+
+The tests of `crates/phone` need its feature `loopback`, which has it use a relay on this computer.
+Without it `cargo test -p swarmed-phone` runs none of them, and passes. The commands under
+[Checks](#checks) turn it on. By themselves they run with:
+
+```sh
+cargo test -p swarmed-phone --features loopback
+```

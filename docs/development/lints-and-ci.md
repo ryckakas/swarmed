@@ -48,6 +48,11 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
   refuses opening an iroh endpoint outside the one function each crate has for it, and early data.
   One that fails there means another way to do it, not an exception. Only tests have some, to be a
   caller that does what Swarmed never does.
+- **No build has a log call of iroh's in it.** A feature of `log` and `tracing` leaves them out, and
+  the ban on loggers is a second guard. Each crate that opens an iroh endpoint names both crates
+  itself, since a feature counts only in a build that has the crate asking for it, and does not
+  compile where either could still log. The comment at `log` in `Cargo.toml` says more, also how to
+  see iroh's logs on your own machine.
 - **iroh is pinned exactly, and each move is a change of its own**, in which someone reads again
   what iroh does by default. A major version is moved by hand alone; any other may be proposed by
   Dependabot. The comment at `iroh` in `Cargo.toml` says why.

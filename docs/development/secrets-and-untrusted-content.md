@@ -19,9 +19,11 @@ untrue updates it. These are the rules that keep the promises.
   them. Nothing is written into an agent's own files.
 - **A repository's `.mcp.json` is the branch author's, not the user's**: other agents get its
   servers only once the user approved them in Claude Code (`claude_code_servers_to_share`).
-- **The phone app's host key** (`phone_app.rs` in the core) is in a file only the user can read:
-  never logged, shown or handed to an agent, and its `Debug` prints nothing of it. The host ID, its
-  public half, is told to a phone in pairing alone, and never logged or published.
+- **The phone app's host key** (`phone_app.rs` in the core) is in a file only the user can read, and
+  set back to that as it is read: never logged, shown or handed to an agent, and its `Debug` prints
+  nothing of it. The host ID, its public half, is told to a phone in pairing alone, and never logged
+  or published, which also takes [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a
+  revoked phone nothing is kept but its public key.
 - **Notes may hold credentials** (`notes.rs`): never logged, never handed to an agent.
 - **Swarmed never handles Claude.ai credentials.** It only shapes the child's environment
   (`Auth`).

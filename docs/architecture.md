@@ -232,8 +232,8 @@ stops no phone, and an endpoint that cannot open stops no browser.
 
 | Part | Does |
 | --- | --- |
-| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key and the paired phones |
-| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, meets who calls, keeps the phones that got in and cuts off a revoked one |
+| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones and the keys of revoked ones |
+| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, keeps the phones that got in and cuts off a revoked one |
 | `swarmed-protocol` | the first messages and the protocol numbers, for both sides. Knows nothing of iroh |
 | `swarmed-phone` | the phone's side. The server's tests dial the real server with it |
 

@@ -325,10 +325,11 @@ for whoever never turns it on and for whoever does.
 it until it is turned on by hand or a phone is paired. Hiding it spares people a switch that leads
 nowhere; it is not a protection. The protection is that Swarmed opens its way in for phones only
 while all of these are so: remote access is on, `remote_phone` is on, a phone app is paired, and
-this Swarmed keeps house on the data directory. Until then it opens no connection for phones,
-listens on no port for them and asks no relay: tests hold this with each of the four missing in
-turn. It asks no name server for them either, since the only names it looks up are the relays'. This
-version has no way to pair a phone, so turned on it still opens nothing.
+this Swarmed keeps house on the data directory. Settings that cannot be read count as off. Until
+then it opens no connection for phones, listens on no port for them and asks no relay: tests hold
+this with each of the four missing in turn. It asks no name server for them either, since the only
+names it looks up are the relays'. This version has no way to pair a phone, so turned on it still
+opens nothing.
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -339,7 +340,7 @@ server that passes on what it cannot read, where it does not.
 | HTTPS and a WebSocket, TCP port 443 | four public relays run by n0, who make iroh | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
 | Name lookups | the name servers your system uses | the relays' addresses |
-| UDP | your phone's addresses, also on the local network | the direct way |
+| UDP | the addresses named by a phone that you paired, also on the local network | the direct way |
 
 **What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
 every network interface, the local network's among them: a direct connection needs them. Whoever
@@ -368,17 +369,24 @@ uptime. While no relay answers, no phone gets in, not even one on the same netwo
 connected directly stays connected. Where a direct connection works, the phone and the Mac see each
 other's IP addresses.
 
+**What a relay is trusted with.** It names the key of whoever calls before this Mac can check it,
+and by that alone Swarmed decides whether to take the call. It does for the phones that are paired
+and for revoked ones, and refuses any other before there is a connection. Who gets in is decided
+after that, by the key the phone itself proves.
+
 **The host ID** is the public half of the key phones know this Mac by. It lets nobody in, and
 Swarmed neither logs nor publishes it: only the relays and your paired phones know it. It is worth
-keeping private all the same. Whoever has it can call this Mac through a relay. They are told that
-they are not paired, and nothing else, not even which version runs, but they may learn this Mac's
-network addresses, those on the local network among them, since iroh offers these to a caller as the
-connection is made.
+keeping private all the same. A stranger who has it can call this Mac through a relay, and is
+refused before there is a connection. The refusal tells them that this Mac is there, and nothing
+else: not which version runs, and not its network addresses.
 
 **The host key** is the secret half, in `phone-host.key` in the data directory, readable by you
-alone. Swarmed never logs it. Whoever has it gets into nothing on this Mac, but can pretend to be
-this Mac to your phones. If it may have been read, delete the file and pair your phones again: until
-then a phone still trusts the old key. What deleting it does is in
+alone. A file that others can read, such as one put back from a backup, is set back to you alone as
+Swarmed reads it, and not used if that fails. Swarmed never logs the key. Whoever has it gets into
+nothing on this Mac, but can pretend to be this Mac to your phones. If it may have been read, delete
+the file and pair your phones again: until then a phone still trusts the old key. Deleting it tells
+your phones nothing, so they keep what they hold: to have a phone delete that, revoke it first. How,
+and what else deleting the key does, is in
 [Projects and configuration](docs/configuration.md#the-host-key). A backup of the data directory
 holds the key.
 
@@ -386,22 +394,31 @@ holds the key.
 else: there is no token, and a browser's does not work there. A phone has another key for each host
 it is paired with, so neither a relay nor two hosts can tell by the key that it is the same phone,
 though its IP address may. Swarmed keeps the public half in `swarmed.db`, which lets nobody in who
-reads it. The key is looked up at every connection. An unknown one is told "not paired" and the
-connection is closed. When Swarmed cannot read its own data it says "try again", lets nobody in and
-ends the connections there are. Callers who are not paired share a few places, for a few seconds
-each, apart from the room kept for paired phones.
+reads it. The key is looked up at every connection. A revoked phone is told "not paired", at which
+the app deletes what it holds of this Mac, so Swarmed says it only when it is sure. While it cannot
+read its list of phones, or the host key a phone was paired under is not in its file, it says "try
+again", lets nobody in and ends the connections there are. The phones keep their pairing. Revoked
+phones share a few places, for a few seconds each, apart from the room kept for paired phones.
 
 **What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
-fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. No
-request of it is answered, and it is sent nothing of yours.
+fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
+learns this Mac's network addresses, those on the local network among them, as the connection is
+made: that is how the two find the direct way. No request of it is answered, and it is sent nothing
+of yours.
 
 **Revoking.** A revoked phone is cut off at once when the Swarmed that serves it revoked it, and
-within 15 seconds when another one on the same data did. From then on its key is unknown. Turning
-`remote_phone` or remote access off closes the way in for every phone within a few seconds, and
-revokes none.
+within 15 seconds when another one on the same data did. From then on it gets into nothing. When it
+calls again it still gets a connection, for about half a second, and hears "not paired" and nothing
+else. As that connection is made it can learn this Mac's network addresses. It can call only while
+the way in is open, which closes with the last paired phone. For this Swarmed keeps the public key
+of each revoked phone, without its name or a time, until that phone is paired again or there is a
+new host key. The key lets nobody in.
 
-**Nothing is logged:** no key, no address and nothing of what passes, by Swarmed or by iroh inside
-it.
+Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
+and revokes none.
+
+**Nothing is logged:** no key, no address and nothing of what passes. iroh's own log calls are not
+in the build at all.
 
 ## What counts
 

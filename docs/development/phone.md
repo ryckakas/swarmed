@@ -61,6 +61,10 @@ Use these in code, pages and messages, and no others for the same thing.
   [has one more](../configuration.md#turning-it-on), `remote_phone`, which counts only with it.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
+- **Not paired**: what a revoked phone hears. The app then deletes what it holds of that host, so a
+  host says it only when it is sure. Otherwise it says "try again", and the phone keeps everything.
+- **Stranger**: whoever calls a host and was never paired with it. They are refused before there is
+  a connection.
 - **Relay**: a server on the internet that passes on what it cannot read. Every connection from a
   phone begins at one, and goes on directly where the network allows it.
 - **Host key**: the secret key [phones know a host by](../configuration.md#the-host-key), in
