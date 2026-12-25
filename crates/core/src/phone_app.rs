@@ -1,0 +1,656 @@
+//! The phone app, as this host knows it (#857): the host's own key, the phones paired with it,
+//! whether they may reach it now, and how that stands. The endpoint they reach is
+//! `swarmed-serve`'s (`phone/`), which asks everything here and decides nothing itself.
+//!
+//! - **Off, and out of sight.** `remote_phone` is off by default, is not written into
+//!   `settings.toml` while it is off, and counts only while `remote_access` is on. Whether any
+//!   front end shows anything of the phone app is one value, [`Core::phone_app_shown`]: showing
+//!   it to everyone later is one change there.
+//! - **On is not yet connected.** [`Core::phone_endpoint_wanted`] is the one decision to open the
+//!   endpoint, which connects out and listens beyond Tailscale: both settings on, this process
+//!   keeping house (`presence.rs`), and at least one phone paired. Settings that cannot be read
+//!   are off, as they are for browsers. A host key or a store that cannot be read is an error and
+//!   never a yes, so that nothing opens on a guess.
+//! - **A phone is known by its key and by nothing else.** The connection proves it, so there is
+//!   no token, and [`Core::phone_app`] finds the phone by it, as [`Core::paired_device`] finds a
+//!   browser by its token. The two never meet: a key is no token and a token no key, so neither
+//!   kind can pass as the other. The key is a public one and is kept as it is: whoever reads it
+//!   in the store can do nothing with it.
+//! - **"Not paired" and "cannot tell" are two answers.** A phone told that it is not paired
+//!   forgets all it holds, for good, so [`Core::phone_app`] says `None` only when it knows. It is
+//!   asked under the host key the endpoint is open with, and knows only while the file holds just
+//!   that key. A file that is gone may be back in a moment, as while a backup is put back or a
+//!   disk is away, so it is an error ([`Error::HostKeyGone`]), and so is another key in its
+//!   place, or a store or a host key that cannot be read. The phone hears "try again".
+//! - **An unknown key is refused before it connects,** so that a stranger learns nothing of this
+//!   Mac and costs it no handshake. [`Core::phone_caller`] says who calls, by the key alone. A
+//!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
+//!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
+//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and is to leave none.
+//! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
+//!   bytes in a file of the data directory that only the user can read, the same for the app and
+//!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
+//!   an entry and is locked under launchd and ssh. A file that others can read, such as one put
+//!   back from a backup, is set back to the user alone as it is read, and not used if that fails.
+//!   The key is never logged, and its `Debug` shows nothing. Whoever has it can pretend to be
+//!   this host to its phones, and is let in nowhere.
+//! - **Made once, whole or not at all.** The key is written beside its place, flushed to the
+//!   disk, and moved there without ever replacing one that is there, so that of two Swarmeds
+//!   making it at once the second takes the first one's. It is made only when one is needed, as
+//!   a phone is paired. A file that is there but cannot be read, or is no key, is
+//!   [`Error::HostKeyUnusable`] and changes nothing: making another would unpair every phone.
+//! - **Deleting the file is how the user makes a new one**, and takes every phone off the list,
+//!   since none can reach the host under another key; paired browsers stay. For that each row
+//!   holds a hash of the host key it was paired under, and counts only while that key is the one
+//!   there. So the phones are off the list the moment the file goes, and there is no moment in
+//!   which a new key is there and the old phones still count. The endpoint closes with it. Their
+//!   rows go when a new key is made; nothing waits on that, and put back before then, the file
+//!   brings its phones back.
+//! - **A table of its own** (`phone_apps`): an older Swarmed on the same data lists every row of
+//!   `paired_devices` as a browser. The ids of both come from one sequence, `paired_devices`',
+//!   which an older Swarmed goes on from too when it pairs a browser, so that an id names one
+//!   device, whichever kind it is, in [`Core::paired_devices`] and [`Core::pairing_revoke`].
+//! - **How it stands** ([`PhoneConnection`]) is said by the endpoint, as the server for browsers
+//!   says its problem (`remote_access.rs`), and a change of it is told once.
+//! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
+
+use std::collections::HashSet;
+use std::fmt;
+use std::fs::File;
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params};
+
+use crate::account_usage::seconds_now;
+use crate::error::{Error, Result};
+use crate::pairing::{DeviceKind, PairedDevice, hashed, hex, name_kept, random_bytes, seen_due};
+use crate::store::Store;
+use crate::{Core, Settings, lock};
+
+/// How many bytes the host key has, and a phone's public key.
+pub const KEY_BYTES: usize = 32;
+
+/// The relays phones look for this host at, and it connects to, unless the user names others:
+/// iroh's own default ones, run by n0.
+///
+/// Written out here since the core knows nothing of iroh. A test in `swarmed-serve` holds them
+/// to iroh's own list, so that an update of iroh which moves them does not go unseen.
+pub const PHONE_RELAYS: [&str; 4] = [
+    "https://use1-1.relay.n0.iroh.link./",
+    "https://usw1-1.relay.n0.iroh.link./",
+    "https://euc1-1.relay.n0.iroh.link./",
+    "https://aps1-1.relay.n0.iroh.link./",
+];
+
+/// The key phones know this host by: whoever has it can pretend to be this host to them.
+///
+/// Never logged: its `Debug` shows nothing of it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PhoneHostKey([u8; KEY_BYTES]);
+
+impl PhoneHostKey {
+    /// The key itself, for the endpoint alone.
+    #[must_use]
+    pub const fn bytes(&self) -> &[u8; KEY_BYTES] {
+        &self.0
+    }
+
+    /// What the rows paired under it hold. The key is not found from it.
+    fn hashed(&self) -> String {
+        hashed(self.0)
+    }
+}
+
+impl fmt::Debug for PhoneHostKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PhoneHostKey(..)")
+    }
+}
+
+/// How the way in for phones stands, as its endpoint last said.
+///
+/// It names relays, and no address of this machine or of a phone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PhoneConnection {
+    /// No endpoint is open: it is not wanted, or this process does not keep house.
+    #[default]
+    Off,
+    /// It is open, and no relay has answered or failed yet.
+    Connecting,
+    /// Phones find this host at this relay.
+    Relay {
+        /// The relay's address.
+        relay: String,
+    },
+    /// No relay answers, so no phone can call, not even one on the same network: a connection
+    /// begins at a relay. A phone that is connected directly stays so. It is tried again by
+    /// itself.
+    NoRelay {
+        /// Since when, in seconds since 1970.
+        since: i64,
+        /// Why, in words for the user.
+        why: String,
+    },
+    /// The relay refuses the version of iroh this Swarmed carries: Swarmed has to be updated.
+    RelayRefuses {
+        /// Since when, in seconds since 1970.
+        since: i64,
+        /// The relay's address.
+        relay: String,
+    },
+    /// The host key cannot be used, so no phone gets in: why, in words for the user.
+    HostKey(String),
+    /// It is wanted and could not be opened, which is tried again: why, in words for the user.
+    CouldNotOpen(String),
+}
+
+/// Who is calling, by its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneCaller {
+    /// A phone that is paired.
+    Paired,
+    /// A phone that was paired until the user revoked it, and is to hear that.
+    Revoked,
+    /// Anybody else.
+    Unknown,
+}
+
+/// The key in the file at `path`, or none if there is no file. Anything else that is there is an
+/// error, never none: none is what a new one is made for. Only the user can read the file
+/// afterwards.
+fn host_key_read(path: &Path) -> Result<Option<PhoneHostKey>> {
+    let unusable = |reason: String| Error::HostKeyUnusable {
+        path: path.to_path_buf(),
+        reason,
+    };
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(unusable(format!("it cannot be read ({error})"))),
+    };
+    // One byte more than a key has, so that a longer file is seen to be one.
+    let mut held = Vec::with_capacity(KEY_BYTES + 1);
+    (&file)
+        .take(KEY_BYTES as u64 + 1)
+        .read_to_end(&mut held)
+        .map_err(|error| unusable(format!("it cannot be read ({error})")))?;
+    let key = <[u8; KEY_BYTES]>::try_from(held)
+        .map_err(|_| unusable(format!("it is not {KEY_BYTES} bytes long")))?;
+    // What a disk may leave of a file it lost. As a key it would be one that anybody knows.
+    if key == [0; KEY_BYTES] {
+        return Err(unusable("it holds nothing but zeros".to_string()));
+    }
+    users_alone(&file).map_err(|error| {
+        unusable(format!(
+            "others can read it, and that cannot be changed ({error})"
+        ))
+    })?;
+    Ok(Some(PhoneHostKey(key)))
+}
+
+/// Takes from everyone but the user what the file's mode lets them do. On the open file, so that
+/// it is the one the key was read from.
+fn users_alone(file: &File) -> std::io::Result<()> {
+    let mut allowed = file.metadata()?.permissions();
+    let for_others = allowed.mode() & 0o077;
+    if for_others != 0 {
+        allowed.set_mode(0o600);
+        file.set_permissions(allowed)?;
+    }
+    Ok(())
+}
+
+/// Makes a key at `path`, whole or not at all, and never in place of one that is there: the key
+/// that is there afterwards, which another process may have made meanwhile.
+fn host_key_made(path: &Path) -> Result<PhoneHostKey> {
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    // Only the user can read a file made this way, from its first moment.
+    let mut beside = tempfile::Builder::new()
+        .prefix(".phone-host")
+        .tempfile_in(folder)?;
+    beside.write_all(&random_bytes(KEY_BYTES)?)?;
+    // On the disk before it has its name, so that no crash leaves half a key under it.
+    beside.as_file().sync_all()?;
+    match beside.persist_noclobber(path) {
+        // The name too, as well as the disk allows.
+        Ok(_) => drop(File::open(folder).and_then(|folder| folder.sync_all())),
+        Err(refused) if refused.error.kind() == ErrorKind::AlreadyExists => {}
+        Err(refused) => return Err(refused.error.into()),
+    }
+    host_key_read(path)?.ok_or_else(|| Error::HostKeyUnusable {
+        path: path.to_path_buf(),
+        reason: "it was gone again as soon as it was made".to_string(),
+    })
+}
+
+/// The key `hex` wrote, or none for anything else.
+fn unhexed(written: &str) -> Option<[u8; KEY_BYTES]> {
+    let (pairs, _) = written.as_bytes().as_chunks::<2>();
+    if written.len() != 2 * KEY_BYTES {
+        return None;
+    }
+    let mut key = [0; KEY_BYTES];
+    for (byte, pair) in key.iter_mut().zip(pairs) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(key)
+}
+
+/// The columns of a phone app, as [`phone_from_row`] reads them.
+const COLUMNS: &str = "id, name, paired_at, last_seen_at";
+
+fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
+    Ok(PairedDevice {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        kind: DeviceKind::PhoneApp,
+        paired_at: row.get(2)?,
+        last_seen_at: row.get(3)?,
+    })
+}
+
+/// An id no paired device of either kind has had, as `paired_devices` would give its next row.
+///
+/// `SQLite` counts it up itself, for a row that is gone again before anyone could see it:
+/// `drawing` is a transaction.
+fn device_id_drawn(drawing: &Transaction<'_>) -> Result<i64> {
+    // No token has this for its hash, so were the row there it would be no way in.
+    let sql = "INSERT INTO paired_devices (name, token_hash, paired_at) VALUES ('', '', 0) \
+               RETURNING id";
+    let id = drawing.query_row(sql, [], |row| row.get(0))?;
+    drawing.execute("DELETE FROM paired_devices WHERE id = ?1", params![id])?;
+    Ok(id)
+}
+
+impl Store {
+    /// Keeps a phone paired now, by its key, under the host key with this hash. One paired under
+    /// it already stays the device it is, and takes the new name: two rows for one key would
+    /// leave a way in when one is revoked. It is no revoked one any more.
+    fn phone_app_put(
+        &self,
+        name: &str,
+        phone_key: &str,
+        host_key_hash: &str,
+        now: i64,
+    ) -> Result<PairedDevice> {
+        // Immediate, so that no other process draws an id between the steps.
+        let adding = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let sql = format!(
+            "UPDATE phone_apps SET name = ?1 WHERE phone_key = ?2 AND host_key_hash = ?3 \
+             RETURNING {COLUMNS}"
+        );
+        let named = params![name, phone_key, host_key_hash];
+        let there = adding.query_row(&sql, named, phone_from_row).optional()?;
+        let device = if let Some(device) = there {
+            device
+        } else {
+            let id = device_id_drawn(&adding)?;
+            let sql = format!(
+                "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) RETURNING {COLUMNS}"
+            );
+            let new = params![id, name, phone_key, host_key_hash, now];
+            adding.query_row(&sql, new, phone_from_row)?
+        };
+        let sql = "DELETE FROM phone_apps_revoked WHERE phone_key = ?1 AND host_key_hash = ?2";
+        adding.execute(sql, params![phone_key, host_key_hash])?;
+        adding.commit()?;
+        Ok(device)
+    }
+
+    /// The phone with this key, paired under the host key with this hash.
+    fn phone_app_by_key(
+        &self,
+        phone_key: &str,
+        host_key_hash: &str,
+    ) -> Result<Option<PairedDevice>> {
+        let sql =
+            format!("SELECT {COLUMNS} FROM phone_apps WHERE phone_key = ?1 AND host_key_hash = ?2");
+        let found = self
+            .conn
+            .query_row(&sql, params![phone_key, host_key_hash], phone_from_row)
+            .optional()?;
+        Ok(found)
+    }
+
+    /// Whose this key is, under the host key with this hash.
+    fn phone_caller(&self, phone_key: &str, host_key_hash: &str) -> Result<PhoneCaller> {
+        // One statement, so that no pairing or revoke comes between the two answers.
+        let sql = "SELECT \
+                   EXISTS (SELECT 1 FROM phone_apps \
+                           WHERE phone_key = ?1 AND host_key_hash = ?2), \
+                   EXISTS (SELECT 1 FROM phone_apps_revoked \
+                           WHERE phone_key = ?1 AND host_key_hash = ?2)";
+        let both = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+        let found = self
+            .conn
+            .query_row(sql, params![phone_key, host_key_hash], both)?;
+        Ok(match found {
+            (true, _) => PhoneCaller::Paired,
+            (false, true) => PhoneCaller::Revoked,
+            (false, false) => PhoneCaller::Unknown,
+        })
+    }
+
+    /// The phones paired under the host key with this hash, or every one kept for none.
+    fn phone_apps(&self, host_key_hash: Option<&str>) -> Result<Vec<PairedDevice>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM phone_apps WHERE ?1 IS NULL OR host_key_hash = ?1 ORDER BY id"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(params![host_key_hash], phone_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The keys, as they are written, of the phones paired under the host key with this hash.
+    fn phone_app_keys(&self, host_key_hash: &str) -> Result<Vec<String>> {
+        let sql = "SELECT phone_key FROM phone_apps WHERE host_key_hash = ?1";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map(params![host_key_hash], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Sets when phone `id` was last seen.
+    fn phone_app_seen(&self, id: i64, now: i64) -> Result<()> {
+        let sql = "UPDATE phone_apps SET last_seen_at = ?2 WHERE id = ?1";
+        self.conn.execute(sql, params![id, now])?;
+        Ok(())
+    }
+
+    /// Deletes phone `id` and keeps its key as a revoked one; says whether it was there. The key
+    /// is kept under the host key the phone was paired under, which its row alone knows while the
+    /// key's file cannot be read.
+    pub(crate) fn phone_app_revoke(&self, id: i64) -> Result<bool> {
+        let revoking = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let kept = "INSERT OR IGNORE INTO phone_apps_revoked (phone_key, host_key_hash) \
+                    SELECT phone_key, host_key_hash FROM phone_apps WHERE id = ?1";
+        revoking.execute(kept, params![id])?;
+        let gone = revoking.execute("DELETE FROM phone_apps WHERE id = ?1", params![id])?;
+        revoking.commit()?;
+        Ok(gone > 0)
+    }
+
+    /// Deletes the phones paired under any host key but the one with this hash, and the keys that
+    /// were revoked under one.
+    fn phone_apps_forget_others(&self, host_key_hash: &str) -> Result<()> {
+        let forgetting = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        for table in ["phone_apps", "phone_apps_revoked"] {
+            let sql = format!("DELETE FROM {table} WHERE host_key_hash <> ?1");
+            forgetting.execute(&sql, params![host_key_hash])?;
+        }
+        forgetting.commit()?;
+        Ok(())
+    }
+}
+
+impl Core {
+    /// The key phones know this host by, or none if none was made or its file was deleted.
+    /// [`Error::HostKeyUnusable`] when one is there that cannot be read, or is no key.
+    pub fn phone_host_key(&self) -> Result<Option<PhoneHostKey>> {
+        host_key_read(&self.paths.phone_host_key())
+    }
+
+    /// The key phones know this host by, made now if there is none: for pairing a phone, which
+    /// has to be told it. The phones paired under an earlier key are forgotten then; they
+    /// already count no more. One that is there and cannot be used is an error, as in
+    /// [`Core::phone_host_key`], and is left as it is.
+    pub fn phone_host_key_or_new(&self) -> Result<PhoneHostKey> {
+        if let Some(key) = self.phone_host_key()? {
+            return Ok(key);
+        }
+        let key = host_key_made(&self.paths.phone_host_key())?;
+        self.store().phone_apps_forget_others(&key.hashed())?;
+        Ok(key)
+    }
+
+    /// The phone with this key, paired under the host key `under`, or none for one that was never
+    /// paired or was revoked: the check of every connection and request of a phone. `under` is
+    /// the key the phone reached this host by, the endpoint's own. Sets when the phone was last
+    /// seen, as [`Core::paired_device`] does.
+    ///
+    /// An error when that cannot be told, which must never pass for none: a phone told it is not
+    /// paired forgets everything it holds of this host. [`Error::HostKeyGone`] is one: `under` is
+    /// not the key that is there.
+    pub fn phone_app(
+        &self,
+        under: &PhoneHostKey,
+        key: &[u8; KEY_BYTES],
+    ) -> Result<Option<PairedDevice>> {
+        let found = self.store().phone_app_by_key(&hex(key), &under.hashed())?;
+        self.phone_host_key_still(under)?;
+        let Some(mut device) = found else {
+            return Ok(None);
+        };
+        let now = seconds_now();
+        if seen_due(&device, now) && self.store().phone_app_seen(device.id, now).is_ok() {
+            device.last_seen_at = Some(now);
+        }
+        Ok(Some(device))
+    }
+
+    /// Who calls with this key, for a host that phones know by the key `under`: asked before the
+    /// call is answered, by the key the caller is named by and has not proven yet. So it lets
+    /// nobody in, which is [`Core::phone_app`]'s to say, and marks none as seen. An error as
+    /// there.
+    pub fn phone_caller(&self, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Result<PhoneCaller> {
+        let found = self.store().phone_caller(&hex(key), &under.hashed())?;
+        self.phone_host_key_still(under)?;
+        Ok(found)
+    }
+
+    /// Whether a key nobody knows may call, rather than be refused before it connects: never.
+    // #858: only while a pairing code waits, which a phone not yet paired answers.
+    #[must_use]
+    pub fn phone_unknown_may_call(&self) -> bool {
+        false
+    }
+
+    /// The keys of the phones paired now under the host key `under`: for the endpoint to keep
+    /// places for them, by the key a caller names before it has proven it. Never for letting one
+    /// in, which is [`Core::phone_app`]'s to say, and it marks none as seen. An error as there.
+    pub fn phone_app_keys(&self, under: &PhoneHostKey) -> Result<HashSet<[u8; KEY_BYTES]>> {
+        let written = self.store().phone_app_keys(&under.hashed())?;
+        self.phone_host_key_still(under)?;
+        Ok(written.iter().filter_map(|key| unhexed(key)).collect())
+    }
+
+    /// Refuses unless `under` is the host key that is there. Asked after the store was read:
+    /// making another key deletes the rows of this one, so a row that was not found says
+    /// something only while this key still stands.
+    fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
+        if self.phone_host_key()?.as_ref() == Some(under) {
+            Ok(())
+        } else {
+            Err(Error::HostKeyGone(self.paths.phone_host_key()))
+        }
+    }
+
+    /// Pairs the phone with this key, called `name`. One that is paired already stays the device
+    /// it is, under the new name. Makes the host key if there is none.
+    ///
+    /// Asks nobody: whoever calls it has the user's yes. Refused with
+    /// [`Error::DeviceNameInvalid`] for a name that cannot be kept.
+    pub fn phone_app_add(&self, name: &str, key: &[u8; KEY_BYTES]) -> Result<PairedDevice> {
+        let name = name_kept(name)?;
+        let host = self.phone_host_key_or_new()?.hashed();
+        let added = self
+            .store()
+            .phone_app_put(&name, &hex(key), &host, seconds_now())?;
+        self.paired_devices_changed();
+        Ok(added)
+    }
+
+    /// The phones on the list of paired devices: those paired under the host key there is, none
+    /// when there is none. With one that cannot be read, every phone kept: whether they still
+    /// count is not known, nobody gets in meanwhile, and the user can still revoke them.
+    pub(crate) fn phone_apps_listed(&self) -> Result<Vec<PairedDevice>> {
+        let under = match self.phone_host_key() {
+            Ok(Some(host)) => Some(host.hashed()),
+            Ok(None) => return Ok(Vec::new()),
+            Err(_) => None,
+        };
+        self.store().phone_apps(under.as_deref())
+    }
+
+    /// Whether the way in for phones is to be open here, now: the one decision, for the endpoint
+    /// to ask at each look.
+    ///
+    /// Only while the user has both `remote_access` and `remote_phone` on, this process keeps
+    /// house and at least one phone is paired. While any of the first three is not so, neither
+    /// the host key nor the store is read. Settings that cannot be read are no, since nobody can
+    /// say that the user has them on. An error is for the host key and the store alone, and is
+    /// no yes: an endpoint that is not open stays closed.
+    // #858: or while a pairing code waits, which a phone not yet paired answers.
+    pub fn phone_endpoint_wanted(&self) -> Result<bool> {
+        if !self.house_here() {
+            return Ok(false);
+        }
+        let on = |settings: Settings| settings.remote_access && settings.remote_phone;
+        if !self.settings().is_ok_and(on) {
+            return Ok(false);
+        }
+        let Some(host) = self.phone_host_key()? else {
+            return Ok(false);
+        };
+        Ok(!self.store().phone_apps(Some(&host.hashed()))?.is_empty())
+    }
+
+    /// The addresses of the relays the endpoint connects to and phones look for it at.
+    // #861: the user's own list (`remote_relays`), when there is one.
+    #[must_use]
+    pub fn phone_relays(&self) -> Vec<String> {
+        PHONE_RELAYS.map(String::from).to_vec()
+    }
+
+    /// Whether front ends show anything of the phone app: only while the user turned it on
+    /// (`remote_phone`) or a phone is paired. The one value every front end asks, since the app
+    /// is not released, and a switch that leads nowhere would only puzzle whoever finds it. Not
+    /// a protection, so what cannot be read counts as no.
+    #[must_use]
+    pub fn phone_app_shown(&self) -> bool {
+        let on = self.settings().is_ok_and(|settings| settings.remote_phone);
+        on || self
+            .phone_apps_listed()
+            .is_ok_and(|phones| !phones.is_empty())
+    }
+
+    /// How the way in for phones stands, as its endpoint last said
+    /// ([`Core::phone_connection_set`]).
+    #[must_use]
+    pub fn phone_connection(&self) -> PhoneConnection {
+        lock(&self.remote_server.phone).clone()
+    }
+
+    /// Says how the way in for phones stands. For the endpoint alone.
+    ///
+    /// A change is published as [`Core::remote_problem_set`]'s is, and the same said again, as
+    /// at every look, publishes nothing.
+    pub fn phone_connection_set(&self, now: PhoneConnection) {
+        let mut held = lock(&self.remote_server.phone);
+        if *held == now {
+            return;
+        }
+        *held = now;
+        drop(held);
+        self.remote_access_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unusable(read: Result<Option<PhoneHostKey>>) -> String {
+        match read {
+            Err(Error::HostKeyUnusable { reason, .. }) => reason,
+            other => panic!("it was taken: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_new_key_is_whole_the_users_alone_and_stays_the_one_there_is() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // Its folder is made with it: a data directory may not be there yet.
+        let path = dir.path().join("data").join("phone-host.key");
+        assert_eq!(host_key_read(&path).expect("reads"), None);
+        let made = host_key_made(&path).expect("makes one");
+        assert_eq!(host_key_read(&path).expect("reads"), Some(made.clone()));
+        let file = std::fs::metadata(&path).expect("is there");
+        assert_eq!(file.permissions().mode() & 0o777, 0o600);
+        assert_eq!(file.len(), KEY_BYTES as u64);
+        // Another process that found none and makes one now takes this one.
+        assert_eq!(host_key_made(&path).expect("takes it"), made);
+        // Nothing is left beside it.
+        let beside = std::fs::read_dir(dir.path().join("data")).expect("lists");
+        assert_eq!(beside.count(), 1);
+    }
+
+    #[test]
+    fn a_key_that_others_can_read_is_the_users_alone_again_once_it_was_read() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("phone-host.key");
+        let key = host_key_made(&path).expect("makes one");
+        // The last is the user's alone already, and stays as the user set it.
+        for (put_back, after) in [
+            (0o644, 0o600),
+            (0o640, 0o600),
+            (0o604, 0o600),
+            (0o400, 0o400),
+        ] {
+            let allowed = std::fs::Permissions::from_mode(put_back);
+            std::fs::set_permissions(&path, allowed).expect("sets");
+            assert_eq!(host_key_read(&path).expect("reads"), Some(key.clone()));
+            let file = std::fs::metadata(&path).expect("is there");
+            assert_eq!(file.permissions().mode() & 0o777, after, "{put_back:o}");
+        }
+    }
+
+    #[test]
+    fn of_many_that_make_a_key_at_once_all_have_the_same_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("phone-host.key");
+        let start = std::sync::Barrier::new(8);
+        let made = std::sync::Mutex::new(Vec::new());
+        let making = || {
+            start.wait();
+            let key = host_key_made(&path).expect("has one");
+            lock(&made).push(key);
+        };
+        std::thread::scope(|scope| (0..8).for_each(|_| drop(scope.spawn(making))));
+        let there = host_key_read(&path).expect("reads").expect("is there");
+        assert_eq!(*lock(&made), vec![there; 8]);
+    }
+
+    #[test]
+    fn a_key_that_is_there_and_is_none_is_said_and_left_as_it_is() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("phone-host.key");
+        for held in [&[][..], &[7; 31], &[7; 33], &[0; 32]] {
+            std::fs::write(&path, held).expect("writes");
+            let read = unusable(host_key_read(&path));
+            assert_ne!(read, "");
+            assert!(host_key_made(&path).is_err(), "{read}");
+            assert_eq!(std::fs::read(&path).expect("reads"), held);
+        }
+        // Something there that cannot be read at all, whoever asks.
+        std::fs::remove_file(&path).expect("removes");
+        std::fs::create_dir(&path).expect("makes");
+        let read = unusable(host_key_read(&path));
+        assert!(read.contains("cannot be read"), "{read}");
+        assert!(host_key_made(&path).is_err());
+        assert!(path.is_dir());
+        // A link that leads nowhere is not taken for no key without end.
+        std::fs::remove_dir(&path).expect("removes");
+        std::os::unix::fs::symlink(dir.path().join("nowhere"), &path).expect("links");
+        assert!(host_key_made(&path).is_err());
+    }
+
+    #[test]
+    fn a_host_key_is_never_shown() {
+        let shown = format!("{:?}", PhoneHostKey([0xab; KEY_BYTES]));
+        assert_eq!(shown, "PhoneHostKey(..)");
+    }
+}

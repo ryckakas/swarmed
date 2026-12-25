@@ -1,0 +1,183 @@
+//! The first messages with a caller, from its call until a phone is in or was told why it is not.
+//!
+//! - **Few get this far:** paired phones, and those the user revoked. Everybody else's call is
+//!   refused before it is a connection (`door.rs`).
+//! - **Nothing before the whole handshake.** `Accepting` gives a connection only once the
+//!   caller's last handshake message came, which proves its key. It has to be the one the relay
+//!   named, or the connection is closed without a word. iroh's server side always lets a caller
+//!   that was here before send early data, which anyone can record and send again: such a caller
+//!   never finishes its handshake, so it gets no answer, is not marked as seen, and has no more
+//!   than a caller's place until its time is over.
+//! - **One time limit for all of it** (`Limits::meeting`), from the first packet: who is slow, or
+//!   says nothing, is gone after it. The handshake of a caller that is not paired has a shorter
+//!   one of its own, since it holds a place that all callers share (`places.rs`).
+//! - **A phone is kept before it is welcomed,** and looked up once more then: revoked at any
+//!   moment after that, it is cut off with the others (`serving.rs`), and revoked just before, it
+//!   is found out here.
+//! - **"Not paired" is for a phone the user revoked,** and for no other ([`device`]): it forgets
+//!   all it holds of this host. Whoever is not paired and was not revoked, as when the store is an
+//!   older copy put back, hears "try again".
+//! - **A refusal has to arrive.** Closing at once could lose the words, so the connection stays
+//!   until the phone has closed it or a short time is over. The code it is closed with says the
+//!   same, for when the words were lost all the same.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use iroh::EndpointId;
+use iroh::endpoint::{Accepting, Connection, Incoming, RecvStream};
+use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey};
+use swarmed_protocol::{Answer, CloseCode, Hello, frame};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
+
+use super::phones::{Phone, close};
+use super::places::Place;
+use super::serving::Host;
+
+/// A call that came by a relay, and for which there is a place.
+pub(super) struct Call {
+    pub(super) incoming: Incoming,
+    /// The caller, as the relay names it.
+    pub(super) named: EndpointId,
+    pub(super) place: Place,
+}
+
+/// Meets who is calling, or refuses it, and stays with a phone that got in until its connection
+/// has ended.
+pub(super) async fn meet(host: Arc<Host>, call: Call) {
+    let until = Instant::now() + host.limits.meeting;
+    let Some(handshake) = host.admits(&call.named, &call.place).await else {
+        call.incoming.refuse();
+        sleep(host.limits.refused).await;
+        drop(call.place);
+        return;
+    };
+    let Ok(accepting) = call.incoming.accept() else {
+        return;
+    };
+    let Some(connection) = proven(accepting, call.named, handshake).await else {
+        return;
+    };
+    let met = timeout_at(until, host.met(&connection)).await;
+    drop(call.place);
+    match met.unwrap_or(Err(CloseCode::NotUnderstood)) {
+        // #859: the phone's requests are taken here, for as long as it is connected.
+        Ok(()) => drop(connection.closed().await),
+        Err(code) => close(&connection, code),
+    }
+    host.phones.forget(&connection);
+}
+
+/// The connection, once its handshake is through and it proved the key the relay `named`, within
+/// `handshake`. With another key it is closed without a word: a place, and a look into the store,
+/// went to somebody else.
+pub(crate) async fn proven(
+    accepting: Accepting,
+    named: EndpointId,
+    handshake: Duration,
+) -> Option<Connection> {
+    let connection = timeout(handshake, accepting).await.ok()?.ok()?;
+    if connection.remote_id() == named {
+        return Some(connection);
+    }
+    close(&connection, CloseCode::NotUnderstood);
+    None
+}
+
+/// The device paired with this key, or what its connection is to end with. "Not paired" only when
+/// the core is sure that the user revoked it.
+pub(super) fn device(
+    core: &Core,
+    under: &PhoneHostKey,
+    key: &[u8; KEY_BYTES],
+) -> Result<i64, CloseCode> {
+    match core.phone_app(under, key) {
+        Ok(Some(device)) => Ok(device.id),
+        Ok(None) => match core.phone_caller(under, key) {
+            Ok(PhoneCaller::Revoked) => Err(CloseCode::NotPaired),
+            _ => Err(CloseCode::TryAgain),
+        },
+        Err(_) => Err(CloseCode::TryAgain),
+    }
+}
+
+impl Host {
+    /// Says the first word to who is calling, and hears the answer of a phone that is paired. An
+    /// error is what to close the connection with.
+    async fn met(&self, connection: &Connection) -> Result<(), CloseCode> {
+        if let Err(code) = self.admitted(connection).await {
+            self.refused(connection, code).await;
+            return Err(code);
+        }
+        self.welcomed(connection).await
+    }
+
+    /// Whether the key this connection proved is a paired phone's, which is then kept.
+    async fn admitted(&self, connection: &Connection) -> Result<(), CloseCode> {
+        let key = *connection.remote_id().as_bytes();
+        let device = self.device_of(key).await?;
+        self.phones.keep(Phone {
+            device,
+            key,
+            connection: connection.clone(),
+        })?;
+        // A revoke between the two would otherwise be seen at the next check only.
+        if self.device_of(key).await? == device {
+            Ok(())
+        } else {
+            Err(CloseCode::TryAgain)
+        }
+    }
+
+    /// The device paired with this key ([`device`]).
+    async fn device_of(&self, key: [u8; KEY_BYTES]) -> Result<i64, CloseCode> {
+        let core = self.core.upgrade().ok_or(CloseCode::Going)?;
+        let under = self.key.clone();
+        let looked = tokio::task::spawn_blocking(move || device(&core, &under, &key));
+        looked.await.unwrap_or(Err(CloseCode::TryAgain))
+    }
+
+    /// Says to who is calling that it does not get in, and gives the word time to arrive.
+    async fn refused(&self, connection: &Connection, code: CloseCode) {
+        let hello = match code {
+            CloseCode::NotPaired => Hello::NotPaired,
+            _ => Hello::TryAgain,
+        };
+        let arrived = async {
+            let _from_app = said(connection, &hello).await;
+            connection.closed().await
+        };
+        let _closed = timeout(self.limits.farewell, arrived).await;
+    }
+
+    /// Welcomes a paired phone, and hears whether its protocol fits.
+    async fn welcomed(&self, connection: &Connection) -> Result<(), CloseCode> {
+        let hello = Hello::Welcome(self.welcome.clone());
+        let from_app = said(connection, &hello).await;
+        let mut from_app = from_app.ok_or(CloseCode::NotUnderstood)?;
+        let answer = answer(&mut from_app).await;
+        let answer = answer.ok_or(CloseCode::NotUnderstood)?;
+        // #859 goes by the number the two agreed on, of which there is only one yet.
+        let agreed = answer.agreed().map(|_number| ());
+        agreed.ok_or(CloseCode::VersionsDoNotFit)
+    }
+}
+
+/// Says `hello` on a stream of the host's own, and gives the way back.
+async fn said(connection: &Connection, hello: &Hello) -> Option<RecvStream> {
+    let frame = hello.framed().ok()?;
+    let (mut to_app, from_app) = connection.open_bi().await.ok()?;
+    to_app.write_all(&frame).await.ok()?;
+    to_app.finish().ok()?;
+    Some(from_app)
+}
+
+/// What the app says back. A length over the limit is refused before there is room made for it.
+async fn answer(from_app: &mut RecvStream) -> Option<Answer> {
+    let mut prefix = [0; frame::PREFIX];
+    from_app.read_exact(&mut prefix).await.ok()?;
+    let length = frame::body_length(prefix, frame::FIRST_MESSAGE).ok()?;
+    let mut body = vec![0; length];
+    from_app.read_exact(&mut body).await.ok()?;
+    Answer::read(&body).ok()
+}

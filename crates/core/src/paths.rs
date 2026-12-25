@@ -207,6 +207,12 @@ impl Paths {
         self.data_dir.join("swarmed.db")
     }
 
+    /// The file with the key phone apps know this data directory by (`phone_app.rs`).
+    #[must_use]
+    pub fn phone_host_key(&self) -> PathBuf {
+        self.data_dir.join("phone-host.key")
+    }
+
     /// The file that lists the ACP agents sessions can run on, besides Claude Code.
     #[must_use]
     pub fn agents_config(&self) -> PathBuf {

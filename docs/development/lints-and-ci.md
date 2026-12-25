@@ -37,8 +37,25 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 - They are declared once in `[workspace.dependencies]` and inherited by the crates.
 - **A second version of a crate has to be chosen.** Tauri's dependency tree and cpal's Android
   backend are exempt as a whole: one `#![allow]` in the app crate, one in `crates/dictation`, and
-  Tauri's in `deny.toml` too. Beyond them a duplicate is allowed only by name, in `clippy.toml`'s
-  `allowed-duplicate-crates`, with where it comes from.
+  Tauri's in `deny.toml` too. Beyond them a duplicate is allowed only by name, with where it comes
+  from: in `clippy.toml`'s `allowed-duplicate-crates`, and in `deny.toml`'s `skip` where
+  `cargo deny` finds it too.
+- **`cargo deny` checks only the platforms Swarmed is built for:** macOS, Linux, and Android for the
+  phone app's crate. What a dependency brings for any other is in `Cargo.lock` and never built.
+- **Some crates and calls are refused for what they do**, with the reason beside each. `deny.toml`
+  bans `portmapper`, the crates that would print what iroh logs (`tracing-subscriber`, but for
+  iroh's own relay in the tests, and the usual loggers), and `reqwest`'s `http3`. `clippy.toml`
+  refuses opening an iroh endpoint outside the one function each crate has for it, and early data.
+  One that fails there means another way to do it, not an exception. Only tests have some, to be a
+  caller that does what Swarmed never does.
+- **No build has a log call of iroh's in it.** A feature of `log` and `tracing` leaves them out, and
+  the ban on loggers is a second guard. Each crate that opens an iroh endpoint names both crates
+  itself, since a feature counts only in a build that has the crate asking for it, and does not
+  compile where either could still log. The comment at `log` in `Cargo.toml` says more, also how to
+  see iroh's logs on your own machine.
+- **iroh is pinned exactly, and each move is a change of its own**, in which someone reads again
+  what iroh does by default. A major version is moved by hand alone; any other may be proposed by
+  Dependabot. The comment at `iroh` in `Cargo.toml` says why.
 
 ### Gradle
 
@@ -86,10 +103,10 @@ plugin is a program that runs on every computer that builds the app, so this cov
 - Edition 2024, on the stable toolchain pinned exactly in `rust-toolchain.toml`, which every
   workflow installs from and Dependabot moves. `rust-version` in `Cargo.toml` is the oldest it
   builds with.
-- `swarmed-core` and `swarmed-serve` make no promise about their API: they are on crates.io only
-  for `swarmed`, which requires each at exactly the workspace's version (`=X.Y.Z`, moved by
-  `release-prep.sh`). A version number follows what a release does to the `swarmed` command and the
-  data directory alone.
+- `swarmed-core`, `swarmed-protocol` and `swarmed-serve` make no promise about their API: they are
+  on crates.io only for `swarmed`, and each is required at exactly the workspace's version
+  (`=X.Y.Z`, moved by `release-prep.sh`). A version number follows what a release does to the
+  `swarmed` command and the data directory alone.
 
 ## CI
 

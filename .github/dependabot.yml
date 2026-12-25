@@ -10,6 +10,12 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    ignore:
+      # A new major version of iroh does not talk to an older one, so the phone app stops until a
+      # new one is installed: it is moved by hand, together with a new APK. Any other comes from
+      # here, and before it is merged someone reads again what iroh does by default.
+      - dependency-name: "iroh"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /

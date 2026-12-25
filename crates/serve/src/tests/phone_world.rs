@@ -1,0 +1,615 @@
+//! What the tests of the way in for phones share (`phone/`): a host on throwaway data, relays,
+//! and callers.
+//!
+//! **Nothing here leaves 127.0.0.1**, n0's servers above all: every endpoint is bound to loopback,
+//! knows only relays there, and asks a nameserver there, which nobody runs. Never use iroh's `N0`
+//! preset, nor its default relays.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use iroh::dns::{DnsResolver, NameserverConfig};
+use iroh::endpoint::{Builder, Connection, ConnectionError, PortmapperConfig, presets};
+use iroh::test_utils::run_relay_server;
+use iroh::tls::CaTlsConfig;
+use iroh::{
+    Endpoint, EndpointAddr, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
+};
+use swarmed_core::agent::FakeBackend;
+use swarmed_core::{Core, Paths, PhoneConnection};
+use swarmed_phone::{Host, Link, Phone, PhoneKey, ReachError, Unreached};
+use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
+use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::{oneshot, watch};
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::timeout;
+
+use super::{Files, paths_in};
+use crate::phone::{Limits, Nameservers, Ways};
+use crate::{Assets, FINGERPRINT};
+
+/// Longer than anything here takes, so that a test that hangs fails.
+pub(super) const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The fingerprint of the UI's files here.
+pub(super) const UI: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+/// The UI's files with a fingerprint among them.
+pub(super) struct Ui;
+
+impl Assets for Ui {
+    fn get(&self, path: &str) -> Option<(Vec<u8>, String)> {
+        if path == FINGERPRINT {
+            return Some((UI.as_bytes().to_vec(), "text/plain".to_owned()));
+        }
+        Files.get(path)
+    }
+}
+
+/// A task that ends once this is dropped.
+pub(super) struct Running(JoinHandle<()>);
+
+impl Running {
+    /// Whether it has ended by itself.
+    pub(super) fn has_ended(&self) -> bool {
+        self.0.is_finished()
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub(super) fn run(task: impl Future<Output = ()> + Send + 'static) -> Running {
+    Running(tokio::spawn(task))
+}
+
+/// A host on throwaway data, whose core keeps house.
+pub(super) struct World {
+    pub(super) core: Arc<Core>,
+    pub(super) paths: Paths,
+    _dir: TempDir,
+}
+
+/// A core on the data at `paths`, which never asks Tailscale. It does not keep house yet.
+pub(super) fn core_on(paths: &Paths) -> Core {
+    let mut core = Core::with_backend(paths.clone(), Arc::new(FakeBackend::default()))
+        .expect("the core opens");
+    core.set_remote_loopback_only();
+    core
+}
+
+/// A host with everything off and nobody paired, whose core does not keep house yet.
+pub(super) fn world_beside_the_house() -> World {
+    let dir = TempDir::new().expect("temp dir");
+    let paths = paths_in(&dir.path().canonicalize().expect("temp dir resolves"));
+    World {
+        core: Arc::new(core_on(&paths)),
+        paths,
+        _dir: dir,
+    }
+}
+
+/// A host that keeps house, with everything on. Nobody is paired yet.
+pub(super) fn world() -> World {
+    let world = world_beside_the_house();
+    world.core.arrive().expect("arrives");
+    assert!(world.core.house_here());
+    world.set(true, true);
+    world
+}
+
+impl World {
+    /// Turns remote access to `access`, and the phone app to `phone`.
+    pub(super) fn set(&self, access: bool, phone: bool) {
+        let mut settings = self.core.settings().expect("reads");
+        settings.remote_access = access;
+        settings.remote_phone = phone;
+        self.core.set_settings(&settings).expect("saves");
+    }
+
+    /// Pairs the phone with this key, and gives the device's id.
+    pub(super) fn pair(&self, key: &PhoneKey) -> i64 {
+        let paired = self.core.phone_app_add("Phone", &key.public());
+        paired.expect("pairs").id
+    }
+
+    /// The key of a phone that was paired here until the user revoked it.
+    pub(super) fn revoked(&self) -> PhoneKey {
+        let key = PhoneKey::generate();
+        self.core.pairing_revoke(self.pair(&key)).expect("revokes");
+        key
+    }
+
+    /// Whether device `id` was ever seen.
+    pub(super) fn seen(&self, id: i64) -> bool {
+        let devices = self.core.paired_devices().expect("lists");
+        let device = devices.iter().find(|device| device.id == id);
+        device.expect("is on the list").last_seen_at.is_some()
+    }
+
+    /// Makes the phones' table unreadable, as a damaged store is, or readable again.
+    pub(super) fn store_readable(&self, readable: bool) {
+        let store = rusqlite::Connection::open(self.paths.db_file()).expect("opens");
+        let (from, to) = if readable {
+            ("phone_apps_gone", "phone_apps")
+        } else {
+            ("phone_apps", "phone_apps_gone")
+        };
+        store
+            .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
+            .expect("renames");
+    }
+
+    /// Makes the settings no text, or puts them back as they were.
+    pub(super) fn settings_readable(&self, readable: bool) {
+        let settings = self.paths.settings();
+        let kept = settings.with_extension("kept");
+        if readable {
+            std::fs::rename(kept, settings).expect("puts them back");
+        } else {
+            std::fs::copy(&settings, kept).expect("keeps them");
+            std::fs::write(settings, [0xff, 0xfe]).expect("writes");
+        }
+    }
+
+    /// The host's ID, by which callers find it.
+    pub(super) fn id(&self) -> iroh::EndpointId {
+        let key = self.core.phone_host_key().expect("reads").expect("a key");
+        SecretKey::from_bytes(key.bytes()).public()
+    }
+
+    /// The host as a pairing code would name it, on `relays`.
+    pub(super) fn host(&self, relays: &[&RelayUrl]) -> Host {
+        let relays: Vec<String> = relays.iter().map(ToString::to_string).collect();
+        Host::new(self.id().as_bytes(), &relays).expect("a host on loopback")
+    }
+
+    /// Runs the loop for phones, the one `follow_remote` runs.
+    pub(super) fn follow(&self, ways: Ways) -> Running {
+        let core = Arc::downgrade(&self.core);
+        run(crate::phone::follow(core, Arc::new(Ui), ways))
+    }
+
+    /// Waits until how the way in stands is as `wanted` says, and gives it.
+    pub(super) async fn stands(
+        &self,
+        wanted: impl Fn(&PhoneConnection) -> bool,
+    ) -> PhoneConnection {
+        until("the way in to stand as it should", || {
+            Some(self.core.phone_connection()).filter(&wanted)
+        })
+        .await
+    }
+
+    /// Waits until the host is connected to its relay.
+    pub(super) async fn connected(&self) {
+        self.stands(|now| matches!(now, PhoneConnection::Relay { .. }))
+            .await;
+    }
+
+    /// Runs the loop for phones, and waits until the host is connected to its relay.
+    pub(super) async fn up(&self, ways: Ways) -> Running {
+        let running = self.follow(ways);
+        self.connected().await;
+        running
+    }
+}
+
+/// Waits until `seen` gives something.
+pub(super) async fn until<T>(what: &str, seen: impl Fn() -> Option<T>) -> T {
+    let enough = Instant::now() + PATIENCE;
+    loop {
+        if let Some(found) = seen() {
+            return found;
+        }
+        assert!(Instant::now() < enough, "waited too long for {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// What a caller is told that is turned away before it connects: a stranger, or anybody while there
+/// is no place for it.
+pub(super) const REFUSED: ReachError = ReachError::NotReached(Unreached::Refused);
+
+/// Reaches `host` with `phone`, a few times over if need be: for a host that is only about to
+/// take it.
+pub(super) async fn reached_soon(phone: &Phone, host: &Host) -> Link {
+    let mut reached = phone.reach(host).await;
+    for _ in 0..20 {
+        let Err(_) = reached else { break };
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        reached = phone.reach(host).await;
+    }
+    reached.expect("gets in")
+}
+
+/// Waits until a call of `phone` ends with `wanted`.
+pub(super) async fn until_told(phone: &Phone, host: &Host, wanted: &ReachError) {
+    let enough = Instant::now() + PATIENCE;
+    while phone.reach(host).await.err().as_ref() != Some(wanted) {
+        assert!(Instant::now() < enough, "never told {wanted}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A relay on 127.0.0.1, iroh's own, which runs as long as this is held.
+pub(super) struct Relay {
+    pub(super) map: RelayMap,
+    pub(super) url: RelayUrl,
+    /// Dropped, it tells the relay to stop.
+    running: oneshot::Sender<()>,
+    stopped: JoinHandle<()>,
+}
+
+impl Relay {
+    /// Stops it, and waits until everyone it served has lost it.
+    pub(super) async fn stop(self) {
+        drop(self.running);
+        self.stopped.await.expect("stops");
+    }
+}
+
+pub(super) async fn relay() -> Relay {
+    let (map, url, server) = run_relay_server().await.expect("a relay on loopback");
+    let (running, stop) = oneshot::channel::<()>();
+    // Dropping iroh's server alone would leave those that are connected to it connected.
+    let stopped = tokio::spawn(async move {
+        stop.await.ok();
+        server.shutdown().await.ok();
+    });
+    Relay {
+        map,
+        url,
+        running,
+        stopped,
+    }
+}
+
+/// How the host's endpoint opens here: on loopback, with `relays`.
+pub(super) fn ways(relays: &RelayMap) -> Ways {
+    Ways {
+        relays: Some(relays.clone()),
+        trusted: Some(CaTlsConfig::insecure_skip_verify()),
+        bind: Some((Ipv4Addr::LOCALHOST, 0).into()),
+        nameservers: Some(Nameservers {
+            system: vec![nobody()],
+            public: Vec::new(),
+        }),
+        proxy: None,
+        limits: Limits::default(),
+    }
+}
+
+/// The same, with these limits.
+pub(super) fn limited(relays: &RelayMap, limits: Limits) -> Ways {
+    Ways {
+        limits,
+        ..ways(relays)
+    }
+}
+
+/// A nameserver nobody runs, so that a name asked for by mistake is never asked for elsewhere.
+fn nobody() -> NameserverConfig {
+    NameserverConfig::udp(Ipv4Addr::LOCALHOST.into()).with_port(9)
+}
+
+/// A phone with this key, as the app is.
+pub(super) fn phone(key: &PhoneKey) -> Phone {
+    Phone::new(key.clone(), "0.1.0 (tests)")
+}
+
+/// An iroh endpoint of the tests' own, on loopback, with `relays` or none: for a caller that does
+/// what the app never does, and to see what iroh does by default.
+pub(super) fn raw(key: SecretKey, relays: Option<&RelayMap>) -> Builder {
+    let mut report = NetReportConfig::default();
+    report.captive_portal_check = false;
+    let relays = relays.map_or(RelayMode::Disabled, |map| RelayMode::Custom(map.clone()));
+    let names = DnsResolver::builder().add_nameserver_config(nobody());
+    Endpoint::builder(presets::Minimal)
+        .secret_key(key)
+        .relay_mode(relays)
+        .ca_tls_config(CaTlsConfig::insecure_skip_verify())
+        .dns_resolver(names.disable_fallback().build())
+        .portmapper_config(PortmapperConfig::Disabled)
+        .net_report_config(report)
+        .clear_ip_transports()
+        .bind_addr((Ipv4Addr::LOCALHOST, 0))
+        .expect("a loopback address")
+}
+
+pub(super) async fn opened(builder: Builder) -> Endpoint {
+    #[expect(clippy::disallowed_methods, reason = "a caller of the tests' own")]
+    let opened = builder.bind().await;
+    opened.expect("a socket on loopback")
+}
+
+/// A caller that has no way but through `relay`, and there behind `valve`, connected to it.
+pub(super) async fn behind(valve: &Valve, relay: &Relay, key: SecretKey) -> Endpoint {
+    let caller = raw(key, Some(&relay.map)).clear_ip_transports();
+    let caller = opened(caller.proxy_url((*valve.url).clone())).await;
+    let online = timeout(PATIENCE, caller.online()).await;
+    online.expect("the valve lets it through to the relay");
+    caller
+}
+
+/// Has `caller`, whose key is a paired phone's, call the host and answer its welcome, as the app
+/// does: for what the app does not show of its connection.
+pub(super) async fn welcomed(caller: &Endpoint, host: EndpointAddr) -> Connection {
+    let through = async {
+        let connection = caller.connect(host, ALPN).await.expect("connects");
+        let (mut to_host, mut from_host) = connection.accept_bi().await.expect("a first word");
+        let word = from_host.read_to_end(frame::FIRST_MESSAGE).await;
+        assert!(word.expect("reads").len() > frame::PREFIX);
+        let answer = Answer::to(SPOKEN, "0.1.0 (tests)").framed();
+        to_host
+            .write_all(&answer.expect("fits"))
+            .await
+            .expect("says");
+        to_host.finish().expect("says all");
+        connection
+    };
+    let through = timeout(PATIENCE, through).await;
+    through.expect("in time")
+}
+
+/// The code the host closed `connection` with.
+pub(super) async fn closed_with(connection: &Connection) -> CloseCode {
+    let closed = timeout(PATIENCE, connection.closed()).await;
+    match closed.expect("the host closes it") {
+        ConnectionError::ApplicationClosed(close) => {
+            CloseCode::from_number(close.error_code.into_inner()).expect("a known code")
+        }
+        other => panic!("not closed by the host: {other:?}"),
+    }
+}
+
+/// Limits under which only what happens on this host cuts a phone off, and never a check.
+pub(super) fn no_checks() -> Limits {
+    Limits {
+        check_every: Duration::from_secs(3600),
+        ..Limits::default()
+    }
+}
+
+/// A socket on loopback that counts what comes to it: for a caller to name as an address of its own.
+pub(super) struct Heard {
+    pub(super) at: SocketAddr,
+    count: Arc<AtomicUsize>,
+    _listening: Running,
+}
+
+impl Heard {
+    pub(super) async fn new() -> Self {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let socket = socket.expect("a port");
+        let count = Arc::default();
+        Self {
+            at: socket.local_addr().expect("an address"),
+            count: Arc::clone(&count),
+            _listening: run(packets_counted(socket, count)),
+        }
+    }
+
+    /// How many packets came.
+    pub(super) fn packets(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+}
+
+/// The host with this ID, through `relay`.
+pub(super) fn through(relay: &Relay, id: iroh::EndpointId) -> EndpointAddr {
+    EndpointAddr::new(id).with_relay_url(relay.url.clone())
+}
+
+/// A port nobody has now, over UDP and over TCP, and the next one over TCP too: the server for
+/// browsers takes two in a row. Below those a system hands out by itself, so that no other test is
+/// given one of them meanwhile.
+pub(super) fn free_port() -> u16 {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + u16::try_from(std::process::id() % 8_000).expect("a small number");
+    let over_tcp = |port: u16| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok();
+    loop {
+        let port = first + NEXT.fetch_add(2, Ordering::Relaxed);
+        if port_is_free(port) && over_tcp(port) && over_tcp(port + 1) {
+            return port;
+        }
+    }
+}
+
+/// Whether nobody has `port` over UDP.
+pub(super) fn port_is_free(port: u16) -> bool {
+    std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+/// What stands where a relay would and only counts who comes: connections over TCP and packets
+/// over UDP. It answers nobody.
+pub(super) struct StandIn {
+    pub(super) map: RelayMap,
+    tcp: Arc<AtomicUsize>,
+    udp: Arc<AtomicUsize>,
+    _counting: [Running; 2],
+}
+
+impl StandIn {
+    pub(super) async fn new() -> Self {
+        let relay = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let relay = relay.expect("a port");
+        let discovery = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let discovery = discovery.expect("a port");
+        let map = map_of(
+            &relay.local_addr().expect("an address"),
+            discovery.local_addr().expect("an address").port(),
+        );
+        let (tcp, udp) = (Arc::default(), Arc::default());
+        let counting = [
+            run(connections_counted(relay, Arc::clone(&tcp))),
+            run(packets_counted(discovery, Arc::clone(&udp))),
+        ];
+        Self {
+            map,
+            tcp,
+            udp,
+            _counting: counting,
+        }
+    }
+
+    /// How many connections and how many packets came.
+    pub(super) fn seen(&self) -> (usize, usize) {
+        (
+            self.tcp.load(Ordering::SeqCst),
+            self.udp.load(Ordering::SeqCst),
+        )
+    }
+}
+
+/// A relay at `address`, with address discovery at UDP port `discovery`.
+fn map_of(address: &SocketAddr, discovery: u16) -> RelayMap {
+    let url: RelayUrl = format!("https://{address}").parse().expect("an address");
+    let mut config = RelayConfig::from(url);
+    if let Some(quic) = config.quic.as_mut() {
+        quic.port = discovery;
+    }
+    config.into()
+}
+
+async fn connections_counted(relay: TcpListener, count: Arc<AtomicUsize>) {
+    // Held, since a caller that is hung up on may give up on the relay.
+    let mut held = Vec::new();
+    while let Ok((connection, _)) = relay.accept().await {
+        count.fetch_add(1, Ordering::SeqCst);
+        held.push(connection);
+    }
+}
+
+async fn packets_counted(discovery: UdpSocket, count: Arc<AtomicUsize>) {
+    let mut packet = [0; 2048];
+    while discovery.recv_from(&mut packet).await.is_ok() {
+        count.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// A way to a relay for a caller of the tests' own ([`raw`]) that can be shut: a proxy on loopback.
+/// While it is shut, what the caller says still gets through, and nothing comes back to it.
+pub(super) struct Valve {
+    pub(super) url: RelayUrl,
+    open: watch::Sender<bool>,
+    _passing: Running,
+}
+
+impl Valve {
+    pub(super) async fn new() -> Self {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let listener = listener.expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let (open, opened) = watch::channel(true);
+        Self {
+            url: format!("http://{address}").parse().expect("an address"),
+            open,
+            _passing: run(all_passed(listener, opened)),
+        }
+    }
+
+    pub(super) fn turn(&self, open: bool) {
+        self.open.send_replace(open);
+    }
+}
+
+async fn all_passed(listener: TcpListener, open: watch::Receiver<bool>) {
+    let mut passing = JoinSet::new();
+    while let Ok((caller, _)) = listener.accept().await {
+        passing.spawn(passed(caller, open.clone()));
+    }
+}
+
+/// Takes `caller` where its `CONNECT` asks to go, for as long as either end stays.
+async fn passed(mut caller: TcpStream, open: watch::Receiver<bool>) -> Option<()> {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(caller.read_u8().await.ok()?);
+    }
+    let head = String::from_utf8(head).ok()?;
+    let to = head.strip_prefix("CONNECT ")?.split(' ').next()?;
+    let to: SocketAddr = to.parse().ok()?;
+    assert!(to.ip().is_loopback(), "nothing here leaves the machine");
+    let relay = TcpStream::connect(to).await.ok()?;
+    caller.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.ok()?;
+    let (mut from_caller, to_caller) = caller.into_split();
+    let (from_relay, mut to_relay) = relay.into_split();
+    tokio::select! {
+        _ = tokio::io::copy(&mut from_caller, &mut to_relay) => {}
+        _ = held_back(from_relay, to_caller, open) => {}
+    }
+    Some(())
+}
+
+/// Passes on what comes, while `open` says so.
+async fn held_back(
+    mut from: OwnedReadHalf,
+    mut to: OwnedWriteHalf,
+    mut open: watch::Receiver<bool>,
+) -> Option<()> {
+    let mut part = vec![0; 16 * 1024];
+    loop {
+        let length = from.read(&mut part).await.ok()?;
+        open.wait_for(|open| *open).await.ok()?;
+        to.write_all(part.get(..length).filter(|part| !part.is_empty())?)
+            .await
+            .ok()?;
+    }
+}
+
+/// An HTTP server on loopback that keeps the first line of each request. It answers with `status`,
+/// and to a relay's probe that it is well, or it would never be taken for the nearest.
+pub(super) struct Http {
+    pub(super) url: RelayUrl,
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
+    _answering: Running,
+}
+
+impl Http {
+    pub(super) async fn answering(status: &'static str) -> Self {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let listener = listener.expect("a port");
+        let address = listener.local_addr().expect("an address");
+        let asked = Arc::default();
+        Self {
+            url: format!("http://{address}").parse().expect("an address"),
+            asked: Arc::clone(&asked),
+            _answering: run(answered(listener, status, asked)),
+        }
+    }
+
+    pub(super) fn asked(&self) -> Vec<String> {
+        self.asked.lock().expect("not poisoned").clone()
+    }
+}
+
+async fn answered(
+    listener: TcpListener,
+    status: &'static str,
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    while let Ok((mut connection, _)) = listener.accept().await {
+        let mut request = [0; 4096];
+        let read = timeout(PATIENCE, connection.read(&mut request)).await;
+        let read = read.ok().and_then(Result::ok).unwrap_or_default();
+        let request = String::from_utf8_lossy(&request[..read]).into_owned();
+        let line = request.lines().next().unwrap_or_default().to_owned();
+        let status = if line.contains("/ping") {
+            "200 OK"
+        } else {
+            status
+        };
+        asked.lock().expect("not poisoned").push(line);
+        let answer = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        connection.write_all(answer.as_bytes()).await.ok();
+    }
+}

@@ -10,6 +10,14 @@ mod fingerprint;
 mod kept;
 mod listed;
 mod panes;
+mod phone_beside;
+mod phone_direct;
+mod phone_met;
+mod phone_off;
+mod phone_quiet;
+mod phone_relays;
+mod phone_strangers;
+mod phone_world;
 mod security;
 mod shell;
 mod views;
@@ -81,6 +89,20 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
+/// Where a core keeps its data, all of it in `root`.
+fn paths_in(root: &Path) -> Paths {
+    Paths {
+        data_dir: root.join("data"),
+        worktrees_root: root.join("worktrees"),
+        claude_config: root.join("claude.json"),
+        codex_config: root.join("codex.toml"),
+        opencode_config_dir: root.join("opencode"),
+        grok_config: root.join("grok/config.toml"),
+        cursor_mcp: root.join("cursor/mcp.json"),
+        chrome_caches: None,
+    }
+}
+
 /// The server, over a core with the scripted agent and repository `demo`, added.
 fn served() -> Served {
     served_with(Arc::new(Files))
@@ -98,16 +120,7 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
     std::fs::write(repo.join("README.md"), "demo\n").expect("readme");
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "--quiet", "-m", "init"]);
-    let paths = Paths {
-        data_dir: root.join("data"),
-        worktrees_root: root.join("worktrees"),
-        claude_config: root.join("claude.json"),
-        codex_config: root.join("codex.toml"),
-        opencode_config_dir: root.join("opencode"),
-        grok_config: root.join("grok/config.toml"),
-        cursor_mcp: root.join("cursor/mcp.json"),
-        chrome_caches: None,
-    };
+    let paths = paths_in(&root);
     let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
     let core = Arc::new(core);
     let runtime = tokio::runtime::Builder::new_multi_thread()

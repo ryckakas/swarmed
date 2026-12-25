@@ -1,0 +1,170 @@
+//! What the host's endpoint leaves out of what iroh does by itself. Each time beside an endpoint
+//! that does it, which shows that the test would see it.
+
+use std::collections::BTreeSet;
+use std::net::Ipv4Addr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use iroh::address_lookup::MemoryLookup;
+use iroh::defaults::{DEFAULT_RELAY_QUIC_PORT, prod};
+use iroh::dns::{DnsResolver, NameserverConfig};
+use iroh::{Endpoint, NetReportConfig, RelayMap, RelayUrl, SecretKey};
+use swarmed_core::PHONE_RELAYS;
+use swarmed_phone::PhoneKey;
+use tokio::net::UdpSocket;
+
+use super::phone_world::{Http, Running, StandIn, opened, raw, run, until, ways, world};
+use crate::phone::{Nameservers, Wanted, Ways, open};
+
+/// How long after iroh's default did a thing ours has to have not done it.
+const A_WHILE: Duration = Duration::from_secs(2);
+
+/// The host's endpoint, opened as the loop opens it.
+async fn ours(ways: &Ways) -> Endpoint {
+    let host = world();
+    host.pair(&PhoneKey::generate());
+    let wanted = Wanted {
+        key: host.core.phone_host_key().expect("reads").expect("a key"),
+        relays: host.core.phone_relays(),
+    };
+    open(&wanted, ways).await.expect("opens")
+}
+
+/// The core knows nothing of iroh, so its list is written out there.
+#[test]
+fn the_relays_are_irohs_own_with_address_discovery_at_irohs_port() {
+    let irohs = prod::default_relay_map();
+    let urls: BTreeSet<RelayUrl> = irohs.urls::<BTreeSet<_>>();
+    let ours: Result<BTreeSet<RelayUrl>, _> = PHONE_RELAYS.iter().map(|url| url.parse()).collect();
+    assert_eq!(ours.expect("are addresses"), urls);
+
+    // How the endpoint makes its relays of the addresses alone.
+    let made: RelayMap = urls.into_iter().collect();
+    let ports = |map: &RelayMap| -> BTreeSet<Option<u16>> {
+        let relays = map.relays::<Vec<_>>();
+        relays
+            .iter()
+            .map(|relay| relay.quic.as_ref().map(|quic| quic.port))
+            .collect()
+    };
+    assert_eq!(
+        ports(&made),
+        BTreeSet::from([Some(DEFAULT_RELAY_QUIC_PORT)])
+    );
+    assert_eq!(ports(&made), ports(&irohs));
+}
+
+/// iroh asks for a page of the relay's over plain HTTP, to find a network that wants a login.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_relay_is_asked_for_a_page_over_plain_http() {
+    let relay = StandIn::new().await;
+    let (seen_of_default, seen_of_ours) = (
+        Http::answering("502 Bad Gateway").await,
+        Http::answering("502 Bad Gateway").await,
+    );
+    let by_default = raw(SecretKey::generate(), Some(&relay.map))
+        .net_report_config(NetReportConfig::default())
+        .proxy_url((*seen_of_default.url).clone());
+    let _default = opened(by_default).await;
+    let _ours = ours(&Ways {
+        proxy: Some(seen_of_ours.url.clone()),
+        ..ways(&relay.map)
+    })
+    .await;
+
+    let page = |asked: &[String]| asked.iter().any(|line| line.contains("/generate_204"));
+    until("iroh's default to ask for the page", || {
+        page(&seen_of_default.asked()).then_some(())
+    })
+    .await;
+    tokio::time::sleep(A_WHILE).await;
+    let asked = seen_of_ours.asked();
+    assert!(!asked.is_empty(), "ours never came to the relay");
+    assert!(
+        asked.iter().all(|line| line.starts_with("CONNECT ")),
+        "ours asked for more than a connection: {asked:?}"
+    );
+}
+
+/// A nameserver on loopback that counts who asks, and always fails.
+struct Failing {
+    config: NameserverConfig,
+    asked: Arc<AtomicUsize>,
+    _running: Running,
+}
+
+impl Failing {
+    async fn new() -> Self {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await;
+        let socket = socket.expect("a port");
+        let port = socket.local_addr().expect("an address").port();
+        let asked = Arc::default();
+        Self {
+            config: NameserverConfig::udp(Ipv4Addr::LOCALHOST.into()).with_port(port),
+            asked: Arc::clone(&asked),
+            _running: run(failed(socket, asked)),
+        }
+    }
+
+    fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+async fn failed(socket: UdpSocket, asked: Arc<AtomicUsize>) {
+    let mut packet = [0; 512];
+    while let Ok((length, from)) = socket.recv_from(&mut packet).await {
+        asked.fetch_add(1, Ordering::SeqCst);
+        // The question back, marked as an answer (QR) that says "server failure" (RCODE 2).
+        packet[2] |= 0x80;
+        packet[3] = (packet[3] & 0xf0) | 2;
+        socket.send_to(&packet[..length], from).await.ok();
+    }
+}
+
+/// iroh asks public nameservers, Google's among them, once the system's fail.
+#[tokio::test(flavor = "multi_thread")]
+async fn public_nameservers_are_never_asked() {
+    let by_name: RelayUrl = "https://relay.test".parse().expect("an address");
+    let relays = RelayMap::from(by_name);
+    let (system, public) = (Failing::new().await, Failing::new().await);
+    let (ours_system, ours_public) = (Failing::new().await, Failing::new().await);
+    let names = DnsResolver::builder()
+        .add_nameserver_config(system.config.clone())
+        .fallback_nameserver_configs([public.config.clone()]);
+    let by_default = raw(SecretKey::generate(), Some(&relays)).dns_resolver(names.build());
+    let _default = opened(by_default).await;
+    let _ours = ours(&Ways {
+        nameservers: Some(Nameservers {
+            system: vec![ours_system.config.clone()],
+            public: vec![ours_public.config.clone()],
+        }),
+        ..ways(&relays)
+    })
+    .await;
+
+    until("iroh's default to ask the public one", || {
+        (public.asked() > 0).then_some(())
+    })
+    .await;
+    until("ours to ask the system's", || {
+        (ours_system.asked() > 0).then_some(())
+    })
+    .await;
+    tokio::time::sleep(A_WHILE).await;
+    assert_eq!(ours_public.asked(), 0);
+}
+
+/// A lookup is what finds hosts by their ID, and what publishes where this one is.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_publishes_where_the_host_is() {
+    let relay = StandIn::new().await;
+    let ours = ours(&ways(&relay.map)).await;
+    assert!(ours.address_lookup().expect("is open").is_empty());
+
+    let with_one = raw(SecretKey::generate(), None).address_lookup(MemoryLookup::new());
+    let with_one = opened(with_one).await;
+    assert!(!with_one.address_lookup().expect("is open").is_empty());
+}

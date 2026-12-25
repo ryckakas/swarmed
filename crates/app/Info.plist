@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Merged into the bundle's Info.plist, and embedded in a development build. macOS shows the
-     two reasons when it first asks for the microphone and for speech recognition
+     first two reasons when it first asks for the microphone and for speech recognition
      (`dictation.rs`). It asks for the recogniser's program, swarmed-dictation, which the app
      starts from Contents/MacOS: on the app's behalf, with the app's name and these reasons.
+     It shows the local network's reason the first time anything sends to a device on the same
+     network in the app's name. That is whatever the app started (an agent, a stack, a task's
+     Chrome), for which macOS holds the app responsible, and of its own only the endpoint a
+     paired phone app reaches (`phone/` in crates/serve). So the text has to be true for both.
      CFBundleURLTypes registers the `swarmed://` scheme for the installed app, which macOS then
      hands such links to (`links.rs`). -->
 <plist version="1.0">
@@ -12,6 +16,8 @@
 	<string>Swarmed listens only while you dictate into a message box. The audio stays on this Mac and is never recorded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Swarmed turns what you dictate into text on this Mac, for you to read and edit before you send it. The audio never leaves this Mac.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>What you run in Swarmed, such as an agent, a browser or a development server, reaches devices on your network in its name. Swarmed itself connects only to a phone you paired with it.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

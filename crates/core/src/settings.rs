@@ -278,6 +278,15 @@ pub struct Settings {
     /// serve` has no flag for it. Not reachable through `configure`, not even as a proposal, as
     /// `remote_access` is not.
     pub remote_shell: bool,
+    /// Whether the phone app can reach Swarmed, once paired, while `remote_access` is on too
+    /// (`phone_app.rs`): through a relay on the internet or directly, for which Swarmed connects
+    /// out and listens on every interface. Off by default. Not reachable through `configure`,
+    /// not even as a proposal, as `remote_access` is not.
+    ///
+    /// Left out of what is written while it is off: the app is not released, so the file names
+    /// it only for whoever turned it on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub remote_phone: bool,
 }
 
 /// The last hour of a day, as the snooze hours take it.
@@ -515,6 +524,9 @@ const SIDE_MODELS: &str = "side_models";
 /// The key each kind of notice's level is kept under, a table of its own.
 const NOTIFY: &str = "notify";
 
+/// The key of [`Settings::remote_phone`], which is written only while it is on.
+const REMOTE_PHONE: &str = "remote_phone";
+
 /// The sound `notify_sound` names when the user chose none in particular: the system's.
 pub(crate) const DEFAULT_SOUND: &str = "default";
 
@@ -590,6 +602,7 @@ impl Default for Settings {
             remote_access: false,
             remote_port: REMOTE_PORT,
             remote_shell: false,
+            remote_phone: false,
         }
     }
 }
@@ -1030,15 +1043,23 @@ fn overlaid(
     Ok(toml::Value::Table(entry))
 }
 
-/// The keys this version of the settings file has: every field, as it is written, and the role
-/// defaults, naming and side question models and notices' levels, which are not written while
-/// there are none.
+/// The keys this version of the settings file has: every field, as it is written, and those
+/// that are not written while they have their default: the role defaults, naming and side
+/// question models and notices' levels, and whether the phone app is on.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
     let mut keys = table.map_or_else(Vec::new, |table| table.keys().cloned().collect());
-    // Tables left out of what is written while they are empty, so not among the defaults'.
-    keys.extend([ROLE_DEFAULTS, NAMING_MODELS, SIDE_MODELS, NOTIFY].map(String::from));
+    // Left out of what is written at their default, so not among the defaults'. One missing
+    // here would be taken for a newer Swarmed's, and written back once it was turned off.
+    let unwritten = [
+        ROLE_DEFAULTS,
+        NAMING_MODELS,
+        SIDE_MODELS,
+        NOTIFY,
+        REMOTE_PHONE,
+    ];
+    keys.extend(unwritten.map(String::from));
     keys
 }
 
@@ -1272,6 +1293,7 @@ mod tests {
             remote_access: true,
             remote_port: 24_300,
             remote_shell: true,
+            remote_phone: true,
         };
         chosen.save(&path).expect("saves");
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
@@ -1845,6 +1867,43 @@ mod tests {
         assert_eq!(settings.theme, Theme::Dark);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("remote_shell"), "{problems:?}");
+    }
+
+    #[test]
+    fn the_phone_app_is_named_in_the_file_only_while_it_is_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let named = || {
+            std::fs::read_to_string(&path)
+                .expect("reads")
+                .contains("phone")
+        };
+        assert!(!Settings::load(&path).expect("defaults").remote_phone);
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        let on = Settings {
+            remote_phone: true,
+            ..Settings::default()
+        };
+        on.save(&path).expect("saves");
+        assert!(named());
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((read, problems.len()), (on, 0));
+        // Turned off, by this version as it is and by hand, it is gone from the file: not taken
+        // for a newer Swarmed's setting, which would be written back as it was.
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        std::fs::write(&path, "remote_phone = false\n").expect("writes");
+        Settings::load(&path)
+            .expect("loads")
+            .save(&path)
+            .expect("saves");
+        assert!(!named());
+        // A value it cannot take is off, and is said.
+        std::fs::write(&path, "remote_phone = \"yes\"\n").expect("writes");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert!(!read.remote_phone);
+        assert!(problems[0].contains("remote_phone"), "{problems:?}");
     }
 
     #[test]
