@@ -79,14 +79,27 @@ export function sentMessages(events: AgentEvent[], spawned = false): Draft[] {
     return sent;
 }
 
-/** Whether two drafts hold the same text, the same files and the same pasted images. */
+/** Whether two lists hold the same, by what `of` says of each. */
+function sameBy<T>(ones: readonly T[], others: readonly T[], of: (one: T) => unknown): boolean {
+    return (
+        ones.length === others.length &&
+        ones.every((one, index) => {
+            const other = others[index];
+            return other !== undefined && of(one) === of(other);
+        })
+    );
+}
+
+/**
+ * Whether two drafts hold the same text, the same files, the same pasted images and the same photos
+ * being made.
+ */
 export function sameDraft(one: Draft, other: Draft): boolean {
     return (
         one.text === other.text &&
-        one.files.length === other.files.length &&
-        one.files.every((file, index) => other.files[index] === file) &&
-        one.images.length === other.images.length &&
-        one.images.every((image, index) => other.images[index]?.key === image.key)
+        sameBy(one.files, other.files, (file) => file) &&
+        sameBy(one.images, other.images, ({ key }) => key) &&
+        sameBy(one.making ?? [], other.making ?? [], ({ id }) => id)
     );
 }
 

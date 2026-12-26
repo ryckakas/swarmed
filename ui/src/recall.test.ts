@@ -7,6 +7,7 @@ import {
     caretAfter,
     type RecallPress,
     recallDirection,
+    sameDraft,
     sentMessages,
 } from "./recall";
 import type { Draft } from "./sending";
@@ -224,6 +225,23 @@ describe("browse", () => {
         const one = browse(null, "older", draft(""), sent);
         browse(one, "older", draft("newest"), sent);
         expect(made).toBe(1);
+    });
+});
+
+describe("sameDraft", () => {
+    it("tells two boxes apart by their words, files, images and photos being made", () => {
+        const image = { key: 1, format: "png" as const, data: "a" };
+        const box = { text: "a", files: ["/a"], images: [image], making: [{ id: 1 }] };
+        expect(sameDraft(box, { ...box, images: [{ ...image }], making: [{ id: 1 }] })).toBe(true);
+        for (const change of [
+            { text: "b" },
+            { files: [] },
+            { images: [{ ...image, key: 2 }] },
+            { making: [{ id: 2 }] },
+            { making: undefined },
+        ]) {
+            expect(sameDraft(box, { ...box, ...change })).toBe(false);
+        }
     });
 });
 

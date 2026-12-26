@@ -51,6 +51,12 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { kind: "message", sessionId: 4 },
     ],
     [
+        "a photo being made for a message",
+        { drafts: { 4: { ...NO_DRAFT, making: [{ id: 1 }] } } },
+        { drafts: { 4: { ...NO_DRAFT, making: [] } } },
+        { kind: "message", sessionId: 4 },
+    ],
+    [
         "what to keep when compacting",
         { compactKeeps: { 4: "the plan" } },
         { compactKeeps: { 4: " " } },

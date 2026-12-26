@@ -1,0 +1,50 @@
+/*
+ * Photos in the message box (AddPhotos.tsx): the plus before the words, the photos over them, which
+ * scroll past two rows or so, and a line on how much of a message they take.
+ */
+
+.phone-add {
+    margin: 0 0 1px 1px;
+}
+
+/* The plus has the room at the start that the words had for themselves. */
+.phone-conversation .phone-box .phone-add + textarea {
+    padding-inline-start: 0;
+}
+
+.phone-box .file-chips {
+    max-height: 28cqh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* One that is being made moves, as running work does: an empty one, or the photo as it is so far. */
+.image-chip .skeleton.photo-making {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+}
+
+.image-chip[data-making="true"] img {
+    animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+.phone-photos-said {
+    padding: var(--space-1) var(--space-4) 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .image-chip[data-making="true"] img {
+        animation: none;
+        opacity: 0.6;
+    }
+}
+
+/* With the keyboard open on a phone on its side, only the field typed in has room. */
+@container phone-conversation (height < 160px) {
+    .phone-photos-said {
+        display: none;
+    }
+}

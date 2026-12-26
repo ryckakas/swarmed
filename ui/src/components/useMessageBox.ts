@@ -6,7 +6,7 @@ import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../paste
 import { promptPlaced } from "../promptBox";
 import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
-import { type Draft, NO_DRAFT, waitsItsTurn } from "../sending";
+import { type Draft, isMaking, NO_DRAFT, waitsItsTurn } from "../sending";
 import { boxOpensChoice, calledCommand, sideQuestionOf } from "../slash";
 import { useStore } from "../store";
 import { suggestionOf } from "../suggestion";
@@ -21,8 +21,10 @@ export interface MessageBox {
     /** What stands in it, which the store keeps for the session (`State.drafts`). */
     draft: Draft;
     edit(change: Partial<Draft>): void;
-    /** Whether it holds anything that can be sent. */
+    /** Whether it holds anything that can be sent, and nothing that is still being made. */
     canSend: boolean;
+    /** Whether photos are being made smaller for it, which it is not to go without. */
+    making: boolean;
     /** Sends what it holds, or queues it while the agent is busy; with `now` it does not wait. */
     send(now?: boolean): void;
     /** Stops the turn under way; absent while there is none. */
@@ -76,7 +78,9 @@ export function useMessageBox(
     const busy = waitsItsTurn(status);
     const commands = useSlashCommands(id, status);
     const suggestion = useStore((state) => suggestionOf(state.events[id]));
-    const canSend = text.trim() !== "" || files.length > 0 || images.length > 0;
+    const making = isMaking(draft);
+    const holds = text.trim() !== "" || files.length > 0 || images.length > 0;
+    const canSend = holds && !making;
     const hearsMidTurn = useHearsMidTurn(session.agent);
     const repository = useStore((state) => repositoryOf(state.projects, session));
     useQuoteInto(id, input);
@@ -97,6 +101,7 @@ export function useMessageBox(
         draft,
         edit: (change) => editDraft(id, change),
         canSend,
+        making,
         send: touch ? sendMessage : send,
         stop: status === "working" ? stop : undefined,
         busy,

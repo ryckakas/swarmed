@@ -6,6 +6,8 @@ import {
     delivered,
     filesWith,
     isEmpty,
+    isMaking,
+    joined,
     NO_DRAFT,
     NOTHING_ATTACHED,
     putBack,
@@ -153,6 +155,63 @@ describe("withDraft", () => {
         const drafts = { storefront: { text: "fix it", files: [], images: [] } };
         expect(withDraft(drafts, "storefront", { text: "" })).toEqual({});
         expect(withDraft(drafts, "storefront", NO_DRAFT)).toEqual({});
+    });
+});
+
+describe("a draft photos are being made for", () => {
+    const making = [{ id: 1 }];
+
+    it("is one that holds something, until the last is made or taken off", () => {
+        const drafts = withDraft<number>({}, 1, { making });
+        expect(drafts[1]).toEqual({ ...NO_DRAFT, making });
+        expect([isMaking({ making }), isMaking({ making: [] }), isMaking(NO_DRAFT)]).toEqual([
+            true,
+            false,
+            false,
+        ]);
+        expect(withDraft(drafts, 1, { making: undefined })).toEqual({});
+        expect(withDraft(drafts, 1, { making: [] })).toEqual({});
+        expect(withDraft(drafts, 1, NO_DRAFT)).toEqual({});
+    });
+
+    it("is not taken for empty by a message that could not be sent", () => {
+        const draft = { ...NO_DRAFT, making };
+        expect(putBack(draft, { ...NO_DRAFT, text: "older" })).toBe(draft);
+    });
+});
+
+describe("joined", () => {
+    const image = (key: number, data: string) => ({ key, format: "png" as const, data });
+
+    it("puts what came back first, and keeps what is being made for the box", () => {
+        const back = { ...NO_DRAFT, text: "First.", files: ["/a", "/b"] };
+        const now = { ...NO_DRAFT, text: "Second.", files: ["/b", "/c"], making: [{ id: 7 }] };
+        expect(joined(back, now)).toEqual({
+            text: "First.\n\nSecond.",
+            files: ["/a", "/b", "/c"],
+            images: [],
+            drawing: undefined,
+            making: [{ id: 7 }],
+        });
+        expect(joined(back, NO_DRAFT).making).toBeUndefined();
+    });
+
+    it("tells the images of both apart, of which each box counted its own from one", () => {
+        const back = { ...NO_DRAFT, images: [image(1, "a"), image(3, "b")] };
+        const drawing = opened({ pasted: 1 }, { format: "png", data: "c" });
+        const now = { ...NO_DRAFT, images: [image(1, "c"), image(2, "d")], drawing };
+        const { images, drawing: open } = joined(back, now);
+        expect(images.map(({ data }) => data)).toEqual(["a", "b", "c", "d"]);
+        expect(new Set(images.map(({ key }) => key)).size).toBe(4);
+        // What came back is known again by being the very same, and the drawing by its image's key.
+        expect(images.slice(0, 2)).toEqual(back.images);
+        expect(images[0]).toBe(back.images[0]);
+        expect(open?.source).toEqual({ pasted: images[2]?.key });
+    });
+
+    it("leaves the keys as they are where none is there twice", () => {
+        const now = { ...NO_DRAFT, images: [image(4, "c")] };
+        expect(joined({ ...NO_DRAFT, images: [image(1, "a")] }, now).images[1]).toBe(now.images[0]);
     });
 });
 

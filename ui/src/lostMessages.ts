@@ -169,6 +169,8 @@ export function draftWithout(draft: Draft, back: Draft): Draft | null {
         files: draft.files.filter((file) => !back.files.includes(file)),
         images: draft.images.filter((image) => !back.images.includes(image)),
         drawing: draft.drawing === back.drawing ? undefined : draft.drawing,
+        // None was sent, as nothing is while photos are made: these were added since.
+        making: draft.making,
     };
     if (back.text.trim() === "") {
         return rest;

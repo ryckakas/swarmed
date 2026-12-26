@@ -33,6 +33,7 @@ function linkServing(...served: string[]): RemoteLink {
         pair: async () => undefined,
         connect: async () => undefined,
         offers: (command) => served.includes(command),
+        maxBody: () => null,
         onPaired: () => () => undefined,
         onOffersChanged: () => () => undefined,
         onUiChanged: () => () => undefined,

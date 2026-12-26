@@ -33,6 +33,14 @@ describe("a box without what came back into it", () => {
         expect(others).toEqual(draft("", ["/b.md"]));
     });
 
+    it("still has the photos that are being made for it, which no message went with", () => {
+        const making = [{ id: 4 }];
+        expect(draftWithout({ ...draft("Fix it."), making }, draft("Fix it."))).toEqual({
+            ...NO_DRAFT,
+            making,
+        });
+    });
+
     it("is not told apart once that was written on", () => {
         expect(draftWithout(draft("Fix it. Now."), draft("Fix it."))).toBeNull();
         expect(draftWithout(draft("Please\nFix it."), draft("Fix it."))).toBeNull();

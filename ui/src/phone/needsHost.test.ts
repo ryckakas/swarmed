@@ -31,6 +31,10 @@ const sources = import.meta.glob<string>("./*.tsx", {
 
 /** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
 const NEED_NO_HOST: Record<string, [number, string]> = {
+    "./AddPhotos.tsx": [
+        3,
+        "opens the sheet for photos, or in it the browser's own chooser: they are kept in here",
+    ],
     "./Changes.tsx": [1, "opens a file, which says itself what it could not load"],
     "./ClosedSessions.tsx": [1, "opens the sheet of a closed session, which has its own"],
     "./CommentPanel.tsx": [2, "goes to the line beside, or closes the panel: it is kept in here"],
@@ -324,6 +328,27 @@ describe("the phone screens while the Mac cannot be reached", () => {
         const html = drawn(conversation(), DOWN);
         expect(pressable(html)).toContain("Message");
         expect(html).toMatch(/You can send when the Mac can be reached\..*>Go on<\/textarea>/);
+    });
+
+    it("leave photos to be added and taken off", () => {
+        initial.events = { [SESSION]: [] };
+        const photo = { id: 1, step: 0, size: { width: 4, height: 3 } };
+        const images = [{ key: 1, format: "jpeg" as const, data: "/9j/", photo }];
+        initial.drafts = { [SESSION]: { text: "", files: [], images, making: [{ id: 2 }] } };
+        const on = pressable(drawn(conversation(), DOWN));
+        expect(on).toContain("Add photos");
+        expect(on.filter((one) => one === "Remove photo")).toHaveLength(2);
+    });
+
+    it("have Send off and in sight while photos are made, though the agent works", () => {
+        initial.events = { [SESSION]: [] };
+        const send = (making: { id: number }[]) => {
+            initial.drafts = { [SESSION]: { text: "", files: [], images: [], making } };
+            const html = drawn(conversation(), LINK_UP);
+            return /<button[^>]*aria-label="Queue this message"[^>]*>/.exec(html)?.[0];
+        };
+        expect(send([])).toMatch(/disabled="".*data-alone="true"/);
+        expect(send([{ id: 1 }])).toMatch(/disabled="".*data-alone="false"/);
     });
 
     it("turn off the queue's buttons, and say why over the queue, which so stays in place", () => {

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { type DrawingSource, drawableFile } from "../drawing";
-import { imageSource, isPastedImage, type PastedImage } from "../images";
+import { imageSource, isPastedImage, type PastedImage, type PhotoInMaking } from "../images";
 import { keptImage } from "../keptImages";
 import { useStore } from "../store";
 import { fileName } from "../transcript";
 import { useImageFolder } from "../usePastedImages";
 import { macOnly, onMacOnly } from "./OnTheMac";
+import { Skeleton } from "./Skeleton";
 
 interface Props {
     files: string[];
@@ -17,6 +18,9 @@ interface Props {
     /** Images pasted into a message still being written, not kept anywhere yet. */
     images?: PastedImage[];
     onRemoveImage?: (image: PastedImage) => void;
+    /** Photos being made smaller for it, some of which may be among its images already. */
+    making?: PhotoInMaking[] | undefined;
+    onRemoveMaking?: (photo: PhotoInMaking) => void;
     /**
      * Given where an image can be drawn on before it goes, as in the message box: a pasted one,
      * one pasted into the session before, or one in the task's `worktree` (`drawableFile`).
@@ -33,9 +37,9 @@ interface Props {
  * corner, and a file that can be drawn on has it in place of its icon, so nothing moves.
  */
 export function FileChips(props: Props) {
-    const { files, onRemove, sessionId, images = [], onRemoveImage, onDraw } = props;
+    const { files, onRemove, sessionId, images = [], making = [], onDraw } = props;
     const folder = useImageFolder(sessionId);
-    if (files.length === 0 && images.length === 0) {
+    if (files.length + images.length + making.length === 0) {
         return null;
     }
     // Drawn on once read: a kept image as the session's, else from the worktree.
@@ -66,21 +70,70 @@ export function FileChips(props: Props) {
                     />
                 ),
             )}
-            {images.map((image) => (
-                <li key={`pasted-${image.key}`} className="image-chip" title="Pasted image">
-                    <img src={imageSource(image)} alt="Pasted" />
-                    {onRemoveImage && (
-                        <Remove name="pasted image" onRemove={() => onRemoveImage(image)} />
-                    )}
-                    {onDraw && (
-                        <DrawOnIt
-                            name="pasted image"
-                            onDraw={() => onDraw({ pasted: image.key })}
-                        />
-                    )}
-                </li>
+            {pictures(images, making).map((picture) => (
+                <Picture
+                    key={picture.key}
+                    picture={picture}
+                    onRemoveImage={props.onRemoveImage}
+                    onRemoveMaking={props.onRemoveMaking}
+                    onDraw={onDraw}
+                />
             ))}
         </ul>
+    );
+}
+
+/** An image of a message still being written, a photo that is being made, or both. */
+interface Pictured {
+    /** The same from before a photo is made, so that it takes the very place that was kept. */
+    key: string;
+    image?: PastedImage;
+    making?: PhotoInMaking | undefined;
+}
+
+/** The `images`, each with whether it is among those in the `making`, then the rest of these. */
+function pictures(images: PastedImage[], making: PhotoInMaking[]): Pictured[] {
+    const there = new Set(images.map(({ photo }) => photo?.id));
+    return [
+        ...images.map((image) => ({
+            key: image.photo ? `photo-${image.photo.id}` : `pasted-${image.key}`,
+            image,
+            making: making.find(({ id }) => id === image.photo?.id),
+        })),
+        ...making
+            .filter(({ id }) => !there.has(id))
+            .map((photo) => ({ key: `photo-${photo.id}`, making: photo })),
+    ];
+}
+
+function Picture(
+    props: { picture: Pictured } & {
+        [Name in "onRemoveImage" | "onRemoveMaking" | "onDraw"]: Props[Name] | undefined;
+    },
+) {
+    const { picture, onRemoveImage, onRemoveMaking, onDraw } = props;
+    const { image, making } = picture;
+    if (image === undefined) {
+        return (
+            <li className="image-chip" title="Making it smaller">
+                <Skeleton className="photo-making" />
+                {making && onRemoveMaking && (
+                    <Remove name="photo" onRemove={() => onRemoveMaking(making)} />
+                )}
+            </li>
+        );
+    }
+    const name = image.photo ? "photo" : "pasted image";
+    return (
+        <li
+            className="image-chip"
+            title={image.photo ? "Photo" : "Pasted image"}
+            data-making={making !== undefined}
+        >
+            <img src={imageSource(image)} alt={image.photo ? "Added" : "Pasted"} />
+            {onRemoveImage && <Remove name={name} onRemove={() => onRemoveImage(image)} />}
+            {onDraw && <DrawOnIt name={name} onDraw={() => onDraw({ pasted: image.key })} />}
+        </li>
     );
 }
 
