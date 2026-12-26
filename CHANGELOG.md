@@ -106,6 +106,11 @@ notice adds its line under Unreleased.
   showed a request from before could then allow whatever had that number now, a plan included,
   without anyone having seen it. Swarmed now gives each of these requests an id of its own, and an
   answer to one that is long settled does nothing.
+- **The question whether to close a session no longer comes back by itself.** If the session was
+  closed elsewhere while you were asked, the question came up again as soon as you reopened it. The
+  dialog now also says **Closing…** until the session is closed.
+- **A snooze that fails after you closed its dialog is no longer lost in silence.** The window says
+  what went wrong, as it does for everything else.
 
 ## [0.4.40] - 2026-12-25
 
