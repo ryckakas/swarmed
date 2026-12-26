@@ -1,14 +1,16 @@
 //! The two ways in do not wait for each other or end each other: browsers over HTTP, phones over
 //! iroh, both from `follow_remote`.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
 use swarmed_core::PhoneConnection;
 use swarmed_phone::PhoneKey;
 
 use super::client::Asked;
-use super::phone_world::{Running, Ui, World, free_port, phone, relay, run, until, ways, world};
+use super::phone_world::{
+    Running, Ui, World, free_port, held_port, phone, relay, run, until, ways, world,
+};
 use crate::phone::Ways;
 
 /// Runs both ways in, as `follow_remote` does.
@@ -74,9 +76,8 @@ async fn phones_get_in_while_the_server_for_browsers_cannot_listen() {
     let host = world();
     let key = PhoneKey::generate();
     host.pair(&key);
-    let port = free_port();
-    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).expect("the port");
-    let page = at_port(&host, port);
+    let taken = held_port();
+    let page = at_port(&host, taken.local_addr().expect("an address").port());
     let relay = relay().await;
     let _both = both(&host, ways(&relay.map));
 
