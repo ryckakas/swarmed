@@ -250,14 +250,14 @@ const Row = memo(function Row({ line, picked, commented, onPick }: RowProps) {
     return (
         <button
             type="button"
-            className={`phone-line diff-${line.kind}`}
+            className={`phone-file-line diff-${line.kind}`}
             aria-pressed={picked}
             data-commented={commented}
             onClick={pick}
         >
-            <span className="phone-line-at">
+            <span className="phone-file-line-at">
                 {numberOf(line)}
-                <span className="phone-line-sign">{SIGN[line.kind]}</span>
+                <span className="phone-file-line-sign">{SIGN[line.kind]}</span>
             </span>
             <span className="diff-text">{line.text}</span>
             {commented && <span className="unseen">(commented)</span>}

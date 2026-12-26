@@ -183,7 +183,7 @@
 }
 
 /* A line. How high it is, and why no higher, is in styles/touch.css. */
-.phone-line {
+.phone-file-line {
     --tint: transparent;
 
     position: relative;
@@ -199,24 +199,24 @@
     white-space: pre;
 }
 
-.phone-line.diff-added {
+.phone-file-line.diff-added {
     --tint: color-mix(in srgb, var(--moss) 16%, transparent);
 }
 
-.phone-line.diff-removed {
+.phone-file-line.diff-removed {
     --tint: color-mix(in srgb, var(--clay) 16%, transparent);
 }
 
-.phone-line:active {
+.phone-file-line:active {
     --tint: var(--raised);
 }
 
-.phone-line > .diff-text {
+.phone-file-line > .diff-text {
     padding-right: var(--space-4);
 }
 
 /* Its number and sign, at the left edge however far the code went under them. */
-.phone-line-at {
+.phone-file-line-at {
     position: sticky;
     left: 0;
     z-index: 1;
@@ -230,20 +230,20 @@
     color: var(--faint);
 }
 
-.phone-line-sign {
+.phone-file-line-sign {
     width: 2.5ch;
     text-align: center;
 }
 
 /* One with a comment has a bar at the edge, in room the numbers never take. */
-.phone-line[data-commented="true"] > .phone-line-at {
+.phone-file-line[data-commented="true"] > .phone-file-line-at {
     box-shadow: inset 4px 0 var(--sky);
     color: var(--sky);
     font-weight: 700;
 }
 
 /* The one picked: a line over it and under it, which is there however far it went sideways. */
-.phone-line[aria-pressed="true"]::after {
+.phone-file-line[aria-pressed="true"]::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -252,12 +252,12 @@
     pointer-events: none;
 }
 
-.phone-line[aria-pressed="true"] > .phone-line-at {
+.phone-file-line[aria-pressed="true"] > .phone-file-line-at {
     color: var(--sky);
     font-weight: 700;
 }
 
-.phone-line:focus-visible {
+.phone-file-line:focus-visible {
     outline-offset: -2px;
 }
 

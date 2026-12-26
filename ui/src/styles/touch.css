@@ -29,7 +29,7 @@
  * harm. The tap only picks the line, which is named before anything can be typed on it, and the
  * lines before and after it are a button away (`phone/CommentPanel.tsx`).
  */
-[data-touch] .phone-line {
+[data-touch] .phone-file-line {
     min-height: 32px;
 }
 

@@ -116,7 +116,7 @@ const reviewNow = () => useStore.getState().reviews[TASK];
 
 /** Each line of code drawn, by what it says, and whether it is picked and commented on. */
 function lines(html: string) {
-    const drawn = /<button[^>]*class="phone-line[^>]*>.*?<\/button>/gs;
+    const drawn = /<button[^>]*class="phone-file-line[^>]*>.*?<\/button>/gs;
     return Array.from(html.matchAll(drawn), ([line]) => ({
         says: drawnWords(line),
         picked: line.includes('aria-pressed="true"'),
