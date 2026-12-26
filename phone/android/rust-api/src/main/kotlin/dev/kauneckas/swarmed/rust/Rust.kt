@@ -9,6 +9,8 @@ package dev.kauneckas.swarmed.rust
  *   [IllegalStateException] from [phone], [Phone.keep] and [PhoneKey.bytes], for a bug of Rust's:
  *   what they give has no case that could be [Broke]. Nothing in them is known to break. It names
  *   the call, and never what Rust said.
+ * - **What gives nothing back goes on as if it had been done,** also when it broke: [Phone.close],
+ *   [Kept.tryNow], [Kept.end] and [Pairing.end]. Where it broke stands in the app's log.
  * - **Cancelling a call ends its work in Rust too.** The host may have done by then what was asked.
  * - **No content in any text.** `toString` of what holds a key, an address or the user's words
  *   shows none of it, so that no log can.

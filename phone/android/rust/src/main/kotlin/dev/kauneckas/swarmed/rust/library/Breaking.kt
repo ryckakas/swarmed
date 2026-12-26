@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.rust.library
 
 import android.util.Log
 import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.InternalException
 
 /**
@@ -28,10 +29,22 @@ internal inline fun <T> orThrow(
     work: () -> T,
 ): T = orBroke(call, { error("Rust broke at ${it.place}") }, work)
 
-/** For a call that gives nothing: the app goes on as if it had been done. */
+/**
+ * For a call that gives nothing: the app goes on as if it had been done. Where it broke stands in
+ * the app's log, on one line, and nothing else does.
+ */
 internal inline fun orLog(
     call: String,
     work: () -> Unit,
 ) {
-    orBroke(call, { Log.e("Swarmed", "Rust broke at ${it.place}") }, work)
+    val broke: Broke? =
+        orBroke(call, { it }) {
+            try {
+                work()
+                null
+            } catch (error: Broken) {
+                error.told()
+            }
+        }
+    if (broke != null) Log.e("Swarmed", "Rust broke at ${broke.place}")
 }

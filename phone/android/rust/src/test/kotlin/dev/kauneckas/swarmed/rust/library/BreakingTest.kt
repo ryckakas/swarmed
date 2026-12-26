@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.rust.library
 
 import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.InternalException
 import dev.kauneckas.swarmed.rust.generated.StartException
 import org.junit.Assert.assertEquals
@@ -32,9 +33,19 @@ class BreakingTest {
     @Test
     fun `a call that gives nothing leaves one line in the log`() {
         orLog("Kept.end") { throw broken() }
-        val line = ShadowLog.getLogsForTag("Swarmed").single()
-        assertEquals("Rust broke at Kept.end", line.msg)
-        assertNull(line.throwable)
+        assertOnlyLine("Rust broke at Kept.end")
+    }
+
+    @Test
+    fun `a call that gives nothing and broke in Rust leaves the place in the log`() {
+        orLog("Kept.end") { throw Broken.Broke("kept.rs:88") }
+        assertOnlyLine("Rust broke at kept.rs:88")
+    }
+
+    @Test
+    fun `a call that gives nothing and did not break leaves nothing in the log`() {
+        orLog("Kept.end") {}
+        assertEquals(emptyList<ShadowLog.LogItem>(), ShadowLog.getLogsForTag("Swarmed"))
     }
 
     @Test
@@ -49,6 +60,12 @@ class BreakingTest {
         val told = StartException.Broke("calls.rs:88").told()
         assertEquals("Rust broke at calls.rs:88", told.message)
         assertNull(told.cause)
+    }
+
+    private fun assertOnlyLine(said: String) {
+        val line = ShadowLog.getLogsForTag("Swarmed").single()
+        assertEquals(said, line.msg)
+        assertNull(line.throwable)
     }
 
     private fun broken() = InternalException("panicked at 192.0.2.1")
