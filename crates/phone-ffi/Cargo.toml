@@ -20,4 +20,15 @@ workspace = true
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
+swarmed-phone = { path = "../phone" }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time"] }
 uniffi = { workspace = true, features = ["macro-scaffolding"] }
+
+[dev-dependencies]
+# The tests' phones stay on this machine, and so does the small host they reach.
+swarmed-phone = { path = "../phone", features = ["loopback"] }
+swarmed-protocol = { workspace = true }
+iroh = { workspace = true, features = ["test-utils"] }
+tokio = { workspace = true, features = ["macros"] }

@@ -6138,6 +6138,12 @@ dependencies = [
 name = "swarmed-phone-ffi"
 version = "0.4.40"
 dependencies = [
+ "async-trait",
+ "iroh",
+ "swarmed-phone",
+ "swarmed-protocol",
+ "thiserror 2.0.21",
+ "tokio",
  "uniffi",
 ]
 

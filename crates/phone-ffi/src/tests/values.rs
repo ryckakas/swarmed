@@ -1,0 +1,204 @@
+//! That every case keeps its meaning on the way to Kotlin.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Debug;
+
+use swarmed_phone as phone;
+
+use crate::values::came_of;
+use crate::{
+    Answer, AskError, BadCode, BadHost, CameOf, CameOfError, PairError, Press, ReachError, Request,
+    Side, Standing, Unreached, Welcome,
+};
+
+/// Every one of `theirs` has the same name here.
+fn alike<T: Debug + Clone, O: Debug + From<T>>(theirs: &[T]) {
+    for their in theirs {
+        let ours = format!("{:?}", O::from(their.clone()));
+        assert_eq!(ours, format!("{their:?}"));
+    }
+}
+
+#[test]
+fn a_case_without_more_to_say_keeps_its_name() {
+    alike::<_, BadCode>(&[
+        phone::BadCode::Newer,
+        phone::BadCode::ForBrowser,
+        phone::BadCode::NotOne,
+    ]);
+    alike::<_, BadHost>(&[
+        phone::BadHost::Id,
+        phone::BadHost::Relay,
+        phone::BadHost::NoRelay,
+    ]);
+    alike::<_, AskError>(&[
+        phone::AskError::NotSent,
+        phone::AskError::NoAnswer,
+        phone::AskError::NotDone,
+        phone::AskError::AnswerGone,
+        phone::AskError::NotPaired,
+        phone::AskError::TooLarge,
+        phone::AskError::NotUnderstood,
+        phone::AskError::Refused {
+            status: 409,
+            error: "It waits for no answer.".into(),
+        },
+    ]);
+    alike::<_, PairError>(&[
+        phone::PairError::Used,
+        phone::PairError::Expired,
+        phone::PairError::Unanswered,
+        phone::PairError::Refused,
+        phone::PairError::Ended,
+        phone::PairError::NotKnown,
+        phone::PairError::TryAgain,
+        phone::PairError::Stopped,
+    ]);
+    alike::<_, ReachError>(&[phone::ReachError::NotPaired, phone::ReachError::TryAgain]);
+    alike::<_, Side>(&[phone::Side::App, phone::Side::Host]);
+    alike::<_, Unreached>(&[
+        phone::Unreached::Phone,
+        phone::Unreached::NoAnswer,
+        phone::Unreached::Refused,
+        phone::Unreached::Silent,
+    ]);
+    alike::<_, CameOf>(&[
+        phone::CameOf::NotDone,
+        phone::CameOf::AnswerGone,
+        phone::CameOf::AnotherRun,
+    ]);
+    alike::<_, Standing>(&[phone::Standing::Stopped]);
+}
+
+#[test]
+fn a_case_with_more_to_say_keeps_all_of_it() {
+    let host_version = || String::from("0.9.1");
+    assert_eq!(
+        PairError::from(phone::PairError::VersionsDoNotFit {
+            older: phone::Side::App,
+            host_version: host_version(),
+        }),
+        PairError::VersionsDoNotFit {
+            older: Side::App,
+            host_version: host_version(),
+        }
+    );
+    assert_eq!(
+        PairError::from(phone::PairError::NotReached(phone::Unreached::Silent)),
+        PairError::NotReached {
+            how: Unreached::Silent
+        }
+    );
+    let does_not_fit = phone::ReachError::VersionsDoNotFit {
+        older: phone::Side::Host,
+        host_version: host_version(),
+    };
+    assert_eq!(
+        Standing::from(phone::Standing::Over(does_not_fit)),
+        Standing::Over {
+            why: ReachError::VersionsDoNotFit {
+                older: Side::Host,
+                host_version: host_version(),
+            }
+        }
+    );
+    let not_reached = phone::ReachError::NotReached(phone::Unreached::Refused);
+    assert_eq!(
+        Standing::from(phone::Standing::Reaching(Some(not_reached))),
+        Standing::Reaching {
+            why: Some(ReachError::NotReached {
+                how: Unreached::Refused
+            })
+        }
+    );
+    assert_eq!(
+        Standing::from(phone::Standing::Reaching(None)),
+        Standing::Reaching { why: None }
+    );
+    let welcome = phone::Welcome {
+        version: host_version(),
+        speaks: vec![1],
+        ui: Some("c0de".into()),
+    };
+    assert_eq!(
+        Standing::from(phone::Standing::Up(welcome)),
+        Standing::Up {
+            welcome: Welcome {
+                version: host_version(),
+                ui: Some("c0de".into()),
+            }
+        }
+    );
+}
+
+#[test]
+fn what_came_of_a_press_has_errors_of_its_own() {
+    let failed = [
+        (phone::AskError::NotSent, CameOfError::NotSent),
+        (phone::AskError::NoAnswer, CameOfError::NoAnswer),
+        (phone::AskError::NotPaired, CameOfError::NotPaired),
+        (phone::AskError::TooLarge, CameOfError::TooLarge),
+        (phone::AskError::NotUnderstood, CameOfError::NotUnderstood),
+        (
+            phone::AskError::Refused {
+                status: 503,
+                error: "Not now.".into(),
+            },
+            CameOfError::Refused {
+                status: 503,
+                error: "Not now.".into(),
+            },
+        ),
+    ];
+    for (theirs, ours) in failed {
+        assert_eq!(came_of(Err(theirs)), Err(ours));
+    }
+    // These two are certain, so they are no errors here.
+    let (not_done, gone) = (phone::AskError::NotDone, phone::AskError::AnswerGone);
+    assert_eq!(came_of(Err(not_done)), Ok(CameOf::NotDone));
+    assert_eq!(came_of(Err(gone)), Ok(CameOf::AnswerGone));
+}
+
+#[test]
+fn an_answer_keeps_its_status_its_headers_and_its_body() {
+    let kind = |kind: &str| (String::from("Content-Type"), String::from(kind));
+    let answer = phone::Answer {
+        status: 404,
+        headers: BTreeMap::from([kind("text/html")]),
+        body: b"Not here.".to_vec(),
+    };
+    let crossed = Answer {
+        status: 404,
+        headers: HashMap::from([kind("text/html")]),
+        body: b"Not here.".to_vec(),
+    };
+    assert_eq!(Answer::from(answer), crossed);
+}
+
+#[test]
+fn a_request_is_the_one_that_was_meant() {
+    let press = Press {
+        key: "7788778877887788".into(),
+        run: "a run".into(),
+    };
+    let path = || String::from("/a/b.js");
+    let (file, view) = (
+        Request::File { path: path() },
+        Request::View { path: path() },
+    );
+    assert_eq!(file.with(None), phone::Request::file("/a/b.js"));
+    assert_eq!(view.with(None), phone::Request::view("/a/b.js"));
+    assert_eq!(Request::Listing.with(None), phone::Request::listing());
+
+    let call = Request::Call {
+        command: "session_send".into(),
+        arguments: b"{}".to_vec(),
+    };
+    let meant = phone::Request::call("session_send", "{}");
+    assert_eq!(call.clone().with(None), meant);
+    let named = phone::Press {
+        key: press.key.clone(),
+        run: press.run.clone(),
+    };
+    assert_eq!(call.with(Some(press)), meant.with_press(named));
+}
