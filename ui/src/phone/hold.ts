@@ -13,6 +13,11 @@ import { type Finger, lifted, pressing, pressTold, wentDown } from "../safePress
 // So would the second tap of a double tap, on what the first one brought or uncovered. Both are
 // stopped for the whole page by one rule (`isStray`). `SafePresses` keeps its own, longer watch
 // over what must not be pressed by mistake.
+//
+// A finger that comes down to stop a gliding box means that alone, and not what it happens to lie
+// on. A browser may tell a press of it all the same, which the same rule stops, but only in a box
+// that asked for it (`stopsOnly`): one can also move by itself, as a conversation does while its
+// agent writes, and a tap on that, or on what lies over it, is meant.
 
 /** How long, in milliseconds, a finger rests on a row until that is a long press. */
 export const HOLD_MS = 500;
@@ -50,14 +55,20 @@ export class Fingers {
     private timer: ReturnType<typeof setTimeout> | undefined;
     private scrolledAt = Number.NEGATIVE_INFINITY;
     private changedAt = Number.NEGATIVE_INFINITY;
+    /** The boxes that asked for it (`stopsOnly`), and when each last moved. */
+    private readonly boxes = new Map<unknown, number>();
+    /** Those of them that glided as the fingers still to press something came down. */
+    private stopped: unknown[] = [];
 
     down(finger: Down) {
         this.letGo();
         // One that goes down alone ends whatever was still to come of those before it.
         this.fingers = wentDown(finger.alone ? [] : this.fingers, finger.id, finger.at, false);
         this.last = finger;
-        const stopsAGlide = finger.at - this.scrolledAt < GLIDES_FOR_MS;
-        this.rests = finger.alone && finger.touches && !stopsAGlide;
+        const glides = (movedAt: number) => finger.touches && finger.at - movedAt < GLIDES_FOR_MS;
+        this.rests = finger.alone && finger.touches && !glides(this.scrolledAt);
+        const gliding = [...this.boxes].filter(([, movedAt]) => glides(movedAt));
+        this.stopped = [...(finger.alone ? [] : this.stopped), ...gliding.map(([box]) => box)];
     }
 
     moved(id: number, x: number, y: number) {
@@ -75,9 +86,24 @@ export class Fingers {
         }
     }
 
-    scrolled(at: number) {
+    /** Something moved under the fingers: `box`, as the browser names it. */
+    scrolled(at: number, box: unknown = null) {
         this.scrolledAt = at;
+        if (this.boxes.has(box)) {
+            this.boxes.set(box, at);
+        }
         this.letGo();
+    }
+
+    /**
+     * Has a finger that comes down while `box` glides only stop it, and press nothing in it, until
+     * what this returns is called.
+     */
+    stopsOnly(box: unknown): () => void {
+        this.boxes.set(box, Number.NEGATIVE_INFINITY);
+        return () => {
+            this.boxes.delete(box);
+        };
     }
 
     /**
@@ -121,12 +147,16 @@ export class Fingers {
 
     /**
      * Whether a press told at `at` is nobody's: its finger went down before what is on the screen
-     * came there, or so soon after that it is the second tap of a double tap. Never one that comes
+     * came there, or so soon after that it is the second tap of a double tap; or it came down to
+     * stop a box that asked for it, and what is pressed lies `within` that. Never one that comes
      * with no finger, as a screen reader's.
      */
-    isStray(at: number): boolean {
+    isStray(at: number, within: (box: unknown) => boolean = () => false): boolean {
         const downs = pressing(this.fingers, at).map((finger) => finger.down);
-        return downs.length > 0 && Math.min(...downs) < this.changedAt + SECOND_TAP_MS;
+        if (downs.length === 0) {
+            return false;
+        }
+        return Math.min(...downs) < this.changedAt + SECOND_TAP_MS || this.stopped.some(within);
     }
 
     /** A press was told, which was all that was to come of the fingers lifted. */

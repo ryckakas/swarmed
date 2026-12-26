@@ -202,3 +202,79 @@ describe("a press that is nobody's", () => {
         expect(fingers.isStray(T + 5082)).toBe(false);
     });
 });
+
+describe("a tap that stops a glide", () => {
+    let fingers: Fingers;
+    const box = { of: "the diff" };
+    const inBox = (one: unknown) => one === box;
+
+    beforeEach(() => {
+        fingers = new Fingers();
+    });
+
+    /** Whether a tap whose finger comes down at `at` is nobody's where it lands. */
+    function strays(at: number, within = inBox, how: Partial<Down> = {}): boolean {
+        fingers.down(finger({ at, ...how }));
+        fingers.up(1, at + 60);
+        const stray = fingers.isStray(at + 61, within);
+        fingers.told();
+        return stray;
+    }
+
+    it("presses nothing in a box that asked for it, until that has come to rest", () => {
+        fingers.stopsOnly(box);
+        expect(strays(T)).toBe(false);
+        fingers.scrolled(T + 1000, box);
+        expect(strays(T + 1000 + GLIDES_FOR_MS - 1)).toBe(true);
+        expect(strays(T + 1000 + GLIDES_FOR_MS)).toBe(false);
+    });
+
+    it("counts from when its finger came down, however much the box still moves after", () => {
+        fingers.stopsOnly(box);
+        fingers.scrolled(T, box);
+        fingers.down(finger({ at: T + 10 }));
+        fingers.scrolled(T + 20, box);
+        fingers.up(1, T + 900);
+        expect(fingers.isStray(T + 901, inBox)).toBe(true);
+        // Nor is a tap refused for what moved only once its finger was down.
+        fingers.down(finger({ at: T + 5000 }));
+        fingers.scrolled(T + 5010, box);
+        fingers.up(1, T + 5060);
+        expect(fingers.isStray(T + 5061, inBox)).toBe(false);
+    });
+
+    it("is meant while another box moves, as a conversation does by itself under the file", () => {
+        fingers.stopsOnly(box);
+        fingers.scrolled(T, { of: "the conversation" });
+        fingers.scrolled(T);
+        expect(strays(T + 1)).toBe(false);
+    });
+
+    it("is meant beside the box, and in one that did not ask, or does no longer", () => {
+        const over = fingers.stopsOnly(box);
+        fingers.scrolled(T, box);
+        expect(strays(T + 1, () => false)).toBe(false);
+        over();
+        fingers.scrolled(T + 1000, box);
+        expect(strays(T + 1001)).toBe(false);
+    });
+
+    it("is one of a finger or a pen: a mouse, a key and a screen reader always mean it", () => {
+        fingers.stopsOnly(box);
+        fingers.scrolled(T, box);
+        expect(strays(T + 1, inBox, { touches: false })).toBe(false);
+        expect(strays(T + 2)).toBe(true);
+        // Nothing more is to come of that finger.
+        fingers.scrolled(T + 70, box);
+        expect(fingers.isStray(T + 71, inBox)).toBe(false);
+    });
+
+    it("stays one while another finger comes down beside it", () => {
+        fingers.stopsOnly(box);
+        fingers.scrolled(T, box);
+        fingers.down(finger({ at: T + 10 }));
+        fingers.down(finger({ id: 2, at: T + 1000, alone: false }));
+        fingers.up(1, T + 1050);
+        expect(fingers.isStray(T + 1051, inBox)).toBe(true);
+    });
+});
