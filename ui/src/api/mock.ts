@@ -83,6 +83,7 @@ import {
     UPDATE_WORD,
 } from "./mockPairing";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
+import { phoneSettings } from "./mockPhone";
 import {
     agentPushes,
     HOOK_WORDS,
@@ -631,6 +632,15 @@ import type {
 //   `?remote=pair` starts it unpaired, on the pairing screen, which takes `K7PQ3MWX`
 //   (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words. `update ui` in
 //   any of them updates the Mac under the open page.
+// - The phone app (`mockPhone.ts`), of which the sample shows nothing unless the address asks:
+//   `?phone=` with `off`, `connecting`, `norelay`, `refused` (by the relay), `asks`, `expired` or
+//   `paired` adds its rows to Settings → Remote access, standing so. "Pair the phone app" there
+//   goes the same way: under `connecting` and `norelay` it says why no phone can connect after ten
+//   seconds, under `refused` at once; under `asks` a phone scans the code after a few seconds and
+//   asks with the number `0482`, and Pair or Refuse ends it; under `expired` the code is good for
+//   ten seconds; under `paired`, which lists two phones, one connected directly and one through a
+//   relay, it waits for its five minutes. Turned off under `asks` or `expired`, where no phone is
+//   paired, its rows stay until Settings is opened again. `off` turns on as `paired`.
 // - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
 //   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
@@ -6352,7 +6362,7 @@ function claudeTerminalsApi(
  */
 export function createMockApi(search = ""): Api {
     const agent = new MockAgent();
-    const pairing = new MockPairing(Date.now(), (event) => agent.announce(event));
+    const pairing = new MockPairing(Date.now(), (event) => agent.announce(event), search);
     const tasks = () => agent.projects.flatMap((project) => project.tasks);
     const setups = new MockSetups((event) => agent.announce(event));
     const hookListeners = new Set<(output: HookOutput) => void>();
@@ -6441,6 +6451,7 @@ export function createMockApi(search = ""): Api {
         remote_port: SAMPLE_REMOTE_PORT,
         // Off, as in the core; on for a window elsewhere whose Mac serves terminals.
         remote_shell: shellAsked(search),
+        ...phoneSettings(search),
     };
     const browserHost = {
         projects: () => agent.projects,

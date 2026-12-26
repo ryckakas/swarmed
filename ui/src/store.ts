@@ -18,6 +18,7 @@ import type {
     IssueSource,
     LinkOpened,
     NoteTarget,
+    PhoneStatus,
     Project,
     PublishHook,
     Pull,
@@ -1030,6 +1031,11 @@ interface State {
      */
     remoteAccessChanged: number;
     noteRemoteAccessChanged(): void;
+    /**
+     * How the phone app's way in stands (`phoneRead`), read before Settings is opened, so that
+     * nothing of it pops in there; `null` until it is read, and always in a paired browser.
+     */
+    phone: PhoneStatus | null;
     /**
      * The actions offered in each repository, by its name, as last read (`readActions`): those
      * for every repository, then its own. What the action bar shows and the palette lists, so
@@ -3349,6 +3355,8 @@ export const useStore = create<State>((set, get) => ({
             set({ settings });
             await api.setSettings(settings);
             toldWindows(api);
+            // The core tells of no setting changed from here.
+            void phoneRead(api);
         }),
     terminalConfig: null,
     saveTerminalConfig: (api, text) =>
@@ -3520,6 +3528,7 @@ export const useStore = create<State>((set, get) => ({
     remoteAccessChanged: 0,
     noteRemoteAccessChanged: () =>
         set((state) => ({ remoteAccessChanged: state.remoteAccessChanged + 1 })),
+    phone: null,
     actionsOf: {},
     readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
@@ -4193,7 +4202,8 @@ function heardOfPause(heard: Extract<AgentEvent, { type: "schedule_paused" | "wa
  * paired or revoked (`paired_devices`), how remote access stands alone for its server started,
  * stopped or refused (`remote_access`), and the agents alone for an
  * account's list of Claude Code's models read again (`models`), so that every menu of models
- * lists it; anything else, the configuration and the actions.
+ * lists it; anything else, the configuration and the actions. How the phone app's way in stands is
+ * read again with the paired devices, with remote access and with the configuration.
  */
 function heardOfChange(api: Api, kind: string) {
     if (kind === "models") {
@@ -4218,14 +4228,36 @@ function heardOfChange(api: Api, kind: string) {
     }
     if (kind === "paired_devices") {
         useStore.getState().notePairedDevicesChanged();
+        void phoneRead(api);
         return;
     }
     if (kind === "remote_access") {
         useStore.getState().noteRemoteAccessChanged();
+        void phoneRead(api);
         return;
     }
     readConfiguration(api);
+    void phoneRead(api);
     useStore.getState().noteActionsChanged();
+}
+
+/** How often how the phone app stands was asked for: only the answer to the last one counts. */
+let phoneReads = 0;
+
+/**
+ * Reads how the phone app's way in stands, in the one window that can show it: the Mac's main one.
+ * A read that fails is not said: whoever has no phone app is to hear nothing of one.
+ */
+async function phoneRead(api: Api) {
+    if (api.remote !== undefined || useStore.getState().windowOf !== null) {
+        return;
+    }
+    phoneReads += 1;
+    const read = phoneReads;
+    const phone = await api.phoneStatus().catch(() => null);
+    if (phone !== null && read === phoneReads) {
+        useStore.setState((state) => ({ phone: unlessSame(state.phone, phone) }));
+    }
 }
 
 /**
@@ -4798,6 +4830,7 @@ function openedAgain() {
 export function connect(api: Api): () => void {
     openedAgain();
     const stop = connected(api);
+    void phoneRead(api);
     void reporting(async () => {
         const read = await api.sessionWindows();
         // Along with any popped out while this was read.
@@ -4893,6 +4926,10 @@ function connected(api: Api): () => void {
     // A run of voice input this window started before it was loaded again has no box here to
     // write into, and nobody sees it listen: it stops. The app stops only this window's own.
     void api.dictationStop().catch(() => undefined);
+    // Nor has a pairing of the phone app a dialog any more: its code is not to stay good.
+    if (api.remote === undefined) {
+        void api.phonePairingEnd(null).catch(() => undefined);
+    }
     // Fresh closures on every call: React mounts twice in development, and an `Api` that tells
     // listeners apart by identity would let the first mount's cleanup remove the second's.
     const reload = () => reloaded(api);

@@ -18773,6 +18773,177 @@ span.device-badge:hover {
     color: var(--clay);
 }
 
+/*
+ * How phones reach this Mac: the room of its longest words is kept, as they change by themselves,
+ * and they breathe while a relay is being reached.
+ */
+.settings .phone-reach {
+    width: 60%;
+    min-height: 4lh;
+    flex: none;
+    text-align: right;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.phone-reach[aria-busy="true"] {
+    animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+/*
+ * Pairing the phone app (`PhonePairingDialog.tsx`). Every place is as large at each stage, so that
+ * nothing moves as one follows another: the square with Refuse and Pair under it, and beside them
+ * the text with room under it for why an answer did not count. Nothing else is ever pressed where
+ * those two stand.
+ */
+.phone-pairing {
+    --square: 280px;
+    display: grid;
+    grid-template:
+        "square text" var(--square)
+        "answers text" max(2.25rem, var(--control-min, 0px)) / var(--square) minmax(0, 1fr);
+    gap: var(--space-4);
+}
+
+.phone-pairing-column {
+    grid-area: text;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: 0;
+}
+
+.phone-pairing-answers {
+    grid-area: answers;
+}
+
+.phone-pairing-square {
+    grid-area: square;
+    display: grid;
+    place-items: center;
+    border: 1px dashed var(--line);
+    border-radius: 6px;
+    box-sizing: border-box;
+}
+
+.phone-pairing-square:is([data-holds="code"], [data-holds="coming"]) {
+    border: 0;
+}
+
+.phone-pairing-square > :is(.pairing-qr, .phone-pairing-coming) {
+    width: var(--square);
+    height: var(--square);
+    border-radius: 6px;
+}
+
+.phone-pairing-number {
+    color: var(--bright);
+    font-size: 72px;
+    line-height: 1;
+    user-select: text;
+}
+
+.skeleton.phone-pairing-number-coming {
+    width: 172px;
+    height: 56px;
+}
+
+.phone-pairing-done {
+    width: 96px;
+    height: 96px;
+    fill: none;
+    stroke: var(--moss);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.phone-pairing-said {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.phone-pairing-stands {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* The gaps part them, not a paragraph's own margin. */
+.dialog
+    :is(
+        .phone-pairing-words,
+        .phone-pairing-name,
+        .phone-pairing-text,
+        .phone-pairing-left,
+        .phone-pairing-refused
+    ) {
+    margin: 0;
+}
+
+.dialog .phone-pairing-heading {
+    padding: 0;
+    border: 0;
+    color: var(--bright);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+/* A name a phone chose: one line, however long it is. */
+.phone-pairing-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-pairing-name bdi {
+    color: var(--text);
+}
+
+/* The code as text is long: a few of its lines, which scroll. */
+.phone-pairing-text {
+    height: 4lh;
+    padding-right: var(--space-6);
+    overflow-y: auto;
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.phone-pairing-left {
+    font-variant-numeric: tabular-nums;
+}
+
+.phone-pairing-answers > .request-safe {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+    height: 100%;
+    /* It is read at once, and does not look broken while a press does nothing yet. */
+    animation: request-settles 600ms ease-in;
+}
+
+/* Why an answer did not count, beside the two: as many lines as the longest reason takes. */
+.dialog .phone-pairing-refused {
+    flex: none;
+    height: 4lh;
+    overflow-y: auto;
+    color: var(--clay);
+    font-size: var(--text-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .phone-reach[aria-busy="true"],
+    .phone-pairing-answers > .request-safe {
+        animation: none;
+    }
+}
+
 .remote-devices-row {
     align-items: flex-start;
 }

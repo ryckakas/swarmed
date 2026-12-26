@@ -5,14 +5,19 @@ import {
     countdown,
     deviceNameGuess,
     deviceSaid,
+    hasPhoneApp,
     inertProps,
     leftToMac,
     listensSaid,
     ON_THE_MAC_TITLE,
+    pairBrowserLabel,
     pairCodeIn,
+    phonePairLocked,
+    phoneSwitchLocked,
     qrModules,
     qrWidth,
     reachSaid,
+    revokingSaid,
     secondsLeft,
     shellSwitchLocked,
     shellsServed,
@@ -176,17 +181,65 @@ describe("deviceSaid", () => {
     const device: PairedDevice = {
         id: 1,
         name: "iPhone",
+        kind: "browser",
         paired_at: at(new Date(2026, 11, 22, 9, 30)),
         last_seen_at: null,
     };
 
     it("says when a device was paired and that it was never seen since", () => {
-        expect(deviceSaid(device, now)).toMatch(/^Paired .* · never seen since$/);
+        expect(deviceSaid(device, now, false)).toMatch(/^Paired .* · never seen since$/);
     });
 
     it("says when it last reached the Mac", () => {
         const seen = { ...device, last_seen_at: at(new Date(2026, 11, 22, 11, 45)) };
-        expect(deviceSaid(seen, now)).toMatch(/^Paired .* · last seen .+$/);
+        expect(deviceSaid(seen, now, false)).toMatch(/^Paired .* · last seen .+$/);
+    });
+
+    it("says what each is once a phone app is listed, and how a phone is connected now", () => {
+        const phone: PairedDevice = { ...device, id: 2, kind: "phone_app" };
+        expect(deviceSaid(device, now, true)).toMatch(/^Browser · Paired .* · never seen since$/);
+        expect(deviceSaid(phone, now, true)).toMatch(/^Phone app · Paired .* · never seen since$/);
+        const seen = { ...phone, last_seen_at: at(new Date(2026, 11, 22, 11, 45)) };
+        expect(deviceSaid({ ...seen, connected: "direct" }, now, true)).toMatch(
+            /^Phone app · Paired .* · Connected directly$/,
+        );
+        expect(deviceSaid({ ...seen, connected: "relay" }, now, true)).toMatch(
+            /^Phone app · Paired .* · Connected through a relay$/,
+        );
+    });
+});
+
+describe("the phone app beside browsers", () => {
+    const browser: PairedDevice = {
+        id: 1,
+        name: "iPhone",
+        kind: "browser",
+        paired_at: 0,
+        last_seen_at: null,
+    };
+
+    it("is told of only where one is among the devices", () => {
+        expect(hasPhoneApp(null)).toBe(false);
+        expect(hasPhoneApp([browser])).toBe(false);
+        expect(hasPhoneApp([browser, { ...browser, id: 2, kind: "phone_app" }])).toBe(true);
+        expect(revokingSaid(false)).not.toMatch(/phone app/i);
+        expect(revokingSaid(true)).toMatch(/phone app/i);
+        expect(pairBrowserLabel(false)).toBe("Pair a device");
+    });
+
+    it("is turned on only with remote access, and off at any time", () => {
+        const first = "Turn remote access on first";
+        expect(phoneSwitchLocked({ remote_access: false })).toBe(first);
+        expect(phoneSwitchLocked({ remote_access: true })).toBeNull();
+        expect(phoneSwitchLocked({ remote_access: false, remote_phone: true })).toBeNull();
+    });
+
+    it("is paired only with both on, and says which to turn on first", () => {
+        expect(phonePairLocked({ remote_access: false, remote_phone: true })).toBe(
+            "Turn remote access on first",
+        );
+        expect(phonePairLocked({ remote_access: true })).toBe("Turn the phone app on first");
+        expect(phonePairLocked({ remote_access: true, remote_phone: true })).toBeNull();
     });
 });
 

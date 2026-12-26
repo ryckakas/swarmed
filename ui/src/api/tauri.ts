@@ -59,6 +59,9 @@ import type {
     OutsideSessions,
     PairedDevice,
     PairingStart,
+    PhonePairingEvent,
+    PhonePairingStart,
+    PhoneStatus,
     PickedElement,
     Project,
     Published,
@@ -147,6 +150,7 @@ export type ShellPart =
     | "onNoticeOpened"
     | "onLinkWaiting"
     | "onDictation"
+    | "onPhonePairing"
     | "onEventsLagged"
     | "onMenu"
     | "onSessionWindowClosed"
@@ -613,6 +617,10 @@ export function commandsOver(invoke: Invoke, addresses: Addresses = IN_THE_APP):
         pairingStart: () => invoke<PairingStart>("pairing_start"),
         pairingDevices: () => invoke<PairedDevice[]>("pairing_devices"),
         pairingRevoke: (id) => invoke<PairedDevice[]>("pairing_revoke", { id }),
+        phoneStatus: () => invoke<PhoneStatus>("phone_status"),
+        phonePairingStart: () => invoke<PhonePairingStart>("phone_pairing_start"),
+        phonePairingAnswer: (id, yes) => invoke<string | null>("phone_pairing_answer", { id, yes }),
+        phonePairingEnd: (id) => invoke("phone_pairing_end", { id }),
     };
 }
 
@@ -655,6 +663,8 @@ const shell: Pick<Api, ShellPart> = {
     onLinkWaiting: (listener) => listenHere<null>("link-waiting", () => listener()),
     // Sent to the window that started the run alone.
     onDictation: (listener) => listenHere<DictationEvent>("dictation", listener),
+    // Sent to the window that started the pairing alone.
+    onPhonePairing: (listener) => listenHere<PhonePairingEvent>("phone-pairing", listener),
     onEventsLagged: (listener) => listen("session-events-lagged", () => listener()),
     onMenu: (listener) => listenHere<string>("menu", listener),
     onSessionWindowClosed: (listener) =>
@@ -670,8 +680,8 @@ export const tauriApi: Api = { ...commandsOver(invoke), ...shell };
 /**
  * Listens for an event the app sends to this window alone (`emit_to`): a notice clicked for a
  * session it shows, the menu, a link waiting, a session window's coming and going, what voice
- * input started here heard. The global `listen` would hear what is sent to every other window too, as it listens to
- * any target.
+ * input started here heard, how a pairing of the phone app started here goes. The global `listen`
+ * would hear what is sent to every other window too, as it listens to any target.
  */
 function listenHere<T>(event: string, listener: (payload: T) => void) {
     return getCurrentWebviewWindow().listen<T>(event, (heard) => listener(heard.payload));

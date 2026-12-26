@@ -78,6 +78,9 @@ import type {
     OutsideSessions,
     PairedDevice,
     PairingStart,
+    PhonePairingEvent,
+    PhonePairingStart,
+    PhoneStatus,
     PickedElement,
     Project,
     Published,
@@ -260,8 +263,24 @@ export interface Api {
     pairingStart(): Promise<PairingStart>;
     /** The devices paired with this Mac, oldest first, as the core orders them by id. */
     pairingDevices(): Promise<PairedDevice[]>;
-    /** Revokes a paired device's token at once; returns the devices left. */
+    /** Revokes a paired device at once, whatever its kind; returns the devices left. */
     pairingRevoke(id: number): Promise<PairedDevice[]>;
+    /** How the phone app's way in stands, and whether anything may show it. */
+    phoneStatus(): Promise<PhoneStatus>;
+    /**
+     * Starts a pairing of the phone app, ending one already open. How it goes comes as
+     * `onPhonePairing`'s events, which can be heard before this answers.
+     */
+    phonePairingStart(): Promise<PhonePairingStart>;
+    /**
+     * The user's answer to whether pairing `id`'s number is on their phone: `null` once it
+     * counted, else why the yes paired nobody, in words.
+     */
+    phonePairingAnswer(id: number, yes: boolean): Promise<string | null>;
+    /** Ends pairing `id` and voids its code; `null` for whichever this window has open. */
+    phonePairingEnd(id: number | null): Promise<void>;
+    /** Calls `listener` with how the pairing this window started goes. */
+    onPhonePairing(listener: (event: PhonePairingEvent) => void): Promise<Unsubscribe>;
     overview(): Promise<Project[]>;
     /** The agents a session can run on, Claude Code first. */
     agents(): Promise<AgentInfo[]>;

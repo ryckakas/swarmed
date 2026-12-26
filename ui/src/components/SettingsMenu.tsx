@@ -24,9 +24,9 @@ const MOST_FOUND = 8;
  * tabs are one list of tabs to the keyboard and to a screen reader, whatever group they are drawn
  * in: only the chosen one is a Tab stop, and up and down move through all of them, as in any
  * list of tabs. The group headings only arrange them for the eye. Below 720px the tabs go across
- * the top, as before (`app.css`).
+ * the top, as before (`app.css`). With `phoneApp`, the phone app's rows can be found too.
  */
-export function SettingsMenu({ tab }: { tab: SettingsTab }) {
+export function SettingsMenu({ tab, phoneApp }: { tab: SettingsTab; phoneApp: boolean }) {
     const words = useWords();
     const showSettings = useStore((state) => state.showSettings);
     const style = useStore((state) => state.settings?.style);
@@ -47,7 +47,7 @@ export function SettingsMenu({ tab }: { tab: SettingsTab }) {
     };
     return (
         <nav className="settings-menu" aria-label={words.settings}>
-            <FindSetting />
+            <FindSetting phoneApp={phoneApp} />
             <div
                 className="settings-tabs"
                 role="tablist"
@@ -107,11 +107,12 @@ export function SettingsMenu({ tab }: { tab: SettingsTab }) {
  * (`settingsIndex`). Choosing one shows its tab and puts the keyboard on it; Enter chooses the
  * first, and Esc empties the box before it closes anything.
  */
-function FindSetting() {
+function FindSetting({ phoneApp }: { phoneApp: boolean }) {
     const words = useWords();
     const style = useStore((state) => state.settings?.style);
     const [query, setQuery] = useState("");
-    const found = findSettings(settingsIndex(words, style), query, words).slice(0, MOST_FOUND);
+    const all = settingsIndex(words, style, phoneApp);
+    const found = findSettings(all, query, words).slice(0, MOST_FOUND);
     const go = (entry: SettingEntry) => {
         goToSetting(entry);
         setQuery("");
