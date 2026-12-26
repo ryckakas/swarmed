@@ -8,26 +8,29 @@ import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
 import { useAsked, useWorkersKey, WorkersToClose } from "./CloseWorkers";
 import { Dialog } from "./Dialog";
+import { NeedsHost } from "./NeedsHost";
 import { macOnly } from "./OnTheMac";
+import { useTouch } from "./touch";
+import { useSaidInDialog } from "./useSaidInDialog";
 
 /**
  * Asks what to do with a session whose close button was pressed: keep it, put it away with its
  * conversation kept, or delete it for good. For a session that is put away already, only the
  * last is left to ask. Nothing goes by one stray click.
+ *
+ * Under a finger there is no deleting, nor a word of it: that is done in Swarmed on the Mac alone.
  */
 export function CloseSessionDialog() {
     const closing = useStore((state) => findSession(state.projects, state.closing));
     const deleting = useStore((state) => state.deleting);
-    const asked = closing ?? deleting;
-    if (!asked) {
-        return null;
-    }
+    const touch = useTouch();
     // Asked about another, it starts again: nothing ticked for the last carries over.
-    return closing ? (
-        <CloseAsk key={`close-${closing.id}`} session={closing} />
-    ) : (
-        <DeleteAsk key={`delete-${asked.id}`} session={asked} />
-    );
+    if (closing) {
+        return <CloseAsk key={`close-${closing.id}`} session={closing} />;
+    }
+    return deleting && !touch ? (
+        <DeleteAsk key={`delete-${deleting.id}`} session={deleting} />
+    ) : null;
 }
 
 /** Withdraws the question, whichever it was. */
@@ -82,6 +85,7 @@ function DeleteSaid() {
  */
 function CloseAsk({ session }: { session: Session }) {
     const words = useWords();
+    const touch = useTouch();
     const withdraw = useWithdraw();
     const close = useStore((state) => state.close);
     const projects = useStore((state) => state.projects);
@@ -93,6 +97,7 @@ function CloseAsk({ session }: { session: Session }) {
     const [ticked, setTicked] = useState(false);
     const kept = sessionKept(session);
     const held = workersKept(under, words);
+    const { problem, after } = useSaidInDialog();
     const withWorkers = ticked && rows.length > 0 && held === null;
     // Putting away is the main button, since it loses no conversation.
     return (
@@ -102,18 +107,22 @@ function CloseAsk({ session }: { session: Session }) {
             closeOnBackdrop={!withWorkers}
             onClose={withdraw}
             dismiss="Keep it"
+            problem={problem}
+            moved={`${rows.length} ${held} ${closeStopsSaid(session)}`}
             actions={
                 <>
-                    <DeleteButton id={session.id} kept={kept} />
-                    <button
-                        type="button"
-                        className="button button-primary"
-                        disabled={kept !== null}
-                        title={kept ?? undefined}
-                        onClick={() => void close(api, session.id, withWorkers)}
-                    >
-                        {words.archiveSession}
-                    </button>
+                    {!touch && <DeleteButton id={session.id} kept={kept} />}
+                    <NeedsHost>
+                        <button
+                            type="button"
+                            className="button button-primary"
+                            disabled={kept !== null}
+                            title={kept ?? undefined}
+                            onClick={() => void after(close(api, session.id, withWorkers))}
+                        >
+                            {words.archiveSession}
+                        </button>
+                    </NeedsHost>
                 </>
             }
         >
@@ -131,7 +140,7 @@ function CloseAsk({ session }: { session: Session }) {
                 />
             )}
             <ArchiveSaid session={session} workersStay={rows.length > 0 && !withWorkers} />
-            <DeleteSaid />
+            {!touch && <DeleteSaid />}
         </Dialog>
     );
 }
@@ -142,14 +151,15 @@ function CloseAsk({ session }: { session: Session }) {
  */
 function ArchiveSaid({ session, workersStay }: { session: Session; workersStay: boolean }) {
     const words = useWords();
+    const list = useTouch() ? "the list" : "the sidebar";
     const stops = closeStopsSaid(session);
     return (
         <p>
             {stops === null ? "" : `${stops} `}
             <strong>{words.archiveSession}</strong>{" "}
             {session.interactive
-                ? "takes the session out of the sidebar for good, with its Claude Code: an interactive helper cannot be reopened."
-                : "takes the session out of the sidebar and keeps its conversation: it can be brought back from under its task."}
+                ? `takes the session out of ${list} for good, with its Claude Code: an interactive helper cannot be reopened.`
+                : `takes the session out of ${list} and keeps its conversation: it can be brought back from under its task.`}
             {workersStay ? " Those that work for it stay open, working for it." : ""}
         </p>
     );

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useState } from "react";
 import { LoadError, Splash } from "../App";
 import type { Session } from "../api/types";
 import { BackLayers, historyOf, Layers, useClosedByBack } from "../back";
+import { CloseSessionDialog } from "../components/CloseSessionDialog";
 import { HostAway } from "../components/NeedsHost";
 import {
     Covered,
@@ -96,6 +97,7 @@ export function PhoneScreens({ always }: Props) {
                                         {/* Beside what lies under a sheet, which nothing in there
                                         outlives: a row goes as the list moves. */}
                                         <Tidy />
+                                        <CloseSessionDialog />
                                     </div>
                                 </FullWindowOffered>
                             </OnGlass>

@@ -12,6 +12,7 @@ import { type Known, useLostMessages } from "../lostMessages";
 import { openRequests } from "../pending";
 import { useStore } from "../store";
 import { toItems } from "../transcript";
+import { wordsFor } from "../wording";
 import { Conversation, useLastRead } from "./Conversation";
 import { LinkLine } from "./LinkLine";
 import { Sheet, SheetRoom } from "./Sheet";
@@ -40,7 +41,7 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
     "./SessionRow.tsx": [1, "opens a conversation"],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
-    "./Tidy.tsx": [4, "is a row of a `Sheet`, which has its own"],
+    "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",
@@ -57,9 +58,7 @@ function strays(files: Readonly<Record<string, string>>): Record<string, number>
     const counts = Object.entries(files).map(([key, text]): [string, number] => {
         let inside = 0;
         let count = 0;
-        for (const [tag] of text.matchAll(
-            /<\/?NeedsHost\b|<(?:button|TryAgain|SheetRow|BringBackButton)\b/g,
-        )) {
+        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain|SheetRow)\b/g)) {
             if (tag === "<NeedsHost") {
                 inside += 1;
             } else if (tag === "</NeedsHost") {
@@ -410,15 +409,15 @@ describe("the phone screens while the Mac cannot be reached", () => {
     });
 
     it("turn off all that tidies a session but the ways to type, and say why in its place", () => {
-        initial.tidying = { open: SESSION };
+        // One whose task no pin keeps.
+        initial.tidying = { open: 3 };
         const tidy = () =>
             createElement(SheetRoom, { value: {} as HTMLElement }, createElement(Tidy));
         const off = turnedOff(tidy);
-        expect(off.map((one) => /^(Pin|Snooze|Rename)/.exec(one)?.[0])).toEqual([
-            "Pin",
-            "Snooze",
-            "Rename",
-        ]);
+        const { closeSession, terms } = wordsFor(undefined);
+        const away = `Put this ${terms.task} away`;
+        const names = ["Pin", "Snooze", "Rename", closeSession, away];
+        expect(off.map((one) => names.find((name) => one.startsWith(name)))).toEqual(names);
         const html = drawn(tidy(), DOWN);
         expect(pressable(html)).toEqual(["Close"]);
         expect(html).toContain("You can do this when the Mac can be reached.");

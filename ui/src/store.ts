@@ -3673,7 +3673,9 @@ export const useStore = create<State>((set, get) => ({
     rewinding: null,
     askToRewind: (rewinding) => set({ rewinding }),
     closing: null,
-    askToClose: (sessionId) => set({ closing: sessionId }),
+    // Asked for in the sheet for a session, the question takes its place in one step: Back would
+    // close whatever were drawn between the two.
+    askToClose: (sessionId) => set({ closing: sessionId, tidying: null }),
     deleting: null,
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),

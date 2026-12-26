@@ -3,7 +3,6 @@ import type { Project, Session, Task } from "../api/types";
 import { inSidebarOrder, placeName } from "../chats";
 import { HighlightWords } from "../components/Highlight";
 import { RunningDeviceIcon, TurningGlobeIcon } from "../components/IconButton";
-import { NeedsHost } from "../components/NeedsHost";
 import { BringBackButton } from "../components/PutAway";
 import { StatusMark } from "../components/StatusMark";
 import {
@@ -154,11 +153,7 @@ function Done({ place, tasks, kind }: { place: Project; tasks: Task[]; kind: Row
                         project={place.name}
                         task={task}
                         kind={kind}
-                        wayBack={
-                            <NeedsHost>
-                                <BringBackButton project={place.name} task={task} />
-                            </NeedsHost>
-                        }
+                        wayBack={<BringBackButton project={place.name} task={task} />}
                     />
                 ))}
         </div>

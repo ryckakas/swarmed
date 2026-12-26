@@ -1,19 +1,28 @@
 import { type FormEvent, useState } from "react";
-import { pinRow, reopenSession } from "../actions";
+import { pinRow, pressBringBack, reopenSession, type TaskPlace } from "../actions";
 import { api } from "../api";
-import type { Project, Session } from "../api/types";
+import type { Session } from "../api/types";
 import { placeName } from "../chats";
-import { PinIcon, ReloadIcon, RenameIcon, SnoozeIcon } from "../components/IconButton";
+import {
+    BoxIcon,
+    EndIcon,
+    PinIcon,
+    ReloadIcon,
+    RenameIcon,
+    SnoozeIcon,
+} from "../components/IconButton";
 import { NeedsHost, useHostOff } from "../components/NeedsHost";
+import { usePutAway } from "../components/PutAway";
 import { type SaidHere, useSaidHere } from "../components/useSaidHere";
 import { useSnooze } from "../components/useSnooze";
+import { sessionKept } from "../pinned";
+import { BRINGS_BACK, PUTTING_AWAY } from "../putAway";
 import { fieldTime, snoozed, wakeTime } from "../snooze";
 import { useStore } from "../store";
-import { titleTyped } from "../tidying";
+import { type Tidying, titleTyped } from "../tidying";
 import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
-import type { Words } from "../wording";
-import { Sheet, SheetRow } from "./Sheet";
+import { Sheet, SheetRow, type SheetRowProps } from "./Sheet";
 
 /**
  * The sheet of what can be done with a session, where there is neither a pointer for what a row
@@ -23,7 +32,9 @@ import { Sheet, SheetRow } from "./Sheet";
  *
  * Every open session has the same choices in the same order, one that is off saying why. What acts
  * at once closes the sheet first, and says at the top of the screen what went wrong. Snoozing and
- * renaming go on in the sheet, and say it there, with what was typed kept.
+ * renaming go on in the sheet, and say it there, with what was typed kept. Closing the session and
+ * putting its task away stop what runs, so each asks in the desktop's own dialog, which takes the
+ * sheet's place: the sheet never comes back from under it.
  */
 export function Tidy() {
     const tidying = useStore((state) => state.tidying);
@@ -31,28 +42,99 @@ export function Tidy() {
     if (tidying === null) {
         return null;
     }
-    if ("closed" in tidying) {
-        return <TidyClosed session={tidying.closed} />;
+    const session = "closed" in tidying ? tidying.closed : findSession(projects, tidying.open);
+    const home = session && findSessionHome(projects, session);
+    if (!(session && home)) {
+        return null;
     }
-    const session = findSession(projects, tidying.open);
+    const place = { project: home.project.name, task: home.task };
     // Opened for another, it starts again: nothing typed for the last carries over.
-    return session ? <TidyOpen key={session.id} session={session} /> : null;
+    return (
+        <TidySession
+            key={session.id}
+            tidying={tidying}
+            session={session}
+            place={place}
+            chat={home.project.chats}
+        />
+    );
 }
 
-/** The repository and the task `session` is in, as the head of its conversation has them. */
-function placeSaid(projects: Project[], session: Session, words: Words): string {
-    const home = findSessionHome(projects, session);
-    return home ? `${placeName(home.project.name, words)} / ${home.task.name}` : "";
+/** Closes the sheet opened for `tidying` alone: what it asked for may come after the next is open. */
+function closeSheet(tidying: Tidying) {
+    const { tidying: open, askToTidy } = useStore.getState();
+    if (open === tidying) {
+        askToTidy(null);
+    }
 }
 
-function TidyOpen({ session }: { session: Session }) {
+interface SessionProps {
+    tidying: Tidying;
+    session: Session;
+    place: TaskPlace;
+    /** Whether its task is a chat, which is never put away. */
+    chat: boolean;
+}
+
+/** One session's sheet, or the question before its task is put away in the sheet's place. */
+function TidySession({ tidying, session, place, chat }: SessionProps) {
     const words = useWords();
-    const askToTidy = useStore((state) => state.askToTidy);
-    const place = useStore((state) => placeSaid(state.projects, session, words));
+    const close = () => closeSheet(tidying);
+    const { kept, does, busy, press, question } = usePutAway(place, { onEnd: close });
+    if (question) {
+        return question;
+    }
+    const { project, task } = place;
+    const away = {
+        icon: <BoxIcon />,
+        label: busy ? PUTTING_AWAY : `Put this ${words.terms.task} away`,
+        note: does,
+        off: kept,
+        command: "task_done",
+        onPress: () => void press(),
+    };
+    const back = {
+        icon: <BoxIcon />,
+        label: `Bring this ${words.terms.task} back`,
+        note: BRINGS_BACK,
+        command: "task_undone",
+        onPress: () => {
+            close();
+            void pressBringBack(place);
+        },
+    };
+    const last = task.done_at === null ? away : back;
+    const sheet = {
+        session,
+        about: `${placeName(project, words)} / ${task.name}`,
+        busy,
+        taskRows: chat ? [] : [last],
+        onClose: close,
+    };
+    return "closed" in tidying ? (
+        <TidyClosed {...sheet} putAway={task.done_at !== null} />
+    ) : (
+        <TidyOpen {...sheet} />
+    );
+}
+
+interface SheetProps {
+    session: Session;
+    /** The repository and the task it is in, as the head of its conversation has them. */
+    about: string;
+    /** Whether the Mac is being asked who else works for the task: nothing else is pressed then. */
+    busy: boolean;
+    /** What can be done with its task, after all that can be done with the session. */
+    taskRows: SheetRowProps[];
+    onClose(): void;
+}
+
+function TidyOpen({ session, about, busy: asking, taskRows, onClose }: SheetProps) {
+    const words = useWords();
+    const askToClose = useStore((state) => state.askToClose);
     const asleep = useStore((state) => snoozed(session, state.snoozeNow));
     const [view, setView] = useState<"choices" | "snooze" | "rename">("choices");
     const { busy, problem, run } = useSaidHere();
-    const close = () => askToTidy(null);
     const title = session.title || words.untitled;
     if (view === "snooze") {
         return (
@@ -63,9 +145,9 @@ function TidyOpen({ session }: { session: Session }) {
                 problem={problem}
                 moved={String(asleep)}
                 local={true}
-                onClose={close}
+                onClose={onClose}
             >
-                <SnoozeUntil session={session} busy={busy} run={run} onDone={close} />
+                <SnoozeUntil session={session} busy={busy} run={run} onDone={onClose} />
             </Sheet>
         );
     }
@@ -77,84 +159,104 @@ function TidyOpen({ session }: { session: Session }) {
                 view={view}
                 problem={problem}
                 local={true}
-                onClose={close}
+                onClose={onClose}
             >
-                <NewTitle session={session} busy={busy} run={run} onDone={close} />
+                <NewTitle session={session} busy={busy} run={run} onDone={onClose} />
             </Sheet>
         );
     }
     const { pinned } = session;
     const until = asleep ? wakeTime(session.snoozed_until ?? 0, new Date()) : null;
+    const rows: SheetRowProps[] = [
+        {
+            icon: <PinIcon />,
+            label: pinned ? "Unpin" : "Pin",
+            note: pinned ? "Back among the others" : "Above the others, and kept open",
+            command: "session_pin",
+            onPress: () => {
+                onClose();
+                void pinRow({ kind: "session", id: session.id }, !pinned);
+            },
+        },
+        {
+            icon: <SnoozeIcon />,
+            label: "Snooze",
+            note:
+                until === null
+                    ? "Out of the lists until a time you choose"
+                    : `Until ${until}: ${words.wake.toLowerCase()} it, or choose another time`,
+            command: "session_snooze",
+            onPress: () => setView("snooze"),
+        },
+        {
+            icon: <RenameIcon />,
+            label: "Rename",
+            command: "session_rename",
+            onPress: () => setView("rename"),
+        },
+        {
+            icon: <EndIcon />,
+            label: words.closeSession,
+            off: sessionKept(session),
+            command: "session_close",
+            onPress: () => askToClose(session.id),
+        },
+        ...taskRows,
+    ];
     return (
-        <Sheet title={title} about={place} view={view} moved={`${pinned} ${until}`} onClose={close}>
-            <SheetRow
-                icon={<PinIcon />}
-                label={pinned ? "Unpin" : "Pin"}
-                note={pinned ? "Back among the others" : "Above the others, and kept open"}
-                command="session_pin"
-                onPress={() => {
-                    close();
-                    void pinRow({ kind: "session", id: session.id }, !pinned);
-                }}
-            />
-            <SheetRow
-                icon={<SnoozeIcon />}
-                label="Snooze"
-                note={
-                    until === null
-                        ? "Out of the lists until a time you choose"
-                        : `Until ${until}: ${words.wake.toLowerCase()} it, or choose another time`
-                }
-                command="session_snooze"
-                onPress={() => setView("snooze")}
-            />
-            <SheetRow
-                icon={<RenameIcon />}
-                label="Rename"
-                command="session_rename"
-                onPress={() => setView("rename")}
-            />
+        <Sheet title={title} about={about} view={view} moved={saidIn(rows)} onClose={onClose}>
+            <Rows rows={rows} busy={asking} />
         </Sheet>
     );
 }
 
-/** A closed session's sheet: it has no conversation on screen, and only this to be done with it. */
-function TidyClosed({ session }: { session: Session }) {
+/** A closed session's sheet: it has no conversation on screen, and little to be done with it. */
+function TidyClosed({
+    session,
+    about,
+    busy,
+    taskRows,
+    onClose,
+    putAway,
+}: SheetProps & { putAway: boolean }) {
     const words = useWords();
-    const askToTidy = useStore((state) => state.askToTidy);
-    const place = useStore((state) => placeSaid(state.projects, session, words));
-    const putAway = useStore(
-        (state) => (findSessionHome(state.projects, session)?.task.done_at ?? null) !== null,
-    );
-    const close = () => askToTidy(null);
+    const rows: SheetRowProps[] = [
+        {
+            icon: <ReloadIcon />,
+            label: words.reopen,
+            note: putAway
+                ? `With its conversation, and its ${words.terms.task} comes back too`
+                : "With its conversation as it was",
+            off: session.interactive
+                ? "It ran in a terminal of its own, which is not opened again"
+                : null,
+            command: "session_reopen",
+            onPress: () => {
+                onClose();
+                void reopenSession(session.id);
+            },
+        },
+        ...taskRows,
+    ];
     return (
         <Sheet
             title={session.title || words.untitled}
-            about={place}
-            moved={String(putAway)}
-            onClose={close}
+            about={about}
+            moved={saidIn(rows)}
+            onClose={onClose}
         >
-            <SheetRow
-                icon={<ReloadIcon />}
-                label={words.reopen}
-                note={
-                    putAway
-                        ? `With its conversation, and its ${words.terms.task} comes back too`
-                        : "With its conversation as it was"
-                }
-                off={
-                    session.interactive
-                        ? "It ran in a terminal of its own, which is not opened again"
-                        : null
-                }
-                command="session_reopen"
-                onPress={() => {
-                    close();
-                    void reopenSession(session.id);
-                }}
-            />
+            <Rows rows={rows} busy={busy} />
         </Sheet>
     );
+}
+
+/** All that `rows` say, which moves them as it changes. */
+function saidIn(rows: SheetRowProps[]): string {
+    return rows.map(({ label, note, off }) => `${label} ${off ?? note}`).join(" ");
+}
+
+function Rows({ rows, busy }: { rows: SheetRowProps[]; busy: boolean }) {
+    return rows.map((row) => <SheetRow key={row.command} {...row} busy={busy} />);
 }
 
 interface AskedProps extends Pick<SaidHere, "busy" | "run"> {

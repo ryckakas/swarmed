@@ -3659,6 +3659,17 @@ describe("the sheet that tidies a session", () => {
         expect(tidying()).toBeNull();
     });
 
+    it("makes way for the question whether to close its session in one step", () => {
+        const { askToTidy, askToClose } = useStore.getState();
+        askToTidy({ open: 3 });
+        const steps: unknown[] = [];
+        const stop = useStore.subscribe(({ tidying, closing }) => steps.push([tidying, closing]));
+        askToClose(3);
+        stop();
+        expect(steps).toEqual([[null, 3]]);
+        askToClose(null);
+    });
+
     it("of a closed one goes as that is opened again", async () => {
         const api = createMockApi();
         const { refresh, askToTidy, close } = useStore.getState();

@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useContext, useEffect, useId, useRef } f
 import { createPortal } from "react-dom";
 import { useClosedByBack } from "../back";
 import { CloseIcon } from "../components/IconButton";
-import { HostAway, NeedsHost, useHostOff } from "../components/NeedsHost";
+import { HostAway, NeedsHost, useHostOff, WHEN_REACHED } from "../components/NeedsHost";
 import { onMacOnly } from "../components/OnTheMac";
 import { SafePresses } from "../components/SafePresses";
 import { Covered, useCovering } from "../components/touch";
@@ -118,12 +118,12 @@ function About({ said }: { said: string }) {
     const away = useContext(HostAway);
     return (
         <p className="phone-sheet-about" data-off={away}>
-            {away ? "You can do this when the Mac can be reached." : said}
+            {away ? WHEN_REACHED : said}
         </p>
     );
 }
 
-interface RowProps {
+export interface SheetRowProps {
     /** The paths of a 16 by 16 drawing. */
     icon: ReactNode;
     label: string;
@@ -133,16 +133,24 @@ interface RowProps {
     off?: string | null;
     /** The command it needs of the Mac, if any: off where the Mac does not serve it here. */
     command?: string;
+    /** Whether something else in the sheet is under way, which says so itself. */
+    busy?: boolean;
     onPress(): void;
 }
 
 /** One choice of a sheet: its icon, what it is called and, in words, what it does or why it is off. */
-export function SheetRow({ icon, label, note, off = null, command, onPress }: RowProps) {
+export function SheetRow(props: SheetRowProps) {
+    const { icon, label, note, off = null, command, busy = false, onPress } = props;
     const elsewhere = command !== undefined && onMacOnly(command) ? ON_THE_MAC_TITLE : null;
     const why = elsewhere ?? off;
     const said = why ?? note;
     return (
-        <button type="button" className="phone-sheet-row" disabled={why !== null} onClick={onPress}>
+        <button
+            type="button"
+            className="phone-sheet-row"
+            disabled={busy || why !== null}
+            onClick={onPress}
+        >
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 {icon}
             </svg>
