@@ -27,12 +27,24 @@ file=phone/android/gradle/verification-metadata.xml
 
 home="$(mktemp -d)"
 previous="${home}/previous.xml"
+# Gradle's daemon may still write in there as it stops, and then rm finds a folder that is not
+# empty. What stays in the end is one folder too many, and no reason to call a good result a
+# failure.
+throw_away() {
+    for _ in 1 2 3 4 5 6; do
+        if rm -rf "${home}" 2>/dev/null; then
+            return
+        fi
+        sleep 1
+    done
+    echo "This folder could not be deleted, and nothing needs it any more: ${home}" >&2
+}
 finish() {
     if [ -f "${previous}" ] && [ ! -f "${file}" ]; then
         mv "${previous}" "${file}"
         echo "FAIL: the checksums were not renewed, and are as they were" >&2
     fi
-    rm -rf "${home}"
+    throw_away
 }
 trap finish EXIT
 
