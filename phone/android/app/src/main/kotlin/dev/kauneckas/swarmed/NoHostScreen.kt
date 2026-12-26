@@ -2,7 +2,6 @@ package dev.kauneckas.swarmed
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -61,8 +59,8 @@ private fun NoHost(modifier: Modifier) {
 }
 
 /**
- * The version of the app and of the Rust in it, on either side of the middle: so neither moves when
- * the other is filled in or is longer.
+ * The version of the app, and below it that of the Rust in it. Both lines are there from the start,
+ * so nothing moves when the second is filled in.
  */
 @Composable
 private fun Versions(
@@ -75,28 +73,19 @@ private fun Versions(
             is Loaded.Ready -> stringResource(R.string.rust_version, rust.rust.version)
             is Loaded.Failed -> stringResource(R.string.rust_failed)
         }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        val half = Modifier.weight(1f)
-        Version(stringResource(R.string.app_version, appVersion), half, TextAlign.End)
-        Version("\u00b7", Modifier.clearAndSetSemantics {}, TextAlign.Center)
-        Version(rustText, half, TextAlign.Start)
+    Column(modifier = Modifier.padding(top = 12.dp)) {
+        Version(stringResource(R.string.app_version, appVersion))
+        Version(rustText)
     }
 }
 
 @Composable
-private fun Version(
-    text: String,
-    modifier: Modifier,
-    align: TextAlign,
-) {
+private fun Version(text: String) {
     Text(
         text = text,
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,
-        textAlign = align,
+        textAlign = TextAlign.Center,
     )
 }

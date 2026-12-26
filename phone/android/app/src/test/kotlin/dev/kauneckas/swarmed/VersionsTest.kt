@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The line with the two versions, while Rust loads and after. */
+/** The two lines with the versions, while Rust loads and after. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LoadsWhenTold::class)
 class VersionsTest {
