@@ -351,7 +351,7 @@ export function firstOpen(task: Task, now: number): Session | undefined {
 }
 
 /** The task of the tree a place found is in, or is. */
-function taskOf(projects: Project[], found: Found): Task | undefined {
+export function taskOf(projects: Project[], found: Found): Task | undefined {
     const project = projects.find((one) => one.name === found.project);
     return project?.tasks.find((task) => task.name === found.task && !task.archived);
 }
@@ -381,7 +381,7 @@ export function goStep(found: Found, projects: Project[], now: number): GoStep {
 }
 
 /** What a place is, in the style's words: a session, a task or a chat, a repository. */
-function kindName(found: Found, words: Words): string {
+export function kindName(found: Found, words: Words): string {
     if (found.kind === "session") {
         return words.session;
     }
@@ -392,7 +392,7 @@ function kindName(found: Found, words: Words): string {
 }
 
 /** Where a place is and what it is known by: its repository, task, branch, pull request, issue. */
-function placeParts(found: Found, words: Words): string[] {
+export function placeParts(found: Found, words: Words): string[] {
     if (found.kind === "project") {
         return [];
     }
@@ -407,7 +407,7 @@ function placeParts(found: Found, words: Words): string[] {
 }
 
 /** What going there does, where that is more than opening what was found. */
-function stepSaid(step: GoStep, found: Found, words: Words): string | null {
+export function stepSaid(step: GoStep, found: Found, words: Words): string | null {
     const startsOne = uncapitalized(words.newSession);
     switch (step.kind) {
         case "new-session":
