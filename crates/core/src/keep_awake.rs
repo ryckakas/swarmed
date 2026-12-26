@@ -1,30 +1,33 @@
 //! Keeping this Mac awake for the phone app (#862): a Mac that sleeps is reached by no phone, and
-//! its agents stop. While the user has it on (`remote_keep_awake`), a phone is paired and the Mac is
-//! on its power adapter, it does not go to sleep by itself.
+//! its agents stop. While the user has it on (`remote_keep_awake`), a phone is paired and the Mac
+//! is on its power adapter, it does not go to sleep by itself.
 //!
 //! - **macOS does it, with its own `caffeinate`,** started as `caffeinate -s -w <our process id>`
 //!   and ended here. Nothing of the user's energy settings is changed, so nothing has to be put
 //!   back. On any other system nothing ever runs.
-//! - **`-s` and nothing else.** It holds off the system's sleep and leaves the display's alone. `-i`
-//!   would hold on battery too, and `-d` and `-u` keep the display on.
+//! - **`-s` and nothing else.** It holds off the system's sleep and leaves the display's alone.
+//!   `-i` would hold on battery too, and `-d` and `-u` keep the display on.
 //! - **Nothing of ours watches the power adapter.** `-s` counts only on it: macOS ignores it on
 //!   battery, and heeds it again once the adapter is back. So the process may stay meanwhile.
 //! - **It ends with Swarmed, however that ends.** [`Core::leave`] ends it first, and no look starts
 //!   it again after that. For a Swarmed that crashes or is killed there is `-w`: `caffeinate` goes
 //!   as soon as the process it names has.
 //! - **Off by default, and three settings have to be on:** `remote_access` and `remote_phone` too,
-//!   without which no phone gets in. This process has to keep house (`presence.rs`), so that one runs
-//!   for a data directory, and a phone has to be paired. A pairing code that waits is not enough,
-//!   unlike for the endpoint (`Core::phone_endpoint_wanted`): whoever pairs is at the Mac. Settings
-//!   that cannot be read are off.
+//!   without which no phone gets in. This process has to keep house (`presence.rs`), so that one
+//!   runs for a data directory, and a phone has to be paired. A pairing code that waits is not
+//!   enough, unlike for the endpoint (`Core::phone_endpoint_wanted`): whoever pairs is at the Mac.
+//!   Settings that cannot be read are off.
 //! - **It is looked at, not told** ([`Core::keep_awake_look`]): saving the settings publishes no
-//!   event, and another process may revoke the last phone. `swarmed-serve` looks as often as it does
-//!   for the ways in, every two seconds and at an event that may change it.
+//!   event, and another process may revoke the last phone. `swarmed-serve` looks as often as it
+//!   does for the ways in, every two seconds and at an event that may change it.
 //! - **A store or a host key that cannot be read is no answer.** It starts nothing. What runs is
 //!   kept for a minute ([`PATIENCE`]), since a store that is busy for a moment must not let an idle
-//!   Mac fall asleep, and is ended then, since one that stays broken must not keep it awake for good.
-//! - **One that ended by itself, or could not be started, is tried again after a minute,** and not at
-//!   each look, so that a `caffeinate` that fails is not started every two seconds.
+//!   Mac fall asleep, and is ended then, since one that stays broken must not keep it awake for
+//!   good.
+//! - **One that fails is tried again after a minute,** and not at each look, so that it is not
+//!   started every two seconds: it could not be started, or ended within a minute of its start. One
+//!   that had run for longer was ended from outside, as by `killall caffeinate`, and is started
+//!   again at the look that finds it gone: an idle Mac could fall asleep within a minute.
 //! - **Not reachable through `configure`,** not even as a proposal (`configure.rs`).
 
 use std::path::PathBuf;
@@ -39,8 +42,8 @@ use crate::{Core, Settings, lock};
 /// another could stand in its place.
 const CAFFEINATE: &str = "/usr/bin/caffeinate";
 
-/// For how long one that runs is kept while it cannot be told whether it is wanted, and how long
-/// after one ended by itself or could not be started the next is.
+/// For how long one that runs is kept while it cannot be told whether it is wanted. Also how long
+/// one has to have run not to have failed, and how long after one that failed the next is started.
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// What keeps this Mac awake, while anything does.
@@ -72,7 +75,7 @@ enum State {
         /// Since when it cannot be told whether it is still wanted.
         unclear_since: Option<Instant>,
     },
-    /// It was wanted, and had ended by itself or could not be started at this time.
+    /// It was wanted, and could not be started, or was found to have ended too soon, at this time.
     Failed(Instant),
     /// Swarmed quits: nothing is started any more.
     Left,
@@ -80,19 +83,23 @@ enum State {
 
 /// The process that runs. Ended and reaped as this is dropped, so it never outlives its holder.
 #[derive(Debug)]
-struct Process(Child);
+struct Process {
+    child: Child,
+    /// When it was started.
+    since: Instant,
+}
 
 impl Process {
     /// Whether it still runs. One that cannot be asked counts as gone.
     fn runs(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(None))
+        matches!(self.child.try_wait(), Ok(None))
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        self.0.kill().ok();
-        self.0.wait().ok();
+        self.child.kill().ok();
+        self.child.wait().ok();
     }
 }
 
@@ -113,8 +120,19 @@ impl KeepAwake {
         match before {
             State::Left => State::Left,
             State::Failed(at) if now.duration_since(at) < PATIENCE => State::Failed(at),
-            State::Running { process, .. } => State::still_wanted(process, now),
+            State::Running { process, .. } => self.still_wanted(process, now),
             State::Idle | State::Failed(_) => self.started(now),
+        }
+    }
+
+    /// What it becomes while `process` runs, or did at the last look, and is wanted still.
+    fn still_wanted(&self, mut process: Process, now: Instant) -> State {
+        if process.runs() {
+            State::kept(process)
+        } else if now.duration_since(process.since) < PATIENCE {
+            State::Failed(now)
+        } else {
+            self.started(now)
         }
     }
 
@@ -129,7 +147,9 @@ impl KeepAwake {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
-        started.map_or(State::Failed(now), |child| State::kept(Process(child)))
+        started.map_or(State::Failed(now), |child| {
+            State::kept(Process { child, since: now })
+        })
     }
 
     /// Ends what runs, for good: a look that comes later, or was under way, starts nothing.
@@ -144,15 +164,6 @@ impl State {
         Self::Running {
             process,
             unclear_since: None,
-        }
-    }
-
-    /// What it becomes while `process` runs, or did at the last look, and is wanted still.
-    fn still_wanted(mut process: Process, now: Instant) -> Self {
-        if process.runs() {
-            Self::kept(process)
-        } else {
-            Self::Failed(now)
         }
     }
 
@@ -255,7 +266,7 @@ mod tests {
     /// The process that runs, if one does.
     fn pid(awake: &KeepAwake) -> Option<u32> {
         match &*lock(&awake.state) {
-            State::Running { process, .. } => Some(process.0.id()),
+            State::Running { process, .. } => Some(process.child.id()),
             State::Idle | State::Failed(_) | State::Left => None,
         }
     }
@@ -343,6 +354,36 @@ mod tests {
         assert_eq!(pid(&awake), None);
         awake.looked(Some(false), after(start, 66));
         awake.looked(Some(true), after(start, 68));
+        assert!(pid(&awake).is_some());
+    }
+
+    /// Ends the one that runs as another program would, and gives its process id.
+    fn ended_from_outside(awake: &KeepAwake) -> u32 {
+        let ended = pid(awake).expect("runs");
+        let told = Command::new("kill").arg(ended.to_string()).status();
+        assert!(told.expect("kill runs").success());
+        until_it_ended(awake);
+        ended
+    }
+
+    #[test]
+    fn one_ended_from_outside_is_started_again_at_once_if_it_had_run_for_a_minute() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let awake = standing_in(dir.path(), STAYS);
+        let start = Instant::now();
+        awake.looked(Some(true), start);
+        let first = ended_from_outside(&awake);
+        awake.looked(Some(true), after(start, 60));
+        let second = pid(&awake).expect("runs again at that look");
+        assert_ne!(second, first);
+
+        // That one has run since then only, and less than a minute could be a failure.
+        ended_from_outside(&awake);
+        awake.looked(Some(true), after(start, 119));
+        assert_eq!(pid(&awake), None);
+        awake.looked(Some(true), after(start, 178));
+        assert_eq!(pid(&awake), None);
+        awake.looked(Some(true), after(start, 179));
         assert!(pid(&awake).is_some());
     }
 
