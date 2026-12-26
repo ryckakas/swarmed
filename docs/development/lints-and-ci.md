@@ -27,10 +27,15 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 - **The root build holds every module to it**: an app, an Android library, a plain Kotlin module. So
   a module's own script says nothing about it. A kind of module it does not know yet fails the
   build.
+- **One module is held to nothing:** `:rust-generated`, the Kotlin code that UniFFI writes at each
+  build, where nobody could mend a finding. So that none of ours hides there, the build fails if the
+  module has a `src` folder.
 - **Every finding fails the build**, a warning of the compiler or of Android's lint too. As above:
   restructure the code instead of loosening a limit.
 - **A rule that is off says why**, beside the line that turns it off.
-- **Tests run without a device**, those of the app's screens included (Robolectric).
+- **Tests run without a device**, those of the app's screens included (Robolectric), and Rust is
+  called on the computer that builds. Only what needs a real Android is tested on one, in
+  `app/src/androidTest`: [how to run it](commands.md#the-phone-app).
 
 ## Dependencies
 
@@ -63,8 +68,8 @@ The phone app's dependencies are pinned as strictly as the crates and the npm pa
 plugin is a program that runs on every computer that builds the app, so this covers plugins too.
 
 - **Versions are exact.** All versions of libraries and plugins are in
-  `phone/android/gradle/libs.versions.toml`. The Android SDK's are in `app/build.gradle.kts`, and
-  Gradle's own is in `gradle/wrapper/gradle-wrapper.properties`.
+  `phone/android/gradle/libs.versions.toml`. The Android SDK's, the NDK among them, are in the root
+  `build.gradle.kts`, and Gradle's own is in `gradle/wrapper/gradle-wrapper.properties`.
 - **Every file Gradle downloads is held to a SHA-256:** libraries and plugins in
   `gradle/verification-metadata.xml`, Gradle itself in `gradle/wrapper/gradle-wrapper.properties`.
   One that differs, or is not listed, fails the build.
@@ -118,10 +123,20 @@ plugin is a program that runs on every computer that builds the app, so this cov
   `packageManager`, the JDK to its version, and what Gradle downloads [as above](#gradle). Cargo
   runs `--locked` and `pnpm install` `--frozen-lockfile`. Dependabot moves the actions, crates, npm
   packages, Rust and what the phone app is built with, as far as [Gradle](#gradle) says; tools,
-  Node, pnpm and the JDK move by hand.
+  Node, pnpm, the JDK, and the emulator with its Android move by hand.
 - **The job "Phone app"** runs on `main` always, and on a pull request only if it touches `phone/`
   or something else the app is made of. The job before it, `phone-changes` in `ci.yml`, has the
   list and decides. GitHub counts a skipped job as passed, so "Phone app" can be a required check.
+- **That job also tests the app on an emulator**, with its Rust part built as it ships. Starting the
+  emulator is tried twice, since GitHub promises nothing about virtual machines on its runners. A
+  test is run once: one that passes only at the second try has found something.
+- **No build fails on a wrong native library**, so `phone/check-apk.sh` looks at those in both APKs
+  ([what it checks](commands.md#the-phone-app)). It alone guards the pages of 16 KB: the emulator's
+  memory is in pages of 4 KB, so a library that newer phones refuse passes every test there.
 - **A language new to the repository** goes into CodeQL's list in `codeql.yml`, with the patterns
   that name its files; a language listed there keeps at least one file. One that CodeQL reads only
   while it is compiled, as Kotlin, also needs steps there that build it.
+- **CodeQL does not see the Kotlin code in `:rust`.** It compiles `:app` and `:rust-api` alone, with
+  `-PwithoutRust`: `:rust` needs the code that UniFFI writes, and with it all of the app's Rust
+  built first. So that module stays as thin as can be. It maps the generated code to `:rust-api` and
+  has Android look up names, and nothing else. What decides anything belongs in Rust or in `:app`.

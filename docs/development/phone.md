@@ -12,15 +12,24 @@ How to build, check and install it is in
 ## Folders
 
 - **`phone/android/`** is the Android app: a Gradle project in Kotlin, its screens drawn with
-  Jetpack Compose.
+  Jetpack Compose. It has four modules:
+  - **`:app`** is the app itself: its screens, and what decides anything in Kotlin.
+  - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
+  - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
+    code that UniFFI writes to `:rust-api`.
+  - **`:rust-generated`** is that code, written anew by each build and never committed.
 - **`phone/`** itself holds what is not Android's alone: the scripts behind the `pnpm phone:…`
   commands, the page for people who find the app, and the app's own changelog. An app for iOS would
   go beside the Android one, into `phone/ios/`.
 - **`crates/protocol`** is what a host and the app say to each other, defined once for both, with a
   recorded example of each message.
 - **`crates/phone`** is the app's side of reaching a host, of pairing with it and of asking it for
-  what the page needs, in Rust. So far only tests use it, and
-  [a test program](commands.md#tests) that pairs as the app will: no APK has it in it yet.
+  what the page needs, in Rust. It knows nothing of Kotlin, so that the server's tests can use it,
+  and an app for iOS could. The app has it in it and does not pair with it yet; only tests do, and
+  [a test program](commands.md#tests) that pairs as the app will.
+- **`crates/phone-ffi`** is the way from Kotlin to that, by
+  [UniFFI](https://mozilla.github.io/uniffi-rs/), and **`crates/phone-bindgen`** is the program that
+  writes the Kotlin code for it. It is a crate here so that `Cargo.lock` holds both to one version.
 - **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen. The
   app is to show them at any width: `always` in `ui/src/phoneScreens.ts` is for that, and nothing
   passes it yet. Their rules are in [The UI](ui.md#the-phone-screens).
@@ -64,6 +73,45 @@ How the crates fit together with the core and the server is in
 - **A new major version of iroh comes by hand, together with a new APK**, since it does not talk to
   an older one. Its entry in `phone/CHANGELOG.md` begins with "New APK needed". How iroh moves
   otherwise is in [Lints, dependencies and CI](lints-and-ci.md#dependencies).
+
+## Between Rust and Kotlin
+
+What crosses is in `crates/phone-ffi` on one side and in `:rust-api` on the other. The reasons are
+in the comments there. The rules:
+
+- **A failure is a value, not an exception,** with one case in Kotlin for each case in Rust.
+  Neither side has a branch for "anything else", so a case added in Rust fails the build until
+  Kotlin has it too, and a screen that forgets one does not compile. Only two things are thrown:
+  Kotlin's own cancellation, and a bug in one of the three calls below.
+- **A bug in Rust is a value too,** `Broke`, and the app lives on. It says where, by the file and
+  the line or by the call, and never what the panic said, which could hold an address. A call that
+  gives nothing back logs the place and goes on. Three have no case for it, since nothing in them
+  is known to panic: `Rust.phone`, `Phone.keep` and `PhoneKey.bytes`. Should one break all the same,
+  it throws, and names the call and never what Rust said.
+- **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
+  asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
+  has the same `Phone` do something else, or holds them no longer.
+- **The key crosses as bytes only to be kept:** out once when it is new, for the app to keep it
+  encrypted, and in once at each start. In between Kotlin holds an object, and nobody asks that for
+  its bytes again: the copies made on the way are not wiped from memory.
+- **No key, code, address or word of the user's is in a log, a `toString` or an error.** So what
+  holds one is no `data class`, whose `toString` shows all it has.
+- **The library that ships names no folder of the computer that built it.** rustc writes the paths
+  of the sources into it, and the home folder in them would say who built it: so the build has them
+  cut short. A test build keeps them, for a debugger.
+- **What UniFFI writes ends in `:rust`,** its exceptions too, since their texts show what they hold.
+  Beside that module only the tests on a device see it, for the calls that Rust has for tests alone.
+- **`loopback` never reaches an app.** With that feature of `crates/phone`, which is for tests, any
+  certificate would do. It does not compile for Android or iOS.
+- **`SwarmedApp` owns what Rust gives,** and nothing else does. Android makes this class once for
+  each process, before any screen. So no part of the app names a process of its own in the manifest:
+  two phones with the same key would cut each other off from the relay.
+- **Android looks up names, and only the relays' are looked up.** `crates/phone` hands each lookup,
+  a name and A or AAAA, to a trait, `Names`. `crates/phone-ffi` passes it on to `:rust`, which asks
+  Android's `DnsResolver`. So Private DNS and a VPN are followed as the user set them, and the app
+  never asks a public name server of its own choice. A lookup that fails has failed.
+- **`:rust` stays as thin as can be,** since CodeQL
+  [does not see it](lints-and-ci.md#ci).
 
 ## Words
 

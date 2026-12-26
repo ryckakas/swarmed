@@ -3,7 +3,8 @@
 [← Back to Swarmed](../README.md)
 
 This will be Swarmed's own app for a phone, Android first. It is at its very beginning: today it has
-one screen, which says that no host is paired, and it cannot pair with one yet.
+one screen, which says that no host is paired and which versions it is made of. It cannot pair with
+one yet.
 
 **There is no download.** No release of Swarmed has the app in it, and neither has any app store.
 You can build it yourself from this repository, as a test build. That is not supported.
