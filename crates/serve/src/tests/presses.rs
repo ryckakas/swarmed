@@ -10,8 +10,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::client::{Answer, Asked};
+use super::views::DOCUMENT;
 use super::{Served, polled, served, served_remembering};
-use crate::presses::{Limits, forget};
+use crate::desk::forget;
+use crate::presses::Limits;
 use crate::server::MAX_BODY_BYTES;
 
 /// A key as a page makes one up.
@@ -399,19 +401,25 @@ fn what_a_terminal_held_is_not_given_out_once_shells_are_no_longer_served() {
 }
 
 #[test]
-fn a_revoked_devices_presses_are_forgotten_and_no_others() {
+fn what_a_revoked_device_pressed_and_was_handed_is_forgotten_and_no_others() {
     let served = served();
     let (one, other) = (Pressing::new(&served), Pressing::new(&served));
     let looking = Arc::clone(&served.desk);
     let looking = served.runtime.spawn(async move { forget(&looking).await });
     let kept = other.view(KEY);
     one.view(KEY);
-    let presses = served.desk.presses();
-    assert_eq!(presses.devices(), 2);
-    let device = served.core.paired_device(&one.token).expect("is paired");
-    served.core.pairing_revoke(device.id).expect("revokes");
-    let forgotten = polled(|| (presses.devices() == 1).then_some(()));
-    assert!(forgotten.is_some(), "a revoked device's presses are kept");
+    // One that names no press is still handed what it asks for.
+    let nameless = served.paired();
+    served.view_put(&nameless, DOCUMENT);
+    let (presses, documents) = (served.desk.presses(), served.desk.documents());
+    assert_eq!((presses.devices(), documents.count()), (2, 3));
+    for token in [&nameless, &one.token] {
+        let device = served.core.paired_device(token).expect("is paired");
+        served.core.pairing_revoke(device.id).expect("revokes");
+    }
+    let kept_still = || (presses.devices(), documents.count());
+    let forgotten = polled(|| (kept_still() == (1, 1)).then_some(()));
+    assert!(forgotten.is_some(), "{:?}", kept_still());
     assert_eq!(other.view(KEY).body, kept.body);
     looking.abort();
 }

@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use serde_json::json;
 use swarmed_core::VIEW_POLICY;
-use swarmed_phone::PhoneKey;
+use swarmed_phone::{PhoneKey, Request};
 use swarmed_protocol::PAGE_ADDRESS;
 
 use super::served;
 use super::views::{DOCUMENT, framed};
-use crate::views::Kind;
+use crate::views::{Kind, MAX_SHOWN};
 
 #[test]
 fn what_a_browser_was_handed_is_there_still_once_the_server_listens_anew() {
@@ -27,6 +27,29 @@ fn what_a_browser_was_handed_is_there_still_once_the_server_listens_anew() {
     let policy = answer.header("Content-Security-Policy").expect("a policy");
     let ui = format!("frame-ancestors http://{}", served.address);
     assert!(policy.ends_with(&ui), "{policy}");
+}
+
+/// Every put is a new id: a page that draws one view again and again spends many.
+#[test]
+fn a_device_that_is_handed_many_documents_drops_its_own_oldest_and_no_others() {
+    let served = served();
+    let (browser, phone) = (served.paired(), served.phone());
+    let of_browser = format!("/{}", served.view_put(&browser, DOCUMENT));
+    let of_phone = |id: &str| served.phone_asks(&Request::view(format!("/{id}"))).status;
+    let first = served.view_put(&phone, "<p>drawn again</p>");
+    assert_eq!(of_phone(&first), 200);
+    let mut newest = String::new();
+    for _ in 0..MAX_SHOWN {
+        newest = served.view_put(&phone, "<p>drawn again</p>");
+    }
+    assert_eq!((of_phone(&first), of_phone(&newest)), (404, 200));
+    assert_eq!(served.view(&framed(&of_browser)).status, 200);
+
+    for _ in 0..MAX_SHOWN {
+        served.view_put(&browser, DOCUMENT);
+    }
+    assert_eq!(served.view(&framed(&of_browser)).status, 404);
+    assert_eq!(of_phone(&newest), 200);
 }
 
 #[test]

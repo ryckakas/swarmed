@@ -166,7 +166,7 @@ async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
     tokio::join!(
         follow_browsers(Arc::clone(&desk)),
         phones,
-        presses::forget(&desk)
+        desk::forget(&desk)
     );
 }
 
