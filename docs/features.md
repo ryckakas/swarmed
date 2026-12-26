@@ -481,9 +481,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   tasks and sessions by name, and sessions by what was said in them, closed ones too. A
   conversation fills the screen, and leads straight to the next one that waits. What the agent asks
   stands above the message box, within a thumb's reach, and with the phone upright it stays in view
-  while you type; on its side, the keyboard leaves room for the field you type in alone. Back
-  closes what is on top, one at a time. The whole window is one choice away, under the three dots.
-  See [On a phone](configuration.md#on-a-phone).
+  while you type; on its side, the keyboard leaves room for the field you type in alone. An agent's
+  view or an MCP server's app has **Full screen** at its top, and is back in its place, as you left
+  it, once you close it. Back closes what is on top, one at a time. The whole window is one choice
+  away, under the three dots. See [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command
   line, turning it on as it starts, and does the rest of what the app does with no window:

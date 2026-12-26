@@ -4,6 +4,10 @@ import {
     forgetMoves,
     glided,
     type Hand,
+    type Held,
+    heldSpot,
+    type Look,
+    letGoSpot,
     movedFrom,
     panned,
     placeFor,
@@ -49,11 +53,14 @@ export interface ScrollControl {
  * WebKit tells of the clamp the prompt left as it went, and the view goes back to the bottom.
  * So does a fold opened or closed in the transcript, which is a change of rows too
  * (`watchFolds`): WebKit moves a following view up by a fold's line as its body is first drawn.
+ *
+ * While it is `held`, as something fills the screen over it, it stays at the row it is at, whatever
+ * arrives, is asked for (`askLatest`) or moves it: none of that is its reader's (`heldSpot`). Let
+ * go, it follows again only if it is still at the end (`letGoSpot`).
  */
 export function useScrollSpot(
     scroller: RefObject<HTMLDivElement | null>,
-    sessionId: number,
-    place: string,
+    { sessionId, place, held }: { sessionId: number; place: string; held: boolean },
 ): ScrollControl {
     // Read once: the caller keys each transcript by its session or sub-agent, so it is new for each.
     const kept = useRef<Kept>({ spot: useStore.getState().scrolls[place] ?? FOLLOWING, last: 0 });
@@ -64,6 +71,7 @@ export function useScrollSpot(
     const hand = useRef<Hand>({ until: 0, held: false, framed: false });
     // When rows last changed, size or which there are, by `performance.now()`.
     const changed = useRef(Number.NEGATIVE_INFINITY);
+    useHeld(scroller, held, { kept, setAtEnd });
 
     useLayoutEffect(() => {
         const element = scroller.current;
@@ -109,19 +117,20 @@ export function useScrollSpot(
     }, [scroller, sessionId, place]);
 
     useLayoutEffect(() => {
-        if (asked !== seen.current) {
-            seen.current = asked;
+        const meant = asked !== seen.current && !held;
+        seen.current = asked;
+        if (meant) {
             kept.current = latest(scroller.current, kept.current, hand.current);
             setAtEnd(true);
         }
-    }, [asked, scroller]);
+    }, [asked, held, scroller]);
 
     const onScroll = () => {
         const element = scroller.current;
         const list = element?.firstElementChild;
         // One to where the view was last known to be says nothing new: the hook put it there,
         // or took that move in already. Any other is taken in, even in a frame where rows grew.
-        if (!(element && list && movedFrom(kept.current.last, element.scrollTop))) {
+        if (!(element && list && scrolledSince(kept.current, element))) {
             return;
         }
         const top = element.scrollTop;
@@ -151,6 +160,16 @@ interface Kept {
     spot: ScrollSpot;
     /** Where the view was last known to be: put there by the hook, or scrolled there. */
     last: number;
+    /** How it stood as it came to be held (`useHeld`); absent while it is not. */
+    held?: Held;
+}
+
+/**
+ * Whether the view moved since it was last known where it is. Not while it is held, when that is
+ * none of its reader's moves, and it goes back as soon as it can (`placeFor`).
+ */
+function scrolledSince(kept: Kept, element: HTMLElement): boolean {
+    return kept.held === undefined && movedFrom(kept.last, element.scrollTop);
 }
 
 /**
@@ -162,11 +181,11 @@ function placeView(
     element: HTMLElement,
     list: Element,
     kept: Kept,
-    { first, user }: { first: boolean; user: boolean },
+    look: Pick<Look, "first" | "user">,
 ) {
     const placing = placeFor(kept.spot, {
-        first,
-        user,
+        ...look,
+        held: kept.held !== undefined,
         scrolled: scrolledOf(element),
         last: kept.last,
         rowAtTop: () => rowAt(element, list),
@@ -175,6 +194,43 @@ function placeView(
     const wanted = placing.top === "bottom" ? element.scrollHeight : placing.top;
     kept.spot = placing.spot;
     kept.last = wanted === null ? element.scrollTop : put(element, wanted);
+}
+
+/** Holds a transcript at the row it is at for as long as it is `held`, and then lets it go. */
+function useHeld(
+    scroller: RefObject<HTMLDivElement | null>,
+    held: boolean,
+    { kept, setAtEnd }: { kept: RefObject<Kept>; setAtEnd: (atEnd: boolean) => void },
+) {
+    useLayoutEffect(() => {
+        const element = scroller.current;
+        const list = element?.firstElementChild;
+        const { spot, held: stood } = kept.current;
+        if (!(element && list) || held === (stood !== undefined)) {
+            return;
+        }
+        kept.current =
+            stood === undefined ? hold(element, list, spot.following) : letGo(element, list, stood);
+        anchorFor(element, kept.current.spot);
+        setAtEnd(kept.current.spot.following);
+    }, [scroller, held, kept, setAtEnd]);
+}
+
+/** What the hook keeps as a transcript comes to be held, which was `following` or not. */
+function hold(element: HTMLElement, list: Element, following: boolean): Kept {
+    return {
+        spot: heldSpot(scrolledOf(element), rowAt(element, list)),
+        last: element.scrollTop,
+        held: { following, width: element.clientWidth, height: element.scrollHeight },
+    };
+}
+
+/** What the hook keeps once a transcript that was held is let go, following again or where it is. */
+function letGo(element: HTMLElement, list: Element, held: Held): Kept {
+    const at = { held, width: element.clientWidth };
+    const spot = letGoSpot(scrolledOf(element), rowAt(element, list), at);
+    const last = spot.following ? put(element, element.scrollHeight) : element.scrollTop;
+    return { spot, last };
 }
 
 /**

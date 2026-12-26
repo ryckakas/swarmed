@@ -110,6 +110,12 @@ window, where the view's script hears it through `swarmed.onData`. Nothing is fe
 and the view's policy is unchanged: the frame is handed the JSON the agent sent, and nothing
 else. Only views shown through `show_html` can be updated, not `html-view` blocks in a reply.
 
+On the phone screens a view stands in the conversation at one height, cut where it is higher, and so
+does an MCP app, which scrolls by itself. **Full screen** in its head lays it out over the
+conversation, by styles alone: its frame stays where it is in the page, since one that is moved
+loads its document again (`ui/src/components/fullView.ts`). An app is told of the room it has as
+that changes, and has no say in it. The full window has none of this.
+
 A changed HTML file's preview in the Changes tab is shown the same way: the file as it is in the
 worktree is handed over as a view and drawn in the same frame, under the same policy, never in
 the app's origin. Whatever the branch holds runs there as an agent's view would, and loads

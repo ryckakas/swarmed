@@ -84,7 +84,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
   their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. A link in a view opens only when you press Open.
+  paired alike. A link in a view opens only when you press Open. On a phone, a view or an app fills
+  the screen only when you press Full screen, and Swarmed's own line stays above it.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`

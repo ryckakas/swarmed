@@ -17,6 +17,11 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Use an agent's view over your phone's whole screen.** On the phone screens, a view an agent
+  shows and an MCP server's app now have **Full screen** at their top. Close it with the arrow or
+  Back, and it is in its place in the conversation again, with all you did in it still there. If the
+  agent needs you meanwhile, the line at the top says so. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **Start work from your phone's own screens.** The new tab **New** starts a task in a repository or
   a group, a chat, or another session in a task: write what it is to do and press one button. All
   that is chosen besides, such as the model, the permissions, the role and the branch, stands on one

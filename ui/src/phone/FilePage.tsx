@@ -3,9 +3,6 @@ import { useShallow } from "zustand/react/shallow";
 import type { FileDiff, Project, Session, Task } from "../api/types";
 import { useClosedByBack } from "../back";
 import { IgnoredNote, ReadingLines } from "../components/DiffRows";
-import { SafePresses } from "../components/SafePresses";
-import { StatusMark } from "../components/StatusMark";
-import { standing } from "../deciding";
 import { parseDiff, splitPath } from "../diff";
 import { groupNamed } from "../groups";
 import { commentsOn, type ReviewComment } from "../review";
@@ -14,6 +11,7 @@ import { type Source, sourceKey, useFilesVersion } from "../useChanges";
 import { useWords } from "../useWords";
 import { CommentPanel } from "./CommentPanel";
 import { FileLines, type Place } from "./FileLines";
+import { Needs } from "./Needs";
 import {
     commentOn,
     commentSaid,
@@ -96,41 +94,6 @@ function Head({ session, path, onClose }: { session: Session; path: string; onCl
             </div>
             <Needs session={session} onPress={onClose} />
         </header>
-    );
-}
-
-/**
- * How the session stands, and in its place, once it waits for the user, the way to what it asks:
- * that is docked right under the file. The room for the words is there all along, so that nothing
- * moves as they come, and they take no press in their first moment.
- */
-function Needs({ session, onPress }: { session: Session; onPress: () => void }) {
-    const words = useWords();
-    const said = words.status.waiting[0] ?? "Needs you";
-    const waits = standing(session) === "waiting";
-    return (
-        <div className="phone-file-needs">
-            <span className="phone-file-needs-room" aria-hidden="true">
-                {said}
-            </span>
-            {!waits && (
-                <StatusMark
-                    status={standing(session)}
-                    unread={session.unread}
-                    background={session.background}
-                />
-            )}
-            {/* There from the start, so that a screen reader tells what comes into it. */}
-            <div role="status">
-                {waits && (
-                    <SafePresses>
-                        <button type="button" className="phone-file-needs-button" onClick={onPress}>
-                            {said}
-                        </button>
-                    </SafePresses>
-                )}
-            </div>
-        </div>
     );
 }
 

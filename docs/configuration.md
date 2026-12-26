@@ -1905,6 +1905,11 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   session waits, a line above names it and leads straight to its conversation. Where the
   conversation says that the task's pull request merged, it offers to put the task away, and asks
   first.
+- **A view of the agent's, or an MCP server's app,** stands in the conversation at one height. Press
+  **Full screen** at its top to use it over the whole screen: what does not fit scrolls there. The
+  arrow at the top, or Back, puts it back where it was, with all you did in it still there. While it
+  is open the conversation stays where you left it, and what arrives counts as unread. When the
+  agent needs you, the end of the line at the top says so and leads there.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.

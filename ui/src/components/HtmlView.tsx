@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
     afterLoad,
@@ -14,6 +14,7 @@ import {
     nextFrameSize,
     requestedHeight,
     requestedLink,
+    type ScrollsMessage,
     type ViewTheme,
     viewDocument,
     viewHeading,
@@ -21,12 +22,16 @@ import {
 } from "../htmlview";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { type FullView, useFullView, VIEW_HEIGHT } from "./fullView";
 import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Spawning } from "./Spawning";
+import { useTouch } from "./touch";
+import { AskedOutside, FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
 
 /**
  * A view is as tall as its content, so it never scrolls inside the conversation. This only
- * stops one that keeps asking for more, such as content sized to the frame plus a margin.
+ * stops one that keeps asking for more, such as content sized to the frame plus a margin. On the
+ * phone screens its height only says whether it is cut (`fullView.ts`).
  */
 const MAX_HEIGHT = 12_000;
 
@@ -125,31 +130,40 @@ function postData(frame: HTMLIFrameElement | null, data: unknown, dataKey: numbe
     }
 }
 
+/** Tells a view whether it scrolls inside its frame, where it needs to be told (`Told`). */
+function postScrolls(frame: HTMLIFrameElement | null, scrolls: boolean | null) {
+    if (scrolls !== null) {
+        const message: ScrollsMessage = { swarmedViewScrolls: scrolls };
+        frame?.contentWindow?.postMessage(message, "*");
+    }
+}
+
 /** What the host tells the view shown, and when. */
 interface Told {
     shown: BuiltView | undefined;
     html: string;
     data: unknown;
     dataKey: number | null;
-    /** Whether the frame no longer follows the view's height. */
-    heldBack: boolean;
+    /**
+     * Whether it scrolls inside its frame. `null` where it needs no word: a view starts as one that
+     * does not.
+     */
+    scrolls: boolean | null;
 }
 
 /**
- * Tells the view shown what it needs as that changes: to scroll inside its frame once the frame
- * no longer follows it, the data as it is sent, and its height again when it took another's
- * place.
+ * Tells the view shown what it needs as that changes: whether to scroll inside its frame, the data
+ * as it is sent, and its height again when it took another's place.
  */
 function useTellView(frame: RefObject<HTMLIFrameElement | null>, told: Told) {
-    const { shown, html, data, dataKey, heldBack } = told;
+    const { shown, html, data, dataKey, scrolls } = told;
     const address = shown?.address;
-    // A view the frame no longer follows has to scroll inside it, or its end could not be
-    // reached; so does a newer document that takes its place, held back as it still is.
+    // Said again to a newer document that takes the place of the one shown.
     useEffect(() => {
-        if (heldBack && address !== undefined) {
-            frame.current?.contentWindow?.postMessage({ swarmedViewScrolls: true }, "*");
+        if (address !== undefined) {
+            postScrolls(frame.current, scrolls);
         }
-    }, [frame, heldBack, address]);
+    }, [frame, scrolls, address]);
 
     // Each update of the data is handed to the view shown as it comes, without loading it again
     // (`dataGoesToShown`); a frame is handed it as it loads.
@@ -213,7 +227,8 @@ interface ViewProps {
  * where its script redraws it; new HTML loads beside the frame shown and takes its place once
  * it has loaded, keeping its height until the new one says its own. In a window elsewhere it
  * loads from the Mac's port for agents' documents, sandboxed into an origin of its own there
- * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac.
+ * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac. On the phone
+ * screens it stands at one height, cut where it is higher, and can fill the screen (`fullView.ts`).
  */
 export function HtmlView(props: ViewProps) {
     if (onMacOnly("view_put")) {
@@ -246,15 +261,16 @@ function ViewHere(props: ViewProps) {
     const words = useWords();
     const holder = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLIFrameElement>(null);
+    const view = useFullView();
     const { frames, loaded } = useBuilt(holder, html);
     const [shown] = frames;
     const [source, setSource] = useState(false);
     const [folded, setFolded] = useState(false);
     const { size, asked, settle, resize } = useViewMessages(frame);
 
-    const heldBack = holdsBack(size, MAX_HEIGHT);
+    const scrolls = scrollsInside(size, view);
     const address = shown?.address;
-    useTellView(frame, { shown, html, data, dataKey, heldBack });
+    useTellView(frame, { shown, html, data, dataKey, scrolls });
 
     // Every document is handed the data as it loads; a newer one then takes the shown one's
     // place, sized anew from the height the view has.
@@ -262,16 +278,28 @@ function ViewHere(props: ViewProps) {
         postData(element, data, dataKey);
         if (built.address !== address) {
             resize();
-        } else if (heldBack) {
-            element.contentWindow?.postMessage({ swarmedViewScrolls: true }, "*");
+        } else {
+            postScrolls(element, scrolls);
         }
         loaded(built.address);
     };
 
     const heading = viewHeading(label, title, words.terms.agent);
+    const hidden = folded || source;
+    const fill = () => {
+        setFolded(false);
+        setSource(false);
+        view?.open();
+    };
 
     return (
-        <div className="html-view" ref={holder}>
+        <ViewBox
+            className="html-view"
+            holder={holder}
+            view={view}
+            name={heading}
+            more={!hidden && size.height > VIEW_HEIGHT}
+        >
             <div className="html-view-head">
                 <button
                     type="button"
@@ -284,6 +312,7 @@ function ViewHere(props: ViewProps) {
                     </svg>
                     <span className="html-view-name">{heading}</span>
                 </button>
+                {view && <FullScreen off={shown === undefined} onPress={fill} />}
                 <button
                     type="button"
                     className="changes-refresh"
@@ -303,8 +332,17 @@ function ViewHere(props: ViewProps) {
                     {source ? "Show the view" : "Show the source"}
                 </button>
             </div>
-            {!folded && <ViewNotes html={html} preview={preview} asked={asked} settle={settle} />}
+            {!folded && (
+                <ViewNotes html={html} preview={preview}>
+                    {asked !== null && (
+                        <AskedOutside moved={`${view?.full} ${asked}`}>
+                            <LinkAsked address={asked} settle={settle} />
+                        </AskedOutside>
+                    )}
+                </ViewNotes>
+            )}
             {!folded && source && <ViewSource html={html} data={data} dataKey={dataKey} />}
+            {view && !hidden && shown === undefined && <FrameAwaited />}
             {/* Kept while folded or while the source shows, so a view the user has worked in is as
                 they left it. A frame keeps its place in the list from loading to being shown: one
                 moved would load again. */}
@@ -315,13 +353,25 @@ function ViewHere(props: ViewProps) {
                     shown={built.address === address}
                     frame={frame}
                     title={heading}
-                    hidden={folded || source}
-                    height={size.height}
+                    hidden={hidden}
+                    height={view === null ? size.height : null}
                     onLoad={(element) => onLoad(built, element)}
                 />
             ))}
-        </div>
+        </ViewBox>
     );
+}
+
+/**
+ * Whether a view scrolls inside its frame, as it is told (`Told`). One that the frame no longer
+ * follows has to, or its end could not be reached. On the phone screens it does over the full screen
+ * alone: in the conversation it is cut, and a finger on it scrolls the conversation.
+ */
+function scrollsInside(size: FrameSize, view: FullView | null): boolean | null {
+    if (view !== null) {
+        return view.full;
+    }
+    return holdsBack(size, MAX_HEIGHT) || null;
 }
 
 /**
@@ -335,7 +385,8 @@ function ViewFrame(props: {
     title: string;
     /** Whether the view shown is folded away or its source shows instead. */
     hidden: boolean;
-    height: number;
+    /** How high it is, in pixels; `null` where the stylesheet says it, on the phone screens. */
+    height: number | null;
     onLoad: (element: HTMLIFrameElement) => void;
 }) {
     const { address, shown, frame, title, hidden, height, onLoad } = props;
@@ -350,23 +401,18 @@ function ViewFrame(props: {
             hidden={shown && hidden}
             aria-hidden={shown ? undefined : true}
             tabIndex={shown ? undefined : -1}
-            style={{ height }}
+            style={height === null ? undefined : { height }}
             onLoad={(event) => onLoad(event.currentTarget)}
         />
     );
 }
 
 /**
- * What a view asks for that it cannot have: files from the network, or a link opened. A
- * preview's page loads nothing at all, not even a file beside it.
+ * What a view asks for that it cannot have, files from the network, and then what it asks the user.
+ * A preview's page loads nothing at all, not even a file beside it.
  */
-function ViewNotes(props: {
-    html: string;
-    preview: boolean;
-    asked: string | null;
-    settle: () => void;
-}) {
-    const { html, preview, asked, settle } = props;
+function ViewNotes(props: { html: string; preview: boolean; children: ReactNode }) {
+    const { html, preview, children } = props;
     return (
         <>
             {preview && (linksOut(html) || needsNetwork(html)) && (
@@ -381,25 +427,39 @@ function ViewNotes(props: {
                     may be missing.
                 </p>
             )}
-            {asked !== null && (
-                <p className="html-view-note">
-                    This view asks to open <code>{asked}</code>{" "}
-                    <button
-                        type="button"
-                        className="changes-refresh"
-                        onClick={() => {
-                            api.openLink(asked).catch(useStore.getState().report);
-                            settle();
-                        }}
-                    >
-                        Open
-                    </button>{" "}
-                    <button type="button" className="changes-refresh" onClick={settle}>
-                        Dismiss
-                    </button>
-                </p>
-            )}
+            {children}
         </>
+    );
+}
+
+/**
+ * Asks the user whether to open the link at `address`, which the view wants opened. Under a finger
+ * its buttons are in a row of their own, which stays in view however long the address is.
+ */
+function LinkAsked({ address, settle }: { address: string; settle: () => void }) {
+    const touch = useTouch();
+    const choices = (
+        <>
+            <button
+                type="button"
+                className="changes-refresh"
+                onClick={() => {
+                    api.openLink(address).catch(useStore.getState().report);
+                    settle();
+                }}
+            >
+                Open
+            </button>{" "}
+            <button type="button" className="changes-refresh" onClick={settle}>
+                Dismiss
+            </button>
+        </>
+    );
+    return (
+        <p className="html-view-note">
+            This view asks to open <code>{address}</code>{" "}
+            {touch ? <span className="html-view-choices">{choices}</span> : choices}
+        </p>
     );
 }
 

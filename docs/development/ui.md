@@ -190,10 +190,18 @@ all there is, at any width.
   in a screen lifts anything over a sheet.
 - **A conversation keeps room for what it does not have yet**: the start of the message box for a
   plus.
+- **A frame is never moved, only styled** (`components/fullView.ts`): one that changes its place in
+  the page, or among its siblings, loads its document again, and what the user did in it is lost. A
+  view or an app fills the screen from its own row of the conversation. So nothing between
+  `.phone-conversation-under` and a view may hold what is `fixed` inside it, or cut what it paints:
+  no `transform`, `filter` or `contain` there.
+- **Only the user's press has a view or an app fill the screen**, never what its page sends, and the
+  head over it (`phone/ViewHead.tsx`) is in sight at every height, so that no page passes for the
+  app.
 - **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
   its session as read.
 - **An answer counts as read only where its conversation is in sight** (`readInPane` in `store.ts`):
-  one that comes while the changes or a file are shown in its place stays unread until the
+  one that comes while the changes, a file or a view are shown in its place stays unread until the
   conversation is back and the page is looked at. Whatever else comes to hide a conversation goes
   into `phoneShows`, or into that one condition.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than

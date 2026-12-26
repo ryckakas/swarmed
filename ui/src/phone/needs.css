@@ -1,0 +1,38 @@
+/*
+ * How a session stands, in the head of what lies over its conversation (Needs.tsx), and the words
+ * that take its place once it needs the user, whose room is there all along.
+ */
+
+.phone-needs {
+    --icon-zoom: 1.6;
+
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-height: 48px;
+    font-size: var(--text-sm);
+    font-weight: 650;
+}
+
+.phone-needs > * {
+    grid-area: 1 / 1;
+}
+
+.phone-needs-room {
+    padding-inline: var(--space-3);
+    visibility: hidden;
+}
+
+.phone-needs [role="status"] {
+    width: 100%;
+}
+
+.phone-needs-button {
+    width: 100%;
+    padding: 0;
+    border: 1px solid var(--pollen);
+    border-radius: 24px;
+    background: var(--pollen-wash);
+    color: var(--pollen);
+    font: inherit;
+}

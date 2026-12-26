@@ -9,7 +9,10 @@ import {
     GLIDE_MS,
     glided,
     type Hand,
+    type Held,
+    heldSpot,
     type Look,
+    letGoSpot,
     movedFrom,
     panned,
     placeFor,
@@ -121,6 +124,7 @@ describe("where the view goes when rows change size", () => {
             scrolled: { top, height: 50_000, view: 600 },
             last,
             user: false,
+            held: false,
             rowAtTop: () => tops.filter((row) => row.top <= top).pop() ?? null,
             rowTop: (key: number) => rows[key] ?? null,
             ...more,
@@ -218,6 +222,62 @@ describe("where the view goes when rows change size", () => {
         expect(placeFor(FOLLOWING, { ...ended, user: true })).toEqual({ spot: own, top: null });
         // A view at a row of its own that the browser moved stands where it was moved, as before.
         expect(placeFor(spot, ended)).toEqual({ spot: own, top: null });
+    });
+});
+
+describe("a transcript under what fills the screen", () => {
+    const view = 600;
+    const height = 5000;
+    const end = { top: height - view, height, view };
+    const row = { key: 20, top: 4380 };
+    const there: ScrollSpot = { following: false, key: 20, offset: 20 };
+    const held: Held = { following: true, width: 412, height };
+    const same = { held, width: 412 };
+
+    it("stands at the row it is at, at the end too, and so follows nothing", () => {
+        expect(heldSpot(end, row)).toEqual(there);
+        expect(heldSpot({ ...end, top: 4390 }, row)).toEqual({ ...there, offset: 10 });
+        // With no row to stand at, there is nothing to come back to but the end.
+        expect(heldSpot(end, null)).toEqual(FOLLOWING);
+    });
+
+    it("goes back to it from any move, which is never its reader's", () => {
+        const rows: Record<number, number> = { 7: 1000, 20: 4380 };
+        const look: Look = {
+            first: false,
+            // Turned on its side for a while, the phone left the list too short for where it was.
+            scrolled: { top: 1100, height: 5400, view },
+            last: 4400,
+            user: true,
+            held: true,
+            rowAtTop: () => ({ key: 7, top: 1000 }),
+            rowTop: (key) => rows[key] ?? null,
+        };
+        expect(placeFor(there, look)).toEqual({ spot: there, top: 4400 });
+        // What arrives below it moves nothing.
+        const grown = { ...look, scrolled: { top: 4400, height: 9000, view } };
+        expect(placeFor(there, grown)).toEqual({ spot: there, top: null });
+    });
+
+    it("follows again once it is let go at the end, where nothing came", () => {
+        expect(letGoSpot(end, row, same)).toEqual(FOLLOWING);
+        // Scrolled up before, by less than the follow distance, it still is.
+        const up = { ...end, top: end.top - 30 };
+        const left = { held: { ...held, following: false }, width: 412 };
+        expect(letGoSpot(up, row, left)).toEqual({ ...there, offset: -10 });
+    });
+
+    it("stays where it is where something came, however little", () => {
+        const line = { ...end, height: height + 24 };
+        expect(letGoSpot(line, row, same)).toEqual(there);
+    });
+
+    it("follows again over the keyboard, open for a moment more over its end", () => {
+        const keyboard = { ...end, view: 310 };
+        expect(letGoSpot(keyboard, row, same)).toEqual(FOLLOWING);
+        // Turned, it is laid out anew: as tall as before says nothing of what came.
+        expect(letGoSpot(keyboard, row, { held, width: 914 })).toEqual(there);
+        expect(letGoSpot({ ...keyboard, height: height + 24 }, row, same)).toEqual(there);
     });
 });
 

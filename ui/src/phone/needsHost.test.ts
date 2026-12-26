@@ -41,11 +41,12 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     ],
     "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
     "./FileLines.tsx": [2, "picks a line, or shows the newer diff, which is read already"],
-    "./FilePage.tsx": [2, "closes the file, to the list or to what the agent asks"],
+    "./FilePage.tsx": [1, "closes the file"],
     "./Folds.tsx": [2, "folds what is under a name, or what is put aside"],
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
+    "./Needs.tsx": [1, "closes what lies over the conversation, to what the agent asks"],
     "./New.tsx": [
         4,
         "chooses what to start, which is kept in here, or opens what was started. Start itself has one",
@@ -61,6 +62,7 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
     "./TaskList.tsx": [1, "goes to New for a task, which says itself what it can do"],
+    "./ViewHead.tsx": [1, "closes the view, or the app"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",

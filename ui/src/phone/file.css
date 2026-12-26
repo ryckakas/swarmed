@@ -62,41 +62,6 @@
     white-space: nowrap;
 }
 
-/* How the session stands, and the words that take its place, whose room is there all along. */
-.phone-file-needs {
-    --icon-zoom: 1.6;
-
-    flex: none;
-    display: grid;
-    place-items: center;
-    min-height: 48px;
-    font-size: var(--text-sm);
-    font-weight: 650;
-}
-
-.phone-file-needs > * {
-    grid-area: 1 / 1;
-}
-
-.phone-file-needs-room {
-    padding-inline: var(--space-3);
-    visibility: hidden;
-}
-
-.phone-file-needs [role="status"] {
-    width: 100%;
-}
-
-.phone-file-needs-button {
-    width: 100%;
-    padding: 0;
-    border: 1px solid var(--pollen);
-    border-radius: 24px;
-    background: var(--pollen-wash);
-    color: var(--pollen);
-    font: inherit;
-}
-
 /* The diff. */
 
 /* What lies over the end of the lines is laid out in it, beside the box that scrolls. */
@@ -365,7 +330,7 @@
         display: none;
     }
 
-    .phone-file[data-writing="true"] .phone-file-needs {
+    .phone-file[data-writing="true"] .phone-needs {
         grid-area: 1 / 2;
         margin-right: var(--space-1);
     }

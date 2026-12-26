@@ -4,11 +4,13 @@ import { api } from "../api";
 import type { AppShown } from "../api/types";
 import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
 import {
+    type AppRoom,
     type AppTheme,
     answer,
     consentKey,
     type Decision,
     decide,
+    displayMode,
     FIRST_APP_HEIGHT,
     failure,
     hostCapabilities,
@@ -20,14 +22,17 @@ import {
     REFUSED,
     type RpcId,
     readMessage,
+    roomContext,
     startNotifications,
     stillRunning,
     teardown,
 } from "../mcpApps";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
+import { useFullView } from "./fullView";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
+import { AskedOutside, FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
 const STILL_RUNNING_EVERY = 20_000;
@@ -49,12 +54,13 @@ function themeOf(element: HTMLElement): AppTheme {
     };
 }
 
-/** Where the app is drawn, as it is told. */
-function placementOf(element: HTMLElement, item: AppItem): Placement {
+/** Where the app is drawn, as it is told: in `element`, and on the phone screens in `room`. */
+function placementOf(element: HTMLElement, item: AppItem, room: AppRoom | null): Placement {
     return {
         toolUseId: item.toolUseId,
         tool: item.tool,
         width: element.clientWidth,
+        room,
         locale: navigator.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
@@ -76,8 +82,11 @@ interface Bridge {
     sessionId: number;
     holder: RefObject<HTMLDivElement | null>;
     post: (message: unknown) => void;
-    /** The app (again) asks to be set up: a frame that loaded anew is told everything again. */
-    starting: () => void;
+    /**
+     * The app (again) asks to be set up, and says which display modes it supports: a frame that
+     * loaded anew is told everything again. Returns its room on the phone screens.
+     */
+    starting: (modes: string[] | null) => AppRoom | null;
     ready: () => void;
     resize: (height: number) => void;
     ask: (asked: Asked) => boolean;
@@ -103,13 +112,15 @@ function callTool(bridge: Bridge, decision: Extract<Decision, { kind: "call" }>)
 }
 
 /** Answers the app's handshake with the host's context. */
-function initialize(bridge: Bridge, id: RpcId, version: string) {
+function initialize(bridge: Bridge, decision: Extract<Decision, { kind: "initialize" }>) {
+    const { id, version, modes } = decision;
+    const room = bridge.starting(modes);
     const element = bridge.holder.current;
     if (element === null) {
         return;
     }
     const capabilities = hostCapabilities(bridge.item.callable.length > 0);
-    const placement = placementOf(element, bridge.item);
+    const placement = placementOf(element, bridge.item, room);
     bridge.post(answer(id, initializeResult(version, themeOf(element), placement, capabilities)));
 }
 
@@ -118,8 +129,7 @@ function act(bridge: Bridge, decision: Decision) {
     const { post, item, sessionId } = bridge;
     switch (decision.kind) {
         case "initialize":
-            bridge.starting();
-            return initialize(bridge, decision.id, decision.version);
+            return initialize(bridge, decision);
         case "initialized":
             return bridge.ready();
         case "size":
@@ -162,29 +172,84 @@ interface Kept {
     ready: RefObject<boolean>;
     /** What it asked that waits for the user. */
     waiting: RefObject<Asked | null>;
+    /** Whether it fills the screen; `null` where no app can. */
+    full: RefObject<boolean | null>;
+    /** The display modes it says it supports; `null` if it names none. */
+    modes: RefObject<string[] | null>;
+    /** What it was last told of its room on the phone screens, as it was written. */
+    told: RefObject<string>;
 }
 
-/** The bridge for the app in `target`, which answers it and keeps what it needs in `kept`. */
+/** The room of the app in `frame` on the phone screens; `null` anywhere else. */
+function roomOf(frame: HTMLIFrameElement | null, { full, modes }: Kept): AppRoom | null {
+    if (frame === null || full.current === null) {
+        return null;
+    }
+    const mode = displayMode(full.current, modes.current);
+    return { mode, width: frame.clientWidth, height: frame.clientHeight };
+}
+
+/** Tells the app in `frame` its room, if it is ready to hear it and has another than it was told. */
+function tellRoom(frame: HTMLIFrameElement | null, kept: Kept) {
+    const room = roomOf(frame, kept);
+    // Folded away it has none, which says nothing of the room it has once it is back.
+    if (room === null || room.width === 0 || !kept.ready.current) {
+        return;
+    }
+    const context = roomContext(room);
+    const written = JSON.stringify(context);
+    if (written !== kept.told.current) {
+        kept.told.current = written;
+        const changed = notification("ui/notifications/host-context-changed", context);
+        frame?.contentWindow?.postMessage(changed, "*");
+    }
+}
+
+/**
+ * Tells an app on the phone screens its room each time that changes: as it fills the screen and as
+ * that is over, as the phone is turned, and as the on-screen keyboard comes and goes.
+ */
+function useRoomTold(frame: RefObject<HTMLIFrameElement | null>, kept: Kept, full: boolean | null) {
+    // biome-ignore lint/correctness/useExhaustiveDependencies: what is kept is the same for the app's life
+    useEffect(() => {
+        const element = frame.current;
+        if (full === null || element === null) {
+            return;
+        }
+        // Tells the size there is as it begins too, and so what `full` made of it.
+        const observer = new ResizeObserver(() => tellRoom(element, kept));
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [frame, full]);
+}
+
+/** The bridge for the app in `frame`, which answers it and keeps what it needs in `kept`. */
 function bridgeTo(
-    target: Window | null,
+    frame: HTMLIFrameElement | null,
     kept: Kept,
     shown: { holder: RefObject<HTMLDivElement | null>; sessionId: number },
     set: { size: (change: (now: FrameSize) => FrameSize) => void; asked: (one: Asked) => void },
 ): Bridge {
-    const post = (message: unknown) => target?.postMessage(message, "*");
+    const post = (message: unknown) => frame?.contentWindow?.postMessage(message, "*");
     const item = kept.item.current;
     return {
         item,
         sessionId: shown.sessionId,
         holder: shown.holder,
         post,
-        starting: () => {
+        starting: (modes) => {
             kept.ready.current = false;
+            kept.modes.current = modes;
+            const room = roomOf(frame, kept);
+            kept.told.current = room === null ? "" : JSON.stringify(roomContext(room));
+            return room;
         },
         ready: () => {
             if (!kept.ready.current) {
                 kept.ready.current = true;
                 startNotifications(item.input, item.result).forEach(post);
+                // It may have changed since the handshake.
+                tellRoom(frame, kept);
             }
         },
         resize: (height) =>
@@ -213,7 +278,8 @@ function useThemeTold(
         if (!kept.ready.current || element === null) {
             return;
         }
-        const context = hostContext(themeOf(element), placementOf(element, kept.item.current));
+        const placement = placementOf(element, kept.item.current, roomOf(frame.current, kept));
+        const context = hostContext(themeOf(element), placement);
         const changed = notification("ui/notifications/host-context-changed", context);
         frame.current?.contentWindow?.postMessage(changed, "*");
     }, [settings?.theme, settings?.text_scale, settings?.palette]);
@@ -222,19 +288,29 @@ function useThemeTold(
 /**
  * Listens to the app in `frame`, the only one whose messages are taken, and answers it. Once
  * it says it is ready it is told what its call was given and what came of it, and later any
- * change of the window's theme; before it goes, that it is going.
+ * change of the window's theme, and on the phone screens of its room; before it goes, that it is
+ * going. `full` says whether it fills the screen, `null` where no app can.
  */
 function useAppBridge(
     frame: RefObject<HTMLIFrameElement | null>,
     holder: RefObject<HTMLDivElement | null>,
     item: AppItem,
-    sessionId: number,
+    { sessionId, full }: { sessionId: number; full: boolean | null },
 ) {
     const [size, setSize] = useState<FrameSize>({ ...INITIAL_FRAME, height: FIRST_APP_HEIGHT });
     const [asked, setAsked] = useState<Asked | null>(null);
     const latest = useRef(item);
     latest.current = item;
-    const kept: Kept = { item: latest, ready: useRef(false), waiting: useRef<Asked | null>(null) };
+    const fills = useRef(full);
+    fills.current = full;
+    const kept: Kept = {
+        item: latest,
+        ready: useRef(false),
+        waiting: useRef<Asked | null>(null),
+        full: fills,
+        modes: useRef<string[] | null>(null),
+        told: useRef(""),
+    };
     const { ready } = kept;
     const { toolUseId } = item;
 
@@ -242,7 +318,7 @@ function useAppBridge(
     useEffect(() => {
         const target = frame.current?.contentWindow ?? null;
         const set = { size: setSize, asked: setAsked };
-        const bridge = bridgeTo(target, kept, { holder, sessionId }, set);
+        const bridge = bridgeTo(frame.current, kept, { holder, sessionId }, set);
         const onMessage = (event: MessageEvent) => {
             // Only this app's own frame is heard: no other app, view or page can speak for it.
             if (target === null || event.source !== target) {
@@ -250,7 +326,8 @@ function useAppBridge(
             }
             const incoming = readMessage(event.data);
             if (incoming !== null) {
-                act(bridge, decide(incoming, latest.current.callable));
+                const mode = displayMode(kept.full.current === true, kept.modes.current);
+                act(bridge, decide(incoming, { callable: latest.current.callable, mode }));
             }
         };
         window.addEventListener("message", onMessage);
@@ -262,6 +339,7 @@ function useAppBridge(
         };
     }, [frame, holder, sessionId, toolUseId]);
     useThemeTold(frame, holder, kept);
+    useRoomTold(frame, kept, full);
 
     const settle = (yes: boolean) => {
         const one = kept.waiting.current;
@@ -312,13 +390,19 @@ function AppFrame(props: {
     address: string;
     hidden: boolean;
     holder: RefObject<HTMLDivElement | null>;
+    /** Whether it fills the screen; `null` where no app can. */
+    full: boolean | null;
 }) {
-    const { item, sessionId, address, hidden, holder } = props;
+    const { item, sessionId, address, hidden, holder, full } = props;
     const frame = useRef<HTMLIFrameElement>(null);
-    const { size, asked, settle } = useAppBridge(frame, holder, item, sessionId);
+    const { size, asked, settle } = useAppBridge(frame, holder, item, { sessionId, full });
     return (
         <>
-            {!hidden && asked !== null && <AskedNote asked={asked} settle={settle} />}
+            {!hidden && asked !== null && (
+                <AskedOutside moved={`${full} ${asked.id}`}>
+                    <AskedNote asked={asked} settle={settle} />
+                </AskedOutside>
+            )}
             <iframe
                 ref={frame}
                 className="html-view-frame"
@@ -329,7 +413,8 @@ function AppFrame(props: {
                 referrerPolicy="no-referrer"
                 src={address}
                 hidden={hidden}
-                style={{ height: size.height }}
+                // On the phone screens the stylesheet says it.
+                style={full === null ? { height: size.height } : undefined}
             />
         </>
     );
@@ -421,7 +506,8 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * its server declared, and speaks to Swarmed only through the messages `mcpApps.ts` decides on.
  * One that reaches the network loads only once the user says so. In a window elsewhere it loads
  * from the Mac's port for agents' documents, an origin of its own there too (`http.ts`); one
- * whose Mac does not serve apps only says it shows on the Mac.
+ * whose Mac does not serve apps only says it shows on the Mac. On the phone screens it stands at one
+ * height, in which it scrolls by itself, and can fill the screen (`fullView.ts`).
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
     if (onMacOnly("app_put")) {
@@ -442,6 +528,7 @@ export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: numb
 
 /** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */
 function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
+    const view = useFullView();
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
     const [shown, setShown] = useState<(AppShown & { address: string }) | null>(null);
@@ -470,8 +557,14 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
                 state.appsAllowed.includes(consentKey(server, shown.reaches))),
     );
 
+    const name = `App from the ${server} server, sandboxed`;
+    const fill = () => {
+        setFolded(false);
+        view?.open();
+    };
+
     return (
-        <div className="html-view mcp-app" ref={holder}>
+        <ViewBox className="html-view mcp-app" holder={holder} view={view} name={name}>
             <div className="html-view-head">
                 <button
                     type="button"
@@ -482,13 +575,15 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
                     <svg className="fold-chevron" viewBox="0 0 10 10" aria-hidden="true">
                         <path d="M3.5 1.5 7 5 3.5 8.5" />
                     </svg>
-                    App from the {server} server, sandboxed
+                    {name}
                 </button>
+                {view && allowed && <FullScreen onPress={fill} />}
             </div>
             {!folded && <AppNotes item={item} shown={shown} />}
             {!folded && shown !== null && !allowed && (
                 <Consent server={server} reaches={shown.reaches} />
             )}
+            {view && !folded && document !== null && shown === null && <FrameAwaited />}
             {/* Kept while folded, so an app the user has worked in is as they left it. */}
             {shown !== null && allowed && (
                 <AppFrame
@@ -497,8 +592,9 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
                     address={shown.address}
                     hidden={folded}
                     holder={holder}
+                    full={view?.full ?? null}
                 />
             )}
-        </div>
+        </ViewBox>
     );
 }

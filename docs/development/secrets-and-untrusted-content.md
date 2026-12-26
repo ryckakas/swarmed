@@ -87,8 +87,9 @@ untrue updates it. These are the rules that keep the promises.
   a phone app through a door of its own (`phone/requests/view.rs` there), under its own policy
   (`views.rs`, `view_response` in the app crate). Tauri checks no
   capability for that scheme: never show agent HTML in the app's own origin, never loosen the
-  app's policy for it, never hand a frame the invoke key or the token. How views are shown is in
-  [HTML views](../architecture.md#html-views).
+  app's policy for it, never hand a frame the invoke key or the token. On the phone screens only the
+  user's press has one fill the screen, under a head of the app's own that is never hidden. How
+  views are shown is in [HTML views](../architecture.md#html-views).
 - **An MCP app is a third party's HTML** (`apps.rs`, `mcpApps.ts`): every rule of a view and
   more. What it may do is decided in `mcpApps.ts`; anything else is refused.
 - **What others wrote on GitHub is anyone's.** An issue is drawn only with `UntrustedMarkdown`,

@@ -55,6 +55,7 @@ import { activityWords, pickWord, uncapitalized, wordsFor } from "../wording";
 import { SentContexts } from "./AppContexts";
 import { CopyButton } from "./Copyable";
 import { FileChips } from "./FileChips";
+import { useUnderView } from "./fullView";
 import { GoOnButton } from "./GoOnButton";
 import { HtmlView } from "./HtmlView";
 import { ForkIcon } from "./IconButton";
@@ -125,9 +126,11 @@ export function Transcript(props: Props) {
     const sendsFrom = working && sendsToBackground ? sessionId : null;
     const scroller = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLDivElement>(null);
+    const held = useUnderView();
     // The latest message stays in view, unless the user scrolled up to read something; and a
-    // transcript opened again comes back to where it was left.
-    const { atEnd, toLatest, onScroll } = useScrollSpot(scroller, sessionId, place);
+    // transcript opened again comes back to where it was left. Under one of its views that fills
+    // the screen it stays where it is.
+    const { atEnd, toLatest, onScroll } = useScrollSpot(scroller, { sessionId, place, held });
 
     return (
         <div className="transcript-frame" ref={frame}>

@@ -272,6 +272,8 @@ export interface PhoneShows {
     left: Record<string, { top: number; left: number }>;
     /** Whose changes a group's task shows, one repository at a time; `null` for the first. */
     repository: string | null;
+    /** The view or the app that fills the screen, by its id (`fullView.ts`); `null` for none. */
+    view: string | null;
 }
 
 /** A changed file open on the phone screens, and the line of it picked for a comment. */
@@ -290,6 +292,7 @@ export const CONVERSATION_SHOWN: PhoneShows = {
     file: null,
     left: {},
     repository: null,
+    view: null,
 };
 
 interface State {
@@ -4986,13 +4989,14 @@ function readIfSeen(api: Api) {
 
 /**
  * Marks session `sessionId`, which is in a pane, read, unless its conversation is out of sight
- * there: the phone screens show what its task changed in the place of that, or a file over it
- * (`phoneShows`), and nobody has seen an answer then. It is read as the conversation is back.
+ * there: the phone screens show what its task changed in the place of that, or a file, a view or an
+ * app over it (`phoneShows`), and nobody has seen an answer then. It is read as the conversation is
+ * back.
  */
 function readInPane(api: Api, sessionId: number) {
     const { onePane, phoneShows, markRead } = useStore.getState();
-    const { tab, file } = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
-    if (!onePane || (tab === "talk" && file === null)) {
+    const { tab, file, view } = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
+    if (!onePane || (tab === "talk" && file === null && view === null)) {
         markRead(api, sessionId);
     }
 }

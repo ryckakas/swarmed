@@ -334,7 +334,7 @@ describe("a commented line", () => {
 
 describe("what the agent asks while a file is open", () => {
     const NEEDS = ">Needs you</button>";
-    const ROOM = 'class="phone-file-needs-room" aria-hidden="true">Needs you</span>';
+    const ROOM = 'class="phone-needs-room" aria-hidden="true">Needs you</span>';
 
     it("is said at the end of its head exactly while the session waits, in room always held", () => {
         const waits = page();
