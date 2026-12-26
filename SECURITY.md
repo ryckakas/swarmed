@@ -525,6 +525,8 @@ pairing, but never a paired phone from getting in.
 can:
 
 - read and search every conversation, of every repository and the chats;
+- read what each task and each turn of a session changed, as diffs, which can show a file git
+  ignores today;
 - send messages to any agent, queue them, and stop what an agent is doing;
 - start tasks, sessions and chats;
 - answer what agents ask: their questions, their plans, whether they may run a command or open a
