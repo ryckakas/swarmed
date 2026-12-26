@@ -125,10 +125,13 @@ function Words(props: {
     const words = useWords();
     const { text, images } = box.draft;
     // Put to those there by then: another session may be shown before it is read, and photos go on
-    // being added to this one.
+    // being added to this one. Its session may be gone too, and a draft would be left without one.
     const takeImages = usePastedImages(images, (all) => {
-        const pasted = all.filter((image) => !images.includes(image));
-        place.change({ images: withImages(place.read()?.images ?? [], pasted) });
+        const now = place.read();
+        if (now !== null) {
+            const pasted = all.filter((image) => !images.includes(image));
+            place.change({ images: withImages(now.images, pasted) });
+        }
     });
     useFitOnResize(input);
     // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes
