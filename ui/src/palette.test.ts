@@ -67,7 +67,7 @@ const EVERYTHING: HotkeysNow = {
     next: 4,
     offScreen: 5,
     waiting: true,
-    row: { session: true, pinnable: true, highlightable: true },
+    row: { session: true, pins: "session", highlightable: true },
     issuesOf: "storefront",
     pullsOf: "storefront",
     memoriesOf: "storefront",

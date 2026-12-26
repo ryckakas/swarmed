@@ -3361,10 +3361,45 @@ describe("the mock's remote access", () => {
         const api = createMockApi("?remote");
         expect(api.remote?.paired()).toBe(true);
         expect(api.remote?.offers("session_send")).toBe(true);
-        expect(api.remote?.offers("session_close")).toBe(false);
-        await expect(api.sessionClose(1, false)).rejects.toBe(ON_THE_MAC);
+        expect(api.remote?.offers("session_delete")).toBe(false);
+        await expect(api.sessionDelete(3)).rejects.toBe(ON_THE_MAC);
+        expect(api.remote?.offers("task_remove")).toBe(false);
+        const removing = api.taskRemove("storefront", "invoice-export", true);
+        await expect(removing).rejects.toBe(ON_THE_MAC);
+        expect((await sessionOf(api, 3))?.id).toBe(3);
         await expect(api.taskChanges("storefront", "fix-login-redirect")).rejects.toBe(ON_THE_MAC);
         expect((await api.overview()).length).toBeGreaterThan(0);
+    });
+
+    it("tidies under ?remote what can be brought back: a session, and its task", async () => {
+        const api = createMockApi("?remote");
+        const taskNamed = async (name: string) =>
+            (await api.overview())
+                .flatMap((project) => project.tasks)
+                .find((task) => task.name === name);
+        await api.sessionRename(3, "The VAT column");
+        await api.sessionPin(3, true);
+        const until = Math.floor(Date.now() / 1000) + 3600;
+        await api.sessionSnooze(3, until);
+        expect(await sessionOf(api, 3)).toMatchObject({
+            title: "The VAT column",
+            pinned: true,
+            snoozed_until: until,
+        });
+        await api.sessionSnooze(3, null);
+        await api.sessionPin(3, false);
+        expect(await sessionOf(api, 3)).toMatchObject({ pinned: false, snoozed_until: null });
+        expect(await api.sessionClose(3, false)).toEqual([3]);
+        expect(await sessionOf(api, 3)).toBeUndefined();
+        await api.sessionReopen(3);
+        expect((await sessionOf(api, 3))?.title).toBe("The VAT column");
+
+        const elsewhere = await api.taskDescendantsElsewhere("bonsai-lint", "rule-engine");
+        expect(elsewhere.map((one) => one.session.id)).toEqual([13]);
+        expect(await api.taskDone("bonsai-lint", "rule-engine", false)).toEqual([]);
+        expect((await taskNamed("rule-engine"))?.done_at).not.toBeNull();
+        await api.taskUndone("bonsai-lint", "rule-engine");
+        expect((await taskNamed("rule-engine"))?.done_at).toBeNull();
     });
 
     it("shows agents' views, apps and images under ?remote, and takes pasted images", async () => {
@@ -3445,14 +3480,16 @@ describe("the mock's remote access", () => {
         expect(api.remote?.paired()).toBe(true);
         expect([...SERVED, ...SHELL].filter((command) => !api.remote?.offers(command))).toEqual([]);
         expect((await api.settings()).remote_shell).toBe(true);
-        // What stays on the Mac all the same: Homebrew, its screen, Settings and the task panel.
+        // What stays on the Mac all the same: Homebrew, its screen, Settings, what cannot be
+        // undone, and the task panel.
         for (const command of [
             "browser_install",
             "browser_raise",
             "browser_sites",
             "device_choices",
             "terminal_config_save",
-            "session_close",
+            "session_delete",
+            "task_remove",
             "task_changes",
         ]) {
             expect(api.remote?.offers(command)).toBe(false);

@@ -523,6 +523,9 @@ describe("a pin on a group's task or one of its members", () => {
         memberIn(projects, task, "storefront").pinned = true;
         const kept = "Its task in storefront is pinned: unpin it first";
         expect(kinKept(projects, task, words)).toBe(kept);
+        expect(kinKept(projects, task, words, false)).toBe(
+            "Its task in storefront is pinned: unpin it in Swarmed on the Mac",
+        );
         expect(removingKept(projects, "shop", "checkout")).toBe(kept);
         // The member's × asks about the group's task, which the same pin keeps.
         expect(removingKept(projects, "storefront", "checkout")).toBe(kept);
@@ -535,9 +538,10 @@ describe("a pin on a group's task or one of its members", () => {
         const { projects, task } = withGroup();
         const pinned = { id: 77, pinned: true, title: "Checksums" } as Session;
         memberIn(projects, task, "fsum").sessions = [pinned];
-        expect(kinKept(projects, task, words)).toBe(
-            "The session “Checksums” of its task in fsum is pinned: unpin it first",
-        );
+        const kept = "The session “Checksums” of its task in fsum is pinned: unpin it first";
+        expect(kinKept(projects, task, words)).toBe(kept);
+        // A session's pin can be taken off in a window elsewhere too.
+        expect(kinKept(projects, task, words, false)).toBe(kept);
         expect(removingKept(projects, "shop", null)).toBe(
             "The session “Checksums” of the task in fsum of its task checkout is pinned: unpin it first",
         );

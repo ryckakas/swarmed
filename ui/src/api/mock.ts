@@ -617,9 +617,11 @@ import type {
 //   (`remote_shell`) are off, their switch below it turned on and off; while remote access is
 //   off it can be turned off but not on, greyed out and saying why under the pointer.
 //   `?remote` in the address makes the window one in a browser elsewhere, paired: agents'
-//   views, MCP apps and images show as on the Mac and an image can be pasted, but what the Mac
-//   does not serve over the network shows as on the Mac (terminals, Claude Code's screens,
-//   helpers' terminals, the browser and device panes, the task panel's tabs, Settings), and an
+//   views, MCP apps and images show as on the Mac and an image can be pasted, sessions are
+//   snoozed, pinned, renamed, closed and reopened, and tasks put away and brought back, from the
+//   task panel too, but what the Mac does not serve over the network shows as on the Mac
+//   (terminals, Claude Code's screens, helpers' terminals, the browser and device panes, the rest
+//   of the task panel, Settings, deleting a session and removing a task), and an
 //   entry to it is inert, saying so under the pointer, as Open in browser on a view and Open on
 //   an image are. `?remote=shell` is that window with terminals and the task's
 //   browser served: the session's terminal, Claude Code's screens, a helper's terminal (`helper`)

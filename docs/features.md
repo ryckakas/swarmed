@@ -462,6 +462,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
+- **Tidy up from there too.** In the full window, snooze, pin, rename, close and reopen a session,
+  and put a finished task away or bring it back. Deleting a session and removing a task, which
+  cannot be undone, stay on the Mac. See
+  [What a paired device can do](configuration.md#what-a-paired-device-can-do).
 - **Screens made for a phone.** On a narrow screen a paired browser opens on what waits for you, in
   place of the window: a card for each session that asks for something, where you allow, refuse or
   answer it without opening the conversation, then what stopped with an error and the replies you
@@ -489,11 +493,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   and its Android emulator to paired browsers as well: a paired device then types into a shell
   as you. Off until you turn it on, and taken back within a few seconds once you turn it off.
   See [Terminals and the task's browser](configuration.md#terminals-and-the-tasks-browser).
-- **What stays on the Mac says so.** The task panel and Settings, and terminals, Claude Code's
-  screens, the task's browser and devices while their switch is off, say in their place, at
-  their size, that they are in Swarmed on the Mac, and a button that needs the Mac, such as
-  opening a view or an image there, is greyed out and says "Only on the Mac itself" under the
-  pointer.
+- **What stays on the Mac says so.** The task panel's files, changes and pull request, Settings,
+  and terminals, Claude Code's screens, the task's browser and devices while their switch is off,
+  say in their place, at their size, that they are in Swarmed on the Mac, and a button that needs
+  the Mac, such as opening a view or an image there, is greyed out and says "Only on the Mac
+  itself" under the pointer.
 - **Off until you turn it on.** Agents cannot turn it on, change it, serve terminals and the
   task's browser or pair a device, not even as a proposal.
 

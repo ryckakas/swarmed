@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { rowInHandNow } from "./actions";
+import { createMockApi, sampleProjects } from "./api/mock";
 import { HOTKEYS, type HotkeyId } from "./hotkeys";
 import {
     doesSomethingNow,
@@ -8,6 +10,8 @@ import {
     readOnce,
     TEXT_RANGE,
 } from "./hotkeysNow";
+import type { OrderTarget } from "./ordering";
+import { useStore } from "./store";
 
 /** A window with nothing on screen, nothing to step to and nothing in hand. */
 const EMPTY: HotkeysNow = {
@@ -40,7 +44,7 @@ const does = (id: HotkeyId, change: Partial<HotkeysNow> = {}, from = EMPTY) =>
 
 describe("doesSomethingNow", () => {
     it("leaves to the Mac, in a window elsewhere, what that window is not served", () => {
-        const row = { session: true, pinnable: true, highlightable: true };
+        const row = { session: true, pins: "session", highlightable: true } as const;
         const elsewhere = (command: string) => command === "session_send";
         expect(does("pin", { row })).toBe(true);
         expect(does("pin", { row, serves: elsewhere })).toBe(false);
@@ -49,6 +53,26 @@ describe("doesSomethingNow", () => {
         // What only changes the window, or what it is served, it does all the same.
         expect(does("new-task", { serves: elsewhere })).toBe(true);
         expect(does("toggle-panel", { serves: elsewhere })).toBe(true);
+    });
+
+    it("pins in a paired window only the rows whose pin it is served: a session's", () => {
+        useStore.setState({ projects: sampleProjects() });
+        const { remote } = createMockApi("?remote");
+        const serves = (command: string) => remote?.offers(command) === true;
+        /** The pin shortcut with the keyboard on the row of `target` in the sidebar. */
+        const pinning = (target: OrderTarget, change: Partial<HotkeysNow> = {}) => {
+            const row = { getAttribute: () => JSON.stringify(target) };
+            const closest = (asked: string) => (asked.includes("[data-order]") ? row : null);
+            vi.stubGlobal("document", { activeElement: { closest } });
+            return does("pin", { row: rowInHandNow(), ...change });
+        };
+        const repository = { kind: "project", project: "storefront" } as const;
+        const task = { kind: "task", project: "storefront", task: "invoice-export" } as const;
+        const session = { kind: "session", id: 3 } as const;
+        expect([repository, task, session].map((row) => pinning(row))).toEqual([true, true, true]);
+        const paired = [repository, task, session].map((row) => pinning(row, { serves }));
+        expect(paired).toEqual([false, false, true]);
+        vi.unstubAllGlobals();
     });
 
     it("always holds for shortcuts whose action has no guard", () => {
@@ -136,9 +160,9 @@ describe("doesSomethingNow", () => {
     });
 
     it("moves, pins, highlights and snoozes only the row in hand that allows it", () => {
-        const repository = { session: false, pinnable: true, highlightable: false };
-        const cloud = { session: false, pinnable: false, highlightable: false };
-        const session = { session: true, pinnable: true, highlightable: true };
+        const repository = { session: false, pins: "project", highlightable: false } as const;
+        const cloud = { session: false, pins: null, highlightable: false };
+        const session = { session: true, pins: "session", highlightable: true } as const;
         for (const id of ["move-up", "move-down", "pin", "highlight", "snooze"] as const) {
             expect(does(id), id).toBe(false);
         }
@@ -210,7 +234,7 @@ describe("doesSomethingNow", () => {
             next: 4,
             offScreen: 9,
             waiting: true,
-            row: { session: true, pinnable: true, highlightable: true },
+            row: { session: true, pins: "session", highlightable: true },
             issuesOf: "storefront",
             pullsOf: "storefront",
             memoriesOf: "storefront",

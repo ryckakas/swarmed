@@ -264,6 +264,15 @@ session and those its tools returned; and pastes images into a message, up to 8 
 kept on the Mac in the session's folder as the window keeps them. Treat a paired device as you
 would the Mac's unlocked screen.
 
+It can also tidy: snooze, pin, rename, close and reopen a session, and put a task away and bring it
+back. Closing a session stops its agent, and drops the messages still waiting in its queue; putting
+a task away stops its agents, its stack, its browser and its devices. What was under way does not go
+on by itself once either is back, and an interactive helper cannot be reopened. The conversations,
+the worktree and the branch stay. **But a task put away can go later by itself:** if you have done
+tasks removed after some days (`put_away_remove_days`, off by default), one put away from a paired
+device is removed then like any other, its uncommitted changes with it, unless it is brought back
+before.
+
 **Terminals and the task's browser** (Settings → Remote access, a second switch kept as
 `remote_shell` in `settings.toml`, off by default, and counting only while remote access is on)
 add what is a shell or a screen of this Mac. With it on, a paired device, and so a stolen token,
@@ -285,18 +294,20 @@ server declared. The server hands the browser a random 128-bit id for each docum
 window's, which for a view is a hash of its content; it keeps which device it handed each id to
 in memory only, and forgets it when it stops or once 200 newer ones came.
 
-**What it cannot do.** Nothing that is the Mac's screen or only yours is served: opening a view or
-an image on the Mac, installing a browser for the tasks or bringing a task's Chrome window
-forward, the task panel's files, changes and background, a worktree's images, changing Settings
-(the sites agents may open and the devices the tasks are given among them), API keys, repository
-secrets, sign-ins, MCP servers, notes, and pairing or revoking devices; nor, while
-`remote_shell` is off, terminals, Claude Code's screens, helpers' terminals, the task's browser
-and its devices, whose commands are refused and whose output and pictures are not sent. What
-would carry some of it is blanked on its way out: Claude Code's screens, while `remote_shell` is
-off, reach it by their command and title alone, in a conversation and as they are shown, and a
-repository's environments, always, with their variables' names alone, every value empty. Each
-command the window calls is classified as served, served only while `remote_shell` is on, or
-not, and a test fails for one in none of these or in more than one.
+**What it cannot do.** Deleting a session with its conversation and removing a task with its
+worktree cannot be undone, and are never served, whichever way `remote_shell` is. (With that on, it
+has a shell, which can delete what you can.) Neither is anything that is the Mac's screen or only
+yours: opening a view or an image on the Mac, installing a browser for the tasks or bringing a
+task's Chrome window forward, the task panel's files, changes, pull request and background, a
+worktree's images, changing Settings (the sites agents may open and the devices the tasks are given
+among them), API keys, repository secrets, sign-ins, MCP servers, notes, and pairing or revoking
+devices; nor, while `remote_shell` is off, terminals, Claude Code's screens, helpers' terminals,
+the task's browser and its devices, whose commands are refused and whose output and pictures are
+not sent. What would carry some of it is blanked on its way out: Claude Code's screens, while
+`remote_shell` is off, reach it by their command and title alone, in a conversation and as they are
+shown, and a repository's environments, always, with their variables' names alone, every value
+empty. Each command the window calls is classified as served, served only while `remote_shell` is
+on, or not, and a test fails for one in none of these or in more than one.
 
 **What went to an agent is the conversation's.** What you ran in a session's terminal since its
 agent's last turn goes to the agent with your next message, and the conversation shows it from
