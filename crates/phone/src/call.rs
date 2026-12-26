@@ -1,0 +1,338 @@
+//! One call to a host, as reaching it and pairing with it both make it: the endpoint, the
+//! connection, the host's first word, and the app's answer.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use iroh::endpoint::{
+    ConnectError, ConnectingError, Connection, ConnectionError, ReadError, ReadExactError,
+    RecvStream, SendStream, TransportErrorCode,
+};
+use iroh::{Endpoint, RelayUrl};
+use swarmed_protocol::{
+    ALPN, Answer, CloseCode, Hello, Numbers, Older, PairingWord, SPOKEN, Welcome, frame, older,
+};
+use tokio::sync::Mutex;
+use tokio::time::timeout;
+
+use crate::earlier::Earlier;
+use crate::host::Host;
+use crate::key::PhoneKey;
+use crate::link::{self, Link};
+use crate::phone::{ReachError, Side, Unreached};
+
+/// How long each step may take.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// Opening the endpoint and connecting. A phone may first have to wake its radio, and a host
+    /// that sleeps shows only by this.
+    pub(crate) connect: Duration,
+    /// A word of the host's that needs nobody's yes.
+    pub(crate) word: Duration,
+    /// What the phone says, and the end of a connection.
+    pub(crate) farewell: Duration,
+    /// The yes of the host's user, connections made again included. The host gives them five
+    /// minutes and says when those are over, so this is longer.
+    pub(crate) yes: Duration,
+    /// Before a connection lost while waiting for the yes is made again.
+    pub(crate) pause: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(15),
+            word: Duration::from_secs(10),
+            farewell: Duration::from_secs(2),
+            yes: Duration::from_secs(5 * 60 + 30),
+            pause: Duration::from_secs(1),
+        }
+    }
+}
+
+/// Who calls: one key, with the one endpoint it has.
+pub(crate) struct Caller {
+    key: PhoneKey,
+    version: String,
+    pub(crate) limits: Limits,
+    opened: Mutex<Option<Opened>>,
+    /// What the last call opened. Locked for as long as a call lasts, so that there is one at a
+    /// time; [`Caller::close`] does not take it, and so waits for no call.
+    pub(crate) earlier: Mutex<Option<Earlier>>,
+    /// Goes up with everything the app asks for ([`Caller::next_turn`]).
+    turn: AtomicU64,
+}
+
+/// The endpoint while it is open, and the relays it was told of.
+struct Opened {
+    endpoint: Endpoint,
+    relays: Vec<RelayUrl>,
+}
+
+/// A connection on which the host has said its first word, with the stream it said it on.
+pub(crate) struct Call {
+    pub(crate) connection: Connection,
+    to_host: SendStream,
+    from_host: RecvStream,
+}
+
+impl Caller {
+    pub(crate) fn new(key: PhoneKey, version: String, limits: Limits) -> Self {
+        Self {
+            key,
+            version,
+            limits,
+            opened: Mutex::new(None),
+            earlier: Mutex::new(None),
+            turn: AtomicU64::new(0),
+        }
+    }
+
+    /// Another caller of the same app, with an endpoint of its own.
+    pub(crate) fn with_key(&self, key: PhoneKey) -> Self {
+        Self::new(key, self.version.clone(), self.limits)
+    }
+
+    pub(crate) const fn key(&self) -> &PhoneKey {
+        &self.key
+    }
+
+    pub(crate) fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// Begins something the app asked for, and gives the number it goes by. What goes on by itself,
+    /// as the wait for a yes does, ends once this is no longer [`Caller::turn`]: it would otherwise
+    /// cut off what the app asked for since, or open again what it closed.
+    pub(crate) fn next_turn(&self) -> u64 {
+        self.turn.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    pub(crate) fn turn(&self) -> u64 {
+        self.turn.load(Ordering::Relaxed)
+    }
+
+    /// Calls `host` and hears its first word. What the call before opened ends first.
+    pub(crate) async fn call(
+        &self,
+        earlier: &mut Option<Earlier>,
+        host: &Host,
+    ) -> Result<(Call, Hello), ReachError> {
+        if let Some(earlier) = earlier.as_mut() {
+            earlier.end(self.limits.farewell).await;
+        }
+        let connection = self.connect(host).await?;
+        // Before the host's word: this call may be dropped while it waits for that.
+        *earlier = Some(Earlier::of(&connection));
+        self.first_word(connection).await
+    }
+
+    /// Closes the endpoint, and with it every connection.
+    pub(crate) async fn close(&self) {
+        let opened = self.opened.lock().await.take();
+        if let Some(opened) = opened {
+            // What is still under way after this ends by itself, on the host's side too.
+            let _closed = timeout(self.limits.farewell, opened.endpoint.close()).await;
+        }
+    }
+
+    async fn connect(&self, host: &Host) -> Result<Connection, ReachError> {
+        let connecting = async {
+            let endpoint = self
+                .endpoint(host.relays())
+                .await
+                .ok_or(ReachError::NotReached(Unreached::Phone))?;
+            endpoint
+                .connect(host.address(), ALPN)
+                .await
+                .map_err(|error| refused(connection_error(&error), Unreached::NoAnswer))
+        };
+        timeout(self.limits.connect, connecting)
+            .await
+            .unwrap_or(Err(ReachError::NotReached(Unreached::NoAnswer)))
+    }
+
+    /// The endpoint, opened if it is not, with exactly `relays`.
+    async fn endpoint(&self, relays: &[RelayUrl]) -> Option<Endpoint> {
+        let mut opened = self.opened.lock().await;
+        if let Some(opened) = opened.as_mut() {
+            opened.use_relays(relays).await;
+            return Some(opened.endpoint.clone());
+        }
+        // On the heap: it is by far the largest part of a call, and seldom needed. Every future
+        // that calls a host would hold the room for it otherwise.
+        let endpoint = Box::pin(crate::endpoint::open(&self.key, relays)).await?;
+        *opened = Some(Opened {
+            endpoint: endpoint.clone(),
+            relays: relays.to_vec(),
+        });
+        Some(endpoint)
+    }
+
+    /// The host's hello, with the way to answer it.
+    async fn first_word(&self, connection: Connection) -> Result<(Call, Hello), ReachError> {
+        let heard = async {
+            let (to_host, mut from_host) = connection.accept_bi().await?;
+            let hello = body(&mut from_host).await?;
+            Ok((to_host, from_host, hello))
+        };
+        let (to_host, from_host, hello) = self.in_time(heard).await?;
+        let call = Call {
+            connection,
+            to_host,
+            from_host,
+        };
+        Ok((
+            call,
+            hello.map_or(Hello::TryAgain, |body| Hello::read(&body)),
+        ))
+    }
+
+    /// The word a host says next to a phone that pairs, one that needs nobody's yes.
+    pub(crate) async fn word(&self, call: &mut Call) -> Result<PairingWord, ReachError> {
+        self.in_time(call.word()).await
+    }
+
+    /// What was `heard`, or how far the phone came if that is nothing or takes too long.
+    async fn in_time<T>(
+        &self,
+        heard: impl Future<Output = Result<T, ReadError>>,
+    ) -> Result<T, ReachError> {
+        match timeout(self.limits.word, heard).await {
+            Ok(Ok(heard)) => Ok(heard),
+            Ok(Err(ReadError::ConnectionLost(error))) => {
+                Err(refused(Some(&error), Unreached::Silent))
+            }
+            Ok(Err(_)) => Err(ReachError::TryAgain),
+            Err(_) => Err(ReachError::NotReached(Unreached::Silent)),
+        }
+    }
+
+    /// Writes `frame` to the host.
+    pub(crate) async fn say(&self, call: &mut Call, frame: &[u8]) -> Result<(), ReachError> {
+        let said = timeout(self.limits.farewell, call.to_host.write_all(frame)).await;
+        if matches!(said, Ok(Ok(()))) {
+            return Ok(());
+        }
+        let error = call.connection.close_reason();
+        Err(refused(error.as_ref(), Unreached::Silent))
+    }
+
+    /// Answers a host that speaks `numbers`, and gives the one the two go by. The host hears the
+    /// app's version even when nothing fits, so that it can say which phone app to update.
+    pub(crate) async fn agree(&self, call: &mut Call, numbers: Numbers) -> Result<u32, ReachError> {
+        let answer = Answer::to(&numbers.speaks, self.version.as_str());
+        // An app whose version is longer than a message may be says nothing of itself.
+        let frame = answer.framed().map_err(|_| ReachError::TryAgain)?;
+        self.say(call, &frame).await?;
+        if let Some(number) = answer.picked {
+            return Ok(number);
+        }
+        // The host closes once it has read the answer: closing first could lose it.
+        let _closed = timeout(self.limits.farewell, call.connection.closed()).await;
+        link::close(&call.connection, CloseCode::VersionsDoNotFit);
+        Err(ReachError::VersionsDoNotFit {
+            older: match older(SPOKEN, &numbers.speaks) {
+                Older::Ours => Side::App,
+                Older::Theirs => Side::Host,
+            },
+            host_version: numbers.version,
+        })
+    }
+
+    /// Answers a host that said `welcome`, and keeps the connection.
+    pub(crate) async fn welcomed(
+        &self,
+        mut call: Call,
+        welcome: Welcome,
+    ) -> Result<Link, ReachError> {
+        let numbers = Numbers {
+            version: welcome.version.clone(),
+            speaks: welcome.speaks.clone(),
+        };
+        let number = self.agree(&mut call, numbers).await?;
+        call.all_said();
+        Ok(Link::new(call.connection, welcome, number))
+    }
+}
+
+impl Call {
+    /// Tells the host that the phone says no more.
+    pub(crate) fn all_said(&mut self) {
+        // An error says that the stream has ended already.
+        let _ended = self.to_host.finish();
+    }
+
+    /// The word a host says next to a phone that pairs, however long it takes. One that is too
+    /// long or cut short is "try again".
+    pub(crate) async fn word(&mut self) -> Result<PairingWord, ReadError> {
+        let body = body(&mut self.from_host).await?;
+        Ok(body.map_or(PairingWord::TryAgain, |body| PairingWord::read(&body)))
+    }
+}
+
+impl Opened {
+    /// Tells the endpoint of the relays that came, and to leave those that went.
+    async fn use_relays(&mut self, relays: &[RelayUrl]) {
+        for relay in relays.iter().filter(|relay| !self.relays.contains(relay)) {
+            let config = Arc::new(relay.clone().into());
+            self.endpoint.insert_relay(relay.clone(), config).await;
+        }
+        for relay in self.relays.iter().filter(|relay| !relays.contains(relay)) {
+            self.endpoint.remove_relay(relay).await;
+        }
+        self.relays = relays.to_vec();
+    }
+}
+
+/// The body of the message the host writes next, or none for one that is too long or cut short.
+async fn body(from_host: &mut RecvStream) -> Result<Option<Vec<u8>>, ReadError> {
+    let mut prefix = [0; frame::PREFIX];
+    if !filled(from_host, &mut prefix).await? {
+        return Ok(None);
+    }
+    let Ok(length) = frame::body_length(prefix, frame::FIRST_MESSAGE) else {
+        return Ok(None);
+    };
+    let mut body = vec![0; length];
+    Ok(filled(from_host, &mut body).await?.then_some(body))
+}
+
+/// Fills `room` from the stream, or says that the stream ended first.
+async fn filled(from_host: &mut RecvStream, room: &mut [u8]) -> Result<bool, ReadError> {
+    match from_host.read_exact(room).await {
+        Ok(()) => Ok(true),
+        Err(ReadExactError::FinishedEarly(_)) => Ok(false),
+        Err(ReadExactError::ReadError(error)) => Err(error),
+    }
+}
+
+/// What a connection that ended before the host's word was read says: the host's code if it closed
+/// it, that it was refused before it began, or that the phone came as far as `unreached`.
+fn refused(error: Option<&ConnectionError>, unreached: Unreached) -> ReachError {
+    match error {
+        Some(error @ ConnectionError::ApplicationClosed(_)) => match link::closed_with(error) {
+            Some(CloseCode::NotPaired) => ReachError::NotPaired,
+            _ => ReachError::TryAgain,
+        },
+        Some(ConnectionError::ConnectionClosed(close))
+            if close.error_code == TransportErrorCode::CONNECTION_REFUSED =>
+        {
+            ReachError::NotReached(Unreached::Refused)
+        }
+        _ => ReachError::NotReached(unreached),
+    }
+}
+
+/// How the connection under `error` ended, if there was one.
+fn connection_error(error: &ConnectError) -> Option<&ConnectionError> {
+    match error {
+        ConnectError::Connection { source, .. }
+        | ConnectError::Connecting {
+            source: ConnectingError::ConnectionError { source, .. },
+            ..
+        } => Some(source),
+        _ => None,
+    }
+}

@@ -168,3 +168,15 @@ Without it `cargo test -p swarmed-phone` runs none of them, and passes. The comm
 ```sh
 cargo test -p swarmed-phone --features loopback
 ```
+
+To see a pairing of the phone app over the relays it really uses, there is a test program that does
+the phone's part. It asks for the text under the QR code that `swarmed device pair --app` shows:
+
+```sh
+cargo run -p swarmed-phone --example pair
+```
+
+Both are for a person, against their own Swarmed: an agent runs neither. Leave out `--all-features`:
+with `loopback` on, the program takes a code's relays only if they are on this computer. It is
+called "Test program for pairing" in the question and in the list of devices. Its key is written
+nowhere, so all that is left to do afterwards is to revoke it, with `swarmed device revoke ID`.

@@ -5,16 +5,24 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{Value, json};
-use swarmed_protocol::{Answer, Hello, SPOKEN, Welcome};
+use swarmed_protocol::{
+    Answer, Claim, Hello, Numbers, PairingCode, PairingWord, SPOKEN, Welcome, frame,
+};
 
 /// The made-up fingerprint of the recorded welcome's UI.
 const FINGERPRINT: &str = "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f";
 
-/// What an example says, by the side that reads it.
+/// What an example says, by who says it and when.
 #[derive(Debug, PartialEq)]
 enum Said {
     ByHost(Hello),
     ByPhone(Answer),
+    /// By the host's QR code, which no connection carries.
+    ByCode(PairingCode),
+    /// By a phone that pairs.
+    Claimed(Claim),
+    /// By the host to a phone that pairs.
+    Word(PairingWord),
 }
 
 /// The name of every example of protocol number 1, with what it must read as.
@@ -33,14 +41,54 @@ fn expected() -> BTreeMap<&'static str, Said> {
             picked,
         })
     };
+    let number = PairingWord::Number {
+        number: "4821".into(),
+        host: "Studio".into(),
+    };
+    let pair = Numbers {
+        version: "0.4.41".into(),
+        speaks: vec![1],
+    };
+    let word = Said::Word;
     BTreeMap::from([
+        ("host-code.json", Said::ByCode(code())),
         ("host-not-paired.json", Said::ByHost(Hello::NotPaired)),
+        ("host-pair.json", Said::ByHost(Hello::Pair(pair))),
+        ("host-pairing-call-again.json", word(PairingWord::CallAgain)),
+        ("host-pairing-ended.json", word(PairingWord::Ended)),
+        ("host-pairing-expired.json", word(PairingWord::Expired)),
+        ("host-pairing-number.json", word(number)),
+        ("host-pairing-paired.json", word(PairingWord::Paired)),
+        ("host-pairing-refused.json", word(PairingWord::Refused)),
+        ("host-pairing-try-again.json", word(PairingWord::TryAgain)),
+        ("host-pairing-used.json", word(PairingWord::Used)),
         ("host-try-again.json", Said::ByHost(Hello::TryAgain)),
         ("host-welcome-without-ui.json", welcome(None)),
         ("host-welcome.json", welcome(Some(FINGERPRINT))),
         ("phone-answer-without-a-number.json", answer(None)),
         ("phone-answer.json", answer(Some(1))),
+        ("phone-claim.json", Said::Claimed(claim("Pixel 9"))),
     ])
+}
+
+/// A made-up code, with as many relays as a host names.
+fn code() -> PairingCode {
+    let halves = |one: u8, two: u8| std::array::from_fn(|at| if at < 16 { one } else { two });
+    PairingCode {
+        host: halves(0x11, 0x22),
+        secret: halves(0x33, 0x44),
+        relays: ["use1-1", "usw1-1", "euc1-1", "aps1-1"]
+            .map(|region| format!("https://{region}.relay.n0.iroh.link./"))
+            .to_vec(),
+    }
+}
+
+/// The claim of a phone with a made-up key.
+fn claim(name: &str) -> Claim {
+    Claim {
+        name: name.into(),
+        key: std::array::from_fn(|at| if at % 2 == 0 { 0x55 } else { 0x66 }),
+    }
 }
 
 /// The recorded examples of protocol number 1, by their file's name.
@@ -66,6 +114,12 @@ fn read_like(like: &Said, example: &Value) -> Said {
     match like {
         Said::ByHost(_) => Said::ByHost(Hello::read(body.as_bytes())),
         Said::ByPhone(_) => Said::ByPhone(Answer::read(body.as_bytes()).expect("an answer")),
+        Said::ByCode(_) => {
+            let text = example["code"].as_str().expect("a code is text");
+            Said::ByCode(PairingCode::read(text).expect("a code"))
+        }
+        Said::Claimed(_) => Said::Claimed(Claim::read(body.as_bytes()).expect("a claim")),
+        Said::Word(_) => Said::Word(PairingWord::read(body.as_bytes())),
     }
 }
 
@@ -74,9 +128,12 @@ fn sent(said: &Said) -> Value {
     let frame = match said {
         Said::ByHost(hello) => hello.framed(),
         Said::ByPhone(answer) => answer.framed(),
+        Said::ByCode(code) => return json!({ "code": code.written() }),
+        Said::Claimed(claim) => claim.framed(),
+        Said::Word(word) => word.framed(),
     };
-    let frame = frame.expect("a first message is short");
-    serde_json::from_slice(&frame[swarmed_protocol::frame::PREFIX..]).expect("a body is JSON")
+    let frame = frame.expect("each of these is short");
+    serde_json::from_slice(&frame[frame::PREFIX..]).expect("a body is JSON")
 }
 
 #[test]
@@ -117,6 +174,7 @@ fn a_hello_nobody_knows_counts_as_try_again() {
         json!("not_paired"),
         json!({ "hello": "welcome" }),
         json!({ "hello": "welcome", "version": "0.4.41", "speaks": "all" }),
+        json!({ "hello": "pair" }),
     ] {
         assert_eq!(
             Hello::read(unknown.to_string().as_bytes()),
@@ -127,6 +185,25 @@ fn a_hello_nobody_knows_counts_as_try_again() {
     assert_eq!(Hello::read(b""), Hello::TryAgain);
     assert_eq!(Hello::read(b"not_paired"), Hello::TryAgain);
     assert_eq!(Hello::read(&[0xff, 0xfe]), Hello::TryAgain);
+}
+
+/// Taken for "paired", any of these would have the app show a pairing that is none.
+#[test]
+fn a_word_nobody_knows_counts_as_try_again() {
+    for unknown in [
+        json!({ "pairing": "paired_for_a_day" }),
+        json!({ "pairing": "wait", "seconds": 5 }),
+        json!({ "pairing": 7 }),
+        json!({ "said": "paired" }),
+        json!("paired"),
+        json!({ "pairing": "number", "number": "4821" }),
+        json!({ "pairing": "number", "number": 4821, "host": "Studio" }),
+    ] {
+        let read = PairingWord::read(unknown.to_string().as_bytes());
+        assert_eq!(read, PairingWord::TryAgain, "{unknown}");
+    }
+    assert_eq!(PairingWord::read(b""), PairingWord::TryAgain);
+    assert_eq!(PairingWord::read(b"paired"), PairingWord::TryAgain);
 }
 
 /// An older phone or host out there reads what today's code sends as it read the example: every
@@ -199,4 +276,54 @@ fn what_the_other_side_wrote_is_kept_to_its_kind() {
         welcome("0.4.41", json!(FINGERPRINT)).ui.as_deref(),
         Some(FINGERPRINT)
     );
+}
+
+/// A phone's name is asked about in a terminal, and the host's stands on the phone's screen.
+#[test]
+fn names_and_the_number_are_kept_to_one_line() {
+    let body = json!({ "name": "Pixel\u{1b}[2J\n9\u{202e}", "key": "5566".repeat(16) });
+    let claim = Claim::read(body.to_string().as_bytes()).expect("a claim");
+    assert_eq!(claim.name, "Pixel[2J 9");
+
+    let host = "Studio \u{200b}".repeat(3000);
+    let word = json!({ "pairing": "number", "number": "48\n21".repeat(9), "host": host });
+    let PairingWord::Number { number, host } = PairingWord::read(word.to_string().as_bytes())
+    else {
+        panic!("not read as a number");
+    };
+    assert_eq!(number, "4821482148214821");
+    assert_eq!(host.chars().count(), 60);
+    assert!(host.starts_with("Studio Studio"), "{host}");
+}
+
+#[test]
+fn a_claim_that_is_none_is_refused() {
+    let key = "5566".repeat(16);
+    for unreadable in [
+        json!({ "name": "Pixel 9" }),
+        json!({ "key": key }),
+        json!({ "name": "Pixel 9", "key": &key[..62] }),
+        json!({ "name": "Pixel 9", "key": format!("{key}55") }),
+        json!({ "name": "Pixel 9", "key": "zz".repeat(32) }),
+        json!({ "name": "Pixel 9", "key": [1, 2, 3] }),
+        json!("Pixel 9"),
+    ] {
+        let body = unreadable.to_string();
+        assert!(Claim::read(body.as_bytes()).is_err(), "{unreadable}");
+    }
+}
+
+/// What a caller that is not paired gets to say is one small message.
+#[test]
+fn a_claim_has_a_limit_of_its_own_that_any_phones_name_fits_into() {
+    let longest = claim(&"\u{1f4f1}".repeat(60)).framed();
+    assert!(longest.expect("60 of the widest letters").len() <= frame::PREFIX + frame::CLAIM);
+    let too_long = claim(&"a".repeat(frame::CLAIM)).framed();
+    assert_eq!(too_long.expect_err("over the limit").limit, frame::CLAIM);
+}
+
+#[test]
+fn debug_shows_no_key_of_a_claim() {
+    let shown = format!("{:?}", claim("Pixel 9"));
+    assert_eq!(shown, r#"Claim { name: "Pixel 9", .. }"#);
 }

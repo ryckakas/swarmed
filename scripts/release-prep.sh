@@ -82,7 +82,7 @@ rewrite CHANGELOG.md -v version="${version}" -v today="$(date -u +%Y-%m-%d)" \
 '
 
 # The workspace's version, and the exact ones (`=X.Y.Z`) `swarmed` requires of swarmed-core and
-# swarmed-serve, and swarmed-serve of swarmed-protocol: none makes a promise about its API, so the
+# swarmed-serve, and those two of swarmed-protocol: none makes a promise about its API, so the
 # command builds with its own and no other. Cargo cannot take a requirement from the workspace's
 # version, so the pins are moved here; one left behind cannot go unseen, as Cargo then finds no
 # version of the path crate that matches it.

@@ -31,10 +31,10 @@ swarmed-core = { path = "crates/core", version = "=0.4.40" }
 # other. release-prep.sh moves it.
 swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
 # What a host and the phone app say to each other (#857), which the server speaks on one side and
-# `crates/phone` on the other. Exactly this version, as swarmed-core: it makes no promise about its
-# API either, so a `swarmed` from crates.io must build with the one it was released with and no
-# other. release-prep.sh moves it. What must stay readable is what crosses, which its recorded
-# examples hold.
+# `crates/phone` on the other, and in whose words the core writes a phone's pairing code. Exactly
+# this version, as swarmed-core: it makes no promise about its API either, so a `swarmed` from
+# crates.io must build with the one it was released with and no other. release-prep.sh moves it.
+# What must stay readable is what crosses, which its recorded examples hold.
 swarmed-protocol = { path = "crates/protocol", version = "=0.4.40" }
 anyhow = "1.0.104"
 # For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
@@ -50,6 +50,13 @@ objc2-foundation = "0.3.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent"] }
 objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationCenter"] }
 clap = { version = "4.6.8", features = ["derive"] }
+# A phone's pairing code as text in base32 (`crates/protocol`, `code.rs`), whose capitals and digits
+# a QR code holds in the least room. The version iroh already brings in, so no second one.
+data-encoding = { version = "2.11.1", default-features = false, features = ["alloc"] }
+# The public halves of a phone's pairing code and of the host key, which the core works out without
+# iroh (`phone_pairing.rs`). The version iroh already brings in, so no second one. Of its features
+# only the one that wipes a secret key from memory once it was used.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
 # The random bytes of a pairing code and a paired device's token (`pairing.rs`), from the system.
 # The version tempfile already brings in, so no second one.
 getrandom = "0.4.3"

@@ -2,22 +2,26 @@
 //! Nothing here leaves the machine: both ends bind to loopback alone, and `Host` takes no other
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
+mod pairing;
+
 use std::net::Ipv4Addr;
+use std::pin::Pin;
 use std::time::Duration;
 
 use iroh::endpoint::{
-    Connection, ConnectionError, Incoming, IncomingAddr, SendStream, VarInt, presets,
+    Closed, Connection, ConnectionError, Incoming, IncomingAddr, SendStream, VarInt, presets,
 };
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, Welcome, frame};
 use tokio::runtime::Runtime;
+use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_stream::StreamExt;
 
+use crate::call::Limits;
 use crate::earlier::Earlier;
-use crate::phone::Limits;
 use crate::{BadHost, Ended, Host, Link, Phone, PhoneKey, ReachError, Side, Unreached};
 
 /// The version the app says it has.
@@ -45,9 +49,16 @@ enum Does {
     Nothing,
 }
 
+/// How a connection ends, heard by listening from its start.
+///
+/// Who asks later is told what came last, and that need not be the phone's code: a phone soon
+/// forgets a connection it closed, and answers what still comes for it with a reset.
+type Ending = Pin<Box<dyn Future<Output = Option<Closed>> + Send>>;
+
 /// What the host saw of the phone.
 struct Seen {
     connection: Connection,
+    ending: Ending,
     answer: Option<Answer>,
     /// Kept, since dropping it would end the stream.
     _to_phone: Option<SendStream>,
@@ -82,8 +93,7 @@ async fn host_on(relay: &Relay) -> (Endpoint, Host) {
 async fn endpoint_on(relays: RelayMap, key: SecretKey) -> Endpoint {
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
-    #[expect(clippy::disallowed_methods, reason = "a small host of these tests")]
-    let endpoint = Endpoint::builder(presets::Minimal)
+    let builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![ALPN.to_vec()])
         .relay_mode(RelayMode::Custom(relays))
@@ -91,10 +101,11 @@ async fn endpoint_on(relays: RelayMap, key: SecretKey) -> Endpoint {
         .net_report_config(report)
         .clear_ip_transports()
         .bind_addr((Ipv4Addr::LOCALHOST, 0))
-        .expect("a loopback address")
-        .bind()
-        .await
-        .expect("a socket on loopback");
+        .expect("a loopback address");
+    // On the heap, as the phone's own is: nearly every test would hold the room for it otherwise.
+    #[expect(clippy::disallowed_methods, reason = "a small host of these tests")]
+    let bound = Box::pin(builder.bind()).await;
+    let endpoint = bound.expect("a socket on loopback");
     timeout(PATIENCE, endpoint.online())
         .await
         .expect("the host is on its relay");
@@ -117,10 +128,32 @@ async fn call(endpoint: &Endpoint) -> Incoming {
     }
 }
 
+/// The connection of the next call that a phone goes through with.
+///
+/// A phone's first message is longer than one packet. When the host refuses the call by the first
+/// packet, the second now and then looks like another call, which nobody goes through with. So
+/// this takes calls side by side, as the real host does.
+async fn connection(endpoint: &Endpoint) -> Connection {
+    let connection = timeout(PATIENCE, first_through(endpoint)).await;
+    connection.expect("the phone calls")
+}
+
+async fn first_through(endpoint: &Endpoint) -> Connection {
+    let mut handshakes = JoinSet::new();
+    loop {
+        tokio::select! {
+            incoming = call(endpoint) => {
+                handshakes.spawn(incoming.into_future());
+            }
+            Some(Ok(Ok(connection))) = handshakes.join_next() => return connection,
+        }
+    }
+}
+
 /// Takes one phone and does with it as told.
 async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
-    let incoming = call(endpoint).await;
-    let connection = incoming.await.expect("the phone's handshake");
+    let connection = connection(endpoint).await;
+    let ending = ending_of(&connection);
     let (answer, to_phone) = match does {
         Does::Says(bytes) => {
             let (to_phone, answer) = says(&connection, &bytes).await;
@@ -142,6 +175,7 @@ async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
     };
     Seen {
         connection,
+        ending,
         answer,
         _to_phone: to_phone,
     }
@@ -198,12 +232,13 @@ async fn reaches(
 
 /// A new phone reaches for a new host that does as told.
 async fn met(does: Does) -> Met {
+    met_by(phone(), does).await
+}
+
+/// `phone` reaches for a new host that does as told.
+async fn met_by(phone: Phone, does: Does) -> Met {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
-    let phone = phone().with_limits(Limits {
-        first_word: Duration::from_secs(1),
-        ..Limits::default()
-    });
     let (reached, seen) = reaches(&phone, &host, &endpoint, does).await;
     Met {
         reached,
@@ -276,13 +311,21 @@ async fn what_the_phone_does_not_understand_is_try_again() {
 
 #[tokio::test]
 async fn a_host_that_says_nothing_is_not_waited_for_without_end() {
+    let hasty = || {
+        phone().with_limits(Limits {
+            word: Duration::from_secs(1),
+            ..Limits::default()
+        })
+    };
     let (nothing, half) = tokio::join!(
-        refused(Does::Nothing),
+        met_by(hasty(), Does::Nothing),
         // The length of a hello, and never the hello.
-        refused(Does::Says(b"\0\0\0\x40".to_vec())),
+        met_by(hasty(), Does::Says(b"\0\0\0\x40".to_vec())),
     );
-    assert_eq!(nothing, ReachError::NotReached(Unreached::Silent));
-    assert_eq!(half, ReachError::NotReached(Unreached::Silent));
+    for met in [nothing, half] {
+        let error = met.reached.expect_err("the host said nothing");
+        assert_eq!(error, ReachError::NotReached(Unreached::Silent));
+    }
 }
 
 #[tokio::test]
@@ -337,7 +380,7 @@ async fn versions_that_do_not_fit_say_which_side_is_older() {
     let answer = newer.seen.answer.expect("the phone still answers");
     assert_eq!((answer.version.as_str(), answer.agreed()), (APP, None));
     assert_eq!(
-        closed_with(&newer.seen.connection).await,
+        closed_with(newer.seen.ending).await,
         CloseCode::VersionsDoNotFit.number()
     );
 }
@@ -347,10 +390,15 @@ async fn end_of(link: &Link) -> Ended {
     timeout(PATIENCE, link.ended()).await.expect("an end")
 }
 
-/// The code the phone closed this connection with.
-async fn closed_with(connection: &Connection) -> u32 {
-    match timeout(PATIENCE, connection.closed()).await {
-        Ok(ConnectionError::ApplicationClosed(close)) => {
+fn ending_of(connection: &Connection) -> Ending {
+    Box::pin(connection.weak_handle().closed())
+}
+
+/// The code the phone closed a connection with, by how that ended.
+async fn closed_with(ending: impl Future<Output = Option<Closed>>) -> u32 {
+    let closed = timeout(PATIENCE, ending).await.expect("an end");
+    match closed.map(|closed| closed.reason) {
+        Some(ConnectionError::ApplicationClosed(close)) => {
             u32::try_from(close.error_code.into_inner()).expect("a small code")
         }
         other => panic!("the phone did not close it: {other:?}"),
@@ -388,8 +436,8 @@ async fn a_link_the_phone_ends_or_drops_ends_for_the_host_too() {
     assert_eq!(link.ended().await, Ended::ByPhone);
     drop(drops.reached.expect("a welcome"));
     let done = CloseCode::Done.number();
-    assert_eq!(closed_with(&ends.seen.connection).await, done);
-    assert_eq!(closed_with(&drops.seen.connection).await, done);
+    assert_eq!(closed_with(ends.seen.ending).await, done);
+    assert_eq!(closed_with(drops.seen.ending).await, done);
 }
 
 /// What a pairing code names: every relay the host may be on, while it is on one.
@@ -450,7 +498,7 @@ async fn calls_again(
     let again = again.expect("a welcome beside an open connection");
     assert_eq!(end_of(&link).await, Ended::ByPhone);
     let done = CloseCode::Done.number();
-    assert_eq!(closed_with(&seen.connection).await, done);
+    assert_eq!(closed_with(seen.ending).await, done);
     assert_eq!(again.has_ended(), None);
     (again, seen_again)
 }
@@ -547,10 +595,7 @@ async fn a_call_that_is_dropped_halfway_leaves_the_way_free() {
     };
     let (link, _seen_again) = reaches(&phone, &host, &endpoint, welcomes()).await;
     assert_eq!(link.expect("a welcome").has_ended(), None);
-    assert_eq!(
-        closed_with(&seen.connection).await,
-        CloseCode::Done.number()
-    );
+    assert_eq!(closed_with(seen.ending).await, CloseCode::Done.number());
 }
 
 /// Every one of these is on in an endpoint of iroh's own making, or would be with its `N0` preset.
