@@ -4,8 +4,13 @@ import android.net.DnsResolver
 import android.os.CancellationSignal
 import dev.kauneckas.swarmed.rust.generated.Family
 import dev.kauneckas.swarmed.rust.generated.LookupException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -18,6 +23,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.net.InetAddress
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -75,6 +82,7 @@ class AndroidLookupTest {
             runCurrent()
             assertTrue(android.cancelled.isCanceled)
             android.answer.onAnswer(listOf(address(192, 0, 2, 1)), 0)
+            android.answer.onError(error())
             assertTrue(given.isCancelled)
         }
 
@@ -87,6 +95,34 @@ class AndroidLookupTest {
             android.answer.onAnswer(listOf(address(192, 0, 2, 1)), 0)
             assertTrue(given.await().exceptionOrNull() is LookupException.NotFound)
         }
+
+    @Test
+    fun `takes an answer, an error and a cancel at the same moment`() {
+        val threads = Executors.newFixedThreadPool(3).asCoroutineDispatcher()
+        val answers = listOf(address(192, 0, 2, 1))
+        val error = error()
+        runBlocking {
+            repeat(2_000) {
+                val given =
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        runCatching { lookup.addresses(NAME, Family.V4) }
+                    }
+                val together = CyclicBarrier(3)
+                listOf<() -> Unit>(
+                    { android.answer.onAnswer(answers, 0) },
+                    { android.answer.onError(error) },
+                    { given.cancel() },
+                ).map { comes ->
+                    async(threads) {
+                        together.await()
+                        comes()
+                    }
+                }.awaitAll()
+                given.join()
+            }
+        }
+        threads.close()
+    }
 
     /** Stands in for Android, and answers when a test says so. */
     private class Android : Asks {

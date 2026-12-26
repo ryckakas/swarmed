@@ -8,8 +8,12 @@ import dev.kauneckas.swarmed.rust.generated.Family
 import dev.kauneckas.swarmed.rust.generated.Lookup
 import dev.kauneckas.swarmed.rust.generated.LookupException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.net.InetAddress
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -51,9 +55,10 @@ class AndroidLookup(
         suspendCancellableCoroutine { waiting ->
             val cancelled = CancellationSignal()
             waiting.invokeOnCancellation { cancelled.cancel() }
+            val hears = Hears(waiting)
             // Android can refuse right here, for one with a SecurityException.
-            runCatching { android.ask(name, type, cancelled, Hears(waiting)) }
-                .onFailure { waiting.goOn(null) }
+            runCatching { android.ask(name, type, cancelled, hears) }
+                .onFailure { hears.goOn(null) }
         }
 }
 
@@ -63,34 +68,49 @@ private fun Family.type(): Int =
         Family.V6 -> DnsResolver.TYPE_AAAA
     }
 
-/** Hands what Android answers to the coroutine that waits for it. */
+/**
+ * Hands what Android answers to the coroutine that waits for it, whichever threads the answer and a
+ * cancel come on.
+ */
 private class Hears(
     private val waiting: CancellableContinuation<List<ByteArray>?>,
 ) : DnsResolver.Callback<List<InetAddress>> {
+    private val wentOn = AtomicBoolean()
+
     override fun onAnswer(
         answer: List<InetAddress>,
         rcode: Int,
     ) {
         val good = rcode == 0 && answer.isNotEmpty()
-        waiting.goOn(if (good) answer.map(InetAddress::getAddress) else null)
+        goOn(if (good) answer.map(InetAddress::getAddress) else null)
     }
 
-    override fun onError(error: DnsResolver.DnsException) = waiting.goOn(null)
+    override fun onError(error: DnsResolver.DnsException) = goOn(null)
+
+    /**
+     * Goes on with [found], the first time alone: a coroutine ignores that it goes on after it was
+     * cancelled, and throws when it is to go on twice.
+     */
+    fun goOn(found: List<ByteArray>?) {
+        if (wentOn.compareAndSet(false, true)) waiting.resume(found)
+    }
 }
 
-/** Goes on with [value], unless it was cancelled or went on already. */
-private fun <T> CancellableContinuation<T>.goOn(value: T) {
-    if (isActive) resume(value)
-}
-
-/** Asks the Android that the app runs on, which has nothing to do with it before the first name. */
-fun asksAndroid(context: Context): Asks {
+/**
+ * Asks the Android that the app runs on, which has nothing to do with it before the first name.
+ *
+ * Android waits for the answer on the app's main thread, and has [reads] read it: so that is to be
+ * another thread than the one that draws.
+ */
+fun asksAndroid(
+    context: Context,
+    reads: Executor = Dispatchers.Default.asExecutor(),
+): Asks {
     val resolver by lazy { resolver(context) }
     return Asks { name, type, cancelled, answer ->
         val defaultNetwork = null
         val flags = DnsResolver.FLAG_EMPTY
-        // Android's own thread will do: all that is done on it is to wake the coroutine.
-        resolver.query(defaultNetwork, name, type, flags, Runnable::run, cancelled, answer)
+        resolver.query(defaultNetwork, name, type, flags, reads, cancelled, answer)
     }
 }
 
