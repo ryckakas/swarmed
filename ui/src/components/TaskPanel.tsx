@@ -14,7 +14,7 @@ import { Files } from "./Files";
 import { GroupChanges, GroupMembers, MemberOf } from "./GroupParts";
 import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./IconButton";
 import { IssuePart } from "./IssuePart";
-import { macOnly, OnTheMac, remoteWindow } from "./OnTheMac";
+import { macOnly, OnTheMac, onMacOnly, remoteWindow } from "./OnTheMac";
 import { editorName } from "./options";
 import { FoldChevron, usePanelFolded } from "./PanelFold";
 import { Picker } from "./Picker";
@@ -57,32 +57,68 @@ export function TaskPanel({ width, onResize }: Props) {
                 {/* Each task its own, so what one is doing or was typed for it stays with it:
                     a stack stopping, an open log, a commit message. */}
                 <TaskHead key={`head-${home.task.id}`} project={home.project} task={home.task} />
-                {remoteWindow() ? (
-                    <OnTheMac
-                        said={`Its files, changes, pull request and what runs in the background are in Swarmed on the Mac.`}
-                        className="panel-on-the-mac"
-                    />
-                ) : (
-                    <Tabs key={home.task.id} project={home.project} task={home.task} />
-                )}
+                <PanelBody project={home.project} task={home.task} />
             </aside>
+        </>
+    );
+}
+
+/**
+ * What stands under the panel's head: the tabs, and in a window elsewhere, before them, what is
+ * done with the changes on the Mac alone. One that is not served what its first tab shows has a
+ * note in their place, a chat's for its files, and every task's from a Mac that serves no changes.
+ */
+function PanelBody({ project, task }: { project: Project; task: Task }) {
+    if (onMacOnly(TAB_COMMANDS[firstTab(project)])) {
+        return (
+            <OnTheMac
+                said="Its files, changes, pull request and what runs in the background are in Swarmed on the Mac."
+                className="panel-on-the-mac"
+            />
+        );
+    }
+    return (
+        <>
+            {remoteWindow() && (
+                <OnTheMac
+                    said="Committing, pushing and the pull request are in Swarmed on the Mac."
+                    className="panel-line-on-the-mac"
+                />
+            )}
+            <Tabs key={task.id} project={project} task={task} />
         </>
     );
 }
 
 type Tab = "files" | "changes" | "background";
 
+/** What each tab reads, by which a window elsewhere knows whether it is served it. */
+const TAB_COMMANDS: Record<Tab, string> = {
+    files: "task_files",
+    changes: "task_changes",
+    background: "task_background",
+};
+
+/** Whether a task of `project` has changes to show: a chat has no repository, and so none. */
+function hasChanges(project: Project): boolean {
+    return hasRepository(project) || project.group;
+}
+
+/** The tab shown to begin with: what the task changed, or the files of one that has no changes. */
+function firstTab(project: Project): Tab {
+    return hasChanges(project) ? "changes" : "files";
+}
+
 /**
  * The lower part of the panel, one tab at a time: the task's files, what the task changed, and
  * what its agents left running. The last tab says how many of those still run. A group's task
  * shows its members' changes, one repository at a time. A chat has no repository, and so no
  * changes: its files come first. The card folds to its tabs, which leaves the panel to the cards
- * above; choosing a tab shows it again.
+ * above; choosing a tab shows it again. In a window elsewhere a tab it is not served is greyed out.
  */
 function Tabs({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
-    const changing = hasRepository(project) || project.group;
-    const [tab, setTab] = useState<Tab>(changing ? "changes" : "files");
+    const [tab, setTab] = useState<Tab>(firstTab(project));
     const { tasks, read } = useBackground(project.name, task.name);
     const running = runningCount(tasks);
     const folded = usePanelFolded("tabs", task.id);
@@ -94,7 +130,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
             fold();
         }
     };
-    const changes: [Tab, string][] = changing ? [["changes", words.changes]] : [];
+    const changes: [Tab, string][] = hasChanges(project) ? [["changes", words.changes]] : [];
     const tabs: [Tab, string][] = [
         ["files", words.files],
         ...changes,
@@ -127,6 +163,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
                             className="panel-tab"
                             aria-selected={tab === id && !folded}
                             onClick={() => choose(id)}
+                            {...macOnly(TAB_COMMANDS[id])}
                         >
                             {label}
                             {id === "background" && running > 0 && (

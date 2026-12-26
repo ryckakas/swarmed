@@ -1,5 +1,10 @@
+import { type DiffLine, placeOf } from "./diff";
+
 // The user's comments on a task's diff and files, gathered before they are sent to an agent as
-// one message. Pure, so it can be tested.
+// one message. What is typed on a line is its comment from the first letter, kept in the store and
+// nowhere else, so whatever is there is counted, sent and waited for like any other. They leave as
+// they are sent, which a second press then finds nothing of, and come back if that failed. Pure, so
+// it can be tested; `components/useReview.ts` does the sending.
 
 /** One comment on one line of a diff, or of a file as it is. */
 export interface ReviewComment {
@@ -34,13 +39,80 @@ export function commentKey(comment: Pick<ReviewComment, "path" | "line" | "side"
 }
 
 /**
+ * Whether two comments are on the very same line. One place can be that of several lines: a turn's
+ * diff has other code there than the whole task's, and an agent may have changed the line since. A
+ * comment on one of them never takes the place of one on another, which is not on screen then.
+ */
+function onOneLine(one: ReviewComment, other: ReviewComment): boolean {
+    return commentKey(one) === commentKey(other) && one.code === other.code;
+}
+
+/**
  * The comments with `comment` put in: in place of the one on the same line if there is one,
  * and with nothing in its place if its text is empty.
  */
 export function withComment(comments: ReviewComment[], comment: ReviewComment): ReviewComment[] {
-    const key = commentKey(comment);
-    const others = comments.filter((other) => commentKey(other) !== key);
+    const others = comments.filter((other) => !onOneLine(other, comment));
     return comment.text.trim() === "" ? others : [...others, comment];
+}
+
+/**
+ * The comments once `back` come back to them, as they could not be sent. One written on the same
+ * line meanwhile (`now`) stays, after what came back, which was written first.
+ */
+export function withCommentsBack(now: ReviewComment[], back: ReviewComment[]): ReviewComment[] {
+    return back.reduce((all, comment) => {
+        const since = all.find((other) => onOneLine(other, comment));
+        const text = since ? `${comment.text}\n\n${since.text}` : comment.text;
+        return withComment(all, { ...comment, ...since, text });
+    }, now);
+}
+
+/** The comments on the file at `path`. */
+export function commentsOn(comments: ReviewComment[] | undefined, path: string): ReviewComment[] {
+    return comments?.filter((comment) => comment.path === path) ?? [];
+}
+
+/** The comments by the place of their line (`commentKey`), each with all that were made there. */
+export function commentsByPlace(comments: ReviewComment[]): ReadonlyMap<string, ReviewComment[]> {
+    const placed = new Map<string, ReviewComment[]>();
+    for (const comment of comments) {
+        const key = commentKey(comment);
+        placed.set(key, [...(placed.get(key) ?? []), comment]);
+    }
+    return placed;
+}
+
+/**
+ * The comment `said` on `line` of the diff of the file at `path`; `null` on what is no line of
+ * code. A file git ignores now (`ignored`) can still have a diff: a turn's from before it was, or
+ * the task's where the branch stopped tracking it. Its line is kept only to place the comment.
+ */
+export function diffComment(
+    path: string,
+    line: DiffLine,
+    said: string,
+    ignored: boolean,
+): ReviewComment | null {
+    const place = placeOf(line);
+    if (place === null) {
+        return null;
+    }
+    const made: ReviewComment = { path, ...place, code: line.text, text: said };
+    return ignored ? { ...made, unquoted: true } : made;
+}
+
+/**
+ * What the box a comment is written in holds, of what the comment says (`said`) and what was typed
+ * there last: the comment's own words, or blanks, which are no comment yet. `gone` once the comment
+ * is no more though nobody emptied the box: it was sent or discarded, and the box closes.
+ */
+export function boxHolds(said: string, typed: string): { text: string; gone: boolean } {
+    if (said !== "") {
+        return { text: said, gone: false };
+    }
+    const gone = typed.trim() !== "";
+    return { text: gone ? "" : typed, gone };
 }
 
 /** The comments in the order to read them: by file, then by line. */

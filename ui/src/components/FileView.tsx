@@ -1,4 +1,13 @@
-import { type CSSProperties, memo, type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+    type CSSProperties,
+    type Dispatch,
+    memo,
+    type ReactNode,
+    type SetStateAction,
+    useCallback,
+    useMemo,
+    useState,
+} from "react";
 import { api } from "../api";
 import type { FileVersion, Project, Task, TaskFile } from "../api/types";
 import {
@@ -12,14 +21,12 @@ import {
 import { splitPath } from "../diff";
 import { opensInEditor } from "../files";
 import type { ReviewComment } from "../review";
-import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useKeptRead } from "../useKeptRead";
 import { versionSaid } from "../versions";
-import { CommentBox } from "./DiffRows";
+import { CommentBox, IgnoredNote, ReadingLines } from "./DiffRows";
 import { BackIcon, EditorIcon, IconButton } from "./IconButton";
 import { ReviewBar } from "./ReviewBar";
-import { Skeleton } from "./Skeleton";
 
 interface Props {
     project: Project;
@@ -38,14 +45,20 @@ interface Props {
  * to the agent in the same one message (`ReviewBar`). A line of a file git ignores is commented
  * on without its text going along. An image is drawn, and anything else said in words, a file
  * gone from the worktree too. Read again when one of the task's agents changes files and on
- * Refresh, what is shown staying until the new read comes.
+ * Refresh, what is shown staying until the new read comes; not while a comment is written on one of
+ * its lines, which would move away from under it.
  */
 export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
     // Goes up when one of the task's agents finishes a tool call, which is when files change.
     const edits = useStore((state) => state.edits[task.id] ?? 0);
     const [manual, setManual] = useState(0);
-    const read = useKeptRead(`${project.name}/${task.name}:${path}`, edits + manual, () =>
-        api.taskFile(project.name, task.name, path),
+    // The line whose comment is being written, by its number.
+    const [writing, setWriting] = useState<number | null>(null);
+    const read = useKeptRead(
+        `${project.name}/${task.name}:${path}`,
+        edits + manual,
+        () => api.taskFile(project.name, task.name, path),
+        writing !== null,
     );
     const { folder, name } = splitPath(path);
     // A file gone from the worktree has nothing to open; its button keeps its room.
@@ -74,22 +87,37 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
                     Refresh
                 </button>
             </div>
-            <ReviewBar taskId={task.id} />
             {/* Scrolls sideways as one, its bar at the pane's foot, as the changes do. */}
             <div className="changes-scroll changes-diffs">
                 <div className="changes-wide">
-                    <FileBody read={read} path={path} taskId={task.id} />
+                    <FileBody
+                        read={read}
+                        path={path}
+                        taskId={task.id}
+                        writing={writing}
+                        onWriting={setWriting}
+                    />
                 </div>
             </div>
+            <ReviewBar taskId={task.id} />
         </section>
     );
 }
 
+/** Where a comment on the file goes, and the line it is written on now. */
+interface Commenting {
+    path: string;
+    taskId: number;
+    /** The number of the line whose comment is being written; `null` for none. */
+    writing: number | null;
+    onWriting: Dispatch<SetStateAction<number | null>>;
+}
+
 /** What was read of the file: a skeleton while first read, why it could not be, or the file. */
-function FileBody(props: { read: TaskFile | string | null; path: string; taskId: number }) {
-    const { read, path, taskId } = props;
+function FileBody(props: Commenting & { read: TaskFile | string | null }) {
+    const { read, ...commenting } = props;
     if (read === null) {
-        return <Reading />;
+        return <ReadingLines said="Reading the file…" className="diff file-code" />;
     }
     if (typeof read === "string") {
         return <p className="changes-note changes-error">{read}</p>;
@@ -98,18 +126,17 @@ function FileBody(props: { read: TaskFile | string | null; path: string; taskId:
     if (version.kind === "text") {
         return (
             <TextFile
-                path={path}
+                {...commenting}
                 text={version.text}
                 truncated={version.truncated}
                 ignored={ignored}
-                taskId={taskId}
             />
         );
     }
     if (version.kind === "image") {
         return (
             <div className="file-image">
-                <img src={version.address} alt={path} />
+                <img src={version.address} alt={commenting.path} />
                 <p className="changes-note">{versionSaid(version, null)}</p>
             </div>
         );
@@ -124,62 +151,35 @@ function notShown(version: Exclude<FileVersion, { kind: "text" | "image" }>): st
         : `Not shown here: ${versionSaid(version, null)}.`;
 }
 
-/** How many lines of skeleton hold the file's room while it is first read. */
-const READING_LINES = 14;
-
-/** Lines as tall as the file's, in its box, while it is first read. */
-function Reading() {
-    return (
-        <div className="diff file-code" aria-busy={true}>
-            <p className="unseen">Reading the file…</p>
-            <div className="diff-lines">
-                {Array.from({ length: READING_LINES }, (_, at) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the lines are alike and never move.
-                    <div key={at} className="diff-line" aria-hidden="true">
-                        <span className="diff-number" />
-                        <span className="diff-text">
-                            <Skeleton width={skeletonWidth(at, 16, 9, "ch")} />
-                        </span>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
 /** A reference that stays the same, so no line is drawn again for want of comments. */
 const NO_COMMENTS: ReviewComment[] = [];
 
-interface TextProps {
-    path: string;
+interface TextProps extends Commenting {
     text: string;
     /** Whether the core read only the start of it, as it reads a long diff. */
     truncated: boolean;
     /** Whether git ignores the file: a comment on it goes without its line's text. */
     ignored: boolean;
-    taskId: number;
 }
 
 /**
  * A text file's lines, numbered and coloured, each comment under its line. Only the line whose
  * comment is written, or whose comment changed, is drawn again: a long file stays quick.
  */
-function TextFile({ path, text, truncated, ignored, taskId }: TextProps) {
+function TextFile(props: TextProps) {
+    const { path, text, truncated, ignored, taskId, writing, onWriting } = props;
     const lines = useMemo(() => codeLines(text, languageOf(path)), [text, path]);
     const all = useStore((state) => state.reviews[taskId]) ?? NO_COMMENTS;
     const placed = useMemo(() => commentsByLine(all, path, lines), [all, path, lines]);
     const comment = useStore((state) => state.comment);
-    // The line whose comment is being written, by its number.
-    const [writing, setWriting] = useState<number | null>(null);
     const onWrite = useCallback(
-        (number: number) => setWriting((was) => (was === number ? null : number)),
-        [],
+        (number: number) => onWriting((was) => (was === number ? null : number)),
+        [onWriting],
     );
-    const onSave = useCallback(
-        (number: number, said: string) => {
-            setWriting(null);
-            comment(taskId, lineComment(path, number, lines, said, ignored));
-        },
+    const onDone = useCallback(() => onWriting(null), [onWriting]);
+    const onSay = useCallback(
+        (number: number, said: string) =>
+            comment(taskId, lineComment(path, number, lines, said, ignored)),
         [lines, path, ignored, taskId, comment],
     );
     if (lines.length === 0) {
@@ -190,11 +190,7 @@ function TextFile({ path, text, truncated, ignored, taskId }: TextProps) {
     const digits = { "--digits": Math.max(3, String(lines.length).length) } as CSSProperties;
     return (
         <>
-            {ignored && (
-                <p className="changes-note">
-                    Git ignores this file: a comment on it goes to the agent without its line.
-                </p>
-            )}
+            {ignored && <IgnoredNote />}
             <div className="diff file-code" style={digits}>
                 <div className="diff-lines">
                     {lines.map((line, at) => (
@@ -206,7 +202,8 @@ function TextFile({ path, text, truncated, ignored, taskId }: TextProps) {
                             comment={placed.get(at + 1)}
                             writing={writing === at + 1}
                             onWrite={onWrite}
-                            onSave={onSave}
+                            onSay={onSay}
+                            onDone={onDone}
                         />
                     ))}
                 </div>
@@ -224,12 +221,13 @@ interface RowProps {
     comment: ReviewComment | undefined;
     writing: boolean;
     onWrite(number: number): void;
-    onSave(number: number, said: string): void;
+    onSay(number: number, said: string): void;
+    onDone(): void;
 }
 
 /** One line of a file: its number, which comments on it, its code, and its comment under it. */
 const CodeRow = memo(function CodeRow(props: RowProps) {
-    const { number, line, comment, writing, onWrite, onSave } = props;
+    const { number, line, comment, writing, onWrite, onSay, onDone } = props;
     return (
         <>
             <div className="diff-line" data-commented={comment !== undefined}>
@@ -245,7 +243,11 @@ const CodeRow = memo(function CodeRow(props: RowProps) {
                 <span className="diff-text">{line.parts.map(drawn)}</span>
             </div>
             {writing && (
-                <CommentBox said={comment?.text ?? ""} onSave={(said) => onSave(number, said)} />
+                <CommentBox
+                    said={comment?.text ?? ""}
+                    onSay={(said) => onSay(number, said)}
+                    onDone={onDone}
+                />
             )}
             {!writing && comment && (
                 <button type="button" className="diff-comment" onClick={() => onWrite(number)}>

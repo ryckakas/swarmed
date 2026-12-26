@@ -1,7 +1,25 @@
-import { memo, type ReactNode, useMemo, useState } from "react";
+import {
+    type Dispatch,
+    memo,
+    type ReactNode,
+    type SetStateAction,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { type DiffLine, parseDiff, placeOf, placesOf } from "../diff";
 import type { AuthorMark, AuthorMarks } from "../lineAuthors";
-import { commentKey, madeOn, type ReviewComment } from "../review";
+import {
+    boxHolds,
+    commentKey,
+    commentsByPlace,
+    diffComment,
+    madeOn,
+    type ReviewComment,
+} from "../review";
+import { skeletonWidth } from "../skeleton";
 import type { TurnChoice } from "../turnChanges";
 import { Skeleton } from "./Skeleton";
 
@@ -16,8 +34,16 @@ interface DiffLinesProps {
     path: string;
     /** The comments on this file's lines: a task's, or a pull request's review draft. */
     comments: ReviewComment[];
-    /** Puts a comment on a line, changes it, or with empty text takes it away. */
+    /**
+     * Puts a comment on a line, changes it, or with empty text takes it away: with every letter
+     * typed, so that what is half written is kept, counted and sent as any other.
+     */
     onComment(comment: ReviewComment): void;
+    /** The line whose comment is being written, by its key (`commentKey`); `null` for none. */
+    writing: string | null;
+    onWriting: Dispatch<SetStateAction<string | null>>;
+    /** Whether git ignores the file: a comment on it goes without its line's text. */
+    ignored?: boolean;
     /** What is drawn under a line, by its key (`commentKey`), such as the threads on it. */
     under?: ReadonlyMap<string, ReactNode>;
     /**
@@ -41,48 +67,101 @@ export const DiffLines = memo(function DiffLines({
     path,
     comments,
     onComment,
+    writing,
+    onWriting,
+    ignored = false,
     under = NOTHING_UNDER,
     authors,
     onGoToTurn,
 }: DiffLinesProps) {
     const lines = useMemo(() => parseDiff(text), [text]);
-    // The line whose comment is being written, by its key.
-    const [writing, setWriting] = useState<string | null>(null);
-    const made = useMemo(
-        () => new Map(comments.map((comment) => [commentKey(comment), comment])),
-        [comments],
+    const made = useMemo(() => commentsByPlace(comments), [comments]);
+    const onWrite = useCallback(
+        (at: string) => onWriting((was) => (was === at ? null : at)),
+        [onWriting],
+    );
+    const onDone = useCallback(() => onWriting(null), [onWriting]);
+    const onSay = useCallback(
+        (line: DiffLine, said: string) => {
+            const comment = diffComment(path, line, said, ignored);
+            if (comment) {
+                onComment(comment);
+            }
+        },
+        [path, ignored, onComment],
     );
     return (
-        // Comments under the lines are indented past the gutter while there is one.
-        <div className="diff" data-authors={authors !== undefined || undefined}>
-            <div className="diff-lines">
-                {lines.map((line, index) => {
-                    const place = placeOf(line);
-                    const key = place && commentKey({ path, ...place });
-                    return (
-                        <DiffRow
-                            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one diff never reorder
-                            key={index}
-                            line={line}
-                            comment={key ? madeOn(made.get(key), line.text) : undefined}
-                            writing={key !== null && key === writing}
-                            onWrite={() => setWriting(key === writing ? null : key)}
-                            onSave={(said) => {
-                                setWriting(null);
-                                if (place) {
-                                    onComment({ path, ...place, code: line.text, text: said });
+        <>
+            {ignored && <IgnoredNote />}
+            {/* Comments under the lines are indented past the gutter while there is one. */}
+            <div className="diff" data-authors={authors !== undefined || undefined}>
+                <div className="diff-lines">
+                    {lines.map((line, index) => {
+                        const place = placeOf(line);
+                        const at = place && commentKey({ path, ...place });
+                        return (
+                            <DiffRow
+                                // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one diff never reorder
+                                key={index}
+                                line={line}
+                                at={at}
+                                comment={
+                                    at === null
+                                        ? undefined
+                                        : made.get(at)?.find((one) => madeOn(one, line.text))
                                 }
-                            }}
-                            under={underLine(under, path, line)}
-                            author={authorOf(authors, line)}
-                            onGoToTurn={onGoToTurn}
-                        />
-                    );
-                })}
+                                writing={at !== null && at === writing}
+                                onWrite={onWrite}
+                                onSay={onSay}
+                                onDone={onDone}
+                                under={underLine(under, path, line)}
+                                author={authorOf(authors, line)}
+                                onGoToTurn={onGoToTurn}
+                            />
+                        );
+                    })}
+                </div>
+            </div>
+        </>
+    );
+});
+
+/** Said above the lines of a file git ignores, such as `.env`: they may hold a secret. */
+export function IgnoredNote() {
+    return (
+        <p className="changes-note">
+            Git ignores this file: a comment on it goes to the agent without its line.
+        </p>
+    );
+}
+
+/** The most lines of skeleton that hold the room of a file or its diff while it is first read. */
+const READING_LINES = 14;
+
+/**
+ * Lines as tall as a file's or a diff's, in the box of either (`className`), while it is first
+ * read: as many as it will have where that is known (`lines`), up to a screenful. `said` is what it
+ * waits for, in words.
+ */
+export function ReadingLines(props: { said: string; className: string; lines?: number }) {
+    const { said, className, lines = READING_LINES } = props;
+    return (
+        <div className={className} aria-busy={true}>
+            <p className="unseen">{said}</p>
+            <div className="diff-lines">
+                {Array.from({ length: Math.min(lines, READING_LINES) }, (_, at) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the lines are alike and never move.
+                    <div key={at} className="diff-line" aria-hidden="true">
+                        <span className="diff-number" />
+                        <span className="diff-text">
+                            <Skeleton width={skeletonWidth(at, 16, 9, "ch")} />
+                        </span>
+                    </div>
+                ))}
             </div>
         </div>
     );
-});
+}
 
 /**
  * What is drawn under a line: what belongs at each place it stands at, so a thread on the old
@@ -115,18 +194,26 @@ function authorOf(authors: AuthorMarks | "reading" | undefined, line: DiffLine):
 
 interface DiffRowProps {
     line: DiffLine;
+    /** What its place is known by (`commentKey`); `null` for what is no line of code. */
+    at: string | null;
     comment: ReviewComment | undefined;
     writing: boolean;
-    onWrite(): void;
-    onSave(text: string): void;
+    /** Opens the box for the comment at a place, or closes it there. */
+    onWrite(at: string): void;
+    onSay(line: DiffLine, said: string): void;
+    onDone(): void;
     under: ReactNode;
     author: Gutter;
     onGoToTurn: ((turn: TurnChoice) => void) | undefined;
 }
 
-function DiffRow(props: DiffRowProps) {
-    const { line, comment, writing, onWrite, onSave, under, author, onGoToTurn } = props;
-    if (line.kind === "hunk" || line.kind === "note") {
+/**
+ * One line of a diff, with what stands under it. Only the line whose comment is written, or whose
+ * comment changed, is drawn again as someone types: a long diff stays quick.
+ */
+const DiffRow = memo(function DiffRow(props: DiffRowProps) {
+    const { line, at, comment, writing, onWrite, onSay, onDone, under, author, onGoToTurn } = props;
+    if (at === null || line.kind === "hunk" || line.kind === "note") {
         return <div className={`diff-line diff-${line.kind}`}>{line.text || "⋯"}</div>;
     }
     const number = line.kind === "removed" ? line.oldLine : line.newLine;
@@ -139,7 +226,7 @@ function DiffRow(props: DiffRowProps) {
                     className="diff-number"
                     title="Comment on this line"
                     aria-label={`Comment on line ${number}`}
-                    onClick={onWrite}
+                    onClick={() => onWrite(at)}
                 >
                     {number}
                 </button>
@@ -147,15 +234,21 @@ function DiffRow(props: DiffRowProps) {
                 <span className="diff-text">{line.text}</span>
             </div>
             {under}
-            {writing && <CommentBox said={comment?.text ?? ""} onSave={onSave} />}
+            {writing && (
+                <CommentBox
+                    said={comment?.text ?? ""}
+                    onSay={(said) => onSay(line, said)}
+                    onDone={onDone}
+                />
+            )}
             {!writing && comment && (
-                <button type="button" className="diff-comment" onClick={onWrite}>
+                <button type="button" className="diff-comment" onClick={() => onWrite(at)}>
                     {comment.text}
                 </button>
             )}
         </>
     );
-}
+});
 
 /**
  * A line's cell in the gutter that says who wrote it, always as wide, so the diff stays where it
@@ -213,34 +306,64 @@ function AuthorDot({ mark }: { mark: AuthorMark }) {
     );
 }
 
-/** Where a comment is written. Saving it empty takes the comment away. */
-export function CommentBox({ said, onSave }: { said: string; onSave(text: string): void }) {
-    const [text, setText] = useState(said);
+interface CommentBoxProps {
+    /** What the comment says by now; empty while there is none. */
+    said: string;
+    /** Has the comment say what was typed, with every letter: emptied, it is no comment. */
+    onSay(text: string): void;
+    /** Closes the box. The comment is kept already. */
+    onDone(): void;
+}
+
+/**
+ * Where a comment is written. It holds the comment itself, so there is nothing to save, and what is
+ * typed outlasts the box; once the comment was sent or discarded, the box closes.
+ */
+export function CommentBox({ said, onSay, onDone }: CommentBoxProps) {
+    const [typed, setTyped] = useState(said);
+    const { text, gone } = boxHolds(said, typed);
+    useEffect(() => {
+        if (gone) {
+            onDone();
+        }
+    }, [gone, onDone]);
+    const box = useRef<HTMLFormElement>(null);
+    const counted = said !== "";
+    // The bar that counts it comes with the first letter, and can cover the box on a low panel.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again as the bar comes or goes
+    useEffect(() => {
+        // Nothing is given back: newer browsers answer with a promise, which is no clean-up.
+        void box.current?.scrollIntoView({ block: "nearest" });
+    }, [counted]);
     return (
         <form
+            ref={box}
             className="diff-comment-box"
             onSubmit={(event) => {
                 event.preventDefault();
-                onSave(text);
+                onDone();
             }}
         >
             <textarea
                 // biome-ignore lint/a11y/noAutofocus: opened by a click on the line it belongs to
                 autoFocus
                 aria-label="Comment"
-                placeholder="What should change here? ⌘↩ saves."
+                placeholder="What should change here? ⌘↩ when done."
                 rows={2}
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                    setTyped(event.target.value);
+                    onSay(event.target.value);
+                }}
                 onKeyDown={(event) => {
                     if (event.key === "Enter" && event.metaKey) {
                         event.preventDefault();
-                        onSave(text);
+                        onDone();
                     }
                 }}
             />
             <button type="submit" className="button">
-                {said !== "" && text.trim() === "" ? "Remove" : "Save"}
+                Done
             </button>
         </form>
     );

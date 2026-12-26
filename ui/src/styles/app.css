@@ -2037,6 +2037,12 @@ code {
     color: var(--text);
 }
 
+/* Greyed where only the Mac shows it, in a window elsewhere: colour only. */
+.panel-tab:disabled {
+    color: var(--faint);
+    cursor: default;
+}
+
 /* How many still run, in the tab's name: a count in the figures' face. */
 .panel-tab-count {
     font-family: var(--font-mono);
@@ -2207,6 +2213,15 @@ code {
 .changes-pick {
     flex: none;
     padding: var(--space-3) var(--space-3) 0 var(--space-4);
+}
+
+/* The menu's room while the turns are read: a bar as tall as a menu, its line, padding and border. */
+.skeleton.changes-pick-skeleton {
+    display: block;
+    width: 24ch;
+    height: calc(1lh + 8px);
+    border-radius: 999px;
+    font-size: var(--text-xs);
 }
 
 .changes-turn-note {
@@ -2452,6 +2467,12 @@ code {
     border-top: 1px solid var(--line);
 }
 
+/* The list's skeleton rows, which are laid out as its own and answer no pointer. */
+.changes-reading {
+    display: contents;
+    pointer-events: none;
+}
+
 /* A changed file's line: the button that folds its diff, then the one that opens it. */
 .change-line {
     display: flex;
@@ -2514,6 +2535,13 @@ code {
 .change-open:focus-visible {
     background: var(--line);
     color: var(--text);
+}
+
+/* Greyed where only the Mac opens it, in a window elsewhere: colour only. */
+.change-open:disabled {
+    background: none;
+    color: var(--faint);
+    cursor: default;
 }
 
 /* Where a deleted file, which has nothing to open, keeps the button's room. */
@@ -2753,13 +2781,14 @@ button.diff-author:focus-visible {
     resize: vertical;
 }
 
-/* The comments made so far, and the way to send them. */
+/* The comments made so far, and the way to send them: at the foot, under what scrolls. */
 .review-bar {
     flex: none;
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: 0 var(--space-3) var(--space-2) var(--space-4);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+    border-top: 1px solid var(--line);
     color: var(--sky);
     font-size: var(--text-sm);
     font-weight: 600;
@@ -18496,6 +18525,22 @@ span.device-badge:hover {
     stroke-width: 1.3;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+/* A line above the task panel's tabs, as wide as their card, its words beside the icon. */
+.panel-line-on-the-mac {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: var(--space-3) var(--space-4) 0;
+    font-size: var(--text-xs);
+    text-align: left;
+}
+
+.panel-line-on-the-mac .on-the-mac-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
 }
 
 /* The room a view starts with before it says its own height (`INITIAL_FRAME`). */

@@ -35,8 +35,8 @@ const QR_WIDTH = 29;
  * The commands remote access serves (`swarmed-serve`'s table): the sidebar, transcripts,
  * sending and the queue, permission requests and questions, stopping a turn, starting a task or
  * a chat, tidying that can be undone (renaming, pinning, snoozing, closing and reopening a session,
- * putting a task away and bringing it back), and agents' views, MCP apps and images, pasted ones
- * too.
+ * putting a task away and bringing it back), agents' views, MCP apps and images, pasted ones too,
+ * and reading what a task or one of its turns changed.
  */
 export const SERVED: readonly string[] = [
     "overview",
@@ -105,6 +105,11 @@ export const SERVED: readonly string[] = [
     "session_app_call",
     "session_image",
     "session_images_keep",
+    "task_changes",
+    "task_diff",
+    "session_turns",
+    "session_turn_changes",
+    "session_turn_diff",
     "attachments_root",
 ];
 
