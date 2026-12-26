@@ -177,6 +177,7 @@ import {
 } from "./reviewing";
 import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
+import type { PhoneSearch } from "./searching";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
@@ -318,6 +319,9 @@ interface State {
     /** The phone screens' tab, by its id (`phone/tabs.tsx`); `null` until one was chosen. */
     phoneTab: string | null;
     showPhoneTab(tab: string): void;
+    /** What the phone screens' Search found last, and what it is on its way to; in memory. */
+    phoneSearch: PhoneSearch;
+    setPhoneSearch(change: Partial<PhoneSearch>): void;
     /**
      * The sessions popped out of the main window into windows of their own (`windows.ts`), in
      * memory only. A session is in one place at a time: none of these is in `panes`, and
@@ -3798,6 +3802,9 @@ export const useStore = create<State>((set, get) => ({
     },
     phoneTab: null,
     showPhoneTab: (phoneTab) => set({ phoneTab }),
+    phoneSearch: { shown: null, going: null },
+    setPhoneSearch: (change) =>
+        set(({ phoneSearch }) => ({ phoneSearch: { ...phoneSearch, ...change } })),
     nextArrangement: () => {
         const { arrangement, panes, arrange } = get();
         if (panes.length > 1) {
