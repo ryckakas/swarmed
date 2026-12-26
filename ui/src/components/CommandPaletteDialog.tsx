@@ -224,6 +224,7 @@ function leave(had: Element | null, does: PaletteDoes | null) {
 function useEntries(opened: Opened, text: string) {
     const words = useWords();
     const style = useStore((state) => state.settings?.style);
+    const phoneApp = useStore((state) => state.phone?.shown === true);
     const projects = useStore((state) => state.projects);
     const now = useStore((state) => state.snoozeNow);
     const recent = useStore((state) => state.recentSessions);
@@ -234,6 +235,7 @@ function useEntries(opened: Opened, text: string) {
         text,
         words,
         style,
+        phoneApp,
         projects,
         now,
         recent,

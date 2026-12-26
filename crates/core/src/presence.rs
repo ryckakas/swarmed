@@ -59,15 +59,17 @@ impl Core {
     /// stack, browser and device if this Swarmed keeps house, and otherwise only the ones it
     /// started itself. The built-in repolore's page goes too, which only the house starts, and
     /// so do the actions it runs in the background (`action_runs.rs`), which only the one that
-    /// started them holds, and the dictation it runs (`dictation.rs`). The agents' navigations
-    /// it holds fail first, which Chrome would let through once its connections go
-    /// (`browser/hold.rs`).
+    /// started them holds, the dictation it runs (`dictation.rs`), and the pairing of a phone app
+    /// that a window has open (`phone_settings.rs`). The agents' navigations it holds fail first,
+    /// which Chrome would let through once its connections go (`browser/hold.rs`).
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
         lock(&self.git_hooks).take();
         self.browsers_hold_leave().await;
-        // The microphone goes off with the window that asked for it.
+        // The microphone goes off with the window that asked for it, and a phone's pairing code is
+        // void with the one that shows it.
         self.dictate_stop();
+        self.phone_pairing_leave();
         self.repolore_page_leave();
         // A setup under way goes first: it would start its stack once done. So does a `commit` or
         // `push` hook, which may be using that stack.

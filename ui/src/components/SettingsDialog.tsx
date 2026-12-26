@@ -53,15 +53,30 @@ const SUBTITLE = "Choices apply at once, typed text once it is kept";
  * as JSON, once it is kept.
  */
 export function SettingsDialog() {
-    const words = useWords();
     const open = useStore((state) => state.settingsOpen);
     const settings = useStore((state) => state.settings);
+    return open && settings ? <OpenSettings settings={settings} /> : null;
+}
+
+/**
+ * Whether the phone app's rows are there: once anything may show it (`PhoneStatus.shown`), until
+ * Settings is closed. Turned off here with no phone paired, they stay under the pointer.
+ */
+function usePhoneAppKept(): boolean {
+    const shown = useStore((state) => state.phone?.shown === true);
+    const [kept, setKept] = useState(shown);
+    if (shown && !kept) {
+        setKept(true);
+    }
+    return shown || kept;
+}
+
+/** The settings while they are open: drawn anew each time they are opened. */
+function OpenSettings({ settings }: { settings: Settings }) {
+    const words = useWords();
     const showSettings = useStore((state) => state.showSettings);
     const tab = useStore((state) => state.settingsTab);
-
-    if (!(open && settings)) {
-        return null;
-    }
+    const phoneApp = usePhoneAppKept();
     // A field such as a key is saved by its own button, so a click beside it could lose what
     // was typed: Esc, the × and Done close it.
     return (
@@ -76,7 +91,7 @@ export function SettingsDialog() {
             subtitle={SUBTITLE}
         >
             <div className="settings-main">
-                <SettingsMenu tab={tab} />
+                <SettingsMenu tab={tab} phoneApp={phoneApp} />
                 {/* Only this part scrolls: the title, the tabs and the way out stay put. */}
                 <div
                     className="settings-body"
@@ -91,7 +106,7 @@ export function SettingsDialog() {
                             className="settings-on-the-mac"
                         />
                     ) : (
-                        <Panel tab={tab} settings={settings} />
+                        <Panel tab={tab} settings={settings} phoneApp={phoneApp} />
                     )}
                 </div>
             </div>
@@ -100,7 +115,8 @@ export function SettingsDialog() {
 }
 
 /** The part of the settings a tab stands for. Only the one on screen is built. */
-function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
+function Panel(props: { tab: SettingsTab; settings: Settings; phoneApp: boolean }) {
+    const { tab, settings, phoneApp } = props;
     switch (tab) {
         case "appearance":
             return <AppearanceSettings settings={settings} />;
@@ -140,7 +156,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
                 </>
             );
         case "remote":
-            return <RemoteSettings settings={settings} />;
+            return <RemoteSettings settings={settings} phoneApp={phoneApp} />;
         case "usage":
             return <UsageSettings settings={settings} />;
         case "shortcuts":

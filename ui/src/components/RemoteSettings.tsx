@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { PairedDevice, PairingStart, RemoteStatus, Settings } from "../api/types";
 import {
     countdown,
     deviceSaid,
+    hasPhoneApp,
     listensSaid,
-    qrModules,
-    qrWidth,
+    pairBrowserLabel,
     reachSaid,
+    revokingSaid,
     secondsLeft,
     shellSwitchLocked,
     viewsPortOf,
@@ -15,22 +16,30 @@ import {
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Copyable } from "./Copyable";
+import { PhonePairRow, PhoneReach, PhoneSwitch } from "./PhoneSettings";
+import { QrCode } from "./QrCode";
 import { ChangesRow, Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
 import { Switch } from "./Switch";
 
-/** The light modules around a QR code, which the core leaves out and a scanner needs. */
-const QUIET_ZONE = 4;
+/**
+ * How often the devices are read again while a phone app is among them, in milliseconds. The core
+ * tells when a phone connects, changes its way or leaves, but only within its own process. Nobody
+ * is told of a connection that lapses, since a note of one counts for 90 seconds (`CONNECTED_FOR`
+ * in the core), nor of what another Swarmed notes that answers the phones on the same data.
+ */
+const PHONES_READ_EVERY = 15_000;
 
 /**
  * Remote access, in Settings: the switch, with all it opens listed beside it; a second for
  * terminals and the task's browser (`remote_shell`), which only counts while the first is on and
  * is turned on only then, but off at any time (`shellSwitchLocked`);
  * where it listens, or why it reaches no other device; a one-time code to pair a device with;
- * and the devices paired, each with Revoke. Only the Mac's own window shows it: a window
- * elsewhere never sees or changes settings or pairing.
+ * and the devices paired, each with Revoke. The phone app's rows (`PhoneSettings.tsx`) stand
+ * between them only with `phoneApp`: nobody else is to hear of it. Only the Mac's own window shows
+ * any of it: a window elsewhere never sees or changes settings or pairing.
  */
-export function RemoteSettings({ settings }: { settings: Settings }) {
+export function RemoteSettings({ settings, phoneApp }: { settings: Settings; phoneApp: boolean }) {
     const change = useStore((state) => state.changeSettings);
     const on = settings.remote_access;
     const port = settings.remote_port;
@@ -38,6 +47,7 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
     const [code, setCode] = useState<PairingStart | "asking" | null>(null);
     const devices = useDevices();
     const shellLocked = shellSwitchLocked(settings);
+    const pairBrowser = pairBrowserLabel(phoneApp);
     return (
         <section className="settings-group" aria-label="Remote access">
             <h3>Remote access</h3>
@@ -77,11 +87,13 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                     onChange={(remote_shell) => void change(api, { remote_shell })}
                 />
             </ChangesRow>
+            {phoneApp && <PhoneSwitch settings={settings} />}
             <Row label="Where it listens">
                 <Reach status={status} />
             </Row>
+            {phoneApp && <PhoneReach />}
             <Row
-                label="Pair a device"
+                label={pairBrowser}
                 hint="A one-time code, good for five minutes. Open its address on the device, or scan the QR code there, and give the device a name."
             >
                 <button
@@ -97,10 +109,11 @@ export function RemoteSettings({ settings }: { settings: Settings }) {
                         });
                     }}
                 >
-                    {code === null ? "Pair a device" : "New code"}
+                    {code === null ? pairBrowser : "New code"}
                 </button>
             </Row>
             {code !== null && <PairingCode code={code} onDone={() => setCode(null)} />}
+            {phoneApp && <PhonePairRow settings={settings} />}
             <Devices devices={devices.list} onRevoke={devices.revoke} />
         </section>
     );
@@ -209,63 +222,51 @@ function PairingCode({ code, onDone }: { code: PairingStart | "asking"; onDone()
     );
 }
 
-/** A QR code drawn as squares from its rows of `1`s and `0`s, in its quiet zone. */
-function QrCode({ rows, label }: { rows: string[]; label: string }) {
-    const width = qrWidth(rows);
-    const margin = QUIET_ZONE;
-    const side = width + 2 * margin;
-    return (
-        <svg
-            className="pairing-qr"
-            viewBox={`${-margin} ${-margin} ${side} ${side}`}
-            role="img"
-            aria-label={label}
-            shapeRendering="crispEdges"
-        >
-            <rect x={-margin} y={-margin} width={side} height={side} className="pairing-qr-light" />
-            {qrModules(rows).map(({ x, y }) => (
-                <rect key={`${x},${y}`} x={x} y={y} width={1} height={1} />
-            ))}
-        </svg>
-    );
-}
-
 /**
- * The devices paired, read when shown and again whenever the core says one was paired or revoked
- * (`pairedDevicesChanged`), so a code redeemed shows its device at once; and a revoke of one.
- * `null` until first read.
+ * The devices paired, read when shown and again whenever the core says one was paired or revoked,
+ * or how a phone is connected changed (`pairedDevicesChanged`), so a code redeemed shows its device
+ * at once; and, for what the core tells nobody, every `PHONES_READ_EVERY` while a phone app is
+ * among them; and a revoke of one. `null` until first read.
  */
 function useDevices() {
     const changed = useStore((state) => state.pairedDevicesChanged);
     const [list, setList] = useState<PairedDevice[] | null>(null);
+    // Which read or revoke was asked for last: the answer to an earlier one can come after its.
+    const asked = useRef(0);
+    const take = useCallback((read: Promise<PairedDevice[]>, failed: (why: unknown) => void) => {
+        asked.current += 1;
+        const mine = asked.current;
+        read.then((devices) => mine === asked.current && setList(devices), failed);
+    }, []);
     // biome-ignore lint/correctness/useExhaustiveDependencies: a change told means read again
+    useEffect(() => take(api.pairingDevices(), useStore.getState().report), [changed, take]);
+    const phones = hasPhoneApp(list);
     useEffect(() => {
-        let current = true;
-        api.pairingDevices().then(
-            (devices) => current && setList(devices),
-            useStore.getState().report,
-        );
-        return () => {
-            current = false;
-        };
-    }, [changed]);
-    const revoke = (id: number) => {
-        api.pairingRevoke(id).then(setList, useStore.getState().report);
-    };
+        if (!phones) {
+            return;
+        }
+        // One that fails says nothing: what was read stays, and the next one comes soon.
+        const again = () => take(api.pairingDevices(), () => undefined);
+        const timer = setInterval(again, PHONES_READ_EVERY);
+        return () => clearInterval(timer);
+    }, [phones, take]);
+    const revoke = (id: number) => take(api.pairingRevoke(id), useStore.getState().report);
     return { list, revoke };
 }
 
-/** The devices paired, each with when it was paired and last seen, and Revoke. */
+/**
+ * The devices paired, each with when it was paired and last seen, and Revoke; with a phone app among
+ * them, also with what each is and how a phone is connected.
+ */
 function Devices(props: { devices: PairedDevice[] | null; onRevoke(id: number): void }) {
     const { devices, onRevoke } = props;
     const now = new Date();
+    const kinds = hasPhoneApp(devices);
     return (
         <div className="settings-row remote-devices-row">
             <div>
                 <p className="settings-label">Paired devices</p>
-                <p className="settings-hint">
-                    Revoking a device shuts it out at once: its open page asks to be paired again.
-                </p>
+                <p className="settings-hint">{revokingSaid(kinds)}</p>
             </div>
             {devices === null ? (
                 <ul className="remote-devices" aria-busy="true">
@@ -284,7 +285,7 @@ function Devices(props: { devices: PairedDevice[] | null; onRevoke(id: number): 
                     {devices.map((device) => (
                         <li key={device.id} className="remote-device">
                             <span className="remote-device-name">{device.name}</span>
-                            <span className="settings-hint">{deviceSaid(device, now)}</span>
+                            <span className="settings-hint">{deviceSaid(device, now, kinds)}</span>
                             <button
                                 type="button"
                                 className="button button-danger"

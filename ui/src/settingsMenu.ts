@@ -5,6 +5,7 @@ import type { Style } from "./api/types";
 import { askSitesLabel, LOCAL_NETWORK_LABEL, SITE_LISTS_LABEL } from "./browserSites";
 import { NOTICE_KINDS } from "./components/options";
 import { type KeyHint, keyCaps } from "./hotkeys";
+import { PHONE_LABELS, pairBrowserLabel } from "./remoteAccess";
 import { capitalized, type Words } from "./wording";
 
 /**
@@ -133,13 +134,20 @@ export interface SettingEntry {
 /**
  * Every setting "Find a setting" can find, by the name each panel shows it under, so that a
  * result can be scrolled to. A panel that names a setting anew has its line here changed too.
+ * What there is of the phone app is among them only while Settings shows it (`phoneApp`).
  */
-export function settingsIndex(words: Words, style: Style | undefined): SettingEntry[] {
+export function settingsIndex(
+    words: Words,
+    style: Style | undefined,
+    phoneApp: boolean,
+): SettingEntry[] {
     const shown = shownTabs(style);
     return [
         ...lookEntries(words),
         ...workEntries(words),
         ...machineEntries(words),
+        ...remoteEntries(phoneApp),
+        ...usageEntries(words),
         { tab: "about" as const, label: words.about, hint: "version, what Swarmed is" },
         { tab: "about" as const, label: words.update.automatic, hint: "updates, new version" },
     ].filter((entry) => shown.includes(entry.tab));
@@ -289,13 +297,31 @@ function machineEntries(words: Words): SettingEntry[] {
         { tab: "terminal", label: "Terminal", hint: "terminal.json, font, cursor, colours" },
         { tab: "keys", label: "API keys", hint: "keychain, secrets, tokens, repository secrets" },
         { tab: "keys", label: "Issue trackers", hint: "Linear, Jira, sign in, sign out, issues" },
+    ];
+}
+
+/** Remote access, as its panel names it, with the phone app's rows while those are shown. */
+function remoteEntries(phoneApp: boolean): SettingEntry[] {
+    const pair = pairBrowserLabel(phoneApp);
+    const entries: SettingEntry[] = [
         {
             tab: "remote",
             label: "Remote access",
             hint: "phone, iPad, browser, another computer, Tailscale, tailnet, away from the Mac",
         },
-        { tab: "remote", label: "Pair a device", hint: "code, QR code, phone, browser" },
+        { tab: "remote", label: pair, hint: "code, QR code, phone, browser" },
         { tab: "remote", label: "Paired devices", hint: "revoke, last seen, phone, browser" },
+    ];
+    const phones: SettingEntry[] = [
+        { tab: "remote", label: PHONE_LABELS.app, hint: "relay, iroh, any network, turn on, off" },
+        { tab: "remote", label: PHONE_LABELS.reach, hint: "relay, connection, offline, phone app" },
+        { tab: "remote", label: PHONE_LABELS.pair, hint: "code, QR code, number" },
+    ];
+    return phoneApp ? [...entries, ...phones] : entries;
+}
+
+function usageEntries(words: Words): SettingEntry[] {
+    return [
         {
             tab: "usage",
             usageTab: "warnings",

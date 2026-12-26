@@ -17,9 +17,10 @@
 //! it was asked again since. However a session window goes, the main window hears it
 //! (`SESSION_WINDOW_CLOSED`), with whether to open the session there, and takes back the draft.
 //! Nothing that runs ends with a window but the dictation it listens for, so that the microphone
-//! is not left on behind it: the session's agent and terminal go on. The main window gone, which
-//! happens where closing it quits rather than puts it away, every session window goes with it, so
-//! that Swarmed quits as it did with one window.
+//! is not left on behind it, and the pairing of a phone app it shows, so that its code is void with
+//! it: the session's agent and terminal go on. The main window gone, which happens where closing it
+//! quits rather than puts it away, every session window goes with it, so that Swarmed quits as it
+//! did with one window.
 //!
 //! A session window's title bar is drawn in the app's theme, light or dark, or the system's.
 
@@ -143,6 +144,19 @@ pub(crate) fn is_looked_at<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     focused && shown && !put_away
 }
 
+/// Whether `window` has gone or was put away. One in the Dock is neither.
+///
+/// One hidden with all of Swarmed (⌘H) counts as put away: it says the same of itself.
+pub(crate) fn is_away<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    away(window.is_minimized().ok(), window.is_visible().ok())
+}
+
+/// Whether a window is away that says this of itself, which is nothing once it has gone. macOS
+/// calls one in the Dock not visible too.
+fn away(in_the_dock: Option<bool>, visible: Option<bool>) -> bool {
+    in_the_dock != Some(true) && visible != Some(true)
+}
+
 /// Whether the user has any of Swarmed's windows in front of them.
 pub(crate) fn any_looked_at<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.webview_windows().values().any(is_looked_at)
@@ -262,12 +276,15 @@ pub(crate) fn dock<R: Runtime>(
 
 /// Acts on what happens to Swarmed's windows: a session window asked to close is asked to dock
 /// first, and the main window hears of one gone; the main window gone takes every session window
-/// with it. Any window gone stops the dictation it was listening for.
+/// with it. Any window gone stops the dictation it was listening for, and ends the pairing of a
+/// phone app it was showing.
 pub(crate) fn window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
-    // The microphone goes off with the window it was listening for.
+    // The microphone goes off with the window it was listening for, and a pairing code is void with
+    // the one that showed it.
     if let (WindowEvent::Destroyed, Some(core)) = (event, app.try_state::<Arc<Core>>()) {
         core.dictate_stop_for(window.label());
+        core.phone_pairing_window_gone(window.label());
     }
     if window.label() == MAIN_WINDOW {
         if matches!(event, WindowEvent::Destroyed) {
@@ -350,6 +367,20 @@ mod tests {
         assert_eq!(session_of("session-+5"), None);
         assert_eq!(session_of("session-0"), None);
         assert_eq!(session_of("session- 5"), None);
+    }
+
+    /// What macOS says of a window in each state, in the Dock and visible: Tauri's mock runtime
+    /// calls every window visible.
+    #[test]
+    fn a_window_that_was_hidden_or_has_gone_is_away_and_one_in_the_dock_is_not() {
+        for (what, in_the_dock, visible, is_away) in [
+            ("shown", Some(false), Some(true), false),
+            ("in the Dock", Some(true), Some(false), false),
+            ("hidden", Some(false), Some(false), true),
+            ("gone", None, None, true),
+        ] {
+            assert_eq!(away(in_the_dock, visible), is_away, "{what}");
+        }
     }
 
     #[test]

@@ -2139,15 +2139,60 @@ export interface PairingStart {
     qr: string[];
 }
 
-/** A browser paired with this Mac, under the name the user gave it. */
+/** A browser or a phone app paired with this Mac. */
 export interface PairedDevice {
     id: number;
+    /** The name the user gave it; for a phone app, what the phone calls itself. */
     name: string;
+    kind: "browser" | "phone_app";
     /** In seconds since 1970. */
     paired_at: number;
     /** When it last reached the Mac, in seconds since 1970; `null` if it never has. */
     last_seen_at: number | null;
+    /** Which way a phone app is connected now; left out while it is not, and for a browser. */
+    connected?: "direct" | "relay";
 }
+
+/** How the phone app's way in stands (`phone_settings.rs`). */
+export interface PhoneStatus {
+    /** Whether anything may show the phone app: it is on, or one is paired. */
+    shown: boolean;
+    connection: PhoneConnection;
+    /** How it stands, in full sentences, ready to show. */
+    said: string;
+}
+
+/** How phones reach this Mac now: by which relay, or why none can. */
+export type PhoneConnection =
+    | "off"
+    | "connecting"
+    | { relay: { relay: string } }
+    /** Since when, in seconds since 1970. */
+    | { no_relay: { since: number; why: string } }
+    | { relay_refuses: { since: number; relay: string } }
+    | { host_key: string }
+    | { could_not_open: string };
+
+/** A pairing of the phone app just started. Whoever has its code can use it: it goes nowhere else. */
+export interface PhonePairingStart {
+    id: number;
+    code: string;
+    /** The QR code of `code`, as `PairingStart` holds one. */
+    qr: string[];
+}
+
+/**
+ * How a pairing of the phone app stands, sent to the window that started it alone, and only as it
+ * changes. It never holds the code. `said` is that in words, `until` in seconds since 1970, and
+ * `name` what the phone calls itself, which is a stranger's text.
+ */
+export type PhonePairingEvent = { id: number; said: string } & (
+    | { stage: "connecting" | "no_way_in" | "over" }
+    | { stage: "waits"; until: number }
+    | { stage: "scanned"; name: string; until: number }
+    | { stage: "asks"; name: string; number: string; until: number }
+    | { stage: "paired"; name: string }
+);
 
 /**
  * What a run of voice input says, as the app hears it from its recogniser on the Mac

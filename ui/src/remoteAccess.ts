@@ -117,14 +117,54 @@ export function listensSaid(port: number, viewsPort: number | null): string {
     return `Swarmed listens on this Mac (127.0.0.1) and on its Tailscale address, on port ${port}${views}: only devices on your tailnet reach it, never the local network.`;
 }
 
-/** When a device was paired and when it last reached the Mac, on one line. */
-export function deviceSaid(device: PairedDevice, now: Date): string {
+/** How a phone app is connected now, in the words `swarmed device list` has for it too. */
+const CONNECTED = { direct: "Connected directly", relay: "Connected through a relay" } as const;
+
+/** What each kind of device is called in the list. */
+const KINDS: Record<PairedDevice["kind"], string> = { browser: "Browser", phone_app: "Phone app" };
+
+/** Whether a phone app is among `devices`: only then the list says what each one is. */
+export function hasPhoneApp(devices: readonly PairedDevice[] | null): boolean {
+    return devices?.some((device) => device.kind === "phone_app") ?? false;
+}
+
+/**
+ * When a device was paired and when it last reached the Mac, or how it is connected now, on one
+ * line, after what it is where the list says that (`kinds`).
+ */
+export function deviceSaid(device: PairedDevice, now: Date, kinds: boolean): string {
     const paired = `Paired ${whenSaid(device.paired_at, now)}`;
-    const seen =
-        device.last_seen_at === null
-            ? "never seen since"
-            : `last seen ${whenSaid(device.last_seen_at, now)}`;
-    return `${paired} · ${seen}`;
+    const said = `${paired} · ${seenSaid(device, now)}`;
+    return kinds ? `${KINDS[device.kind]} · ${said}` : said;
+}
+
+function seenSaid({ connected, last_seen_at }: PairedDevice, now: Date): string {
+    if (connected !== undefined) {
+        return CONNECTED[connected];
+    }
+    return last_seen_at === null ? "never seen since" : `last seen ${whenSaid(last_seen_at, now)}`;
+}
+
+/** What a revoke does, for the devices there are: with a phone app among them, to that too. */
+export function revokingSaid(phoneApp: boolean): string {
+    return phoneApp
+        ? "Revoking a device shuts it out at once: a browser's open page asks to be paired again, and a phone app hears that it is not paired any more."
+        : "Revoking a device shuts it out at once: its open page asks to be paired again.";
+}
+
+/**
+ * The names of the phone app's rows. "Find a setting" lists them by these, and only while
+ * Settings shows them.
+ */
+export const PHONE_LABELS = {
+    app: "Phone app",
+    reach: "How phones reach this Mac",
+    pair: "Pair the phone app",
+} as const;
+
+/** What pairing a browser is called: beside "Pair the phone app" it says which of the two it is. */
+export function pairBrowserLabel(phoneApp: boolean): string {
+    return phoneApp ? "Pair a browser" : "Pair a device";
 }
 
 /**
@@ -167,6 +207,28 @@ export function shellSwitchLocked(
     settings: Pick<Settings, "remote_access" | "remote_shell">,
 ): boolean {
     return !(settings.remote_access || settings.remote_shell);
+}
+
+/** What the setting to be turned on first is, as the row that waits for it says. */
+const REMOTE_FIRST = "Turn remote access on first";
+
+/** What of the settings says whether a phone app may reach this Mac. */
+type PhoneSwitches = Pick<Settings, "remote_access" | "remote_phone">;
+
+/**
+ * Why the phone app's switch is inert, `null` when it is not: as the one for terminals, only for
+ * turning it on while remote access is off. Once on, it can always be turned off.
+ */
+export function phoneSwitchLocked(settings: PhoneSwitches): string | null {
+    return settings.remote_access || settings.remote_phone ? null : REMOTE_FIRST;
+}
+
+/** Why no phone app can be paired now, `null` when one can: which of its two switches is off. */
+export function phonePairLocked(settings: PhoneSwitches): string | null {
+    if (!settings.remote_access) {
+        return REMOTE_FIRST;
+    }
+    return settings.remote_phone ? null : "Turn the phone app on first";
 }
 
 /**

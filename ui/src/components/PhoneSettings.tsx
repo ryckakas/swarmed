@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { api } from "../api";
+import type { Settings } from "../api/types";
+import { PHONE_LABELS, phonePairLocked, phoneSwitchLocked } from "../remoteAccess";
+import { useStore } from "../store";
+import { PhonePairingDialog } from "./PhonePairingDialog";
+import { ChangesRow, Row } from "./SettingsRow";
+import { Switch } from "./Switch";
+
+// The phone app's rows of Remote access, which is not released: `RemoteSettings` draws them only
+// once it is on or a phone is paired. What they say of the network is what SECURITY.md says under
+// "The phone app (not released)": a change there is made here too.
+
+/**
+ * The switch for the phone app (`remote_phone`), with all it opens listed beside it. It counts only
+ * while remote access is on, and is turned on only then, but off at any time.
+ */
+export function PhoneSwitch({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    const locked = phoneSwitchLocked(settings);
+    return (
+        <ChangesRow
+            label={PHONE_LABELS.app}
+            said="Lets Swarmed's own app on your phone reach this Mac from any network, without Tailscale, once paired with a code from here and while remote access is on."
+            changes={[
+                "While a phone is paired or being paired, and for two minutes after a pairing has ended, this Mac connects out to public relays on the internet. They are run by n0, who make iroh, which this is built on. A relay cannot read what it passes on, but sees IP addresses, and when and how much is sent. Where the network allows it, the phone and this Mac also connect directly.",
+                "Meanwhile it listens on two UDP ports, one for IPv4 and one for IPv6, on every network interface, the local network's among them. Only a phone you paired gets in.",
+                "A paired phone reads and searches every conversation, sends messages, starts tasks, answers what agents ask and changes how much they may do without asking.",
+                "It never gets a shell itself, but can have an agent run commands on this Mac, as you: treat a paired phone as you would this Mac's unlocked screen.",
+                "Turning it off cuts every phone off and revokes none: they stay paired.",
+            ]}
+            after="Agents cannot turn it on, nor pair or revoke a phone."
+        >
+            <Switch
+                label={PHONE_LABELS.app}
+                checked={settings.remote_phone === true}
+                disabled={locked !== null}
+                title={locked ?? undefined}
+                onChange={(remote_phone) => void change(api, { remote_phone })}
+            />
+        </ChangesRow>
+    );
+}
+
+/**
+ * How phones reach this Mac now, or since when none can and why, in the app's words. Said here
+ * alone: no notice and no icon tells of it. Its room is kept, as the words come and go by themselves.
+ */
+export function PhoneReach() {
+    const phone = useStore((state) => state.phone);
+    return (
+        <Row
+            label={PHONE_LABELS.reach}
+            hint="By a relay on the internet, where every connection begins, and directly from then on where the network allows it."
+        >
+            <p
+                className="settings-hint phone-reach"
+                role="status"
+                aria-busy={phone?.connection === "connecting"}
+            >
+                {phone?.said}
+            </p>
+        </Row>
+    );
+}
+
+/** Pairing the phone app, in a dialog of its own (`PhonePairingDialog.tsx`). */
+export function PhonePairRow({ settings }: { settings: Settings }) {
+    const [open, setOpen] = useState(false);
+    const locked = phonePairLocked(settings);
+    return (
+        <>
+            <Row
+                label={PHONE_LABELS.pair}
+                hint="A one-time code, good for five minutes. Once the app has scanned it, you compare a number here with the one on your phone, and say whether to pair it."
+            >
+                <button
+                    type="button"
+                    className="button"
+                    disabled={locked !== null}
+                    title={locked ?? undefined}
+                    onClick={() => setOpen(true)}
+                >
+                    {PHONE_LABELS.pair}
+                </button>
+            </Row>
+            {open && <PhonePairingDialog onClose={() => setOpen(false)} />}
+        </>
+    );
+}

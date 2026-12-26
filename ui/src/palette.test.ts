@@ -85,6 +85,7 @@ const input = (change: Partial<PaletteInput> = {}): PaletteInput => ({
     text: "",
     words: PLAIN,
     style: "plain",
+    phoneApp: false,
     projects: sampleProjects(),
     now: 0,
     recent: [],

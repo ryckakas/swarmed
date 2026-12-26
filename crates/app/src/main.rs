@@ -122,14 +122,15 @@ fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Hides Swarmed's main window without ending anything but its dictation: the microphone is
-/// not left on behind a window the user put away.
+/// Hides Swarmed's main window without ending anything but its dictation and the pairing of a phone
+/// app: neither the microphone is left on nor a code left valid behind a window the user put away.
 fn put_away<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         window.hide().ok();
     }
     if let Some(core) = app.try_state::<Arc<Core>>() {
         core.dictate_stop_for(MAIN_WINDOW);
+        core.phone_pairing_window_gone(MAIN_WINDOW);
     }
 }
 
@@ -401,7 +402,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
         commands::session_windows, commands::dictation_available, commands::dictation_languages,
         commands::dictation_start, commands::dictation_stop, commands::remote_status,
-        commands::pairing_start, commands::pairing_devices, commands::pairing_revoke,
+        commands::pairing_start, commands::pairing_devices, commands::pairing_revoke, commands::phone_status, commands::phone_pairing_start, commands::phone_pairing_answer, commands::phone_pairing_end,
     ])
 }
 
