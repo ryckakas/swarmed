@@ -1,4 +1,5 @@
 import type { HotkeyId } from "./hotkeys";
+import type { PinTarget } from "./ordering";
 import { splitToggled } from "./panes";
 
 // Whether a shortcut would do something if it were pressed now: what the window's own guards in
@@ -16,8 +17,11 @@ export const TEXT_NORMAL = 100;
 export interface RowInHand {
     /** Whether it is a session's row: only a session is snoozed. */
     session: boolean;
-    /** Whether it can be pinned, or unpinned: in the tree, and no cloud task's. */
-    pinnable: boolean;
+    /**
+     * What is pinned with it, or unpinned: a repository, a task or a session. `null` where nothing
+     * is: for a cloud task's row, and one that is not in the tree.
+     */
+    pins: PinTarget["kind"] | null;
     /** Whether it can be highlighted: a task's or a session's. */
     highlightable: boolean;
 }
@@ -197,7 +201,7 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
     "next-waiting": (now) => now.waiting,
     "move-up": rowThere,
     "move-down": rowThere,
-    pin: (now) => now.row?.pinnable === true,
+    pin: (now) => now.row !== null && now.row.pins !== null,
     highlight: (now) => now.row?.highlightable === true,
     snooze: (now) => now.row?.session === true,
     "toggle-terminal": sessionOpen,
@@ -225,15 +229,17 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
 /**
  * The command each shortcut that changes something on the Mac asks it for. A window elsewhere
  * that is not served it leaves the shortcut to the Mac: it does nothing there, and the palette
- * does not offer it. Those that only change what this window shows need nothing.
+ * does not offer it. Those that only change what this window shows need nothing. What one needs
+ * can depend on the row in hand, whose kinds the Mac need not serve alike.
  */
-const NEEDS: Partial<Record<HotkeyId, string>> = {
+const NEEDS: Partial<Record<HotkeyId, string | ((now: HotkeysNow) => string | null)>> = {
     "add-repository": "project_add",
     "close-session": "session_close",
     "rename-session": "session_rename",
     "move-up": "session_move",
     "move-down": "session_move",
-    pin: "session_pin",
+    // As the pin on the row itself asks (`PinButton`).
+    pin: ({ row }) => (row?.pins ? `${row.pins}_pin` : null),
     highlight: "session_highlight",
     snooze: "session_snooze",
     "side-chat": "session_side_question",
@@ -253,6 +259,7 @@ const NEEDS: Partial<Record<HotkeyId, string>> = {
  * not offer.
  */
 export function doesSomethingNow(id: HotkeyId, now: HotkeysNow): boolean {
-    const needs = NEEDS[id];
-    return (GUARDS[id]?.(now) ?? true) && (needs === undefined || now.serves(needs));
+    const asked = NEEDS[id] ?? null;
+    const needs = typeof asked === "function" ? asked(now) : asked;
+    return (GUARDS[id]?.(now) ?? true) && (needs === null || now.serves(needs));
 }

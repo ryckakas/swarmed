@@ -236,18 +236,37 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
 }
 
 /**
- * All that a window elsewhere has of the cards under the head: putting the task away and bringing
- * it back. What the others read is left to the Mac, as is said under the head. None for a chat,
- * which is never put away.
+ * All that a window elsewhere has of the cards under the head: on a member task, the group's task
+ * it belongs to, which is put away with it; and putting the task away and bringing it back. What
+ * the others read is left to the Mac, as is said under the head. None for a chat, which is never
+ * put away.
  */
 function PutAwayCard({ project, task }: { project: Project; task: Task }) {
     if (project.chats) {
         return null;
     }
     return (
-        <div className="panel-card">
-            <PutAwayPart project={project.name} task={task} alone={true} />
-        </div>
+        <>
+            <MemberCard task={task} />
+            <div className="panel-card">
+                <PutAwayPart project={project.name} task={task} alone={true} />
+            </div>
+        </>
+    );
+}
+
+/** On a member task, the group's task it belongs to, in a card. Nothing on any other. */
+function MemberCard({ task }: { task: Task }) {
+    const home = groupTaskOf(
+        useStore((state) => state.projects),
+        task,
+    );
+    return (
+        home && (
+            <div className="panel-card">
+                <MemberOf home={home} />
+            </div>
+        )
     );
 }
 
@@ -312,15 +331,9 @@ function GroupParts({ project, task }: { project: Project; task: Task }) {
  * the task away (its group task's, for a member).
  */
 function RepositoryParts({ project, task }: { project: Project; task: Task }) {
-    const projects = useStore((state) => state.projects);
-    const home = groupTaskOf(projects, task);
     return (
         <>
-            {home && (
-                <div className="panel-card">
-                    <MemberOf home={home} />
-                </div>
-            )}
+            <MemberCard task={task} />
             <div className="panel-card">
                 <Publish
                     project={project.name}

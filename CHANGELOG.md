@@ -20,7 +20,7 @@ notice adds its line under Unreleased.
 - **Tidy up from a paired browser.** In the full window you can now snooze, pin, rename, close and
   reopen a session, and put a task away or bring it back. Closing a session or putting a task away
   asks first where it would stop an agent at work. Deleting a session and removing a task, which
-  cannot be undone, stay on the Mac. See
+  cannot be undone, stay on the Mac, as does pinning a task. See
   [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
 - **Answer your agents from one list on your phone.** The phone screens open on **Waiting**: a card
   for each session that needs you, where you allow, refuse or answer without opening it, then the
@@ -72,9 +72,13 @@ notice adds its line under Unreleased.
 ### Changed
 
 - **Put away asks first while work goes on in the task.** It names the sessions that are at work,
-  wait for you or left something running in the background, whose agents it would stop. A task where
-  nothing is under way is put away at once, as before. See
-  [Finished tasks](docs/configuration.md#finished-tasks).
+  wait for you or left something running in the background, whose agents it would stop. It also asks
+  while an interactive helper of the task is open, and says that it is closed and cannot be
+  reopened. A task where nothing is under way is put away at once, as before; on a phone's screens
+  it always asks. See [Finished tasks](docs/configuration.md#finished-tasks).
+- **The question before closing a session says all that it ends.** It now also says when work left
+  running in the background stops, and that an interactive helper cannot be reopened, of which it
+  said until now that it could be brought back.
 - **A paired browser loads Swarmed faster over a slow network.** The Mac now sends the page and
   your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
   and a long conversation comes to about a third of its size. What your agents do while you watch

@@ -35,6 +35,14 @@ describe("taskKept", () => {
         expect(taskKept(task("one", { sessions: [session(1)] }), words)).toBeNull();
     });
 
+    it("sends to the Mac for a task's pin where it cannot be taken off, not for a session's", () => {
+        expect(taskKept(task("one", { pinned: true }), words, false)).toBe(
+            "Pinned: unpin it in Swarmed on the Mac",
+        );
+        const holding = task("one", { sessions: [session(2, true, "Fix login")] });
+        expect(taskKept(holding, words, false)).toBe(taskKept(holding, words));
+    });
+
     it("lets the pin of a task put away keep nothing, but not that of its open session", () => {
         expect(taskKept(task("one", { pinned: true, done_at: 1 }), words)).toBeNull();
         const untitled = task("one", { done_at: 1, sessions: [session(3, true, "")] });

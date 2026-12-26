@@ -1,7 +1,16 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import { AnswerLost } from "./api/client";
-import type { Action, Changes, MarkColour, OutsideSession, SiteChoice, Task } from "./api/types";
+import { AnswerLost, NotSent } from "./api/client";
+import type {
+    Action,
+    Changes,
+    Descendant,
+    MarkColour,
+    OutsideSession,
+    SiteChoice,
+    Task,
+} from "./api/types";
+import { putAwayAsks } from "./closing";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
 import type { RowInHand } from "./hotkeysNow";
 import {
@@ -204,6 +213,85 @@ export async function muteRow(project: string, muted: boolean) {
     }
 }
 
+/** A task, and the repository or the group it is listed in. */
+export interface TaskPlace {
+    project: string;
+    task: Task;
+}
+
+/**
+ * What came of asking the Mac to put a task away or to bring one back: it did, it refused or was
+ * never asked, or it did not say (`AnswerLost`). The user was told of the last two.
+ */
+export type Came = "done" | "refused" | "lost";
+
+/**
+ * Does what was pressed, unless the link to the Mac is down: `did` may read before it changes
+ * anything, and a read waits for the link, so the change would go out long after the press. What
+ * went wrong is said, a refusal after `refused`. An answer that was lost is no refusal, as it may
+ * be done: that is said as it is, and the tree read again, which shows it. With the link lost too
+ * it is read once that is back (`LinkShown`); a read that fails meanwhile would be said in its
+ * place.
+ */
+async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T | Came> {
+    const { link, report, refresh } = useStore.getState();
+    try {
+        if (!link.up) {
+            throw new NotSent();
+        }
+        return await did();
+    } catch (error) {
+        if (!(error instanceof AnswerLost)) {
+            report(`${refused}: ${String(error).replace(/^Error: /, "")}`);
+            return "refused";
+        }
+        report(error);
+        if (useStore.getState().link.up) {
+            void refresh(api);
+        }
+        return "lost";
+    }
+}
+
+/**
+ * Puts a task away as its button is pressed, or answers that the user is to be asked first
+ * (`putAwayAsks`), which `always` has it do whatever goes on: with the sessions of other tasks that
+ * work for its own.
+ */
+export function pressPutAway(
+    { project, task }: TaskPlace,
+    always: boolean,
+): Promise<Came | { asks: Descendant[] }> {
+    return pressedFor<Came | { asks: Descendant[] }>(async () => {
+        const elsewhere = await api.taskDescendantsElsewhere(project, task.name);
+        // By the tree as it is now: an agent may have started since the button was pressed.
+        const { projects, putAway } = useStore.getState();
+        if (always || putAwayAsks(projects, task.id, elsewhere)) {
+            return { asks: elsewhere };
+        }
+        await putAway(api, project, task.name, false);
+        return "done";
+    }, NOT_PUT_AWAY);
+}
+
+/** Puts a task away once the user was asked, with the sessions elsewhere if `closeWorkers`. */
+export function confirmPutAway({ project, task }: TaskPlace, closeWorkers: boolean): Promise<Came> {
+    return pressedFor<Came>(async () => {
+        await useStore.getState().putAway(api, project, task.name, closeWorkers);
+        return "done";
+    }, NOT_PUT_AWAY);
+}
+
+const NOT_PUT_AWAY = "Not put away";
+
+/** Brings a task that was put away back to the others. Nothing is started. */
+export function pressBringBack({ project, task }: TaskPlace): Promise<Came> {
+    return pressedFor<Came>(async () => {
+        await useStore.getState().bringBack(api, project, task.name);
+        return "done";
+    }, "Not brought back");
+}
+
 /**
  * Has session `id` work for session `parent`, or with `null` for nobody: the sidebar lists it
  * under that one, and both agents hear of it with their next message.
@@ -267,7 +355,7 @@ export function rowInHandNow(): RowInHand | null {
     const pinned = pinnable(target) ? pinnedNow(useStore.getState().projects, target) : null;
     return {
         session: target.kind === "session",
-        pinnable: pinned !== null,
+        pins: pinnable(target) && pinned !== null ? target.kind : null,
         highlightable: highlightable(target),
     };
 }

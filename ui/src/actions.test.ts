@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answerRequest, pressAction, type RequestAnswer, sendOrQueue } from "./actions";
+import {
+    answerRequest,
+    confirmPutAway,
+    pressAction,
+    pressBringBack,
+    pressPutAway,
+    type RequestAnswer,
+    sendOrQueue,
+} from "./actions";
 import { api } from "./api";
-import { AnswerLost, NotSent } from "./api/client";
+import { AnswerLost, LINK_UP, LinkError, NotSent } from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Action, AgentEvent } from "./api/types";
 import { scrollKey } from "./scrollSpot";
@@ -209,6 +217,130 @@ describe("pressing an action", () => {
         pressAction(3, watch);
         expect(started).toHaveBeenCalledExactlyOnceWith(api, 3, watch);
         expect(typed).not.toHaveBeenCalled();
+    });
+});
+
+describe("putting a task away and bringing it back", () => {
+    /** The sample's task `name`, as its button hands it over. */
+    const place = (name: string) => {
+        for (const { name: project, tasks } of useStore.getState().projects) {
+            const task = tasks.find((one) => one.name === name);
+            if (task) {
+                return { project, task };
+            }
+        }
+        throw new Error(`the sample has no task ${name}`);
+    };
+    const IDLE = "issue-57";
+    const AT_WORK = "fix-login-redirect";
+    const LOST = "The Mac did not say whether it got this.";
+
+    beforeEach(() => {
+        useStore.setState({ problem: null, link: LINK_UP });
+        vi.spyOn(api, "taskDescendantsElsewhere").mockResolvedValue([]);
+        vi.spyOn(api, "taskDone").mockResolvedValue([]);
+        vi.spyOn(api, "taskUndone").mockResolvedValue();
+        vi.spyOn(api, "overview").mockResolvedValue(sampleProjects());
+    });
+    afterEach(() => useStore.setState({ problem: null, link: LINK_UP }));
+
+    it("puts an idle task away at once, and reads the tree again", async () => {
+        expect(await pressPutAway(place(IDLE), false)).toBe("done");
+        expect(api.taskDone).toHaveBeenCalledExactlyOnceWith("bonsai-lint", IDLE, false);
+        expect(api.overview).toHaveBeenCalledTimes(1);
+        expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("asks first while an agent is at work, and puts nothing away", async () => {
+        expect(await pressPutAway(place(AT_WORK), false)).toEqual({ asks: [] });
+        expect(api.taskDone).not.toHaveBeenCalled();
+    });
+
+    it("asks by the tree as it is once the Mac has answered", async () => {
+        const { project, task } = place(IDLE);
+        vi.mocked(api.taskDescendantsElsewhere).mockImplementationOnce(async () => {
+            const [session] = task.sessions;
+            useStore.setState(({ projects }) => ({
+                projects: projects.map((one) => ({
+                    ...one,
+                    tasks: one.tasks.map((other) =>
+                        other.id === task.id && session
+                            ? { ...other, sessions: [{ ...session, status: "working" as const }] }
+                            : other,
+                    ),
+                })),
+            }));
+            return [];
+        });
+        expect(await pressPutAway({ project, task }, false)).toEqual({ asks: [] });
+        expect(api.taskDone).not.toHaveBeenCalled();
+    });
+
+    it("always asks where it is told to, as under a finger", async () => {
+        expect(await pressPutAway(place(IDLE), true)).toEqual({ asks: [] });
+        expect(api.taskDone).not.toHaveBeenCalled();
+        expect(await confirmPutAway(place(IDLE), true)).toBe("done");
+        expect(api.taskDone).toHaveBeenCalledExactlyOnceWith("bonsai-lint", IDLE, true);
+    });
+
+    const presses = [
+        {
+            what: "Put away",
+            press: () => pressPutAway(place(IDLE), false),
+            asks: "taskDone",
+            refused: "Not put away",
+        },
+        {
+            what: "Put away in the question",
+            press: () => confirmPutAway(place(AT_WORK), false),
+            asks: "taskDone",
+            refused: "Not put away",
+        },
+        {
+            what: "Bring back",
+            press: () => pressBringBack(place(IDLE)),
+            asks: "taskUndone",
+            refused: "Not brought back",
+        },
+    ] as const;
+
+    it.each(presses)("$what sends nothing while the link is down", async ({ press, refused }) => {
+        useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
+        expect(await press()).toBe("refused");
+        expect(api.taskDescendantsElsewhere).not.toHaveBeenCalled();
+        expect(api.taskDone).not.toHaveBeenCalled();
+        expect(api.taskUndone).not.toHaveBeenCalled();
+        expect(useStore.getState().problem).toBe(`${refused}: ${new NotSent()}`);
+    });
+
+    it.each(presses)("$what says a lost answer as it is, and reads the tree", async (pressed) => {
+        vi.mocked(api[pressed.asks]).mockRejectedValueOnce(new AnswerLost());
+        const { report } = useStore.getState();
+        const reported = vi.fn(report);
+        useStore.setState({ report: reported });
+        expect(await pressed.press()).toBe("lost");
+        useStore.setState({ report });
+        // The error itself, by whose kind the store knows what to say of it.
+        expect(reported).toHaveBeenCalledExactlyOnceWith(expect.any(AnswerLost));
+        expect(useStore.getState().problem).toBe(LOST);
+        expect(api.overview).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the tree to be read once the link is back where that was lost too", async () => {
+        vi.mocked(api.taskDone).mockImplementationOnce(async () => {
+            useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
+            throw new AnswerLost();
+        });
+        vi.mocked(api.overview).mockRejectedValue(new LinkError());
+        expect(await confirmPutAway(place(AT_WORK), false)).toBe("lost");
+        expect(api.overview).not.toHaveBeenCalled();
+        expect(useStore.getState().problem).toBe(LOST);
+    });
+
+    it.each(presses)("$what says why the Mac refused", async (pressed) => {
+        vi.mocked(api[pressed.asks]).mockRejectedValueOnce("the task is pinned");
+        expect(await pressed.press()).toBe("refused");
+        expect(useStore.getState().problem).toBe(`${pressed.refused}: the task is pinned`);
     });
 });
 

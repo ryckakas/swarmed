@@ -1,16 +1,22 @@
-import { createElement, type ReactNode } from "react";
+import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import { LINK_UP } from "../api/client";
 import { sampleProjects } from "../api/mock";
-import type { Project } from "../api/types";
-import { runningRows } from "../closing";
+import type { Project, Task } from "../api/types";
+import { helpersClosedSaid, runningHeading, runningRows } from "../closing";
+import { groupPutAwaySaid, groupTaskOf, memberOfSaid } from "../groups";
 import { pullsOf } from "../pulls";
 import { ON_THE_MAC_TITLE } from "../remoteAccess";
 import { useStore } from "../store";
 import { wordsFor } from "../wording";
 import { CloseSessionDialog } from "./CloseSessionDialog";
 import { RunningSessions } from "./CloseWorkers";
+import { PutAwayAsk, PutAwayButton } from "./PutAway";
+import { SetupPanel } from "./SetupPanel";
 import { TaskPanel } from "./TaskPanel";
+import { Touch } from "./touch";
 
 // The window is one in a browser elsewhere, paired with the Mac.
 vi.mock("../api", async () => {
@@ -18,17 +24,35 @@ vi.mock("../api", async () => {
     return { api: createMockApi("?remote") };
 });
 
+// What was drawn that needs the Mac, so that a test without a page can press it.
+const needsHost = vi.hoisted(() => ({ drawn: [] as unknown[] }));
+vi.mock("./NeedsHost", async (importOriginal) => {
+    const real = await importOriginal<typeof import("./NeedsHost")>();
+    return {
+        ...real,
+        NeedsHost: ({ children }: { children: ReactNode }) => {
+            needsHost.drawn.push(children);
+            return createElement(real.NeedsHost, null, children);
+        },
+    };
+});
+
 // A store drawn on the server is its initial state.
 const initial = useStore.getInitialState();
 const before = { ...initial };
 const words = wordsFor(undefined);
+
+/** What `html` says, which stands between its tags. */
+function textIn(html: string): string {
+    return [...html.matchAll(/(?:^|>)([^<]*)/g)].map(([, said]) => said).join("");
+}
 
 /** Each button of `html` by its words, with whether it is off and what it says under the pointer. */
 function buttonsIn(html: string): Record<string, { off: boolean; title: string | undefined }> {
     const found = html.matchAll(/<button\b([^>]*)>(.*?)<\/button>/g);
     return Object.fromEntries(
         [...found].map(([, attributes = "", inside = ""]) => [
-            inside.replace(/<[^>]*>/g, ""),
+            textIn(inside),
             {
                 off: /\bdisabled=""/.test(attributes),
                 title: /\btitle="([^"]*)"/.exec(attributes)?.[1],
@@ -38,6 +62,35 @@ function buttonsIn(html: string): Record<string, { off: boolean; title: string |
 }
 
 const drawn = (node: ReactNode) => renderToStaticMarkup(node);
+
+/** `node` as the phone screens draw it. */
+const underFinger = (node: ReactNode) =>
+    drawn(createElement(Touch.Provider, { value: true }, node));
+
+/** The sample's task `name`, as a button of it is given it. */
+function placeOf(name: string): { project: string; task: Task } {
+    for (const { name: project, tasks } of initial.projects) {
+        const task = tasks.find((one) => one.name === name);
+        if (task) {
+            return { project, task };
+        }
+    }
+    throw new Error(`the sample has no task ${name}`);
+}
+
+/** The question before `name` is put away, asked for on `name` itself. */
+function questionOf(name: string): ReactNode {
+    const place = placeOf(name);
+    const home = groupTaskOf(initial.projects, place.task);
+    return createElement(PutAwayAsk, {
+        ...(home ? { project: home.group.name, task: home.task } : place),
+        home,
+        under: [],
+        busy: false,
+        onPut: () => undefined,
+        onClose: () => undefined,
+    });
+}
 
 /** The task panel with session `id` open. */
 function panelOf(id: number): string {
@@ -67,9 +120,11 @@ describe("tidying in a paired window", () => {
         initial.projects = sampleProjects();
         initial.pulls = pullsOf(initial.projects);
         initial.panelOpen = true;
+        needsHost.drawn = [];
     });
     afterEach(() => {
         Object.assign(initial, before);
+        vi.restoreAllMocks();
     });
 
     it("closes a session, and leaves deleting one to the Mac", () => {
@@ -118,6 +173,127 @@ describe("tidying in a paired window", () => {
         initial.projects = grouped();
         expect(buttonsIn(panelOf(6))["Put away"]?.off).toBe(false);
     });
+
+    it("says of a member of a group's task that the whole goes: in a card, and as it asks", () => {
+        initial.projects = grouped();
+        const home = groupTaskOf(initial.projects, placeOf("issue-57").task);
+        if (!home) {
+            throw new Error("issue-57 is not a member in the grouped sample");
+        }
+        const whole = memberOfSaid(home, words);
+        const panel = textIn(panelOf(15));
+        expect(panel).toContain(whole);
+        expect(panel.indexOf(whole)).toBeLessThan(panel.indexOf("Put away"));
+        expect(textIn(drawn(questionOf("issue-57")))).toContain(groupPutAwaySaid(home, words));
+        expect(textIn(drawn(questionOf("what-is-a-monad")))).not.toContain("with every member");
+    });
+
+    it("sends to the Mac for a task's own pin, which it cannot take off", () => {
+        const { off, title } = buttonsIn(panelOf(1))["Put away"] ?? {};
+        expect(off).toBe(true);
+        expect(title).toBe("Pinned: unpin it in Swarmed on the Mac");
+    });
+
+    it("sends to the Mac to remove a task whose setup failed", () => {
+        const { project, task } = placeOf("issue-57");
+        const failed: Task = { ...task, setup: "failed", setting_up: null };
+        const panel = drawn(createElement(SetupPanel, { project, task: failed }));
+        expect(buttonsIn(panel)["Remove task"]).toEqual({ off: true, title: ON_THE_MAC_TITLE });
+    });
+});
+
+describe("putting a task away under a finger", () => {
+    beforeEach(() => {
+        initial.projects = sampleProjects();
+        needsHost.drawn = [];
+        useStore.setState({ projects: initial.projects, link: LINK_UP });
+        vi.spyOn(api, "taskDescendantsElsewhere").mockResolvedValue([]);
+        vi.spyOn(api, "taskDone").mockResolvedValue([]);
+    });
+    afterEach(() => {
+        Object.assign(initial, before);
+        vi.restoreAllMocks();
+    });
+
+    /** Presses the one button drawn that needs the Mac, and waits for what it does. */
+    async function press() {
+        const [button, ...others] = needsHost.drawn;
+        expect(others).toEqual([]);
+        if (!isValidElement<{ onClick(): void }>(button)) {
+            throw new Error("no button alone in NeedsHost");
+        }
+        button.props.onClick();
+        await vi.waitFor(() => expect(api.taskDescendantsElsewhere).toHaveBeenCalled());
+        await new Promise((done) => setTimeout(done, 0));
+    }
+
+    it("asks first even for an idle task, which goes at once under a pointer", async () => {
+        const button = createElement(PutAwayButton, placeOf("issue-57"));
+        underFinger(button);
+        await press();
+        expect(api.taskDone).not.toHaveBeenCalled();
+        needsHost.drawn = [];
+        drawn(button);
+        await press();
+        expect(api.taskDone).toHaveBeenCalledExactlyOnceWith("bonsai-lint", "issue-57", false);
+    });
+
+    it("says in a line why it is off, which under a pointer the button says itself", () => {
+        const button = createElement(PutAwayButton, placeOf("fix-login-redirect"));
+        const line = '<p class="put-away-said">Pinned: unpin it in Swarmed on the Mac.</p>';
+        expect(underFinger(button)).toContain(line);
+        expect(drawn(button)).not.toContain("<p");
+        const free = createElement(PutAwayButton, placeOf("issue-57"));
+        expect(underFinger(free)).not.toContain("<p");
+    });
+
+    it("turns off what needs the Mac while the link is down, and never the way out", () => {
+        initial.link = { up: false, kind: "silent", since: 1, trying: false };
+        const off = /<fieldset class="needs-host" disabled="">(.*?)<\/fieldset>/g;
+        const question = underFinger(questionOf("issue-57"));
+        const inside = [...question.matchAll(off)].map(([, held = ""]) => textIn(held));
+        expect(inside).toEqual(["Put away"]);
+        expect(buttonsIn(question)["Keep it"]?.off).toBe(false);
+        const button = underFinger(createElement(PutAwayButton, placeOf("issue-57")));
+        expect([...button.matchAll(off)]).toHaveLength(1);
+    });
+});
+
+describe("closing a session in the dialog", () => {
+    beforeEach(() => {
+        initial.projects = sampleProjects();
+    });
+    afterEach(() => {
+        Object.assign(initial, before);
+    });
+
+    /** What the dialog says of session `id`, after `change` to it. */
+    const closing = (id: number, change: Partial<Task["sessions"][number]> = {}) => {
+        initial.closing = id;
+        initial.projects = sampleProjects().map((project) => ({
+            ...project,
+            tasks: project.tasks.map((task) => ({
+                ...task,
+                sessions: task.sessions.map((one) => (one.id === id ? { ...one, ...change } : one)),
+            })),
+        }));
+        return textIn(drawn(createElement(CloseSessionDialog)));
+    };
+
+    it("says that what it left running in the background is stopped with it", () => {
+        const stopped = "What the agent left running in the background is stopped with it.";
+        expect(closing(8)).toContain(stopped);
+        expect(closing(3)).not.toContain("stopped");
+        expect(closing(2)).toContain("The agent is still working and will be stopped.");
+    });
+
+    it("says that an interactive helper cannot be reopened, and of any other that it can", () => {
+        const back = "it can be brought back from under its task";
+        expect(closing(3)).toContain(back);
+        const helper = closing(3, { interactive: true });
+        expect(helper).not.toContain(back);
+        expect(helper).toContain("an interactive helper cannot be reopened.");
+    });
 });
 
 describe("the sessions work goes on in", () => {
@@ -130,5 +306,22 @@ describe("the sessions work goes on in", () => {
         expect(html).toContain(`<span class="close-workers-status">${running}</span>`);
         expect(html).not.toContain("Why does the CSV export drop the VAT column?");
         expect(list(8)).toBe("");
+    });
+
+    it("name an interactive helper that looks idle, and say that it is gone for good", () => {
+        const projects = sampleProjects();
+        const [helper] = projects
+            .flatMap((project) => project.tasks)
+            .flatMap((task) => task.sessions)
+            .filter((session) => session.id === 15);
+        if (!helper) {
+            throw new Error("the sample has no session 15");
+        }
+        helper.interactive = true;
+        const rows = runningRows(projects, helper.task_id);
+        const said = textIn(drawn(createElement(RunningSessions, { rows })));
+        expect(said).toContain(runningHeading(rows, words));
+        expect(said).toContain(helpersClosedSaid(rows, words));
+        expect(helpersClosedSaid(rows, words)).toContain("cannot be reopened");
     });
 });
