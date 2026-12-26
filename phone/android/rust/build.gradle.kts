@@ -155,7 +155,9 @@ abstract class CargoForAndroid : Cargo() {
             "build",
             *arrayOf("-p", "swarmed-phone-ffi", "--lib", "--profile", profile),
             *targets.toTypedArray(),
-            environment = processors.values.flatMap(::tools).toMap(),
+            environment =
+                processors.values.flatMap(::tools).toMap() +
+                    if (asItShips.get()) namesNoFolder() else emptyMap(),
         )
         val folder = if (asItShips.get()) "release" else "debug"
         files.sync {
@@ -164,6 +166,22 @@ abstract class CargoForAndroid : Cargo() {
             }
             into(libraries)
         }
+    }
+
+    /**
+     * Has the library name no folder of this computer. rustc writes the path of the source beside
+     * each place that can panic, and the home folder in it says who built the app. A debugger needs
+     * those paths, so this is for the library that ships alone.
+     *
+     * By the variable that cargo asks first: so none that somebody has set themselves replaces it,
+     * and a folder may have a space in its name. Build scripts do not get it, as there is a target.
+     */
+    private fun namesNoFolder(): Map<String, String> {
+        val home = home.get()
+        // Where both fit, rustc takes the later one. The second may be outside of the first.
+        val folders = listOf("$home=~", "${cargoHome.getOrElse("$home/.cargo")}=cargo")
+        val flags = folders.map { "--remap-path-prefix=$it" }
+        return mapOf("CARGO_ENCODED_RUSTFLAGS" to flags.joinToString("\u001f"))
     }
 
     /** The NDK's linker and C compiler, under the names by which cargo and the crates ask. */

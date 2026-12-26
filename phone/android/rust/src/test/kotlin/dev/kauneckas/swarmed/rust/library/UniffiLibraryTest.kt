@@ -8,7 +8,6 @@ import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.Loaded
-import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.Request
@@ -139,16 +138,17 @@ class UniffiLibraryTest {
         }
 
     @Test
-    fun `a phone that is closed pairs no more and keeps nothing`() =
+    fun `a phone that is closed ends its link, and can keep another`() =
         soon {
             val phone = phone()
             val before = phone.keep(nobody())
             phone.close()
             phone.close()
-            val code = (rust.code(CODE) as CodeRead.Read).code
-            assertEquals(PairFailed.Stopped, phone.pair(code, "A phone"))
             assertEquals(listOf(Standing.Stopped), before.standing.toList())
-            assertEquals(listOf(Standing.Stopped), phone.keep(nobody()).standing.toList())
+
+            val after = phone.keep(nobody())
+            assertEquals(Standing.Reaching(null), after.standing.first())
+            after.end()
         }
 
     @Test
