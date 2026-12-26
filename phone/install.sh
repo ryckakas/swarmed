@@ -204,9 +204,7 @@ find_password >/dev/null 2>&1 ||
 
 # shellcheck source=phone/sdk.sh
 source "${here}/sdk.sh"
-build_tools="$(sed -n 's/^ *buildToolsVersion = "\(.*\)"$/\1/p' "${here}/android/app/build.gradle.kts")"
-[ -n "${build_tools}" ] ||
-    fail "no buildToolsVersion = \"...\" was found in phone/android/app/build.gradle.kts, which says whose apksigner to take"
+build_tools="$(sdk_version buildToolsVersion)"
 adb="${sdk}/platform-tools/adb"
 apksigner="${sdk}/build-tools/${build_tools}/apksigner"
 [ -x "${adb}" ] ||

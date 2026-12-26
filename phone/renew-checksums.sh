@@ -51,7 +51,8 @@ built=yes
 GRADLE_USER_HOME="${home}" phone/gradle.sh -PwithoutMirror \
     --no-daemon --rerun-tasks --no-configuration-cache \
     --write-verification-metadata sha256 --continue \
-    check :app:assembleDebug :app:assembleRelease :app:compileDebugKotlin aapt2ForEveryPlatform ||
+    check :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease \
+    :app:compileDebugKotlin aapt2ForEveryPlatform ||
     built=no
 
 if [ ! -f "${file}" ]; then
