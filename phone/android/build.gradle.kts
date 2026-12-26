@@ -15,6 +15,7 @@ plugins {
     // For `check`, so that ktlint and the build scripts' detekt run with everything else.
     base
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.compose.compiler) apply false
     alias(libs.plugins.detekt)
 }
@@ -24,6 +25,25 @@ plugins {
 val notOurs =
     allprojects.map { "${it.layout.buildDirectory.get().asFile.relativeTo(rootDir)}/**" } +
         listOf(".gradle/**", ".kotlin/**")
+
+// What UniFFI writes at each build, and nothing else. Nobody can mend a finding there, so such a
+// module is held to no bar, and may hold no code of ours.
+val onlyGenerated = setOf(":rust-generated")
+
+/** The Android that every module is built with, and the oldest it runs on. */
+fun CommonExtension.useOneAndroid() {
+    // Newer than the app's target because this Compose compiles against nothing older. What Android
+    // changes for an app follows the target, so nothing of 17 is switched on.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    // phone/sdk.sh reads the next two, so that the scripts use the tools that the build uses.
+    buildToolsVersion = "36.0.0"
+    ndkVersion = "30.0.16248370"
+    defaultConfig.minSdk = 29
+    compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+    compileOptions.targetCompatibility = JavaVersion.VERSION_17
+}
 
 // The bar stands here for every module, those added later included: a module does not repeat it,
 // and so cannot forget it.
@@ -61,6 +81,26 @@ fun Project.holdToTheBar() {
     }
 }
 
+// Robolectric would download the Android it runs the tests on by itself, past Gradle and its
+// checksums. Given a folder, it downloads nothing and fails if its Android is not in there.
+val robolectricAndroid =
+    configurations.create("robolectricAndroid") {
+        isCanBeConsumed = false
+        isTransitive = false
+    }
+
+val robolectricFolder =
+    tasks.register<Sync>("robolectricFolder") {
+        from(robolectricAndroid)
+        into(layout.buildDirectory.dir("robolectric"))
+    }
+
+fun Test.runOnRobolectricsOwnAndroid() {
+    inputs.files(robolectricFolder).withPathSensitivity(PathSensitivity.RELATIVE)
+    val folder = rootProject.layout.buildDirectory.dir("robolectric")
+    systemProperty("robolectric.dependency.dir", folder.get().asFile.path)
+}
+
 detekt {
     holdToTheBar()
     source.setFrom(
@@ -75,17 +115,28 @@ subprojects {
     listOf("com.android.application", "com.android.library").forEach { android ->
         pluginManager.withPlugin(android) {
             holdToTheBar()
+            extensions.getByType<CommonExtension>().useOneAndroid()
             extensions.getByType<CommonExtension>().lint.holdToTheBar()
+            tasks.withType<Test>().configureEach { runOnRobolectricsOwnAndroid() }
         }
     }
+    val generated = path in onlyGenerated
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
-        holdToTheBar()
-        // Android's lint for a module without Android in it.
-        pluginManager.apply("com.android.lint")
-        extensions.configure<Lint> { holdToTheBar() }
+        if (!generated) {
+            holdToTheBar()
+            // Android's lint for a module without Android in it.
+            pluginManager.apply("com.android.lint")
+            extensions.configure<Lint> { holdToTheBar() }
+        }
     }
     afterEvaluate {
-        if (buildFile.exists() && !pluginManager.hasPlugin("dev.detekt")) {
+        if (generated && file("src").exists()) {
+            throw GradleException(
+                "$path is for generated code alone, which is held to no bar, and it has a folder" +
+                    " src: put that code into another module.",
+            )
+        }
+        if (!generated && buildFile.exists() && !pluginManager.hasPlugin("dev.detekt")) {
             throw GradleException(
                 "$path is a kind of module that the root build.gradle.kts does not hold to the" +
                     " bar yet: add its plugin there.",
@@ -100,6 +151,7 @@ val ktlint =
     }
 
 dependencies {
+    robolectricAndroid(libs.robolectric.android)
     ktlint(libs.ktlint.cli) {
         attributes {
             attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
