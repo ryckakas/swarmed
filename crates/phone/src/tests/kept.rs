@@ -7,7 +7,7 @@ use iroh::{Endpoint, SecretKey};
 use swarmed_protocol::{CloseCode, Hello, PRESS_PATH};
 use tokio::time::{sleep, timeout};
 
-use super::served::{asked, begun, both, closes, head, press};
+use super::served::{asked, begun, both, closes, head, json, press};
 use super::{
     Does, PATIENCE, Relay, Seen, closed_with, connection, direct, endpoint_on, found_at, hello,
     host_on, machine, phone, reaches, relay, takes, welcome, welcomes,
@@ -261,9 +261,9 @@ async fn a_call_without_a_press_is_never_sent_again() {
     nothing_more_was_asked(&kept, &again.connection).await;
 }
 
-/// What the app hears of a press whose link is lost, from a host that answers `says`, one after the
-/// other, when it is asked after the press.
-async fn lost_press_hears<const N: usize>(says: [(u16, &str); N]) -> Result<Answer, AskError> {
+/// What the app hears of a press whose link is lost, from a host that answers with these bytes, one
+/// after the other, when it is asked after the press.
+async fn lost_press_hears<const N: usize>(says: [Vec<u8>; N]) -> Result<Answer, AskError> {
     let world = world(quick()).await;
     let (kept, seen) = world.up().await;
     let host = async {
@@ -271,14 +271,14 @@ async fn lost_press_hears<const N: usize>(says: [(u16, &str); N]) -> Result<Answ
         assert_eq!(sent.head.press, Some(press()));
         closes(&seen.connection, CloseCode::Going);
         let again = world.takes().await;
-        for (status, body) in says {
-            let after = asked(&again.connection).await;
+        for bytes in says {
+            let mut after = asked(&again.connection).await;
             assert_eq!(after.head.path, PRESS_PATH, "it is asked after, not sent");
             assert_eq!(
                 (after.head.press.as_ref(), after.head.length),
                 (Some(&press()), 0)
             );
-            after.answers(status, body).await;
+            after.writes(&bytes).await;
         }
         again
     };
@@ -291,18 +291,20 @@ async fn lost_press_hears<const N: usize>(says: [(u16, &str); N]) -> Result<Answ
 
 #[tokio::test]
 async fn a_press_without_an_answer_is_asked_after_and_never_sent_again() {
-    let done = (
+    let done = json(
         200,
         r#"{"press":"done","status":409,"answer":{"error":"No."}}"#,
     );
-    let (done, not_done, gone, another, later, refused) = tokio::join!(
-        lost_press_hears([done]),
-        lost_press_hears([(200, r#"{"press":"not_done"}"#)]),
-        lost_press_hears([(200, r#"{"press":"answer_gone"}"#)]),
-        lost_press_hears([(200, r#"{"press":"another_run"}"#)]),
+    let too_large = head(200, None, Some(quick().body + 1));
+    let (done, not_done, gone, too_large, another, later, refused) = tokio::join!(
+        lost_press_hears([done.clone()]),
+        lost_press_hears([json(200, r#"{"press":"not_done"}"#)]),
+        lost_press_hears([json(200, r#"{"press":"answer_gone"}"#)]),
+        lost_press_hears([too_large]),
+        lost_press_hears([json(200, r#"{"press":"another_run"}"#)]),
         // It cannot tell yet who is asking, and is asked again.
-        lost_press_hears([(503, r#"{"error":"Later."}"#), done]),
-        lost_press_hears([(400, r#"{"error":"What?"}"#)]),
+        lost_press_hears([json(503, r#"{"error":"Later."}"#), done]),
+        lost_press_hears([json(400, r#"{"error":"What?"}"#)]),
     );
     for done in [done, later] {
         let done = done.expect("the press's own answer");
@@ -312,9 +314,33 @@ async fn a_press_without_an_answer_is_asked_after_and_never_sent_again() {
         );
     }
     assert_eq!(not_done, Err(AskError::NotDone));
-    for unknown in [gone, another, refused] {
+    assert_eq!(gone, Err(AskError::AnswerGone));
+    assert_eq!(
+        too_large,
+        Err(AskError::TooLarge),
+        "it is done all the same"
+    );
+    for unknown in [another, refused] {
         assert_eq!(unknown, Err(AskError::NoAnswer));
     }
+}
+
+/// The host is as sure of it then, and says so itself: a refusal is an answer like any other.
+#[tokio::test]
+async fn a_press_sent_twice_whose_answer_is_gone_hears_that_from_the_host() {
+    let world = world(quick()).await;
+    let (kept, seen) = world.up().await;
+    let gone = r#"{"error":"This was done already.","press":"answer_gone"}"#;
+    let host = async {
+        let sent = asked(&seen.connection).await;
+        assert_eq!(sent.head.press, Some(press()));
+        sent.answers(409, gone).await;
+    };
+    let request = call().with_press(press());
+    let (answer, ()) = both(kept.ask(&request), host).await;
+    let answer = answer.expect("the host's own word");
+    assert_eq!((answer.status, answer.body), (409, gone.into()));
+    nothing_more_was_asked(&kept, &seen.connection).await;
 }
 
 #[tokio::test]
@@ -341,8 +367,9 @@ async fn what_came_of_a_press_is_not_looked_for_without_end_and_can_be_asked_lat
         again
     };
     let press = press();
-    let (came_of, _again) = both(kept.came_of(&press), host).await;
+    let (came_of, again) = both(kept.came_of(&press), host).await;
     assert_eq!(came_of, Ok(CameOf::AnswerGone));
+    nothing_more_was_asked(&kept, &again.connection).await;
 }
 
 #[tokio::test]

@@ -54,8 +54,7 @@ impl Asked {
 
     /// Answers with `body` in JSON, and ends the stream.
     pub(super) async fn answers(mut self, status: u16, body: &str) {
-        self.writes(&head(status, None, Some(body.len()))).await;
-        self.writes(body.as_bytes()).await;
+        self.writes(&json(status, body)).await;
     }
 
     /// Waits until the phone wants no more of the answer.
@@ -76,6 +75,12 @@ pub(super) fn head(status: u16, coding: Option<Coding>, length: Option<usize>) -
         length: length.map(|length| u64::try_from(length).expect("a length")),
     };
     head.framed().expect("a short head")
+}
+
+/// An answer in JSON as it crosses.
+pub(super) fn json(status: u16, body: &str) -> Vec<u8> {
+    let head = head(status, None, Some(body.len()));
+    [head.as_slice(), body.as_bytes()].concat()
 }
 
 pub(super) fn gzip(bytes: &[u8]) -> Vec<u8> {
