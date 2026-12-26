@@ -1815,7 +1815,8 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - tidying that can be undone: snoozing, pinning, renaming, closing and reopening a session, and
   [putting a task away](#finished-tasks) and bringing it back, from the task's panel or, on a phone,
   from the sheet of one of its sessions. Closing and putting away ask first where they would stop an
-  agent at work, or what one left running in the background, and on a phone always.
+  agent at work, or what one left running in the background. The [phone's own screens](#on-a-phone)
+  always ask; the full window puts a task away at once where nothing goes on in it, on a phone too.
   Deleting a session, removing a task, and pinning a task or a repository are
   [done on the Mac](#what-stays-on-the-mac);
 - agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
