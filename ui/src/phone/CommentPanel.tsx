@@ -1,8 +1,9 @@
-import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useClosedByBack } from "../back";
 import { NEWER } from "../components/DiffRows";
 import { fitHeight, useFitOnResize } from "../components/fitHeight";
 import { boxHolds } from "../review";
+import { keepFocus } from "./keepFocus";
 import { lineSaid, type Neighbours, type Picked, pickedKey, type WrittenOn } from "./picked";
 import { useFocusBack } from "./useFocusBack";
 
@@ -68,11 +69,6 @@ export function CommentPanel({ on, beside, gone, newer, onSay, onPick, onClose }
             </div>
         </form>
     );
-}
-
-/** Leaves the focus in the field as a button is pressed: the keyboard stays, and nothing moves. */
-function keepFocus(event: MouseEvent) {
-    event.preventDefault();
 }
 
 /** Goes to the line beside the one picked, for a finger that missed it. */
