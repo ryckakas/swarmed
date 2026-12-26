@@ -7,6 +7,7 @@ import {
     asksTheMac,
     listedKeys,
     moreNamed,
+    movedParts,
     namedResults,
     nearMatch,
     partsStanding,
@@ -355,6 +356,101 @@ describe("the results listed", () => {
     it("are none while it is not known where the words were said", () => {
         const around = { projects: [], now: NOW, words };
         expect(saidResults({ words: "vat", names: [], said: null }, around)).toEqual([]);
+    });
+});
+
+describe("what tells a part's press guard that something moved", () => {
+    const around = { projects: sampleProjects(), now: NOW, words };
+    const names = [session(1, "Fix the loop"), task("fix-login-redirect")];
+    const shown: Searched = { words: "fix", names, said: [hit(1, "fix it")] };
+    const settled = (of: string) => ({ answer: answered(of, []), asking: false });
+    interface Standing {
+        /** The words typed, where they are newer than those shown. */
+        typed?: string;
+        names?: Answering<Found[]>;
+        said?: Answering<SearchHit[]>;
+        up?: boolean;
+        at?: typeof around;
+    }
+    const moved = (now: Searched = shown, standing: Standing = {}) => {
+        const { typed = now.words, up = true, at = around } = standing;
+        const { names = settled(typed), said = settled(typed) } = standing;
+        const stands = partsStanding(typed, now, names, said, up);
+        return movedParts(now, namedResults(now, at), saidResults(now, at), stands);
+    };
+    const before = moved();
+
+    it("is the same while the same search is asked again, and as the link goes and comes", () => {
+        const asked = { answer: answered("fix", []), asking: true };
+        expect(moved(shown, { names: asked, said: asked })).toEqual(before);
+        expect(moved(shown, { names: asked, said: asked, up: false })).toEqual(before);
+        expect(moved(shown, { up: false })).toEqual(before);
+    });
+
+    it("is the same for older results while newer words are asked for, or wait", () => {
+        const asked = { answer: answered("fix", []), asking: true };
+        expect(moved(shown, { typed: "fix l", names: asked, said: asked })).toEqual(before);
+        expect(moved(shown, { typed: "fix l", names: asked, said: asked, up: false })).toEqual(
+            before,
+        );
+    });
+
+    it("is another once a search failed, for what stands under the names too", () => {
+        const lost = { answer: failed("fix"), asking: false };
+        const names = moved(shown, { names: lost });
+        expect(names.names).not.toBe(before.names);
+        expect(names.said).not.toBe(before.said);
+        const said = moved(shown, { said: lost });
+        expect(said.names).toBe(before.names);
+        expect(said.said).not.toBe(before.said);
+    });
+
+    it("is another once the results are others, or are for other words", () => {
+        for (const now of [
+            { ...shown, names: names.slice(0, 1) },
+            { ...shown, words: "fix the" },
+        ]) {
+            expect(moved(now).names).not.toBe(before.names);
+            expect(moved(now).said).not.toBe(before.said);
+        }
+    });
+
+    it("is another for what was said alone as that joins or changes under the names", () => {
+        const first = moved({ ...shown, said: null });
+        expect(first.names).toBe(before.names);
+        expect(first.said).not.toBe(before.said);
+        const more = moved({ ...shown, said: [hit(1, "fix it"), hit(2, "fix that")] });
+        expect(more.names).toBe(before.names);
+        expect(more.said).not.toBe(before.said);
+    });
+
+    it("is another for what was said as the line that more have the name comes over it", () => {
+        const many = Array.from({ length: MOST_PER_SECTION + 1 }, (_, at) => task(`fix-${at}`));
+        const fits = moved({ ...shown, names: many.slice(0, MOST_PER_SECTION) });
+        const over = moved({ ...shown, names: many });
+        expect(over.names).toBe(fits.names);
+        expect(over.said).not.toBe(fits.said);
+    });
+
+    it("is another once a tap on a result does something else, in the part it stands in", () => {
+        const without = (gone: (id: number) => boolean) => ({
+            ...around,
+            projects: around.projects.map((project) => ({
+                ...project,
+                tasks: project.tasks.map((one) => ({
+                    ...one,
+                    sessions: one.sessions.filter(({ id }) => !gone(id)),
+                })),
+            })),
+        });
+        const closed = moved(shown, { at: without((id) => id === 1) });
+        expect(closed.names).not.toBe(before.names);
+        expect(closed.said).not.toBe(before.said);
+        // The task has none open any more: a tap leads to New. The hit elsewhere does what it did.
+        const elsewhere = { ...shown, said: [] };
+        const none = moved(elsewhere, { at: without(() => true) });
+        expect(none.names).not.toBe(moved(elsewhere).names);
+        expect(none.said).toBe(moved(elsewhere).said);
     });
 });
 

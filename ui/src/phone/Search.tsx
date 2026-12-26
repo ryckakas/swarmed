@@ -23,6 +23,7 @@ import {
     asksTheMac,
     listedKeys,
     moreNamed,
+    movedParts,
     namedResults,
     type Result,
     resultLines,
@@ -110,8 +111,7 @@ function Field() {
 
 /**
  * The two parts, each in `SafePresses` of its own: what was said joins under the names, which stay
- * where they are and can be pressed all the while. That a part is being asked for moves nothing in
- * it; that it failed does, as the way to try again comes with it.
+ * where they are and can be pressed all the while.
  */
 function Results() {
     const { words, shown, stands, tryAgain } = useSearched();
@@ -122,10 +122,10 @@ function Results() {
     };
     const named = shown && namedResults(shown, around);
     const said = shown?.said ? saidResults(shown, around) : null;
-    const listed = `${shown?.words}\n${listedKeys(named ?? [])}`;
+    const moved = movedParts(shown, named ?? [], said ?? [], stands);
     const box = useRef<HTMLDivElement>(null);
     useStopsOnly(box);
-    useMovedBy(listed);
+    useMovedBy(`${shown?.words}\n${listedKeys(named ?? [])}`);
     useAtTop(box, shown?.words);
     if (words === "") {
         const { repositories, tasks } = around.words.terms;
@@ -140,7 +140,7 @@ function Results() {
     }
     return (
         <div className="phone-scroll" ref={box}>
-            <SafePresses moved={`${listed}\n${stands.names === "failed"}`}>
+            <SafePresses moved={moved.names}>
                 <Part
                     heading="By name"
                     stands={stands.names}
@@ -154,9 +154,7 @@ function Results() {
                 </Part>
             </SafePresses>
             {stands.said && (
-                <SafePresses
-                    moved={`${listed}\n${stands.said === "failed"}\n${listedKeys(said ?? [])}`}
-                >
+                <SafePresses moved={moved.said}>
                     <Part
                         heading="Said in conversations"
                         stands={stands.said}
@@ -187,6 +185,9 @@ const STANDS: Record<SearchStanding, string> = {
     failed: "Could not search",
     waits: "Waits for the Mac",
 };
+
+/** The room of a line that says nothing now, so that what stands under it does not move up. */
+const HELD_LINE = "\u00a0";
 
 interface PartProps {
     heading: string;
@@ -219,7 +220,11 @@ function Part({ heading, stands: now, results, none, onTry, children }: PartProp
                     </NeedsHost>
                 )}
             </div>
-            {results?.length === 0 && stands === "known" && <p className="phone-line">{none}</p>}
+            {results?.length === 0 && (
+                <p className="phone-line">
+                    {stands === "known" || stands === "asking" ? none : HELD_LINE}
+                </p>
+            )}
             {results !== null && (
                 <ul className="phone-sessions">
                     {results.map((result) => (

@@ -340,3 +340,29 @@ export function nearMatch(snippet: string, words: string): string {
 export function listedKeys(results: Result[]): string {
     return results.map(({ key }) => key).join(" ");
 }
+
+/**
+ * What tells the press guard of each part (`SafePresses`) that a finger already on its way down may
+ * land on something else there: another once other results are listed, once a tap on one of them
+ * does something else, as its session was closed or reopened, and once a search failed, as the way
+ * to try again comes with that. The very same while a search is only asked again, for which no press
+ * may be lost. What was said also moves with all that stands over it, and never the other way round.
+ */
+export function movedParts(
+    shown: Searched | null,
+    named: Result[],
+    said: Result[],
+    stands: { names: SearchStanding; said: SearchStanding | null },
+): { names: string; said: string } {
+    const words = shown?.words ?? "";
+    const over = [words, listedKeys(named), shown !== null && moreNamed(shown)];
+    const failed = stands.names === "failed";
+    return {
+        names: [words, listedSteps(named), failed].join("\n"),
+        said: [...over, failed, listedSteps(said), stands.said === "failed"].join("\n"),
+    };
+}
+
+function listedSteps(results: Result[]): string {
+    return results.map(({ key, step }) => `${key}=${step.kind}`).join(" ");
+}

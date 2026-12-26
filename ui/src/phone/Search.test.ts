@@ -6,6 +6,7 @@ import { sampleProjects } from "../api/mock";
 import type { Found, Project, SearchHit, SessionStatus } from "../api/types";
 import { HostAway } from "../components/NeedsHost";
 import { Touch } from "../components/touch";
+import type { SearchStanding } from "../searching";
 import { useStore } from "../store";
 import { Search } from "./Search";
 import type { Searching } from "./useSearched";
@@ -135,6 +136,16 @@ describe("the Search tab", () => {
         const html = drawn([], [], { names: "failed", said: "known" });
         expect(html).toContain("Could not search");
         expect(html).not.toContain("Nothing by that name");
+    });
+
+    it("holds the line of names that were none, so that what was said stays where it is", () => {
+        const line = (names: SearchStanding) =>
+            drawn([], SAID, { names, said: "known" }).match(/<p class="phone-line">([^<]*)/)?.[1];
+        expect(line("known")).toBe("Nothing by that name.");
+        expect(line("asking")).toBe("Nothing by that name.");
+        expect(line("failed")).toBe("\u00a0");
+        initial.link = DOWN;
+        expect(line("waits")).toBe("\u00a0");
     });
 
     it("says that it found nothing once both have answered so", () => {
