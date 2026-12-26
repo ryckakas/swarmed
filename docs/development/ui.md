@@ -188,8 +188,19 @@ all there is, at any width.
   itself, as a conversation does, it would swallow presses that are meant.
 - **What lies under a sheet is one layer of its own** (`isolation` on `.phone-under`): no `z-index`
   in a screen lifts anything over a sheet.
-- **A conversation keeps room for what it does not have yet**: the start of the message box for a
-  plus.
+- **Photos are added by the plus beside the message box alone** (`phone/AddPhotos.tsx`), to the draft
+  at a `DraftPlace` (`phone/makePhotos.ts`): another box that is to take them brings a place of its
+  own. One that is being made smaller is in its draft (`Draft.making`), which alone says whether it
+  is still wanted. So whatever changes a draft keeps what is in there, nothing is sent before it is
+  empty, and a photo that is ready late goes to the draft it was picked for, or nowhere.
+- **A message's images go in one call that holds no more than `RemoteLink.maxBody()`.** Photos are
+  made to fit in it, all at one step (`phone/photos.ts`). A pasted image, and a photo drawn on since,
+  only takes room there and is never changed. What is left out is said, never dropped in silence.
+- **A photo is never sent as it was picked** (`phone/pixels.ts`): it is drawn anew, so that nothing
+  but its pixels leaves the phone, and one that cannot be drawn is refused.
+- **What opens a chooser of the browser's does so straight from the press**, or the browser opens
+  none, and what listens to it is the page's, not a component's (`choosePhotos`): the user can be in
+  the camera for minutes, and what was on screen may be gone by then.
 - **A frame is never moved, only styled** (`components/fullView.ts`): one that changes its place in
   the page, or among its siblings, loads its document again, and what the user did in it is lost. A
   view or an app fills the screen from its own row of the conversation. So nothing between

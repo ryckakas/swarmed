@@ -78,6 +78,9 @@ untrue updates it. These are the rules that keep the promises.
 - **Attaching a file is naming its path** (`attach.rs`): nothing is uploaded or copied. A pasted
   image is the one part kept, as a file in the session's `attachments/` (`pasted.rs`), then
   attached by path: no agent is sent image content, and `UserMessage` stays text.
+- **A photo added on the phone screens leaves the phone as pixels alone** (`phone/pixels.ts`): it is
+  drawn anew, as its file says where and when it was taken and by what. One that cannot be drawn is
+  refused, never sent as it was picked. It is then kept as a pasted image is.
 
 ## Untrusted content
 

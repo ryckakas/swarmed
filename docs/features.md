@@ -485,6 +485,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   view or an MCP server's app has **Full screen** at its top, and is back in its place, as you left
   it, once you close it. Back closes what is on top, one at a time. The whole window is one choice
   away, under the three dots. See [On a phone](configuration.md#on-a-phone).
+- **Photos for the agent, from the gallery or the camera.** The plus beside a phone's message box
+  adds one or several. They are made smaller on the phone, so that a dozen fit into one message, and
+  where they were taken is not sent along. See [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command
   line, turning it on as it starts, and does the rest of what the app does with no window:
