@@ -9,7 +9,9 @@ import {
     type Picked,
     pickedFrom,
     pickedKey,
+    rowKept,
     rowOf,
+    rowsOf,
     shownWhole,
 } from "./picked";
 
@@ -29,6 +31,8 @@ const LINES = parseDiff(
         "",
     ].join("\n"),
 );
+
+const ROWS = rowsOf(PATH, LINES);
 
 const FIRST: Picked = { line: 1, side: "new", code: "const a = 1;" };
 const REMOVED: Picked = { line: 2, side: "old", code: "const b = 2;" };
@@ -54,16 +58,16 @@ describe("the line picked", () => {
     });
 
     it("is found again where it stands, a removed line apart from the added one at its number", () => {
-        expect(rowOf(LINES, PATH, REMOVED)).toBe(2);
-        expect(rowOf(LINES, PATH, ADDED)).toBe(3);
-        expect(rowOf(LINES, PATH, EMPTY)).toBe(6);
+        expect(rowOf(ROWS, REMOVED)).toBe(2);
+        expect(rowOf(ROWS, ADDED)).toBe(3);
+        expect(rowOf(ROWS, EMPTY)).toBe(6);
         expect(pickedKey(PATH, REMOVED)).not.toBe(pickedKey(PATH, ADDED));
     });
 
     it("is not another line at its place, as a turn's diff has or an agent has written since", () => {
-        expect(rowOf(LINES, PATH, { ...ADDED, code: "const b = 4;" })).toBeNull();
-        expect(rowOf(LINES, PATH, { ...ADDED, line: 3 })).toBeNull();
-        expect(rowOf([], PATH, ADDED)).toBeNull();
+        expect(rowOf(ROWS, { ...ADDED, code: "const b = 4;" })).toBeNull();
+        expect(rowOf(ROWS, { ...ADDED, line: 3 })).toBeNull();
+        expect(rowOf(rowsOf(PATH, []), ADDED)).toBeNull();
     });
 
     it("says its number, and what became of it as far as that is known", () => {
@@ -148,5 +152,32 @@ describe("where a box is scrolled to for its row to show", () => {
     it("has the row in the middle of a box too low for more, and its top in one lower than it", () => {
         expect(shownWhole({ top: 0, height: 48 }, row(320))).toBe(312);
         expect(shownWhole({ top: 0, height: 20 }, row(320))).toBe(320);
+    });
+});
+
+describe("the reader's place as the diff is shown anew", () => {
+    const diff = (...lines: string[]) => parseDiff(["@@ -1,9 +1,9 @@", ...lines].join("\n"));
+    const before = diff(" a", " b", "-c", "+d", " }", " e", " }");
+
+    it("is the same row before what changed", () => {
+        expect(rowKept(before, 2, diff(" a", " b", "+x", "+y", " e", " }"))).toBe(2);
+    });
+
+    it("moves with the end after what changed, though every number did", () => {
+        const after = diff("+new", "+new", " a", " b", "-c", "+d", " }", " e", " }");
+        expect(rowKept(before, 5, after)).toBe(7);
+        expect(rowKept(after, 7, before)).toBe(5);
+    });
+
+    it("is the nearest line that reads the same within it", () => {
+        const after = diff("+x", " a", " b", "+d", "+z", " }", " f", " }");
+        expect(rowKept(before, 5, after)).toBe(6);
+        expect(rowKept(before, 4, after)).toBe(4);
+    });
+
+    it("is where it was, where nothing reads the same, and never past the end", () => {
+        expect(rowKept(before, 3, diff(" q", " r", " s", " t"))).toBe(3);
+        expect(rowKept(before, 6, diff(" q"))).toBe(1);
+        expect(rowKept(before, 6, [])).toBe(0);
     });
 });

@@ -31,14 +31,28 @@ export function commentOn(
     return comments.find((one) => commentKey(one) === key && madeOn(one, picked.code));
 }
 
-/** Which of `lines` is the one picked in the file at `path`; `null` where it is none of them now. */
-export function rowOf(lines: readonly DiffLine[], path: string, picked: Picked): number | null {
-    const key = pickedKey(path, picked);
-    const row = lines.findIndex((line) => {
-        const here = pickedFrom(line);
-        return here !== null && pickedKey(path, here) === key;
-    });
-    return row < 0 ? null : row;
+/** A file's diff, line by line, and which row each place of the file at `path` is in. */
+export interface Rows {
+    path: string;
+    lines: readonly DiffLine[];
+    byPlace: ReadonlyMap<string, number>;
+}
+
+/** The rows of a diff of the file at `path`. */
+export function rowsOf(path: string, lines: readonly DiffLine[]): Rows {
+    const places = lines.map(placeOf);
+    const byPlace = places.flatMap((place, row): [string, number][] =>
+        place === null ? [] : [[commentKey({ path, ...place }), row]],
+    );
+    return { path, lines, byPlace: new Map(byPlace) };
+}
+
+/** Which row is the line picked, or one that was commented on; `null` where none is it now. */
+export function rowOf({ path, lines, byPlace }: Rows, picked: Picked): number | null {
+    const made: ReviewComment = { path, ...picked, text: "" };
+    const row = byPlace.get(commentKey(made));
+    const line = row === undefined ? undefined : lines[row];
+    return row !== undefined && line !== undefined && madeOn(made, line.text) ? row : null;
 }
 
 /** The line of code next to `row`, up with -1 and down with 1, past all that is none. */
@@ -50,6 +64,31 @@ function nextTo(lines: readonly DiffLine[], row: number, step: -1 | 1): Picked |
         }
     }
     return null;
+}
+
+/** Whether two lines read the same and are of one kind, whatever their numbers. */
+function readsAs(one: DiffLine | undefined, other: DiffLine | undefined): boolean {
+    return one !== undefined && one.kind === other?.kind && one.text === other.text;
+}
+
+/**
+ * Which row of `after` has what row `row` of `before` had, once a diff is shown anew, so that the
+ * reader stays at it. An agent mostly writes in one stretch of a file: what comes before that is
+ * where it was, and what comes after has moved with the end. Within it, it is the nearest row that
+ * reads the same, or else the one at the same height.
+ */
+export function rowKept(before: readonly DiffLine[], row: number, after: readonly DiffLine[]) {
+    const grown = after.length - before.length;
+    const same = (at: number, by: number) => readsAs(before[at], after[at + by]);
+    if (before.slice(0, row + 1).every((_, at) => same(at, 0))) {
+        return row;
+    }
+    if (before.slice(row).every((_, at) => same(row + at, grown))) {
+        return row + grown;
+    }
+    const alike = after.flatMap((line, at) => (readsAs(before[row], line) ? [at] : []));
+    const nearest = alike.sort((one, other) => Math.abs(one - row) - Math.abs(other - row))[0];
+    return nearest ?? Math.max(0, Math.min(row, after.length - 1));
 }
 
 /** The lines of code before and after one, for a finger that missed it by a line. */
