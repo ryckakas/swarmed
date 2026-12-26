@@ -534,9 +534,11 @@ class Link implements Host {
         }
     }
 
-    giveUp() {
+    giveUp(when = Number.POSITIVE_INFINITY) {
         for (const call of this.open) {
-            call.giveUp();
+            if (call.sent < when) {
+                call.giveUp();
+            }
         }
     }
 

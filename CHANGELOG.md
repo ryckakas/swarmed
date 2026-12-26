@@ -145,6 +145,8 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **What you open just as the link to the Mac returns is no longer refused.** In a paired browser it
+  could say "The Mac did not answer." though the Mac was back and about to answer.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.

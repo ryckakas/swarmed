@@ -1,5 +1,5 @@
 import { type Answer, type Asked, createServer, type Server } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerLost, type Api, LinkError, type LinkStanding, NotSent } from "./client";
 import { createHttpApi, TOKEN_KEY, type Transport } from "./http";
 import type { LinkLimits } from "./linkStanding";
@@ -285,6 +285,170 @@ describe("a Mac that is stopped and started again", () => {
         await expect(one.api.overview()).rejects.not.toBeInstanceOf(AnswerLost);
         await one.mac.start();
         await expect(one.api.overview()).resolves.toBeNull();
+    });
+});
+
+/** A request the page made, which waits until the test answers it or refuses it. */
+interface Waiting {
+    path: string;
+    answer: (body: BodyInit, status?: number) => void;
+    refuse: () => void;
+}
+
+/** A page whose requests are answered by hand, so that the test says what comes before what. */
+class ByHand {
+    private readonly waiting: Waiting[] = [];
+    readonly api = createHttpApi({
+        fetch: (path, init) =>
+            new Promise<Response>((done, failed) => {
+                const refuse = () => failed(new TypeError("Failed to fetch"));
+                init?.signal?.addEventListener("abort", refuse);
+                const answer = (body: BodyInit, status = 200) =>
+                    done(new Response(body, { status }));
+                this.waiting.push({ path, answer, refuse });
+            }),
+        storage: { getItem: () => "t0k", setItem: () => undefined, removeItem: () => undefined },
+        hostname: "127.0.0.1",
+        retryIn: () => PAUSE,
+        limits: SHORT,
+        signal: endedAfterwards(),
+    });
+
+    /** The next request for `path`, once the page made it. */
+    async asked(path: string): Promise<Waiting> {
+        await vi.advanceTimersByTimeAsync(0);
+        const at = this.waiting.findIndex((one) => one.path === path);
+        const [found] = at < 0 ? [] : this.waiting.splice(at, 1);
+        if (found === undefined) {
+            throw new Error(`the page did not ask for ${path}`);
+        }
+        return found;
+    }
+
+    /** Opens the page, which knows what the Mac serves, with its first try at the link under way. */
+    async open(): Promise<Waiting> {
+        await this.api.onEventsLagged(() => undefined);
+        const connected = this.api.remote?.connect();
+        await this.list();
+        await connected;
+        return this.asked("/api/events");
+    }
+
+    async list() {
+        (await this.asked("/api")).answer(JSON.stringify({ version: "0.9.0", commands: COMMANDS }));
+    }
+
+    /** Has the Mac take `attempt`, and the link made. */
+    async link(attempt: Waiting) {
+        attempt.answer(new ReadableStream());
+        await this.list();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(this.api.remote?.standing()).toEqual({ up: true });
+    }
+}
+
+function endedAfterwards(): AbortSignal {
+    const end = new AbortController();
+    ends.push(end);
+    return end.signal;
+}
+
+/** How long that page waits before it tries again, in milliseconds. */
+const PAUSE = 10;
+
+/** What became of `call` by now. */
+async function by(call: Promise<unknown>): Promise<unknown> {
+    const soon = vi.advanceTimersByTimeAsync(0).then(() => "still open");
+    return Promise.race([call.catch((error: unknown) => error), soon]);
+}
+
+describe("a try at the link that began while the Mac was away, and is refused once it is back", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    /** A page that lost its link and tries again, with that try under way. */
+    async function tryingAgain() {
+        const page = new ByHand();
+        (await page.open()).refuse();
+        await vi.advanceTimersByTimeAsync(PAUSE);
+        return { page, attempt: await page.asked("/api/events") };
+    }
+
+    it("leaves what was sent since it began its answer", async () => {
+        const { page, attempt } = await tryingAgain();
+        await vi.advanceTimersByTimeAsync(1);
+        const read = pressed(page.api.overview());
+        const sent = await page.asked("/api/call/overview");
+        attempt.refuse();
+        expect(await by(read)).toBe("still open");
+        sent.answer("null");
+        await expect(read).resolves.toBeNull();
+    });
+
+    it("gives up what was sent before it began", async () => {
+        const page = new ByHand();
+        (await page.open()).refuse();
+        await vi.advanceTimersByTimeAsync(1);
+        const read = pressed(page.api.overview());
+        await page.asked("/api/call/overview");
+        await vi.advanceTimersByTimeAsync(PAUSE);
+        const attempt = await page.asked("/api/events");
+        expect(await by(read)).toBe("still open");
+        attempt.refuse();
+        expect(await by(read)).toBeInstanceOf(LinkError);
+    });
+
+    it("leaves nothing open for ever that the Mac does not answer, once the link is made", async () => {
+        const { page, attempt } = await tryingAgain();
+        const read = pressed(page.api.overview());
+        await page.asked("/api/call/overview");
+        attempt.refuse();
+        await vi.advanceTimersByTimeAsync(PAUSE);
+        await page.link(await page.asked("/api/events"));
+        expect(await by(read)).toBe("still open");
+        await vi.advanceTimersByTimeAsync(SHORT.silence);
+        expect(await by(read)).toBeInstanceOf(LinkError);
+    });
+
+    it("nor where the Mac then says that this browser is not paired", async () => {
+        const { page, attempt } = await tryingAgain();
+        const read = pressed(page.api.overview());
+        await page.asked("/api/call/overview");
+        attempt.refuse();
+        await vi.advanceTimersByTimeAsync(PAUSE);
+        (await page.asked("/api/events")).answer("", 401);
+        await vi.advanceTimersByTimeAsync(SHORT.silence);
+        expect(await by(read)).toBeInstanceOf(LinkError);
+    });
+
+    it("leaves a change its answer that was pressed as the page opened, and sends none after it", async () => {
+        const page = new ByHand();
+        const attempt = await page.open();
+        const first = pressed(page.api.sessionInterrupt(1));
+        const sent = await page.asked("/api/call/session_interrupt");
+        const second = pressed(page.api.sessionInterrupt(2));
+        attempt.refuse();
+        expect(await by(first)).toBe("still open");
+        sent.answer("null");
+        await expect(first).resolves.toBeNull();
+        await expect(second).rejects.toBeInstanceOf(NotSent);
+        await expect(page.asked("/api/call/session_interrupt")).rejects.toThrow("did not ask");
+    });
+
+    it("says of such a change that its answer was lost, where none comes", async () => {
+        const page = new ByHand();
+        const attempt = await page.open();
+        const change = pressed(page.api.sessionInterrupt(1));
+        await page.asked("/api/call/session_interrupt");
+        attempt.refuse();
+        await vi.advanceTimersByTimeAsync(PAUSE);
+        await page.link(await page.asked("/api/events"));
+        await vi.advanceTimersByTimeAsync(SHORT.silence);
+        expect(await by(change)).toBeInstanceOf(AnswerLost);
+        // And what is pressed from then on goes out.
+        const next = pressed(page.api.sessionInterrupt(2));
+        (await page.asked("/api/call/session_interrupt")).answer("null");
+        await expect(next).resolves.toBeNull();
     });
 });
 

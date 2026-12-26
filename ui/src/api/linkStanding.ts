@@ -17,6 +17,9 @@ import { LINK_UP } from "./client";
 //   not merely because the events ended: the Mac ends them whenever what it serves changes. But
 //   once the next link is made it has a limit (`Host.overtaken`), as its answer may never come and
 //   what runs in order waits for it.
+// - A try that is refused proves the Mac out of reach as it began, and no later: the Mac may be
+//   back before the refusal is here. So what was sent since is spared, with that limit from then
+//   on, whatever becomes of the next try. One that ran into its own limit proves it to its end.
 // - Whether this device is offline (`cause`) only names why a link is down. It never takes one
 //   down: a Mac without a network still reaches itself.
 // - Times are the clock's own, which goes on while a phone sleeps; a page's own count may not.
@@ -209,7 +212,7 @@ export class Attempt {
     expired = false;
     /** Whether another was begun in its place, which then says how the link stands. */
     replaced = false;
-    private readonly began = Date.now();
+    readonly began = Date.now();
     private readonly ended = new AbortController();
     private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -250,11 +253,14 @@ export interface Host {
     stream(attempt: Attempt): Promise<void>;
     /** Whether the Mac answers a question asked now. */
     answers(signal: AbortSignal): Promise<boolean>;
-    /** Gives up every call sent and not answered: the Mac is out of reach. */
-    giveUp(): void;
     /**
-     * A link was made in place of the one there was until `when`: what was sent by then may have
-     * gone its way, and never be answered. Gives up what is not answered within `limits`.
+     * Gives up the calls sent before `when` and not answered, or all without it: the Mac was out of
+     * reach then.
+     */
+    giveUp(when?: number): void;
+    /**
+     * What was sent by `when` may have gone the way of a link or a try that is no more, and never
+     * be answered. Gives up what is not answered within `limits`.
      */
     overtaken(when: number, limits: Overtaken): void;
     /** Whether there is a Mac to ask: only one that knows this browser answers. */
@@ -340,13 +346,17 @@ export class LinkKeeper {
             return;
         }
         this.looking?.abort();
-        const dead = link.expired || !link.answered;
-        if (dead) {
+        const refused = !(link.expired || link.answered);
+        if (link.expired) {
             this.host.giveUp();
+        } else if (refused) {
+            const { silence } = this.limits;
+            this.host.giveUp(link.began);
+            this.host.overtaken(Date.now(), { reads: silence, changes: silence });
         } else {
             this.endedAt = Date.now();
         }
-        this.standing.down({ trying: false, proven: dead });
+        this.standing.down({ trying: false, proven: link.expired || refused });
     }
 
     /** Waits before the next try, unless that was asked for: then says so. */
