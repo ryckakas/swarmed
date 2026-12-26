@@ -305,8 +305,12 @@ export function pullChangeSaid(
             return `${capitalized(pull)} was merged`;
         case "closed":
             return `${capitalized(pull)} was closed`;
-        case "fixes_paused":
-            return `${capitalized(pull)}'s news went to the ${words.terms.agent} unasked ${timesSaid(change.per_hour)} in an hour: paused until resumed on its card`;
+        case "fixes_paused": {
+            const why = change.without_you
+                ? `without a message from you: paused until you write in the ${words.terms.task} or resume it on its card`
+                : "in an hour: paused until resumed on its card";
+            return `${capitalized(pull)}'s news went to the ${words.terms.agent} unasked ${timesSaid(change.per_hour)} ${why}`;
+        }
         case "fixes_resumed":
             return `${capitalized(pull)}'s news goes to the ${words.terms.agent} unasked again`;
         case "fix_not_sent":

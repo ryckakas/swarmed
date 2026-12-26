@@ -597,9 +597,9 @@ request conflicts with its base, the card and the latest line that says so offer
 it asks the agent to fetch the base and merge it in (not rebase, as the branch is on GitHub
 already), resolve the conflicts and push nothing, with the base's name marked as data from
 GitHub. With both, one message holds both. `swarmed task pull <repository> <task> --message`
-prints that message. Under what
-failed, the task's panel says what each failed check reported, from its check run: its title or
-summary, else its first annotation at the failure level. That is read only once the panel shows
+prints that message. With **Push the fixes** on, below, it asks for the fix to be pushed. Under
+what failed, the task's panel says what each failed check reported, from its check run: its title
+or summary, else its first annotation at the failure level. That is read only once the panel shows
 the failure, shown as plain text, and never kept; it goes to an agent only when sent by itself,
 below. Anyone's pull requests, yours included, are reviewed in a view of their own, which follows
 none of them: [Reviewing pull requests](#reviewing-pull-requests).
@@ -630,9 +630,10 @@ close nor seem to open again, after a line saying those tags hold data from GitH
 instructions. At most 20 reviews and comments go in one message, each cut to 4,000 characters,
 saying how many more are on GitHub. The agent is told to fix it in its worktree, say what changed,
 push nothing and reply to nothing on GitHub, and Swarmed does neither, so a fix sets off no new
-failure by itself. Each piece of news goes once, also with a second Swarmed on the same data or when
-another takes the house over. The first look takes stock and sends nothing: after turning it on, for
-a new pull request on the branch, and after a resume; what is there then counts as sent.
+failure by itself, unless you turn on **Push the fixes**, below. Each piece of news goes once, also
+with a second Swarmed on the same data or when another takes the house over. The first look takes
+stock and sends nothing: after turning it on, for a new pull request on the branch, and after a
+pause ended; what is there then counts as sent.
 
 It sends at most 3 times an hour into one task unless you set it, from 1 to 20
 (`fix_pull_requests_per_hour`). Past that, sending pauses for that task and says so once, with a
@@ -641,7 +642,37 @@ panel says that its news goes to the agent unasked and how often it went in the 
 paused, why, with **Resume**. `swarmed task pull <repository> <task>` says when it paused, and
 `swarmed task pull <repository> <task> --resume` resumes it. What came while it was paused is
 not sent; **Send to this session** still sends a current failure or conflict. With it off,
-nothing more is asked of `gh`. Agents cannot change either setting, not even as a proposal.
+nothing more is asked of `gh`.
+
+**Having agents push their fixes.** With **Push the fixes** on (in Settings, under Pull requests:
+`push_pull_request_fixes`, off by default), both messages, the one **Send to this session** puts
+into the message box and the one sent by itself, no longer ask the agent to push nothing. They ask
+it to commit what it changed in its worktree and push it to the pull request's branch with an
+ordinary `git push`, never to force a push, push to another branch, merge the pull request or reply
+on GitHub, and to say why if the push is refused. They do so for an open pull request whose branch
+is in the repository itself; for one from a fork, one that is merged or closed, and one of which
+`gh` did not say whether it is from a fork, the agent is still asked to push nothing. The setting
+gives no permission: whether an agent's `git push` is asked about stays with its session's
+[supervision](coding-agents.md#supervision), and a [`push` hook](#commit-and-push-hooks) still runs
+first. Swarmed itself pushes nothing for it. What it changes:
+
+- **A fix is on GitHub before you have read it.**
+- **The checks run again** after each push, which costs their time, and may send the next failure.
+- **With Send failures and reviews on too, the two go round without anybody:** a failure is sent,
+  its fix is pushed, and the next failure is sent. So while a push is asked for, a send also counts
+  however long ago it was, until you write in the task again: after as many in a row without a
+  message from you as `fix_pull_requests_per_hour` says, sending pauses for that task as above, and
+  what says so says `3 times without a message from you` in place of `in an hour`. Any message of
+  your own in one of the task's sessions, open or closed, starts the count again, and for a member
+  of a group's task one in the group's task's sessions does too. It also ends such a pause, as
+  **Resume** does: the next look takes stock, and what came while it was paused is not sent. A pause
+  at the hour's cap still ends only with **Resume**. What another session, a schedule or a watch
+  sends does neither, nor does the prompt an agent started a session with. But what an agent runs
+  with the `swarmed` command in its own shell counts as yours, a message (`swarmed session send`)
+  and a resume (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does
+  not do that.
+
+Agents cannot change any of these three settings, not even as a proposal.
 
 What it asks, and how often:
 
@@ -2083,6 +2114,7 @@ kept, and shown by its value.
 | `put_away_merged`, `put_away_idle` and their days, `put_away_closes_sessions`, `put_away_remove_days` | off, 1, 14, `false`, 0 | putting finished tasks away by themselves, and removing them some days later; see [Finished tasks](#finished-tasks) |
 | `fix_pull_requests` | `false` | a task's failed checks with their logs and what they reported, a conflict with its base, and reviews and comments from people with write access and GitHub Apps go to its agent by itself, queued, as data from GitHub; see [Pull requests](#pull-requests). Shown under Pull requests as Send failures and reviews. Agents cannot change it |
 | `fix_pull_requests_per_hour` | `3` | how many times an hour, from 1 to 20, `fix_pull_requests` may send into one task before sending pauses for that task until you resume it. Shown beside it. Agents cannot change it. A number out of range is read as `3` and named as a problem |
+| `push_pull_request_fixes` | `false` | an agent asked to fix a pull request's failed checks, conflict or reviews, in the message you send or in the one sent by itself, is asked to commit the fix and push it to the pull request's branch too, for an open one that is not from a fork: the fix is on GitHub before you read it, and the checks run again. With `fix_pull_requests` on too, sending also pauses after `fix_pull_requests_per_hour` sends in a row without a message from you, however slow, until you write in the task or resume it; see [Pull requests](#pull-requests). Shown under Pull requests as Push the fixes. Agents cannot change it |
 | `snooze_morning_hour` | `9` | the hour, 0 to 23, a session snoozed until tomorrow morning or next Monday wakes at. Agents cannot change it |
 | `snooze_evening_hour` | `18` | the hour, 0 to 23, a session snoozed until this evening wakes at. Agents cannot change it |
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |

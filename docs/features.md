@@ -354,7 +354,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   as a line in the conversation and a notification, and a failure or a conflict with the base
   goes to the agent with one press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and
   reviews from people with write access go to the agent by itself, queued, as data from GitHub,
-  a few times an hour at most; nothing is pushed or replied to. See
+  a few times an hour at most; nothing is replied to, and nothing pushed unless you turn on Push
+  the fixes, which asks the agent to push what it fixes. See
   [Pull requests](configuration.md#pull-requests).
 - **Merge from the panel,** now, or once its checks pass with auto-merge.
 - **Review pull requests, other people's included.** A repository's pull requests awaiting your
