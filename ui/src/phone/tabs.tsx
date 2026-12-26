@@ -1,8 +1,10 @@
 import type { ComponentType, ReactNode } from "react";
 import type { Project } from "../api/types";
+import { SearchIcon } from "../components/IconButton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
+import { Search } from "./Search";
 import { TaskList } from "./TaskList";
 import { WaitingList } from "./WaitingList";
 import { askCount } from "./waiting";
@@ -39,6 +41,12 @@ export const TABS: readonly [Tab, ...Tab[]] = [
         label: (words) => capitalized(words.terms.tasks),
         icon: <path d="M2.5 3.5h11M5.5 8h8M5.5 12.5h8M2.5 3.5v9h.6M2.5 8h.6" />,
         Screen: TaskList,
+    },
+    {
+        id: "search",
+        label: () => "Search",
+        icon: <SearchIcon />,
+        Screen: Search,
     },
 ];
 

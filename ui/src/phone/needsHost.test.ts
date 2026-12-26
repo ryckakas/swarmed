@@ -48,6 +48,10 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
     "./ReviewFoot.tsx": [1, "opens the sheet of all comments, which are kept in here"],
+    "./Search.tsx": [
+        2,
+        "clears the field, or is a result, which is off by itself where the Mac has to reopen it first",
+    ],
     "./SessionRow.tsx": [1, "opens a conversation"],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
