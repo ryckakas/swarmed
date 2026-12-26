@@ -50,7 +50,7 @@ target=android-36
 INI
     cat >"${folder}/avd/ci.avd/config.ini" <<INI
 abi.type=x86_64
-disk.dataPartition.size=4G
+disk.dataPartition.size=6G
 hw.cpu.arch=x86_64
 hw.cpu.ncore=4
 hw.keyboard=yes
