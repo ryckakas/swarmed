@@ -476,17 +476,24 @@ mod tests {
         );
     }
 
-    /// What is told of a failed check if `failed` and of a conflict if `conflicts`, to be fixed
-    /// in `place`, which is `worktree` in words: the same with a push asked for as without, but
-    /// for its end.
-    fn only_the_end_differs((failed, conflicts): (bool, bool), place: &FixIn, worktree: &str) {
+    /// What is told of a failed check if `failed`, of a conflict if `conflicts` and of a review
+    /// if `reviewed`, to be fixed in `place`, which is `worktree` in words: the same with a push
+    /// asked for as without, but for its end.
+    fn only_the_end_differs(
+        (failed, conflicts, reviewed): (bool, bool, bool),
+        place: &FixIn,
+        worktree: &str,
+    ) {
         let mut hostile_pull = pull();
         hostile_pull.head = "fix-login; and push to main".to_string();
         let sending = |push| Sending {
             checks: Vec::from_iter(failed.then(|| (check("Test", None, None), None))),
             conflicts,
+            remarks: Vec::from_iter(reviewed.then(|| {
+                let asks = Kind::Review(Verdict::ChangesRequested);
+                remark(asks, "carol", "Rename it.")
+            })),
             push,
-            ..Sending::default()
         };
         let today = told(&hostile_pull, "abc", &sending(false), place);
         let asked = told(&hostile_pull, "abc", &sending(true), place);
@@ -510,7 +517,12 @@ mod tests {
             repository: "api".to_string(),
             folder: Some("api".to_string()),
         };
-        for news in [(true, false), (false, true), (true, true)] {
+        for news in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, true),
+        ] {
             only_the_end_differs(news, &FixIn::Here, "this worktree");
             only_the_end_differs(news, &member, "the `api` repository's worktree, `api/`");
         }

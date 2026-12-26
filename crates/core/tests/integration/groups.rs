@@ -21,7 +21,7 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::Receiver;
 
-use crate::common::{self, core_with_project, fixture, next, turn};
+use crate::common::{self, core_with_project, fixture, minutes_pass, next, turn};
 
 /// A second repository, `web`, beside the fixture's `demo`, added to `core`.
 async fn with_web(core: &Core, fx: &common::Fixture) -> PathBuf {
@@ -1883,6 +1883,48 @@ async fn a_push_asked_for_names_the_worktree_of_the_members_repository() {
         let message = message.expect("a message");
         assert!(message.ends_with(&ending(worktree)), "{message}");
     }
+}
+
+#[tokio::test]
+async fn a_message_in_the_groups_task_ends_a_members_pause_that_came_of_sending_without_one() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let (core, branch, group) = fixing_members(&fx, &gh, true).await;
+    // One send is as many as go without the user, and each round is over an hour after the last.
+    let settings = Settings {
+        fix_pull_requests_per_hour: 1,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+    let round = |before: Core, head: &str, conclusion: &str| {
+        drop(before);
+        minutes_pass(&fx, 61);
+        let printed = printed_pull(("demo", 3), &branch, "OPEN", conclusion);
+        let printed = printed.replace("\"abc\"", &format!("\"{head}\""));
+        gh.says("demo", "list.json", &format!("[{printed}]"));
+        core_asking(&fx, &gh, true)
+    };
+    let core = round(core, "one", "");
+    core.pulls_follow().await.expect("follows");
+    let core = round(core, "one", "FAILURE");
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    told_next(&mut bus, group).await;
+
+    let core = round(core, "two", "FAILURE");
+    core.pulls_follow().await.expect("follows");
+    let paused = PullChange::FixesPaused {
+        per_hour: 1,
+        without_you: true,
+    };
+    assert!(news_in(&core, group).contains(&paused));
+
+    written_to(&core, group).await;
+    let core = round(core, "three", "FAILURE");
+    core.pulls_follow().await.expect("follows");
+    assert!(news_in(&core, group).contains(&PullChange::FixesResumed));
+    let fixes = core.task_pull_fixes("demo", "login").expect("reads");
+    assert!(fixes.is_some_and(|fixes| !fixes.paused));
 }
 
 /// Group `shop`'s task `login`, of `web` and `demo` in that order, with its members and a

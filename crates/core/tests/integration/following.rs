@@ -14,7 +14,7 @@ use swarmed_core::{
     SessionOptions, SessionStatus, Settings, hooks,
 };
 
-use crate::common::{self, fixture, git, turn};
+use crate::common::{self, fixture, git, minutes_pass, turn};
 
 /// A `gh` that answers from files beside it, and notes every call in `asked`.
 const GH: &str = r#"#!/bin/sh
@@ -1275,37 +1275,11 @@ fn standing(core: &Core) -> (bool, u32) {
 }
 
 impl Scene {
-    /// Has 25 minutes go by: all that was written and sent is that much older, so three sends
-    /// an hour are never reached by the hour alone.
-    fn passes(&self) {
-        let db = rusqlite::Connection::open(self.fx.paths.db_file()).expect("opens");
-        let older = "UPDATE session_events SET created_at = datetime(created_at, '-25 minutes')";
-        db.execute(older, []).expect("writes");
-        let of_task = "FROM tasks WHERE name = 'fix-login'";
-        let kept: Option<String> = db
-            .query_row(&format!("SELECT pull_fixes {of_task}"), [], |row| {
-                row.get(0)
-            })
-            .expect("reads");
-        let Some(kept) = kept else {
-            return;
-        };
-        let mut state: serde_json::Value = serde_json::from_str(&kept).expect("json");
-        let earlier = |at: &serde_json::Value| (at.as_i64().expect("a time") - 25 * 60).into();
-        for sent in state["sent"].as_array_mut().expect("a list") {
-            *sent = earlier(sent);
-        }
-        if let Some(paused_at) = state.get_mut("paused_at") {
-            *paused_at = earlier(paused_at);
-        }
-        let write = "UPDATE tasks SET pull_fixes = ?1 WHERE name = 'fix-login'";
-        db.execute(write, [state.to_string()]).expect("writes");
-    }
-
-    /// 25 minutes later the check failed on the new head commit `head`, of a fork's branch if
-    /// `fork`: a Swarmed about to take its next round.
+    /// 25 minutes later, so that three sends an hour are never reached by the hour alone, the
+    /// check failed on the new head commit `head`, of a fork's branch if `fork`: a Swarmed about
+    /// to take its next round.
     fn failed_on(&self, core: Core, head: &str, fork: bool) -> Core {
-        self.passes();
+        minutes_pass(&self.fx, 25);
         let printed = printed_failed(&self.branch, head, Some(fork));
         self.gh.lists(&[printed]);
         self.again(core)
@@ -1454,6 +1428,54 @@ async fn a_message_ends_a_pause_without_the_user_after_pushing_was_turned_off_to
     pushing(&core, false);
     types(&core, scene.written, "I push from here on").await;
     goes_on_taking_stock(&scene, core, "six").await;
+}
+
+/// Has the last message recorded be from `before` seconds before the pause there is.
+fn written_before_the_pause(scene: &Scene, before: i64) {
+    let db = rusqlite::Connection::open(scene.fx.paths.db_file()).expect("opens");
+    let write = "UPDATE session_events SET created_at = \
+                 (SELECT datetime(json_extract(pull_fixes, '$.paused_at') - ?1, 'unixepoch') \
+                  FROM tasks WHERE name = 'fix-login') \
+                 WHERE id = (SELECT MAX(id) FROM session_events \
+                             WHERE event LIKE '{\"type\":\"user_message\"%')";
+    assert_eq!(db.execute(write, [before]).expect("writes"), 1);
+}
+
+#[tokio::test]
+async fn a_message_in_the_very_second_of_a_pause_without_the_user_ends_it_and_none_before() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    types(&core, scene.written, "go on").await;
+    written_before_the_pause(&scene, 1);
+    let core = scene.failed_on(core, "six", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+
+    written_before_the_pause(&scene, 0);
+    goes_on_taking_stock(&scene, core, "seven").await;
+}
+
+#[tokio::test]
+async fn written_to_in_another_swarmed_the_house_alone_says_that_a_pause_is_over() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    let core = scene.failed_on(core, "six", false);
+    let second = core_on(&scene.fx, &scene.gh, true);
+    types(&second, scene.written, "go on").await;
+    second.pulls_follow().await.expect("follows");
+    assert_eq!(resumes(&scene, &second), 0);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(standing(&core), (false, 0));
+    assert_eq!(resumes(&scene, &core), 1);
+    // The second takes the house over, and says nothing again.
+    drop(core);
+    scene.gh.asked();
+    second.arrive().expect("arrives");
+    second.pulls_follow().await.expect("follows");
+    assert!(!scene.gh.asked().is_empty(), "it looked");
+    assert_eq!(resumes(&scene, &second), 1);
+    assert_eq!(fixes_sent(&second, scene.written).len(), 3);
 }
 
 #[tokio::test]

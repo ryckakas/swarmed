@@ -556,6 +556,14 @@ mod tests {
     }
 
     #[test]
+    fn a_send_in_the_very_second_the_user_wrote_is_not_counted() {
+        // The first send, once it is older than the hour.
+        let (counted, paused) = rounds(5, 25 * MINUTES, |_| Some(NOW));
+        assert_eq!(counted, [1, 2, 3, 3]);
+        assert!(paused.is_some_and(|paused| paused.without_you));
+    }
+
+    #[test]
     fn reaching_the_cap_within_the_hour_pauses_as_ever_whether_or_not_a_push_is_asked_for() {
         for since in [None, Some(0)] {
             let (counted, paused) = rounds(12, 10 * MINUTES, |_| since);
