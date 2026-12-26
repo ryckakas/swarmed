@@ -1,12 +1,13 @@
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { FileDiff, Session, Task } from "../api/types";
+import type { FileDiff, Project, Session, Task } from "../api/types";
 import { useClosedByBack } from "../back";
 import { IgnoredNote, ReadingLines } from "../components/DiffRows";
 import { SafePresses } from "../components/SafePresses";
 import { StatusMark } from "../components/StatusMark";
 import { standing } from "../deciding";
 import { parseDiff, splitPath } from "../diff";
+import { groupNamed } from "../groups";
 import { commentsOn, type ReviewComment } from "../review";
 import { type FileShown, useStore } from "../store";
 import { type Source, sourceKey, useFilesVersion } from "../useChanges";
@@ -139,7 +140,8 @@ function Opened({ session, task, file }: { session: Session; task: Task; file: F
     const { version } = useFilesVersion(task);
     const { shown, ignored, onTake } = useShownDiff(source, path, version, at !== null);
     const comments = useStore(useShallow((state) => commentsOn(state.reviews[taskId], path)));
-    const read = typeof shown === "string" ? null : shown;
+    const turnless = useStore(({ projects }) => isTurnless(projects, source));
+    const read = turnless || typeof shown === "string" ? null : shown;
     const text = read?.diff.text ?? "";
     const rows = useMemo(() => rowsOf(path, parseDiff(text)), [path, text]);
     const shows = useShows(session.id, keyOf(file));
@@ -161,7 +163,7 @@ function Opened({ session, task, file }: { session: Session; task: Task; file: F
     return (
         <>
             {read === null ? (
-                <Unread said={typeof shown === "string" ? shown : null} />
+                <Unread said={typeof shown === "string" ? shown : null} turnless={turnless} />
             ) : (
                 <FileLines
                     rows={rows}
@@ -264,8 +266,25 @@ function useShows(sessionId: number, key: string) {
     }, [sessionId, key]);
 }
 
+/**
+ * Whether `source` stands for a turn that is not known. A group has no repository, and so its task no
+ * diff of its own: a comment opens from that only where it was made on one of its turns, and none
+ * could be told (`CommentsSheet`).
+ */
+function isTurnless(projects: Project[], source: Source): boolean {
+    return source.kind === "task" && groupNamed(projects, source.project) !== undefined;
+}
+
 /** In place of a diff that is not there: that it is read, or why it could not be. */
-function Unread({ said }: { said: string | null }) {
+function Unread({ said, turnless }: { said: string | null; turnless: boolean }) {
+    if (turnless) {
+        return (
+            <p className="phone-file-aside">
+                Which turn this comment was made on is not known, so there is no diff to show. The
+                comment is kept until you send it.
+            </p>
+        );
+    }
     if (said === null) {
         return <ReadingLines said="Reading the diff…" className="phone-file-reading" />;
     }

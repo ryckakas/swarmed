@@ -287,6 +287,30 @@ describe("a line picked", () => {
         }
     });
 
+    it("says of a comment on a turn that is not known why there is no diff, whatever was read", () => {
+        const [first, ...others] = sampleProjects();
+        if (first === undefined) {
+            throw new Error("the sample has no project");
+        }
+        const group = { ...first, name: "shop", group: true, members: ["web", "api"], tasks: [] };
+        initial.projects = [first, ...others, group];
+        const source: Source = { kind: "task", project: "shop", task: "both" };
+        const comments = [saidOn(ADDED, "Why 3?")];
+        for (const said of ["Error: a group has none of its own", null, read()]) {
+            reads.said = said;
+            for (const away of [false, true]) {
+                const html = page({ at: ADDED, comments, source, away });
+                expect(html).toContain("Which turn this comment was made on is not known");
+                expect(html).not.toMatch(/none of its own|changes-error|Reading the diff/);
+                expect(lines(html)).toEqual([]);
+                expect(html).toContain(">Why 3?</textarea>");
+            }
+        }
+        // Where a repository's own diff cannot be read, the reason is what was told.
+        reads.said = "Error: No diff.";
+        expect(page({ at: ADDED, comments })).toContain("Error: No diff.");
+    });
+
     it("says that the file may have changed since, in a line that is always there", () => {
         const note = '<p class="phone-comment-note" role="status">';
         expect(page({ at: ADDED })).toContain(`${note}</p>`);
