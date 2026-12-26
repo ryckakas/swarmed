@@ -5,7 +5,7 @@ import { createMockApi } from "../api/mock";
 import type { Session } from "../api/types";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
-import { findSession } from "../tree";
+import { findSession, withSession } from "../tree";
 import { SessionTitle } from "./SessionTitle";
 
 vi.mock("react", async (original) => ({
@@ -111,6 +111,29 @@ describe("the title in the header of a conversation", () => {
         field()?.onChange({ target: { value: title } });
         expect(field()).toMatchObject({ value: title });
         expect(store().titleDrafts).toEqual({});
+    });
+
+    it("shows what could not be saved until the session is called that, but not under a hand", async () => {
+        const { title: was } = session(3);
+        const failed = { typed: "Fix the login", was, unsaved: true } as const;
+        const saved = () =>
+            useStore.setState(({ projects }) => ({
+                projects: withSession(projects, { ...session(3), title: "Fix the login" }),
+            }));
+        store().editTitle(3, failed);
+        expect(field()).toMatchObject({ value: "Fix the login", autoFocus: false });
+        const { projects } = store();
+        saved();
+        expect(field()).toBeNull();
+        // With the field in use it stays, and says the same: leaving it then changes nothing.
+        useStore.setState({ projects });
+        store().editTitle(3, failed);
+        field()?.onFocus({ currentTarget: { select: () => undefined } });
+        saved();
+        expect(field()).toMatchObject({ value: "Fix the login" });
+        field()?.onBlur();
+        expect(field()).toBeNull();
+        expect(api.sessionRename).not.toHaveBeenCalled();
     });
 
     it("saves it once, without the spaces around it, and keeps nothing of it", () => {

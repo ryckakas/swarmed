@@ -88,8 +88,10 @@ export function SessionTitle({ session }: { session: Session }) {
             // biome-ignore lint/a11y/noAutofocus: only where the user just asked to type here
             autoFocus={opened !== null}
             onFocus={(event) => {
-                // Written on by hand again, it stays open even once it says what it said before.
+                // Written on by hand again, it stays open even once it says what it said before,
+                // or once the session is called what could not be saved.
                 setOpened(was);
+                editTitle(session.id, titleDraft(typed, was));
                 event.currentTarget.select();
             }}
             onChange={(event) => editTitle(session.id, titleDraft(event.target.value, was))}

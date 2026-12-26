@@ -209,7 +209,7 @@ import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
 import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
-import { type TitleDraft, titleDraft } from "./titles";
+import { type TitleDraft, titleDraft, titlesSaved } from "./titles";
 import {
     applySessionEvent,
     findSession,
@@ -1894,7 +1894,8 @@ async function reporting(action: () => Promise<void>) {
 /**
  * Gives session `sessionId` the title `title`; the tree follows when the app confirms it. One that
  * could not be saved is there to be saved again, as its field may be gone by then: not over what
- * was typed since, nor for a session that went meanwhile. Throws what went wrong.
+ * was typed since, nor for a session that went meanwhile. It goes by itself where only the answer
+ * was lost, once the session is called that (`titlesSaved`). Throws what went wrong.
  */
 export async function saveTitle(api: Api, sessionId: number, title: string): Promise<void> {
     try {
@@ -1903,7 +1904,8 @@ export async function saveTitle(api: Api, sessionId: number, title: string): Pro
         const { projects, titleDrafts, editTitle } = useStore.getState();
         const session = findSession(projects, sessionId);
         if (session && titleDrafts[sessionId] === undefined) {
-            editTitle(sessionId, titleDraft(title, session.title));
+            const draft = titleDraft(title, session.title);
+            editTitle(sessionId, draft && { ...draft, unsaved: true });
         }
         throw error;
     }
@@ -3990,6 +3992,17 @@ useStore.subscribe((state, before) => {
     }
     if (state.devicePaneOpen !== before.devicePaneOpen) {
         writeStored(DEVICE_PANE_OPEN, JSON.stringify(state.devicePaneOpen));
+    }
+});
+
+// However a title comes, by an event or with the tree: left behind, a page would wait for its draft.
+useStore.subscribe((state, before) => {
+    if (state.projects === before.projects) {
+        return;
+    }
+    const saved = titlesSaved(state);
+    if (saved.length > 0) {
+        useStore.setState({ titleDrafts: without(state.titleDrafts, saved) });
     }
 });
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
-import type { Api } from "./api/client";
+import { AnswerLost, type Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
@@ -56,6 +56,7 @@ import {
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
 import { findSession, findSessionHome, withSession } from "./tree";
+import { unsentPlaces } from "./unsent";
 import { sourceKey } from "./useChanges";
 import { wordsFor } from "./wording";
 
@@ -1626,7 +1627,7 @@ describe("a title being typed", () => {
         const was = findSession(store().projects, 3)?.title;
         const api = renaming(() => Promise.reject(new Error("no answer")));
         await store().rename(api, 3, "Fix the login");
-        expect(store().titleDrafts).toEqual({ 3: { typed: "Fix the login", was } });
+        expect(store().titleDrafts).toEqual({ 3: { typed: "Fix the login", was, unsaved: true } });
         expect(store().problem).toContain("no answer");
         // Saved, nothing is left of it.
         store().editTitle(3, null);
@@ -1636,6 +1637,48 @@ describe("a title being typed", () => {
             "Fix the login",
         );
         expect(store().titleDrafts).toEqual({});
+    });
+
+    describe("whose save lost its answer", () => {
+        const lost = renaming(() => Promise.reject(new AnswerLost()));
+        /** The Mac's tree, with session 3 called `title`. */
+        const called = (title: string): Api => ({
+            ...createMockApi(),
+            overview: async () =>
+                withSession(sampleProjects(), { ...(sessionOf(3) as Session), title }),
+        });
+        const sessionOf = (id: number) => findSession(sampleProjects(), id);
+        const waitsForTitle = () => unsentPlaces(store()).some(({ kind }) => kind === "title");
+
+        it("goes once the session is called that, by the tree or by an event", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts).toEqual({});
+            expect(waitsForTitle()).toBe(false);
+            await store().rename(lost, 3, "Fix the logout");
+            expect(waitsForTitle()).toBe(true);
+            store().apply(published(3, { type: "renamed", title: "Fix the logout" }));
+            expect(store().titleDrafts).toEqual({});
+        });
+
+        it("stays where it was not saved, or the session is called otherwise meanwhile", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            for (const title of [sessionOf(3)?.title ?? "", "Something else"]) {
+                await store().refresh(called(title));
+                expect(store().titleDrafts[3]?.typed).toBe("Fix the login");
+            }
+        });
+
+        it("is not taken from a field that has it, nor what is typed and happens to match", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            store().askToTidy({ open: 3 });
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts[3]?.typed).toBe("Fix the login");
+            store().askToTidy(null);
+            store().editTitle(3, typing);
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts).toEqual({ 3: typing });
+        });
     });
 
     it("takes the place of nothing typed since, and never waits for a session that went", async () => {
