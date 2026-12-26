@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
 import type {
     FileChange,
-    FileDiff,
     FileVersion,
-    LineAuthors,
     Project,
     SkippedFile,
     Task,
@@ -15,16 +14,24 @@ import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
 import { filesByRepository, type MemberTask } from "../groups";
 import { type AuthorMarks, authorMarks } from "../lineAuthors";
-import type { ReviewComment } from "../review";
+import { commentsOn, type ReviewComment } from "../review";
+import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
+import { messageOf, type TurnChoice, turnNotes, turnOptions, WHOLE } from "../turnChanges";
 import {
-    messageOf,
-    shownTurn,
-    type TurnChoice,
-    turnNotes,
-    turnOptions,
-    WHOLE,
-} from "../turnChanges";
+    type AuthorsRead,
+    type ChangesRead,
+    type DiffRead,
+    type Shown,
+    type Source,
+    sourceKey,
+    sourceOf,
+    useChanges,
+    useDiff,
+    useFilesVersion,
+    useTurnShown,
+    useTurns,
+} from "../useChanges";
 import { useWords } from "../useWords";
 import {
     type CompareMode,
@@ -36,13 +43,16 @@ import {
     sideThere,
     type Versions,
 } from "../versions";
-import { DiffLines } from "./DiffRows";
+import { DiffLines, ReadingLines } from "./DiffRows";
 import { FilePreview } from "./FilePreview";
 import { EditorIcon } from "./IconButton";
 import { ImageCompare } from "./ImageCompare";
+import { NeedsHost } from "./NeedsHost";
+import { macOnly, onMacOnly } from "./OnTheMac";
 import { Picker } from "./Picker";
 import { ReviewBar } from "./ReviewBar";
 import { Segmented } from "./Segmented";
+import { Skeleton } from "./Skeleton";
 import { Switch } from "./Switch";
 
 interface Props {
@@ -57,50 +67,36 @@ interface Props {
 
 /**
  * The files a task has changed, each opening into its diff, or those one turn of the session on
- * screen changed: the worktree before its message went, against when it ended. Read-only.
+ * screen changed: the worktree before its message went, against when it ended. Read-only. In a
+ * window elsewhere the changes are read and commented on as on the Mac; what else can be done with
+ * a file there is greyed out (`macOnly`), and a picture is shown as its diff.
  */
 export function Changes({ project, task, turns: offered = true }: Props) {
     const words = useWords();
-    // Goes up when one of the task's agents finishes a tool call, which is when files change: a
-    // member's files change by its group task's agents too.
-    const edits = useStore(
-        (state) =>
-            (state.edits[task.id] ?? 0) +
-            (task.group_task === null ? 0 : (state.edits[task.group_task] ?? 0)),
-    );
-    const sessionId = useStore((state) => state.selectedSessionId);
-    const [manual, setManual] = useState(0);
-    const version = edits + manual;
-    const turns = useTurns(offered ? sessionId : null, version);
-    const turn = useTurnShown(sessionId, turns);
+    const selected = useStore((state) => state.selectedSessionId);
+    const sessionId = offered ? selected : null;
+    const { version, readAgain } = useFilesVersion(task);
+    const turns = useTurns(sessionId, version);
+    const shown = useTurnShown(sessionId, turns);
     return (
         <section className="changes" aria-label={words.changes}>
-            {sessionId !== null && turns.length > 0 && (
-                <TurnPicker sessionId={sessionId} turns={turns} turn={turn} />
-            )}
+            <TurnPicker sessionId={sessionId} turns={turns} shown={shown} />
             <ChangesShown
                 project={project}
                 task={task}
-                turn={turn && sessionId !== null ? { session: sessionId, turn } : null}
+                shown={shown}
                 version={version}
-                onRefresh={() => setManual((count) => count + 1)}
+                onRefresh={readAgain}
             />
         </section>
     );
-}
-
-/** The turn of a session whose changes are shown in place of the whole task's. */
-export interface TurnShown {
-    session: number;
-    turn: Turn;
 }
 
 interface ShownProps {
     /** The task whose changes, or whose session's turn's, are shown. */
     project: Project;
     task: Task;
-    /** The turn shown; `null` for the whole task's changes. */
-    turn: TurnShown | null;
+    shown: Shown;
     /** Goes up whenever the files may have changed, which reads them again. */
     version: number;
     onRefresh(): void;
@@ -113,21 +109,17 @@ interface ShownProps {
 
 /**
  * The changes of a task or of one turn of its session: their totals and what can be done to all
- * of them, the review's comments, what is said of the turn, and the files, each opening into its
- * diff. A group session's turn lists its files under a heading per repository.
+ * of them, what is said of the turn, the files, each opening into its diff, and at the foot the
+ * review's comments. A group session's turn lists its files under a heading per repository.
  */
-export function ChangesShown({ project, task, turn, version, onRefresh, members }: ShownProps) {
-    const source: Source = turn
-        ? { kind: "turn", session: turn.session, message: turn.turn.message }
-        : { kind: "task", project: project.name, task: task.name };
+export function ChangesShown({ project, task, shown, version, onRefresh, members }: ShownProps) {
+    const source = sourceOf(project.name, task.name, shown);
     const read = useChanges(source, version);
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-    const changes = typeof read === "object" && read !== null ? read.files : read;
     const report = useStore((state) => state.report);
-    const words = useWords();
-    const linesBy = useStore((state) => state.settings?.line_authors ?? false);
-    const sessionId = useStore((state) => state.selectedSessionId);
-    const rows: Rows = {
+    const linesBy = useLinesBy();
+    const onGoToTurn = useGoToTurn();
+    const rows: Rows | null = source && {
         open,
         toggle: (path) => setOpen((current) => toggled(current, path)),
         openFile: (path) => void api.taskOpenFile(project.name, task.name, path).catch(report),
@@ -136,42 +128,90 @@ export function ChangesShown({ project, task, turn, version, onRefresh, members 
             taskId: task.id,
             version,
             authors: linesBy && source.kind === "task",
-            onGoToTurn: useGoToTurn(sessionId),
+            onGoToTurn,
         },
     };
     return (
         <>
             <Head
-                changes={changes}
+                changes={read !== null && typeof read === "object" ? read.files : read}
                 onOpen={(paths) => setOpen(new Set(paths))}
                 onRefresh={onRefresh}
-                whole={source.kind === "task"}
+                whole={shown === null}
             />
-            <ReviewBar taskId={task.id} />
             {/* Scrolls sideways as one, its bar at the pane's foot: no diff has a bar of its own. */}
             <div className="changes-scroll changes-diffs">
                 <div className="changes-wide">
-                    {turn && typeof read === "object" && read !== null && (
-                        <TurnNotes turn={turn.turn} skipped={read.skipped} ended={read.ended} />
-                    )}
-                    {changes === null && <p className="changes-note">{words.readingChanges}</p>}
-                    {typeof changes === "string" && (
-                        <p className="changes-note changes-error">{changes}</p>
-                    )}
-                    {Array.isArray(changes) && changes.length === 0 && (
-                        <p className="changes-note">
-                            {turn ? "This turn changed no files." : words.noChanges(task.base_ref)}
-                        </p>
-                    )}
-                    {Array.isArray(changes) && (
-                        <FileList
-                            changes={changes}
-                            members={turn ? members : undefined}
+                    {rows === null || read === null ? (
+                        <ReadingRows />
+                    ) : (
+                        <ChangesBody
+                            read={read}
+                            turn={shown === null || shown === "reading" ? null : shown.turn}
+                            base={task.base_ref}
+                            members={members}
                             rows={rows}
                         />
                     )}
                 </div>
             </div>
+            <ReviewBar taskId={task.id} />
+        </>
+    );
+}
+
+/** How many rows of skeleton hold the list's room while it is first read. */
+const READING_ROWS = 5;
+
+/** Rows as tall as a changed file's, in the list's place while it is first read. */
+function ReadingRows() {
+    const words = useWords();
+    return (
+        <div className="changes-reading" aria-busy={true}>
+            <p className="unseen">{words.readingChanges}</p>
+            {Array.from({ length: READING_ROWS }, (_, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
+                <div key={at} className="change-line" aria-hidden="true">
+                    <span className="change-row">
+                        <span className="change-path">
+                            <Skeleton width={skeletonWidth(at, 36, 14)} />
+                        </span>
+                        <span className="counts">
+                            <Skeleton width="7ch" />
+                        </span>
+                    </span>
+                    <span className="change-open-gap" />
+                </div>
+            ))}
+        </div>
+    );
+}
+
+/** What was read of the changes: why they could not be, or the files, after what is said of a turn. */
+function ChangesBody(props: {
+    read: ChangesRead | string;
+    /** The turn they are of; `null` for the whole task's. */
+    turn: Turn | null;
+    /** What the task's branch left, which its changes are counted from. */
+    base: string;
+    members: MemberTask[] | undefined;
+    rows: Rows;
+}) {
+    const { read, turn, base, members, rows } = props;
+    const words = useWords();
+    if (typeof read === "string") {
+        return <p className="changes-note changes-error">{read}</p>;
+    }
+    const { files, skipped, ended } = read;
+    return (
+        <>
+            {turn && <TurnNotes turn={turn} skipped={skipped} ended={ended} />}
+            {files.length === 0 && (
+                <p className="changes-note">
+                    {turn ? "This turn changed no files." : words.noChanges(base)}
+                </p>
+            )}
+            <FileList changes={files} members={turn ? members : undefined} rows={rows} />
         </>
     );
 }
@@ -219,16 +259,36 @@ function FileList(props: { changes: FileChange[]; members: MemberTask[] | undefi
     );
 }
 
-/** The choice between the whole task's changes and one turn's of the session on screen. */
-export function TurnPicker(props: { sessionId: number; turns: Turn[]; turn: Turn | null }) {
-    const { sessionId, turns, turn } = props;
+/**
+ * The choice between the whole task's changes and one turn's of session `sessionId`: nothing
+ * without a session or for one with no turn kept, and a skeleton while its turns are first read.
+ */
+export function TurnPicker(props: {
+    sessionId: number | null;
+    /** The session's turns; `null` while they are first read. */
+    turns: Turn[] | null;
+    shown: Shown;
+}) {
+    const { sessionId, turns, shown } = props;
     const words = useWords();
     const showTurn = useStore((state) => state.showTurn);
+    if (sessionId === null || turns?.length === 0) {
+        return null;
+    }
+    if (turns === null) {
+        return (
+            <div className="changes-pick" aria-busy={true}>
+                <p className="unseen">Reading the turns…</p>
+                <Skeleton className="changes-pick-skeleton" />
+            </div>
+        );
+    }
+    const chosen = shown === null || shown === "reading" ? WHOLE : String(shown.turn.message);
     return (
         <div className="changes-pick">
             <Picker
                 label="Show the changes of"
-                value={turn ? String(turn.message) : WHOLE}
+                value={chosen}
                 onChange={(value) => showTurn(sessionId, messageOf(value))}
                 options={turnOptions(turns, words.terms.task)}
             />
@@ -236,29 +296,32 @@ export function TurnPicker(props: { sessionId: number; turns: Turn[]; turn: Turn
     );
 }
 
-/** The turn shown of session `sessionId`, as the store keeps it, while it is one of `turns`. */
-export function useTurnShown(sessionId: number | null, turns: Turn[]): Turn | null {
-    const message = useStore((state) =>
-        sessionId === null ? undefined : state.turnShown[sessionId],
-    );
-    return shownTurn(message, turns);
-}
-
 /**
  * Shows one turn's changes, of the session on screen or of another, which is opened first: the
  * store keeps the turn for its session, which shows it once its turns are read, wherever the
  * panel then is (a group task's session's, from a member's line).
  */
-function useGoToTurn(sessionId: number | null): (turn: TurnChoice) => void {
-    const openSession = useStore((state) => state.open);
-    const showTurn = useStore((state) => state.showTurn);
-    const report = useStore((state) => state.report);
-    return (turn) => {
-        showTurn(turn.session, turn.message);
-        if (turn.session !== sessionId) {
-            openSession(api, turn.session).catch(report);
-        }
-    };
+function useGoToTurn(): (turn: TurnChoice) => void {
+    const sessionId = useStore((state) => state.selectedSessionId);
+    return useCallback(
+        (turn) => {
+            const { showTurn, open, report } = useStore.getState();
+            showTurn(turn.session, turn.message);
+            if (turn.session !== sessionId) {
+                open(api, turn.session).catch(report);
+            }
+        },
+        [sessionId],
+    );
+}
+
+/**
+ * Whether the whole task's diffs say who wrote each line they add, as the settings have it: never
+ * in a window elsewhere, which is not told who did, whatever the Mac's own window shows.
+ */
+function useLinesBy(): boolean {
+    const on = useStore((state) => state.settings?.line_authors ?? false);
+    return on && !onMacOnly("task_line_authors");
 }
 
 interface HeadProps {
@@ -271,30 +334,47 @@ interface HeadProps {
     whole: boolean;
 }
 
-/** The totals of the changes shown, and what can be done to all of them at once. */
+/**
+ * The totals of the changes shown, and what can be done to all of them at once: as tall and as
+ * wide while they are first read as with files to unfold.
+ */
 function Head({ changes, onOpen, onRefresh, whole }: HeadProps) {
     const words = useWords();
     const files = Array.isArray(changes) ? changes : [];
+    const reading = changes === null;
     return (
         <div className="changes-head">
+            {reading && (
+                <p className="changes-totals" aria-hidden="true">
+                    <Skeleton width="11ch" />
+                </p>
+            )}
             {Array.isArray(changes) && <Totals changes={changes} />}
-            {files.length > 0 && (
+            {(reading || files.length > 0) && (
                 <>
                     <button
                         type="button"
                         className="changes-refresh"
+                        disabled={reading}
                         onClick={() => onOpen(files.map((file) => file.path))}
                     >
                         {words.expandAll}
                     </button>
-                    <button type="button" className="changes-refresh" onClick={() => onOpen([])}>
+                    <button
+                        type="button"
+                        className="changes-refresh"
+                        disabled={reading}
+                        onClick={() => onOpen([])}
+                    >
                         {words.collapseAll}
                     </button>
                 </>
             )}
-            <button type="button" className="changes-refresh" onClick={onRefresh}>
-                Refresh
-            </button>
+            <NeedsHost>
+                <button type="button" className="changes-refresh" onClick={onRefresh}>
+                    Refresh
+                </button>
+            </NeedsHost>
             <WhoWroteIt shown={whole} />
         </div>
     );
@@ -307,7 +387,7 @@ function Head({ changes, onOpen, onRefresh, whole }: HeadProps) {
  */
 function WhoWroteIt({ shown }: { shown: boolean }) {
     const words = useWords();
-    const on = useStore((state) => state.settings?.line_authors ?? false);
+    const on = useLinesBy();
     const changeSettings = useStore((state) => state.changeSettings);
     return (
         <span className="changes-who" data-hidden={!shown || undefined} inert={!shown}>
@@ -316,6 +396,7 @@ function WhoWroteIt({ shown }: { shown: boolean }) {
                 label={words.whoWroteIt}
                 checked={on}
                 onChange={(line_authors) => void changeSettings(api, { line_authors })}
+                {...macOnly("task_line_authors")}
             />
         </span>
     );
@@ -349,75 +430,6 @@ function toggled(open: ReadonlySet<string>, path: string): ReadonlySet<string> {
         next.add(path);
     }
     return next;
-}
-
-/** Whose changes are read: the whole task's, or one turn's of a session. */
-type Source =
-    | { kind: "task"; project: string; task: string }
-    | { kind: "turn"; session: number; message: number };
-
-/** The files changed, with what a turn left out and whether its end is known. */
-interface Read {
-    files: FileChange[];
-    skipped: SkippedFile[];
-    ended: boolean;
-}
-
-/**
- * The files `source` changed: `null` while first reading, a message if that failed. What was
- * read of another source is not shown in its place: under a turn's heading the whole task's
- * files would look like that turn's. A new version of the same source keeps what is shown
- * until it is read again.
- */
-function useChanges(source: Source, version: number) {
-    const [read, setRead] = useState<{ key: string; said: Read | string } | null>(null);
-    const key = sourceKey(source);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the source; a new version means read again
-    useEffect(() => {
-        let current = true;
-        readChanges(source)
-            .then((said) => current && setRead({ key, said }))
-            .catch((error: unknown) => current && setRead({ key, said: String(error) }));
-        return () => {
-            current = false;
-        };
-    }, [key, version]);
-    return read?.key === key ? read.said : null;
-}
-
-function sourceKey(source: Source): string {
-    return source.kind === "task"
-        ? `task:${source.project}/${source.task}`
-        : `turn:${source.session}/${source.message}`;
-}
-
-async function readChanges(source: Source): Promise<Read> {
-    if (source.kind === "task") {
-        const files = await api.taskChanges(source.project, source.task);
-        return { files, skipped: [], ended: true };
-    }
-    return api.sessionTurnChanges(source.session, source.message);
-}
-
-/** The turns of the session on screen whose checkpoints are kept; none while reading. */
-export function useTurns(sessionId: number | null, version: number): Turn[] {
-    const [turns, setTurns] = useState<Turn[]>([]);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: a new version means read again
-    useEffect(() => {
-        let current = true;
-        if (sessionId === null) {
-            setTurns([]);
-            return;
-        }
-        api.sessionTurns(sessionId)
-            .then((read) => current && setTurns(read))
-            // Without its turns the tab still shows the whole task.
-            .catch(() => current && setTurns([]));
-        return () => {
-            current = false;
-        };
-    }, [sessionId, version]);
-    return turns;
 }
 
 function Totals({ changes }: { changes: FileChange[] }) {
@@ -507,6 +519,7 @@ function FileRow({ change, shown, open, onToggle, onOpenFile, target }: FileRowP
                         aria-label={opensInEditor(change.path)}
                         title={opensInEditor(change.path)}
                         onClick={onOpenFile}
+                        {...macOnly("task_open_file")}
                     >
                         <svg viewBox="0 0 16 16" aria-hidden="true">
                             <EditorIcon />
@@ -535,12 +548,14 @@ interface FileBodyProps {
 /**
  * An open file: its diff, or another way to look at it chosen above it (`modesFor`): a changed
  * image compared, a page or Markdown previewed. A PDF, or an image the window does not draw,
- * offers the system's viewer beside its diff: the version there is, the old one if deleted.
+ * offers the system's viewer beside its diff: the version there is, the old one if deleted. A
+ * window elsewhere is sent no version of a file: there it is its diff, and the rest greyed out.
  */
 function FileBody({ change, target, chosen, onChoose }: FileBodyProps) {
     const shown = shownAs(change.path);
     const modes = modesFor(shown, change.kind);
-    const mode = modeShown(modes, chosen);
+    const commands = VERSION_COMMANDS[target.source.kind];
+    const mode = modeShown(modes, onMacOnly(commands.read) ? "diff" : chosen);
     const versions = versionsOf(target, change.path);
     return (
         <>
@@ -557,6 +572,7 @@ function FileBody({ change, target, chosen, onChoose }: FileBodyProps) {
                                 }
                             }}
                             options={modes.map((each) => [each, MODE_NAMES[each]])}
+                            inert={(each) => (each === "diff" ? {} : macOnly(commands.read))}
                         />
                     )}
                     {shown === "viewer" && (
@@ -564,6 +580,7 @@ function FileBody({ change, target, chosen, onChoose }: FileBodyProps) {
                             type="button"
                             className="changes-refresh"
                             onClick={() => versions.open(sideThere(change.kind))}
+                            {...macOnly(commands.open)}
                         >
                             Open in viewer
                         </button>
@@ -591,7 +608,7 @@ function ModeBody(props: {
 }) {
     const { mode, shown, change, target, versions } = props;
     if (mode === "diff") {
-        return <Diff path={change.path} target={target} />;
+        return <Diff change={change} target={target} />;
     }
     if (mode === "preview") {
         const kind = shown === "html" ? "html" : "markdown";
@@ -600,14 +617,11 @@ function ModeBody(props: {
     return <ImageCompare mode={mode} kind={change.kind} versions={versions} />;
 }
 
-/** A reference that stays the same, so a file without comments is not drawn again. */
-const NO_COMMENTS: ReviewComment[] = [];
-
-function readDiff(source: Source, path: string): Promise<FileDiff> {
-    return source.kind === "task"
-        ? api.taskDiff(source.project, source.task, path)
-        : api.sessionTurnDiff(source.session, source.message, path);
-}
+/** What reads one side of a changed file, and opens it in the system's viewer, of either source. */
+const VERSION_COMMANDS = {
+    task: { read: "task_change_version", open: "task_change_open" },
+    turn: { read: "session_turn_version", open: "session_turn_open" },
+} as const;
 
 /** One side of a changed file, as the whole task or one turn changed it. */
 function readVersion(source: Source, path: string, side: VersionSide): Promise<FileVersion> {
@@ -636,58 +650,15 @@ function versionsOf(target: Target, path: string): Versions {
     };
 }
 
-/** Who wrote a diff's added lines, as read: what the core said, or why it could not say. */
-type AuthorsRead = LineAuthors | { failed: string };
-
-/** A file's diff and who wrote its added lines, as last read together for one source. */
-interface Shown {
-    /** The source and the path they were read for. */
-    of: string;
-    diff: FileDiff | string;
-    /** Left out until read, and while not asked for. */
-    authors?: AuthorsRead;
+/** Who wrote the lines of the diff `read`: nothing while not `asked` for, `"reading"` till known. */
+function authorsIn(read: DiffRead | string | null, asked: boolean) {
+    if (!asked) {
+        return undefined;
+    }
+    return (read !== null && typeof read === "object" && read.authors) || "reading";
 }
 
-/**
- * `path`'s diff as `source` changed it, and who wrote its added lines when `wanted`: `null`
- * while first reading, a message in place of either that failed. The diff first read is shown
- * at once, its gutter held while who wrote it is read. Read again for a new version, the two are
- * taken together, so marks never stand beside the lines of another version.
- */
-function useDiff(source: Source, path: string, version: number, wanted: boolean): Shown | null {
-    const [shown, setShown] = useState<Shown | null>(null);
-    const key = sourceKey(source);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the source; a new version means read again
-    useEffect(() => {
-        let current = true;
-        const of = `${key}:${path}`;
-        const diff = readDiff(source, path).catch((error: unknown) => String(error));
-        const authors =
-            wanted && source.kind === "task"
-                ? readAuthors(source.project, source.task, path)
-                : Promise.resolve(undefined);
-        diff.then(
-            (read) => current && setShown((was) => (was?.of === of ? was : { of, diff: read })),
-        );
-        Promise.all([diff, authors]).then(
-            ([read, by]) =>
-                current &&
-                setShown(by === undefined ? { of, diff: read } : { of, diff: read, authors: by }),
-        );
-        return () => {
-            current = false;
-        };
-    }, [key, path, version, wanted]);
-    return shown;
-}
-
-function readAuthors(project: string, task: string, path: string): Promise<AuthorsRead> {
-    return api
-        .taskLineAuthors(project, task, path)
-        .catch((error: unknown) => ({ failed: String(error) }));
-}
-
-/** No marks: who wrote the lines could not be read. The gutter still holds its room. */
+/** No marks: who wrote the lines could not be read, or is not yet. The gutter holds its room. */
 const NO_MARKS: AuthorMarks = new Map();
 
 /** What the gutter of a diff shows: nothing asked, still reading, or the marks of what was read. */
@@ -705,43 +676,61 @@ function useMarks(read: AuthorsRead | "reading" | undefined): AuthorMarks | "rea
     }, [read, sessionId, words]);
 }
 
-function Diff({ path, target }: { path: string; target: Target }) {
-    const { source, taskId, version, authors: wanted, onGoToTurn } = target;
-    const all = useStore((state) => state.reviews[taskId]);
-    const comments = useMemo(
-        () => all?.filter((comment) => comment.path === path) ?? NO_COMMENTS,
-        [all, path],
-    );
+/**
+ * How many lines at least the diff of `change` has, to hold its room while it is read: those it
+ * counts and the heading of the first part, and one for a file that is not text.
+ */
+function linesOf(change: FileChange): number {
+    return (change.added ?? 0) + (change.removed ?? 0) + 1;
+}
+
+/**
+ * One file's diff, its comments under their lines. It stays as it is while one is written, whose box
+ * says so once the files may have changed since. Marks not read by then come after it: the gutter
+ * is empty meanwhile, as nothing is being read.
+ */
+function Diff({ change, target }: { change: FileChange; target: Target }) {
+    const { path } = change;
+    const { source, taskId, version, authors, onGoToTurn } = target;
+    // The very same while those of this file are: what is typed on another draws it not again.
+    const comments = useStore(useShallow((state) => commentsOn(state.reviews[taskId], path)));
     const comment = useStore((state) => state.comment);
-    const shown = useDiff(source, path, version, wanted);
-    const read = wanted ? (shown?.authors ?? "reading") : undefined;
-    const marks = useMarks(read);
+    const onComment = useCallback(
+        (made: ReviewComment) => comment(taskId, made),
+        [comment, taskId],
+    );
+    const [writing, setWriting] = useState<string | null>(null);
+    const held = writing !== null;
+    const read = useDiff(source, path, { version, authors, held });
+    const by = authorsIn(read, authors);
+    const marks = useMarks(by);
     const words = useWords();
 
-    if (shown === null) {
-        return <p className="changes-note">Reading the diff…</p>;
+    if (read === null) {
+        return <ReadingLines said="Reading the diff…" className="diff" lines={linesOf(change)} />;
     }
-    const { diff } = shown;
-    if (typeof diff === "string") {
-        return <p className="changes-note changes-error">{diff}</p>;
+    if (typeof read === "string") {
+        return <p className="changes-note changes-error">{read}</p>;
     }
     return (
         <>
             <DiffLines
-                text={diff.text}
+                text={read.diff.text}
                 path={path}
-                comments={comments.length > 0 ? comments : NO_COMMENTS}
-                onComment={(made) => comment(taskId, made)}
-                authors={marks}
+                comments={comments}
+                onComment={onComment}
+                writing={writing}
+                onWriting={setWriting}
+                newer={read.version !== version}
+                ignored={read.diff.ignored}
+                authors={held && marks === "reading" ? NO_MARKS : marks}
                 onGoToTurn={onGoToTurn}
             />
-            {diff.truncated && (
+            {read.diff.truncated && (
                 <p className="changes-note">The diff is longer; the rest is not shown.</p>
             )}
-            {typeof read === "object" && "failed" in read && (
-                <p className="changes-note changes-error">
-                    {words.lineAuthors.failed(read.failed)}
-                </p>
+            {typeof by === "object" && "failed" in by && (
+                <p className="changes-note changes-error">{words.lineAuthors.failed(by.failed)}</p>
             )}
         </>
     );

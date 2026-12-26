@@ -16,7 +16,8 @@ import type {
 // session of `fix-login-redirect` has three turns: two ended, one with the second session at
 // work beside it, and the latest still under way. The second session's only turn is under
 // way. The session of `invoice-export` left out a CSV too large to keep. The first session's
-// turn 1 changed the logo, whose versions are read as the task's are (`mockVersions.ts`).
+// turn 1 changed the logo, whose versions are read as the task's are (`mockVersions.ts`), and its
+// turn 0 added `.env.local`, which git ignores since: a comment on its lines goes without them.
 // Who wrote the lines of `fix-login-redirect`'s sample diff (`SAMPLE_DIFF` in `mock.ts`) is
 // read after `AUTHORS_READ_IN`: two lines by the first session's first turn, three by the
 // second session, one while both were at work, one outside any turn, and the rest earlier.
@@ -34,6 +35,8 @@ export interface SampleTurn extends Turn {
     diffs?: Record<string, string>;
     /** The text of some of its files before its message and when it ended, by path. */
     texts?: Record<string, Record<VersionSide, string>>;
+    /** Those of its files that git ignores by now, by path. */
+    ignored?: string[];
 }
 
 /** Turns the rest of the mock keeps beside the sample's own, and who wrote what in them. */
@@ -51,6 +54,18 @@ function turnsOf(id: number, more: MoreTurns): SampleTurn[] {
     return more.turns(id) ?? SAMPLE_TURNS[id] ?? [];
 }
 
+/** A file of settings one keeps to oneself, which was added to `.gitignore` only later. */
+const LOCAL_SETTINGS = [
+    "diff --git a/.env.local b/.env.local",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/.env.local",
+    "@@ -0,0 +1,2 @@",
+    "+# Only for the sample: nothing here is real.",
+    "+SESSION_NAME=made-up-for-the-sample",
+    "",
+].join("\n");
+
 const SAMPLE_TURNS: Record<number, SampleTurn[]> = {
     1: [
         {
@@ -60,10 +75,13 @@ const SAMPLE_TURNS: Record<number, SampleTurn[]> = {
             ended: true,
             beside: [],
             files: [
+                { path: ".env.local", kind: "added", added: 2, removed: 0 },
                 { path: "src/auth/login.ts", kind: "modified", added: 9, removed: 2 },
                 { path: "src/auth/safe-next.ts", kind: "added", added: 6, removed: 0 },
             ],
             skipped: [],
+            diffs: { ".env.local": LOCAL_SETTINGS },
+            ignored: [".env.local"],
         },
         {
             message: 1,
@@ -273,8 +291,14 @@ export function turnsApi(
         taskLineAuthors: (project, name, path) => sampleLineAuthors(project, name, path, more),
         sessionTurns: async (id) =>
             turnsOf(id, more).map(
-                ({ files: _files, skipped: _skipped, diffs: _diffs, texts: _texts, ...turn }) =>
-                    turn,
+                ({
+                    files: _files,
+                    skipped: _skipped,
+                    diffs: _diffs,
+                    texts: _texts,
+                    ignored: _ignored,
+                    ...turn
+                }) => turn,
             ),
         sessionTurnChanges: async (id, message) => {
             const turn = turnOf(id, message, more);
@@ -284,7 +308,7 @@ export function turnsApi(
             const turn = turnOf(id, message, more);
             const file = turn.files.find((one) => one.path === path);
             const text = turn.diffs?.[path] ?? (file ? sampleDiff(file) : "");
-            return { text, truncated: false };
+            return { text, truncated: false, ignored: turn.ignored?.includes(path) ?? false };
         },
         sessionTurnVersion: async (id, message, path, side) => {
             const kept = keptText(turnOf(id, message, more), path, side);

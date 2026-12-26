@@ -122,6 +122,18 @@ export function memberFolder(task: Pick<Task, "worktree_path">): string {
     );
 }
 
+/**
+ * What stands before a path of task `taskId`'s worktree in what is said to session `sessionId`: a
+ * member's folder and a slash, where the session is one of its group's task and works in the
+ * folder that holds every member's; nothing for a session of the task's own.
+ */
+export function folderSeenFrom(projects: Project[], sessionId: number, taskId: number): string {
+    const home = groupTaskOfSession(projects, sessionId);
+    const member = home && membersOf(projects, home.task.id).find(({ task }) => task.id === taskId);
+    const folder = member ? memberFolder(member.task) : "";
+    return folder === "" ? "" : `${folder}/`;
+}
+
 /** A file of a group session's turn, under its repository's heading. */
 export interface RepositoryFile<T> {
     /** The file as the core gave it, its path in the group task's folder, which reads it. */

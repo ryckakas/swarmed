@@ -169,21 +169,23 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   every document an opaque origin of its own, so views and apps need no port each, and none can
   read another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as
   the window does, and its own policy allows frames from the views port alone.
-- **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is
-  the commands it always serves; `SHELL` those served only while `remote_shell` is on too, a
-  shell or a screen of the Mac (the session's terminal, Claude Code opened in one, interactive
-  helpers' terminals, the task's browser and its devices); `NOT_SERVED` those it never serves,
-  each group with its reason: what cannot be undone (deleting a session, removing a task), what
-  opens something on the Mac's screen (installing a browser, bringing its window forward) and what
-  is the user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers,
-  settings, the sites agents may open and the devices tasks are given, notes, pairing itself). A
-  test reads every command `tauri.ts` invokes and fails unless
-  each is in exactly one of the three. Another (`tests/alike.rs`) reads the app's `commands.rs`
-  and `generate_handler!`, and fails unless each served command takes arguments of the same
-  names and types, makes the same calls of the core and runs the same way as the app's command
-  of its name. What a served answer or event would carry of what stays on the Mac is blanked on
-  its way out (`kept.rs`): Claude Code's screens, while `remote_shell` is off, keep their command
-  and title alone, and environments, always, their variables' names alone.
+- **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
+  commands it always serves, among them those that read what a task or one turn changed, as lists of
+  files and their diffs; `SHELL` those served only while `remote_shell` is on too, a shell or a
+  screen of the Mac (the session's terminal, Claude Code opened in one, interactive helpers'
+  terminals, the task's browser and its devices); `NOT_SERVED` those it never serves, each group
+  with its reason: what cannot be undone (deleting a session, removing a task), what would hand out
+  whole files of a worktree or is no part of reading its changes (a changed file's picture and
+  preview, a worktree's images, who wrote a line), what opens something on the Mac's screen
+  (installing a browser, bringing its window forward) and what is the user's alone or widens what
+  agents may do (keys, secrets, sign-ins, MCP servers, settings, the sites agents may open and the
+  devices tasks are given, notes, pairing itself). A test reads every command `tauri.ts` invokes and
+  fails unless each is in exactly one of the three. Another (`tests/alike.rs`) reads the app's
+  `commands.rs` and `generate_handler!`, and fails unless each served command takes arguments of the
+  same names and types, makes the same calls of the core and runs the same way as the app's command
+  of its name. What a served answer or event would carry of what stays on the Mac is blanked on its
+  way out (`kept.rs`): Claude Code's screens, while `remote_shell` is off, keep their command and
+  title alone, and environments, always, their variables' names alone.
 - **`remote_shell` is followed as `remote_access` is.** Each look of `follow_remote` reads both
   from the same settings and hands `remote_shell` to the server listening through a `watch`,
   even when where it listens stays the same, so a change applies within a look (two seconds).

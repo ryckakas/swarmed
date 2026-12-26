@@ -18,8 +18,14 @@
 //!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping a
 //!   turn, and starting a task or a session; tidying that can be undone: a session snoozed,
 //!   pinned, renamed, closed and reopened, a task put away and brought back; and agents' views,
-//!   MCP apps and their tool calls, and images, shown and pasted. A task's hook lines go to every
-//!   event stream (`events.rs`), as the app emits them to every window.
+//!   MCP apps and their tool calls, and images, shown and pasted; and what a task or one turn
+//!   changed, as lists of files and their diffs. A task's hook lines go to every event stream
+//!   (`events.rs`), as the app emits them to every window.
+//! - **Of a worktree, only its changes are read**, and nothing is written. The core refuses a
+//!   path that leaves the worktree, and shows a link by where it points. What would hand out
+//!   whole files, for their pictures and previews (`task_change_version`, `session_turn_version`,
+//!   `session_worktree_image`), is not served, nor who wrote a line (`task_line_authors`), which
+//!   is no part of reading the changes: each gets a decision of its own if it is missed.
 //! - **What cannot be undone is never served**, whichever way `remote_shell` is: deleting a
 //!   session with its conversation, and removing a task with its worktree.
 //! - **Served behind `remote_shell`** ([`SHELL`]), off by default and the user's alone: the
@@ -254,10 +260,36 @@ struct OfTask {
     name: String,
 }
 
+/// One changed file of a task's.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangeOfTask {
+    project: String,
+    name: String,
+    path: String,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OfSession {
     id: i64,
+}
+
+/// A session's turn, by the message that began it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfTurn {
+    id: i64,
+    message: usize,
+}
+
+/// One file a session's turn changed.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangeOfTurn {
+    id: i64,
+    message: usize,
+    path: String,
 }
 
 /// A session's history, or with `waiting` only the events in it that still wait for the user, and
@@ -704,6 +736,12 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "find", run: Run::Blocking(|core, a| answer(a, |a: Find| core.find(&a.words))) },
     Command { name: "sessions_closed", run: Run::Blocking(|core, a| answer(a, |a: ClosedIn| core.sessions_closed(&a.project, &a.task))) },
     Command { name: "session_descendants", run: Run::Blocking(|core, a| answer(a, |a: Descendants| core.session_descendants(a.id, a.closed))) },
+    // What a task has changed, and what one turn did: the files, and each one's diff.
+    Command { name: "task_changes", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_changes(&a.project, &a.name).await })) },
+    Command { name: "task_diff", run: Run::Awaited(|core, _, a| awaited(a, move |a: ChangeOfTask| async move { core.task_diff(&a.project, &a.name, &a.path).await })) },
+    Command { name: "session_turns", run: Run::Blocking(|core, a| answer(a, |a: OfSession| core.session_turns(a.id))) },
+    Command { name: "session_turn_changes", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTurn| async move { core.session_turn_changes(a.id, a.message).await })) },
+    Command { name: "session_turn_diff", run: Run::Awaited(|core, _, a| awaited(a, move |a: ChangeOfTurn| async move { core.session_turn_diff(a.id, a.message, &a.path).await })) },
     // Sending, and the queue.
     Command { name: "session_send", run: Run::Awaited(|core, _, a| awaited(a, move |a: Message| async move { core.session_message(a.id, &a.text, &a.attached(), Auth::default()) })) },
     Command { name: "session_enqueue", run: Run::Ordered(|core, a| answer(a, |a: Message| core.session_enqueue_message(a.id, &a.text, &a.attached()))) },
@@ -835,8 +873,12 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     // Cannot be undone: a session's conversation, and a task's worktree and what is not committed
     // in it, are gone for good.
     "session_delete", "task_remove",
-    // Not offered yet: repositories, tasks and sessions beyond reading, answering and tidying, a
-    // worktree's files and images, git and pull requests, reviews, issues, schedules and
+    // Beside a task's changes: what would hand out whole files of the worktree, for their
+    // pictures and previews, and who wrote a line, which is no part of reading the changes. Each
+    // gets a decision of its own if it is missed.
+    "task_change_version", "session_turn_version", "session_worktree_image", "task_line_authors",
+    // Not offered yet: repositories, tasks and sessions beyond reading, answering and tidying,
+    // browsing a worktree's files, git and pull requests, reviews, issues, schedules and
     // watches, actions, the cloud, and the rest.
     "usage", "cleanup", "cleanup_clean", "cleanup_run", "costs", "analytics", "snapshots",
     "snapshot_save", "snapshot_remove", "actions", "action_save", "action_move", "action_remove",
@@ -859,12 +901,10 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "project_review_pull", "project_review_head", "project_review_send", "project_review_reply",
     "project_review_viewed", "project_review_work", "project_review_guide",
     "project_review_guide_write", "project_merge_rules", "task_pull_merge",
-    "task_pull_auto_merge_off", "task_pull_reviewers", "task_pull_ask_review", "task_changes",
-    "task_diff", "task_line_authors", "session_turns", "session_turn_changes",
-    "session_turn_diff", "task_change_version", "session_turn_version", "session_rewind_check",
-    "session_rewind", "session_files_put_back", "task_files", "task_file",
-    "session_worktree_image", "branch_example",
-    "notify_sounds", "session_fork", "session_fork_into", "outside_sessions", "session_take_in",
+    "task_pull_auto_merge_off", "task_pull_reviewers", "task_pull_ask_review",
+    "session_rewind_check", "session_rewind", "session_files_put_back", "task_files", "task_file",
+    "branch_example", "notify_sounds", "session_fork", "session_fork_into", "outside_sessions",
+    "session_take_in",
     "session_side_question", "session_side_keep", "session_side_stop", "project_github_items",
     "project_github_read", "session_export", "task_background", "session_stop_background",
     "session_send_to_background", "session_background_output", "session_set_agent",

@@ -91,12 +91,9 @@ describe("followNewerUi", () => {
             () => store().holdAnswer(4, "q1", unanswered(QUESTIONS)),
         ],
         [
-            "a line comment",
-            () =>
-                useStore.setState({
-                    reviews: { 9: [{ path: "a", line: 1, side: "new", code: "", text: "Why?" }] },
-                }),
-            () => useStore.setState({ reviews: {} }),
+            "a line comment, from its first letter",
+            () => store().comment(9, { path: "a", line: 1, side: "new", code: "", text: "W" }),
+            () => store().comment(9, { path: "a", line: 1, side: "new", code: "", text: "" }),
         ],
     ];
 

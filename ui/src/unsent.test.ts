@@ -6,6 +6,7 @@ import type { ReviewComment } from "./review";
 import { draftKey, emptyDraft } from "./reviewing";
 import { type Draft, NO_DRAFT } from "./sending";
 import { sideChatNew } from "./side";
+import { useStore } from "./store";
 import { type UnsentPlace, type UnsentState, unsentPlaces, unsentWhere } from "./unsent";
 
 const NOTHING: UnsentState = {
@@ -132,6 +133,20 @@ describe("unsentPlaces", () => {
         expect(at(typed("half"), { ...browsing, at: -1, shown: typed("half") })).toEqual([
             "message",
         ]);
+    });
+
+    it("counts a comment from its first letter, and no longer once it is emptied or sent", () => {
+        const { comment: write, takeReview } = useStore.getState();
+        const places = () => unsentPlaces(useStore.getState());
+        write(9, { ...comment, text: "W" });
+        expect(places()).toEqual([{ kind: "comments", taskId: 9 }]);
+        write(9, { ...comment, text: "" });
+        expect(places()).toEqual([]);
+        write(9, comment);
+        expect(takeReview(9)).toEqual([comment]);
+        expect(places()).toEqual([]);
+        // Sent once: a second press finds nothing.
+        expect(takeReview(9)).toEqual([]);
     });
 
     it("names every place, whichever session or task it is of", () => {

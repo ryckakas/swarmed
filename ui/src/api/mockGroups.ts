@@ -879,7 +879,11 @@ export function membersPublishing(
         taskDiff: (project, name, path) =>
             either(
                 [project, name],
-                (): FileDiff => ({ text: MEMBER_DIFFS[path] ?? "", truncated: false }),
+                (): FileDiff => ({
+                    text: MEMBER_DIFFS[path] ?? "",
+                    truncated: false,
+                    ignored: false,
+                }),
                 () => inner.taskDiff(project, name, path),
             ),
     };

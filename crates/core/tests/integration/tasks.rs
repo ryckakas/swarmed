@@ -2277,6 +2277,86 @@ async fn a_tasks_changes_cover_commits_edits_and_new_files() {
 }
 
 #[tokio::test]
+async fn a_tasks_diff_says_whether_git_ignores_its_file_now() {
+    let fx = fixture();
+    // Files the base tracks, one of them in a folder.
+    std::fs::create_dir(fx.repo.join("config")).expect("test setup");
+    for file in [".env", "config/local.env", "kept.log"] {
+        std::fs::write(fx.repo.join(file), "NAME=made-up\n").expect("test setup");
+    }
+    git(&fx.repo, &["add", "."]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "files"]);
+    let core = core_with_project(&fx).await;
+    let task = core
+        .task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates");
+    let worktree = &task.worktree_path;
+
+    // The branch stops tracking two of them and ignores all three: one is left on the disk, one
+    // is gone with its folder, and one is still tracked, which git then does not ignore.
+    let ignore = ".env\nconfig/\n*.log\n";
+    std::fs::write(worktree.join(".gitignore"), ignore).expect("writes");
+    git(
+        worktree,
+        &["rm", "--quiet", "--cached", ".env", "config/local.env"],
+    );
+    std::fs::remove_dir_all(worktree.join("config")).expect("removes");
+    std::fs::write(worktree.join("kept.log"), "NAME=other\n").expect("writes");
+    std::fs::write(worktree.join("README.md"), "demo\nmore\n").expect("writes");
+    std::fs::write(worktree.join("new.txt"), "new\n").expect("writes");
+
+    for (path, line, ignored) in [
+        (".env", "-NAME=made-up", true),
+        ("config/local.env", "-NAME=made-up", true),
+        ("kept.log", "+NAME=other", false),
+        ("README.md", "+more", false),
+        ("new.txt", "+new", false),
+    ] {
+        let diff = core.task_diff("demo", "one", path).await.expect("diffs");
+        assert!(diff.text.contains(line), "{path}: {}", diff.text);
+        assert_eq!(diff.ignored, ignored, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_tasks_diff_shows_a_link_out_by_where_it_points_and_nothing_beyond_it() {
+    let fx = fixture();
+    std::fs::create_dir(fx.repo.join("docs")).expect("test setup");
+    std::fs::write(fx.repo.join("docs/guide.txt"), "ours\n").expect("test setup");
+    git(&fx.repo, &["add", "docs"]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "docs"]);
+    let core = core_with_project(&fx).await;
+    let task = core
+        .task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates");
+    let worktree = &task.worktree_path;
+    let outside = fx.repo.with_file_name("outside");
+    std::fs::create_dir(&outside).expect("test setup");
+    std::fs::write(outside.join("guide.txt"), "theirs\n").expect("test setup");
+    // A folder the base tracks, replaced by a link, and a link nothing was there before.
+    std::fs::remove_dir_all(worktree.join("docs")).expect("removes");
+    for link in ["docs", "elsewhere"] {
+        std::os::unix::fs::symlink(&outside, worktree.join(link)).expect("links");
+    }
+
+    let target = format!("+{}\n", outside.display());
+    for (path, line, ignored) in [
+        ("docs", target.as_str(), false),
+        ("elsewhere", target.as_str(), false),
+        // Beyond a link git cannot say whether it ignores a file, which counts as ignored.
+        ("docs/guide.txt", "-ours", true),
+        ("elsewhere/guide.txt", "", true),
+    ] {
+        let diff = core.task_diff("demo", "one", path).await.expect("diffs");
+        assert!(diff.text.contains(line), "{path}: {}", diff.text);
+        assert!(!diff.text.contains("theirs"), "{path}: {}", diff.text);
+        assert_eq!(diff.ignored, ignored, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn notes_are_kept_per_project_and_per_task_for_the_user_alone() {
     use std::os::unix::fs::PermissionsExt;
 

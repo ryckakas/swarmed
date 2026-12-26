@@ -264,6 +264,18 @@ session and those its tools returned; and pastes images into a message, up to 8 
 kept on the Mac in the session's folder as the window keeps them. Treat a paired device as you
 would the Mac's unlocked screen.
 
+It also reads what each task has changed, and so does a stolen token: the list of changed files and
+each one's diff, of every task, and of every turn of its sessions whose changes are still kept. The
+diff of a new file holds all of its lines. A path that leaves the task's worktree is refused, and a
+link is shown by where it points, never by what is there. A file git has ignored all along, such as
+a `.env`, is in none of it. **But a diff can show a file git ignores today,** if it was not ignored
+yet when the turn ran, or if it was tracked where the task's branch started. A diff is git's own: no
+diff program or text conversion your git is set up with is run for it, whatever a branch's
+`.gitattributes` name. All of this is only read: nothing in the worktree is changed, committed or
+pushed by it. To read a turn with no recorded end, such as one still under way, Swarmed takes a
+snapshot of the worktree as it is now, into its own data folder, outside the worktree and the
+repository, where those from before and after each turn are.
+
 It can also tidy: snooze, pin, rename, close and reopen a session, and put a task away and bring it
 back. Closing a session stops its agent, and drops the messages still waiting in its queue; putting
 a task away stops its agents, its stack, its browser and its devices. What was under way does not go
@@ -298,16 +310,17 @@ in memory only, and forgets it when it stops or once 200 newer ones came.
 worktree cannot be undone, and are never served, whichever way `remote_shell` is. (With that on, it
 has a shell, which can delete what you can.) Neither is anything that is the Mac's screen or only
 yours: opening a view or an image on the Mac, installing a browser for the tasks or bringing a
-task's Chrome window forward, the task panel's files, changes, pull request and background, a
-worktree's images, changing Settings (the sites agents may open and the devices the tasks are given
-among them), API keys, repository secrets, sign-ins, MCP servers, notes, and pairing or revoking
-devices; nor, while `remote_shell` is off, terminals, Claude Code's screens, helpers' terminals,
-the task's browser and its devices, whose commands are refused and whose output and pictures are
-not sent. What would carry some of it is blanked on its way out: Claude Code's screens, while
-`remote_shell` is off, reach it by their command and title alone, in a conversation and as they are
-shown, and a repository's environments, always, with their variables' names alone, every value
-empty. Each command the window calls is classified as served, served only while `remote_shell` is
-on, or not, and a test fails for one in none of these or in more than one.
+task's Chrome window forward, browsing a worktree's files, reading one whole, the pictures and
+previews of changed files, a worktree's images, who wrote a line, opening a file, commit, push and
+pull requests, what a task runs in the background, changing Settings (the sites agents may open and
+the devices the tasks are given among them), API keys, repository secrets, sign-ins, MCP servers,
+notes, and pairing or revoking devices; nor, while `remote_shell` is off, terminals, Claude Code's
+screens, helpers' terminals, the task's browser and its devices, whose commands are refused and
+whose output and pictures are not sent. What would carry some of it is blanked on its way out:
+Claude Code's screens, while `remote_shell` is off, reach it by their command and title alone, in a
+conversation and as they are shown, and a repository's environments, always, with their variables'
+names alone, every value empty. Each command the window calls is classified as served, served only
+while `remote_shell` is on, or not, and a test fails for one in none of these or in more than one.
 
 **What went to an agent is the conversation's.** What you ran in a session's terminal since its
 agent's last turn goes to the agent with your next message, and the conversation shows it from

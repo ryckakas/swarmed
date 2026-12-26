@@ -3367,7 +3367,11 @@ describe("the mock's remote access", () => {
         const removing = api.taskRemove("storefront", "invoice-export", true);
         await expect(removing).rejects.toBe(ON_THE_MAC);
         expect((await sessionOf(api, 3))?.id).toBe(3);
-        await expect(api.taskChanges("storefront", "fix-login-redirect")).rejects.toBe(ON_THE_MAC);
+        // Of a task's worktree its changes are read, and not its files.
+        expect(await api.taskChanges("storefront", "fix-login-redirect")).not.toEqual([]);
+        await expect(api.taskFiles("storefront", "fix-login-redirect", "")).rejects.toBe(
+            ON_THE_MAC,
+        );
         expect((await api.overview()).length).toBeGreaterThan(0);
     });
 
@@ -3481,7 +3485,7 @@ describe("the mock's remote access", () => {
         expect([...SERVED, ...SHELL].filter((command) => !api.remote?.offers(command))).toEqual([]);
         expect((await api.settings()).remote_shell).toBe(true);
         // What stays on the Mac all the same: Homebrew, its screen, Settings, what cannot be
-        // undone, and the task panel.
+        // undone, and the task panel but for its changes.
         for (const command of [
             "browser_install",
             "browser_raise",
@@ -3490,7 +3494,9 @@ describe("the mock's remote access", () => {
             "terminal_config_save",
             "session_delete",
             "task_remove",
-            "task_changes",
+            "task_files",
+            "task_line_authors",
+            "task_change_version",
         ]) {
             expect(api.remote?.offers(command)).toBe(false);
         }
