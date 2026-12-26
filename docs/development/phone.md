@@ -93,9 +93,10 @@ in the comments there. The rules:
   Kotlin's own cancellation, and a bug in one of the three calls below.
 - **A bug in Rust is a value too,** `Broke`, and the app lives on. It says where, by the file and
   the line or by the call, and never what the panic said, which could hold an address. A call that
-  gives nothing back logs the place and goes on. Three have no case for it, since nothing in them
-  is known to panic: `Rust.phone`, `Phone.keep` and `PhoneKey.bytes`. Should one break all the same,
-  it throws, and names the call and never what Rust said.
+  gives nothing back goes on as if it had been done, and does not say that it broke: only a bug at
+  the border itself is logged, by the name of the call. Three have no case for it, since nothing in
+  them is known to panic: `Rust.phone`, `Phone.keep` and `PhoneKey.bytes`. Should one break all the
+  same, it throws, and names the call and never what Rust said.
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
