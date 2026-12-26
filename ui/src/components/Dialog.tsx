@@ -11,7 +11,8 @@ import {
 import { useClosedByBack } from "../back";
 import { closesBeside, dialogStart } from "../dialogs";
 import { CloseIcon, IconButton } from "./IconButton";
-import { Covered, useCovering } from "./touch";
+import { SafePresses } from "./SafePresses";
+import { Covered, useCovering, useTouch } from "./touch";
 
 /**
  * How wide a dialog is, by what it holds: a question, a form or a list, the settings, or two
@@ -98,7 +99,9 @@ function useModalDialog() {
  * Esc, the × and the footer's way out all close it unless it must stay open for an action's
  * result. A dialog opened from another is closed by Esc on its own, and the one under it stays.
  * On the phone screens Back closes it as Esc does (`back.ts`), and they are told that it lies over
- * them (`useCovering`): the second tap of a double tap beside it lands on what it covered.
+ * them (`useCovering`): the second tap of a double tap beside it lands on what it covered. There
+ * its footer's buttons, but for the way out, take no press in their first moment (`SafePresses`):
+ * they can come up under the second tap of the double tap that opened it.
  */
 export function Dialog(props: Props) {
     const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
@@ -173,6 +176,7 @@ export function Dialog(props: Props) {
                 dismiss={props.dismiss === undefined ? "Close" : props.dismiss}
                 actions={props.actions}
                 aside={props.aside}
+                problem={props.problem ?? null}
                 busy={busy}
                 dismissDisabled={dismissDisabled}
                 onClose={onClose}
@@ -229,20 +233,25 @@ interface FootProps {
     dismiss: string | null;
     actions: ReactNode;
     aside: ReactNode;
+    /** What is said above it, which moves it as it comes. */
+    problem: string | null;
     busy: boolean;
     dismissDisabled: boolean;
     onClose(): void;
 }
 
 /** The footer: what stands apart at its start, then the way out, then the actions. */
-function Foot({ dismiss, actions, aside, busy, dismissDisabled, onClose }: FootProps) {
+function Foot(props: FootProps) {
+    const { dismiss, actions, aside, problem, busy, dismissDisabled, onClose } = props;
     return (
         <footer className="dialog-foot">
             {/* A disabled fieldset disables every control inside it, whoever wrote them. */}
             {aside && (
-                <fieldset className="dialog-aside" disabled={busy}>
-                    {aside}
-                </fieldset>
+                <Settling moved={problem}>
+                    <fieldset className="dialog-aside" disabled={busy}>
+                        {aside}
+                    </fieldset>
+                </Settling>
             )}
             {dismiss !== null && (
                 <button
@@ -255,10 +264,24 @@ function Foot({ dismiss, actions, aside, busy, dismissDisabled, onClose }: FootP
                 </button>
             )}
             {actions && (
-                <fieldset className="dialog-actions" disabled={busy}>
-                    {actions}
-                </fieldset>
+                <Settling moved={problem}>
+                    <fieldset className="dialog-actions" disabled={busy}>
+                        {actions}
+                    </fieldset>
+                </Settling>
             )}
         </footer>
+    );
+}
+
+/** `SafePresses` round what it holds under a finger; with a pointer, nothing. */
+function Settling({ moved, children }: { moved: string | null; children: ReactNode }) {
+    // The dialog lies over the screens, and nothing over its buttons.
+    return useTouch() ? (
+        <Covered value={false}>
+            <SafePresses moved={moved}>{children}</SafePresses>
+        </Covered>
+    ) : (
+        children
     );
 }

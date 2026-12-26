@@ -169,6 +169,12 @@
     height: 36px;
 }
 
+/* A dialog's own buttons take no press in its first moment (`Settling`): laid out as without that. */
+
+[data-touch] .dialog-foot > .request-safe:has(> .dialog-aside) {
+    margin-right: auto;
+}
+
 /* A waiting message, and under it what can be done with it, named (`TouchRow`). */
 
 [data-touch] .queue-row-touch {
