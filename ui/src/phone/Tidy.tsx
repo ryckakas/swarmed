@@ -259,10 +259,25 @@ function Rows({ rows, busy }: { rows: SheetRowProps[]; busy: boolean }) {
     return rows.map((row) => <SheetRow key={row.command} {...row} busy={busy} />);
 }
 
+/**
+ * What a button says, and `meanwhile` in its place while the answer to it is `out`: in the room of
+ * the longer of the two all along, so that nothing beside it moves.
+ */
+function Says({ out, meanwhile, children }: { out: boolean; meanwhile: string; children: string }) {
+    return (
+        <span className="phone-says">
+            <span data-said={!out}>{children}</span>
+            <span data-said={out}>{meanwhile}</span>
+        </span>
+    );
+}
+
 interface AskedProps extends Pick<SaidHere, "busy" | "run"> {
     session: Session;
     onDone(): void;
 }
+
+const SNOOZING = "Snoozing…";
 
 /** What the desktop asks in `SnoozeDialog`, with nothing off but what needs the Mac. */
 export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
@@ -272,6 +287,13 @@ export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
         run,
         onDone,
     );
+    // By name, as two can be of the same time.
+    const [pressed, setPressed] = useState("");
+    const press = (which: string, until: number | null) => {
+        setPressed(which);
+        snooze(until);
+    };
+    const out = (which: string) => busy && pressed === which;
     return (
         <div className="phone-sheet-asks">
             <p className="phone-sheet-said">
@@ -285,9 +307,11 @@ export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
                         type="button"
                         className="button"
                         disabled={busy}
-                        onClick={() => snooze(null)}
+                        onClick={() => press("wake", null)}
                     >
-                        {words.wake} now
+                        <Says out={out("wake")} meanwhile="Waking…">
+                            {`${words.wake} now`}
+                        </Says>
                     </button>
                 )}
                 <ul className="snooze-choices">
@@ -297,10 +321,14 @@ export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
                                 type="button"
                                 className="snooze-choice"
                                 disabled={busy}
-                                onClick={() => snooze(choice.at)}
+                                onClick={() => press(choice.label, choice.at)}
                             >
                                 <span>{choice.label}</span>
-                                <span className="snooze-when">{wakeTime(choice.at, now)}</span>
+                                <span className="snooze-when">
+                                    <Says out={out(choice.label)} meanwhile={SNOOZING}>
+                                        {wakeTime(choice.at, now)}
+                                    </Says>
+                                </span>
                             </button>
                         </li>
                     ))}
@@ -322,9 +350,11 @@ export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
                         type="button"
                         className="button"
                         disabled={busy || ownAt === null || ownPast}
-                        onClick={() => ownAt !== null && snooze(ownAt)}
+                        onClick={() => ownAt !== null && press("own", ownAt)}
                     >
-                        Snooze
+                        <Says out={out("own")} meanwhile={SNOOZING}>
+                            Snooze
+                        </Says>
                     </button>
                 </NeedsHost>
             </div>
@@ -375,7 +405,9 @@ export function NewTitle({ session, busy, run, onDone }: AskedProps) {
                     className="button button-primary"
                     disabled={busy || wanted === null}
                 >
-                    Save
+                    <Says out={busy} meanwhile="Saving…">
+                        Save
+                    </Says>
                 </button>
             </NeedsHost>
         </form>

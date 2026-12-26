@@ -201,11 +201,12 @@ function Reads() {
 
 const conversation = () => createElement(Conversation, { session: session(), onBack: () => null });
 
-/** The words that stand between the tags of `html`, without the names of keys. */
+/** The words that stand between the tags of `html`, without the names of keys and what is unseen. */
 function wordsIn(html: string): string {
     let said = "";
     let key = false;
-    for (const { 1: tag, 2: words } of html.matchAll(/<(\/?\w+)[^>]*>|([^<]+)/g)) {
+    const seen = html.replace(/<span data-said="false">[^<]*<\/span>/g, "");
+    for (const { 1: tag, 2: words } of seen.matchAll(/<(\/?\w+)[^>]*>|([^<]+)/g)) {
         if (tag === "kbd" || tag === "/kbd") {
             key = tag === "kbd";
         } else if (words !== undefined && !key) {

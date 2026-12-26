@@ -653,6 +653,23 @@
     color: var(--muted);
 }
 
+/* What a button says and what it says while the answer is out, one in the other's place. */
+.phone-says {
+    display: inline-grid;
+}
+
+.phone-says > [data-said] {
+    grid-area: 1 / 1;
+}
+
+.phone-says > [data-said="false"] {
+    visibility: hidden;
+}
+
+.snooze-when > .phone-says {
+    justify-items: end;
+}
+
 .phone-sheet-asks .snooze-own,
 .phone-sheet-form {
     display: flex;
