@@ -23,6 +23,7 @@ use swarmed_core::Core;
 use tokio::sync::broadcast;
 
 use crate::Assets;
+use crate::caller::Caller;
 use crate::compress::Copies;
 use crate::events::HookLine;
 use crate::ordered::Ordered;
@@ -104,16 +105,16 @@ impl Desk {
         self.copies.gzipped(path, bytes).await
     }
 
-    /// What `GET /api` says whichever way it is asked: the version, each command served with whether
-    /// it runs in order, those of terminals and the tasks' browsers and emulators only while `shell`
-    /// says so, and the largest body a call may have, `max_body_bytes`, so that the window refuses a
-    /// larger one in words before it sends it: a body said to be longer is refused unread, and the
-    /// browser may lose that answer. `ui` is the fingerprint of the UI's files, `null` without one,
-    /// by which a page still open from before an update knows it is an old one.
+    /// What `GET /api` says to `caller`: the version, each command served to it with whether it
+    /// runs in order, and the largest body a call may have, `max_body_bytes`, so that the window
+    /// refuses a larger one in words before it sends it: a body said to be longer is refused
+    /// unread, and the browser may lose that answer. `ui` is the fingerprint of the UI's files,
+    /// `null` without one, by which a page still open from before an update knows it is an old
+    /// one.
     ///
     /// Where agents' views are is for the way in to add.
-    pub(crate) fn listing(&self, shell: bool) -> Value {
-        let commands: Vec<Value> = table::offered(shell)
+    pub(crate) fn listing(&self, caller: Caller) -> Value {
+        let commands: Vec<Value> = table::offered(caller.shells())
             .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
             .collect();
         json!({
@@ -134,22 +135,22 @@ impl Desk {
         Ok(self.ordered.get_or_init(|| started))
     }
 
-    /// Runs `command` on `core` for the device `device`, to which shells are served as `shell` says.
-    /// A document it hands over for a frame is handed out under an id of ours (`views.rs`).
+    /// Runs `command` on `core` for `caller`. A document it hands over for a frame is handed out
+    /// under an id of ours (`views.rs`).
     pub(crate) async fn run(
         &self,
         core: Arc<Core>,
         command: &'static Command,
-        device: i64,
-        shell: bool,
+        caller: Caller,
         arguments: Value,
     ) -> Answer {
         let failed = || Refusal::failed(command.name);
         let ordered = self.ordered().map_err(|_| failed())?;
+        let shell = caller.shells();
         let result = table::run(command, core, ordered, &self.hooks, shell, arguments).await?;
         match command.shows() {
             Some(kind) => {
-                let handed = self.documents.handed(device, kind, result);
+                let handed = self.documents.handed(caller.device(), kind, result);
                 handed.ok_or_else(failed)
             }
             None => Ok(result),
@@ -157,25 +158,31 @@ impl Desk {
     }
 }
 
-/// The command `name`, if it is served now, or why not: `404`.
+/// The command `name`, if it is served to `caller` now, or why not: `404`.
 ///
-/// One served only with `remote_shell` on names that setting, one never served says it is done on
-/// the Mac itself (never "open Swarmed there": `swarmed serve` serves with no window to open), and
-/// either is said apart from a name nobody ever heard.
-pub(crate) fn served(name: &str, shell: bool) -> Result<&'static Command, Refusal> {
-    if let Some(command) = table::served(name, shell) {
+/// To a browser, one served only with `remote_shell` on names that setting. A phone is told that
+/// such a one is done only on the Mac itself, as either is told of one never served: turning the
+/// setting on would change nothing for a phone. Never "open Swarmed there": `swarmed serve` serves
+/// with no window to open. All are said apart from a name nobody ever heard.
+pub(crate) fn served(name: &str, caller: Caller) -> Result<&'static Command, Refusal> {
+    if let Some(command) = table::served(name, caller.shells()) {
         return Ok(command);
     }
-    let message = if table::of_shell(name) {
-        format!(
+    let of_shell = table::of_shell(name);
+    let known = of_shell || table::NOT_SERVED.contains(&name);
+    let message = match caller {
+        _ if !known => format!("There is no command `{name}`."),
+        Caller::Browser { .. } if of_shell => format!(
             "`{name}` is served only while the Mac serves terminals and the task's browser \
              too: turn on Terminals and the task's browser in Settings → Remote access there, \
              or set remote_shell = true in settings.toml."
-        )
-    } else if table::NOT_SERVED.contains(&name) {
-        format!("`{name}` is not served to a browser elsewhere: it is done only on the Mac itself.")
-    } else {
-        format!("There is no command `{name}`.")
+        ),
+        Caller::Browser { .. } => format!(
+            "`{name}` is not served to a browser elsewhere: it is done only on the Mac itself."
+        ),
+        Caller::Phone { .. } => {
+            format!("`{name}` is not served to a phone: it is done only on the Mac itself.")
+        }
     };
     Err(Refusal {
         status: hyper::StatusCode::NOT_FOUND,

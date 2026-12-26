@@ -26,8 +26,7 @@ use std::time::Duration;
 
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming, IncomingAddr};
-use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Core, DEVICES_CHANGED, KEY_BYTES, PhoneConnection, PhoneHostKey, SessionEvent};
+use swarmed_core::{Core, KEY_BYTES, PhoneConnection, PhoneHostKey, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -42,6 +41,7 @@ use super::phones::{Phone, Phones, close};
 use super::places::Places;
 use super::{Wanted, Ways, endpoint, meeting, relay};
 use crate::desk::Desk;
+use crate::events::devices_changed;
 
 /// What every caller is met with.
 pub(super) struct Host {
@@ -236,10 +236,6 @@ fn after(event: &Result<SessionEvent, RecvError>) -> Option<Next> {
         Err(RecvError::Closed) => return None,
     };
     Some(if check { Next::Check } else { Next::Nothing })
-}
-
-fn devices_changed(event: &AgentEvent) -> bool {
-    matches!(event, AgentEvent::ConfigChanged { kind } if kind == DEVICES_CHANGED)
 }
 
 /// Runs `check` at once, `every` so often, and whenever one is `wanted`, but never two side by side.

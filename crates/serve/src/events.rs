@@ -1,5 +1,5 @@
 //! `GET /api/events`: the core's events, as the app passes them to its windows, streamed to a
-//! browser elsewhere as lines of JSON (`application/x-ndjson`), one object a line:
+//! device elsewhere as lines of JSON (`application/x-ndjson`), one object a line:
 //!
 //! - `{"session": SessionEvent}` for every event the core publishes (`Core::subscribe`);
 //! - `{"lagged": true}` when the browser fell so far behind that events were dropped, so that it
@@ -32,14 +32,19 @@
 //! kept when it opens again, and the next picture draws anew.
 //!
 //! A streamed answer rather than a WebSocket: the token goes in the `Authorization` header as
-//! for every request, and no other crate is needed. **The token is checked again** as soon as
-//! the paired devices change here (`ConfigChanged` of kind [`DEVICES_CHANGED`]), so a device
+//! for every request, and no other crate is needed. **Whether the device is still paired is
+//! checked again** as soon as the paired devices change here ([`devices_changed`]), so one
 //! revoked in Settings is cut off at once, and at each ping, for one revoked by another
 //! Swarmed on the data: within [`PING_EVERY`]. The stream ends too when the core goes, or the
 //! server stops, or **`remote_shell` changes**: the browser then makes a new link, and reads
 //! again what `GET /api` lists; that change is looked at first, so no line goes once it has
 //! come. Claude Code's screens are blanked on their way out while `remote_shell` is off
 //! (`kept.rs`).
+//!
+//! **What is followed knows nothing of HTTP** ([`Following`]): it gives one line after another for
+//! whoever is called for, so that the phone app's way in can send them another way. Whoever makes
+//! one says how its device is looked up. To a phone shells are never served (`caller.rs`), so
+//! nothing of them is followed for it, and a change of `remote_shell` ends nothing of its.
 
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -60,6 +65,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 
+use crate::caller::Caller;
 use crate::kept;
 use crate::server::Body;
 use crate::watched::{Open, Pane};
@@ -103,30 +109,31 @@ impl Line {
     }
 }
 
-/// The stream of events for the device with `token`, with the hook lines `hooks` hears, and
-/// what terminals print and the tasks' browsers and emulators show while `shell` says they are
-/// served (`remote_shell`), their pictures only of what the device shows (`open`). It ends once
-/// that changes.
-pub(crate) fn stream(
-    core: &Arc<Core>,
-    token: String,
+/// Asks the core whether the device a stream is for is still paired: off the runtime, since it
+/// reads the store.
+type StillPaired = Arc<dyn Fn(&Core) -> bool + Send + Sync>;
+
+/// What one stream of events follows, for one device.
+pub(crate) struct Following {
+    core: Weak<Core>,
+    still_paired: StillPaired,
+    events: Receiver<SessionEvent>,
     hooks: Receiver<HookLine>,
-    mut shell: watch::Receiver<bool>,
-    open: Open,
-) -> Response<Body> {
+    pings: Interval,
+    /// Whom it is for, as when the stream began.
+    caller: Caller,
+    /// The buses of terminals, Claude Code's screens and the tasks' browsers and emulators,
+    /// followed only while they are served to it.
+    shells: Shells,
+    /// What says whether they are served, where that can change: a change ends the stream.
+    shell: Option<watch::Receiver<bool>>,
+}
+
+/// The lines `following` gives, streamed to a browser: pictures of a task's browser or emulator
+/// only of what its device shows (`open`).
+pub(crate) fn stream(following: Following, open: Open) -> Response<Body> {
     let (lines, body) = Channel::<Bytes>::new(LINES_KEPT);
-    let served = *shell.borrow_and_update();
-    let following = Following {
-        core: Arc::downgrade(core),
-        token,
-        events: core.subscribe(),
-        hooks,
-        served,
-        shells: Shells::of(core, served),
-        shell,
-        open,
-    };
-    let sending = tokio::spawn(send(following, lines));
+    let sending = tokio::spawn(send(following, open, lines));
     let mut response = Response::new(Streamed { body, sending }.boxed());
     *response.status_mut() = StatusCode::OK;
     let ndjson = HeaderValue::from_static("application/x-ndjson");
@@ -134,30 +141,11 @@ pub(crate) fn stream(
     response
 }
 
-/// What one stream follows.
-struct Following {
-    core: Weak<Core>,
-    token: String,
-    events: Receiver<SessionEvent>,
-    hooks: Receiver<HookLine>,
-    /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
-    /// served (`remote_shell`), as when the stream began.
-    served: bool,
-    /// Their buses, followed only while they are served.
-    shells: Shells,
-    /// What says whether they are served: a change ends the stream.
-    shell: watch::Receiver<bool>,
-    /// The stream, counted for its device while it is open, which says what that device shows.
-    open: Open,
-}
-
-/// Sends every line `following` has to `lines` until the browser goes, the token is revoked,
-/// the core goes, the server stops or `remote_shell` changes.
-async fn send(mut following: Following, mut lines: Sender<Bytes>) {
-    let mut pings = tokio::time::interval(PING_EVERY);
-    pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    while let Some(line) = following.next(&mut pings).await {
-        if !wanted(&line, &following.open) || !sent(&line, &mut lines) {
+/// Sends every line `following` gives to `lines`, until it ends, the browser goes or the server
+/// stops.
+async fn send(mut following: Following, open: Open, mut lines: Sender<Bytes>) {
+    while let Some(line) = following.next().await {
+        if !wanted(&line, &open) || !sent(&line, &mut lines) {
             continue;
         }
         if lines.send_data(encoded(&line)).await.is_err() {
@@ -191,15 +179,38 @@ fn encoded(line: &Line) -> Bytes {
 }
 
 impl Following {
+    /// Follows `core` for `caller`, with the lines `hooks` hears, for as long as `still_paired` says
+    /// yes, and until `shell` changes. Must be called on a Tokio runtime.
+    pub(crate) fn new(
+        core: &Arc<Core>,
+        hooks: Receiver<HookLine>,
+        caller: Caller,
+        still_paired: impl Fn(&Core) -> bool + Send + Sync + 'static,
+        shell: Option<watch::Receiver<bool>>,
+    ) -> Self {
+        let mut pings = tokio::time::interval(PING_EVERY);
+        pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        Self {
+            core: Arc::downgrade(core),
+            still_paired: Arc::new(still_paired),
+            events: core.subscribe(),
+            hooks,
+            pings,
+            caller,
+            shells: Shells::of(core, caller.shells()),
+            shell,
+        }
+    }
+
     /// The next line, or none once the stream is to end.
-    async fn next(&mut self, pings: &mut Interval) -> Option<Line> {
+    pub(crate) async fn next(&mut self) -> Option<Line> {
         tokio::select! {
             // In this order: a change first, so that no line goes once shells are no longer
             // served, and pings before what could come without end, such as a terminal's output.
             biased;
             // Served or no longer: the browser reads again what is served with its next link.
-            _ = self.shell.changed() => None,
-            _ = pings.tick() => self.ping().await,
+            () = changed(&mut self.shell) => None,
+            _ = self.pings.tick() => self.ping().await,
             event = self.events.recv() => match event {
                 Ok(event) => self.passed(event).await,
                 Err(RecvError::Lagged(_)) => Some(Line::Lagged(true)),
@@ -211,33 +222,42 @@ impl Following {
         }
     }
 
-    /// The line of `event`, as a browser elsewhere is given it; none once it says the paired
-    /// devices changed and this one is no longer among them.
+    /// The line of `event`, as its device is given it; none once it says the paired devices
+    /// changed and this one is no longer among them.
     async fn passed(&self, mut event: SessionEvent) -> Option<Line> {
-        let devices = &event.event;
-        let changed =
-            matches!(devices, AgentEvent::ConfigChanged { kind } if kind == DEVICES_CHANGED);
-        if changed && !self.still_paired().await {
+        if devices_changed(&event.event) && !self.is_paired().await {
             return None;
         }
-        event.event = kept::passed(event.event, self.served);
+        event.event = kept::passed(event.event, self.caller.shells());
         Some(Line::Session(Box::new(event)))
     }
 
-    /// A ping, if the token is still a paired device's.
+    /// A ping, if the device is still paired.
     async fn ping(&self) -> Option<Line> {
-        self.still_paired().await.then(|| Line::Ping(now_ms()))
+        self.is_paired().await.then(|| Line::Ping(now_ms()))
     }
 
-    /// Whether the token is still a paired device's: asked off the runtime, since it reads
-    /// the store. No when the core has gone.
-    async fn still_paired(&self) -> bool {
+    /// Whether the device is still paired. No when the core has gone.
+    async fn is_paired(&self) -> bool {
         let Some(core) = self.core.upgrade() else {
             return false;
         };
-        let token = self.token.clone();
-        let paired = tokio::task::spawn_blocking(move || core.paired_device(&token).is_some());
+        let still_paired = Arc::clone(&self.still_paired);
+        let paired = tokio::task::spawn_blocking(move || still_paired(&core));
         paired.await.unwrap_or(false)
+    }
+}
+
+/// Whether `event` says that the list of paired devices changed: one was paired or revoked.
+pub(crate) fn devices_changed(event: &AgentEvent) -> bool {
+    matches!(event, AgentEvent::ConfigChanged { kind } if kind == DEVICES_CHANGED)
+}
+
+/// Waits until `shell` says something else, or nobody says it any more; for ever without one.
+async fn changed(shell: &mut Option<watch::Receiver<bool>>) {
+    match shell {
+        Some(shell) => drop(shell.changed().await),
+        None => std::future::pending().await,
     }
 }
 

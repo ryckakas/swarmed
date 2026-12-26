@@ -71,9 +71,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::caller::Caller;
 use crate::compress;
 use crate::desk::{self, Desk};
-use crate::events::{self, HookLine};
+use crate::events::{self, Following, HookLine};
 use crate::guard;
 use crate::pair;
 use crate::views::{ViewsPort, views_addresses};
@@ -467,20 +468,24 @@ impl Server {
             let said = "This browser is not paired with Swarmed, or no longer is: pair it again.";
             return refusal(StatusCode::UNAUTHORIZED, said);
         };
+        let device = paired.device;
+        let caller = Caller::Browser {
+            device,
+            shell: self.shells(),
+        };
         match (&asked.method, path) {
             (&Method::GET, "/api") => {
-                let mut listing = self.desk.listing(self.shells());
+                let mut listing = self.desk.listing(caller);
                 listing["views"] = json!(self.views.port());
                 json_answer(StatusCode::OK, &listing)
             }
             (&Method::GET, "/api/events") => {
-                let open = self.watched.opened(self.desk.core(), paired.device);
-                let shell = self.shell.clone();
-                events::stream(&core, paired.token, self.desk.hook_lines(), shell, open)
+                let open = self.watched.opened(self.desk.core(), device);
+                events::stream(self.followed(&core, paired), open)
             }
-            (&Method::POST, called) => match called.strip_prefix("/api/call/") {
+            (&Method::POST, path) => match path.strip_prefix("/api/call/") {
                 Some(command) => {
-                    let answer = self.call(core, command, paired.device, unread).await;
+                    let answer = self.call(core, command, caller, unread).await;
                     compressed(answer, &asked.headers, compress::gzipped).await
                 }
                 None => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
@@ -493,6 +498,19 @@ impl Server {
     /// served now (`remote_shell`).
     fn shells(&self) -> bool {
         *self.shell.borrow()
+    }
+
+    /// What an event stream of the browser `paired` follows. It ends once the token is no longer a
+    /// paired device's, or shells are no longer served as they are now.
+    fn followed(&self, core: &Arc<Core>, paired: Paired) -> Following {
+        let mut shell = self.shell.clone();
+        let caller = Caller::Browser {
+            device: paired.device,
+            shell: *shell.borrow_and_update(),
+        };
+        let still_paired = move |core: &Core| core.paired_device(&paired.token).is_some();
+        let hooks = self.desk.hook_lines();
+        Following::new(core, hooks, caller, still_paired, Some(shell))
     }
 
     /// Before `device`'s call on a pane runs: a hide forgets the pane, so that the device's
@@ -527,16 +545,15 @@ impl Server {
         }
     }
 
-    /// Runs `command` with the request's arguments, for the paired device `device`.
+    /// Runs `command` with the request's arguments, for `caller`.
     async fn call(
         &self,
         core: Arc<Core>,
         command: &str,
-        device: i64,
+        caller: Caller,
         unread: &mut Unread,
     ) -> Response<Body> {
-        let shell = self.shells();
-        let served = match desk::served(command, shell) {
+        let served = match desk::served(command, caller) {
             Ok(served) => served,
             Err(refused) => return refusal(refused.status, &refused.message),
         };
@@ -547,9 +564,10 @@ impl Server {
             Ok(arguments) => arguments,
             Err(refused) => return refusal(refused.status, &refused.message),
         };
+        let device = caller.device();
         let pane = watched::called(command, &arguments);
         let before = pane.is_some_and(|called| self.pane_asked(device, called));
-        let answer = self.desk.run(core, served, device, shell, arguments).await;
+        let answer = self.desk.run(core, served, caller, arguments).await;
         if let Some(shown) = pane.filter(|called| called.shows) {
             self.shown(device, shown, before, answer.is_ok());
         }

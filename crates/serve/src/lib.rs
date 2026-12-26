@@ -62,6 +62,7 @@
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
+mod caller;
 mod compress;
 mod desk;
 mod events;

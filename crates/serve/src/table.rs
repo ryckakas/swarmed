@@ -23,10 +23,13 @@
 //!   session's terminal, Claude Code opened in one, an interactive helper's, the task's browser
 //!   and its Android emulator. A paired device then types into a shell as the user. While it is
 //!   off, `GET /api` does not list them and a call is refused in words that name the setting
-//!   (`server.rs`); what they print and show reaches the event stream only while it is on
+//!   (`desk.rs`); what they print and show reaches the event stream only while it is on
 //!   (`events.rs`); and Claude Code's screens are blanked (`kept.rs`), in the stream and in
 //!   `session_events`, the one answer that holds them, which runs as [`Run::Screens`] to be
 //!   told whether it is on.
+//! - **`shell`, wherever it is asked for here,** is whether all that is served to whoever calls,
+//!   which `Caller::shells` alone says (`caller.rs`): as `remote_shell` stands for a paired
+//!   browser, and false for the phone app, always.
 //! - **A document for a frame is handed out by the server.** `view_put` and `app_put` run as
 //!   [`Run::Shown`]: in order, as the app's plain commands of those names, with the same one
 //!   call of the core. What the core answers names the document by the core's own id;

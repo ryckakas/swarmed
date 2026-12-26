@@ -3,6 +3,7 @@
 //! names are the ones `ui/src/api/tauri.ts` sends, as in the app's own tests over IPC.
 
 mod alike;
+mod callers;
 mod client;
 mod commands;
 mod compressed;
