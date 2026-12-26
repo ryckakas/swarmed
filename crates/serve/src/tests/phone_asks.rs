@@ -9,6 +9,7 @@ use swarmed_protocol::{PAGE_ADDRESS, Press, VIEWS_ADDRESS, frame};
 use super::phone_raw::{RawPhone, framed, get, header, press, pressed};
 use super::phone_world::{Relay, Running, UI, Ui, World, phone, relay, ways, world};
 use super::views::DOCUMENT;
+use super::{Served, served};
 use crate::Assets;
 use crate::server::ui_policy;
 use crate::table::{NOT_SERVED, SERVED, SHELL};
@@ -235,23 +236,32 @@ async fn an_origin_a_cookie_and_a_token_are_refused_at_every_door_in_any_letters
     assert_eq!(caller.asks(&head).await.head.status, 200);
 }
 
-/// The files of a host as they are now, but for the store's, which every look at a phone touches.
-fn written(host: &World) -> Vec<(std::path::PathBuf, Vec<u8>)> {
-    let entries = std::fs::read_dir(&host.paths.data_dir).expect("reads");
+/// All that a command could have changed: the sessions and tasks as `token` reads them, how many
+/// documents are handed out, and the settings' files.
+fn stands(served: &Served, token: &str) -> (Value, usize, Vec<(std::path::PathBuf, Vec<u8>)>) {
+    let entries = std::fs::read_dir(served.repo.with_file_name("data")).expect("reads");
     let files = entries.map(|entry| entry.expect("an entry").path());
     let settings = files.filter(|file| file.extension().is_some_and(|end| end == "toml"));
     let mut written: Vec<_> = settings
         .map(|file| (file.clone(), std::fs::read(file).expect("reads")))
         .collect();
     written.sort();
-    written
+    let overview = served.ok(token, "overview", json!({}));
+    (overview, served.desk.documents().count(), written)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_path_at_the_doors_to_files_and_documents_leads_to_a_command() {
-    let asked = Asked::new().await;
-    let before = written(&asked.host);
-    let arguments = json!({ "document": DOCUMENT }).to_string();
+#[test]
+fn no_path_at_the_doors_to_files_and_documents_leads_to_a_command() {
+    let served = served();
+    let browser = served.paired();
+    let session = served.session_in(&browser, "one");
+    served.view_put(&browser, DOCUMENT);
+    let phone = served.phone();
+    let before = stands(&served, &browser);
+    // What the commands that put away, close, rename and hand out documents need.
+    let arguments = json!({
+        "project": "demo", "name": "one", "id": session, "title": "Another", "document": DOCUMENT,
+    });
     let of_api = ["/api", "/api/events", "/api/press", "/api/pair"].map(str::to_owned);
     let names = SERVED.iter().chain(SHELL).map(|command| command.name);
     let calls = names.flat_map(|name| [format!("/api/call/{name}"), format!("/{name}")]);
@@ -260,14 +270,19 @@ async fn no_path_at_the_doors_to_files_and_documents_leads_to_a_command() {
         .chain(of_api)
         .flat_map(|path| doors.map(|door| (door, path.clone())));
     for (door, path) in each {
-        let read = asked.ask(&Request::new(door, Method::Get, &path)).await;
-        assert_eq!(read.status, 404, "GET {path} at {door:?}");
-        let done = Request::new(door, Method::Post, &path).with_body(arguments.clone());
-        let done = asked.ask(&done).await;
-        assert_eq!(done.status, 405, "POST {path} at {door:?}");
-        assert_ne!(error(&done), "");
+        for (method, status) in [(Method::Get, 404), (Method::Post, 405)] {
+            let request = Request::new(door, method, &path).with_body(arguments.to_string());
+            let answer = served.phone_asks(&request);
+            assert_eq!(answer.status, status, "{method:?} {path} at {door:?}");
+            assert_ne!(answer.error(), "");
+        }
     }
-    assert_eq!(written(&asked.host), before);
+    assert_eq!(stands(&served, &browser), before);
+
+    // The same at the door that does lead to them: it was no fault of the arguments.
+    let renamed = served.call(&phone, "session_rename", &arguments);
+    assert_eq!(renamed.status, 200, "{renamed:?}");
+    assert_ne!(stands(&served, &browser), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

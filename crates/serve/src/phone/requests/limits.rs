@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use crate::events::LINES_KEPT;
 
-/// One stream of events, and the one that takes its place.
-const EVENT_STREAMS: usize = 2;
+/// Streams beyond those that can have a place: for the events, the look at the link, asking after
+/// presses, and what waits for a place (`room.rs`).
+const STREAMS_WITHOUT_A_PLACE: usize = 8;
 
 const KB: usize = 1024;
 const MB: usize = 1024 * KB;
@@ -17,8 +18,8 @@ const MB: usize = 1024 * KB;
 /// What one request, one phone and all phones together may take.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RequestLimits {
-    /// Requests of one connection at once, streams of events aside. One more waits, before anything
-    /// of it is read.
+    /// Requests of one connection at once that take a place (`room.rs`). One more waits, before
+    /// its body is read.
     pub(crate) of_connection: usize,
     /// The same of one phone, over all its connections and what still runs from ended ones.
     pub(crate) of_phone: usize,
@@ -43,9 +44,9 @@ pub(crate) struct RequestLimits {
     /// The same for all phones together.
     pub(crate) bodies_in_all: usize,
     /// The longest body that needs no room: it is let past those that wait. There are never more of
-    /// them than requests.
+    /// them than places.
     pub(crate) small_body: usize,
-    /// How long a body waits for room.
+    /// How long a request waits for a place, and its body for room.
     pub(crate) room: Duration,
     /// How long nothing of an answer may be taken.
     pub(crate) answer_silence: Duration,
@@ -86,6 +87,6 @@ impl Default for RequestLimits {
 impl RequestLimits {
     /// How many streams a connection may have open.
     pub(super) fn streams(&self) -> u32 {
-        u32::try_from(self.of_connection + EVENT_STREAMS).unwrap_or(u32::MAX)
+        u32::try_from(self.of_connection + STREAMS_WITHOUT_A_PLACE).unwrap_or(u32::MAX)
     }
 }

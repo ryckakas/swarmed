@@ -12,8 +12,8 @@
 //!   decides whether it is still wanted. Only what reads is asked again when a link was lost under
 //!   it, and only once.
 //! - **A press that got no answer is asked after,** which never starts it, as soon as a link is up
-//!   again. So the user hears what came of it, and only where even that cannot be found out in a
-//!   minute that nobody knows.
+//!   again. So the user hears what came of it, if only that it was done and its answer is gone.
+//!   Only where even that cannot be found out in a minute do they hear that nobody knows.
 
 use std::fmt;
 use std::pin::pin;
@@ -128,7 +128,7 @@ impl Kept {
     /// What only reads waits up to half a minute for a link, and is asked once more if that is lost
     /// under it. Anything else is [`AskError::NotSent`] at once without a link. If it got no answer
     /// and names a press, this finds out what came of that, for up to a minute: the answer is then
-    /// the press's own, or [`AskError::NotDone`].
+    /// the press's own, [`AskError::NotDone`] or [`AskError::AnswerGone`], each of which is certain.
     pub async fn ask(&self, request: &Request) -> Result<Answer, AskError> {
         if request.only_reads() {
             return self.reads(async |link| link.ask(request).await).await;
@@ -218,20 +218,22 @@ impl fmt::Debug for Kept {
     }
 }
 
-/// What the app hears of a press that was asked after. That its answer is no longer kept, or that
-/// the host cannot say, is no answer.
+/// What the app hears of a press that was asked after. Only that the host cannot say is no answer.
 fn outcome(came_of: CameOf) -> Result<Answer, AskError> {
     match came_of {
         CameOf::Done { status, answer } => Ok(Answer::kept(status, &answer)),
         CameOf::NotDone => Err(AskError::NotDone),
-        CameOf::AnswerGone | CameOf::AnotherRun => Err(AskError::NoAnswer),
+        CameOf::AnswerGone => Err(AskError::AnswerGone),
+        CameOf::AnotherRun => Err(AskError::NoAnswer),
     }
 }
 
-/// What it says of a press that it could not be asked after because of `error`.
+/// What it says of a press that asking after it came to `error`. Only a press that was done has an
+/// answer that can be too large.
 fn unknown(error: &AskError) -> AskError {
     match error {
         AskError::NotPaired => AskError::NotPaired,
+        AskError::TooLarge => AskError::TooLarge,
         _ => AskError::NoAnswer,
     }
 }

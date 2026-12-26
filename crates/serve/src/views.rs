@@ -21,12 +21,17 @@
 //!   app's commands of those names (`Run::Shown` in `table.rs`); the server then hands the
 //!   browser a random 128-bit id in place of the core's, which for a view is a hash of its
 //!   document, the same for anyone who knows it. The map from random ids to the core's is held
-//!   in [`Documents`], at most [`MAX_SHOWN`] in all with the oldest dropped. It is shared with the
-//!   phone app's way in (`desk.rs`), and there until Swarmed quits, so a frame goes on being
-//!   served when the server listens anew.
+//!   in [`Documents`]. It is shared with the phone app's way in (`desk.rs`), and there until
+//!   Swarmed quits, so a frame goes on being served when the server listens anew.
+//! - **Each device has its own newest [`MAX_SHOWN`],** so that one which draws its views again and
+//!   again drops no other's. The documents themselves are the core's, which keeps the same one only
+//!   once, and only so many and so much, for the window and every device together. So a device
+//!   that puts that many different ones does drop the others': a frame that loads one of them
+//!   again gets `404`, until it is drawn again.
 //! - **The device's, while it is paired.** Each id is kept with the device that was handed it,
 //!   and its document is served only while `paired_devices` lists that device: revoking a
-//!   device ends its views too. Whoever serves one also says whose it may be ([`Found::read`]):
+//!   device ends its views too, and what it was handed is forgotten with what it pressed
+//!   (`desk.rs`). Whoever serves one also says whose it may be ([`Found::read`]):
 //!   here any browser's, since nothing says which one asks, and never a phone's. The core's
 //!   document is read again at each request, off the async threads: an app's is read from its
 //!   file.
@@ -36,7 +41,7 @@
 //!   this server did not hand out, or whose device is gone, all alike.
 //! - **Nothing is logged**, of a request or of a document.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -54,9 +59,9 @@ use crate::desk::Desk;
 use crate::guard;
 use crate::server::{self, Body};
 
-/// How many documents are handed out at once, across every device and both kinds.
+/// How many documents are handed out to one device at once, both kinds together.
 ///
-/// 200 in all, the oldest dropped first. Every put hands out a new id, so a view drawn again
+/// 200, the oldest dropped first. Every put hands out a new id, so a view drawn again
 /// (as its frame mounts again, or the theme or text size changes) spends one. A frame that
 /// loads an id dropped since, as when it reloads, gets `404`; one drawn again puts its
 /// document again and gets a new id.
@@ -84,28 +89,32 @@ enum Document {
     App(String),
 }
 
-/// The documents handed out, by the random id each was given, with the device it was given to,
-/// and the order they came in.
+/// The documents handed out, by the random id each was given, with the device it was given to.
 #[derive(Debug, Default)]
 struct Shown {
     documents: HashMap<String, (i64, Document)>,
-    order: VecDeque<String>,
+    /// The ids each device was given, in the order they came in.
+    order: HashMap<i64, VecDeque<String>>,
 }
 
 impl Shown {
     fn put(&mut self, id: String, device: i64, document: Document) {
-        if self
-            .documents
-            .insert(id.clone(), (device, document))
-            .is_none()
-        {
-            self.order.push_back(id);
+        let order = self.order.entry(device).or_default();
+        let new = self.documents.insert(id.clone(), (device, document));
+        if new.is_none() {
+            order.push_back(id);
         }
-        while self.order.len() > MAX_SHOWN
-            && let Some(oldest) = self.order.pop_front()
+        while order.len() > MAX_SHOWN
+            && let Some(oldest) = order.pop_front()
         {
             self.documents.remove(&oldest);
         }
+    }
+
+    fn forget(&mut self, devices: &HashSet<i64>) {
+        self.order.retain(|device, _| !devices.contains(device));
+        self.documents
+            .retain(|_, (device, _)| !devices.contains(device));
     }
 }
 
@@ -148,6 +157,22 @@ impl Documents {
         }
     }
 
+    /// The devices anything was handed to.
+    pub(crate) fn devices(&self) -> HashSet<i64> {
+        self.lock().order.keys().copied().collect()
+    }
+
+    /// Forgets all that `revoked` devices were handed.
+    pub(crate) fn dropped(&self, revoked: &HashSet<i64>) {
+        self.lock().forget(revoked);
+    }
+
+    /// How many documents are handed out, of all devices.
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.lock().documents.len()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Shown> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -155,8 +180,8 @@ impl Documents {
 
 /// The documents that were handed to one device, to be read and for nothing else.
 ///
-/// The phone app's door to them is given this in place of a core (`phone/requests/view.rs`), so no
-/// path at it can lead to a command.
+/// The phone app's door to them is given this in place of a core (`phone/requests/view.rs`). The core
+/// it reads them from is its own alone, so no path at that door can lead to a command.
 pub(crate) struct Own<'a> {
     documents: &'a Documents,
     device: i64,
@@ -358,14 +383,21 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_document_makes_room_for_a_new_one() {
+    fn the_oldest_document_of_a_device_makes_room_for_its_new_one_and_no_others() {
         let mut shown = Shown::default();
+        shown.put("another's".to_owned(), 2, Document::View("a".to_owned()));
         shown.put("first".to_owned(), 1, Document::View("a".to_owned()));
         for n in 0..MAX_SHOWN {
             shown.put(format!("{n}"), 1, Document::App(format!("{n}")));
         }
-        assert_eq!(shown.documents.len(), MAX_SHOWN);
+        assert_eq!(shown.documents.len(), MAX_SHOWN + 1);
         assert!(!shown.documents.contains_key("first"));
+        assert!(shown.documents.contains_key("another's"));
+
+        shown.forget(&HashSet::from([1]));
+        assert_eq!(shown.documents.len(), 1);
+        assert!(shown.documents.contains_key("another's"));
+        assert_eq!(shown.order.len(), 1);
     }
 
     #[test]

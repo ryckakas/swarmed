@@ -305,7 +305,9 @@ by itself, apart from every other view and app, and only the app's page at the s
 frame it. Its policy is the window's: a view makes no request, and an app reaches only what its
 server declared. The server hands the browser a random 128-bit id for each document, never the
 window's, which for a view is a hash of its content; it keeps which device it handed each id to
-in memory only, and forgets it when Swarmed quits or once 200 newer ones came.
+in memory only, and forgets it when Swarmed quits, when the device is revoked, or once it handed
+that device 200 newer ones. The views themselves are in memory only too, for the window and all
+devices together: the newest 200, and 64 MB of them at most.
 
 **What it cannot do.** Deleting a session with its conversation and removing a task with its
 worktree cannot be undone, and are never served, whichever way `remote_shell` is. (With that on, it

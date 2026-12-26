@@ -66,6 +66,12 @@ fn id_of(document: &str) -> String {
 /// How many documents are kept. Each open transcript holds a few; old ones are dropped.
 const MAX_VIEWS: usize = 200;
 
+/// How many bytes the kept documents have in all, the newest one apart, which is always kept.
+///
+/// A paired browser or phone hands over documents of several megabytes if it likes, and what it
+/// handed over outlives its revoke. Their number alone would let it fill this machine's memory.
+const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
+
 /// The instructions that tell an agent it can answer with HTML, and how.
 ///
 /// They are firm about what not to do: left to themselves, agents build a page in a file, check
@@ -129,17 +135,27 @@ table or a code block says it well enough.";
 pub(crate) struct Views {
     documents: HashMap<String, String>,
     order: Vec<String>,
+    /// How many bytes `documents` have in all.
+    bytes: usize,
 }
 
 impl Views {
     fn put(&mut self, document: String) -> String {
+        self.put_within(document, MAX_VIEW_BYTES)
+    }
+
+    /// Keeps `document`, and of those before it the newest that fit into `most_bytes` with it.
+    fn put_within(&mut self, document: String, most_bytes: usize) -> String {
         let id = id_of(&document);
-        if self.documents.insert(id.clone(), document).is_none() {
-            self.order.push(id.clone());
+        self.bytes += document.len();
+        match self.documents.insert(id.clone(), document) {
+            Some(before) => self.bytes -= before.len(),
+            None => self.order.push(id.clone()),
         }
-        if self.order.len() > MAX_VIEWS {
+        while self.order.len() > 1 && (self.order.len() > MAX_VIEWS || self.bytes > most_bytes) {
             let oldest = self.order.remove(0);
-            self.documents.remove(&oldest);
+            let dropped = self.documents.remove(&oldest);
+            self.bytes -= dropped.map_or(0, |document| document.len());
         }
         id
     }
@@ -233,5 +249,48 @@ mod tests {
         }
         assert_eq!(views.documents.len(), MAX_VIEWS);
         assert!(!views.documents.contains_key(&first));
+    }
+
+    /// Whether `views` keep the documents with these ids and no others, and count their bytes.
+    fn holds(views: &Views, ids: &[&String]) -> bool {
+        let bytes: usize = views.documents.values().map(String::len).sum();
+        views.order.iter().eq(ids.iter().copied())
+            && views.documents.len() == ids.len()
+            && ids.iter().all(|id| views.documents.contains_key(*id))
+            && views.bytes == bytes
+    }
+
+    #[test]
+    fn large_documents_make_room_by_their_size_long_before_there_are_too_many() {
+        let mut views = Views::default();
+        let mut put = |letter: &str, bytes| {
+            let id = views.put_within(letter.repeat(bytes), 100);
+            (id, views.order.clone(), views.bytes)
+        };
+        let (one, ..) = put("a", 40);
+        let (two, ..) = put("b", 40);
+        // Put again it counts once, so a third one still fits, to the byte.
+        assert_eq!(put("a", 40).0, one);
+        let (three, order, bytes) = put("c", 20);
+        assert_eq!((order, bytes), (vec![one, two.clone(), three.clone()], 100));
+        // One byte too many costs the oldest alone, and a large one as many as it takes.
+        let (four, order, bytes) = put("d", 1);
+        assert_eq!((order, bytes), (vec![two, three, four.clone()], 61));
+        let (five, order, bytes) = put("e", 99);
+        assert_eq!((order, bytes), (vec![four.clone(), five.clone()], 100));
+        assert!(holds(&views, &[&four, &five]));
+    }
+
+    #[test]
+    fn a_document_larger_than_the_limit_is_kept_while_it_is_the_newest() {
+        let mut views = Views::default();
+        views.put_within("a".repeat(40), 100);
+        let large = views.put_within("b".repeat(101), 100);
+        assert!(holds(&views, &[&large]));
+        // The window may hand it over again, and is shown it again.
+        assert_eq!(views.put_within("b".repeat(101), 100), large);
+        assert!(holds(&views, &[&large]));
+        let small = views.put_within("c".to_string(), 100);
+        assert!(holds(&views, &[&small]));
     }
 }

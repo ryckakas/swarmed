@@ -6,7 +6,7 @@ use iroh::endpoint::{Connection, ReadError, ReadToEndError, VarInt};
 use swarmed_protocol::{CloseCode, Coding, Door, Method, PRESS_PATH, frame};
 use tokio::time::{sleep, timeout};
 
-use super::served::{Asked, asked, begun, both, closes, gzip, head, press};
+use super::served::{Asked, asked, begun, both, closes, gzip, head, json, press};
 use super::{Met, PATIENCE, closed_with, framed, met_by, phone, welcomes};
 use crate::call::Limits;
 use crate::{Answer, AskError, CameOf, Events, Link, Request};
@@ -85,12 +85,6 @@ async fn call_hears(limits: Limits, does: impl AsyncFnOnce(Asked, &Connection)) 
 async fn answered(limits: Limits, bytes: impl AsRef<[u8]>) -> Heard {
     let writes = async |mut asked: Asked, _: &Connection| asked.writes(bytes.as_ref()).await;
     call_hears(limits, writes).await
-}
-
-/// An answer in JSON as it crosses.
-fn json(status: u16, body: &str) -> Vec<u8> {
-    let head = head(status, None, Some(body.len()));
-    [head.as_slice(), body.as_bytes()].concat()
 }
 
 fn call() -> Request {

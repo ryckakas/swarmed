@@ -2,6 +2,7 @@ import {
     createContext,
     type MouseEvent,
     type PointerEvent,
+    type RefObject,
     useContext,
     useEffect,
     useLayoutEffect,
@@ -41,11 +42,12 @@ export function heardOn(page: EventTarget, fingers: Fingers): () => void {
             fingers.up(pointerId, timeStamp),
         );
     }
-    hear("scroll", (event) => fingers.scrolled(event.timeStamp), true);
+    hear("scroll", (event) => fingers.scrolled(event.timeStamp, event.target), true);
     // The first is told before the click, and is what takes the keyboard from a field.
     for (const press of ["mousedown", "click", "contextmenu"]) {
         hear(press, (event) => {
-            if (fingers.isStray(event.timeStamp)) {
+            const within = (box: unknown) => event.composedPath().includes(box as EventTarget);
+            if (fingers.isStray(event.timeStamp, within)) {
                 event.preventDefault();
                 event.stopPropagation();
             }
@@ -83,6 +85,15 @@ export function useMovedBy(moved: string) {
         }
         last.current = moved;
     }, [fingers, moved, covered]);
+}
+
+/**
+ * Has a tap that stops `box` from gliding press nothing in it. For a box that only a finger moves:
+ * see `Fingers.stopsOnly`.
+ */
+export function useStopsOnly(box: RefObject<HTMLElement | null>) {
+    const fingers = useContext(OnGlass);
+    useLayoutEffect(() => fingers?.stopsOnly(box.current), [fingers, box]);
 }
 
 /** What a row is given to hear that it is pressed long. */

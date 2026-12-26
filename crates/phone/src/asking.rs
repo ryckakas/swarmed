@@ -31,13 +31,18 @@ pub enum AskError {
     /// It was not sent, or not all of it, so the host cannot have done it.
     #[error("the host was not reached, so this was not sent")]
     NotSent,
-    /// All of it was sent and no whole answer came. The host may have done it all the same.
+    /// All of it was sent and no whole answer came. The host may have done it all the same. For a
+    /// press that was asked after, the host could not say either, or was not reached in time.
     #[error("the host did not answer, so this may be done or not")]
     NoAnswer,
     /// The phone asked what came of the press: the host had not seen it, and will not do it if it
     /// arrives after all.
     #[error("this did not reach the host, and is not done")]
     NotDone,
+    /// The phone asked what came of the press: it was done, and the host no longer keeps what it
+    /// answered. That may have been a refusal, as of what no longer waits for an answer.
+    #[error("this was done, and the host no longer keeps what it answered")]
+    AnswerGone,
     /// The host said that it no longer knows the phone: it was revoked. The app forgets what it
     /// holds of the host.
     #[error("the host no longer knows this phone")]

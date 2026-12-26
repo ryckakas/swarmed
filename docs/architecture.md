@@ -161,16 +161,18 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 - **Commands keep their order** where the app's do: a command the app runs on its main thread
   runs on one thread, one at a time in the order they come, and `http.ts` sends the next only once
   the last has answered. The thread is one for browsers and phones together (`ordered.rs`).
-- **Agents' HTML on a port of its own.** `view_put` and `app_put` make the app's call of the
-  core; the server then answers with a random 128-bit id in place of the core's (a hash of the
-  view's document), kept in memory with the device that asked, at most 200 of all devices, until
-  Swarmed quits. So a frame goes on being served when the server listens anew, as after its port
-  changed. `GET /<id>` on the views port serves the document only while that device is paired, as
-  `text/html` under its policy (`VIEW_POLICY`, or the app's from `app_policy`) followed by
-  `sandbox allow-scripts` and `frame-ancestors` of the UI's origin. `sandbox` in the header gives
-  every document an opaque origin of its own, so views and apps need no port each, and none can
-  read another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as
-  the window does, and its own policy allows frames from the views port alone.
+- **Agents' HTML on a port of its own.** `view_put` and `app_put` make the app's call of the core;
+  the server then answers with a random 128-bit id in place of the core's (a hash of the view's
+  document), kept in memory with the device that asked, the newest 200 of each device, until Swarmed
+  quits or the device is revoked. So a frame goes on being served when the server listens anew, as
+  after its port changed. The documents behind the ids are the core's: it keeps the newest 200
+  views, 64 MB of them at most, and the newest 200 apps, the same one only once, for the window and
+  all devices together. `GET /<id>` on the views port serves the document only while that device is
+  paired, as `text/html` under its policy (`VIEW_POLICY`, or the app's from `app_policy`) followed
+  by `sandbox allow-scripts` and `frame-ancestors` of the UI's origin. `sandbox` in the header gives
+  every document an opaque origin of its own, so views and apps need no port each, and none can read
+  another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as the window
+  does, and its own policy allows frames from the views port alone.
 - **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
   commands it always serves, to a phone app too, among them those that read what a task or one turn
   changed, as lists of files and their diffs; `SHELL` those served only to a browser, and only while
@@ -286,7 +288,10 @@ request that is slow or refused holds up no other. There are three doors, each w
   `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
   in `.invalid`, which nobody can register: the app is to answer them itself, with what it asked
   over iroh (`address.rs` in `swarmed-protocol`).
-- **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`.
+- **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
+  command, a file and a document each take one of its places. `GET /api`, the events and asking
+  after a press take none, so that a phone whose commands all still run can tell that its link is
+  good (`room.rs`).
 
 ### What both ways in share
 

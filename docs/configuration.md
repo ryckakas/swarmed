@@ -1812,8 +1812,9 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
-- reading what a task changed, in the Changes tab of its panel: the whole task's changes or
-  [one turn's](#what-a-turn-changed), a group's task's by repository, each file with its diff.
+- reading what a task changed, in the Changes tab of its panel or, on a phone, beside its
+  conversation: the whole task's changes or [one turn's](#what-a-turn-changed), a group's task's by
+  repository, each file with its diff.
   Comments on lines, in as many files as you like, go to the agent as one message, or wait in the
   queue while it works. For a group's whole task, those in one repository go as one message, with
   the repository's folder in front of each path. If the link breaks as you send them they come back,
@@ -1880,8 +1881,25 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
+- **Changes**, beside the conversation under its name, lists the files the whole task or one turn
+  changed. What the agent asks stays in sight there too, and a reply that comes meanwhile counts as
+  unread until you are back at the conversation. A chat has no such tab.
+  - **Press a file** to read its diff over the whole screen. A long line goes sideways in its place,
+    with its number still at the edge. If the file changes while you read, the diff stays as it is,
+    and **Changed since. Show it now** brings the newer one.
+  - **Press a line** to comment on it. The line is named over the field, and **Line before** and
+    **Line after** go to the one beside it, until you have written something. **Done** closes the
+    comment, which is kept from its first letter.
+  - **Send to the agent**, at the foot, sends all your comments as one message and shows the
+    conversation. The number beside it opens them all, to go to one or to clear them.
+  - **In a group's task** you choose the repository, and the comments in each are sent as a message
+    of their own. The number on the tab counts all of them, and the foot names those it does not
+    send.
+  - **While a file is open**, **Needs you** in its corner says that the agent asks something, and
+    leads there.
 - **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
-  conversation, whichever others you went on to from it. From the list it leaves the page.
+  comment you are writing, the file it is in, and the conversation, whichever others you went on to
+  from it. From the list it leaves the page.
 
 **When the Mac cannot be reached**, a line at the top says so and why: "The phone is offline.", or
 "No answer from the Mac since 14:02.", as when the Mac sleeps, Swarmed is closed there or Tailscale
@@ -1890,8 +1908,9 @@ that goes silent while you read is noticed within a minute. Swarmed then tries b
 Mac answers, and **Try again** beside the line tries at once.
 
 - **What you have on screen stays**, and so does what you write: you can go on typing, in the
-  message box as in an answer of your own. What needs the Mac cannot be pressed meanwhile: Allow and
-  the other answers, Send, Stop, the queue's buttons. Nothing you pressed before is sent later.
+  message box, in an answer of your own and in a comment on a line. What needs the Mac cannot be
+  pressed meanwhile: Allow and the other answers, Send, Stop, the queue's buttons. Nothing you
+  pressed before is sent later.
 - **Once the Mac answers**, what happened meanwhile is read first, then the buttons are back. The
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.

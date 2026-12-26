@@ -19,7 +19,7 @@
 //! - **What was answered while shells were served is not given out once they are not:** it may hold
 //!   what a terminal printed, or a screen of Claude Code's (`kept.rs`).
 //! - **Each device has keys of its own.** One cannot learn of another's presses, nor take its keys.
-//!   A device that was revoked is forgotten ([`forget`]).
+//!   A device that was revoked is forgotten (`desk::forget`).
 //! - **Only so much, and only for so long** ([`Limits`]). An answer goes long before its key: the
 //!   key alone is enough never to do the press twice. The time stands still while the Mac sleeps,
 //!   as [`Instant`] does, so that a device finds its press after the night.
@@ -35,12 +35,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use swarmed_protocol::{CameOf, NotStarted, PRESS_KEY_LENGTH, Press, Refused};
 use tokio::sync::watch;
-use tokio::time::MissedTickBehavior;
 
 use crate::caller::Caller;
-use crate::desk::Desk;
-use crate::events::{PING_EVERY, devices_changed};
-use crate::next_look;
 use crate::table::{Answer, Refusal};
 use crate::views::random_id;
 
@@ -343,7 +339,7 @@ impl Presses {
     }
 
     /// Forgets what is past its time. Says of which devices anything is remembered still.
-    fn aged(&self, now: Instant) -> HashSet<i64> {
+    pub(crate) fn aged(&self, now: Instant) -> HashSet<i64> {
         let mut devices = self.lock();
         for kept in devices.values_mut() {
             kept.aged(&self.limits, now);
@@ -353,7 +349,7 @@ impl Presses {
     }
 
     /// Forgets all that `revoked` devices pressed.
-    fn dropped(&self, revoked: &HashSet<i64>) {
+    pub(crate) fn dropped(&self, revoked: &HashSet<i64>) {
         self.lock().retain(|device, _| !revoked.contains(device));
     }
 
@@ -471,35 +467,6 @@ fn hashed(command: &str, body: &[u8]) -> What {
 /// What `came` brings, once it is there. None if it never will be, since the runtime is ending.
 async fn arrived(mut came: Came) -> Option<Outcome> {
     came.wait_for(Option::is_some).await.ok()?.clone()
-}
-
-/// Forgets, for as long as the core is there, what is past its time and what revoked devices
-/// pressed.
-///
-/// It looks as soon as the paired devices change here, and every [`PING_EVERY`] for one revoked by
-/// another Swarmed on the data, as event streams do.
-pub(crate) async fn forget(desk: &Desk) {
-    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
-        return;
-    };
-    let mut looks = tokio::time::interval(PING_EVERY);
-    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    while next_look(&mut looks, &mut heard, devices_changed).await {
-        let mut gone = desk.presses().aged(Instant::now());
-        if gone.is_empty() {
-            continue;
-        }
-        let Some(core) = desk.core().upgrade() else {
-            return;
-        };
-        // Read after what is remembered was, so that one paired meanwhile is not taken for gone.
-        let paired = tokio::task::spawn_blocking(move || core.paired_devices()).await;
-        let Ok(Ok(paired)) = paired else { continue };
-        for device in paired {
-            gone.remove(&device.id);
-        }
-        desk.presses().dropped(&gone);
-    }
 }
 
 #[cfg(test)]

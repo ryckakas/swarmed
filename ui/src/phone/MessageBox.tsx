@@ -1,4 +1,4 @@
-import { type MouseEvent, type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 import type { Session } from "../api/types";
 import { AppContextChips } from "../components/AppContexts";
 import { FileChips } from "../components/FileChips";
@@ -11,6 +11,7 @@ import { type MessageBox as Box, useMessageBox } from "../components/useMessageB
 import { knownOf, useLostMessages } from "../lostMessages";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { keepFocus } from "./keepFocus";
 
 interface Props {
     session: Session;
@@ -143,11 +144,6 @@ function placeholderSaid(status: Session["status"], reply: string, revising: boo
         case "errored":
             return "Send to start it again";
     }
-}
-
-/** Leaves the focus where it is as a button is pressed: the box typed in keeps the keyboard. */
-function keepFocus(event: MouseEvent) {
-    event.preventDefault();
 }
 
 /**

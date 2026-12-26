@@ -14,17 +14,21 @@
 //!   made once for both.
 //! - **Agents' documents** that were handed out for a frame (`views.rs`).
 //! - **What each device pressed** (`presses.rs`), so that nothing pressed is done twice.
+//! - **What a revoked device pressed and was handed is forgotten** ([`forget`]).
 
 use std::sync::{Arc, OnceLock, Weak};
+use std::time::Instant;
 
 use serde_json::{Value, json};
 use swarmed_core::Core;
 use tokio::sync::broadcast;
+use tokio::time::MissedTickBehavior;
 
 use crate::Assets;
 use crate::caller::Caller;
-use crate::events::HookLine;
+use crate::events::{HookLine, PING_EVERY, devices_changed};
 use crate::files::Files;
+use crate::next_look;
 use crate::ordered::Ordered;
 use crate::presses::{self, Presses};
 use crate::server::{Hooks, MAX_BODY_BYTES};
@@ -140,6 +144,37 @@ impl Desk {
             }
             None => Ok(result),
         }
+    }
+}
+
+/// Forgets, for as long as the core is there, the presses that are past their time, and what revoked
+/// devices pressed and were handed.
+///
+/// It looks as soon as the paired devices change here, and every [`PING_EVERY`] for one revoked by
+/// another Swarmed on the data, as event streams do.
+pub(crate) async fn forget(desk: &Desk) {
+    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
+        return;
+    };
+    let mut looks = tokio::time::interval(PING_EVERY);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    while next_look(&mut looks, &mut heard, devices_changed).await {
+        let mut gone = desk.presses().aged(Instant::now());
+        gone.extend(desk.documents().devices());
+        if gone.is_empty() {
+            continue;
+        }
+        let Some(core) = desk.core().upgrade() else {
+            return;
+        };
+        // Read after what is remembered was, so that one paired meanwhile is not taken for gone.
+        let paired = tokio::task::spawn_blocking(move || core.paired_devices()).await;
+        let Ok(Ok(paired)) = paired else { continue };
+        for device in paired {
+            gone.remove(&device.id);
+        }
+        desk.presses().dropped(&gone);
+        desk.documents().dropped(&gone);
     }
 }
 

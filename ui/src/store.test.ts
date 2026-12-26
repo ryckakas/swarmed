@@ -36,10 +36,12 @@ import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from
 import { NO_DRAFT } from "./sending";
 import {
     appendEvent,
+    CONVERSATION_SHOWN,
     configProblemsSaid,
     connect,
     connectWindow,
     drainLinks,
+    type FileShown,
     heardWhileReading,
     heldAlready,
     keepOnScreen,
@@ -54,6 +56,7 @@ import {
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
 import { findSession, findSessionHome, withSession } from "./tree";
+import { sourceKey } from "./useChanges";
 import { wordsFor } from "./wording";
 
 const text = (value: string): AgentEvent => ({ type: "text", text: value });
@@ -1999,6 +2002,48 @@ describe("unsent messages", () => {
         expect(useStore.getState().turnShown).toEqual({ 5: 0 });
         await useStore.getState().close(api, 5, false);
         expect(useStore.getState().turnShown).toEqual({});
+    });
+
+    it("keep what the phone screens show of each session, and forget it with the session", async () => {
+        const api = createMockApi();
+        useStore.setState({ phoneShows: {} });
+        await useStore.getState().refresh(api);
+        const { showOnPhone } = useStore.getState();
+        const file: FileShown = {
+            taskId: 2,
+            source: { kind: "task", project: "storefront", task: "fix-login-redirect" },
+            path: "src/session.rs",
+            at: null,
+        };
+        const at = { line: 42, side: "new", code: "    let session = open();" } as const;
+        showOnPhone(4, { tab: "changes" });
+        showOnPhone(4, { file });
+        // The picked line is a part of the file, and what is not named stays as it was.
+        showOnPhone(4, { file: { ...file, at } });
+        showOnPhone(4, {
+            left: { [`${sourceKey(file.source)}:${file.path}`]: { top: 320, left: 48 } },
+        });
+        showOnPhone(5, { repository: "storefront" });
+        expect(useStore.getState().phoneShows).toEqual({
+            4: {
+                tab: "changes",
+                file: { ...file, at },
+                repository: null,
+                left: { [`${sourceKey(file.source)}:${file.path}`]: { top: 320, left: 48 } },
+            },
+            5: { ...CONVERSATION_SHOWN, repository: "storefront" },
+        });
+        // Back closes the file alone: the tab under it, and where each file was, stay.
+        showOnPhone(4, { file: null });
+        expect(useStore.getState().phoneShows[4]).toMatchObject({ tab: "changes", file: null });
+        await useStore.getState().open(api, 3);
+        expect(Object.keys(useStore.getState().phoneShows)).toEqual(["4", "5"]);
+        await useStore.getState().deleteSession(api, 4);
+        expect(Object.keys(useStore.getState().phoneShows)).toEqual(["5"]);
+        await useStore.getState().close(api, 5, false);
+        expect(useStore.getState().phoneShows).toEqual({});
+        // Nothing of any session got into what one without an entry shows.
+        expect(CONVERSATION_SHOWN).toEqual({ tab: "talk", file: null, left: {}, repository: null });
     });
 
     it("keep where each transcript was left, and go with the session, sub-agents' too", async () => {
