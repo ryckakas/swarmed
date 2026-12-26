@@ -805,6 +805,37 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (phone_key, host_key_hash)
     );
 ",
+    // The pairings of a phone app under way or just over (`phone_pairing.rs`), at most one of them
+    // open. Here and not in memory, since the command that shows a code and the Swarmed that
+    // answers phones are two processes. A table of its own, which an older Swarmed on the same data
+    // reads past. `code_key` is the public half of the code's one-time key, whose secret half is
+    // never kept; `host_key_hash` is as in `phone_apps`, and a row counts only under that host key.
+    // `way_in` is how the way in for phones stands, in JSON, as the Swarmed that keeps house last
+    // said; none before it did. `phone_name` and `phone_key` are of the phone that used the code up,
+    // `number` what both sides show. `ended` is how it ended, none while it is open or when only a
+    // time ran out. The times are in seconds since 1970: it is open until `lease_until`, which each
+    // look moves on, or `time_until`, the end of the code's or the yes's own time, whichever comes
+    // first. `time_until` is none until a relay has answered. It is known until `known_until`, and
+    // the row goes after that.
+    "
+    CREATE TABLE phone_pairings (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        code_key      TEXT NOT NULL,
+        host_key_hash TEXT NOT NULL,
+        host_name     TEXT NOT NULL,
+        way_in        TEXT,
+        phone_name    TEXT,
+        phone_key     TEXT,
+        number        TEXT,
+        ended         TEXT,
+        lease_until   INTEGER NOT NULL,
+        time_until    INTEGER,
+        known_until   INTEGER NOT NULL
+    );
+",
+    // The architect's session that was asked, in the user's place, what a session waits for
+    // (`deciding.rs`). NULL where the user alone was.
+    "ALTER TABLE sessions ADD COLUMN waits_on INTEGER;",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

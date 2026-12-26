@@ -48,6 +48,7 @@ const ITEM = {
     toolName: "Bash",
     input: { command: "ls" },
     description: null,
+    architect: null,
 } as unknown as RequestItem;
 
 const lost = useLostMessages.getInitialState();

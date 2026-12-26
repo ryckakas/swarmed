@@ -2074,8 +2074,10 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "browser_program": "", "browser_idle_minutes": 30, "browser_display": "pane",
             "snooze_morning_hour": 9, "snooze_evening_hour": 18,
     });
+    expected["push_pull_request_fixes"] = json!(false);
     expected["menu_bar_icon"] = json!(false);
     expected["line_authors"] = json!(false);
+    expected["architect_decides"] = json!(true);
     expected["switch_account_after_limit"] = json!(false);
     expected["notify_sound"] = json!("default");
     expected["browser_sites"] = json!("open");

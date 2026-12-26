@@ -102,16 +102,21 @@ export function openRequests(items: Item[]): RequestItem[] {
 
 /**
  * The few of a session's `events` that say what it waits on: those that opened a request which is
- * still open, and the one its agent ended with, if no message was sent since. The core answers with
+ * still open or say which architect it was put to, and the one its agent ended with, if no message was sent since. The core answers with
  * the same for a session that failed (`sessionEvents` with `waiting`), and without the last for any
  * other.
  */
 export function eventsWaiting(events: AgentEvent[]): AgentEvent[] {
-    const open = new Set(openRequests(toItems(events)).map((item) => item.key));
+    const requests = openRequests(toItems(events));
+    const open = new Set(requests.map((item) => item.key));
+    const ids = new Set(requests.map((item) => item.requestId));
+    const put = (one: AgentEvent) => one.type === "request_put" && ids.has(one.request_id);
     const last = events.findLastIndex(
         (one) => one.type === "exited" || one.type === "user_message",
     );
-    return events.filter((one, at) => open.has(at) || (at === last && one.type === "exited"));
+    return events.filter(
+        (one, at) => open.has(at) || put(one) || (at === last && one.type === "exited"),
+    );
 }
 
 /** The answers half given in each session, by its id and then by the request they answer. */

@@ -1,5 +1,5 @@
 //! What is worth telling the user about while they look elsewhere: a session that needs a
-//! decision, has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's
+//! decision (unless an architect decides it in their place: `deciding.rs`), has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's
 //! worktree to another branch; a task's pull request whose checks failed or passed, that
 //! someone reviewed or commented on, that conflicts with its base, or that was merged or
 //! closed, or whose news stopped being sent to its agent by itself at the cap or could not be
@@ -25,7 +25,7 @@ use crate::sessions::{Session, SessionEvent, SessionStatus};
 use crate::settings::{DEFAULT_SOUND, NO_SOUND, NotifyLevel};
 use crate::snooze::snoozed_now;
 use crate::store::Project;
-use crate::{Core, PullChange, Result, ScheduleTarget, Settings};
+use crate::{Core, PullChange, Result, ScheduleTarget, Settings, times};
 
 /// The longest a notice's detail may be, in characters: it is read at a glance.
 const MAX_DETAIL: usize = 140;
@@ -244,6 +244,16 @@ fn wording(event: &SessionEvent, held: bool) -> Option<(NoticeKind, &'static str
                 .unwrap_or_else(|| format!("Wants to use {tool_name}"));
             Some((NoticeKind::NeedsYou, "Needs you", detail))
         }
+        // The request itself was not told of, since the architect was to decide it.
+        AgentEvent::RequestPut {
+            to,
+            failed: Some(did),
+            ..
+        } => Some((
+            NoticeKind::NeedsYou,
+            "Needs you",
+            format!("Its architect, session {to}, {did}"),
+        )),
         // Only that it waits: what it asks is on its screen, which nothing reads.
         AgentEvent::HelperState { waiting: true } => Some((
             NoticeKind::NeedsYou,
@@ -310,11 +320,21 @@ fn pull_wording(change: &PullChange) -> Option<(NoticeKind, &'static str, String
             "Put the task away?".to_string(),
         ),
         PullChange::Closed => (NoticeKind::MergedOrClosed, "Closed", String::new()),
-        PullChange::FixesPaused { per_hour } => (
-            NoticeKind::Paused,
-            "Stopped sending by itself",
-            format!("At most {per_hour} an hour: resume it on the pull request"),
-        ),
+        PullChange::FixesPaused {
+            per_hour,
+            without_you,
+        } => {
+            let why = if *without_you {
+                let sent = times(*per_hour);
+                format!(
+                    "Sent {sent} without a message from you: write in the task, or resume it on \
+                     the pull request"
+                )
+            } else {
+                format!("At most {per_hour} an hour: resume it on the pull request")
+            };
+            (NoticeKind::Paused, "Stopped sending by itself", why)
+        }
         PullChange::FixNotSent { why } => (
             NoticeKind::Paused,
             "Could not send to the agent",
@@ -446,6 +466,9 @@ impl Core {
             | AgentEvent::WatchPaused { .. } => self.notice_apart(&event.event),
             // Asked for every event, pieces of a reply included: look nothing up for most.
             AgentEvent::PermissionRequest { .. }
+            | AgentEvent::RequestPut {
+                failed: Some(_), ..
+            }
             | AgentEvent::HelperState { waiting: true }
             | AgentEvent::TurnDone { .. }
             | AgentEvent::Exited { .. }
@@ -566,6 +589,10 @@ impl Core {
             return Ok(None);
         }
         let session = self.session(event.session_id)?;
+        let asks = matches!(event.event, AgentEvent::PermissionRequest { .. });
+        if asks && self.decides_for(&session)?.is_some() {
+            return Ok(None);
+        }
         let held = snoozed_now(&session) || self.reports_to_a_session(&session)?;
         let Some((kind, heading, detail)) = wording(event, held) else {
             return Ok(None);
@@ -753,13 +780,29 @@ mod tests {
             ))
         );
         // Sending by itself paused is said with its cap; resumed, by the user, is not.
-        assert_eq!(
-            changed(PullChange::FixesPaused { per_hour: 3 }),
+        let paused = |without_you| {
+            changed(PullChange::FixesPaused {
+                per_hour: 3,
+                without_you,
+            })
+        };
+        let said = |why: &str| {
             Some((
                 NoticeKind::Paused,
                 "Stopped sending by itself",
-                "At most 3 an hour: resume it on the pull request".to_string()
+                why.to_string(),
             ))
+        };
+        assert_eq!(
+            paused(false),
+            said("At most 3 an hour: resume it on the pull request")
+        );
+        assert_eq!(
+            paused(true),
+            said(
+                "Sent 3 times without a message from you: write in the task, or resume it on the \
+                 pull request"
+            )
         );
         assert_eq!(changed(PullChange::FixesResumed), None);
         let why = "no agent `gone` is set up".to_string();

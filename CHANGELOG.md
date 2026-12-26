@@ -49,6 +49,25 @@ notice adds its line under Unreleased.
   cannot be loaded, such as the terminal, offers **Try again** and **Reload** in its place instead
   of taking the whole page down, and loads by itself once the Mac can be reached again. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
+- **An architect decides for you, so you can talk to it alone.** What the sessions that work for
+  an architect would ask you now goes to the architect: a planner's plan to approve, a step to
+  allow such as a commit or a push, a question to answer. It also merges their pull requests once
+  the checks are green. You can still answer first, each decision is noted in the conversation it
+  was made for, and a request comes back to you, with a notification, if the architect stops
+  without answering it or no longer decides it. This is on: turn off **Architects decide for you**
+  in Settings, Sessions to be asked everything yourself, as before. See
+  [An architect decides for you](docs/coding-agents.md#an-architect-decides-for-you).
+- **Agents can push what they fix on a pull request, if you want them to.** Until now, the message
+  about failed checks or a conflict always ended by telling the agent not to push. Turn on **Push
+  the fixes** in Settings, under Pull requests, and it asks the agent to commit the fix and push it
+  to the pull request's branch instead, both in what **Send to this session** writes and in what
+  Swarmed sends by itself. It is off by default. With it on, a fix is on GitHub before you have
+  read it, and the checks run again, which costs time and may send the next failure. With **Send
+  failures and reviews** on too, the two go round without you, until as many failures as you allow
+  in an hour were sent in a row without a message from you: then sending pauses and says so, until
+  you write in the task or press **Resume**. Whether an agent may push without asking you stays
+  with its session's mode, and on a pull request from a fork it is still told not to push. See
+  [Pull requests](docs/configuration.md#pull-requests).
 
 ### Changed
 
@@ -61,9 +80,9 @@ notice adds its line under Unreleased.
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
-  reach it from any network. The app is not released and cannot be paired yet, and this code is off:
-  it connects to nothing and listens on nothing.
-  [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it will do once it is turned on.
+  reach it from any network. The app is not released and cannot pair yet, and this code is off: it
+  connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
+  [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
 
 ### Fixed
 

@@ -20,6 +20,7 @@ import type { CloudTask, DeviceMark, Mark, Project, Session, Task } from "../api
 import { sessionForBrowser } from "../browser";
 import { CHATS, chatsOf, placesOf, repositoriesOf } from "../chats";
 import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from "../cloud";
+import { standing } from "../deciding";
 import { badgeLabel, devicesShown } from "../devices";
 import { taskTooltip } from "../environments";
 import {
@@ -1567,7 +1568,7 @@ function SnoozedRow({ session }: { session: Session }) {
                 onClick={open}
             >
                 {/* Its own status: the counts and the inbox leave it out, but the fold tells it. */}
-                <StatusMark status={session.status} background={session.background} />
+                <StatusMark status={standing(session)} background={session.background} />
                 <span className="session-title">{title}</span>
             </button>
             <span className="snoozed-until">{when}</span>
@@ -1651,7 +1652,7 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
     const title = session.title || words.untitled;
     return (
         <div
-            className={`session-line status-${session.status}`}
+            className={`session-line status-${standing(session)}`}
             data-current={selected}
             data-on-screen={onScreen}
             data-unread={session.unread}
@@ -1687,7 +1688,7 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
                     onClick={open}
                 >
                     <StatusMark
-                        status={session.status}
+                        status={standing(session)}
                         unread={session.unread}
                         background={session.background}
                     />

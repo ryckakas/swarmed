@@ -102,6 +102,7 @@ function Drawn({ item, sessionId }: Props) {
                     toolName={item.toolName}
                     input={item.input}
                     description={item.description}
+                    architect={item.architect}
                 />
             );
         case "proposal":

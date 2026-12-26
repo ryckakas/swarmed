@@ -31,6 +31,8 @@ const session = (id: number, status: Session["status"], more: Partial<Session> =
         snoozed_until: null,
         parent: null,
         interactive: false,
+        waits_on: null,
+        status_since: null,
         ...more,
     }) as Session;
 const unread = (id: number) => session(id, "idle", { unread: true });
@@ -208,6 +210,28 @@ describe("the list while it is on the screen", () => {
         expect(askedSince(joined)).toBe(1);
         expect(askedSince(followed(joined, sample(), NOW))).toBe(0);
         expect(askedSince(followed(joined, changed(asks, 1, null), NOW))).toBe(0);
+    });
+
+    it("lets go of a request that went to an architect as it was listed", () => {
+        const asks = { status: "waiting", status_since: 50 } as const;
+        const joined = since(changed(sample(), 1, asks));
+        expect(ids(joined)).toEqual([...ids(list), 1]);
+        const put = changed(sample(), 1, { ...asks, waits_on: 9 });
+        expect(ids(followed(joined, put, NOW))).toEqual(ids(list));
+        // It is listed once it comes back to the user.
+        expect(ids(followed(followed(joined, put, NOW), changed(put, 1, asks), NOW))).toEqual(
+            ids(list),
+        );
+        const back = changed(put, 1, { waits_on: null });
+        expect(ids(followed(followed(joined, put, NOW), back, NOW))).toEqual([...ids(list), 1]);
+        // With another under it, or listed for an earlier request, it stays where it is.
+        const under = followed(joined, changed(changed(sample(), 1, asks), 6, asks), NOW);
+        const stays = followed(under, changed(put, 6, asks), NOW);
+        expect(ids(stays)).toEqual([...ids(list), 1, 6]);
+        expect(cardShows(entry(stays, 1), read(push))).toEqual({ kind: "answered" });
+        expect(readsWhen(entry(stays, 1))).toBeNull();
+        const later = changed(sample(), 1, { ...asks, status_since: 60, waits_on: 9 });
+        expect(ids(followed(joined, later, NOW))).toEqual([...ids(list), 1]);
     });
 
     it("knows a session that is gone by what it was last called", () => {

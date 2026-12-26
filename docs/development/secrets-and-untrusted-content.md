@@ -21,9 +21,13 @@ untrue updates it. These are the rules that keep the promises.
   servers only once the user approved them in Claude Code (`claude_code_servers_to_share`).
 - **The phone app's host key** (`phone_app.rs` in the core) is in a file only the user can read, and
   set back to that as it is read: never logged, shown or handed to an agent, and its `Debug` prints
-  nothing of it. The host ID, its public half, is told to a phone in pairing alone, and never logged
-  or published, which also takes [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a
-  revoked phone nothing is kept but its public key.
+  nothing of it. The host ID, its public half, leaves this Mac for the relays and in a pairing code
+  alone, and is never logged or published, which also takes
+  [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a revoked phone nothing is kept
+  but its public key.
+- **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
+  nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
+  key, and `Debug` shows neither the code nor its QR code. The number goes into no log either.
 - **Notes may hold credentials** (`notes.rs`): never logged, never handed to an agent.
 - **Swarmed never handles Claude.ai credentials.** It only shapes the child's environment
   (`Auth`).
@@ -46,6 +50,9 @@ untrue updates it. These are the rules that keep the promises.
   conversation (`export.rs`) leaves them out too, and has the terminal output that went to the
   agent and pasted images only if asked. A paired device is the user's eyes (`pairing.rs`): the
   server logs nothing of what passes through it.
+- **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command): no
+  tool of an agent's gives it, `configure` does not propose it, and the command that asks for it is
+  refused in an agent's shell.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the
@@ -71,7 +78,11 @@ untrue updates it. These are the rules that keep the promises.
   in the window, never in a view or a frame. Nothing may make the window fetch an address: it
   loads images only from `data:` addresses (`session_image`, `Markdown.tsx`, `issueHtml.ts`). A
   review or comment is told by who, never what; with `fix_pull_requests` on, its text goes to the
-  agent alone, inside `<github_data>` tags (`pull_fixes.rs`).
+  agent alone, inside `<github_data>` tags (`pull_fixes.rs`). With `push_pull_request_fixes` on
+  too, that agent is asked to push what it makes of it, so neither is ever within an agent's reach.
+- **What a phone calls itself is a stranger's text** (`phone_pairing.rs` in the core): whoever has
+  the code chooses it, before anybody said yes. The core makes it one short line of what can be
+  seen. A front end shows it as a name somebody gave, never as what to go by: that is the number.
 - **A custom layout or `terminal.json` holds values, never structure** (`layouts.rs`,
   `termconfig.rs`): agents save a layout at once only because it can hide or move nothing.
 - **The user's stylesheet can hide anything** (`stylesheet.rs`): nothing of an agent's reaches

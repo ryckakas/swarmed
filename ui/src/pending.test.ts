@@ -131,8 +131,21 @@ describe("eventsWaiting", () => {
         expect(eventsWaiting([exited, message, push])).toEqual([push]);
     });
 
+    it("say which architect an open request was put to, and no longer once it is decided", () => {
+        const put: AgentEvent = { type: "request_put", request_id: "r1", to: 9 };
+        const back: AgentEvent = { ...put, failed: "stopped without an answer" };
+        const allowed: AgentEvent = {
+            type: "permission_answered",
+            request_id: "r1",
+            allowed: true,
+        };
+        expect(eventsWaiting([push, put, said, back])).toEqual([push, put, back]);
+        expect(eventsWaiting([push, put, question, allowed])).toEqual([question]);
+    });
+
     it("come to the same picked again with what follows, as a card keeps them", () => {
-        const events = [said, push, site, exited, message, question, said];
+        const put: AgentEvent = { type: "request_put", request_id: "r1", to: 9 };
+        const events = [said, push, put, site, exited, message, question, said];
         for (let at = 0; at <= events.length; at += 1) {
             const kept = eventsWaiting(events.slice(0, at));
             expect(eventsWaiting([...kept, ...events.slice(at)])).toEqual(eventsWaiting(events));

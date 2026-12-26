@@ -7,6 +7,7 @@ import type {
     SessionStatus,
     Task,
 } from "./api/types";
+import { waitsOnAfter } from "./deciding";
 import { addedUp } from "./inBackground";
 import { mentionsAsWords } from "./mentions";
 import { isSettingUp } from "./setup";
@@ -82,6 +83,11 @@ function rowChange(event: AgentEvent): ((session: Session) => Session) | null {
             return (session) => ({ ...session, role: event.role });
         case "continuation":
             return (session) => ({ ...session, continue_at: event.at });
+        case "request_put":
+            return (session) => ({
+                ...session,
+                waits_on: waitsOnAfter(session.waits_on, event, null),
+            });
         default:
             return null;
     }
@@ -140,6 +146,7 @@ export function applySessionEvent(tree: Project[], published: SessionEvent): Pro
         ...session,
         unread: unreadAfter(session.unread, published),
         status: status ?? session.status,
+        waits_on: waitsOnAfter(session.waits_on, event, status),
         ...written,
         snoozed_until: woken ? null : session.snoozed_until,
         title:

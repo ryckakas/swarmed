@@ -14,6 +14,8 @@
 //!   session's status ([`closes_requests`], [`Open`](super::Open)). A proposed change, a site and
 //!   a command's question outlast the turn and the agent, and only their own answer settles them.
 //!   A rewind settles whatever was asked in the part it dropped, which front ends fold away.
+//! - **Whom a request was put to comes with it** ([`AgentEvent::RequestPut`]): an architect that
+//!   decides in the user's place (`deciding.rs`), or why that one left it to the user after all.
 //! - **A sub-agent's events** ([`AgentEvent::Sub`]) open and settle nothing: what a sub-agent
 //!   wants allowed is asked as the session's own agent asks.
 //! - **It is not the status.** The status follows requests for permission and sites alone, so a
@@ -53,9 +55,10 @@ const LASTING: [&str; 9] = [
 ];
 
 /// The stored types read only from after the last of [`CLOSING`]: a request for permission from
-/// before it is closed.
-const OF_A_TURN: [&str; 3] = [
+/// before it is closed, whoever had it.
+const OF_A_TURN: [&str; 4] = [
     "permission_request",
+    "request_put",
     "permission_answered",
     "permission_withdrawn",
 ];
@@ -72,10 +75,11 @@ enum Kind {
     Command,
 }
 
-/// The request `event` opens, by its kind and id, if it opens one.
+/// The request `event` opens or says whom it was put to, by its kind and id, if it does either.
 fn opened(event: &AgentEvent) -> Option<(Kind, &str)> {
     match event {
-        AgentEvent::PermissionRequest { request_id, .. } => Some((Kind::Permission, request_id)),
+        AgentEvent::PermissionRequest { request_id, .. }
+        | AgentEvent::RequestPut { request_id, .. } => Some((Kind::Permission, request_id)),
         AgentEvent::ConfigProposed { request_id, .. } => Some((Kind::Proposal, request_id)),
         AgentEvent::SiteAsked { request_id, .. } => Some((Kind::Site, request_id)),
         AgentEvent::CommandAsked { request_id, .. } => Some((Kind::Command, request_id)),
@@ -95,8 +99,8 @@ fn settled(event: &AgentEvent) -> Option<(Kind, &str)> {
     }
 }
 
-/// Where in `events`, a session's from its first on, the requests stand that still wait, and with
-/// `failed`, for a session whose status is errored, its agent's last end; in their order.
+/// Where in `events`, a session's from its first on, the requests stand that still wait, with
+/// whom each was put to, and with `failed`, for a session whose status is errored, its agent's last end; in their order.
 fn places(events: &[AgentEvent], failed: bool) -> Vec<usize> {
     let dropped = rewind::dropped(events);
     let mut answered = HashSet::new();
@@ -165,7 +169,8 @@ impl Store {
 
 impl Core {
     /// What session `id` still waits on: of its history, oldest first and as stored, only the
-    /// events that opened a request nobody has settled.
+    /// events that opened a request nobody has settled, and those that say which architect it was
+    /// put to ([`AgentEvent::RequestPut`]).
     ///
     /// Those are [`AgentEvent::PermissionRequest`], [`AgentEvent::ConfigProposed`],
     /// [`AgentEvent::SiteAsked`] and [`AgentEvent::CommandAsked`]. For a session whose status is
@@ -307,6 +312,15 @@ mod tests {
         AgentEvent::PermissionAnswered {
             request_id: id.into(),
             allowed: true,
+            by_session: None,
+        }
+    }
+
+    fn put(id: &str, failed: Option<&str>) -> AgentEvent {
+        AgentEvent::RequestPut {
+            request_id: id.into(),
+            to: 9,
+            failed: failed.map(Into::into),
         }
     }
 
@@ -519,6 +533,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_comes_with_the_architect_it_was_put_to_until_it_is_settled() {
+        let back = put("r1", Some("stopped without an answer"));
+        let asked = [requested("r1"), put("r1", None), text(), back];
+        assert_eq!(places(&asked, false), [0, 1, 3]);
+        let mut settled = asked.to_vec();
+        settled.extend([requested("r2"), decided("r1")]);
+        assert_eq!(places(&settled, false), [4]);
+        let mut closed = asked.to_vec();
+        closed.push(turn_done());
+        assert_eq!(places(&closed, false), [0; 0]);
+        // Read from the store, it is the same.
+        let dir = tempfile::tempdir().expect("a directory");
+        let (core, task) = core_with_task(dir.path());
+        let id = session_with(&core, task, asked.to_vec());
+        let read = core.session_waiting(id).expect("reads").events;
+        assert_eq!(read, [&asked[0], &asked[1], &asked[3]].map(Clone::clone));
+    }
+
+    #[test]
     fn what_a_rewind_dropped_waits_no_more() {
         let first = || vec![typed(), proposed("a"), turn_done()];
         let second = || {
@@ -582,7 +615,7 @@ mod tests {
                 .into_iter()
                 .filter_map(|at| opened(&so_far[at]))
                 .collect();
-            let requests = open.requests.iter().map(|id| (Kind::Permission, &**id));
+            let requests = open.requests.keys().map(|id| (Kind::Permission, &**id));
             let sites = open.sites.iter().map(|id| (Kind::Site, &**id));
             assert_eq!(waiting, requests.chain(sites).collect(), "after {at}");
         }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Supervision } from "../api/types";
+import type { Architect } from "../deciding";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { questionsOf } from "../questions";
@@ -8,6 +9,7 @@ import { useStore } from "../store";
 import { PLAN_TOOL, permissionDetails } from "../transcript";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
+import { ArchitectLine } from "./ArchitectLine";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { useTouch } from "./touch";
@@ -19,6 +21,8 @@ interface Props {
     toolName: string;
     input: unknown;
     description: string | null;
+    /** The architect it was put to, which may answer before the user; `null` for none. */
+    architect: Architect | null;
 }
 
 /**
@@ -29,8 +33,15 @@ interface Props {
 export function PermissionPrompt(props: Props) {
     const questions = questionsOf(props.toolName, props.input);
     if (questions) {
-        const { sessionId, requestId } = props;
-        return <QuestionPrompt sessionId={sessionId} requestId={requestId} questions={questions} />;
+        const { sessionId, requestId, architect } = props;
+        return (
+            <QuestionPrompt
+                sessionId={sessionId}
+                requestId={requestId}
+                questions={questions}
+                architect={architect}
+            />
+        );
     }
     return <ToolPrompt {...props} />;
 }
@@ -71,6 +82,7 @@ function ToolPrompt(props: Props) {
                 <div className="permission-title">
                     <p className="permission-ask">{words.ask}</p>
                     {description && <p className="permission-why">{description}</p>}
+                    <ArchitectLine architect={props.architect} />
                 </div>
             </div>
             {/* A plan is shown in full just above, as the agent's own words. */}

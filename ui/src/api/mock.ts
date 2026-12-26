@@ -93,10 +93,11 @@ import {
 } from "./mockPublishHooks";
 import {
     MockPullFixes,
-    PULL_FIX_REPLY,
     pausedEvents,
     pausedPull,
     pullFixRecorded,
+    pullFixReply,
+    pushAsked,
 } from "./mockPullFixes";
 import { bringBack, putAwayApi, secondsNow } from "./mockPutAway";
 import { reviewsApi, writerOf } from "./mockReviews";
@@ -570,7 +571,9 @@ import type {
 //   session: Send to this session, on the card or under that line, still puts both into the
 //   message box, as one message. `shop-142`'s draft #415 conflicts and nothing failed: its
 //   card's one step is to send the conflict.
-//   Turned off in Settings, the cards say nothing of it, and nothing is sent.
+//   Turned off in Settings, the cards say nothing of it, and nothing is sent. With Push the
+//   fixes on there, off as in the core, what Send to this session writes ends in how to push,
+//   and the agent answers the news of `fix-login-redirect` that it pushed its fix.
 // - Sessions in windows of their own (`mockWindows.ts`): ⌘-click a session in the sidebar, or
 //   "Open in a window of its own" in its header, and its window's page opens in a new tab,
 //   `?session=<id>`; open that address directly to see the window's view on the sample. Each
@@ -910,6 +913,7 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         // Put on its task's account by `task`, where that is for its agent.
         account: null,
         compact_window: null,
+        waits_on: null,
     };
 }
 
@@ -3123,10 +3127,10 @@ function sampleChecksFailed(pull: Pull, failed: Check[]): string[] {
 /**
  * What the core puts into the message box for what holds a task's pull request back, as
  * `failure_message` words it: its failed checks with a sample log, then a conflict with its base
- * while it is open, to fix in `place`, the worktree the agent it is meant for reaches it in.
- * Refused when neither.
+ * while it is open, to fix in `place`, the worktree the agent it is meant for reaches it in, and
+ * to push if `push`. Refused when neither.
  */
-function sampleFailure(pull: Pull, place = "this worktree"): string {
+function sampleFailure(pull: Pull, place: string, push: boolean): string {
     const failed = pull.checks.filter((check) => check.outcome === "failed");
     const conflicts = pull.conflicts && pull.state === "open";
     if (failed.length === 0 && !conflicts) {
@@ -3147,7 +3151,7 @@ function sampleFailure(pull: Pull, place = "this worktree"): string {
         ...checks,
         ...(conflicts ? ["", sampleConflict(pull)] : []),
         "",
-        `${ending} Do not push.`,
+        `${ending} ${pushAsked(pull, place, push)}`,
     ].join("\n");
 }
 
@@ -3574,13 +3578,11 @@ class MockAgent {
         }
         const own = session === null || task.sessions.some((one) => one.id === session);
         const repository = this.projects.find((one) => one.id === task.project_id)?.name;
-        if (own || task.group_task === null || repository === undefined) {
-            return sampleFailure(pull);
-        }
-        return sampleFailure(
-            pull,
-            `the \`${repository}\` repository's worktree, \`${repository}/\``,
-        );
+        const place =
+            own || task.group_task === null || repository === undefined
+                ? "this worktree"
+                : `the \`${repository}\` repository's worktree, \`${repository}/\``;
+        return sampleFailure(pull, place, this.pullFixes.push);
     }
 
     /** What a task's failed checks reported, read a moment after it is asked, as from GitHub. */
@@ -4330,8 +4332,10 @@ class MockAgent {
                 this.publish(id, counting ? withTokens(stopped, counting()) : stopped, "idle");
             });
         } else if (marks.pull_fix) {
-            // Told GitHub's text as data, and to fix it here without pushing or replying.
-            this.later(id, { type: "text", text: PULL_FIX_REPLY }, "working");
+            // Told GitHub's text as data, and to fix it here without replying, and without
+            // pushing unless the setting asks for that.
+            const text = pullFixReply(this.pullFixes.push);
+            this.later(id, { type: "text", text }, "working");
             this.later(id, done, "idle");
         } else if (this.configure(id, {}).supervision === "plan") {
             this.presentPlan(id, text, done);
@@ -6384,6 +6388,7 @@ export function createMockApi(search = ""): Api {
         menu_bar_icon: false,
         default_supervision: "auto",
         max_workers: 6,
+        architect_decides: true,
         html_views: true,
         tool_calls: "folded",
         turn_end_lines: true,
@@ -6394,6 +6399,7 @@ export function createMockApi(search = ""): Api {
         // On in the sample, off by default in the core, so the cards say how it stands.
         fix_pull_requests: true,
         fix_pull_requests_per_hour: 3,
+        push_pull_request_fixes: false,
         claude_artifacts: true,
         notifications: true,
         notify: {},
@@ -6716,6 +6722,7 @@ export function createMockApi(search = ""): Api {
             agent.switchAccountAfterLimit = changed.switch_account_after_limit;
             agent.pullFixes.on = changed.fix_pull_requests;
             agent.pullFixes.perHour = changed.fix_pull_requests_per_hour;
+            agent.pullFixes.push = changed.push_pull_request_fixes;
         },
         branchExample: async (prefix) => sampleBranch(prefix, "fix-login"),
         notifySounds: async () => {

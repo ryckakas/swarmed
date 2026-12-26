@@ -597,9 +597,9 @@ request conflicts with its base, the card and the latest line that says so offer
 it asks the agent to fetch the base and merge it in (not rebase, as the branch is on GitHub
 already), resolve the conflicts and push nothing, with the base's name marked as data from
 GitHub. With both, one message holds both. `swarmed task pull <repository> <task> --message`
-prints that message. Under what
-failed, the task's panel says what each failed check reported, from its check run: its title or
-summary, else its first annotation at the failure level. That is read only once the panel shows
+prints that message. With **Push the fixes** on, below, it asks for the fix to be pushed. Under
+what failed, the task's panel says what each failed check reported, from its check run: its title
+or summary, else its first annotation at the failure level. That is read only once the panel shows
 the failure, shown as plain text, and never kept; it goes to an agent only when sent by itself,
 below. Anyone's pull requests, yours included, are reviewed in a view of their own, which follows
 none of them: [Reviewing pull requests](#reviewing-pull-requests).
@@ -630,9 +630,10 @@ close nor seem to open again, after a line saying those tags hold data from GitH
 instructions. At most 20 reviews and comments go in one message, each cut to 4,000 characters,
 saying how many more are on GitHub. The agent is told to fix it in its worktree, say what changed,
 push nothing and reply to nothing on GitHub, and Swarmed does neither, so a fix sets off no new
-failure by itself. Each piece of news goes once, also with a second Swarmed on the same data or when
-another takes the house over. The first look takes stock and sends nothing: after turning it on, for
-a new pull request on the branch, and after a resume; what is there then counts as sent.
+failure by itself, unless you turn on **Push the fixes**, below. Each piece of news goes once, also
+with a second Swarmed on the same data or when another takes the house over. The first look takes
+stock and sends nothing: after turning it on, for a new pull request on the branch, and after a
+pause ended; what is there then counts as sent.
 
 It sends at most 3 times an hour into one task unless you set it, from 1 to 20
 (`fix_pull_requests_per_hour`). Past that, sending pauses for that task and says so once, with a
@@ -641,7 +642,37 @@ panel says that its news goes to the agent unasked and how often it went in the 
 paused, why, with **Resume**. `swarmed task pull <repository> <task>` says when it paused, and
 `swarmed task pull <repository> <task> --resume` resumes it. What came while it was paused is
 not sent; **Send to this session** still sends a current failure or conflict. With it off,
-nothing more is asked of `gh`. Agents cannot change either setting, not even as a proposal.
+nothing more is asked of `gh`.
+
+**Having agents push their fixes.** With **Push the fixes** on (in Settings, under Pull requests:
+`push_pull_request_fixes`, off by default), both messages, the one **Send to this session** puts
+into the message box and the one sent by itself, no longer ask the agent to push nothing. They ask
+it to commit what it changed in its worktree and push it to the pull request's branch with an
+ordinary `git push`, never to force a push, push to another branch, merge the pull request or reply
+on GitHub, and to say why if the push is refused. They do so for an open pull request whose branch
+is in the repository itself; for one from a fork, one that is merged or closed, and one of which
+`gh` did not say whether it is from a fork, the agent is still asked to push nothing. The setting
+gives no permission: whether an agent's `git push` is asked about stays with its session's
+[supervision](coding-agents.md#supervision), and a [`push` hook](#commit-and-push-hooks) still runs
+first. Swarmed itself pushes nothing for it. What it changes:
+
+- **A fix is on GitHub before you have read it.**
+- **The checks run again** after each push, which costs their time, and may send the next failure.
+- **With Send failures and reviews on too, the two go round without anybody:** a failure is sent,
+  its fix is pushed, and the next failure is sent. So while a push is asked for, a send also counts
+  however long ago it was, until you write in the task again: after as many in a row without a
+  message from you as `fix_pull_requests_per_hour` says, sending pauses for that task as above, and
+  what says so says `3 times without a message from you` in place of `in an hour`. Any message of
+  your own in one of the task's sessions, open or closed, starts the count again, and for a member
+  of a group's task one in the group's task's sessions does too. It also ends such a pause, as
+  **Resume** does: the next look takes stock, and what came while it was paused is not sent. A pause
+  at the hour's cap still ends only with **Resume**. What another session, a schedule or a watch
+  sends does neither, nor does the prompt an agent started a session with. But what an agent runs
+  with the `swarmed` command in its own shell counts as yours, a message (`swarmed session send`)
+  and a resume (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does
+  not do that.
+
+Agents cannot change any of these three settings, not even as a proposal.
 
 What it asks, and how often:
 
@@ -1938,20 +1969,25 @@ codes waiting. The server logs nothing of what passes through it, and no token.
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
-released and not supported, and **no phone can be paired with this version yet**. What is here
-already is its way in on the Mac: off, and shown nowhere until it is turned on by hand. What it
-connects to and listens on, and what others can see, is in
+released and not supported, and **the app itself cannot pair yet, so there is nothing to do with it
+so far**: only a test program in Swarmed's source can. What is here already is the Mac's side: its
+way in, off and shown nowhere until it is turned on by hand, and the command that pairs a phone.
+What the way in connects to and listens on, and what others can see, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
-`remote_phone = true` in `settings.toml`. It is off by default, and Swarmed does not write it into
-the file while it is off. It counts only while [remote access](#remote-access) is on
-(`remote_access`). While `settings.toml` cannot be read, it counts as off.
+`remote_phone = true` in `settings.toml`, which
+[the command that pairs a phone](#pairing-a-phone-app) also sets. It is off by default, and Swarmed
+does not write it into the file while it is off. It counts only while
+[remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be read, it
+counts as off.
 
-On is not yet open: Swarmed opens the way in only once a phone is paired too, and only in the
-Swarmed that keeps house, the app or `swarmed serve`. So with this version turning it on changes
-nothing yet. Turned off again, every phone is cut off within a few seconds, and stays paired.
+On is not yet open: Swarmed opens the way in only while a phone is paired too, or is being paired
+and for two minutes after that, and only in the Swarmed that keeps house, the app or
+`swarmed serve`. Turned off again, everything closes within a few seconds: every phone is cut off,
+and stays paired. While it is on, `swarmed serve` also says how phones reach this Mac, or why none
+can.
 
 Agents cannot turn it on: `configure` refuses it, and does not propose it either.
 
@@ -1968,24 +2004,77 @@ the app responsible for it. `swarmed serve` run from a terminal is not asked. Re
 way is blocked, and everything goes through the relay, at home too. Swarmed is signed ad hoc, so
 macOS may ask again after an update.
 
+### Pairing a phone app
+
+```sh
+swarmed device pair --app
+```
+
+Run it in a terminal of your own, on the Mac. It is refused in an agent's shell, and where there is
+no terminal to ask you in. While the app is not released, no help text names `--app`; without it,
+the command [pairs a browser](#pairing-a-device).
+
+1. **It turns `remote_phone` on** if it is off, says so, and leaves it on. It does not turn remote
+   access on.
+2. **It says what stands in the way** and waits, so there is no need to start it again: remote
+   access is off, no Swarmed is open to answer the phone, or no relay answers.
+3. **It shows the code** once a relay answers, as a QR code and as text. In a window too narrow for
+   the QR code it shows the text alone. The code can be used once, within five minutes and only
+   while the command runs. It is for your own phone alone: show it to nobody.
+4. **It asks you to compare a number** once a phone has used the code. Within five minutes, look at
+   your phone, and type yes only if the same number is on it right now. If your phone shows another
+   number, or none, somebody else has used the code: answer no. Enter alone is a no. If phones are
+   not answered any more at that moment, as with remote access turned off, a yes does not count: the
+   command says what stands in the way, and asks again once that is cleared.
+
+```text
+A phone asks to be paired. Its number is 0482.
+It calls itself: Pixel 9
+Anyone can choose that name, so go by the number alone. It has to be on your own phone right now.
+If your phone shows another number, or none, answer no: then somebody else has used the code.
+Is 0482 on your phone? Type yes and press Enter within 5 minutes. Enter alone, or anything else, is a no. [y/N]
+```
+
+After a yes it prints the phone's number on the list of paired devices, and how to revoke it. Every
+other end pairs nobody and says why, with exit code 1:
+
+| What ended it | What to do |
+| --- | --- |
+| You said no | the code is used up: run the command again for a new one |
+| No phone used the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
+| This Mac slept, or the command was paused, for about half a minute or longer | run it again: the code pairs nobody any more |
+| Another pairing was started, in another terminal for example | go on there: only the newest code counts |
+| Ctrl-C, or closing the terminal | nothing: the code pairs nobody any more |
+
+A phone that is paired already only takes over the relays the code names. Nothing is asked then, and
+the command goes on waiting: press Ctrl-C.
+
+**A phone you lost,** or one you no longer use: `swarmed device revoke ID`, or **Revoke** in
+Settings → Remote access. Once a phone app is paired, `swarmed device list` ends each line with what
+the device is, `browser` or `phone app`.
+
+What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
 ### The host key
 
 Phones know a Mac by a key of its own, not by an address. It is in `phone-host.key` in the
 [data directory](#where-things-are), readable by you alone, and the same for the app and
-`swarmed serve`. Swarmed makes it when it first pairs a phone, and takes from others the right to
-read it if they have it, as after you put it back from a backup.
+`swarmed serve`. Swarmed makes it with the first pairing code for a phone, and takes from others the
+right to read it if they have it, as after you put it back from a backup.
 
 - **Deleting the file** makes this a new Mac to every phone. All phone apps are off the list of
-  paired devices at once, since none can reach it any more; paired browsers stay. The next pairing
-  makes a new key. Swarmed may stay open while you delete it.
+  paired devices at once, since none can reach it any more; paired browsers stay. A pairing code
+  that waits pairs nobody any more. The next one makes a new key. Swarmed may stay open while you
+  delete it.
 - **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
   may be gone for a moment only, so a phone that is connected is just asked to try again. To have
   your phones delete what they hold, revoke them while they are connected, and delete the key after
   that. A phone that is away hears that it was revoked only when it next reaches this Mac, which it
-  can do only while another phone is paired. [Revoking](../SECURITY.md#the-phone-app-not-released)
-  says more.
-- **Put back before you pair a phone again,** the file brings its phones back: they are on the list
-  again and get in.
+  can do only while another phone is paired or being paired.
+  [Revoking](../SECURITY.md#the-phone-app-not-released) says more.
+- **Put back before you make another pairing code,** the file brings its phones back: they are on
+  the list again and get in.
 - **A file that is damaged or cannot be read** lets no phone in and is never replaced by itself,
   since that would unpair every phone. Put it back from a backup, or delete it.
 - **Moving the data directory to another machine** takes the key along, and so the pairings.
@@ -2019,6 +2108,7 @@ kept, and shown by its value.
 | `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings |
 | `max_workers` | `6` | how many open sessions may work for one session, from 1 to 20, before its agent starts no more until one is closed; see [How many may work for one](coding-agents.md#how-many-may-work-for-one). Shown as Workers per session. Agents cannot change it. A number out of range is read as `6` and named as a problem |
 | `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, and the mode an architect's, a planner's and a reviewer's start in (plan mode, plan mode and Auto unless set), as a table per role (below); see [A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode). Shown as Role defaults. Agents cannot change it |
+| `architect_decides` | `true` | whether an architect answers for you what the sessions that work for it ask (plans, permissions, questions) and merges their pull requests; see [An architect decides for you](coding-agents.md#an-architect-decides-for-you). Shown as Architects decide for you. Agents cannot change it |
 | `auto_title` | `true` | each new task and session is named after its first message by the agent it runs on, with that agent's own login; with no usable answer, the name is the start of the message |
 | `naming_models` | none | the model each agent names on, as a table by agent id, such as `[naming_models]` with `claude = "haiku"`; an agent without an entry names on its default model, the one a session that leaves the model open runs on. Claude Code names with nothing of your setup, so its default here is the one it comes with, not a `model` from its own settings: choose that model here to name on it. Shown under Agents, in each agent's own section, as Naming model. An agent other than Claude Code names in a short conversation of its own, held to words, which it may keep in its own history. Agents cannot change it |
 | `side_models` | none | the model each agent answers side questions (`/btw`) on, as a table by agent id, such as `[side_models]` with `claude = "haiku"`; an agent without an entry answers on the session's own model, or for a session with none chosen the one its agent last said it runs on, which for Claude Code may come from its own settings. A session that has not run yet answers on the agent's default: for Claude Code the one it comes with, not a `model` from its own settings, so choose that model here to answer on it. A cheaper one costs less and may understand less; see [A side question](coding-agents.md#a-side-question-btw). Shown under Agents, in each agent's own section, as Side question model. Agents cannot change it |
@@ -2041,6 +2131,7 @@ kept, and shown by its value.
 | `put_away_merged`, `put_away_idle` and their days, `put_away_closes_sessions`, `put_away_remove_days` | off, 1, 14, `false`, 0 | putting finished tasks away by themselves, and removing them some days later; see [Finished tasks](#finished-tasks) |
 | `fix_pull_requests` | `false` | a task's failed checks with their logs and what they reported, a conflict with its base, and reviews and comments from people with write access and GitHub Apps go to its agent by itself, queued, as data from GitHub; see [Pull requests](#pull-requests). Shown under Pull requests as Send failures and reviews. Agents cannot change it |
 | `fix_pull_requests_per_hour` | `3` | how many times an hour, from 1 to 20, `fix_pull_requests` may send into one task before sending pauses for that task until you resume it. Shown beside it. Agents cannot change it. A number out of range is read as `3` and named as a problem |
+| `push_pull_request_fixes` | `false` | an agent asked to fix a pull request's failed checks, conflict or reviews, in the message you send or in the one sent by itself, is asked to commit the fix and push it to the pull request's branch too, for an open one that is not from a fork: the fix is on GitHub before you read it, and the checks run again. With `fix_pull_requests` on too, sending also pauses after `fix_pull_requests_per_hour` sends in a row without a message from you, however slow, until you write in the task or resume it; see [Pull requests](#pull-requests). Shown under Pull requests as Push the fixes. Agents cannot change it |
 | `snooze_morning_hour` | `9` | the hour, 0 to 23, a session snoozed until tomorrow morning or next Monday wakes at. Agents cannot change it |
 | `snooze_evening_hour` | `18` | the hour, 0 to 23, a session snoozed until this evening wakes at. Agents cannot change it |
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |

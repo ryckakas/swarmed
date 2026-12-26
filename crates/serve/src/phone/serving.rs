@@ -37,6 +37,7 @@ use tokio::time::{MissedTickBehavior, timeout};
 
 use super::endpoint::Limits;
 use super::meeting::Call;
+use super::pairing::Waiting;
 use super::phones::{Phone, Phones, close};
 use super::places::Places;
 use super::{Wanted, Ways, endpoint, meeting, relay};
@@ -52,6 +53,7 @@ pub(super) struct Host {
     pub(super) welcome: Welcome,
     pub(super) places: Places,
     pub(super) phones: Phones,
+    pub(super) waiting: Waiting,
     pub(super) limits: Limits,
 }
 
@@ -84,6 +86,7 @@ impl Serving {
             welcome: Welcome::new(env!("CARGO_PKG_VERSION"), assets.fingerprint()),
             places: Places::new(&ways.limits, &keys),
             phones: Phones::new(&ways.limits),
+            waiting: Waiting::default(),
             limits: ways.limits,
         });
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
@@ -213,6 +216,7 @@ impl Open {
         self.checks.abort();
         check(Arc::clone(&self.host)).await;
         self.host.phones.end_all(CloseCode::Going);
+        self.host.waiting.end(CloseCode::Going);
         self.at_work.shutdown().await;
         let _told = timeout(self.host.limits.closing, self.endpoint.close()).await;
     }

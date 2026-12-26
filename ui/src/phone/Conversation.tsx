@@ -8,6 +8,7 @@ import { Facts } from "../components/SessionPane";
 import { SetupPanel } from "../components/SetupPanel";
 import { StatusMark } from "../components/StatusMark";
 import { Transcript } from "../components/Transcript";
+import { standing } from "../deciding";
 import { isOpenRequest, openRequests } from "../pending";
 import { scrollKey } from "../scrollSpot";
 import { useStore } from "../store";
@@ -100,7 +101,7 @@ function Head({
                 </svg>
             </button>
             <StatusMark
-                status={session.status}
+                status={standing(session)}
                 unread={session.unread}
                 background={session.background}
             />

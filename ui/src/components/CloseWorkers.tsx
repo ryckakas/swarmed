@@ -7,6 +7,7 @@ import {
     runningStoppedSaid,
     type WorkerRow,
 } from "../closing";
+import { standing } from "../deciding";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { workersKey } from "../workers";
@@ -106,7 +107,7 @@ export function WorkersToClose(props: Props) {
 /** One session of the list: its status, its title, its task if another, and whether at work. */
 function Worker({ row }: { row: WorkerRow }) {
     const { session, depth, task, atWork } = row;
-    const status = useStatusLabel(session.status, session.unread, session.background);
+    const status = useStatusLabel(standing(session), session.unread, session.background);
     return (
         <li className="worker-row" style={nestedBy(depth)}>
             <WorkerParts session={session} task={task} label={status} />
@@ -140,7 +141,7 @@ export function RunningSessions({ rows }: { rows: RunningRow[] }) {
 /** One of them: its status, in words too, its title, and its repository in a group's task. */
 function Running({ row }: { row: RunningRow }) {
     const { session, repository } = row;
-    const status = useStatusLabel(session.status, session.unread, session.background);
+    const status = useStatusLabel(standing(session), session.unread, session.background);
     return (
         <li className="worker-row">
             <WorkerParts session={session} task={repository} label={status} />
@@ -176,7 +177,7 @@ export function WorkerParts({ session, task, label, closed = false }: PartsProps
         <>
             {!closed && (
                 <StatusMark
-                    status={session.status}
+                    status={standing(session)}
                     unread={session.unread}
                     background={session.background}
                     {...(label === undefined ? {} : { label })}

@@ -25,6 +25,7 @@ const session = (
         task_id: taskId,
         parent,
         status,
+        waits_on: null,
         unread: false,
         background: { agents: 0, commands: 0 },
         title: `s${id}`,

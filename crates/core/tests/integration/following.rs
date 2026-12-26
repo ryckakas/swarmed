@@ -14,7 +14,7 @@ use swarmed_core::{
     SessionOptions, SessionStatus, Settings, hooks,
 };
 
-use crate::common::{self, fixture, git, turn};
+use crate::common::{self, fixture, git, minutes_pass, turn};
 
 /// A `gh` that answers from files beside it, and notes every call in `asked`.
 const GH: &str = r#"#!/bin/sh
@@ -199,7 +199,7 @@ async fn takes_stock(scene: &Scene, core: &Core) {
     core.pulls_follow().await.expect("follows");
     let fields = "number,title,url,state,isDraft,reviewDecision,statusCheckRollup,headRefName,\
                   headRefOid,updatedAt,mergeable,baseRefName,autoMergeRequest,mergeStateStatus,\
-                  mergedAt";
+                  mergedAt,isCrossRepository";
     let list = format!("pr list --state open --author @me --limit 100 --json {fields}");
     assert_eq!(gh.asked(), [list]);
     let pull = pull_of(core).expect("has its pull request");
@@ -817,6 +817,7 @@ async fn with_the_setting_off_nothing_more_is_asked_and_turning_it_on_takes_stoc
         per_hour: 3,
         sent_last_hour: 0,
         last_sent_at: None,
+        without_you: false,
     };
     let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
     assert_eq!(fixes, Some(standing));
@@ -1096,7 +1097,10 @@ async fn pauses_at_the_cap(scene: &Scene, mut core: Core) -> Core {
         core.pulls_follow().await.expect("follows");
     }
     assert_eq!(fixes_sent(&core, scene.written).len(), 2);
-    let paused = PullChange::FixesPaused { per_hour: 2 };
+    let paused = PullChange::FixesPaused {
+        per_hour: 2,
+        without_you: false,
+    };
     assert_eq!(said_times(&core, scene.written, &paused), 1);
     let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
     let fixes = fixes.expect("kept");
@@ -1233,4 +1237,374 @@ async fn a_conflict_is_the_users_to_send_and_nothing_to_fix_is_refused() {
         refused.to_string(),
         "no check of #142 failed, and it does not conflict"
     );
+}
+
+// Asked to push what it fixes, with the setting on (`Settings::push_pull_request_fixes`).
+
+/// How a message ends that asks for a push from the task's own worktree.
+const PUSH: &str = "Commit what you changed in this worktree, and push it to the pull request's \
+                    branch with an ordinary `git push`. Never force a push, push to another branch \
+                    or merge the pull request, and do not reply on GitHub. If the push is refused, \
+                    say why.";
+
+/// The pull request with its check failed on the head commit `head`, as `gh` prints it, saying
+/// whether it is from a fork where `fork` does.
+fn printed_failed(branch: &str, head: &str, fork: Option<bool>) -> String {
+    let printed = printed_fixing(branch, "FAILURE", false, T0);
+    let printed = printed.replace("\"abc\"", &format!("\"{head}\""));
+    match fork {
+        Some(fork) => printed.replacen('{', &format!("{{\"isCrossRepository\": {fork}, "), 1),
+        None => printed,
+    }
+}
+
+/// Has agents asked to push what they fix, or not.
+fn pushing(core: &Core, push: bool) {
+    let settings = Settings {
+        push_pull_request_fixes: push,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&settings).expect("saves");
+}
+
+/// How sending by itself stands: whether it paused, and how often it sent in the last hour.
+fn standing(core: &Core) -> (bool, u32) {
+    let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
+    let fixes = fixes.expect("kept");
+    (fixes.paused, fixes.sent_last_hour)
+}
+
+impl Scene {
+    /// 25 minutes later, so that three sends an hour are never reached by the hour alone, the
+    /// check failed on the new head commit `head`, of a fork's branch if `fork`: a Swarmed about
+    /// to take its next round.
+    fn failed_on(&self, core: Core, head: &str, fork: bool) -> Core {
+        minutes_pass(&self.fx, 25);
+        let printed = printed_failed(&self.branch, head, Some(fork));
+        self.gh.lists(&[printed]);
+        self.again(core)
+    }
+}
+
+/// Three rounds without the user, 25 minutes apart, that each send a failure on a new head and
+/// ask for the fix to be pushed, at most three an hour allowed.
+async fn three_sent() -> (Scene, Core) {
+    let (scene, mut core) = stock_taken(3).await;
+    pushing(&core, true);
+    for (sent, head) in (1..).zip(["one", "two", "three"]) {
+        core = scene.failed_on(core, head, false);
+        let told = round_sends(&core, scene.written).await;
+        assert!(told.ends_with(PUSH), "{told}");
+        assert_eq!(standing(&core), (false, sent));
+    }
+    (scene, core)
+}
+
+/// Types `text` into `session` as the user does, and waits for the answer.
+async fn types(core: &Core, session: i64, text: &str) {
+    let mut bus = core.subscribe();
+    core.session_start(session, Auth::default())
+        .expect("starts");
+    core.session_send(session, text).expect("sends");
+    turn(&mut bus, session).await;
+}
+
+/// A session that the agent of the one the user wrote to started beside it, its prompt answered.
+async fn started_beside(scene: &Scene, core: &Core) -> i64 {
+    let mut bus = core.subscribe();
+    let helper = core
+        .peer_spawn(scene.written, "a part", None, None)
+        .expect("spawns");
+    turn(&mut bus, helper.id).await;
+    helper.id
+}
+
+/// The fourth failure without the user pauses, although two went in the last hour: said once,
+/// with why in the notice, and nothing is sent while it is paused. Gives the core after.
+async fn pauses_without_the_user(scene: &Scene, core: Core) -> Core {
+    let core = scene.failed_on(core, "four", false);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(standing(&core), (true, 2));
+    let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
+    assert!(fixes.is_some_and(|fixes| fixes.without_you));
+    let paused = PullChange::FixesPaused {
+        per_hour: 3,
+        without_you: true,
+    };
+    assert_eq!(said_times(&core, scene.written, &paused), 1);
+    let event = SessionEvent {
+        session_id: scene.written,
+        event_id: None,
+        status: None,
+        unread: None,
+        background: None,
+        active_at: None,
+        status_since: None,
+        event: AgentEvent::PullChanged {
+            number: 142,
+            url: "https://github.com/o/r/pull/142".to_string(),
+            change: paused.clone(),
+        },
+        elsewhere: false,
+    };
+    let notice = core.notice_for(&event).expect("asks").expect("a notice");
+    let why = "Sent 3 times without a message from you: write in the task, or resume it";
+    assert!(notice.body.contains(why), "{notice:?}");
+
+    let core = scene.failed_on(core, "five", false);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(said_times(&core, scene.written, &paused), 1);
+    assert_eq!(fixes_sent(&core, scene.written).len(), 3);
+    core
+}
+
+#[tokio::test]
+async fn asked_to_push_slow_rounds_pause_once_without_the_user_and_go_on_after_a_resume() {
+    let (scene, core) = three_sent().await;
+    // What another session leaves there is not the user's word.
+    let mut bus = core.subscribe();
+    core.peer_message(scene.latest, scene.written, "done")
+        .expect("leaves it");
+    turn(&mut bus, scene.written).await;
+    let core = pauses_without_the_user(&scene, core).await;
+
+    // Resumed, it takes stock and counts from nothing.
+    core.task_pull_resume("demo", "fix-login").expect("resumes");
+    let core = scene.failed_on(core, "five", false);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(standing(&core), (false, 0));
+    let core = scene.failed_on(core, "six", false);
+    let told = round_sends(&core, scene.written).await;
+    assert!(told.ends_with(PUSH), "{told}");
+    assert_eq!(standing(&core), (false, 1));
+}
+
+/// How many times it was said in the session the user wrote to that sending goes on.
+fn resumes(scene: &Scene, core: &Core) -> usize {
+    said_times(core, scene.written, &PullChange::FixesResumed)
+}
+
+/// The next round after the user wrote, with a pause that came of sending without them: it
+/// takes stock of the failure on `head`, sends nothing for it, and says once that it goes on.
+/// Gives the core after.
+async fn goes_on_taking_stock(scene: &Scene, core: Core, head: &str) -> Core {
+    let mut core = core;
+    for _ in 0..2 {
+        core = scene.failed_on(core, head, false);
+        core.pulls_follow().await.expect("follows");
+        assert_eq!(standing(&core), (false, 0));
+        assert_eq!(resumes(scene, &core), 1);
+        assert_eq!(fixes_sent(&core, scene.written).len(), 3);
+    }
+    core
+}
+
+#[tokio::test]
+async fn a_pause_without_the_user_is_over_once_they_write_and_the_count_starts_from_nothing() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    // What another session leaves there does not end it.
+    let mut bus = core.subscribe();
+    core.peer_message(scene.latest, scene.written, "done")
+        .expect("leaves it");
+    turn(&mut bus, scene.written).await;
+    let core = scene.failed_on(core, "six", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+
+    types(&core, scene.written, "go on").await;
+    let core = goes_on_taking_stock(&scene, core, "seven").await;
+    let core = scene.failed_on(core, "eight", false);
+    let told = round_sends(&core, scene.written).await;
+    assert!(told.ends_with(PUSH), "{told}");
+    assert_eq!(standing(&core), (false, 1));
+}
+
+#[tokio::test]
+async fn a_message_ends_a_pause_without_the_user_after_pushing_was_turned_off_too() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    pushing(&core, false);
+    types(&core, scene.written, "I push from here on").await;
+    goes_on_taking_stock(&scene, core, "six").await;
+}
+
+/// Has the last message recorded be from `before` seconds before the pause there is.
+fn written_before_the_pause(scene: &Scene, before: i64) {
+    let db = rusqlite::Connection::open(scene.fx.paths.db_file()).expect("opens");
+    let write = "UPDATE session_events SET created_at = \
+                 (SELECT datetime(json_extract(pull_fixes, '$.paused_at') - ?1, 'unixepoch') \
+                  FROM tasks WHERE name = 'fix-login') \
+                 WHERE id = (SELECT MAX(id) FROM session_events \
+                             WHERE event LIKE '{\"type\":\"user_message\"%')";
+    assert_eq!(db.execute(write, [before]).expect("writes"), 1);
+}
+
+#[tokio::test]
+async fn a_message_in_the_very_second_of_a_pause_without_the_user_ends_it_and_none_before() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    types(&core, scene.written, "go on").await;
+    written_before_the_pause(&scene, 1);
+    let core = scene.failed_on(core, "six", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+
+    written_before_the_pause(&scene, 0);
+    goes_on_taking_stock(&scene, core, "seven").await;
+}
+
+#[tokio::test]
+async fn written_to_in_another_swarmed_the_house_alone_says_that_a_pause_is_over() {
+    let (scene, core) = three_sent().await;
+    let core = pauses_without_the_user(&scene, core).await;
+    let core = scene.failed_on(core, "six", false);
+    let second = core_on(&scene.fx, &scene.gh, true);
+    types(&second, scene.written, "go on").await;
+    second.pulls_follow().await.expect("follows");
+    assert_eq!(resumes(&scene, &second), 0);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(standing(&core), (false, 0));
+    assert_eq!(resumes(&scene, &core), 1);
+    // The second takes the house over, and says nothing again.
+    drop(core);
+    scene.gh.asked();
+    second.arrive().expect("arrives");
+    second.pulls_follow().await.expect("follows");
+    assert!(!scene.gh.asked().is_empty(), "it looked");
+    assert_eq!(resumes(&scene, &second), 1);
+    assert_eq!(fixes_sent(&second, scene.written).len(), 3);
+}
+
+#[tokio::test]
+async fn a_pause_at_the_hours_cap_is_not_ended_by_a_message_of_the_users() {
+    let (scene, core) = stock_taken(1).await;
+    pushing(&core, true);
+    let core = scene.failed_on(core, "one", false);
+    round_sends(&core, scene.written).await;
+    // 25 minutes later, so within the hour.
+    let core = scene.failed_on(core, "two", false);
+    core.pulls_follow().await.expect("follows");
+    let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
+    assert!(fixes.is_some_and(|fixes| fixes.paused && !fixes.without_you));
+
+    types(&core, scene.written, "go on").await;
+    let core = scene.failed_on(core, "three", false);
+    core.pulls_follow().await.expect("follows");
+    assert!(standing(&core).0);
+    assert_eq!(resumes(&scene, &core), 0);
+    assert_eq!(fixes_sent(&core, scene.written).len(), 1);
+}
+
+#[tokio::test]
+async fn a_message_of_the_users_has_the_count_of_pushes_start_again() {
+    let (scene, core) = three_sent().await;
+    types(&core, scene.written, "go on like that").await;
+    let core = scene.failed_on(core, "four", false);
+    let told = round_sends(&core, scene.written).await;
+    assert!(told.ends_with(PUSH), "{told}");
+    assert_eq!(standing(&core), (false, 3));
+}
+
+#[tokio::test]
+async fn neither_an_agents_prompt_nor_a_forks_copies_count_as_a_message_of_the_users() {
+    let (scene, core) = three_sent().await;
+    started_beside(&scene, &core).await;
+    core.session_fork(scene.written, None, None).expect("forks");
+    let core = scene.failed_on(core, "four", false);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(standing(&core), (true, 2));
+}
+
+#[tokio::test]
+async fn what_the_user_types_in_a_fork_or_a_session_an_agent_started_counts() {
+    let (scene, core) = three_sent().await;
+    let helper = started_beside(&scene, &core).await;
+    types(&core, helper, "this too").await;
+    let core = scene.failed_on(core, "four", false);
+    round_sends(&core, helper).await;
+    assert_eq!(standing(&core), (false, 3));
+
+    let (scene, core) = three_sent().await;
+    let fork = core.session_fork(scene.written, None, None).expect("forks");
+    types(&core, fork.id, "another way").await;
+    let core = scene.failed_on(core, "four", false);
+    round_sends(&core, fork.id).await;
+    assert_eq!(standing(&core), (false, 3));
+}
+
+#[tokio::test]
+async fn while_no_push_is_asked_for_only_the_hour_counts() {
+    // For a fork's, with the setting on.
+    let (scene, mut core) = stock_taken(3).await;
+    pushing(&core, true);
+    for head in ["one", "two", "three", "four"] {
+        core = scene.failed_on(core, head, true);
+        let told = round_sends(&core, scene.written).await;
+        assert!(
+            told.ends_with("Do not push, and do not reply on GitHub."),
+            "{told}"
+        );
+    }
+    assert_eq!(standing(&core), (false, 3));
+
+    // And as soon as the setting is off again.
+    let (scene, core) = three_sent().await;
+    pushing(&core, false);
+    let core = scene.failed_on(core, "four", false);
+    let told = round_sends(&core, scene.written).await;
+    assert!(
+        told.ends_with("Do not push, and do not reply on GitHub."),
+        "{told}"
+    );
+    assert_eq!(standing(&core), (false, 3));
+}
+
+/// The message the user sends asks for a push only with the setting on, and then only for an
+/// open pull request known not to be from a fork.
+#[tokio::test]
+async fn the_message_the_user_sends_asks_for_a_push_only_where_one_can_go() {
+    let (scene, core) = Scene::new().await;
+    let gh = &scene.gh;
+    let own = printed_failed(&scene.branch, "abc", Some(false));
+    let message = async |printed: &str| {
+        gh.says("view.json", printed);
+        core.task_pull_failure("demo", "fix-login", None)
+            .await
+            .expect("a message")
+    };
+    let today = "fix the cause in this worktree, and tell me what you changed. Do not push.";
+    let off = message(&own).await;
+    assert!(off.ends_with(today), "{off}");
+
+    pushing(&core, true);
+    let on = message(&own).await;
+    let asked = format!("fix the cause in this worktree, and tell me what you changed. {PUSH}");
+    assert!(on.ends_with(&asked), "{on}");
+    // All before its end is as it was.
+    let before = |message: &str, ending: &str| message.strip_suffix(ending).map(str::to_string);
+    assert_eq!(before(&on, PUSH), before(&off, "Do not push."));
+
+    let fork = printed_failed(&scene.branch, "abc", Some(true));
+    let merged = own.replace("\"OPEN\"", "\"MERGED\"");
+    let closed = own.replace("\"OPEN\"", "\"CLOSED\"");
+    for printed in [&fork, &merged, &closed] {
+        let message = message(printed).await;
+        assert!(message.ends_with(today), "{printed}\n{message}");
+    }
+}
+
+#[tokio::test]
+async fn a_pull_request_not_known_to_be_from_a_fork_or_not_is_taken_for_one() {
+    let (scene, core) = Scene::new().await;
+    pushing(&core, true);
+    let unsaid = printed_failed(&scene.branch, "abc", None);
+    scene.gh.says("view.json", &unsaid);
+    let message = core
+        .task_pull_failure("demo", "fix-login", None)
+        .await
+        .expect("a message");
+    assert!(message.ends_with("Do not push."), "{message}");
 }

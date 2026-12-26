@@ -26,6 +26,7 @@ const session = (
         id,
         status,
         unread,
+        waits_on: null,
         title: `s${id}`,
         snoozed_until: snoozedUntil,
         active_at: activeAt,

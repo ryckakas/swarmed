@@ -8,7 +8,8 @@
 //!   it to everyone later is one change there.
 //! - **On is not yet connected.** [`Core::phone_endpoint_wanted`] is the one decision to open the
 //!   endpoint, which connects out and listens beyond Tailscale: both settings on, this process
-//!   keeping house (`presence.rs`), and at least one phone paired. Settings that cannot be read
+//!   keeping house (`presence.rs`), and a phone that is paired or a pairing code that waits, or
+//!   did until two minutes ago (`phone_pairing.rs`). Settings that cannot be read
 //!   are off, as they are for browsers. A host key or a store that cannot be read is an error and
 //!   never a yes, so that nothing opens on a guess.
 //! - **A phone is known by its key and by nothing else.** The connection proves it, so there is
@@ -23,7 +24,9 @@
 //!   disk is away, so it is an error ([`Error::HostKeyGone`]), and so is another key in its
 //!   place, or a store or a host key that cannot be read. The phone hears "try again".
 //! - **An unknown key is refused before it connects,** so that a stranger learns nothing of this
-//!   Mac and costs it no handshake. [`Core::phone_caller`] says who calls, by the key alone. A
+//!   Mac and costs it no handshake, also while a pairing code waits. A phone that answers one calls
+//!   with the code's own key, and then with its own, which the pairing knows by then
+//!   (`phone_pairing.rs`). [`Core::phone_caller`] says who calls, by the key alone. A
 //!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
 //!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
 //!   Only the user's revoke keeps one: a phone that unpairs itself knows, and is to leave none.
@@ -61,7 +64,8 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
 
 use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
@@ -98,7 +102,7 @@ impl PhoneHostKey {
     }
 
     /// What the rows paired under it hold. The key is not found from it.
-    fn hashed(&self) -> String {
+    pub(crate) fn hashed(&self) -> String {
         hashed(self.0)
     }
 }
@@ -111,8 +115,10 @@ impl fmt::Debug for PhoneHostKey {
 
 /// How the way in for phones stands, as its endpoint last said.
 ///
-/// It names relays, and no address of this machine or of a phone.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// It names relays, and no address of this machine or of a phone. It is stored with a pairing that
+/// is open (`phone_pairing.rs`), so variants and fields are only added.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PhoneConnection {
     /// No endpoint is open: it is not wanted, or this process does not keep house.
     #[default]
@@ -151,6 +157,11 @@ pub enum PhoneConnection {
 pub enum PhoneCaller {
     /// A phone that is paired.
     Paired,
+    /// Whoever has a pairing code that waits, or did a moment ago, by the code's one-time key.
+    Code,
+    /// A phone that used a pairing code up and waits for the user's yes, or is to hear why there
+    /// was none.
+    Asking,
     /// A phone that was paired until the user revoked it, and is to hear that.
     Revoked,
     /// Anybody else.
@@ -265,10 +276,57 @@ fn device_id_drawn(drawing: &Transaction<'_>) -> Result<i64> {
     Ok(id)
 }
 
+/// Keeps a phone paired now, by its key, under the host key with this hash. One paired under it
+/// already stays the device it is, and takes the new name: two rows for one key would leave a way in
+/// when one is revoked. It is no revoked one any more.
+///
+/// `adding` is an immediate transaction, so that no other process draws an id between the steps, and
+/// whoever began it ends it: with what else has to hold for the phone to get in.
+pub(crate) fn phone_app_put_on(
+    adding: &Transaction<'_>,
+    name: &str,
+    phone_key: &str,
+    host_key_hash: &str,
+    now: i64,
+) -> Result<PairedDevice> {
+    let sql = format!(
+        "UPDATE phone_apps SET name = ?1 WHERE phone_key = ?2 AND host_key_hash = ?3 \
+         RETURNING {COLUMNS}"
+    );
+    let named = params![name, phone_key, host_key_hash];
+    let there = adding.query_row(&sql, named, phone_from_row).optional()?;
+    let device = if let Some(device) = there {
+        device
+    } else {
+        let id = device_id_drawn(adding)?;
+        let sql = format!(
+            "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5) RETURNING {COLUMNS}"
+        );
+        let new = params![id, name, phone_key, host_key_hash, now];
+        adding.query_row(&sql, new, phone_from_row)?
+    };
+    let sql = "DELETE FROM phone_apps_revoked WHERE phone_key = ?1 AND host_key_hash = ?2";
+    adding.execute(sql, params![phone_key, host_key_hash])?;
+    Ok(device)
+}
+
+/// The phone with this key, paired under the host key with this hash.
+pub(crate) fn phone_app_by_key_on(
+    on: &Connection,
+    phone_key: &str,
+    host_key_hash: &str,
+) -> Result<Option<PairedDevice>> {
+    let sql =
+        format!("SELECT {COLUMNS} FROM phone_apps WHERE phone_key = ?1 AND host_key_hash = ?2");
+    let found = on
+        .query_row(&sql, params![phone_key, host_key_hash], phone_from_row)
+        .optional()?;
+    Ok(found)
+}
+
 impl Store {
-    /// Keeps a phone paired now, by its key, under the host key with this hash. One paired under
-    /// it already stays the device it is, and takes the new name: two rows for one key would
-    /// leave a way in when one is revoked. It is no revoked one any more.
+    /// Keeps a phone paired now ([`phone_app_put_on`]).
     fn phone_app_put(
         &self,
         name: &str,
@@ -276,62 +334,39 @@ impl Store {
         host_key_hash: &str,
         now: i64,
     ) -> Result<PairedDevice> {
-        // Immediate, so that no other process draws an id between the steps.
         let adding = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let sql = format!(
-            "UPDATE phone_apps SET name = ?1 WHERE phone_key = ?2 AND host_key_hash = ?3 \
-             RETURNING {COLUMNS}"
-        );
-        let named = params![name, phone_key, host_key_hash];
-        let there = adding.query_row(&sql, named, phone_from_row).optional()?;
-        let device = if let Some(device) = there {
-            device
-        } else {
-            let id = device_id_drawn(&adding)?;
-            let sql = format!(
-                "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5) RETURNING {COLUMNS}"
-            );
-            let new = params![id, name, phone_key, host_key_hash, now];
-            adding.query_row(&sql, new, phone_from_row)?
-        };
-        let sql = "DELETE FROM phone_apps_revoked WHERE phone_key = ?1 AND host_key_hash = ?2";
-        adding.execute(sql, params![phone_key, host_key_hash])?;
+        let device = phone_app_put_on(&adding, name, phone_key, host_key_hash, now)?;
         adding.commit()?;
         Ok(device)
     }
 
-    /// The phone with this key, paired under the host key with this hash.
-    fn phone_app_by_key(
-        &self,
-        phone_key: &str,
-        host_key_hash: &str,
-    ) -> Result<Option<PairedDevice>> {
-        let sql =
-            format!("SELECT {COLUMNS} FROM phone_apps WHERE phone_key = ?1 AND host_key_hash = ?2");
-        let found = self
-            .conn
-            .query_row(&sql, params![phone_key, host_key_hash], phone_from_row)
-            .optional()?;
-        Ok(found)
-    }
-
-    /// Whose this key is, under the host key with this hash.
-    fn phone_caller(&self, phone_key: &str, host_key_hash: &str) -> Result<PhoneCaller> {
-        // One statement, so that no pairing or revoke comes between the two answers.
-        let sql = "SELECT \
-                   EXISTS (SELECT 1 FROM phone_apps \
-                           WHERE phone_key = ?1 AND host_key_hash = ?2), \
-                   EXISTS (SELECT 1 FROM phone_apps_revoked \
-                           WHERE phone_key = ?1 AND host_key_hash = ?2)";
-        let both = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
-        let found = self
-            .conn
-            .query_row(sql, params![phone_key, host_key_hash], both)?;
-        Ok(match found {
-            (true, _) => PhoneCaller::Paired,
-            (false, true) => PhoneCaller::Revoked,
-            (false, false) => PhoneCaller::Unknown,
+    /// Whose this key is `now`, under the host key with this hash.
+    fn phone_caller(&self, key: &str, host_key_hash: &str, now: i64) -> Result<PhoneCaller> {
+        // One statement, so that no pairing or revoke comes between the answers. A phone goes by
+        // the last pairing it was in: if that one paired it, it is on the list, or was revoked
+        // since and is to hear that.
+        let sql = "SELECT CASE \
+                   WHEN EXISTS (SELECT 1 FROM phone_apps \
+                                WHERE phone_key = ?1 AND host_key_hash = ?2) THEN 'paired' \
+                   WHEN EXISTS (SELECT 1 FROM phone_pairings \
+                                WHERE code_key = ?1 AND host_key_hash = ?2 AND known_until > ?3) \
+                                THEN 'code' \
+                   WHEN (SELECT ended IS NOT 'paired' FROM phone_pairings \
+                         WHERE phone_key = ?1 AND host_key_hash = ?2 AND known_until > ?3 \
+                         ORDER BY id DESC LIMIT 1) THEN 'asking' \
+                   WHEN EXISTS (SELECT 1 FROM phone_apps_revoked \
+                                WHERE phone_key = ?1 AND host_key_hash = ?2) THEN 'revoked' \
+                   END";
+        let who = |row: &Row<'_>| row.get(0);
+        let found: Option<String> =
+            self.conn
+                .query_row(sql, params![key, host_key_hash, now], who)?;
+        Ok(match found.as_deref() {
+            Some("paired") => PhoneCaller::Paired,
+            Some("code") => PhoneCaller::Code,
+            Some("asking") => PhoneCaller::Asking,
+            Some("revoked") => PhoneCaller::Revoked,
+            _ => PhoneCaller::Unknown,
         })
     }
 
@@ -373,11 +408,11 @@ impl Store {
         Ok(gone > 0)
     }
 
-    /// Deletes the phones paired under any host key but the one with this hash, and the keys that
-    /// were revoked under one.
+    /// Deletes the phones paired under any host key but the one with this hash, the keys that were
+    /// revoked under one, and the pairings started under one.
     fn phone_apps_forget_others(&self, host_key_hash: &str) -> Result<()> {
         let forgetting = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        for table in ["phone_apps", "phone_apps_revoked"] {
+        for table in ["phone_apps", "phone_apps_revoked", "phone_pairings"] {
             let sql = format!("DELETE FROM {table} WHERE host_key_hash <> ?1");
             forgetting.execute(&sql, params![host_key_hash])?;
         }
@@ -419,7 +454,7 @@ impl Core {
         under: &PhoneHostKey,
         key: &[u8; KEY_BYTES],
     ) -> Result<Option<PairedDevice>> {
-        let found = self.store().phone_app_by_key(&hex(key), &under.hashed())?;
+        let found = phone_app_by_key_on(&self.store().conn, &hex(key), &under.hashed())?;
         self.phone_host_key_still(under)?;
         let Some(mut device) = found else {
             return Ok(None);
@@ -435,17 +470,15 @@ impl Core {
     /// call is answered, by the key the caller is named by and has not proven yet. So it lets
     /// nobody in, which is [`Core::phone_app`]'s to say, and marks none as seen. An error as
     /// there.
+    ///
+    /// Whoever pairs comes before a revoked phone, so that one the user revoked can be paired again
+    /// and is not told meanwhile that it is not paired.
     pub fn phone_caller(&self, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Result<PhoneCaller> {
-        let found = self.store().phone_caller(&hex(key), &under.hashed())?;
+        let found = self
+            .store()
+            .phone_caller(&hex(key), &under.hashed(), seconds_now())?;
         self.phone_host_key_still(under)?;
         Ok(found)
-    }
-
-    /// Whether a key nobody knows may call, rather than be refused before it connects: never.
-    // #858: only while a pairing code waits, which a phone not yet paired answers.
-    #[must_use]
-    pub fn phone_unknown_may_call(&self) -> bool {
-        false
     }
 
     /// The keys of the phones paired now under the host key `under`: for the endpoint to keep
@@ -460,7 +493,7 @@ impl Core {
     /// Refuses unless `under` is the host key that is there. Asked after the store was read:
     /// making another key deletes the rows of this one, so a row that was not found says
     /// something only while this key still stands.
-    fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
+    pub(crate) fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
         if self.phone_host_key()?.as_ref() == Some(under) {
             Ok(())
         } else {
@@ -471,8 +504,9 @@ impl Core {
     /// Pairs the phone with this key, called `name`. One that is paired already stays the device
     /// it is, under the new name. Makes the host key if there is none.
     ///
-    /// Asks nobody: whoever calls it has the user's yes. Refused with
-    /// [`Error::DeviceNameInvalid`] for a name that cannot be kept.
+    /// Asks nobody, so no front end calls it: a phone gets in by the user's yes
+    /// ([`Core::phone_pairing_answer`]). It is for tests, which need one that is paired. Refused
+    /// with [`Error::DeviceNameInvalid`] for a name that cannot be kept.
     pub fn phone_app_add(&self, name: &str, key: &[u8; KEY_BYTES]) -> Result<PairedDevice> {
         let name = name_kept(name)?;
         let host = self.phone_host_key_or_new()?.hashed();
@@ -499,11 +533,13 @@ impl Core {
     /// to ask at each look.
     ///
     /// Only while the user has both `remote_access` and `remote_phone` on, this process keeps
-    /// house and at least one phone is paired. While any of the first three is not so, neither
-    /// the host key nor the store is read. Settings that cannot be read are no, since nobody can
-    /// say that the user has them on. An error is for the host key and the store alone, and is
-    /// no yes: an endpoint that is not open stays closed.
-    // #858: or while a pairing code waits, which a phone not yet paired answers.
+    /// house, and a phone is paired or a pairing is known: its code waits, its phone waits for the
+    /// yes, or it ended a moment ago (`phone_pairing.rs`). While any of the first three is not so,
+    /// neither the host key nor the store is read. Settings that cannot be read are no, since
+    /// nobody can say that the user has them on. An error is for the host key and the store alone,
+    /// and is no yes: an endpoint that is not open stays closed.
+    ///
+    /// Pairings that have been over for longer are deleted here, as the endpoint looks.
     pub fn phone_endpoint_wanted(&self) -> Result<bool> {
         if !self.house_here() {
             return Ok(false);
@@ -515,7 +551,10 @@ impl Core {
         let Some(host) = self.phone_host_key()? else {
             return Ok(false);
         };
-        Ok(!self.store().phone_apps(Some(&host.hashed()))?.is_empty())
+        let (host, now) = (host.hashed(), seconds_now());
+        let store = self.store();
+        store.phone_pairings_forget(now)?;
+        Ok(!store.phone_apps(Some(&host))?.is_empty() || store.phone_pairing_known(&host, now)?)
     }
 
     /// The addresses of the relays the endpoint connects to and phones look for it at.

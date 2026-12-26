@@ -37,6 +37,7 @@ mod config;
 mod configure;
 mod continuation;
 mod costs;
+mod deciding;
 mod devices;
 mod dictation;
 mod effort;
@@ -92,6 +93,7 @@ mod pasted;
 mod paths;
 mod peers;
 mod phone_app;
+mod phone_pairing;
 mod pinned;
 mod plain_text;
 mod prefix;
@@ -248,10 +250,11 @@ pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use phone_app::{KEY_BYTES, PHONE_RELAYS, PhoneCaller, PhoneConnection, PhoneHostKey};
+pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};
-pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes};
+pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes, times};
 pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
@@ -388,6 +391,8 @@ pub struct Core {
     /// Whether the remote access server listens, and why it could not, as it last said
     /// (`remote_access.rs`).
     remote_server: remote_access::RemoteServer,
+    /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
+    phone_pairing_times: PhonePairingTimes,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -452,6 +457,7 @@ impl Core {
             dictation: dictation::Dictation::default(),
             trackers,
             remote_server: remote_access::RemoteServer::default(),
+            phone_pairing_times: PhonePairingTimes::default(),
         })
     }
 

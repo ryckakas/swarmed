@@ -25,7 +25,8 @@
 ### Agents that work together
 
 - **Roles.** Make a session an architect or a planner, and it splits the work, hands it on and
-  checks what comes back.
+  checks what comes back. An architect also approves their plans and answers what they ask, so
+  you talk to one session.
 - **Any agent, one pool.** Each agent runs on its own login, and all of them share one pool of
   MCP servers and skills.
 - **One task, several repositories.** One agent works across an API and its web app, and their

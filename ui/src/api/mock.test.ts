@@ -2883,6 +2883,52 @@ describe("the mock's pull request news sent by itself", () => {
         );
     });
 
+    /** The sample with agents asked to push what they fix. */
+    const pushing = async () => {
+        const api = createMockApi();
+        await api.setSettings({ ...(await api.settings()), push_pull_request_fixes: true });
+        return api;
+    };
+
+    it("asks for no push unless the setting is on, and only on an open pull request", async () => {
+        const off = createMockApi();
+        expect((await off.settings()).push_pull_request_fixes).toBe(false);
+        const today = await off.taskPullFailure("bonsai-lint", "issue-57", null);
+        expect(today).toMatch(/ Do not push\.$/);
+
+        const api = await pushing();
+        const asked = await api.taskPullFailure("bonsai-lint", "issue-57", null);
+        const push =
+            "Commit what you changed in this worktree, and push it to the pull request's branch with an ordinary `git push`. Never force a push, push to another branch or merge the pull request, and do not reply on GitHub. If the push is refused, say why.";
+        expect(asked).toBe(today.replace(/Do not push\.$/, push));
+
+        const head = (await api.taskPull("bonsai-lint", "issue-57"))?.head ?? "";
+        await api.taskPullMerge("bonsai-lint", "issue-57", "squash", "force", head);
+        const merged = await api.taskPullFailure("bonsai-lint", "issue-57", null);
+        expect(merged).toContain("These checks failed on pull request #96");
+        expect(merged).toMatch(/ Do not push\.$/);
+    });
+
+    it("has the agent answer that it pushed only when it was asked to", async () => {
+        vi.useFakeTimers();
+        for (const [api, said] of [
+            [createMockApi(), /I have not pushed or replied on GitHub\.$/],
+            [await pushing(), /pushed it to the pull request's branch, and have not replied/],
+        ] as const) {
+            // Its session waits on a permission: once that is answered, the news queued for it goes.
+            await vi.advanceTimersByTimeAsync(16_000);
+            await api.sessionAllow(1, "sample-request");
+            await vi.advanceTimersByTimeAsync(10_000);
+            const { events } = await api.sessionEvents(1);
+            const sent = events.findIndex(
+                (event) => event.type === "user_message" && event.pull_fix,
+            );
+            expect(sent).toBeGreaterThan(-1);
+            const answer = events.slice(sent).find((event) => event.type === "text");
+            expect(answer).toMatchObject({ text: expect.stringMatching(said) });
+        }
+    });
+
     it("says nothing and sends nothing with the setting off", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
