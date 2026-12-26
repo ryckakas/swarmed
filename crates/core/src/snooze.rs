@@ -22,7 +22,9 @@
 //!   (`watched`, `watches.rs`), nor the news of a task's pull request it sends by itself
 //!   (`pull_fix`, `pull_fixes.rs`): none is the user's now, and a planner snoozed until
 //!   Monday must not come back each time a worker reports. A permission request a scheduled or
-//!   watched turn leads to still wakes it. A turn that ends well does not wake it either: the
+//!   watched turn leads to still wakes it, and so does one an architect decides in the user's
+//!   place (`deciding.rs`): who decides it is known only once it is recorded. A turn that ends
+//!   well does not wake it either: the
 //!   session is unread when its time comes, and its
 //!   "Finished" notice is not given meanwhile (`notices.rs`). Closing clears it too; a fork
 //!   starts without one.

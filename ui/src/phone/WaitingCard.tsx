@@ -8,6 +8,7 @@ import { useElsewhere } from "../components/OnTheMac";
 import { Skeleton } from "../components/Skeleton";
 import { StatusMark } from "../components/StatusMark";
 import { FoldChevron } from "../components/TreeParts";
+import { standing } from "../deciding";
 import { anyInBackground, statusParts, statusPartsSaid } from "../inBackground";
 import { waitedSaid } from "../inbox";
 import { wakeTime } from "../snooze";
@@ -45,7 +46,7 @@ export function WaitingCard({ entry }: { entry: Entry }) {
                 {settled !== null && <p>{settled}</p>}
                 {/* Snoozed or gone, what it does is not what one looks for here. */}
                 {settled !== null && entry.there === "here" && (
-                    <p className="phone-status" data-status={statusKind(session.status, false)}>
+                    <p className="phone-status" data-status={statusKind(standing(session), false)}>
                         {now}
                     </p>
                 )}
@@ -59,8 +60,9 @@ export function WaitingCard({ entry }: { entry: Entry }) {
  * What a session does now, in words. Of a status with several it says the first alone: another one
  * every few seconds would be read out each time.
  */
-function statusSaid({ status, unread, background }: Session, words: Words): string {
-    const kind = statusKind(status, unread);
+function statusSaid(session: Session, words: Words): string {
+    const { unread, background } = session;
+    const kind = statusKind(standing(session), unread);
     const running = anyInBackground(background) ? words.inBackground(background) : null;
     return statusPartsSaid(statusParts(kind, words.status[kind][0] ?? "", running));
 }
@@ -84,7 +86,7 @@ function CardHead({ entry, said, also }: HeadProps) {
     const words = useWords();
     const open = useStore((state) => state.open);
     const now = useNow(true, AGES_EVERY);
-    const stands = there === "here" && ["waiting", "errored"].includes(session.status);
+    const stands = there === "here" && ["waiting", "errored"].includes(standing(session));
     return (
         <h3 className="phone-card-name">
             <button
@@ -96,7 +98,7 @@ function CardHead({ entry, said, also }: HeadProps) {
             >
                 <span className="phone-row-mark" aria-hidden="true">
                     <StatusMark
-                        status={session.status}
+                        status={standing(session)}
                         unread={session.unread}
                         background={session.background}
                         label={said}

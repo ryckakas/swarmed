@@ -1,6 +1,7 @@
 import { Fragment, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type { RequestAnswer } from "../actions";
 import { commandJustSent } from "../commandSent";
+import type { Architect } from "../deciding";
 import { focusIsFree, focusIsIdle } from "../focus";
 import { keyCaps } from "../hotkeys";
 import {
@@ -29,6 +30,7 @@ import {
 } from "../questions";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { ArchitectLine } from "./ArchitectLine";
 import { KeyLine } from "./KeyLine";
 import { NeedsHost, useHostOff } from "./NeedsHost";
 import { Pill } from "./Pill";
@@ -45,6 +47,8 @@ interface Props {
      * which makes the change.
      */
     command?: string;
+    /** The architect the questions were put to, which may answer before the user. */
+    architect?: Architect | null;
 }
 
 /**
@@ -185,6 +189,7 @@ export function QuestionPrompt(props: Props) {
                 )}
             </div>
             <div className="question-body">
+                <ArchitectLine architect={props.architect ?? null} />
                 <NeedsHost>
                     <SettledLines questions={questions} answering={answering} />
                 </NeedsHost>

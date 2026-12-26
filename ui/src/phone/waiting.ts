@@ -7,9 +7,14 @@
 // asks for it or cannot have a finger on its way: as the tab is shown, as the page comes back into
 // view, as they press "1 new", and while nothing is on it. It is drawn anew then (`List.round`), so
 // that a request that stands where another stood takes no press in its first moment (`Request`).
+//
+// One exception, which moves nothing either: a request an architect decides in the user's place is
+// put to it a moment after it was asked (`deciding.ts`), and was never the user's. Listed in that
+// moment, it leaves again while nothing stands under it (`withoutPut`).
 
 import type { AgentEvent, Project, Session } from "../api/types";
 import { inSidebarOrder } from "../chats";
+import { standing } from "../deciding";
 import { errorSaid, type InboxItem, type InboxKind, inbox, type PlacedSession } from "../inbox";
 import { openRequests, type RequestItem } from "../pending";
 import { doneTasks, openTasks } from "../putAway";
@@ -27,6 +32,8 @@ export interface Entry extends PlacedSession {
     shape: InboxKind;
     /** Whether it came after the list was laid out, and so stands at its end, under "New". */
     joined: boolean;
+    /** The `status_since` of its session as it was listed, which tells one wait from the next. */
+    since: number | null;
     /** Whether its session is there to be answered, or was snoozed, closed or removed since. */
     there: "here" | "snoozed" | "gone";
 }
@@ -44,7 +51,8 @@ export function laidOut(projects: Project[], now: number, round: number): List {
 }
 
 function entryOf({ session, project, task, kind }: InboxItem, joined: boolean): Entry {
-    return { session, project, task, shape: kind, joined, there: "here" };
+    const since = session.status_since;
+    return { session, project, task, shape: kind, joined, since, there: "here" };
 }
 
 /**
@@ -58,12 +66,30 @@ export function followed(list: List, projects: Project[], now: number): List {
         return waits.length === 0 ? list : laidOut(projects, now, list.round + 1);
     }
     const placed = placedSessions(projects);
-    const kept = list.entries.map((entry) => asItIsNow(entry, placed, now));
+    const kept = withoutPut(list.entries.map((entry) => asItIsNow(entry, placed, now)));
     const joining = waits.filter((item) => joins(list.entries, item));
-    if (joining.length === 0 && kept.every((entry, at) => entry === list.entries[at])) {
+    const same = kept.length === list.entries.length && kept.every(isAt(list.entries));
+    if (joining.length === 0 && same) {
         return list;
     }
     return { ...list, entries: [...kept, ...joining.map((item) => entryOf(item, true))] };
+}
+
+/** Whether an entry is the very one that stands at its place in `entries`. */
+function isAt(entries: readonly Entry[]) {
+    return (entry: Entry, at: number) => entry === entries[at];
+}
+
+/** `entries` without those at the end whose request went to an architect as they were listed. */
+function withoutPut(entries: Entry[]): Entry[] {
+    const last = entries.findLastIndex((entry) => !wasPut(entry));
+    return entries.slice(0, last + 1);
+}
+
+/** Whether `entry` was listed for the very request that its session's architect has now. */
+function wasPut({ shape, since, session }: Entry): boolean {
+    const put = session.status === "waiting" && standing(session) !== "waiting";
+    return shape === "waiting" && put && session.status_since === since;
 }
 
 /**
@@ -110,7 +136,7 @@ export function askedSince(list: List): number {
 
 /** Whether `entry` is the card its session's requests are answered on, and there are some. */
 function asksOnItsCard({ shape, there, session }: Entry): boolean {
-    return shape === "waiting" && there === "here" && session.status === "waiting";
+    return shape === "waiting" && there === "here" && standing(session) === "waiting";
 }
 
 /** How high an entry of each shape is, in pixels, whatever it holds. */
@@ -193,7 +219,7 @@ export function cardShows(entry: Entry, asked: Asked): CardShows {
     if (entry.there !== "here") {
         return { kind: entry.there };
     }
-    const { status, interactive } = entry.session;
+    const status = standing(entry.session);
     if (status === "errored") {
         return known(asked, (events) => ({
             kind: "stopped",
@@ -206,7 +232,7 @@ export function cardShows(entry: Entry, asked: Asked): CardShows {
     if (entry.shape !== "waiting") {
         return { kind: "asks-below" };
     }
-    return interactive ? { kind: "terminal" } : known(asked, requestsIn);
+    return entry.session.interactive ? { kind: "terminal" } : known(asked, requestsIn);
 }
 
 /** What `shown` makes of the conversation, once it is read. */

@@ -13,6 +13,8 @@
 //! - **A snoozed session** (`snooze.rs`) is left out of what waits, and of the count, until it
 //!   wakes, which [`Inbox::wakes_at`] says. Running work is never hidden: one that works stays
 //!   among what runs.
+//! - **What an architect decides** (`deciding.rs`) does not wait for the user: a session whose
+//!   request an architect has is among what runs, until it is answered or comes back to the user.
 //! - **What runs** is the sessions whose agent works, then the idle ones with work left in the
 //!   background. One that works with an earlier answer unread runs, as the inbox has it: it is
 //!   not done.
@@ -206,7 +208,8 @@ impl Inbox {
         style: Style,
         now: i64,
     ) -> Self {
-        let placed = in_sidebar_order(projects, tasks, sessions);
+        let sessions: Vec<Session> = sessions.iter().cloned().map(as_the_user_has_it).collect();
+        let placed = in_sidebar_order(projects, tasks, &sessions);
         let chats = chats_named(style);
         let listed = |kind: InboxKind, is: &dyn Fn(&Session) -> Option<InboxKind>| {
             placed
@@ -304,8 +307,18 @@ pub fn changes_inbox(event: &SessionEvent) -> bool {
                 | AgentEvent::TreeChanged
                 | AgentEvent::TaskRemoved { .. }
                 | AgentEvent::ParentChanged { .. }
+                | AgentEvent::RequestPut { .. }
                 | AgentEvent::ConfigChanged { .. }
         )
+}
+
+/// `session` as it stands for the user: one that waits for an architect's decision
+/// (`deciding.rs`) works.
+fn as_the_user_has_it(mut session: Session) -> Session {
+    if session.status == SessionStatus::Waiting && session.waits_on.is_some() {
+        session.status = SessionStatus::Working;
+    }
+    session
 }
 
 /// What the sidebar calls the chats in `style`, as the window's words do (`wording.ts`).
@@ -651,6 +664,24 @@ mod tests {
         let plain = Inbox::of(&projects, &tasks, &sessions, Style::Plain, NOW);
         assert_eq!(plain.waits[0].project, "General");
         assert_eq!(plain.waits[1].project, "demo");
+    }
+
+    #[test]
+    fn what_an_architect_was_asked_runs_until_it_comes_back_to_the_user() {
+        let (projects, tasks) = places();
+        let inbox = |waits_on: Option<i64>| {
+            let asks = Session {
+                waits_on,
+                ..in_task(1, 1, SessionStatus::Waiting, false)
+            };
+            Inbox::of(&projects, &tasks, &[asks], Style::Plain, NOW)
+        };
+        let asked = inbox(Some(9));
+        assert_eq!((ids(&asked.waits), asked.count), (vec![], 0));
+        assert_eq!(ids(&asked.runs), [(1, InboxKind::Works)]);
+        let back = inbox(None);
+        assert_eq!(ids(&back.waits), [(1, InboxKind::NeedsYou)]);
+        assert_eq!((back.runs, back.count), (vec![], 1));
     }
 
     #[test]

@@ -93,6 +93,12 @@ export interface Session {
      * what it compacts). Claude Code's alone: other agents keep `null`.
      */
     compact_window: number | null;
+    /**
+     * The architect's session that has what this one waits for, to decide it in the user's place
+     * (`deciding.ts`); `null` where it is the user's. It says something only while the session
+     * waits.
+     */
+    waits_on: number | null;
 }
 
 /**
@@ -1899,6 +1905,11 @@ export interface Settings {
      */
     max_workers: number;
     /**
+     * Whether an architect decides in the user's place what the sessions that work for it ask,
+     * and merges their pull requests. On unless turned off. Agents cannot change it.
+     */
+    architect_decides: boolean;
+    /**
      * The model and effort the sessions of a role start on where nothing else was chosen, and
      * the mode a role that changes no files starts them in, by the role's name: whoever starts
      * them, the user or an agent. Left out while there are none. Agents cannot change it.
@@ -3117,7 +3128,13 @@ export type AgentEvent =
     | { type: "supervision_changed"; supervision: Supervision }
     /** What happened in the session's terminal, as given to the agent with the next message. */
     | { type: "terminal_shared"; text: string }
-    | { type: "permission_answered"; request_id: string; allowed: boolean }
+    /** A request was decided: by the user, or by the architect's session `by_session`. */
+    | { type: "permission_answered"; request_id: string; allowed: boolean; by_session?: number }
+    /**
+     * A request was put to the architect's session `to`, to decide in the user's place; or with
+     * `failed`, what that one did instead, it is the user's after all.
+     */
+    | { type: "request_put"; request_id: string; to: number; failed?: string }
     | { type: "permission_withdrawn"; request_id: string }
     | { type: "rate_limit"; status: string; resets_at: number | null; raw: unknown }
     /**

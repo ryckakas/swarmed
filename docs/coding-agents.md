@@ -1529,7 +1529,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `show_html` | shows HTML in the conversation, in a sandboxed frame. Called again with the `id` it showed a view under, it updates that view in place: new HTML replaces it, and data alone is handed to the view's script, which redraws without reloading |
 | `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools). With `device`, it starts the task's own iOS Simulator or Android emulator instead and answers with its id, and opens the Device pane on an emulator drawn there; see [The task's devices](#the-tasks-devices) |
 | `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. It also returns what that session wrote to the agent that still waits in the agent's queue, up to five messages, which then count as received. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
-| `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
+| `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. An architect also answers with it what a session that works for it asks (`request`, with `decision` or `answers`; see [An architect decides for you](#an-architect-decides-for-you)). A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)), and on a skill if it names one (`skill`; see [Skills in the sessions an agent starts](#skills-in-the-sessions-an-agent-starts)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen. With `beside`, the new session shows beside the starter's on your screen, when that one is on screen and there is room, without taking the keyboard |
 | `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, for one you pinned, and while that session's task is being set up or its first prompt still waits for the setup |
 | `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). From a [group task's](#a-group-tasks-sessions) session, a new task in the same group, a worktree of each repository, with `from` naming each repository's own branch to start from and `branch` refused. Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model, an effort and a skill to start on as a spawned one does. With `beside`, it shows beside the starter's on your screen, as with `spawn_session`. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
@@ -1572,7 +1572,9 @@ Claude Code may call `show_html` without asking; in Ask mode you are asked about
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,
 `spawn_session`, `start_task` and `close_session` without asking: they are its role's work. In
 plan mode too, but for `spawn_session`, `start_task` and a `send_message` that reopens a closed
-session, which ask you there. An agent that names these tools otherwise than Claude Code does may
+session, which ask you there. A `send_message` by which an architect
+[decides for you](#an-architect-decides-for-you) asks you in every supervision but Auto and
+Bypass. An agent that names these tools otherwise than Claude Code does may
 still ask. Other agents decide for themselves which calls they ask about.
 
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
@@ -1781,6 +1783,9 @@ start a planner and no architect.
 | Checks | that the parts fit together and land in order | that each implementer's report matches the plan |
 | Reports to | the user | the architect or planner that started it, or the user |
 
+An architect also [decides for you](#an-architect-decides-for-you) what the sessions that work for
+it ask, unless you turn that off. A planner decides nothing for you: its own plan needs approval.
+
 Choose a role in the new-task view, beside the supervision, or in a session's header, where you
 can change it while the session runs; from the command line, `--role` on `swarmed session run`
 and `swarmed task new --prompt`, or `swarmed session role 12 planner` (`none` for no role). Each
@@ -1835,6 +1840,60 @@ under the supervision chosen for its session.
 
 Agents cannot change the role defaults: they decide what agents cost and what they may do.
 
+#### An architect decides for you
+
+Give a large piece of work to an architect, and it is the one session you talk to. What the
+sessions that work for it would ask you goes to the architect instead, however far down they work
+and in whichever task:
+
+- **a plan to approve**, such as each planner's: the architect approves it, or sends it back with
+  what to change;
+- **a step to allow**, such as a commit, a push or a merge: it allows the step, or refuses it and
+  says what to do instead;
+- **a question**: it answers from what you asked for and what the code shows.
+
+The architect is also told to see each part committed, pushed and opened as a pull request, and
+to merge the pull requests itself, in order, each once its required checks are green and its
+review's findings are dealt with. It keeps to what you or the repository's own instructions say
+about who commits, pushes and merges, and asks you what is yours to decide: a change to what you
+asked for, and what cannot be undone or reaches further, such as a release or a deployment.
+
+**You keep the last word:**
+
+- What the architect itself asks is still yours to answer, its own plan first of all. Until that
+  is approved, you are asked about each session it wants to start.
+- You can answer any request first, where it stands in its session: whoever is first counts. The
+  request says that the architect was asked, and its session counts as working, not as needing you.
+- Each decision is noted in the conversation it was made for: **Its architect, session 5, approved
+  the plan.**
+- A request comes back to you, with a notification, when the architect stops without answering it
+  or cannot be asked, or once it no longer decides it: you closed or deleted the architect, took
+  its role off, had the session work for nobody, or turned this off. One that another architect
+  decides from then on goes to that one.
+- While something else in a session waits for you, such as a site its browser may open, what the
+  session asks next is yours too.
+- The architect's supervision says how much you leave to it. In Auto and Bypass it decides
+  unasked. In plan mode, or in Ask before commands, you are asked about each decision, in the
+  architect's session, and a decision you did not allow there does not count.
+
+How often the architect is asked depends on the supervision of the sessions below it: one in Ask
+before commands puts every step to it, one in Auto only what Claude Code does not decide itself.
+On Claude Code, auto mode's own check may still stop a step of the architect's, such as a merge.
+Then it asks you, or tells you what is blocked.
+
+A session run with `swarmed session run` asks in the terminal it runs in, and an architect in the
+app cannot answer it there: have an architect start its sessions with its own tools, as it is
+told to.
+
+Some requests always stay yours: a site the task's browser asks about, a change to Swarmed's
+settings an agent proposes, and an interactive helper's terminal. So do those of a session you
+started for yourself, since it works for nobody, and of one whose way up to the architect goes
+through a closed session.
+
+To be asked everything yourself, turn off **Architects decide for you** in Settings, Sessions
+(`architect_decides` in `settings.toml`). Agents cannot change it. An architect that already runs
+is told of the change the next time its agent starts; what it may decide changes at once.
+
 #### How a role is kept to
 
 An architect, a planner and a reviewer change no files themselves. Their rules say so, and while
@@ -1874,8 +1933,9 @@ they plan Swarmed keeps them from it, not only tells them:
 - **Approving their plan does not send them building.** Approving the plan of an architect, a
   planner or a reviewer tells its agent to hand the plan on instead of the usual go-ahead: an
   architect starts a task for each part, a planner hands each change to an implementer, a
-  reviewer reports its findings, each with the fix to make. The prompt says so. A reviewer in
-  Auto presents no plan: it reports once its review is done.
+  reviewer reports its findings, each with the fix to make. The prompt says so. It is the same
+  when [an architect approves it for you](#an-architect-decides-for-you). A reviewer in Auto
+  presents no plan: it reports once its review is done.
 - **An architect and a planner then leave plan mode.** Once its plan is approved, an architect
   or a planner goes on in Auto mode, so that starting, following and closing the sessions that
   carry the plan out, and checking their work, needs no approval of each step. From then on only

@@ -1,5 +1,5 @@
 //! What is worth telling the user about while they look elsewhere: a session that needs a
-//! decision, has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's
+//! decision (unless an architect decides it in their place: `deciding.rs`), has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's
 //! worktree to another branch; a task's pull request whose checks failed or passed, that
 //! someone reviewed or commented on, that conflicts with its base, or that was merged or
 //! closed, or whose news stopped being sent to its agent by itself at the cap or could not be
@@ -244,6 +244,16 @@ fn wording(event: &SessionEvent, held: bool) -> Option<(NoticeKind, &'static str
                 .unwrap_or_else(|| format!("Wants to use {tool_name}"));
             Some((NoticeKind::NeedsYou, "Needs you", detail))
         }
+        // The request itself was not told of, since the architect was to decide it.
+        AgentEvent::RequestPut {
+            to,
+            failed: Some(did),
+            ..
+        } => Some((
+            NoticeKind::NeedsYou,
+            "Needs you",
+            format!("Its architect, session {to}, {did}"),
+        )),
         // Only that it waits: what it asks is on its screen, which nothing reads.
         AgentEvent::HelperState { waiting: true } => Some((
             NoticeKind::NeedsYou,
@@ -456,6 +466,9 @@ impl Core {
             | AgentEvent::WatchPaused { .. } => self.notice_apart(&event.event),
             // Asked for every event, pieces of a reply included: look nothing up for most.
             AgentEvent::PermissionRequest { .. }
+            | AgentEvent::RequestPut {
+                failed: Some(_), ..
+            }
             | AgentEvent::HelperState { waiting: true }
             | AgentEvent::TurnDone { .. }
             | AgentEvent::Exited { .. }
@@ -576,6 +589,10 @@ impl Core {
             return Ok(None);
         }
         let session = self.session(event.session_id)?;
+        let asks = matches!(event.event, AgentEvent::PermissionRequest { .. });
+        if asks && self.decides_for(&session)?.is_some() {
+            return Ok(None);
+        }
         let held = snoozed_now(&session) || self.reports_to_a_session(&session)?;
         let Some((kind, heading, detail)) = wording(event, held) else {
             return Ok(None);

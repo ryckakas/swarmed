@@ -54,6 +54,9 @@ pub(crate) const START_TASK: &str = "start_task";
 pub(crate) const SHOW_HTML_FOR_CLAUDE: &str = "mcp__swarmed__show_html";
 /// The tool that starts a new session beside the one that calls it, an interactive helper too.
 pub(crate) const SPAWN_SESSION: &str = "spawn_session";
+/// The tool that leaves another session a message, reopens a closed one, and decides what a
+/// session asks in the user's place (`deciding.rs`).
+pub(crate) const SEND_MESSAGE: &str = "send_message";
 /// What one of an interactive helper's hooks is reported to the core as, over the same socket
 /// as the session tools, though no agent is offered it as a tool (`helpers.rs`).
 pub(crate) const HELPER_HOOK: &str = "helper_hook";
@@ -229,11 +232,11 @@ fn spawn_session_tool() -> Value {
     })
 }
 
-/// The tool that leaves another session a message, and reopens a closed one when asked
-/// (`peers::reopens`).
+/// The tool that leaves another session a message, reopens a closed one when asked
+/// (`peers::reopens`), and for an architect decides what a session waits for (`deciding.rs`).
 fn send_message_tool() -> Value {
     json!({
-        "name": "send_message",
+        "name": SEND_MESSAGE,
         "title": "Send a message to another session",
         "description": "Leaves another session a message, which arrives in its conversation \
             marked as coming from you: at once if that session is idle, else when its current \
@@ -243,22 +246,44 @@ fn send_message_tool() -> Value {
             you, as list_sessions lists them, whoever closed it, while you have room for \
             another to work for you. Reopen one when work for it comes back, such as a fix \
             round on the pull request it opened: its agent goes on with its conversation as it \
-            was, and a task that was put away comes back with it.",
+            was, and a task that was put away comes back with it. As an architect you also \
+            decide with it, in the user's place, what a session that works for you waits for: a \
+            request is put to you as a message with its id, and `request` with `decision` or \
+            `answers` answers it.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session_id": { "type": "integer", "description": "The session to write to." },
                 "text": {
                     "type": "string",
-                    "description": format!("The message. {NAMING_A_SKILL}"),
+                    "description": format!(
+                        "The message. With `decision`, what you say along with it: needed to \
+                         refuse, where it says what to do instead. {NAMING_A_SKILL}"
+                    ),
                 },
                 "reopen": {
                     "type": "boolean",
                     "description": "Reopen the session first if it is closed. Left out, a \
                         closed session is refused.",
                 },
+                "request": {
+                    "type": "string",
+                    "description": "The id of the request of that session you decide, as it was \
+                        put to you. Only for an architect, with `decision` or `answers`.",
+                },
+                "decision": {
+                    "type": "string",
+                    "enum": ["allow", "refuse"],
+                    "description": "What you decide about `request`: a plan or a step.",
+                },
+                "answers": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Your answers where `request` asks questions, one for each \
+                        in their order: an option's label or words of your own.",
+                },
             },
-            "required": ["session_id", "text"],
+            "required": ["session_id"],
         },
     })
 }
@@ -1109,7 +1134,7 @@ mod tests {
         let carriers = [
             (SPAWN_SESSION, "prompt"),
             (START_TASK, "prompt"),
-            ("send_message", "text"),
+            (SEND_MESSAGE, "text"),
         ];
         for (name, words) in carriers {
             let mut all = tools.as_array().into_iter().flatten();

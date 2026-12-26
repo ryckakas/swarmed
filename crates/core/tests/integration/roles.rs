@@ -733,6 +733,7 @@ async fn approved(
     assert!(events.contains(&AgentEvent::PermissionAnswered {
         request_id: request,
         allowed: true,
+        by_session: None,
     }));
     let told = events.iter().find_map(|event| match event {
         AgentEvent::ToolResult { content, .. } => Some(content.clone()),

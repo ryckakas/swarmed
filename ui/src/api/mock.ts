@@ -911,6 +911,7 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         // Put on its task's account by `task`, where that is for its agent.
         account: null,
         compact_window: null,
+        waits_on: null,
     };
 }
 
@@ -6385,6 +6386,7 @@ export function createMockApi(search = ""): Api {
         menu_bar_icon: false,
         default_supervision: "auto",
         max_workers: 6,
+        architect_decides: true,
         html_views: true,
         tool_calls: "folded",
         turn_end_lines: true,

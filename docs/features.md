@@ -115,6 +115,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   to see the change work. Each role can have a model and effort of its own, and those three the
   mode they start in. See [Roles](coding-agents.md#roles) and
   [Role defaults](configuration.md#role-defaults).
+- **One session to talk to.** An architect approves the plans, allows the steps and answers the
+  questions of the sessions that work for it, and merges their pull requests, so you talk to the
+  architect alone. You can always answer first, or turn it off. See
+  [An architect decides for you](coding-agents.md#an-architect-decides-for-you).
 - **One prompt, several agents.** Send the same prompt to several agents or models at once, each
   in a task of its own, and compare what two tasks changed.
 - **Cloud and phone.** Hand work to a Codex cloud agent or a Claude Code cloud session, from a
@@ -247,8 +251,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Snooze a session until a time.** ⌘⇧D, the clock on a session's row or in its header: in an
   hour, this evening, tomorrow morning, next Monday or a time of your own. Until then it waits
   in its task's Snoozed fold, out of the list, the inbox and the Dock's count, and its agent is
-  not stopped. It comes back early when you write to it, it asks for something or it fails, and
-  on time by itself; `swarmed session snooze` and `wake` do the same from the command line.
+  not stopped. It comes back early when you write to it, it asks for something, even where an
+  architect answers it for you, or it fails, and on time by itself; `swarmed session snooze` and
+  `wake` do the same from the command line.
 - **Schedules: a prompt at a time, or again and again.** The clock beside New task lists them,
   each with where it goes, when it runs next and how its last run went, to pause, run now, edit
   or remove. One runs once at a date and time, every few hours, daily, or on chosen weekdays,

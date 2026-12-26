@@ -155,7 +155,8 @@ describe("a card as its session goes on", () => {
     // with a button into the conversation where Allow was just pressed.
     it.each(kinds)("goes from %s to its answer and to the next in one step each", async (...of) => {
         const [, asks, answers] = of;
-        const session = { id: 7, status: "waiting", title: "s7", snoozed_until: null } as Session;
+        const known = { snoozed_until: null, waits_on: null };
+        const session = { id: 7, status: "waiting", title: "s7", ...known } as Session;
         const task = { name: "login", sessions: [session], archived: false, done_at: null };
         const projects = [{ name: "storefront", tasks: [task as unknown as Task] } as Project];
         useStore.setState({ projects, events: {}, asked: {} });

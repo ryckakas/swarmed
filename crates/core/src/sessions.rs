@@ -29,6 +29,7 @@ use crate::checkpoints;
 use crate::commands::SlashCommand;
 use crate::compacting;
 use crate::continuation;
+use crate::deciding::{Holder, InPlace};
 use crate::devices::DeviceIds;
 use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
@@ -148,6 +149,7 @@ impl SessionStatus {
             | AgentEvent::SupervisionChanged { .. }
             | AgentEvent::ParentChanged { .. }
             | AgentEvent::RoleChanged { .. }
+            | AgentEvent::RequestPut { .. }
             | AgentEvent::Applied { .. }
             | AgentEvent::Continuation { .. }
             | AgentEvent::AccountSwitched { .. }
@@ -232,7 +234,8 @@ impl SessionStatus {
 /// queued meanwhile goes once the last one closes ([`sites_settled`]).
 #[derive(Debug, Default)]
 pub(crate) struct Open {
-    requests: HashSet<String>,
+    /// Each open permission request's id, and who has it to decide.
+    requests: HashMap<String, Holder>,
     sites: HashSet<String>,
     /// The status the session would have without its site questions, while one is open.
     beneath: Option<SessionStatus>,
@@ -290,12 +293,18 @@ impl Open {
 
     /// Whether permission request `request_id` waits for a decision.
     fn requests(&self, request_id: &str) -> bool {
-        self.requests.contains(request_id)
+        self.requests.contains_key(request_id)
     }
 
     /// Whether a site question is open.
     fn sites_open(&self) -> bool {
         !self.sites.is_empty()
+    }
+
+    /// Whether something here is the user's to answer: a site question, or a request an
+    /// architect could not be asked about or left to them.
+    fn with_the_user(&self) -> bool {
+        self.sites_open() || self.requests.values().any(|has| *has == Holder::User)
     }
 
     /// The status the session would have without its site questions, while one is open.
@@ -320,10 +329,19 @@ fn over_sites(beneath: SessionStatus) -> SessionStatus {
 
 /// Applies an event to a session's open permission requests. `waiting.rs` reads the same from a
 /// stored history, by the rule front ends draw requests by.
-fn track(open: &mut HashSet<String>, event: &AgentEvent) {
+fn track(open: &mut HashMap<String, Holder>, event: &AgentEvent) {
     match event {
         AgentEvent::PermissionRequest { request_id, .. } => {
-            open.insert(request_id.clone());
+            open.insert(request_id.clone(), Holder::Unput);
+        }
+        AgentEvent::RequestPut {
+            request_id,
+            to,
+            failed,
+        } => {
+            if let Some(holder) = open.get_mut(request_id) {
+                *holder = Holder::after_put(*to, failed.as_deref());
+            }
         }
         AgentEvent::PermissionAnswered { request_id, .. }
         | AgentEvent::PermissionWithdrawn { request_id } => {
@@ -427,6 +445,10 @@ pub struct Session {
     /// How full, in tokens, Claude Code lets the context get before it compacts by itself
     /// (`compacting.rs`); `None` is Claude Code's own `auto`. Only Claude Code takes it.
     pub compact_window: Option<u64>,
+    /// The architect's session that has what this one waits for, to decide it in the user's
+    /// place (`deciding.rs`); `None` where it is the user's. It says something only while the
+    /// session waits.
+    pub waits_on: Option<i64>,
 }
 
 /// What can be changed about a session after it was created.
@@ -492,7 +514,7 @@ const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model
      setup_prompt IS NOT NULL, pinned, continue_at, background_agents, \
      background_commands + background_actions, \
      highlight, spawned, role, snoozed_until, interactive, status_since, account, \
-     compact_window, \
+     compact_window, waits_on, \
      COALESCE((SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e \
                WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1), \
               CAST(strftime('%s', sessions.created_at) AS INTEGER)) FROM sessions";
@@ -567,7 +589,8 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         compact_window: row
             .get::<_, Option<i64>>(26)?
             .and_then(|tokens| u64::try_from(tokens).ok()),
-        active_at: row.get(27)?,
+        waits_on: row.get(27)?,
+        active_at: row.get(28)?,
     })
 }
 
@@ -1056,6 +1079,7 @@ impl Store {
             )?,
             _ => 0,
         };
+        self.waits_on_after(session_id, event)?;
         Ok(Recorded {
             id,
             at,
@@ -1660,8 +1684,8 @@ impl Core {
         let relations = self.store().relations(session.id)?;
         let reach = self.tool_server.is_some().then_some(&relations);
         let role = session.role.as_deref().and_then(roles::find);
-        let holds = roles::holds_by(&settings, role, &session.agent);
-        let team = roles::section(role, holds, reach);
+        let terms = roles::Terms::by(&settings, role, &session.agent);
+        let team = roles::section(role, terms, reach);
         // A copy of a conversation begun outside Swarmed is told so on every start.
         let taken_in = self.store().latest_event(session.id, "taken_in")?;
         // A group's task is a task here: no conversation is taken into its folder, which is
@@ -1994,7 +2018,8 @@ impl Core {
     /// Lets a pending permission request go ahead. Does nothing if it is no longer pending.
     pub fn session_allow(&self, id: i64, request_id: &str) -> Result<()> {
         let request_id = request_id.to_string();
-        self.decide(id, true, AgentCommand::Allow { request_id })
+        self.decide(id, AgentCommand::Allow { request_id }, None)
+            .map(drop)
     }
 
     /// Answers the questions a pending request puts to the user, each by its text: the
@@ -2010,35 +2035,45 @@ impl Core {
             request_id,
             answers,
         };
-        self.decide(id, true, command)
+        self.decide(id, command, None).map(drop)
     }
 
     /// Refuses a pending permission request; the agent is shown `reason`. Does nothing if it
     /// is no longer pending.
     pub fn session_deny(&self, id: i64, request_id: &str, reason: &str) -> Result<()> {
         let (request_id, reason) = (request_id.to_string(), reason.to_string());
-        self.decide(id, false, AgentCommand::Deny { request_id, reason })
+        self.decide(id, AgentCommand::Deny { request_id, reason }, None)
+            .map(drop)
     }
 
-    /// Records the decision, so every front end sees it at once, then passes it to the agent.
-    fn decide(&self, id: i64, allowed: bool, command: AgentCommand) -> Result<()> {
+    /// Records the decision `command` is, so every front end sees it at once, then passes it
+    /// to the agent: the user's, or with `by` that of the architect the session works for.
+    /// Says whether it counted: not where the request no longer waits.
+    pub(crate) fn decide(
+        &self,
+        id: i64,
+        command: AgentCommand,
+        by: Option<&InPlace<'_>>,
+    ) -> Result<bool> {
         let commands = self
             .live
             .sender(id)
             .map_err(|error| self.or_elsewhere(id, error))?;
-        let (AgentCommand::Allow { request_id }
-        | AgentCommand::Answer { request_id, .. }
-        | AgentCommand::Deny { request_id, .. }) = &command
-        else {
-            return Ok(());
+        let (request_id, allowed) = match &command {
+            AgentCommand::Allow { request_id } | AgentCommand::Answer { request_id, .. } => {
+                (request_id.clone(), true)
+            }
+            AgentCommand::Deny { request_id, .. } => (request_id.clone(), false),
+            _ => return Ok(false),
         };
-        if !self.live.is_open(id, request_id) {
-            return Ok(());
+        let deciding = lock(&self.live.deciding);
+        if !self.live.is_open(id, &request_id) {
+            return Ok(false);
         }
-        let request_id = request_id.clone();
         let answered = AgentEvent::PermissionAnswered {
             request_id: request_id.clone(),
             allowed,
+            by_session: by.map(|by| by.architect.id),
         };
         let plan_approved = allowed && self.is_plan_request(id, &request_id)?;
         // A role that changes no files keeps its session from that once its plan is approved
@@ -2048,11 +2083,12 @@ impl Core {
         // for the supervision its role names, so that the user is not asked about each step;
         // a reviewer held in plan mode, by the user's role defaults or its agent, stays there.
         let kept = if plan_approved {
-            self.approved_kept(id)?
+            self.approved_kept(id, by)?
         } else {
             None
         };
         self.live.note(&self.store, id, answered)?;
+        drop(deciding);
         let (command, handed_on) = match kept {
             Some((reason, then)) => (AgentCommand::Deny { request_id, reason }, then),
             None => (command, None),
@@ -2067,11 +2103,11 @@ impl Core {
         if let Some(supervision) = handed_on {
             self.supervise(id, supervision)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Whether `request_id` is the session's agent presenting its plan.
-    fn is_plan_request(&self, id: i64, request_id: &str) -> Result<bool> {
+    pub(crate) fn is_plan_request(&self, id: i64, request_id: &str) -> Result<bool> {
         // A plan is the only thing asked while it is open, so it is the latest request.
         let latest = self.store().latest_event(id, "permission_request")?;
         Ok(matches!(
@@ -2532,6 +2568,9 @@ pub(crate) struct Origin {
     /// which session's agent wrote it (`peers/tasks.rs`). Kept in memory only, and never shown:
     /// the message recorded is the prompt as written, or Swarmed's own line.
     pub(crate) filled: Option<String>,
+    /// The request of session `from_session` it puts to an architect to decide, if it does
+    /// (`deciding.rs`). Kept in memory only, while it waits.
+    pub(crate) asks: Option<String>,
 }
 
 impl Origin {
@@ -2649,8 +2688,8 @@ pub(crate) fn send_text(
     let message = match role_changed {
         Some((now, previous)) => {
             let now = now.as_deref().and_then(roles::find);
-            let holds = role_holds(store, paths, id, now);
-            let note = roles::note(now, holds, previous.as_deref());
+            let terms = role_terms(store, paths, id, now);
+            let note = roles::note(now, terms, previous.as_deref());
             format!("{message}\n\n{note}")
         }
         None => message,
@@ -2719,26 +2758,29 @@ pub(crate) fn skill_called(
     paths.skill_called(&session.agent, &task.worktree_path, text, &claude)
 }
 
-/// The supervision `role`, the role of session `id` now, holds it in on its agent by the
-/// user's role defaults (`roles::holds`), for what its agent is told of the role. Worked out
-/// once the message is recorded, so it never fails: settings that cannot be read leave the
-/// role's own, and a session that cannot be read counts as on Claude Code, every session's
-/// default agent.
-fn role_holds(
+/// How `role`, the role of session `id` now, works there by the user's settings
+/// (`roles::Terms`), for what its agent is told of the role. Worked out once the message is
+/// recorded, so it never fails: settings that cannot be read leave the supervision the role's
+/// own and every decision the user's, and a session that cannot be read counts as on Claude
+/// Code, every session's default agent.
+fn role_terms(
     store: &Mutex<Store>,
     paths: &Paths,
     id: i64,
     role: Option<&roles::Role>,
-) -> Option<Supervision> {
+) -> roles::Terms {
     if role.is_none_or(|role| role.supervision.is_none()) {
-        return None;
+        return roles::Terms::default();
     }
     let agent = lock(store)
         .session_by_id(id)
         .map_or_else(|_| CLAUDE.to_string(), |session| session.agent);
     Settings::load(&paths.settings()).map_or_else(
-        |_| roles::holds(role, None, &agent),
-        |settings| roles::holds_by(&settings, role, &agent),
+        |_| roles::Terms {
+            holds: roles::holds(role, None, &agent),
+            decides: false,
+        },
+        |settings| roles::Terms::by(&settings, role, &agent),
     )
 }
 
@@ -3012,6 +3054,9 @@ pub(crate) struct Live {
     /// What each session waits on besides its turn: permission requests nobody has decided
     /// yet, and site questions nobody has answered.
     open_requests: Mutex<HashMap<i64, Open>>,
+    /// Held while a permission request is decided: the user and the architect the session
+    /// works for may both answer one, and only the first counts.
+    deciding: Mutex<()>,
     /// Sessions whose agent is to be stopped when its turn ends, to start again with what it
     /// has now, and why.
     restarts: Mutex<HashMap<i64, Restart>>,
@@ -3056,9 +3101,9 @@ pub(crate) struct Live {
     sending: Mutex<HashMap<i64, Vec<Sending>>>,
     /// Who waits for each session's agent to answer a tool call an app asked for.
     pub(crate) apps: apps::AppCalls,
-    /// The calls of Swarmed's `read_session` each session's agent and its sub-agents have
-    /// under way (`peers/reading.rs`).
-    pub(crate) readings: peers::Readings,
+    /// The calls of Swarmed's session tools where it matters whose they are that each session's
+    /// agent and its sub-agents have under way (`peers/own_calls.rs`).
+    pub(crate) own_calls: peers::OwnCalls,
     /// The account's usage as any Claude Code session last heard it.
     pub(crate) usage: UsageHeard,
     /// Which accounts' Claude Code models this process read again by itself, and is reading
@@ -3093,6 +3138,7 @@ impl Default for Live {
             commands: Mutex::default(),
             endings: Mutex::default(),
             open_requests: Mutex::default(),
+            deciding: Mutex::default(),
             restarts: Mutex::default(),
             left_to_user: Mutex::default(),
             queues: Queues::default(),
@@ -3109,7 +3155,7 @@ impl Default for Live {
             remote: Mutex::default(),
             sending: Mutex::default(),
             apps: apps::AppCalls::default(),
-            readings: peers::Readings::default(),
+            own_calls: peers::OwnCalls::default(),
             usage: UsageHeard::default(),
             claude_models: crate::claude_models::Asked::default(),
             checkpoints: checkpoints::Checkpoints::default(),
@@ -3397,9 +3443,33 @@ impl Live {
             .map_err(|_| Error::SessionNotRunning(id))
     }
 
-    fn is_open(&self, id: i64, request_id: &str) -> bool {
+    pub(crate) fn is_open(&self, id: i64, request_id: &str) -> bool {
         let open = lock(&self.open_requests);
         open.get(&id).is_some_and(|open| open.requests(request_id))
+    }
+
+    /// The permission requests of session `id` that wait for a decision here.
+    pub(crate) fn open_in(&self, id: i64) -> Vec<String> {
+        let open = lock(&self.open_requests);
+        let requests = open.get(&id).map(|open| open.requests.keys().cloned());
+        requests.into_iter().flatten().collect()
+    }
+
+    /// Every permission request that waits for a decision here, each with its session and who
+    /// has it.
+    pub(crate) fn all_open(&self) -> Vec<(i64, String, Holder)> {
+        let mut all = Vec::new();
+        for (id, open) in lock(&self.open_requests).iter() {
+            let requests = open.requests.iter();
+            all.extend(requests.map(|(request, has)| (*id, request.clone(), *has)));
+        }
+        all
+    }
+
+    /// Whether something session `id` waits for is the user's to answer already.
+    pub(crate) fn with_the_user(&self, id: i64) -> bool {
+        let open = lock(&self.open_requests);
+        open.get(&id).is_some_and(Open::with_the_user)
     }
 
     /// The session's status after `event`, once what it waits on reflects it ([`Open`]), and
@@ -3489,7 +3559,7 @@ impl Live {
             .map(|session| session.status);
         let (status, settled) = self.status_after(session_id, &event, row);
         self.follow_background(session_id, &event);
-        self.readings.follow(session_id, &event);
+        self.own_calls.follow(session_id, &event);
         let unread = self.unread_after(session_id, &event);
         let stored = if shown_only(&event) {
             Ok(None)
@@ -4554,6 +4624,7 @@ mod tests {
         let answered = |id: &str| AgentEvent::PermissionAnswered {
             request_id: id.into(),
             allowed: true,
+            by_session: None,
         };
         let result = AgentEvent::ToolResult {
             tool_use_id: "t1".into(),
@@ -4732,6 +4803,7 @@ mod tests {
         let decided = AgentEvent::PermissionAnswered {
             request_id: "p".into(),
             allowed: true,
+            by_session: None,
         };
         let failed = AgentEvent::Exited {
             code: Some(1),

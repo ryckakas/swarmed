@@ -37,6 +37,7 @@ mod config;
 mod configure;
 mod continuation;
 mod costs;
+mod deciding;
 mod devices;
 mod dictation;
 mod effort;

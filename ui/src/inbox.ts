@@ -3,6 +3,7 @@
 
 import type { AgentEvent, Project, Session } from "./api/types";
 import { shortAge } from "./cleanup";
+import { standing } from "./deciding";
 import { type KeyHint, keyCaps, writtenHotkey } from "./hotkeys";
 import { questionsOf } from "./questions";
 import { snoozed } from "./snooze";
@@ -24,10 +25,11 @@ export interface InboxItem {
 
 /** Why a session waits for the user, if it does. */
 function kindOf(session: Session): InboxKind | null {
-    if (session.status === "waiting" || session.status === "errored") {
-        return session.status;
+    const stands = standing(session);
+    if (stands === "waiting" || stands === "errored") {
+        return stands;
     }
-    return session.status === "idle" && session.unread ? "unread" : null;
+    return stands === "idle" && session.unread ? "unread" : null;
 }
 
 /**

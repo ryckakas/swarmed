@@ -1797,6 +1797,15 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
             parent,
             previous,
         } => Some(regrouped(*child, *parent, *previous)),
+        AgentEvent::RequestPut { to, failed, .. } => Some(put_to(*to, failed.as_deref())),
+        AgentEvent::PermissionAnswered {
+            allowed,
+            by_session: Some(by),
+            ..
+        } => {
+            let decided = if *allowed { "allowed" } else { "refused" };
+            Some(format!("— {decided} by session {by}, its architect"))
+        }
         AgentEvent::AccountSwitched { to, account } => Some(switched(*to, account.as_deref())),
         AgentEvent::SwitchFailed { to, account } => Some(switch_failed(*to, account)),
         AgentEvent::SwitchedFrom { from, account } => Some(format!(
@@ -1854,6 +1863,15 @@ fn switch_failed(to: Option<i64>, account: &str) -> String {
         |to| {
             format!("switched: the switch{on} did not take, its first turn in session {to} failed")
         },
+    )
+}
+
+/// The line of a request put to the architect's session `to`, or that comes back to the user
+/// for what that one did, `failed`.
+fn put_to(to: i64, failed: Option<&str>) -> String {
+    failed.map_or_else(
+        || format!("— asked session {to}, its architect; you can answer first"),
+        |did| format!("— yours to answer: session {to}, its architect, {did}"),
     )
 }
 

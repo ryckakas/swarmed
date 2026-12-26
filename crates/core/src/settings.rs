@@ -88,6 +88,11 @@ pub struct Settings {
     /// what they do unasked. Left out of what is written while there are none.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub role_defaults: BTreeMap<String, RoleDefault>,
+    /// Whether an architect decides in the user's place what the sessions that work for it
+    /// ask (`deciding.rs`): it approves their plans, allows their steps, answers their
+    /// questions, and lands their work. On unless turned off. Not reachable through
+    /// `configure`, nor the command line: it decides what agents do unasked.
+    pub architect_decides: bool,
     /// Whether the system shows a notification when a session needs the user, finishes or
     /// fails while they look elsewhere. Off, none is shown, whatever `notify` says, as an older
     /// Swarmed on the same data reads it.
@@ -566,6 +571,7 @@ impl Default for Settings {
             default_supervision: Supervision::Auto,
             max_workers: MAX_SPAWNED,
             role_defaults: BTreeMap::new(),
+            architect_decides: true,
             notifications: true,
             notify: BTreeMap::new(),
             notify_sound: DEFAULT_SOUND.to_string(),
@@ -1254,6 +1260,7 @@ mod tests {
                     supervision: Some(Supervision::Plan),
                 },
             )]),
+            architect_decides: false,
             notifications: false,
             notify: BTreeMap::from([
                 ("finished".to_string(), NotifyLevel::Quiet),

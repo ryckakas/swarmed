@@ -32,6 +32,7 @@ mod cloud;
 mod commands;
 mod compacting;
 mod continuation;
+mod deciding;
 mod device_pane;
 mod devices;
 mod devices_ios;

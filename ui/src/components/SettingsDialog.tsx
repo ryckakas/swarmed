@@ -235,6 +235,19 @@ function Sessions({ settings }: { settings: Settings }) {
                 />
             </Row>
             <Row
+                label="Architects decide for you"
+                hint="What the sessions working for an architect would ask you, a plan to approve, a step to allow or a question, goes to the architect instead, and it merges their pull requests. You can still answer first, and are asked when it does not. Off, all of it waits for you. Agents cannot change this."
+            >
+                <input
+                    type="checkbox"
+                    aria-label="Let architects decide for the sessions that work for them"
+                    checked={settings.architect_decides}
+                    onChange={(event) =>
+                        void change(api, { architect_decides: event.target.checked })
+                    }
+                />
+            </Row>
+            <Row
                 label="Tool calls"
                 hint="How what the agent runs shows in a conversation. Permission requests, questions, plans and views always show."
             >

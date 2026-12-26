@@ -6,6 +6,7 @@ import { ProviderMark } from "../components/ProviderMark";
 import { RoleChip } from "../components/Role";
 import { StatusMark, useStatusParts } from "../components/StatusMark";
 import { DRAWN_DEPTH, hangsOff } from "../components/TreeParts";
+import { standing } from "../deciding";
 import { statusPartsSaid } from "../inBackground";
 import { agentName, iconForAgent } from "../providerIcons";
 import { clockTime } from "../rateLimit";
@@ -36,13 +37,13 @@ export function SessionRow(props: Props) {
     const open = useStore((state) => state.open);
     // Asleep, it does not ask to be read, as the counts and the inbox have it.
     const unread = session.unread && !asleep;
-    const said = statusPartsSaid(useStatusParts(session.status, unread, session.background));
+    const said = statusPartsSaid(useStatusParts(standing(session), unread, session.background));
     const parent = depth > 0 ? session.parent : null;
     return (
         <button
             type="button"
             className="phone-row phone-session"
-            data-status={statusKind(session.status, unread)}
+            data-status={statusKind(standing(session), unread)}
             data-nested={depth > 0}
             data-highlight={session.highlight ?? undefined}
             style={{ "--depth": Math.min(depth, DRAWN_DEPTH) } as CSSProperties}
@@ -51,7 +52,7 @@ export function SessionRow(props: Props) {
             {/* The words beside it say the same. */}
             <span className="phone-row-mark" aria-hidden="true">
                 <StatusMark
-                    status={session.status}
+                    status={standing(session)}
                     unread={unread}
                     background={session.background}
                     label={said}
