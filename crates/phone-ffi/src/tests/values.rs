@@ -131,6 +131,24 @@ fn a_case_with_more_to_say_keeps_all_of_it() {
     );
 }
 
+/// What goes on by itself has no call that could note the line.
+#[test]
+fn what_broke_by_itself_names_its_file_alone() {
+    let place = |file: &str| String::from(file);
+    assert_eq!(
+        Standing::from(phone::Standing::Broke),
+        Standing::Broke {
+            place: place("kept.rs")
+        }
+    );
+    assert_eq!(
+        PairError::from(phone::PairError::Broke),
+        PairError::Broke {
+            place: place("pairing.rs")
+        }
+    );
+}
+
 #[test]
 fn what_came_of_a_press_has_errors_of_its_own() {
     let failed = [

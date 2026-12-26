@@ -171,9 +171,11 @@ pub enum PairError {
     TryAgain,
     /// The app itself ended it.
     Stopped,
-    /// The call broke off with a bug. The same code may be tried again, and finds out as above.
+    /// The call or the wait for the yes broke off with a bug. The same code may be tried again, and
+    /// finds out as above.
     Broke {
-        /// The file and the line, such as `pairing.rs:88`.
+        /// The file and the line, such as `pairing.rs:88`. The file alone if it was the wait: that
+        /// goes on by itself, with no call to note the line.
         place: String,
     },
 }
@@ -198,9 +200,11 @@ pub enum Standing {
     },
     /// The app itself has ended it.
     Stopped,
-    /// Finding out broke off with a bug.
+    /// A bug has ended it, or finding out how it stands broke off with one. The app may keep a link
+    /// again.
     Broke {
-        /// The file and the line, such as `kept.rs:88`.
+        /// The file and the line, such as `kept.rs:88`. The file alone if it was the link: that is
+        /// kept up by itself, with no call to note the line.
         place: String,
     },
 }
@@ -363,6 +367,9 @@ impl From<swarmed_phone::PairError> for PairError {
             swarmed_phone::PairError::NotReached(how) => Self::NotReached { how: how.into() },
             swarmed_phone::PairError::TryAgain => Self::TryAgain,
             swarmed_phone::PairError::Stopped => Self::Stopped,
+            swarmed_phone::PairError::Broke => Self::Broke {
+                place: "pairing.rs".into(),
+            },
         }
     }
 }
@@ -378,6 +385,9 @@ impl From<swarmed_phone::Standing> for Standing {
             },
             swarmed_phone::Standing::Over(why) => Self::Over { why: why.into() },
             swarmed_phone::Standing::Stopped => Self::Stopped,
+            swarmed_phone::Standing::Broke => Self::Broke {
+                place: "kept.rs".into(),
+            },
         }
     }
 }

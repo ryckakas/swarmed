@@ -9,9 +9,10 @@
 //!   library, so whatever cannot run is known then, and all the rest begins with it.
 //! - **A call that Kotlin gives up ends here too,** and so does what Kotlin closes or loses.
 //! - **A bug in here breaks one call and never the app.** A panic is caught where it happens and
-//!   comes out as `Broke`, with the file and the line. Its text goes nowhere, since it may hold an
-//!   address. What Kotlin hears as UniFFI's `InternalException` has such a text, so the app shows
-//!   and logs none of those.
+//!   comes out as `Broke`, with the file and the line. A link or a pairing that goes on by itself
+//!   has the file alone, since no call is there to note the line. The text goes nowhere, since it
+//!   may hold an address. What Kotlin hears as UniFFI's `InternalException` has such a text, so the
+//!   app shows and logs none of those.
 //! - **`Debug` and the errors show no key, code, host or address.** The errors have no words for the
 //!   user either: the app has its own for each case.
 
