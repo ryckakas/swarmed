@@ -458,7 +458,10 @@ pub(crate) fn diff(
     (from, to): (&str, &str),
     (folder, path): (Option<&str>, &str),
 ) -> Result<String> {
-    let git = Git::reading(worktree, store)?;
+    let mut git = Git::reading(worktree, store)?;
+    // `only` says which file with git's own words for it, which are not to be taken as written.
+    git.literal = false;
+    let file = changes::only(path);
     let prefixes = folder.map(|folder| {
         [
             format!("--src-prefix=a/{folder}/"),
@@ -476,7 +479,8 @@ pub(crate) fn diff(
         "--no-color",
     ];
     args.extend(prefixes.iter().flatten().map(String::as_str));
-    args.extend([from, to, "--", path]);
+    args.extend([from, to, "--"]);
+    args.extend(file.iter().map(String::as_str));
     git.text(&args)
 }
 

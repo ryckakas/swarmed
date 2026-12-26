@@ -165,6 +165,9 @@ pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
 /// in sees it: by its `.gitignore` files, its `info/exclude` and the user's own excludes. A
 /// file git tracks is not ignored, and nothing is in a folder in no repository.
 ///
+/// `name` may be a path below `dir`, of which nothing need be there any more: git goes by the
+/// words of the path. Beyond a link, or in a submodule, it does not say, which is an error.
+///
 /// `check-ignore` takes no `--literal-pathspecs`, and matches a `*` or `?` in a name as the
 /// character it is anyway. The name is asked as `./<name>`, so that one that starts with `:` is
 /// not read as pathspec magic.
@@ -1022,6 +1025,23 @@ mod tests {
         // What git cannot answer is an error: a folder that is not there.
         let gone = check_ignore(&repo.join("gone"), "x").await;
         assert!(matches!(gone, Err(Error::Git { .. })), "{gone:?}");
+    }
+
+    #[tokio::test]
+    async fn whether_a_path_that_is_gone_is_ignored_is_asked_from_above_it() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let repo = dir.path();
+        run(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(repo.join(".gitignore"), ".env\nbuild/\n").expect("test setup");
+
+        // Nothing of these is on the disk, nor their folders.
+        let asked = ["config/.env", "build/out/a.txt", "config/a.txt"];
+        let ignored = ignored_of(repo, &asked).await;
+        assert_eq!(ignored, ["config/.env", "build/out/a.txt"]);
+        // Beyond a link git does not say, ignored or not.
+        std::os::unix::fs::symlink(repo, repo.join("link")).expect("links");
+        let beyond = check_ignore(repo, "link/a.txt").await;
+        assert!(matches!(beyond, Err(Error::Git { .. })), "{beyond:?}");
     }
 
     #[tokio::test]

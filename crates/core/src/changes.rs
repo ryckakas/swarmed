@@ -1,4 +1,10 @@
 //! What a task has changed: the files that differ from where its branch started, and their diffs.
+//!
+//! With a diff, a task's or one turn's (`checkpoints.rs`), comes whether git ignores its file
+//! now. A file ignored all along is in no diff, but two can hold the lines of one ignored since:
+//! a turn's from before it was, and the whole task's, of a file the base tracked and the branch
+//! stopped tracking. A comment on such a line goes to the agent without the line's text, as one
+//! on a line of an ignored file in the Files tab does (`files.rs`).
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -45,6 +51,28 @@ pub struct FileDiff {
     pub text: String,
     /// Whether the diff was too long and its end is missing.
     pub truncated: bool,
+    /// Whether git ignores the file now, or cannot say: a comment on one of its lines goes to
+    /// the agent without the line's text, as for [`TaskFile::ignored`](crate::TaskFile::ignored).
+    /// A diff can hold such a file's lines where git did not ignore it at the time: when a turn
+    /// ran, or where the branch started, which tracked it.
+    pub ignored: bool,
+}
+
+impl FileDiff {
+    /// `text`, the diff of the file at `path` in `worktree`, as a front end gets it.
+    ///
+    /// Git is asked in the worktree's own folder, not the file's: a diff may be of a file whose
+    /// folder is gone. What it cannot say, such as of a path beyond a link, counts as ignored,
+    /// so that the lines' text stays out.
+    pub(crate) async fn of(worktree: &Path, path: &str, text: String) -> Self {
+        let (text, truncated) = cut(text);
+        let ignored = git::check_ignore(worktree, path).await.unwrap_or(true);
+        Self {
+            text,
+            truncated,
+            ignored,
+        }
+    }
 }
 
 impl Core {
@@ -91,9 +119,10 @@ impl Core {
                 "diff",
                 "--no-renames",
             ];
-            git::git(worktree, &[&args[..], &[&base, "--", path]].concat()).await?
+            let [file, but] = only(path);
+            git::git(worktree, &[&args[..], &[&base, "--", &file, &but]].concat()).await?
         };
-        Ok(cut(text))
+        Ok(FileDiff::of(worktree, path, text).await)
     }
 }
 
@@ -112,6 +141,19 @@ pub(crate) fn file_change(
 pub(crate) fn stays_inside(path: &str) -> bool {
     let mut components = Path::new(path).components();
     !path.is_empty() && components.all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// The file at `path`, and nothing else, as git is told which of a diff's files to show.
+///
+/// The first of the two takes the path as it is written: as a pattern, `[id].txt` would bring
+/// `i.txt` too. The second looks superfluous and is not: a path stands for everything under it as
+/// well. Where a file took the place of a folder of its name, its diff would bring the lines of the
+/// folder's files, those of a `.env` git ignores among them, as if they were its own.
+pub(crate) fn only(path: &str) -> [String; 2] {
+    [
+        format!(":(literal){path}"),
+        format!(":(exclude,literal){path}/"),
+    ]
 }
 
 /// The commit the task's branch started from. If the base is gone, only uncommitted work shows.
@@ -201,13 +243,10 @@ fn new_file_diff(path: &str, file: &Path) -> String {
     format!("{header}@@ -0,0 +1,{} @@\n{body}", lines.len())
 }
 
-/// Cuts an overlong diff at a line end.
-pub(crate) fn cut(text: String) -> FileDiff {
+/// Cuts an overlong diff, or a file's text, at a line end, and says whether it did.
+pub(crate) fn cut(text: String) -> (String, bool) {
     if text.len() <= MAX_DIFF_BYTES {
-        return FileDiff {
-            text,
-            truncated: false,
-        };
+        return (text, false);
     }
     let mut end = MAX_DIFF_BYTES;
     while !text.is_char_boundary(end) {
@@ -215,10 +254,7 @@ pub(crate) fn cut(text: String) -> FileDiff {
     }
     let kept = &text[..end];
     let whole_lines = kept.rfind('\n').map_or(kept, |at| &kept[..=at]);
-    FileDiff {
-        text: whole_lines.to_string(),
-        truncated: true,
-    }
+    (whole_lines.to_string(), true)
 }
 
 #[cfg(test)]
@@ -284,10 +320,11 @@ mod tests {
     fn an_overlong_diff_is_cut_at_a_line_end() {
         let line = "+é line\n";
         let long = line.repeat(MAX_DIFF_BYTES / line.len() + 10);
-        let diff = cut(long);
-        assert!(diff.truncated);
-        assert!(diff.text.len() <= MAX_DIFF_BYTES);
-        assert!(diff.text.ends_with(line));
-        assert!(!cut("short\n".to_string()).truncated);
+        let (text, truncated) = cut(long);
+        assert!(truncated);
+        assert!(text.len() <= MAX_DIFF_BYTES);
+        assert!(text.ends_with(line));
+        let short = "short\n".to_string();
+        assert_eq!(cut(short.clone()), (short, false));
     }
 }

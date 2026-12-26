@@ -6,7 +6,7 @@ use std::path::Path;
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    AuthorRun, CHATS, ChangeKind, Core, Error, FileChange, FileVersion, LineAuthor,
+    AuthorRun, CHATS, ChangeKind, Core, Error, FileChange, FileDiff, FileVersion, LineAuthor,
     MAX_UNTRACKED_BYTES, NewTaskOptions, RemoveOptions, Session, SessionOptions, Task, TurnRef,
     VersionSide, hooks,
 };
@@ -368,6 +368,168 @@ async fn a_blank_line_of_context_keeps_its_space_whatever_git_is_told() {
     let authors = core.task_line_authors("demo", "one", "notes.txt").await;
     let by = by_turns(&[(session.id, 0)]);
     assert_eq!(authors.expect("reads").runs, [run(3, 3, by)]);
+}
+
+/// The lines `diff` takes away and adds, below where its first file's begin, and whether git
+/// ignores its file. A second file's header would be among the lines.
+fn changed_lines(diff: &FileDiff) -> (Vec<String>, bool) {
+    let lines = diff.text.lines().skip_while(|line| !line.starts_with("@@"));
+    let changed = lines.filter(|line| line.starts_with(['-', '+']));
+    (changed.map(String::from).collect(), diff.ignored)
+}
+
+/// What the diff of `path` says for the whole task and for the first turn of session `id`, which
+/// must be the same.
+async fn both_diffs(core: &Core, id: i64, path: &str) -> (Vec<String>, bool) {
+    let whole = core.task_diff("demo", "one", path).await.expect("reads");
+    let of_turn = core.session_turn_diff(id, 0, path).await.expect("reads");
+    let said = changed_lines(&whole);
+    assert_eq!(said, changed_lines(&of_turn), "{path}");
+    said
+}
+
+#[tokio::test]
+async fn a_diff_holds_the_one_file_named_for_the_whole_task_and_for_a_turn() {
+    let fx = fixture();
+    // As a pattern the first would match the second, and `:` and `)` mean something to git.
+    let files = ["[id].txt", "i.txt", ":colon.txt", "a)b.txt", "src/a.txt"];
+    for folder in ["src", "conf"] {
+        std::fs::create_dir(fx.repo.join(folder)).expect("test setup");
+    }
+    for file in files.iter().chain(&["conf/.env"]) {
+        std::fs::write(fx.repo.join(file), format!("old {file}\n")).expect("test setup");
+    }
+    git(&fx.repo, &["add", "."]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "files"]);
+    let core = core_with_project(&fx).await;
+    let worktree = task(&core).await.worktree_path;
+    let mut bus = core.subscribe();
+    let session = started(&core, "demo", "one");
+
+    core.session_send(session.id, "slow").expect("sends");
+    while !matches!(next(&mut bus).await.event, AgentEvent::Text { .. }) {}
+    for file in files {
+        std::fs::write(worktree.join(file), format!("new {file}\n")).expect("writes");
+    }
+    // A folder with a file in it that git ignores now gives way to a file of its name.
+    std::fs::write(worktree.join(".gitignore"), ".env\n").expect("writes");
+    std::fs::remove_dir_all(worktree.join("conf")).expect("removes");
+    std::fs::write(worktree.join("conf"), "new conf\n").expect("writes");
+    git(&worktree, &["add", "--all"]);
+    core.session_interrupt(session.id).expect("stops");
+    turn_end(&mut bus, session.id).await;
+
+    for file in files {
+        let lines = vec![format!("-old {file}"), format!("+new {file}")];
+        let said = both_diffs(&core, session.id, file).await;
+        assert_eq!(said, (lines, false), "{file}");
+    }
+    let took_its_place = both_diffs(&core, session.id, "conf").await;
+    assert_eq!(took_its_place, (vec!["+new conf".to_string()], false));
+    // The file that went with the folder has a diff of its own, which says git ignores it.
+    let went = both_diffs(&core, session.id, "conf/.env").await;
+    assert_eq!(went, (vec!["-old conf/.env".to_string()], true));
+    // A folder is no file, and brings none of those in it.
+    for folder in ["src", "src/", "src/."] {
+        let said = both_diffs(&core, session.id, folder).await;
+        assert_eq!(said, (vec![], false), "{folder}");
+    }
+    // Who wrote a line is told of the lines the diff shows.
+    for file in ["[id].txt", "conf"] {
+        let authors = core.task_line_authors("demo", "one", file).await;
+        let by = by_turns(&[(session.id, 0)]);
+        assert_eq!(authors.expect("reads").runs, [run(1, 1, by)], "{file}");
+    }
+}
+
+#[tokio::test]
+async fn a_turns_diff_says_whether_git_ignores_its_file_now() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let task = task(&core).await;
+    let worktree = &task.worktree_path;
+    let mut bus = core.subscribe();
+    let session = started(&core, "demo", "one");
+    std::fs::create_dir(worktree.join("config")).expect("mkdir");
+    for text in [
+        "write: .env = NAME=made-up",
+        "write: config/local.env = NAME=made-up",
+        "write: README.md = changed",
+        "write: [id].txt = brackets",
+    ] {
+        say(&core, &mut bus, session.id, text).await;
+    }
+    let ignored = async |message, path| {
+        let diff = core.session_turn_diff(session.id, message, path).await;
+        let diff = diff.expect("reads");
+        assert!(diff.text.contains("\n+"), "{path}: {}", diff.text);
+        diff.ignored
+    };
+    let files = [
+        (0, ".env"),
+        (1, "config/local.env"),
+        (2, "README.md"),
+        (3, "[id].txt"),
+    ];
+    for (message, path) in files {
+        assert!(!ignored(message, path).await, "{path}");
+    }
+
+    // Ignored only after those turns, and one of them gone with its folder: their diffs still
+    // hold the lines, and say that git ignores the file.
+    std::fs::write(worktree.join(".gitignore"), ".env\nconfig/\n").expect("writes");
+    std::fs::remove_dir_all(worktree.join("config")).expect("removes");
+    for ((message, path), now) in files.into_iter().zip([true, true, false, false]) {
+        assert_eq!(ignored(message, path).await, now, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_turns_diff_shows_a_link_out_by_where_it_points_and_nothing_beyond_it() {
+    let fx = fixture();
+    std::fs::create_dir(fx.repo.join("docs")).expect("test setup");
+    std::fs::write(fx.repo.join("docs/guide.txt"), "ours\n").expect("test setup");
+    git(&fx.repo, &["add", "docs"]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "docs"]);
+    let outside = fx.repo.with_file_name("outside");
+    std::fs::create_dir(&outside).expect("test setup");
+    std::fs::write(outside.join("guide.txt"), "theirs\n").expect("test setup");
+    let core = core_with_project(&fx).await;
+    let task = task(&core).await;
+    let mut bus = core.subscribe();
+    let session = started(&core, "demo", "one");
+    say(&core, &mut bus, session.id, "write: notes.txt = first").await;
+
+    // Under way, the turn is compared with the worktree as it is now, and once ended with what
+    // was kept of it then.
+    core.session_send(session.id, "slow").expect("sends");
+    while !matches!(next(&mut bus).await.event, AgentEvent::Text { .. }) {}
+    std::fs::remove_dir_all(task.worktree_path.join("docs")).expect("removes");
+    for link in ["docs", "elsewhere"] {
+        std::os::unix::fs::symlink(&outside, task.worktree_path.join(link)).expect("links");
+    }
+    nothing_of_the_file_outside(&core, session.id, &outside).await;
+    core.session_interrupt(session.id).expect("stops");
+    turn_end(&mut bus, session.id).await;
+    nothing_of_the_file_outside(&core, session.id, &outside).await;
+}
+
+/// Holds the second turn of session `id`, which made links to `outside`, to showing them by
+/// where they point.
+async fn nothing_of_the_file_outside(core: &Core, id: i64, outside: &Path) {
+    let target = format!("+{}\n", outside.display());
+    for (path, line, ignored) in [
+        ("docs", target.as_str(), false),
+        ("elsewhere", target.as_str(), false),
+        // Beyond a link git cannot say whether it ignores a file, which counts as ignored.
+        ("docs/guide.txt", "-ours\n", true),
+        ("elsewhere/guide.txt", "", true),
+    ] {
+        let diff = core.session_turn_diff(id, 1, path).await.expect("reads");
+        assert!(diff.text.contains(line), "{path}: {}", diff.text);
+        assert!(!diff.text.contains("theirs"), "{path}: {}", diff.text);
+        assert_eq!(diff.ignored, ignored, "{path}");
+    }
 }
 
 #[tokio::test]

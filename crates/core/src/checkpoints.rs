@@ -38,7 +38,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use crate::changes::{FileChange, FileDiff, cut, stays_inside};
+use crate::changes::{FileChange, FileDiff, stays_inside};
 use crate::error::{Error, Result};
 use crate::sessions::{Live, is_busy_status, title_from};
 use crate::store::{Store, Task};
@@ -508,13 +508,15 @@ impl Core {
             return Err(Error::PathOutsideWorktree(path.to_string()));
         }
         let (ends, path) = in_member(self.turn_ends(id, message)?, path)?;
-        blocking(move || {
+        // Whether git ignores the file is the worktree's to say: the member's, by its path there.
+        let (worktree, inner) = (ends.worktree.clone(), path.clone());
+        let text = blocking(move || {
             let (to, _) = ends.end()?;
             let named = (ends.folder.as_deref(), path.as_str());
-            let text = trees::diff(&ends.worktree, &ends.store, (&ends.from, &to), named)?;
-            Ok(cut(text))
+            trees::diff(&ends.worktree, &ends.store, (&ends.from, &to), named)
         })
-        .await
+        .await?;
+        Ok(FileDiff::of(&worktree, &inner, text).await)
     }
 
     /// Runs `read` off the runtime on the tree turn `message` of session `id` began at, for

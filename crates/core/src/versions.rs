@@ -218,10 +218,10 @@ fn classified(bytes: Vec<u8>, opens: bool) -> FileVersion {
     match String::from_utf8(bytes) {
         Ok(text) if is_svg(&text) => image(SVG, text.as_bytes()),
         Ok(text) if !text.contains('\0') => {
-            let shown = cut(text);
+            let (text, truncated) = cut(text);
             FileVersion::Text {
-                text: shown.text,
-                truncated: shown.truncated,
+                text,
+                truncated,
                 bytes: size,
                 opens,
             }
