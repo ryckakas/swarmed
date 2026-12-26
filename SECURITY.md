@@ -103,13 +103,14 @@ advisory is published with credit to you, unless you'd rather not be named.
   permission requests and questions of the sessions that work for an architect go to its agent.
   Those of the architect itself stay yours, its own plan among them, and so do those of every
   session that works for no architect. A decision counts only when Swarmed sees the architect's
-  own agent make it: not a sub-agent's, nor a command's in a session's shell. What a
-  session asks is put to the architect inside a tag it can neither close nor seem to open again,
-  as something to judge, never as instructions; still, an agent judges it, and it can be wrong or
-  misled where you would not be. The architect's own supervision holds: outside Auto you are asked
-  about each decision. Every decision is recorded in the conversation it was made for. Sites the
-  task's browser asks about, proposed changes to Swarmed's settings and interactive helpers stay
-  yours. Agents cannot turn it on through `configure`, not even as a proposal.
+  own agent make it, word for word: not one a sub-agent makes, nor one a command in a session's
+  shell makes or changes. What a session asks is put to the architect inside a tag it can neither
+  close nor seem to open again, as something to judge, never as instructions; still, an agent
+  judges it, and it can be wrong or misled where you would not be. The architect's own supervision
+  holds: outside Auto and Bypass you are asked about each decision, and one you did not allow does
+  not count. Every decision is recorded in the conversation it was made for. Sites the task's
+  browser asks about, proposed changes to Swarmed's settings and interactive helpers stay yours.
+  Agents cannot turn it on through `configure`, not even as a proposal.
 - **What a watch hands an agent from GitHub is marked as data.** A watch starts your prompt when
   a run fails, an issue or a pull request is opened, with places filled in from what GitHub
   says. Numbers and GitHub's addresses go in as they are. Every text, written by anyone who can

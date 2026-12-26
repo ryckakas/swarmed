@@ -65,8 +65,11 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   whom a session waits on is `Session::waits_on`. What counts, lists or notifies of a session that
   needs the user goes by it (`standing` in `deciding.ts` for the window), never by the status
   alone; whether a turn is under way goes by the status. A decision in the user's place counts
-  only when the architect's own agent is seen making the call (`peers/own_calls.rs`). A new kind
-  of request stays the user's unless it is a permission request.
+  only when the architect's own agent is seen making the call with all that the decision says,
+  and outside Auto and Bypass only once the user allowed that call (`peers/own_calls.rs`). What
+  changes who decides publishes `TreeChanged` or `ConfigChanged`, by which open requests go to
+  whoever decides them now. A new kind of request stays the user's unless it is a permission
+  request.
 - **Agents keep to the task's branch.** Every agent is told it already works in an isolated
   worktree, to make no other branch, worktree or clone, and to start a task for work that needs
   one (`publish::worktree_instructions`). `docs/coding-agents.md` has to agree.

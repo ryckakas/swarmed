@@ -6,8 +6,8 @@
 //! The tool server tells the core only which session called. A call made in a session's name
 //! by a sub-agent of its agent, or by a script or a command in any session's shell, comes the
 //! same way. Messages handed to one of those would be gone from the queue without the agent
-//! having seen them, and a decision taken from one would let a session's shell allow what that
-//! session was asked about. What the core does see is the agent's own tool calls, as its events: a
+//! having seen them, and a decision taken from one would let a session's shell allow what
+//! another session asks. What the core does see is the agent's own tool calls, as its events: a
 //! sub-agent's come marked as that sub-agent's ([`AgentEvent::Sub`]: Claude Code names the call
 //! that started it on each of its messages, and ACP agents' are filed under that call in
 //! `agent/acp/children.rs`), and a script or a command shows as a call of the shell, never of
@@ -17,6 +17,14 @@
 //! counts. One call of the agent's accounts for one. A read that cannot be accounted for so gets
 //! what it got before, the conversation alone, the messages waiting for the turn's end; a
 //! decision is refused.
+//!
+//! A decision is the same thing only where all of it is: the request, what was decided and what
+//! was said along with it (`deciding::said`). Known by its request alone, the agent's call to
+//! refuse something could be taken up by a script that allows it. And the agent reports a call
+//! before it asks the user about it, so one the user is still asked about accounts for nothing
+//! yet: a script must not be quicker than their answer. Where the architect's supervision has
+//! the user asked about each decision (`roles::decides_unasked`), one accounts for something
+//! only once they allowed it, as the agent's own requests show.
 //!
 //! A call is known by what the agent says, never by which agent it is: a tool named after the
 //! server and the tool, `mcp__swarmed__read_session` as Claude Code says or
@@ -39,7 +47,7 @@ use serde_json::Value;
 
 use crate::agent::AgentEvent;
 use crate::toolserver::{SEND_MESSAGE, SERVER_NAME};
-use crate::{Core, lock};
+use crate::{Core, deciding, lock};
 
 use super::READ_SESSION;
 
@@ -57,7 +65,7 @@ const SEPARATORS: [char; 6] = ['_', '.', '/', ':', '-', ' '];
 /// as their events show them.
 #[derive(Debug, Default)]
 pub(crate) struct OwnCalls {
-    calls: Mutex<HashMap<i64, Vec<Call>>>,
+    sessions: Mutex<HashMap<i64, UnderWay>>,
 }
 
 /// What a call of one of Swarmed's session tools is for, where it matters whose it is.
@@ -65,13 +73,21 @@ pub(crate) struct OwnCalls {
 pub(crate) enum Called {
     /// `read_session` on this session.
     Read(i64),
-    /// `send_message` to `session` that decides its request `request` (`deciding.rs`).
+    /// `send_message` to `session` that decides a request of its (`deciding.rs`).
     Decide {
         /// The session whose request it is.
         session: i64,
-        /// The request's id.
-        request: String,
+        /// All the call says of the request (`deciding::said`).
+        said: Value,
     },
+}
+
+/// What one session's agent and its sub-agents have under way.
+#[derive(Debug, Default)]
+struct UnderWay {
+    calls: Vec<Call>,
+    /// What the user was asked about decisions among the calls.
+    asks: Vec<Ask>,
 }
 
 /// One such call under way.
@@ -87,6 +103,17 @@ struct Call {
     used: bool,
 }
 
+/// A decision the user is or was asked about before the call that makes it runs.
+#[derive(Debug)]
+struct Ask {
+    /// The permission request's id, which its answer names.
+    request: String,
+    /// The call it is about. A request does not name the call, only what it is for.
+    called: Called,
+    /// Whether the user allowed it; until then they are still asked.
+    allowed: bool,
+}
+
 /// What a call on the socket is, as far as the events show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Claim {
@@ -99,50 +126,106 @@ enum Claim {
 }
 
 impl OwnCalls {
-    /// Follows an event of session `id`'s agent: a call that matters starts, or a result ends
-    /// one. A turn's end ends the agent's own calls; a sub-agent can work on in the
-    /// background, so its calls end with their results, or with the agent.
+    /// Follows an event of session `id`'s agent, or of a sub-agent of its.
     pub(crate) fn follow(&self, id: i64, event: &AgentEvent) {
         let (sub, event) = match event {
             AgentEvent::Sub { event, .. } => (true, &**event),
             event => (false, event),
         };
-        let mut calls = lock(&self.calls);
-        match event {
-            AgentEvent::ToolUse {
-                id: call,
-                name,
-                input,
-            } => start(&mut calls, id, Call::of(call, name, input, sub)),
-            AgentEvent::ToolResult { tool_use_id, .. } => {
-                end(&mut calls, id, |call| call.is(tool_use_id, sub));
-            }
-            AgentEvent::TurnDone { .. } if !sub => end(&mut calls, id, |call| !call.sub),
-            AgentEvent::Exited { .. } => drop(calls.remove(&id)),
-            _ => {}
+        let mut sessions = lock(&self.sessions);
+        let open = sessions.entry(id).or_default();
+        open.follow(event, sub);
+        if open.calls.is_empty() && open.asks.is_empty() {
+            sessions.remove(&id);
         }
     }
 
     /// What a call for `called`, made in session `id`'s name, is: see [`Claim`]. One the
     /// agent's own call accounts for uses that call up, and so does one that cannot be told
-    /// from a sub-agent's, so that nothing else rides on it.
-    fn claim(&self, id: i64, called: &Called) -> Claim {
-        let mut calls = lock(&self.calls);
-        let mut none = Vec::new();
-        let open = calls.get_mut(&id).unwrap_or(&mut none);
-        let shared = open.iter().any(|call| call.sub && call.called == *called);
-        let own = open
+    /// from a sub-agent's, so that nothing else rides on it. With `allowed_first`, a call the
+    /// user has not allowed accounts for nothing.
+    fn claim(&self, id: i64, called: &Called, allowed_first: bool) -> Claim {
+        let mut sessions = lock(&self.sessions);
+        let open = sessions.get_mut(&id);
+        open.map_or(Claim::Unseen, |open| open.claim(called, allowed_first))
+    }
+}
+
+impl UnderWay {
+    /// Follows an event of the session's agent, or of a sub-agent if `sub`: a call that matters
+    /// starts, a result ends one, or the user is asked about one or answers. A turn's end ends
+    /// the agent's own calls; a sub-agent can work on in the background, so its calls end with
+    /// their results, or with the agent.
+    fn follow(&mut self, event: &AgentEvent, sub: bool) {
+        match event {
+            AgentEvent::ToolUse { id, name, input } => {
+                self.calls.extend(Call::of(id, name, input, sub));
+            }
+            AgentEvent::ToolResult { tool_use_id, .. } => {
+                self.calls.retain(|call| !call.is(tool_use_id, sub));
+            }
+            AgentEvent::PermissionRequest {
+                request_id,
+                tool_name,
+                input,
+                ..
+            } => self.asks.extend(Ask::of(request_id, tool_name, input)),
+            AgentEvent::PermissionAnswered {
+                request_id,
+                allowed,
+                ..
+            } => self.answered(request_id, *allowed),
+            AgentEvent::PermissionWithdrawn { request_id } => self.answered(request_id, false),
+            AgentEvent::TurnDone { .. } if !sub => {
+                self.calls.retain(|call| call.sub);
+                self.asks.clear();
+            }
+            AgentEvent::Exited { .. } => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    /// Notes what became of asking the user about request `request`.
+    fn answered(&mut self, request: &str, allowed: bool) {
+        self.asks.retain(|ask| allowed || ask.request != request);
+        let asked = self.asks.iter_mut().find(|ask| ask.request == request);
+        if let Some(ask) = asked {
+            ask.allowed = true;
+        }
+    }
+
+    /// What a call for `called` is, as [`OwnCalls::claim`] says.
+    fn claim(&mut self, called: &Called, allowed_first: bool) -> Claim {
+        let shared = self
+            .calls
+            .iter()
+            .any(|call| call.sub && call.called == *called);
+        if !shared && !self.may_run(called, allowed_first) {
+            return Claim::Unseen;
+        }
+        let own = self
+            .calls
             .iter_mut()
             .find(|call| !call.sub && !call.used && call.called == *called);
         let found = own.is_some();
         if let Some(own) = own {
             own.used = true;
+            let allowed = self.asks.iter().position(|ask| ask.called == *called);
+            allowed.map(|at| self.asks.remove(at));
         }
         match (shared, found) {
             (true, _) => Claim::Shared,
             (false, true) => Claim::Own,
             (false, false) => Claim::Unseen,
         }
+    }
+
+    /// Whether a call for `called` can be running by now: not while the user is asked about
+    /// one, and with `allowed_first` only once they allowed one.
+    fn may_run(&self, called: &Called, allowed_first: bool) -> bool {
+        let mut asked = self.asks.iter().filter(|ask| ask.called == *called);
+        let allowed = asked.clone().next().is_some() || !allowed_first;
+        allowed && asked.all(|ask| ask.allowed)
     }
 }
 
@@ -164,17 +247,15 @@ impl Call {
     }
 }
 
-/// Notes a call session `id`'s agent or a sub-agent started, if it is one that matters.
-fn start(calls: &mut HashMap<i64, Vec<Call>>, id: i64, call: Option<Call>) {
-    if let Some(call) = call {
-        calls.entry(id).or_default().push(call);
-    }
-}
-
-/// Forgets the calls of session `id` that `ended` says are over.
-fn end(calls: &mut HashMap<i64, Vec<Call>>, id: i64, ended: impl Fn(&Call) -> bool) {
-    if let Some(open) = calls.get_mut(&id) {
-        open.retain(|call| !ended(call));
+impl Ask {
+    /// Request `request` for the use of tool `name` with `input`, if that is a decision.
+    fn of(request: &str, name: &str, input: &Value) -> Option<Self> {
+        let called = Called::of(name, input);
+        Some(Self {
+            request: request.to_string(),
+            called: called.filter(|called| matches!(called, Called::Decide { .. }))?,
+            allowed: false,
+        })
     }
 }
 
@@ -184,10 +265,14 @@ impl Called {
         if let Some(read) = arguments(READ_SESSION, name, input) {
             return Some(Self::Read(read.get("session_id")?.as_i64()?));
         }
-        let sent = arguments(SEND_MESSAGE, name, input)?;
+        Self::decision(arguments(SEND_MESSAGE, name, input)?)
+    }
+
+    /// The decision a call of `send_message` with `arguments` makes, if it makes one.
+    pub(crate) fn decision(arguments: &Value) -> Option<Self> {
         Some(Self::Decide {
-            session: sent.get("session_id")?.as_i64()?,
-            request: sent.get("request")?.as_str()?.to_string(),
+            session: arguments.get("session_id")?.as_i64()?,
+            said: deciding::said(arguments)?,
         })
     }
 }
@@ -213,8 +298,9 @@ fn arguments<'a>(tool: &str, name: &str, input: &'a Value) -> Option<&'a Value> 
 }
 
 /// Whether a tool's name is Swarmed's server's name and `tool`, with something such as `__` or
-/// `.` between them and perhaps a prefix before: `mcp__swarmed__read_session`,
-/// `mcp.swarmed.read_session`, `swarmed_read_session`.
+/// `.` between them and perhaps `mcp` before: `mcp__swarmed__read_session`,
+/// `mcp.swarmed.read_session`, `swarmed_read_session`. Anything else before them is another
+/// server's name, one that only ends as Swarmed's does.
 fn names(tool: &str, name: &str) -> bool {
     let Some(before) = name.strip_suffix(tool) else {
         return false;
@@ -223,9 +309,14 @@ fn names(tool: &str, name: &str) -> bool {
         return false;
     }
     let server = before.trim_end_matches(SEPARATORS);
-    server
-        .strip_suffix(SERVER_NAME)
-        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with(SEPARATORS))
+    let Some(prefix) = server.strip_suffix(SERVER_NAME) else {
+        return false;
+    };
+    let of_mcp = prefix.strip_prefix("mcp").filter(|rest| !rest.is_empty());
+    of_mcp
+        .unwrap_or(prefix)
+        .trim_start_matches(SEPARATORS)
+        .is_empty()
 }
 
 impl Core {
@@ -234,15 +325,21 @@ impl Core {
     /// call, or a script's, would come the same way; the agent's events tell them apart (this
     /// module's doc says how). Accounted for by the agent's own call for the same, under way
     /// and not yet used, it is; while a sub-agent's is under way, or no event accounts for it
-    /// within [`SEEN_WITHIN`], it is not. Not for an agent that runs elsewhere, or no longer
-    /// runs, which tells this process of no calls.
-    pub(crate) async fn called_by_own_agent(&self, from: i64, called: &Called) -> bool {
+    /// within [`SEEN_WITHIN`], it is not. With `allowed_first`, nor is one the user did not
+    /// allow before. Not for an agent that runs elsewhere, or no longer runs, which tells this
+    /// process of no calls.
+    pub(crate) async fn called_by_own_agent(
+        &self,
+        from: i64,
+        called: &Called,
+        allowed_first: bool,
+    ) -> bool {
         if !self.live.is_running(from) {
             return false;
         }
         let until = tokio::time::Instant::now() + SEEN_WITHIN;
         loop {
-            match self.live.own_calls.claim(from, called) {
+            match self.live.own_calls.claim(from, called, allowed_first) {
                 Claim::Own => return true,
                 Claim::Shared => return false,
                 Claim::Unseen if tokio::time::Instant::now() >= until => return false,
@@ -283,6 +380,16 @@ mod tests {
         }
     }
 
+    fn turn_done() -> AgentEvent {
+        AgentEvent::TurnDone {
+            is_error: false,
+            result: None,
+            cost_usd: None,
+            duration_ms: None,
+            tokens: None,
+        }
+    }
+
     #[test]
     fn a_call_of_read_session_is_known_as_each_agent_names_it() {
         let read = json!({ "session_id": 7 });
@@ -297,6 +404,8 @@ mod tests {
         assert_eq!(reads("Read another session", &codex), Some(7));
         // Another server's tool, another of Swarmed's, or no session named: none.
         assert_eq!(reads("mcp__notswarmed__read_session", &read), None);
+        assert_eq!(reads("mcp__x_swarmed__read_session", &read), None);
+        assert_eq!(reads("mcpswarmed__read_session", &read), None);
         assert_eq!(reads("mcp__other__read_session", &read), None);
         assert_eq!(reads("mcp__swarmed__list_sessions", &read), None);
         assert_eq!(reads("read_session", &read), None);
@@ -305,59 +414,123 @@ mod tests {
         assert_eq!(reads("mcp.other.read_session", &elsewhere), None);
     }
 
+    /// The call of `send_message` to session 7 that decides as `said` says, and what it is for.
+    fn decision(said: Value) -> (AgentEvent, Called) {
+        let mut input = said;
+        input["session_id"] = json!(7);
+        let called = Called::decision(&input).expect("decides");
+        (call("a", "mcp__swarmed__send_message", input), called)
+    }
+
     #[test]
-    fn a_message_that_decides_is_known_by_its_request_and_any_other_does_not_matter() {
+    fn a_message_that_decides_is_known_and_any_other_does_not_matter() {
         let decides = json!({ "session_id": 7, "request": "r1", "decision": "allow" });
-        let one = Called::Decide {
+        let called = Some(Called::Decide {
             session: 7,
-            request: "r1".to_string(),
-        };
-        let called = Some(one.clone());
+            said: json!({ "request": "r1", "decision": "allow" }),
+        });
         assert_eq!(Called::of("mcp__swarmed__send_message", &decides), called);
         let codex = json!({ "server": "swarmed", "tool": "send_message", "arguments": decides });
         assert_eq!(Called::of("Send a message", &codex), called);
         let plain = json!({ "session_id": 7, "text": "hello" });
         assert_eq!(Called::of("mcp__swarmed__send_message", &plain), None);
         assert_eq!(Called::of("mcp__other__send_message", &decides), None);
-        // The agent's call on one request accounts for no other's.
+        assert_eq!(Called::of("mcp__my_swarmed__send_message", &decides), None);
+    }
+
+    #[test]
+    fn a_decision_is_accounted_for_only_by_a_call_that_says_all_of_the_same() {
         let calls = OwnCalls::default();
-        calls.follow(1, &call("a", "mcp__swarmed__send_message", decides));
-        let other = Called::Decide {
-            session: 7,
-            request: "r2".to_string(),
+        let refuses = json!({ "request": "r1", "decision": "refuse", "text": "Smaller." });
+        let (made, refusal) = decision(refuses);
+        calls.follow(1, &made);
+        for other in [
+            json!({ "request": "r2", "decision": "refuse", "text": "Smaller." }),
+            json!({ "request": "r1", "decision": "allow", "text": "Smaller." }),
+            json!({ "request": "r1", "decision": "refuse", "text": "Delete it." }),
+            json!({ "request": "r1", "decision": "allow" }),
+            json!({ "request": "r1", "answers": ["Yes"] }),
+        ] {
+            let (_, other) = decision(other);
+            assert_eq!(calls.claim(1, &other, false), Claim::Unseen, "{other:?}");
+        }
+        // What is left out and what is given as nothing say the same.
+        let same = json!({ "request": "r1", "decision": "refuse", "text": "Smaller.",
+                           "answers": null });
+        assert_eq!(decision(same).1, refusal);
+        assert_eq!(calls.claim(1, &refusal, false), Claim::Own);
+        assert_eq!(calls.claim(1, &refusal, false), Claim::Unseen, "used up");
+    }
+
+    #[test]
+    fn a_decision_the_user_is_asked_about_counts_only_once_they_allow_it() {
+        let calls = OwnCalls::default();
+        let (made, called) = decision(json!({ "request": "r1", "decision": "allow" }));
+        let AgentEvent::ToolUse { name, input, .. } = made.clone() else {
+            unreachable!("a call");
         };
-        assert_eq!(calls.claim(1, &other), Claim::Unseen);
-        assert_eq!(calls.claim(1, &one), Claim::Own);
+        let asks = |request: &str| AgentEvent::PermissionRequest {
+            request_id: request.to_string(),
+            tool_name: name.clone(),
+            input: input.clone(),
+            description: None,
+        };
+        let answers = |request: &str, allowed: bool| AgentEvent::PermissionAnswered {
+            request_id: request.to_string(),
+            allowed,
+            by_session: None,
+        };
+        // In Auto nobody is asked, and nothing need be allowed; in Ask it must be.
+        calls.follow(1, &made);
+        assert_eq!(calls.claim(1, &called, true), Claim::Unseen);
+        // While they are asked it counts in neither, as when the supervision changed meanwhile.
+        calls.follow(1, &asks("p1"));
+        for allowed_first in [true, false] {
+            assert_eq!(calls.claim(1, &called, allowed_first), Claim::Unseen);
+        }
+        calls.follow(1, &answers("p1", true));
+        assert_eq!(calls.claim(1, &called, true), Claim::Own);
+        // What they allowed once is used up by the one call.
+        calls.follow(1, &made);
+        assert_eq!(calls.claim(1, &called, true), Claim::Unseen);
+        // Refused, or taken back, it allows nothing, and the turn's end forgets it.
+        for ends in [
+            answers("p2", false),
+            AgentEvent::PermissionWithdrawn {
+                request_id: "p2".to_string(),
+            },
+        ] {
+            calls.follow(1, &asks("p2"));
+            calls.follow(1, &ends);
+            assert_eq!(calls.claim(1, &called, true), Claim::Unseen);
+        }
+        calls.follow(1, &asks("p3"));
+        calls.follow(1, &answers("p3", true));
+        calls.follow(1, &turn_done());
+        calls.follow(1, &made);
+        assert_eq!(calls.claim(1, &called, true), Claim::Unseen);
+        assert_eq!(calls.claim(1, &called, false), Claim::Own);
     }
 
     #[test]
     fn one_call_of_the_agents_own_accounts_for_one_hand_over() {
         let calls = OwnCalls::default();
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
         let name = "mcp__swarmed__read_session";
         calls.follow(1, &call("a", name, json!({ "session_id": 7 })));
         calls.follow(1, &call("b", "Bash", json!({ "command": "ls" })));
-        assert_eq!(calls.claim(1, &Called::Read(8)), Claim::Unseen);
-        assert_eq!(calls.claim(2, &Called::Read(7)), Claim::Unseen);
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Own);
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(8), false), Claim::Unseen);
+        assert_eq!(calls.claim(2, &Called::Read(7), false), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Own);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
         // Two calls at once, two hand-overs; a result or the turn's end ends a call.
         calls.follow(1, &call("c", name, json!({ "session_id": 7 })));
         calls.follow(1, &call("d", name, json!({ "session_id": 7 })));
         calls.follow(1, &result("c"));
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Own);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Own);
         calls.follow(1, &call("e", name, json!({ "session_id": 7 })));
-        calls.follow(
-            1,
-            &AgentEvent::TurnDone {
-                is_error: false,
-                result: None,
-                cost_usd: None,
-                duration_ms: None,
-                tokens: None,
-            },
-        );
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Unseen);
+        calls.follow(1, &turn_done());
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
     }
 
     #[test]
@@ -365,18 +538,18 @@ mod tests {
         let calls = OwnCalls::default();
         let name = "mcp__swarmed__read_session";
         calls.follow(1, &of_sub(call("s", name, json!({ "session_id": 7 }))));
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Shared);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Shared);
         // With the agent's own under way too, neither; and that one is used up.
         calls.follow(1, &call("a", name, json!({ "session_id": 7 })));
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Shared);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Shared);
         calls.follow(1, &of_sub(result("s")));
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
         // A sub-agent's result does not end the agent's own call of the same id, nor the
         // reverse; the agent's going ends everything.
         calls.follow(1, &call("x", name, json!({ "session_id": 7 })));
         calls.follow(1, &of_sub(call("x", name, json!({ "session_id": 8 }))));
         calls.follow(1, &of_sub(result("x")));
-        assert_eq!(calls.claim(1, &Called::Read(8)), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(8), false), Claim::Unseen);
         calls.follow(
             1,
             &AgentEvent::Exited {
@@ -384,6 +557,6 @@ mod tests {
                 stderr: String::new(),
             },
         );
-        assert_eq!(calls.claim(1, &Called::Read(7)), Claim::Unseen);
+        assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
     }
 }

@@ -615,7 +615,7 @@ mod tests {
                 .into_iter()
                 .filter_map(|at| opened(&so_far[at]))
                 .collect();
-            let requests = open.requests.iter().map(|id| (Kind::Permission, &**id));
+            let requests = open.requests.keys().map(|id| (Kind::Permission, &**id));
             let sites = open.sites.iter().map(|id| (Kind::Site, &**id));
             assert_eq!(waiting, requests.chain(sites).collect(), "after {at}");
         }

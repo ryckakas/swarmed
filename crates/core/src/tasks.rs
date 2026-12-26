@@ -1184,6 +1184,10 @@ impl Core {
         self.role_defaults_check(settings, &kept)?;
         settings.save(&self.paths.settings())?;
         self.browsers_hold_follow();
+        // What sessions ask now may be somebody else's to answer (`deciding.rs`).
+        if settings.architect_decides != kept.architect_decides {
+            self.live.publish_apart(AgentEvent::TreeChanged);
+        }
         // Turned off, sending pull request news by itself forgets what tasks kept at once, so
         // that turned on again it takes stock, whether a round of the follower came between
         // or not (`pull_fixes.rs`).

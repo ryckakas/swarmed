@@ -33,7 +33,8 @@ use crate::store::Store;
 impl Store {
     /// Sets session `id`'s status and unread flag, each that is given, and notes now as when
     /// it came to stand so if either changed. Says when, if one did; `None` leaves the time as
-    /// it was, and so does a session that is not there.
+    /// it was, and so does a session that is not there. One that does not wait has no request
+    /// an architect could have (`Session::waits_on`).
     pub(crate) fn session_set_standing(
         &self,
         id: i64,
@@ -46,7 +47,8 @@ impl Store {
         let now = seconds_now();
         let changed = self.conn.execute(
             "UPDATE sessions SET status = COALESCE(?2, status), unread = COALESCE(?3, unread), \
-             status_since = ?4 \
+             status_since = ?4, \
+             waits_on = CASE COALESCE(?2, status) WHEN 'waiting' THEN waits_on END \
              WHERE id = ?1 AND (status <> COALESCE(?2, status) OR unread <> COALESCE(?3, unread))",
             params![id, status.map(SessionStatus::as_str), unread, now],
         )?;

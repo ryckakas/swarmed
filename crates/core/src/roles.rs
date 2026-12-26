@@ -37,8 +37,8 @@
 //! An architect also decides in the user's place for the sessions that work for it, and lands
 //! their work, unless the user turned that off (`Settings::architect_decides`): what it is told
 //! of it is here ([`DECIDES`]), and how it does is in `deciding.rs`. It does so unasked only in
-//! Auto, once its own plan was approved: in any other supervision the user is asked about each
-//! decision, in the architect's session.
+//! Auto, where it goes on once its own plan was approved, and in Bypass: in any other
+//! supervision the user is asked about each decision, in the architect's session.
 //!
 //! Tried with Claude Code 2.1.332: in plan mode it holds such a tool at a question before it
 //! reads the allow rules (`planModeWriteFloor`), and runs it once the permission prompt allows
@@ -517,8 +517,8 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
 /// it asks for is refused ([`of_child`]), whatever its supervision.
 ///
 /// A message that decides another session's request in the user's place (`deciding.rs`) goes
-/// unasked only in Auto and Bypass: a session the user watches step by step must not allow
-/// others unseen what it is asked about itself.
+/// unasked only in Auto and Bypass ([`decides_unasked`]): a session the user watches step by
+/// step must not allow others unseen what it is asked about itself.
 pub(crate) fn uses_unasked(
     role: Option<&Role>,
     supervision: Supervision,
@@ -528,12 +528,17 @@ pub(crate) fn uses_unasked(
     if role.is_none() || !SESSION_TOOLS.contains(&tool_name) {
         return false;
     }
-    let decides = tool_name == DECIDING_TOOL && deciding::decides(input);
-    match supervision {
-        Supervision::Plan => !(decides || starts_one(tool_name, input)),
-        Supervision::Ask => !decides,
-        Supervision::Auto | Supervision::Bypass => true,
+    if tool_name == DECIDING_TOOL && deciding::decides(input) {
+        return decides_unasked(supervision);
     }
+    supervision != Supervision::Plan || !starts_one(tool_name, input)
+}
+
+/// Whether an architect supervised as `supervision` decides in the user's place without being
+/// asked about each decision. Where it does not, a decision counts only once the user allowed
+/// it (`peers/own_calls.rs`).
+pub(crate) fn decides_unasked(supervision: Supervision) -> bool {
+    matches!(supervision, Supervision::Auto | Supervision::Bypass)
 }
 
 /// The supervisions a role that changes no files may be set to start in by the user's role

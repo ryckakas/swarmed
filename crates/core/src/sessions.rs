@@ -29,7 +29,7 @@ use crate::checkpoints;
 use crate::commands::SlashCommand;
 use crate::compacting;
 use crate::continuation;
-use crate::deciding::InPlace;
+use crate::deciding::{Holder, InPlace};
 use crate::devices::DeviceIds;
 use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
@@ -234,7 +234,8 @@ impl SessionStatus {
 /// queued meanwhile goes once the last one closes ([`sites_settled`]).
 #[derive(Debug, Default)]
 pub(crate) struct Open {
-    requests: HashSet<String>,
+    /// Each open permission request's id, and who has it to decide.
+    requests: HashMap<String, Holder>,
     sites: HashSet<String>,
     /// The status the session would have without its site questions, while one is open.
     beneath: Option<SessionStatus>,
@@ -292,12 +293,18 @@ impl Open {
 
     /// Whether permission request `request_id` waits for a decision.
     fn requests(&self, request_id: &str) -> bool {
-        self.requests.contains(request_id)
+        self.requests.contains_key(request_id)
     }
 
     /// Whether a site question is open.
     fn sites_open(&self) -> bool {
         !self.sites.is_empty()
+    }
+
+    /// Whether something here is the user's to answer: a site question, or a request an
+    /// architect could not be asked about or left to them.
+    fn with_the_user(&self) -> bool {
+        self.sites_open() || self.requests.values().any(|has| *has == Holder::User)
     }
 
     /// The status the session would have without its site questions, while one is open.
@@ -322,10 +329,19 @@ fn over_sites(beneath: SessionStatus) -> SessionStatus {
 
 /// Applies an event to a session's open permission requests. `waiting.rs` reads the same from a
 /// stored history, by the rule front ends draw requests by.
-fn track(open: &mut HashSet<String>, event: &AgentEvent) {
+fn track(open: &mut HashMap<String, Holder>, event: &AgentEvent) {
     match event {
         AgentEvent::PermissionRequest { request_id, .. } => {
-            open.insert(request_id.clone());
+            open.insert(request_id.clone(), Holder::Unput);
+        }
+        AgentEvent::RequestPut {
+            request_id,
+            to,
+            failed,
+        } => {
+            if let Some(holder) = open.get_mut(request_id) {
+                *holder = Holder::after_put(*to, failed.as_deref());
+            }
         }
         AgentEvent::PermissionAnswered { request_id, .. }
         | AgentEvent::PermissionWithdrawn { request_id } => {
@@ -1063,7 +1079,7 @@ impl Store {
             )?,
             _ => 0,
         };
-        self.waits_on_after(session_id, event, status)?;
+        self.waits_on_after(session_id, event)?;
         Ok(Recorded {
             id,
             at,
@@ -3435,17 +3451,25 @@ impl Live {
     /// The permission requests of session `id` that wait for a decision here.
     pub(crate) fn open_in(&self, id: i64) -> Vec<String> {
         let open = lock(&self.open_requests);
-        let requests = open.get(&id).map(|open| open.requests.iter().cloned());
+        let requests = open.get(&id).map(|open| open.requests.keys().cloned());
         requests.into_iter().flatten().collect()
     }
 
-    /// Every permission request that waits for a decision here, each with its session.
-    pub(crate) fn all_open(&self) -> Vec<(i64, String)> {
+    /// Every permission request that waits for a decision here, each with its session and who
+    /// has it.
+    pub(crate) fn all_open(&self) -> Vec<(i64, String, Holder)> {
         let mut all = Vec::new();
         for (id, open) in lock(&self.open_requests).iter() {
-            all.extend(open.requests.iter().map(|request| (*id, request.clone())));
+            let requests = open.requests.iter();
+            all.extend(requests.map(|(request, has)| (*id, request.clone(), *has)));
         }
         all
+    }
+
+    /// Whether something session `id` waits for is the user's to answer already.
+    pub(crate) fn with_the_user(&self, id: i64) -> bool {
+        let open = lock(&self.open_requests);
+        open.get(&id).is_some_and(Open::with_the_user)
     }
 
     /// The session's status after `event`, once what it waits on reflects it ([`Open`]), and

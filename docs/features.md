@@ -251,8 +251,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Snooze a session until a time.** ⌘⇧D, the clock on a session's row or in its header: in an
   hour, this evening, tomorrow morning, next Monday or a time of your own. Until then it waits
   in its task's Snoozed fold, out of the list, the inbox and the Dock's count, and its agent is
-  not stopped. It comes back early when you write to it, it asks for something or it fails, and
-  on time by itself; `swarmed session snooze` and `wake` do the same from the command line.
+  not stopped. It comes back early when you write to it, it asks for something, even where an
+  architect answers it for you, or it fails, and on time by itself; `swarmed session snooze` and
+  `wake` do the same from the command line.
 - **Schedules: a prompt at a time, or again and again.** The clock beside New task lists them,
   each with where it goes, when it runs next and how its last run went, to pause, run now, edit
   or remove. One runs once at a date and time, every few hours, daily, or on chosen weekdays,

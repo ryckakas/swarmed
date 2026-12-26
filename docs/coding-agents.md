@@ -1568,7 +1568,9 @@ Claude Code may call `show_html` without asking; in Ask mode you are asked about
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,
 `spawn_session`, `start_task` and `close_session` without asking: they are its role's work. In
 plan mode too, but for `spawn_session`, `start_task` and a `send_message` that reopens a closed
-session, which ask you there. An agent that names these tools otherwise than Claude Code does may
+session, which ask you there. A `send_message` by which an architect
+[decides for you](#an-architect-decides-for-you) asks you in every supervision but Auto and
+Bypass. An agent that names these tools otherwise than Claude Code does may
 still ask. Other agents decide for themselves which calls they ask about.
 
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
@@ -1861,14 +1863,23 @@ asked for, and what cannot be undone or reaches further, such as a release or a 
 - Each decision is noted in the conversation it was made for: **Its architect, session 5, approved
   the plan.**
 - A request comes back to you, with a notification, when the architect stops without answering it
-  or cannot be asked.
-- The architect's supervision says how much you leave to it. In Auto it decides unasked. In plan
-  mode, or in Ask before commands, you are asked about each decision, in the architect's session.
+  or cannot be asked, or once it no longer decides it: you closed or deleted the architect, took
+  its role off, had the session work for nobody, or turned this off. One that another architect
+  decides from then on goes to that one.
+- While something else in a session waits for you, such as a site its browser may open, what the
+  session asks next is yours too.
+- The architect's supervision says how much you leave to it. In Auto and Bypass it decides
+  unasked. In plan mode, or in Ask before commands, you are asked about each decision, in the
+  architect's session, and a decision you did not allow there does not count.
 
 How often the architect is asked depends on the supervision of the sessions below it: one in Ask
 before commands puts every step to it, one in Auto only what Claude Code does not decide itself.
 On Claude Code, auto mode's own check may still stop a step of the architect's, such as a merge.
 Then it asks you, or tells you what is blocked.
+
+A session run with `swarmed session run` asks in the terminal it runs in, and an architect in the
+app cannot answer it there: have an architect start its sessions with its own tools, as it is
+told to.
 
 Some requests always stay yours: a site the task's browser asks about, a change to Swarmed's
 settings an agent proposes, and an interactive helper's terminal. So do those of a session you

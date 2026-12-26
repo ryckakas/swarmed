@@ -10,25 +10,36 @@
 //! - **Who decides** ([`Core::decides_for`]) is worked out each time: the nearest open session
 //!   up the chain of parents whose role decides (`Role::decides`), while every session on the
 //!   way is open, and while `Settings::architect_decides` says so. A session the user started
-//!   for themselves works for nobody, and stays theirs.
+//!   for themselves works for nobody, and stays theirs, and so does one whose own role decides,
+//!   whatever it works for: an architect answers to the user.
 //! - **A request is put to it as a message** ([`follow_requests`]) from the session that asks,
 //!   queued like any other while the architect works, and noted in the asking session
 //!   ([`AgentEvent::RequestPut`]). Only the process that runs the asking session's agent puts
-//!   it. While the architect has it, it does not count as waiting for the user
-//!   (`Session::waits_on`, which the inbox, the notices and the window go by).
+//!   it. While the architect has all that the session waits for, that does not count as waiting
+//!   for the user (`Session::waits_on`, which the inbox, the notices and the window go by). So
+//!   nothing is put to it while something else there is the user's already, which would hide
+//!   that.
 //! - **It comes back to the user**, who is told then, if it cannot be put, or once the architect
 //!   stops with the request unanswered: its turn over or its agent gone, with none that takes
 //!   up what is in its queue begun shortly after ([`STOPPED_FOR`]). It can still answer it.
+//! - **It goes where it belongs when that changes** ([`Core::settle_requests`]): an architect
+//!   that was closed or deleted, lost its role or its workers, or whose user turned this off,
+//!   has nothing to decide any more, and what it was asked goes to the one that does now, or
+//!   back to the user.
 //! - **It answers with `send_message`**, naming the request ([`Decision`]), rather than with a
 //!   tool of its own: an answer is something it says to that session. Taken only from the
-//!   architect's own agent, seen making the call (`peers/own_calls.rs`): the socket tells which
-//!   session a call is for, not who makes it, and a session's shell must not allow what that
-//!   session was asked about.
+//!   architect's own agent, seen making the call and saying just that in it
+//!   (`peers/own_calls.rs`): the socket tells which session a call is for, not who makes it, and
+//!   no session's shell may allow what a session asks, nor change what the architect decided.
 //! - **The user can always answer first**, and whoever is first counts (`Core::decide`). A
 //!   message that puts a request to an architect is taken out of its queue once that is decided.
 //! - **What an architect in Plan or Ask decides, the user is asked about** first, in the
 //!   architect's own conversation (`roles::uses_unasked`): its supervision is how much of this
-//!   the user leaves to it.
+//!   the user leaves to it. A decision they did not allow there is refused, whatever its agent
+//!   ran without asking.
+//! - **A session the command runs** (`swarmed session run`) asks in its own terminal. An
+//!   architect whose agent runs in the app cannot be reached from that process
+//!   (`Error::RunsElsewhere`), so its requests stay with whoever runs the command.
 //!
 //! What a request says was written by an agent that may have read anything, so it is put inside
 //! a tag it cannot close, to be judged and never followed.
@@ -44,7 +55,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL};
 use crate::error::{Error, Result};
 use crate::peers::{Access, Called};
-use crate::sessions::{Session, SessionEvent, SessionStatus, is_busy_status};
+use crate::sessions::{Session, SessionEvent, is_busy_status};
 use crate::store::Store;
 use crate::watches::tags_escaped;
 use crate::{Core, parents, roles};
@@ -59,6 +70,25 @@ const MAX_ASKED: usize = 40_000;
 /// How long an architect must have done nothing before what it was asked goes back to the user.
 /// A turn's end is followed at once by the next message in its queue, which may be the request.
 const STOPPED_FOR: Duration = Duration::from_secs(2);
+
+/// Who has an open permission request to decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Holder {
+    /// Nobody was asked instead of the user, as yet or because no architect decides it.
+    Unput,
+    /// This session, an architect's, which was asked.
+    Architect(i64),
+    /// The user, after an architect could not be asked, or left it.
+    User,
+}
+
+impl Holder {
+    /// Who has a request once it was put to session `to`, or with `failed` was not, or came
+    /// back.
+    pub(crate) fn after_put(to: i64, failed: Option<&str>) -> Self {
+        failed.map_or(Self::Architect(to), |_| Self::User)
+    }
+}
 
 /// Who decides in the user's place, and what they say along with it.
 #[derive(Debug, Clone, Copy)]
@@ -114,6 +144,18 @@ pub(crate) fn decides(arguments: &Value) -> bool {
     ["request", "decision", "answers"]
         .iter()
         .any(|key| given(arguments, key).is_some())
+}
+
+/// All that a call of `send_message` with `arguments` says of the request it decides, if it
+/// decides one: two calls make the same decision only if they say the same
+/// (`peers/own_calls.rs`).
+pub(crate) fn said(arguments: &Value) -> Option<Value> {
+    let kept = ["request", "decision", "answers", "text"];
+    let said = kept.iter().filter_map(|key| {
+        let value = given(arguments, key)?;
+        Some(((*key).to_string(), value.clone()))
+    });
+    decides(arguments).then(|| Value::Object(said.collect()))
 }
 
 fn refused(why: impl Into<String>) -> Error {
@@ -358,16 +400,11 @@ fn listed(questions: &[Question<'_>]) -> String {
 }
 
 impl Store {
-    /// Keeps on session `id`'s row whom its open request was put to, once `event`, after which
-    /// its status is `status` if that changed, is stored: the architect a request was put to,
-    /// and nobody once another is asked, the request could not be put, or the session no
-    /// longer waits.
-    pub(crate) fn waits_on_after(
-        &self,
-        id: i64,
-        event: &AgentEvent,
-        status: Option<SessionStatus>,
-    ) -> Result<()> {
+    /// Keeps on session `id`'s row whom its open request was put to, once `event` is stored:
+    /// the architect a request was put to, and nobody once another is asked or the request
+    /// could not be put. A session that no longer waits has none either
+    /// (`Store::session_set_standing`).
+    pub(crate) fn waits_on_after(&self, id: i64, event: &AgentEvent) -> Result<()> {
         let on = match event {
             AgentEvent::RequestPut {
                 to, failed: None, ..
@@ -375,7 +412,6 @@ impl Store {
             AgentEvent::RequestPut { .. }
             | AgentEvent::PermissionRequest { .. }
             | AgentEvent::SiteAsked { .. } => None,
-            _ if status.is_some_and(|status| status != SessionStatus::Waiting) => None,
             _ => return Ok(()),
         };
         self.conn.execute(
@@ -385,12 +421,19 @@ impl Store {
         Ok(())
     }
 
+    /// Session `id`, if it is there and open.
+    fn open_session(&self, id: i64) -> Result<Option<Session>> {
+        match self.session_is_closed(id) {
+            Ok(false) => self.session_by_id(id).map(Some),
+            Ok(true) | Err(Error::SessionNotFound(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The session `session` works for, if it works for one that is open.
     fn open_parent(&self, session: &Session) -> Result<Option<Session>> {
-        match session.parent {
-            Some(above) if !self.session_is_closed(above)? => self.session_by_id(above).map(Some),
-            _ => Ok(None),
-        }
+        let parent = session.parent.map(|above| self.open_session(above));
+        parent.unwrap_or(Ok(None))
     }
 
     /// The nearest session up the chain `session` works in whose role decides, if every
@@ -417,14 +460,11 @@ impl Core {
     /// The architect's session that decides what `session` asks in the user's place, if one
     /// does (this module's doc says when).
     pub(crate) fn decides_for(&self, session: &Session) -> Result<Option<Session>> {
-        if session.interactive || session.parent.is_none() || !self.settings()?.architect_decides {
+        let nobodys = session.interactive || session.parent.is_none() || role_decides(session);
+        if nobodys || !self.settings()?.architect_decides {
             return Ok(None);
         }
-        match self.store().decider_above(session) {
-            // Deleted meanwhile, or its parent was: nobody is there to ask.
-            Err(Error::SessionNotFound(_)) => Ok(None),
-            found => found,
-        }
+        self.store().decider_above(session)
     }
 
     /// The request `request` of session `id`, open or not.
@@ -453,33 +493,70 @@ impl Core {
         Ok((!told.is_empty()).then(|| told.join("\n\n")))
     }
 
-    /// Puts request `request` of session `id` to the architect that decides it, if one does
-    /// and it still waits, and notes in the session that it was, or why it could not be.
-    fn put_request(&self, id: i64, request: &str) -> Result<()> {
-        let session = self.session(id)?;
-        let Some(architect) = self.decides_for(&session)? else {
-            return Ok(());
-        };
+    /// Puts request `request` of session `id` to `architect`, if it still waits, and notes in the
+    /// session that it was, or why it was not: that is the user's to answer then.
+    fn put_request(&self, architect: i64, id: i64, request: &str) -> Result<()> {
         let Some(asked) = self.asked_in(id, request)? else {
             return Ok(());
         };
         if !self.live.is_open(id, request) {
             return Ok(());
         }
-        let left = self.peer_put(id, architect.id, &asked.told(id), request);
+        let failed = if self.live.with_the_user(id) {
+            Some("was not asked, as something else here waits for you".to_string())
+        } else {
+            let put = self.peer_put(id, architect, &asked.told(id), request);
+            put.err()
+                .map(|error| format!("could not be asked: {error}"))
+        };
+        self.note_put(id, request, architect, failed)
+    }
+
+    /// Notes in session `id` that its request `request` was put to session `to`, or why that
+    /// one does not have it.
+    fn note_put(&self, id: i64, request: &str, to: i64, failed: Option<String>) -> Result<()> {
         let put = AgentEvent::RequestPut {
             request_id: request.to_string(),
-            to: architect.id,
-            failed: left
-                .err()
-                .map(|error| format!("could not be asked: {error}")),
+            to,
+            failed,
         };
         self.live.note(&self.store, id, put)
     }
 
-    /// The architect that has what session `id` waits for.
-    fn waits_on(&self, id: i64) -> Option<i64> {
-        self.session(id).ok()?.waits_on
+    /// Sees that every request that waits here is with whoever decides it now. One that nobody
+    /// was asked about yet is put to its architect, if it has one, and so is one another
+    /// architect had, whose queue it leaves; one whose architect decides it no longer, with no
+    /// other that does, comes back to the user. What the user has stays theirs.
+    fn settle_requests(&self) -> Result<()> {
+        let open = self.live.all_open().into_iter();
+        // Each is seen to, whatever became of those before it.
+        let settled: Vec<Result<()>> = open
+            .map(|(id, request, holder)| self.settle_request(id, &request, holder))
+            .collect();
+        settled.into_iter().collect()
+    }
+
+    /// Sees that request `request` of session `id`, which `holder` has, is with whoever decides
+    /// it now ([`Core::settle_requests`]).
+    fn settle_request(&self, id: i64, request: &str, holder: Holder) -> Result<()> {
+        let had = match holder {
+            Holder::Unput => None,
+            Holder::Architect(had) => Some(had),
+            Holder::User => return Ok(()),
+        };
+        let decider = self.decides_for(&self.session(id)?)?;
+        let decider = decider.map(|decider| decider.id);
+        if had == decider {
+            return Ok(());
+        }
+        self.take_asks(|to, asking, asked| Some(to) == had && (asking, asked) == (id, request))?;
+        match (decider, had) {
+            (Some(architect), _) => self.put_request(architect, id, request),
+            (None, Some(had)) => {
+                self.note_put(id, request, had, Some("no longer decides this".to_string()))
+            }
+            (None, None) => Ok(()),
+        }
     }
 
     /// The architects that stopped, as far as `heard` tells, with a request that waits here:
@@ -489,75 +566,60 @@ impl Core {
             return BTreeSet::new();
         }
         let open = self.live.all_open().into_iter();
-        open.filter_map(|(id, _)| self.waits_on(id))
-            .filter(|architect| heard.is_none_or(|event| event.session_id == *architect))
-            .collect()
+        open.filter_map(|(_, _, holder)| match holder {
+            Holder::Architect(architect) => Some(architect),
+            Holder::Unput | Holder::User => None,
+        })
+        .filter(|architect| heard.is_none_or(|event| event.session_id == *architect))
+        .collect()
     }
 
     /// Gives what session `architect` was asked back to the user, if it does nothing now: what
     /// still waits here on it.
     fn give_back(&self, architect: i64) -> Result<()> {
-        let closed = self.store().session_is_closed(architect)?;
-        if !closed && is_busy_status(self.session(architect)?.status) {
+        let there = self.store().open_session(architect)?;
+        if there.is_some_and(|session| is_busy_status(session.status)) {
             return Ok(());
         }
         let mut asked = self.live.all_open();
-        asked.retain(|(id, _)| self.waits_on(*id) == Some(architect));
-        for (id, request_id) in asked {
-            let back = AgentEvent::RequestPut {
-                request_id,
-                to: architect,
-                failed: Some("stopped without an answer".to_string()),
-            };
-            self.live.note(&self.store, id, back)?;
+        asked.retain(|(_, _, holder)| *holder == Holder::Architect(architect));
+        for (id, request, _) in asked {
+            let why = "stopped without an answer".to_string();
+            self.note_put(id, &request, architect, Some(why))?;
         }
         Ok(())
     }
 
-    /// Whether request `request` of session `id` was put to an architect, or tried to be.
-    fn was_put(&self, id: i64, request: &str) -> Result<bool> {
-        let events = self.session_events(id)?;
-        let mut put = events.iter().filter_map(|event| match event {
-            AgentEvent::RequestPut { request_id, .. } => Some(request_id),
-            _ => None,
-        });
-        Ok(put.any(|put| put == request))
-    }
-
-    /// Puts the requests that wait here and were put to nobody yet, for when events were
-    /// missed.
-    fn put_missed(&self) -> Result<()> {
-        let mut open = self.live.all_open();
-        open.retain(|(id, request)| self.was_put(*id, request).is_ok_and(|put| !put));
-        open.iter()
-            .try_for_each(|(id, request)| self.put_request(*id, request))
+    /// Takes the messages that put a request to an architect which is `over` for it, as
+    /// [`Queues::take_asks`](crate::queue::Queues::take_asks) asks, out of the queues.
+    fn take_asks(&self, over: impl Fn(i64, i64, &str) -> bool) -> Result<()> {
+        for changed in self.live.queues.take_asks(over) {
+            self.queue_changed(changed)?;
+        }
+        Ok(())
     }
 
     /// Takes the messages that put a request nobody waits on any more out of the architects'
     /// queues.
     fn take_decided(&self) -> Result<()> {
-        let waits = |id: i64, request: &str| self.live.is_open(id, request);
-        for changed in self.live.queues.take_decided(waits) {
-            self.queue_changed(changed)?;
-        }
-        Ok(())
+        self.take_asks(|_, id, request| !self.live.is_open(id, request))
     }
 
     /// What `heard` means for what architects are asked: an event of a session, or `None` where
     /// some were missed.
     fn follow_request(&self, heard: Option<&SessionEvent>) -> Result<()> {
         let Some(event) = heard else {
-            self.put_missed()?;
+            self.settle_requests()?;
             return self.take_decided();
         };
-        // Another Swarmed runs that session's agent, and puts what it asks.
-        if event.elsewhere {
-            return Ok(());
-        }
         match &event.event {
-            AgentEvent::PermissionRequest { request_id, .. } => {
-                self.put_request(event.session_id, request_id)
-            }
+            // What changes who decides, wherever it happened: a session's role, whom it works
+            // for, whether it is there, the user's settings.
+            AgentEvent::PermissionRequest { .. }
+            | AgentEvent::TreeChanged
+            | AgentEvent::ConfigChanged { .. }
+            | AgentEvent::Closed
+            | AgentEvent::Deleted => self.settle_requests(),
             AgentEvent::PermissionAnswered { .. }
             | AgentEvent::PermissionWithdrawn { .. }
             | AgentEvent::UserMessage { .. }
@@ -580,15 +642,13 @@ impl Core {
                 "what session {to} asks is not yours to decide: leave it to the user"
             )));
         };
-        let called = Called::Decide {
-            session: to,
-            request: decision.request.to_string(),
+        let allowed_first = !roles::decides_unasked(architect.supervision);
+        let own = match Called::decision(arguments) {
+            Some(called) => self.called_by_own_agent(from, &called, allowed_first).await,
+            None => false,
         };
-        if !self.called_by_own_agent(from, &called).await {
-            return Err(refused(
-                "a decision is taken only from the architect's own agent, calling \
-                 `send_message` itself: not from a sub-agent, a script or a command",
-            ));
+        if !own {
+            return Err(not_its_own(allowed_first));
         }
         self.decide_for(&architect, to, &decision)
     }
@@ -628,17 +688,38 @@ impl Core {
         if plan || decision.text.trim().is_empty() {
             return Ok(said);
         }
-        self.peer_message(architect.id, to, decision.text)?;
-        Ok(format!(
-            "{said} What you wrote in `text` reaches it as a message when its turn ends."
-        ))
+        // The decision counts by now, whatever becomes of what was said with it.
+        let left = self.peer_message(architect.id, to, decision.text);
+        Ok(match left {
+            Ok(_) => {
+                format!(
+                    "{said} What you wrote in `text` reaches it as a message when its turn ends."
+                )
+            }
+            Err(error) => {
+                format!("{said} What you wrote in `text` could not be left for it: {error}")
+            }
+        })
     }
+}
+
+/// The refusal of a decision that is not seen to be the architect's own agent's, or that with
+/// `allowed_first` the user has not allowed.
+fn not_its_own(allowed_first: bool) -> Error {
+    let allowed = if allowed_first {
+        ", and in your supervision only once the user allowed that call"
+    } else {
+        ""
+    };
+    refused(format!(
+        "a decision is taken only from the architect's own agent, calling `send_message` itself: \
+         not from a sub-agent, a script or a command{allowed}"
+    ))
 }
 
 /// Whether `event` is its session's agent stopping, so that nothing works on what it was asked.
 fn stops(event: &SessionEvent) -> bool {
-    let still = event.status.is_some_and(|status| !is_busy_status(status));
-    still || matches!(event.event, AgentEvent::Closed)
+    event.status.is_some_and(|status| !is_busy_status(status))
 }
 
 /// Gives what session `architect`, which stopped, was asked back to the user, unless it is at
@@ -646,7 +727,7 @@ fn stops(event: &SessionEvent) -> bool {
 async fn give_back_later(home: Weak<Core>, architect: i64) {
     tokio::time::sleep(STOPPED_FOR).await;
     if let Some(core) = home.upgrade() {
-        // One that failed is gone from the store, or cannot be read: nothing to give back in.
+        // One that failed could not be read or noted: the user can answer it all the same.
         core.give_back(architect).ok();
     }
 }
@@ -674,9 +755,88 @@ pub(crate) async fn follow_requests(home: Weak<Core>, mut bus: Receiver<SessionE
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
     use serde_json::json;
 
     use super::*;
+    use crate::agent::FakeBackend;
+    use crate::store::NewTask;
+    use crate::{Paths, SessionOptions};
+
+    /// A core with a task, an architect's session in it, and one that works for that.
+    fn architect_and_worker(dir: &Path) -> (Core, i64, i64) {
+        let paths = Paths {
+            data_dir: dir.join("data"),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
+            cursor_mcp: dir.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+        let project = core.store().project_insert("p", dir).expect("inserts").id;
+        let task = NewTask {
+            project_id: project,
+            name: "t",
+            branch: "b",
+            base_ref: "main",
+            worktree_path: dir,
+            slot: 1,
+            environment: None,
+            branch_made: true,
+            issue: None,
+            tracker_issue: None,
+            fetched_head: None,
+            account: None,
+            group_task: None,
+        };
+        let task = core.store().task_insert(&task).expect("inserts").id;
+        let with = |role: &str| {
+            let options = SessionOptions {
+                role: Some(role.to_string()),
+                ..SessionOptions::default()
+            };
+            core.store()
+                .session_insert(task, &options)
+                .expect("inserts")
+                .id
+        };
+        let (architect, worker) = (with("architect"), with("planner"));
+        core.store()
+            .session_set_parent(worker, Some(architect))
+            .expect("works for it");
+        (core, architect, worker)
+    }
+
+    /// Has session `id` ask to run a command, as request `request`.
+    fn asks(core: &Core, id: i64, request: &str) {
+        let asked = AgentEvent::PermissionRequest {
+            request_id: request.to_string(),
+            tool_name: "Bash".to_string(),
+            input: json!({ "command": "ls" }),
+            description: None,
+        };
+        core.live.note(&core.store, id, asked).expect("notes");
+    }
+
+    /// Who has request `request`, and what the last put of it in session `id` says went wrong.
+    fn stands(core: &Core, id: i64, request: &str) -> (Holder, Option<String>) {
+        let open = core.live.all_open().into_iter();
+        let mut holders = open.filter(|(_, open, _)| open == request);
+        let (_, _, holder) = holders.next().expect("open");
+        let events = core.session_events(id).expect("reads");
+        let put = events.into_iter().rev().find_map(|event| match event {
+            AgentEvent::RequestPut {
+                request_id, failed, ..
+            } if request_id == request => Some(failed),
+            _ => None,
+        });
+        (holder, put.flatten())
+    }
 
     fn asked(tool: &str, input: Value) -> Asked {
         Asked {
@@ -748,6 +908,88 @@ mod tests {
             assert!(said(answered(&questions, wrong)).contains("2 questions"));
         }
         assert!(said(answered(&[], &["a"])).contains("asks no questions"));
+    }
+
+    #[test]
+    fn what_an_architect_asks_itself_stays_the_users_whatever_it_works_for() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, architect, worker) = architect_and_worker(dir.path());
+        let decider = |id: i64| {
+            let session = core.session(id).expect("reads");
+            let decider = core.decides_for(&session).expect("reads");
+            decider.map(|decider| decider.id)
+        };
+        assert_eq!(decider(worker), Some(architect));
+        assert_eq!(decider(architect), None);
+        let architects_too = |id: i64| {
+            let sql = "UPDATE sessions SET role = 'architect' WHERE id = ?1";
+            let changed = core.store().conn.execute(sql, [id]);
+            assert_eq!(changed.expect("writes"), 1);
+        };
+        architects_too(worker);
+        assert_eq!(decider(worker), None);
+    }
+
+    #[test]
+    fn nothing_is_put_to_an_architect_beside_what_waits_for_the_user_already() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, architect, worker) = architect_and_worker(dir.path());
+        asks(&core, worker, "r1");
+        assert_eq!(stands(&core, worker, "r1"), (Holder::Unput, None));
+        core.note_put(worker, "r1", architect, None).expect("notes");
+        assert_eq!(stands(&core, worker, "r1").0, Holder::Architect(architect));
+        let waits_on = || core.session(worker).expect("reads").waits_on;
+        assert_eq!(waits_on(), Some(architect));
+
+        // It left that to the user: another request beside it must not hide that it waits.
+        let left = Some("stopped without an answer".to_string());
+        core.note_put(worker, "r1", architect, left).expect("notes");
+        asks(&core, worker, "r2");
+        core.settle_requests().expect("settles");
+        let (holder, why) = stands(&core, worker, "r2");
+        assert_eq!(holder, Holder::User);
+        let why = why.expect("said");
+        assert!(why.contains("something else here waits for you"), "{why}");
+        assert_eq!(waits_on(), None);
+        assert_eq!(core.session_queue(architect).expect("reads"), []);
+    }
+
+    #[test]
+    fn a_request_comes_back_once_its_architect_decides_nothing_any_more() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, architect, worker) = architect_and_worker(dir.path());
+        asks(&core, worker, "r1");
+        core.note_put(worker, "r1", architect, None).expect("notes");
+        core.settle_requests().expect("settles");
+        assert_eq!(stands(&core, worker, "r1").0, Holder::Architect(architect));
+        let mut told = core.subscribe();
+        let mut settings = core.settings().expect("reads");
+        settings.architect_decides = false;
+        core.set_settings(&settings).expect("saves");
+        // Told of at once, by this Swarmed's own followers too.
+        let mut told = std::iter::from_fn(|| told.try_recv().ok());
+        assert!(told.any(|event| event.event == AgentEvent::TreeChanged));
+        core.settle_requests().expect("settles");
+        let gone = Some("no longer decides this".to_string());
+        assert_eq!(stands(&core, worker, "r1"), (Holder::User, gone));
+        assert_eq!(core.session(worker).expect("reads").waits_on, None);
+        // What the user has stays theirs when it decides again.
+        settings.architect_decides = true;
+        core.set_settings(&settings).expect("saves");
+        core.settle_requests().expect("settles");
+        assert_eq!(stands(&core, worker, "r1").0, Holder::User);
+    }
+
+    #[test]
+    fn a_session_that_no_longer_waits_has_no_architect_on_its_row() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, architect, worker) = architect_and_worker(dir.path());
+        asks(&core, worker, "r1");
+        core.note_put(worker, "r1", architect, None).expect("notes");
+        // Settled by the next Swarmed, as after one that went while it waited.
+        let settled = core.store().sessions_settle(&[]).expect("settles");
+        assert_eq!(settled, 1);
+        assert_eq!(core.session(worker).expect("reads").waits_on, None);
     }
 
     #[test]

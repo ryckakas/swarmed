@@ -124,14 +124,41 @@ impl Team {
     /// says beside the request's id, and gives what the tool answered.
     async fn decides(&mut self, id: i64, request: &str, said: Value) -> (bool, String) {
         let architect = self.architect.id;
-        self.at_rest(architect).await;
-        self.send(architect, &format!("decides: {id} {request}"));
-        let called =
-            |event: &SessionEvent| matches!(event.event, AgentEvent::ToolUse { .. }).then_some(());
-        self.until(architect, called).await;
+        self.reports(id, request, &said).await;
         let answer = self.calls(architect, id, request, said).await;
         self.core.session_interrupt(architect).expect("stops");
         answer
+    }
+
+    /// Has the architect's agent report that it decides session `id`'s request so, in a turn
+    /// that goes on.
+    async fn reports(&mut self, id: i64, request: &str, said: &Value) {
+        let architect = self.architect.id;
+        self.at_rest(architect).await;
+        let mut said = said.clone();
+        said["request"] = json!(request);
+        self.send(architect, &format!("decides: {id} {said}"));
+        let called =
+            |event: &SessionEvent| matches!(event.event, AgentEvent::ToolUse { .. }).then_some(());
+        self.until(architect, called).await;
+    }
+
+    /// Waits for request `request` of session `id` to come back to the user, who is told, and
+    /// gives what they are told of why.
+    async fn back(&mut self, id: i64, request: &str) -> String {
+        let given_back = |event: &SessionEvent| match &event.event {
+            AgentEvent::RequestPut {
+                request_id,
+                failed: Some(why),
+                ..
+            } if request_id == request => Some((event.clone(), why.clone())),
+            _ => None,
+        };
+        let (event, why) = self.until(id, given_back).await;
+        let notice = self.core.notice_for(&event).expect("reads").expect("told");
+        assert_eq!(notice.kind, NoticeKind::NeedsYou);
+        assert_eq!(self.row(id).waits_on, None);
+        why
     }
 
     /// Calls `send_message` in session `from`'s name to decide session `id`'s request, as a
@@ -339,6 +366,109 @@ async fn a_step_of_a_session_further_down_is_the_architects_to_allow_too() {
     assert!(events.contains(&AgentEvent::Text {
         text: "ran it".into()
     }));
+}
+
+#[tokio::test]
+async fn a_script_cannot_change_what_the_architect_decided() {
+    let fx = fixture();
+    let mut team = team(&fx).await;
+    let (architect, planner) = (team.architect.id, team.planner.id);
+    team.send(planner, "plan the export");
+    let put = team.put(planner).await;
+    let refuses = json!({ "decision": "refuse", "text": "Split it in two." });
+    team.reports(planner, &put.request, &refuses).await;
+    let allows = json!({ "decision": "allow" });
+    let (ok, answer) = team.calls(architect, planner, &put.request, allows).await;
+    assert!(
+        !ok && answer.contains("the architect's own agent"),
+        "{answer}"
+    );
+    assert_eq!(team.row(planner).status, SessionStatus::Waiting);
+    // The agent's own call still counts, as it made it.
+    let (ok, answer) = team.calls(architect, planner, &put.request, refuses).await;
+    assert!(ok && answer.starts_with("Refused"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_decision_the_user_is_asked_about_waits_for_their_answer() {
+    let fx = fixture();
+    let mut team = team(&fx).await;
+    let (architect, implementer) = (team.architect.id, team.implementer.id);
+    team.send(implementer, "run: ls");
+    let put = team.put(implementer).await;
+    team.at_rest(architect).await;
+    supervise(&team.core, &team.architect, Supervision::Ask);
+    let allows = json!({ "decision": "allow" });
+    team.reports(implementer, &put.request, &allows).await;
+    let asked = |event: &SessionEvent| match &event.event {
+        AgentEvent::PermissionRequest { request_id, .. } => Some(request_id.clone()),
+        _ => None,
+    };
+    let asked = team.until(architect, asked).await;
+    let early = allows.clone();
+    let (ok, answer) = team
+        .calls(architect, implementer, &put.request, early)
+        .await;
+    assert!(
+        !ok && answer.contains("once the user allowed that call"),
+        "{answer}"
+    );
+    assert_eq!(team.row(implementer).status, SessionStatus::Waiting);
+    team.core.session_allow(architect, &asked).expect("allows");
+    let (ok, answer) = team
+        .calls(architect, implementer, &put.request, allows)
+        .await;
+    assert!(ok, "{answer}");
+}
+
+#[tokio::test]
+async fn what_an_architect_had_comes_back_once_it_is_gone_or_goes_to_the_next() {
+    let fx = fixture();
+    let mut team = team(&fx).await;
+    let (architect, planner, implementer) =
+        (team.architect.id, team.planner.id, team.implementer.id);
+    team.send(architect, "slow");
+    team.send(implementer, "run: ls");
+    let put = team.put(implementer).await;
+    assert_eq!(team.queue(architect).len(), 1);
+
+    // The planner works for another architect now, and with it all that works for it.
+    let options = SessionOptions {
+        role: Some("architect".to_string()),
+        title: Some("the next one".to_string()),
+        ..SessionOptions::default()
+    };
+    let next = team.core.session_new("demo", "one", &options);
+    let next = next.expect("creates").id;
+    team.send(next, "slow");
+    team.core
+        .session_set_parent(planner, Some(next))
+        .expect("works for it");
+    let again = team.put(implementer).await;
+    assert_eq!((again.request, again.to), (put.request.clone(), next));
+    assert_eq!(again.failed, None);
+    assert_eq!(team.row(implementer).waits_on, Some(next));
+    assert_eq!(team.queue(architect), [], "no longer its to decide");
+    assert_eq!(team.queue(next).len(), 1);
+
+    // Deleted while it has the request: nobody else would tell the user.
+    team.core.session_delete(next).expect("deletes");
+    let why = team.back(implementer, &put.request).await;
+    assert_eq!(why, "no longer decides this");
+    team.core
+        .session_allow(implementer, &put.request)
+        .expect("allows");
+    team.at_rest(implementer).await;
+
+    // Closed while it has one.
+    team.core
+        .session_set_parent(planner, Some(architect))
+        .expect("works for it");
+    team.send(implementer, "run: ls");
+    let put = team.put(implementer).await;
+    assert_eq!((put.to, put.failed), (architect, None));
+    team.core.session_close(architect, false).expect("closes");
+    team.back(implementer, &put.request).await;
 }
 
 #[tokio::test]

@@ -82,3 +82,5 @@ A change keeps to this:
   (`none_run_elsewhere`, `or_elsewhere`).
 - **Lock order:** the store is never held while the lock on the running sessions is taken
   (`Core::settings_told`); the lock on `Queues::kept` is taken before the store's, never after.
+  `Live::deciding` is taken before the store's and the one on the open requests, and those two are
+  never held together.

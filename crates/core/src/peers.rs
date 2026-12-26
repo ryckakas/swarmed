@@ -1376,7 +1376,9 @@ impl Core {
         let sender = self.session(read)?;
         // Asked only where there is something to hand over, since it may wait a little.
         let own = self.queue_waits_from(from, read)
-            && self.called_by_own_agent(from, &Called::Read(read)).await;
+            && self
+                .called_by_own_agent(from, &Called::Read(read), false)
+                .await;
         let handed = if own {
             self.queue_hand_over(from, read, HANDED_AT_ONCE)?
         } else {

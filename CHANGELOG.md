@@ -49,8 +49,8 @@ notice adds its line under Unreleased.
   allow such as a commit or a push, a question to answer. It also merges their pull requests once
   the checks are green. You can still answer first, each decision is noted in the conversation it
   was made for, and a request comes back to you, with a notification, if the architect stops
-  without answering it. This is on: turn off **Architects decide for you** in Settings, Sessions
-  to be asked everything yourself, as before. See
+  without answering it or no longer decides it. This is on: turn off **Architects decide for you**
+  in Settings, Sessions to be asked everything yourself, as before. See
   [An architect decides for you](docs/coding-agents.md#an-architect-decides-for-you).
 
 ### Changed

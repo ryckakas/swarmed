@@ -52,9 +52,9 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 /// - `reads: <ids>`: calls Swarmed's `read_session` on each session listed, as Claude Code
 ///   reports its calls, a sub-agent's for one written `sub:<id>`, then holds the turn open
 ///   until it is interrupted, as `slow` does; the calls are only reported, never made;
-/// - `decides: <id> <request>`: calls Swarmed's `send_message` to decide that session's request,
-///   a sub-agent's for an id written `sub:<id>`: reported, and the turn held open, as `reads:`
-///   does;
+/// - `decides: <id> <arguments>`: calls Swarmed's `send_message` on that session with the other
+///   arguments given as JSON, which decide a request of its: reported and asked about, as Claude
+///   Code asks about an MCP tool, and the turn held open once it is allowed, as `reads:` does;
 /// - `fail`: ends the turn with an error;
 /// - `crash`: starts to answer, then exits with code 1 and says why on stderr, as an agent the
 ///   API failed does; its session stops with an error;
@@ -548,10 +548,13 @@ impl Script {
             self.emit(done(false, None));
             return Next::Continue;
         }
-        if let Some(calls) = held_open(message) {
+        if let Some(sessions) = held_open(message) {
             self.text("working…");
-            self.report_calls(calls);
+            self.reads(sessions);
             return self.until_interrupted().await;
+        }
+        if let Some(decision) = decision(message) {
+            return self.decide(decision).await;
         }
         let next = self.work(message).await;
         if next == Next::Continue {
@@ -560,13 +563,6 @@ impl Script {
             self.report_usage(message);
         }
         next
-    }
-
-    /// Reports `calls` as made, which are never made.
-    fn report_calls(&self, calls: Vec<AgentEvent>) {
-        for call in calls {
-            self.emit(call);
-        }
     }
 
     /// Does what `message` asks for with a tool, a plan or questions; any other it repeats.
@@ -616,6 +612,24 @@ impl Script {
         let next = interrupt.await.map_or(Next::Stop, |_| Next::Continue);
         self.emit(done(true, Some("interrupted")));
         next
+    }
+
+    /// Reports a call of Swarmed's `read_session` on each session `sessions` lists, by id:
+    /// its own, or a sub-agent's for one written `sub:<id>`.
+    fn reads(&mut self, sessions: &str) {
+        let calls = sessions.split_whitespace().enumerate();
+        for call in calls.filter_map(|(at, listed)| read_call(at, listed)) {
+            self.emit(call);
+        }
+    }
+
+    /// Asks to call Swarmed's `send_message` with `input`, and holds the turn open once that was
+    /// allowed or refused: the call is only reported, never made.
+    async fn decide(&mut self, input: serde_json::Value) -> Next {
+        match self.permitted("mcp__swarmed__send_message", input).await {
+            Ok(_) => self.until_interrupted().await,
+            Err(next) => next,
+        }
     }
 
     /// Calls a tool whose MCP server attached an app to it, as Claude Code reports one: the
@@ -842,6 +856,37 @@ impl Script {
         tool: &str,
         input: serde_json::Value,
     ) -> std::result::Result<bool, Next> {
+        let (tool_use_id, decision) = self.permitted(tool, input).await?;
+        let allowed = !matches!(decision, AgentCommand::Deny { .. });
+        // A refusal's reason is what the agent reads as the call's result, as in Claude Code.
+        let content = match decision {
+            AgentCommand::Answer { answers, .. } => format!("answered: {answers:?}"),
+            AgentCommand::Allow { .. } => "ok".to_string(),
+            AgentCommand::Deny { reason, .. } => reason,
+            _ => "denied".to_string(),
+        };
+        self.emit(AgentEvent::ToolResult {
+            tool_use_id,
+            content,
+            is_error: !allowed,
+            images: Vec::new(),
+            returned: Vec::new(),
+        });
+        // What the user wrote meanwhile is taken in now, said back as Claude Code says it.
+        for text in std::mem::take(&mut self.told) {
+            self.emit(AgentEvent::Heard { text: text.clone() });
+            self.text(format!("heard: {text}"));
+        }
+        Ok(allowed)
+    }
+
+    /// Reports a call of a tool and asks for permission for it: the call's id, and what was
+    /// decided. If nothing was, what follows instead, as for [`Script::ask`].
+    async fn permitted(
+        &mut self,
+        tool: &str,
+        input: serde_json::Value,
+    ) -> std::result::Result<(String, AgentCommand), Next> {
         self.requests += 1;
         let request_id = format!("req-{}", self.requests);
         let tool_use_id = format!("tool-{}", self.requests);
@@ -866,63 +911,37 @@ impl Script {
             self.emit(done(true, Some("interrupted")));
             return Err(Next::Interrupted);
         }
-        let allowed = !matches!(decision, AgentCommand::Deny { .. });
-        // A refusal's reason is what the agent reads as the call's result, as in Claude Code.
-        let content = match decision {
-            AgentCommand::Answer { answers, .. } => format!("answered: {answers:?}"),
-            AgentCommand::Allow { .. } => "ok".to_string(),
-            AgentCommand::Deny { reason, .. } => reason,
-            _ => "denied".to_string(),
-        };
-        self.emit(AgentEvent::ToolResult {
-            tool_use_id,
-            content,
-            is_error: !allowed,
-            images: Vec::new(),
-            returned: Vec::new(),
-        });
-        // What the user wrote meanwhile is taken in now, said back as Claude Code says it.
-        for text in std::mem::take(&mut self.told) {
-            self.emit(AgentEvent::Heard { text: text.clone() });
-            self.text(format!("heard: {text}"));
-        }
-        Ok(allowed)
+        Ok((tool_use_id, decision))
     }
 }
 
-/// For a message that starts a turn held open until it is interrupted, `slow`, `reads:` or
-/// `decides:`, the calls it reports: none for `slow`.
-fn held_open(message: &str) -> Option<Vec<AgentEvent>> {
+/// For a message that starts a turn held open until it is interrupted, `slow` or `reads:`,
+/// the sessions whose reading it reports: none for `slow`.
+fn held_open(message: &str) -> Option<&str> {
     if message == "slow" {
-        return Some(Vec::new());
+        return Some("");
     }
-    if let Some(sessions) = message.strip_prefix("reads:") {
-        let listed = sessions.split_whitespace().enumerate();
-        let read = |(at, listed)| session_call(at, "read_session", listed, json!({}));
-        return Some(listed.filter_map(read).collect());
-    }
-    let (listed, request) = message.strip_prefix("decides:")?.trim().split_once(' ')?;
-    let decided = json!({ "request": request, "decision": "allow" });
-    let call = session_call(0, "send_message", listed, decided);
-    Some(call.into_iter().collect())
+    message.strip_prefix("reads:")
 }
 
-/// The report of a call of Swarmed's `tool`, the `at`th of a turn, with `input` and on the
-/// session `listed` names: its id, or `sub:` and its id for a sub-agent's call.
-fn session_call(
-    at: usize,
-    tool: &str,
-    listed: &str,
-    mut input: serde_json::Value,
-) -> Option<AgentEvent> {
+/// What `decides:` hands Swarmed's `send_message`: the arguments given, and the session.
+fn decision(message: &str) -> Option<serde_json::Value> {
+    let (id, arguments) = message.strip_prefix("decides:")?.trim().split_once(' ')?;
+    let mut input: serde_json::Value = serde_json::from_str(arguments).ok()?;
+    input["session_id"] = json!(id.parse::<i64>().ok()?);
+    Some(input)
+}
+
+/// The report of a call of Swarmed's `read_session`, the `at`th of a turn, on the session
+/// `listed` names: its id, or `sub:` and its id for a sub-agent's call.
+fn read_call(at: usize, listed: &str) -> Option<AgentEvent> {
     let (sub, id) = listed
         .strip_prefix("sub:")
         .map_or((false, listed), |id| (true, id));
-    input["session_id"] = json!(id.parse::<i64>().ok()?);
     let call = AgentEvent::ToolUse {
-        id: format!("{tool}-{at}"),
-        name: format!("mcp__swarmed__{tool}"),
-        input,
+        id: format!("read-{at}"),
+        name: "mcp__swarmed__read_session".to_string(),
+        input: json!({ "session_id": id.parse::<i64>().ok()? }),
     };
     Some(if sub {
         AgentEvent::Sub {

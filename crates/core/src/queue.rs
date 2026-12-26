@@ -519,23 +519,23 @@ impl Queues {
         Handed { taken, more }
     }
 
-    /// Takes out of every queue the messages that put a request to an architect which waits no
-    /// longer, as `waits` says of a session and its request, but one the user has open for
-    /// editing. Says whose queues changed.
-    pub(crate) fn take_decided(&self, waits: impl Fn(i64, &str) -> bool) -> Vec<i64> {
+    /// Takes out of every queue the messages that put a request to an architect it need not be
+    /// asked about any more, as `over` says of the architect's session, the asking one and its
+    /// request, but one the user has open for editing. Says whose queues changed.
+    pub(crate) fn take_asks(&self, over: impl Fn(i64, i64, &str) -> bool) -> Vec<i64> {
         let holds = lock(&self.holds);
         let mut waiting = lock(&self.waiting);
         let edited = |session: &i64, message: &QueuedMessage| {
             let hold = holds.get(session).filter(|hold| hold.lasts());
             hold.is_some_and(|hold| hold.message == message.id)
         };
-        let decided = |message: &QueuedMessage| {
+        let gone = |session: &i64, message: &QueuedMessage| {
             let asks = message.from_session.zip(message.asks.as_deref());
-            asks.is_some_and(|(asking, request)| !waits(asking, request))
+            asks.is_some_and(|(asking, request)| over(*session, asking, request))
         };
         let changed = waiting.iter_mut().filter_map(|(session, queue)| {
             let before = queue.len();
-            queue.retain(|message| !decided(message) || edited(session, message));
+            queue.retain(|message| !gone(session, message) || edited(session, message));
             (queue.len() != before).then_some(*session)
         });
         changed.collect()
