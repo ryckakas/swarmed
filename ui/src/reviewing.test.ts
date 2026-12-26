@@ -277,6 +277,19 @@ describe("toSend", () => {
         expect(leftOut.map((one) => one.text)).toEqual(["Moved", "Lost"]);
     });
 
+    it("sends the one made on the line's code, of two at one number, and names the other", () => {
+        const before = comment({ code: "const sum = 0;", text: "Count them" });
+        const here = comment({ text: "Name it better" });
+        const draft = withDraftComment(
+            withDraftComment(emptyDraft("aaa"), before, "aaa"),
+            here,
+            "bbb",
+        );
+        const { review, leftOut } = toSend(draft, DIFFS, "bbb");
+        expect(review.comments.map((one) => one.body)).toEqual(["Name it better"]);
+        expect(leftOut).toEqual([before]);
+    });
+
     it("is refused as the core refuses it", () => {
         const review = { head_oid: "h", verdict: "comment" as const, summary: "", comments: [] };
         expect(sendRefusal(review)).toMatch(/summary or a comment/);

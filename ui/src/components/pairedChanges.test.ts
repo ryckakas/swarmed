@@ -321,6 +321,26 @@ describe("comments sent from a paired window", () => {
         expect(reviewed().bar).toBe("");
     });
 
+    it("are kept side by side at one number on other code, and emptied one by one", async () => {
+        const before = { ...onLogin, code: "    if (!session) {", text: "Handle no session." };
+        store().comment(FIX.task, before);
+        store().comment(FIX.task, onLogin);
+        const { review, bar } = reviewed();
+        expect(bar).toContain("2 comments");
+        expect(review.comments).toEqual([before, onLogin]);
+        review.send();
+        await settled();
+        const message = vi.mocked(api.sessionSend).mock.calls[0]?.[1];
+        expect(message).toContain("src/auth/login.ts:14\n> if (!session) {\nHandle no session.");
+        expect(message).toContain("Say why here.");
+
+        store().comment(FIX.task, before);
+        store().comment(FIX.task, onLogin);
+        store().comment(FIX.task, { ...onLogin, text: "" });
+        expect(reviewed().review.comments).toEqual([before]);
+        expect(reviewed().bar).toContain("1 comment ");
+    });
+
     it("leave out the line of a file git ignores", async () => {
         const diff = await api.sessionTurnDiff(FIX.session, 0, ".env.local");
         const line = parseDiff(diff.text).find((one) => one.text.startsWith("SESSION_NAME"));

@@ -63,6 +63,13 @@ describe("withComment", () => {
         expect(reviewMessage(both)).toContain("a.ts:3\n> line 3\nwhy?");
         expect(reviewMessage(both)).toContain("a.ts:3\n> changed since\nh");
     });
+
+    it("takes away only the one made on that code when its text is emptied", () => {
+        const before = comment("a.ts", 3, "why?");
+        const since = comment("a.ts", 3, "h", { code: "changed since" });
+        expect(withComment([before, since], { ...since, text: "" })).toEqual([before]);
+        expect(withComment([before, since], { ...before, text: "" })).toEqual([since]);
+    });
 });
 
 describe("withCommentsBack", () => {
@@ -79,8 +86,10 @@ describe("withCommentsBack", () => {
         expect(withCommentsBack([comment("a.ts", 3, "tell me")], sent)).toEqual([
             comment("a.ts", 3, "why?\n\ntell me"),
         ]);
-        const elsewhere = [comment("a.ts", 3, "tell me", { code: "changed since" })];
-        expect(withCommentsBack(elsewhere, sent)).toHaveLength(2);
+        const since = comment("a.ts", 3, "tell me", { code: "changed since" });
+        const all = withCommentsBack([since], sent);
+        expect(all).toHaveLength(2);
+        expect(all).toEqual(expect.arrayContaining([since, ...sent]));
     });
 
     it("quotes no line that either of the two leaves out", () => {

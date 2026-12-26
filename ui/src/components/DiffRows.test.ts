@@ -82,6 +82,24 @@ describe("the box a comment is written in", () => {
         expect(diffWith(other, { writing: false })).not.toContain("Not this line.");
     });
 
+    it("holds the comment made on the line's code, of two at one number", () => {
+        const here = { ...LINE, code: "const b = 3;", text: "This line." };
+        const before = { ...LINE, code: "const b = 9;", text: "Not this line." };
+        for (const both of [
+            [here, before],
+            [before, here],
+        ]) {
+            for (const writing of [true, false]) {
+                const html = diffWith(both, { writing });
+                expect(html).toContain("This line.");
+                expect(html).not.toContain("Not this line.");
+            }
+            diffWith(both);
+            type("");
+            expect(onComment).toHaveBeenLastCalledWith({ ...here, text: "" });
+        }
+    });
+
     it("sends no line of a file git ignores, and says so above the lines", () => {
         const html = diffWith([], { ignored: true });
         const note = "Git ignores this file: a comment on it goes to the agent without its line.";

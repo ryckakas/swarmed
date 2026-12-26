@@ -927,10 +927,10 @@ session loses nothing, and quitting Swarmed loses it. **Send review…** shows t
 verdict (Comment, Approve or Request changes) and the comments it will post, and sends them as
 one review on the commit you read. If someone pushed since, it says so instead and offers to
 read the pull request again, since GitHub would pin the comments to the old commit; they stay in
-the draft. A comment whose line is no longer in the diff is left out and named, and is dropped
-from the draft with the others once the review is sent. Asking for changes needs a summary, and
-a comment needs a summary or a comment on a line: both are refused before `gh` is asked. A reply
-to a thread is sent at once.
+the draft. A comment whose line is no longer in the diff, or reads otherwise by now, is left out
+and named, and is dropped from the draft with the others once the review is sent. Asking for
+changes needs a summary, and a comment needs a summary or a comment on a line: both are refused
+before `gh` is asked. A reply to a thread is sent at once.
 
 Everything goes to the repository the pull request is in. `gh pr list` and `gh pr view` find it
 `gh`'s own way, and each `gh api` call after names the repository the pull request's address

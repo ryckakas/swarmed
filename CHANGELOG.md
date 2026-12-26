@@ -81,9 +81,14 @@ notice adds its line under Unreleased.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
   box, and emptying it takes the comment away. What is still half written counts among the comments
   and is sent with them. This holds for a task's changes, a file read in the panel and the review of
-  a pull request. The line with **Send to this session** now stands at the foot of the changes, so
-  that nothing moves as it appears, and the diff of a file stays as it is while you write on one of
-  its lines.
+  a pull request. The diff of a file stays as it is while you write on one of its lines.
+- **The line that sends your comments stands at the foot,** under the changes and under a file read
+  in the panel, so that the code you comment on stays where it is as the line appears. In a low
+  window, the cards above now leave the changes enough room for it and the box you write in.
+- **A comment no longer takes the place of one made on other code at the same line number.** Where
+  the code changed since, both are kept, counted and sent, each with the line it was made on, and
+  each shows only on its own code. In the review of a pull request, the one whose line reads
+  otherwise by now is left out and named before you send, as before.
 - **A comment on a file git ignores goes without the line's text from its diff too,** not only from
   the file itself, since such a line can hold a secret. The Changes tab says so above the lines.
 - **Put away asks first while work goes on in the task.** It names the sessions that are at work,
