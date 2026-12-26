@@ -189,7 +189,7 @@ function placeView(
         scrolled: scrolledOf(element),
         last: kept.last,
         rowAtTop: () => rowAt(element, list),
-        rowTop: (key) => topOfRow(element, list, key),
+        rowTop: (row) => topOfRow(element, list, row),
     });
     const wanted = placing.top === "bottom" ? element.scrollHeight : placing.top;
     kept.spot = placing.spot;
@@ -414,7 +414,7 @@ function contentTop(element: HTMLElement, row: Element): number {
     );
 }
 
-/** The row at the top of the view, if it is one of the conversation's, which name their items. */
+/** The row at the top of the view, if it is one of the conversation's, which have numbers. */
 function rowAt(element: HTMLElement, list: Element): Row | null {
     const rows = list.children;
     const topOf = (index: number) => {
@@ -422,12 +422,12 @@ function rowAt(element: HTMLElement, list: Element): Row | null {
         return row ? contentTop(element, row) : 0;
     };
     const index = rowAtTop(rows.length, topOf, element.scrollTop);
-    const key = rows[index]?.getAttribute("data-key");
-    return key ? { key: Number(key), top: topOf(index) } : null;
+    const number = rows[index]?.getAttribute("data-row");
+    return number ? { number: Number(number), top: topOf(index) } : null;
 }
 
-/** Where the row of the item `key` is now, or `null` when it is not drawn. */
-function topOfRow(element: HTMLElement, list: Element, key: number): number | null {
-    const row = list.querySelector(`:scope > [data-key="${key}"]`);
+/** Where the row numbered `number` is now, or `null` when it is not drawn. */
+function topOfRow(element: HTMLElement, list: Element, number: number): number | null {
+    const row = list.querySelector(`:scope > [data-row="${number}"]`);
     return row ? contentTop(element, row) : null;
 }

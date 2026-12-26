@@ -44,20 +44,20 @@ describe("a transcript's spot", () => {
         expect(atBottom({ top: bottom, height, view })).toBe(true);
         expect(atBottom({ top: bottom - FOLLOW_DISTANCE + 1, height, view })).toBe(true);
         expect(atBottom({ top: bottom - FOLLOW_DISTANCE, height, view })).toBe(false);
-        const row = { key: 7, top: bottom - 10 };
+        const row = { number: 7, top: bottom - 10 };
         expect(spotOf({ top: bottom, height, view }, row, down(false))).toEqual(FOLLOWING);
         // A conversation shorter than the view is at its bottom.
         expect(atBottom({ top: 0, height: 300, view })).toBe(true);
     });
 
     it("stops following at the first pixels of a scroll up, and not right at the bottom", () => {
-        const row = { key: 1999, top: bottom - 30 };
+        const row = { number: 1999, top: bottom - 30 };
         // Scrolled down to within the follow distance: following again.
         expect(spotOf({ top: bottom - 30, height, view }, row, down(false))).toEqual(FOLLOWING);
         // Scrolled up as far, while an answer is written: the user is leaving the bottom.
         expect(spotOf({ top: bottom - 30, height, view }, row, up(true))).toEqual({
             following: false,
-            key: 1999,
+            row: 1999,
             offset: 0,
         });
         // A view the browser moved up to the bottom, as rows below went, is at the bottom.
@@ -66,22 +66,22 @@ describe("a transcript's spot", () => {
     });
 
     it("is the row at the top of the view and how far down it, when scrolled up", () => {
-        const spot = spotOf({ top: 12_340, height, view }, { key: 412, top: 12_300 }, up(false));
-        expect(spot).toEqual({ following: false, key: 412, offset: 40 });
+        const spot = spotOf({ top: 12_340, height, view }, { number: 412, top: 12_300 }, up(false));
+        expect(spot).toEqual({ following: false, row: 412, offset: 40 });
         expect(spotOf({ top: 12_340, height, view }, null, up(false))).toEqual(FOLLOWING);
     });
 
     it("is the bottom a pixel short of it, as rounded heights and a scaled scroll leave it", () => {
         // At a display's scale, the view stops at 49,399.5 with heights in whole pixels; under a
         // zoom, the rounding can leave the bottom read a pixel or more away.
-        const row = { key: 1999, top: bottom - 30 };
+        const row = { number: 1999, top: bottom - 30 };
         expect(spotOf({ top: bottom - 1, height, view }, row, up(true))).toEqual(FOLLOWING);
         expect(spotOf({ top: bottom - 1.5, height, view }, row, up(true))).toEqual(FOLLOWING);
         expect(spotOf({ top: bottom + 0.5, height, view }, row, up(true))).toEqual(FOLLOWING);
         // Any further up is the user's.
         expect(spotOf({ top: bottom - AT_BOTTOM, height, view }, row, up(true))).toEqual({
             following: false,
-            key: 1999,
+            row: 1999,
             offset: 30 - AT_BOTTOM,
         });
     });
@@ -90,8 +90,8 @@ describe("a transcript's spot", () => {
         // At a turn's end the rows at the bottom were swapped, the list was shorter for a moment
         // and the browser held the view within it: 51 pixels from the bottom once it grew again.
         const clamped = { top: 841, height: 1380, view: 488 };
-        const row = { key: 20, top: 800 };
-        const own: ScrollSpot = { following: false, key: 20, offset: 41 };
+        const row = { number: 20, top: 800 };
+        const own: ScrollSpot = { following: false, row: 20, offset: 41 };
         expect(spotOf(clamped, row, pushedUp(true))).toEqual(FOLLOWING);
         expect(spotOf(clamped, row, up(true))).toEqual(own);
         // At a row of its own, the browser's move stands for a spot of its own, as the user's.
@@ -101,24 +101,24 @@ describe("a transcript's spot", () => {
     it("keeps following when the view moves down, however far the bottom went on", () => {
         // Rows above the view were measured as 130 pixels of the reply arrived below it: the
         // browser moved the view down 6, to keep what it showed in place.
-        const row = { key: 1999, top: bottom - 300 };
+        const row = { number: 1999, top: bottom - 300 };
         const moved = { top: bottom - 124, height, view };
         expect(spotOf(moved, row, down(true))).toEqual(FOLLOWING);
         // From a row of its own, only the follow distance brings it back.
         expect(spotOf(moved, row, down(false))).toEqual({
             following: false,
-            key: 1999,
+            row: 1999,
             offset: 176,
         });
     });
 });
 
 describe("where the view goes when rows change size", () => {
-    const spot: ScrollSpot = { following: false, key: 412, offset: 40 };
+    const spot: ScrollSpot = { following: false, row: 412, offset: 40 };
 
-    /** A look at a view scrolled to `top` and last known at `last`, with its rows' tops by key. */
+    /** A look at a view scrolled to `top` and last known at `last`, with its rows' tops by number. */
     function look(top: number, last: number, rows: Record<number, number>, more?: Partial<Look>) {
-        const tops = Object.entries(rows).map(([key, at]) => ({ key: Number(key), top: at }));
+        const tops = Object.entries(rows).map(([row, at]) => ({ number: Number(row), top: at }));
         return {
             first: false,
             scrolled: { top, height: 50_000, view: 600 },
@@ -126,7 +126,7 @@ describe("where the view goes when rows change size", () => {
             user: false,
             held: false,
             rowAtTop: () => tops.filter((row) => row.top <= top).pop() ?? null,
-            rowTop: (key: number) => rows[key] ?? null,
+            rowTop: (number: number) => rows[number] ?? null,
             ...more,
         };
     }
@@ -172,7 +172,7 @@ describe("where the view goes when rows change size", () => {
         // it was, the view would be put back at 12,340.
         const rows = { 411: 12_250, 412: 12_300 };
         const scrolled = look(12_300, 12_340, rows, { user: true });
-        const there: ScrollSpot = { following: false, key: 412, offset: 0 };
+        const there: ScrollSpot = { following: false, row: 412, offset: 0 };
         expect(placeFor(spot, scrolled)).toEqual({ spot: there, top: null });
         // Its scroll event came first and was taken in: the same.
         expect(placeFor(there, look(12_300, 12_300, rows))).toEqual({ spot: there, top: null });
@@ -204,7 +204,7 @@ describe("where the view goes when rows change size", () => {
         const scrolled = { top: 49_390, height: 50_024, view: 600 };
         const growing = look(49_390, 49_400, { 1999: 49_380 }, { scrolled, user: true });
         expect(placeFor(FOLLOWING, growing)).toEqual({
-            spot: { following: false, key: 1999, offset: 10 },
+            spot: { following: false, row: 1999, offset: 10 },
             top: null,
         });
     });
@@ -218,7 +218,7 @@ describe("where the view goes when rows change size", () => {
         const ended = look(841, 872, { 20: 800 }, { scrolled });
         expect(placeFor(FOLLOWING, ended)).toEqual({ spot: FOLLOWING, top: "bottom" });
         // The same move by the user's hand leaves the bottom.
-        const own: ScrollSpot = { following: false, key: 20, offset: 41 };
+        const own: ScrollSpot = { following: false, row: 20, offset: 41 };
         expect(placeFor(FOLLOWING, { ...ended, user: true })).toEqual({ spot: own, top: null });
         // A view at a row of its own that the browser moved stands where it was moved, as before.
         expect(placeFor(spot, ended)).toEqual({ spot: own, top: null });
@@ -229,8 +229,8 @@ describe("a transcript under what fills the screen", () => {
     const view = 600;
     const height = 5000;
     const end = { top: height - view, height, view };
-    const row = { key: 20, top: 4380 };
-    const there: ScrollSpot = { following: false, key: 20, offset: 20 };
+    const row = { number: 20, top: 4380 };
+    const there: ScrollSpot = { following: false, row: 20, offset: 20 };
     const held: Held = { following: true, width: 412, height };
     const same = { held, width: 412 };
 
@@ -250,8 +250,8 @@ describe("a transcript under what fills the screen", () => {
             last: 4400,
             user: true,
             held: true,
-            rowAtTop: () => ({ key: 7, top: 1000 }),
-            rowTop: (key) => rows[key] ?? null,
+            rowAtTop: () => ({ number: 7, top: 1000 }),
+            rowTop: (number) => rows[number] ?? null,
         };
         expect(placeFor(there, look)).toEqual({ spot: there, top: 4400 });
         // What arrives below it moves nothing.
@@ -323,7 +323,7 @@ describe("the user's hand on a transcript", () => {
         const changed = press + 77;
         const told = press + 300;
         const clamped = { top: 434, height: 994, view: 456 };
-        const row = { key: 20, top: 400 };
+        const row = { number: 20, top: 400 };
 
         it("is told of the clamp inside the click's moment and the rows' alike", () => {
             expect(told).toBeLessThan(clicked.until);
@@ -335,7 +335,7 @@ describe("the user's hand on a transcript", () => {
             const user = userMoved(clicked, changed, told);
             expect(user).toBe(true);
             const move = { up: true, following: true, user };
-            expect(spotOf(clamped, row, move)).toEqual({ following: false, key: 20, offset: 34 });
+            expect(spotOf(clamped, row, move)).toEqual({ following: false, row: 20, offset: 34 });
         });
 
         it("forgets the click, so the clamp is the browser's and the view follows", () => {
@@ -377,8 +377,8 @@ describe("the user's hand on a transcript", () => {
         const toggled = press + 1;
         const told = press + 3;
         const moved = { top: 1421, height: 2042, view: 543 };
-        const row = { key: 8, top: 794 };
-        const left = { following: false, key: 8, offset: 627 };
+        const row = { number: 8, top: 794 };
+        const left = { following: false, row: 8, offset: 627 };
 
         it("would take WebKit's move for the user's, after a click or a key", () => {
             // Clicked: the pointer let go still counts as the user's hand.
@@ -484,7 +484,7 @@ describe("the spots kept", () => {
     });
 
     it("go with their sessions, sub-agents' included, and stay the same object otherwise", () => {
-        const up: ScrollSpot = { following: false, key: 3, offset: 0 };
+        const up: ScrollSpot = { following: false, row: 3, offset: 0 };
         const scrolls = { "12": up, "12/toolu_01": up, "120": up, "7": FOLLOWING };
         expect(withoutPlaces(scrolls, [12])).toEqual({ "120": up, "7": FOLLOWING });
         expect(withoutPlaces(scrolls, [99])).toBe(scrolls);

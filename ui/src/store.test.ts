@@ -2251,7 +2251,7 @@ describe("unsent messages", () => {
         for (const id of [3, 4, 5]) {
             await useStore.getState().open(api, id);
         }
-        const up = { following: false as const, key: 12, offset: 40 };
+        const up = { following: false as const, row: 12, offset: 40 };
         const { keepScroll } = useStore.getState();
         keepScroll(3, "3", up);
         keepScroll(4, "4", up);

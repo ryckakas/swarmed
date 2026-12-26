@@ -189,6 +189,7 @@ import {
     type ReviewDraft,
     type ReviewView,
 } from "./reviewing";
+import { NEVER_STORED } from "./rowNumbers";
 import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import type { PhoneSearch } from "./searching";
@@ -1485,31 +1486,6 @@ function treeUnread(read: number, error: unknown) {
 
 /** What follows the link of a window elsewhere, while one is connected; the app's own have none. */
 let linkShown: LinkShown | null = null;
-
-/**
- * The events the core publishes and never stores. Reading the history again finds none of
- * them, so they are no reason to.
- */
-const NEVER_STORED = new Set<AgentEvent["type"]>([
-    "text_delta",
-    "context_now",
-    "compacting",
-    "queue",
-    "config_changed",
-    "deleted",
-    "reordered",
-    "tree_changed",
-    "account_usage",
-    "setup",
-    "publish_hook",
-    "cleanup",
-    "pull_read",
-    "task_removed",
-    "schedule_paused",
-    "watch_paused",
-    "action_run",
-    "beside",
-]);
 
 /** The events that say something in the background started or ended: the lists read again. */
 const MOVES_BACKGROUND = new Set<AgentEvent["type"]>(["background", "action_run"]);
@@ -4809,8 +4785,9 @@ function reloaded(api: Api) {
         read.missedEvent = true;
     }
     // A turn's end may be among what was missed, and with it the end of its running count.
-    // The messages shown whole are kept by where they stood in the list read again, whose
-    // places can differ: they fold again.
+    // The messages shown whole are kept by the places of their events, which can differ in the
+    // list read again: they fold again. The rows themselves, and where the reader was among them,
+    // go by numbers that do not (`rowNumbers`).
     useStore.setState({
         events: {},
         historyUpto: {},

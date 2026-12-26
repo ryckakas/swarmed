@@ -166,13 +166,14 @@ function useTellView(frame: RefObject<HTMLIFrameElement | null>, told: Told) {
     }, [frame, scrolls, address]);
 
     // Each update of the data is handed to the view shown as it comes, without loading it again
-    // (`dataGoesToShown`); a frame is handed it as it loads.
+    // (`dataGoesToShown`); a frame is handed it as it loads. Once each: a conversation read again
+    // holds the same data as another object, which the view has already.
     // biome-ignore lint/correctness/useExhaustiveDependencies: posted when the data changes; a frame is handed it as it loads
     useEffect(() => {
         if (dataGoesToShown(shown, html)) {
             postData(frame.current, data, dataKey);
         }
-    }, [data, dataKey]);
+    }, [dataKey]);
 
     // A document that loaded out of sight said its height while nobody listened: it is asked
     // again once it is the one shown. A first one has not loaded yet, and says it when it has.
@@ -211,7 +212,7 @@ interface ViewProps {
     title?: string | null;
     /** The data the agent last sent it, handed to its script (`swarmed.onData`). */
     data?: unknown;
-    /** The key of the event that last set `data`; `null` while none was sent. */
+    /** The number of the event that last set `data` (`rowNumbers`); `null` while none was sent. */
     dataKey?: number | null;
     /**
      * Whether it is a changed page previewed in the Changes tab rather than an agent's view: it

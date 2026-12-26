@@ -24,7 +24,7 @@ describe("going to the latest message", () => {
     // The user clicked in the transcript at 10,000, scrolled up to a row of their own: the
     // pointer let go still counts as their hand when they ask for the latest.
     const now = 10_000;
-    const up: ScrollSpot = { following: false, key: 20, offset: 34 };
+    const up: ScrollSpot = { following: false, row: 20, offset: 34 };
     const clicked = (): Hand => ({ until: now + USER_MOVE_MS, held: false, framed: false });
 
     it("puts the view at the bottom and follows what arrives", () => {

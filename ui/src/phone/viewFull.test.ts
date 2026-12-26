@@ -28,20 +28,24 @@ type Does = Record<string, unknown>;
 const { parts, told, FRAME } = vi.hoisted(() => {
     const told: Record<string, unknown>[] = [];
     const inside = { postMessage: (message: Record<string, unknown>) => told.push(message) };
-    return { parts: [] as { tag: unknown; does: Does }[], told, FRAME: { contentWindow: inside } };
+    return {
+        parts: [] as { tag: unknown; does: Does; key: unknown }[],
+        told,
+        FRAME: { contentWindow: inside },
+    };
 });
 vi.mock("react/jsx-dev-runtime", async (original) => {
     const runtime = await original<{ jsxDEV: (...given: unknown[]) => unknown }>();
     return {
         ...runtime,
-        jsxDEV: (tag: unknown, does: Does, ...more: unknown[]) => {
-            parts.push({ tag, does });
+        jsxDEV: (tag: unknown, does: Does, key: unknown, ...more: unknown[]) => {
+            parts.push({ tag, does, key });
             // Only what belongs to a view is there: the transcript has nothing to scroll.
             if (does.ref && String(does.className).startsWith("html-view")) {
                 const box = { clientWidth: 378, offsetHeight: 340 };
                 (does.ref as { current: unknown }).current = tag === "iframe" ? FRAME : box;
             }
-            return runtime.jsxDEV(tag, does, ...more);
+            return runtime.jsxDEV(tag, does, key, ...more);
         },
     };
 });
@@ -51,12 +55,12 @@ const page = new EventTarget();
 const initial = useStore.getInitialState();
 let open: Layer[] = [];
 
-const view = (id: string, html = "<p>Hi</p>"): AgentEvent => ({
+const view = (id: string, html = "<p>Hi</p>", data: unknown = null): AgentEvent => ({
     type: "view",
     id,
     title: `Chart ${id}`,
     html,
-    data: null,
+    data,
 });
 const NO_HISTORY: PageHistory = {
     state: () => null,
@@ -260,6 +264,29 @@ describe("a view over the full screen", () => {
         await drawn(both);
         expect(await drawn([{ type: "text", text: "Gone." }])).toContain('data-viewing="false"');
         expect(fullNow()).toBeNull();
+    });
+
+    it("stays as the conversation is read again, in the same row and sent nothing twice", async () => {
+        const sent = () => view("one", "<p>Hi</p>", { n: 1 });
+        const row = () => parts.find(({ does }) => does.className === "item item-view")?.key;
+        // What is never stored is not there again, and what is comes as other objects.
+        const heard: AgentEvent[] = [{ type: "context_now", used: 1 }, sent()];
+        await drawn(heard);
+        const load = parts.find(({ tag }) => tag === "iframe")?.does.onLoad;
+        (load as (event: unknown) => void)({ currentTarget: FRAME });
+        expect(told).toContainEqual({ swarmedViewData: { n: 1 } });
+        press("Full screen");
+        const before = await drawn(heard);
+        const [full, key] = [fullNow(), row()];
+        told.length = 0;
+        expect(await drawn([sent()])).toBe(before.replace('data-key="1"', 'data-key="0"'));
+        expect(fullNow()).toBe(full);
+        expect(key).toBe(0);
+        expect(row()).toBe(key);
+        expect(told).toEqual([]);
+        // The next update goes to it, as it always did.
+        await drawn([sent(), view("one", "", { n: 2 })]);
+        expect(told).toEqual([{ swarmedViewData: { n: 2 } }]);
     });
 
     it("leaves nothing of a session that is gone", async () => {

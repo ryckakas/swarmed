@@ -23,8 +23,8 @@ export type ScrollSpot =
     | { following: true }
     | {
           following: false;
-          /** The row at the top of the view, by its item's key. */
-          key: number;
+          /** The row at the top of the view, by its number (`rowNumbers`). */
+          row: number;
           /** How far below that row's top the view's top was, in pixels. */
           offset: number;
       };
@@ -56,7 +56,7 @@ export function atBottom({ top, height, view }: Scrolled, within = FOLLOW_DISTAN
  * what its reader comes back to in place.
  */
 export function heldSpot({ top }: Scrolled, row: Row | null): ScrollSpot {
-    return row === null ? FOLLOWING : { following: false, key: row.key, offset: top - row.top };
+    return row === null ? FOLLOWING : { following: false, row: row.number, offset: top - row.top };
 }
 
 /** How a transcript stood when something came to fill the screen over it, in pixels. */
@@ -83,9 +83,9 @@ export function letGoSpot(
     return asItWas || atBottom(scrolled, AT_BOTTOM) ? FOLLOWING : heldSpot(scrolled, row);
 }
 
-/** A row as it is laid out: its item's key, and its top in the scroller's content. */
+/** A row as it is laid out: its number (`rowNumbers`), and its top in the scroller's content. */
 export interface Row {
-    key: number;
+    number: number;
     top: number;
 }
 
@@ -126,7 +126,7 @@ export function spotOf(scrolled: Scrolled, row: Row | null, move: Move): ScrollS
     if (following || row === null) {
         return FOLLOWING;
     }
-    return { following: false, key: row.key, offset: scrolled.top - row.top };
+    return { following: false, row: row.number, offset: scrolled.top - row.top };
 }
 
 /** What a look at a transcript whose rows changed size finds, in pixels down its content. */
@@ -143,8 +143,8 @@ export interface Look {
     held: boolean;
     /** The row at the top of the view now; asked only when the view moved. */
     rowAtTop(): Row | null;
-    /** Where the row of an item is now, by its key, or `null` when it is not drawn. */
-    rowTop(key: number): number | null;
+    /** Where a row is now, by its number, or `null` when it is not drawn. */
+    rowTop(row: number): number | null;
 }
 
 /** Where a look puts the view: at the bottom, at a point, or nowhere, leaving it where it is. */
@@ -173,7 +173,7 @@ export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top:
     if (at.following) {
         return { spot: at, top: "bottom" };
     }
-    const rowTop = look.rowTop(at.key);
+    const rowTop = look.rowTop(at.row);
     if (rowTop === null) {
         return first ? { spot: FOLLOWING, top: "bottom" } : { spot: at, top: null };
     }

@@ -255,6 +255,9 @@ all there is, at any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **What is to outlive a new reading of a conversation goes by its row's number** (`rowNumbers.ts`),
+  never by an item's key, which is a place in the list the window holds now: after a lost link the
+  list is read again, without the events that are never stored.
 - **A comment on a line is in the store from its first letter** (`reviews`, a pull request's review
   in `reviewDrafts`), and the box it is typed in only shows it (`CommentBox`). `useReview`
   (`components/useReview.ts`) counts, sends and drops a task's: what is counted is what is sent,

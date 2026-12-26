@@ -281,7 +281,7 @@ export interface ViewItem {
     title: string | null;
     /** The data the agent last sent it; `null` for none. */
     data: unknown;
-    /** The key of the event that last set `data`, so that each update is posted once. */
+    /** The key of the event that last set `data`. */
     dataKey: number | null;
 }
 
@@ -636,6 +636,9 @@ interface Draft {
  * The transcript items for a session's events, in order. Tool results join their calls. Of
  * Claude Code's usage reports, only a turn a limit refused is said: the rest are the usage
  * notice's, at the top of the window.
+ *
+ * An item's `key` is the place of its event in `events`, and only there: the history read again
+ * can have it at another. What tells its row for longer is `rowNumbers`.
  */
 export function toItems(events: AgentEvent[], words: Words = wordsFor("plain")): Item[] {
     const draft: Draft = {
