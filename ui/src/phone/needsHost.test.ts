@@ -31,6 +31,10 @@ const sources = import.meta.glob<string>("./*.tsx", {
 
 /** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
 const NEED_NO_HOST: Record<string, [number, string]> = {
+    "./AddPhotos.tsx": [
+        3,
+        "opens the sheet for photos, or in it the browser's own chooser: they are kept in here",
+    ],
     "./Changes.tsx": [1, "opens a file, which says itself what it could not load"],
     "./ClosedSessions.tsx": [1, "opens the sheet of a closed session, which has its own"],
     "./CommentPanel.tsx": [2, "goes to the line beside, or closes the panel: it is kept in here"],
@@ -41,11 +45,12 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     ],
     "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
     "./FileLines.tsx": [2, "picks a line, or shows the newer diff, which is read already"],
-    "./FilePage.tsx": [2, "closes the file, to the list or to what the agent asks"],
+    "./FilePage.tsx": [1, "closes the file"],
     "./Folds.tsx": [2, "folds what is under a name, or what is put aside"],
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
+    "./Needs.tsx": [1, "closes what lies over the conversation, to what the agent asks"],
     "./New.tsx": [
         4,
         "chooses what to start, which is kept in here, or opens what was started. Start itself has one",
@@ -61,6 +66,7 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
     "./TaskList.tsx": [1, "goes to New for a task, which says itself what it can do"],
+    "./ViewHead.tsx": [1, "closes the view, or the app"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",
@@ -322,6 +328,27 @@ describe("the phone screens while the Mac cannot be reached", () => {
         const html = drawn(conversation(), DOWN);
         expect(pressable(html)).toContain("Message");
         expect(html).toMatch(/You can send when the Mac can be reached\..*>Go on<\/textarea>/);
+    });
+
+    it("leave photos to be added and taken off", () => {
+        initial.events = { [SESSION]: [] };
+        const photo = { id: 1, step: 0, size: { width: 4, height: 3 } };
+        const images = [{ key: 1, format: "jpeg" as const, data: "/9j/", photo }];
+        initial.drafts = { [SESSION]: { text: "", files: [], images, making: [{ id: 2 }] } };
+        const on = pressable(drawn(conversation(), DOWN));
+        expect(on).toContain("Add photos");
+        expect(on.filter((one) => one === "Remove photo")).toHaveLength(2);
+    });
+
+    it("have Send off and in sight while photos are made, though the agent works", () => {
+        initial.events = { [SESSION]: [] };
+        const send = (making: { id: number }[]) => {
+            initial.drafts = { [SESSION]: { text: "", files: [], images: [], making } };
+            const html = drawn(conversation(), LINK_UP);
+            return /<button[^>]*aria-label="Queue this message"[^>]*>/.exec(html)?.[0];
+        };
+        expect(send([])).toMatch(/disabled="".*data-alone="true"/);
+        expect(send([{ id: 1 }])).toMatch(/disabled="".*data-alone="false"/);
     });
 
     it("turn off the queue's buttons, and say why over the queue, which so stays in place", () => {

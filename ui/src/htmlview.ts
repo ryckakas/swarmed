@@ -247,6 +247,15 @@ export interface MeasureMessage {
 }
 
 /**
+ * The message the host posts into a view to have it scroll inside its frame, which it does not by
+ * itself, or to stop that again, as one does that no longer fills a phone's screen. Stopped, it
+ * shows its start, and goes on from where it was left once it scrolls again.
+ */
+export interface ScrollsMessage {
+    swarmedViewScrolls: boolean;
+}
+
+/**
  * The address a view asks its host to open, if `data` is that message and the address is a
  * web or mail link. Anything else, a file or another program's own scheme, is not opened:
  * what a view sends is written by an agent and may be anything.
@@ -279,8 +288,9 @@ export interface ViewTheme {
 // narrower, a view that lays itself out by its width then changes height, the frame follows, the
 // scrollbar goes, and it all starts again: the view flickers between two layouts. So the
 // scrollbar is never shown, and one along the bottom of a view that is too wide is counted into
-// the height. The host says so when it stops following a view, which may then scroll again. A
-// view that loaded out of sight is asked for its height once it is shown (`MeasureMessage`).
+// the height. The host says so when it stops following a view, which may then scroll again, and as
+// one fills a phone's screen, and says when that is over (`ScrollsMessage`). A view that loaded
+// out of sight is asked for its height once it is shown (`MeasureMessage`).
 // Test a change here in Safari with "Always show scroll bars": Chromium does not show the loop.
 //
 // Last, a click on a web or mail link is handed to the host, which shows the address and opens
@@ -321,9 +331,17 @@ const REPORT_HEIGHT = `(() => {
         parent.postMessage({ swarmedViewLink: link.href }, "*");
     });
     root.style.overflowY = "hidden";
+    let left = 0;
+    const goTo = (top) => scrollTo({ top, behavior: "instant" });
+    const scrolls = (does) => {
+        if (does === (root.style.overflowY === "auto")) return;
+        if (!does) left = scrollY;
+        root.style.overflowY = does ? "auto" : "hidden";
+        if (left) goTo(does ? left : 0);
+    };
     addEventListener("message", (event) => {
         if (event.source !== parent || !event.data) return;
-        if (event.data.swarmedViewScrolls === true) root.style.overflowY = "auto";
+        if (typeof event.data.swarmedViewScrolls === "boolean") scrolls(event.data.swarmedViewScrolls);
         if (event.data.swarmedViewMeasure === true) report();
     });
     tameAll();

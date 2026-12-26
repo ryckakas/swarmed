@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useMemo, useState } from "react";
 import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { placeName } from "../chats";
+import { FullViews, type Views } from "../components/fullView";
 import { HelperView } from "../components/HelperView";
 import { MoreIcon } from "../components/IconButton";
 import { HostAway } from "../components/NeedsHost";
@@ -29,6 +30,7 @@ import { ReviewFoot } from "./ReviewFoot";
 import { useMovedBy } from "./useHold";
 import { useListed } from "./useListed";
 import { useLots } from "./useLots";
+import { ViewHead } from "./ViewHead";
 import "./conversation.css";
 
 /** Stands in for a transcript that has not been read, without a new array on every render. */
@@ -50,6 +52,9 @@ interface Props {
  * the list is where it was left, and what the agent asks keeps what was typed in answer to it. As
  * the file comes and goes, and as the tab changes, the second tap of a double tap is nobody's: the
  * way back, and Send, lie where others lie under them.
+ *
+ * A view of the agent's, or an app, fills all of it too, from the place it has in what was said
+ * (`components/fullView.ts`).
  */
 export function Conversation({ session, onBack }: Props) {
     const projects = useStore((state) => state.projects);
@@ -65,7 +70,7 @@ export function Conversation({ session, onBack }: Props) {
     const { tab, file } = tabs ? shows : CONVERSATION_SHOWN;
     return (
         <article className="phone-conversation">
-            <Under file={file !== null} tab={tab}>
+            <Under session={session} file={file !== null} tab={tab} view={shows.view}>
                 <Head
                     session={session}
                     where={`${placeName(project.name, words)} / ${task.name}`}
@@ -94,18 +99,60 @@ export function Conversation({ session, onBack }: Props) {
     );
 }
 
-/** All of a conversation but the `file` open over it, which puts it out of reach. */
-function Under(props: { file: boolean; tab: PhoneShows["tab"]; children: ReactNode }) {
-    const { file, tab, children } = props;
-    const underAnother = useCovered();
-    useMovedBy(`${tab} ${file}`);
+interface UnderProps {
+    session: Session;
+    /** Whether a file is open over it. */
+    file: boolean;
+    tab: PhoneShows["tab"];
+    /** The view in it that fills the screen, by its id; `null` for none. */
+    view: string | null;
+    children: ReactNode;
+}
+
+/**
+ * All of a conversation but the `file` open over it, which puts it out of reach. So does a `view`
+ * that fills the screen, for all but that: it is one of what is in here, and `inert` would hold it
+ * too.
+ */
+function Under({ session, file, tab, view, children }: UnderProps) {
+    const covered = useCovered() || file;
+    const viewing = view !== null;
+    const views = useViews(session, view, covered);
+    useMovedBy(`${tab} ${file} ${viewing}`);
     return (
-        <Covered value={underAnother || file}>
-            <div className="phone-conversation-under" data-covered={file} inert={file}>
-                {children}
-            </div>
+        <Covered value={covered || viewing}>
+            <FullViews value={views}>
+                <div
+                    className="phone-conversation-under"
+                    data-covered={file}
+                    data-viewing={viewing}
+                    inert={file}
+                >
+                    {children}
+                </div>
+            </FullViews>
         </Covered>
     );
+}
+
+/** What the views and apps in the conversation of `session` need to fill the screen, as `full` does. */
+function useViews(session: Session, full: string | null, covered: boolean): Views {
+    return useMemo(() => {
+        const { showOnPhone } = useStore.getState();
+        const close = (id: string | null) => {
+            // One that goes with its session, closed on the Mac, leaves nothing to say it of.
+            if (useStore.getState().phoneShows[session.id]?.view === id) {
+                showOnPhone(session.id, { view: null });
+            }
+        };
+        return {
+            full,
+            covered,
+            open: (id) => showOnPhone(session.id, { view: id }),
+            close,
+            head: (name) => <ViewHead session={session} name={name} onClose={() => close(full)} />,
+        };
+    }, [session, full, covered]);
 }
 
 /**

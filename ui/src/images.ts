@@ -3,7 +3,7 @@
 // session's own (`attachments/<session>/` in the data directory) and it is attached by its
 // path like any file. Pure, so it can be tested; the core checks everything again.
 
-import type { Base, Shape } from "./drawing";
+import type { Base, Shape, Size } from "./drawing";
 
 /** The formats agents read, the only ones that can be pasted. */
 export type ImageFormat = "png" | "jpeg" | "gif" | "webp";
@@ -28,7 +28,28 @@ export interface PastedImage {
      * drawn, so that Draw on it opens them again. In memory only, as the rest of the draft is.
      */
     drawn?: { base: Base; shapes: Shape[] };
+    /**
+     * For a photo added from the gallery or the camera (`phone/photos.ts`), which is made smaller
+     * again when more come. One drawn on since is an image like any other, and is left as it is.
+     */
+    photo?: Photo;
 }
+
+/** What is known of a photo made smaller for a message. */
+export interface Photo {
+    /** Tells it apart from every other photo of the page, from before it was made. */
+    id: number;
+    /** How far it was made smaller: a place in `STEPS` (`phone/photos.ts`). */
+    step: number;
+    /** How large it is by now, in pixels. */
+    size: Size;
+}
+
+/**
+ * A photo being made smaller (`phone/makePhotos.ts`). It holds a place in its message box from the
+ * start: a new one behind the draft's images, one that is made smaller again where it stands.
+ */
+export type PhotoInMaking = Pick<Photo, "id">;
 
 /** What a pasted image turned out to be: one to keep, or why it cannot be. */
 export type Checked = { format: ImageFormat } | { refused: string };
@@ -60,20 +81,32 @@ function formatOf(bytes: Uint8Array): ImageFormat | null {
 
 const HEIF_BRANDS = ["heic", "heix", "hevc", "heim", "mif1", "msf1"];
 
-/** What an image agents do not read is, as the core says it. */
-function named(bytes: Uint8Array): string {
+/** The formats known by name that agents do not read. */
+export type OtherFormat = "TIFF" | "BMP" | "AVIF" | "HEIC";
+
+/** Which of those `bytes` are in, told by their first bytes, or `null` for anything else. */
+export function otherFormatOf(bytes: Uint8Array): OtherFormat | null {
     const brand = String.fromCharCode(...bytes.slice(8, 12));
     const boxed = startsWith(bytes, ascii("ftyp"), 4);
     if (startsWith(bytes, ascii("II*\0")) || startsWith(bytes, ascii("MM\0*"))) {
-        return "a TIFF image";
+        return "TIFF";
     }
     if (startsWith(bytes, ascii("BM"))) {
-        return "a BMP image";
+        return "BMP";
     }
     if (boxed && brand === "avif") {
-        return "an AVIF image";
+        return "AVIF";
     }
-    return boxed && HEIF_BRANDS.includes(brand) ? "a HEIC image" : "what was pasted";
+    return boxed && HEIF_BRANDS.includes(brand) ? "HEIC" : null;
+}
+
+/** What an image agents do not read is, as the core says it. */
+function named(bytes: Uint8Array): string {
+    const format = otherFormatOf(bytes);
+    if (format === null) {
+        return "what was pasted";
+    }
+    return format === "AVIF" ? "an AVIF image" : `a ${format} image`;
 }
 
 /**

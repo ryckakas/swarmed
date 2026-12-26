@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Session } from "../api/types";
 import { AppContextChips } from "../components/AppContexts";
 import { FileChips } from "../components/FileChips";
@@ -8,10 +8,15 @@ import { NeedsHost, WhyOff } from "../components/NeedsHost";
 import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
 import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
+import { withImages } from "../images";
 import { knownOf, useLostMessages } from "../lostMessages";
 import { useStore } from "../store";
+import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
+import { AddPhotos, PhotosSaid } from "./AddPhotos";
 import { keepFocus } from "./keepFocus";
+import { type DraftPlace, photoMaker, sessionPlace } from "./makePhotos";
+import { takenOff } from "./photos";
 
 interface Props {
     session: Session;
@@ -37,6 +42,10 @@ export function MessageBox({ session, asked }: Props) {
     const box = useMessageBox(session, input);
     const { draft, edit, leftToMac } = box;
     const { files, images } = draft;
+    const place = useMemo(() => sessionPlace(session.id), [session.id]);
+    // Whatever came to stand beside the photos: an image pasted, or a message that came back.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again as the images change
+    useEffect(() => photoMaker.refit(place), [place, images]);
     const queued = useStore((state) => (state.queues[session.id]?.length ?? 0) > 0);
     const lost = useLostMessages((all) => knownOf(all[session.id]));
     const whyOff =
@@ -86,12 +95,14 @@ export function MessageBox({ session, asked }: Props) {
                         }
                         sessionId={session.id}
                         images={images}
-                        onRemoveImage={(image) =>
-                            edit({ images: images.filter((other) => other !== image) })
-                        }
+                        onRemoveImage={(image) => edit(takenOff(draft, image))}
+                        making={draft.making}
+                        onRemoveMaking={(photo) => edit(takenOff(draft, photo))}
                     />
+                    <PhotosSaid draft={draft} />
                     <div className="phone-box-row">
-                        <Words session={session} box={box} input={input} />
+                        <AddPhotos place={place} />
+                        <Words session={session} box={box} input={input} place={place} />
                         <Acts box={box} looking={lost === "asked"} />
                     </div>
                 </div>
@@ -100,15 +111,28 @@ export function MessageBox({ session, asked }: Props) {
     );
 }
 
-/** The text box, which grows with its words up to a limit of the stylesheet's, then scrolls. */
+/**
+ * The text box, which grows with its words up to a limit of the stylesheet's, then scrolls. It takes
+ * a pasted image as the window's does, which is where a keyboard's own pictures come in too.
+ */
 function Words(props: {
     session: Session;
     box: Box;
     input: RefObject<HTMLTextAreaElement | null>;
+    place: DraftPlace;
 }) {
-    const { session, box, input } = props;
+    const { session, box, input, place } = props;
     const words = useWords();
-    const { text } = box.draft;
+    const { text, images } = box.draft;
+    // Put to those there by then: another session may be shown before it is read, and photos go on
+    // being added to this one. Its session may be gone too, and a draft would be left without one.
+    const takeImages = usePastedImages(images, (all) => {
+        const now = place.read();
+        if (now !== null) {
+            const pasted = all.filter((image) => !images.includes(image));
+            place.change({ images: withImages(now.images, pasted) });
+        }
+    });
     useFitOnResize(input);
     // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes
     useLayoutEffect(() => {
@@ -126,6 +150,12 @@ function Words(props: {
                 box.suggestion ?? placeholderSaid(session.status, words.reply, box.revising)
             }
             onChange={(event) => box.edit({ text: event.target.value })}
+            onPaste={(event) => {
+                const { clipboardData } = event;
+                if (takeImages(clipboardData) && clipboardData.getData("text/plain") === "") {
+                    event.preventDefault();
+                }
+            }}
         />
     );
 }
@@ -151,10 +181,11 @@ function placeholderSaid(status: Session["status"], reply: string, revising: boo
  * nothing to send to an agent at work, and Stop before it. So a second tap on Send, which has the
  * agent start to work, never lands on Stop. In an empty box with the agent's own suggestion for
  * the next message, Use puts that into it, to be read and changed before it is sent. Nothing is
- * sent while it is `looking` whether the Mac has what came back.
+ * sent while it is `looking` whether the Mac has what came back, nor while photos are being made:
+ * Send is off then, and stays in sight.
  */
 function Acts({ box, looking }: { box: Box; looking: boolean }) {
-    const { draft, suggestion, canSend, leftToMac, stop } = box;
+    const { draft, suggestion, canSend, making, leftToMac, stop } = box;
     const suggested = draft.text === "" ? suggestion : null;
     const queues = box.busy && !box.revising;
     return (
@@ -190,7 +221,7 @@ function Acts({ box, looking }: { box: Box; looking: boolean }) {
                     aria-label={queues ? "Queue this message" : "Send"}
                     disabled={!canSend || leftToMac !== null || looking}
                     onMouseDown={keepFocus}
-                    data-alone={stop !== undefined && !canSend}
+                    data-alone={stop !== undefined && !canSend && !making}
                     onClick={() => box.send()}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">

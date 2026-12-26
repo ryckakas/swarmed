@@ -336,6 +336,18 @@ describe("a call larger than the Mac takes at once", () => {
         expect(String(asked[1]?.init?.body)).toBe(sent);
     });
 
+    it("can be asked for beforehand: what the Mac named, once it was read", async () => {
+        const named = async (most: unknown) => {
+            const { api } = elsewhere(() => json(listing(most)));
+            expect(api.remote?.maxBody()).toBeNull();
+            await api.remote?.connect();
+            return api.remote?.maxBody();
+        };
+        expect(await named(8_388_608)).toBe(8_388_608);
+        expect(await named(undefined)).toBeNull();
+        expect(await named(-5)).toBeNull();
+    });
+
     it("is sent as it is when the Mac names no limit, or one that is no size", async () => {
         for (const most of [undefined, 0, -5, 1.5, "8388608"]) {
             const { api, asked } = elsewhere((url) =>

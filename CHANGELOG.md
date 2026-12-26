@@ -17,6 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Send photos from your phone.** The plus beside the message box on the phone screens adds photos
+  from the gallery or the camera. They are made smaller on the phone, so that a dozen fit into one
+  message, and only the picture is sent: where and when it was taken stays on the phone. A picture
+  you copied can be pasted into the box as well. If the link to the Mac drops, the photos stay in
+  the box. See [On a phone](docs/configuration.md#on-a-phone).
+- **Use an agent's view over your phone's whole screen.** On the phone screens, a view an agent
+  shows and an MCP server's app now have **Full screen** at their top. Close it with the arrow or
+  Back, and it is in its place in the conversation again, with all you did in it still there. If the
+  agent needs you meanwhile, the line at the top says so. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **Start work from your phone's own screens.** The new tab **New** starts a task in a repository or
   a group, a chat, or another session in a task: write what it is to do and press one button. All
   that is chosen besides, such as the model, the permissions, the role and the branch, stands on one
@@ -135,6 +145,11 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **A view in a conversation stays as you left it when the connection comes back.** On the phone
+  screens, an agent's view or an app loaded again once the link to the Mac was back, and what you had
+  typed in it was gone. It no longer does, and the place you read at stays too.
+- **What you open just as the link to the Mac returns is no longer refused.** In a paired browser it
+  could say "The Mac did not answer." though the Mac was back and about to answer.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.

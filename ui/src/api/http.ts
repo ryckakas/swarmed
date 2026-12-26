@@ -408,6 +408,7 @@ class Link implements Host {
             await this.listing();
         },
         offers: (command) => this.known?.commands.has(command) ?? false,
+        maxBody: () => this.known?.maxBody ?? null,
         onPaired: (listener) => {
             this.pairedListeners.add(listener);
             return () => this.pairedListeners.delete(listener);
@@ -533,9 +534,11 @@ class Link implements Host {
         }
     }
 
-    giveUp() {
+    giveUp(when = Number.POSITIVE_INFINITY) {
         for (const call of this.open) {
-            call.giveUp();
+            if (call.sent < when) {
+                call.giveUp();
+            }
         }
     }
 

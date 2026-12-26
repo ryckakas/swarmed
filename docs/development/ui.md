@@ -188,12 +188,31 @@ all there is, at any width.
   itself, as a conversation does, it would swallow presses that are meant.
 - **What lies under a sheet is one layer of its own** (`isolation` on `.phone-under`): no `z-index`
   in a screen lifts anything over a sheet.
-- **A conversation keeps room for what it does not have yet**: the start of the message box for a
-  plus.
+- **Photos are added by the plus beside the message box alone** (`phone/AddPhotos.tsx`), to the draft
+  at a `DraftPlace` (`phone/makePhotos.ts`): another box that is to take them brings a place of its
+  own. One that is being made smaller is in its draft (`Draft.making`), which alone says whether it
+  is still wanted. So whatever changes a draft keeps what is in there, nothing is sent before it is
+  empty, and a photo that is ready late goes to the draft it was picked for, or nowhere.
+- **A message's images go in one call that holds no more than `RemoteLink.maxBody()`.** Photos are
+  made to fit in it, all at one step (`phone/photos.ts`). A pasted image, and a photo drawn on since,
+  only takes room there and is never changed. What is left out is said, never dropped in silence.
+- **A photo is never sent as it was picked** (`phone/pixels.ts`): it is drawn anew, so that nothing
+  but its pixels leaves the phone, and one that cannot be drawn is refused.
+- **What opens a chooser of the browser's does so straight from the press**, or the browser opens
+  none, and what listens to it is the page's, not a component's (`choosePhotos`): the user can be in
+  the camera for minutes, and what was on screen may be gone by then.
+- **A frame is never moved, only styled** (`components/fullView.ts`): one that changes its place in
+  the page, or among its siblings, loads its document again, and what the user did in it is lost. A
+  view or an app fills the screen from its own row of the conversation. So nothing between
+  `.phone-conversation-under` and a view may hold what is `fixed` inside it, or cut what it paints:
+  no `transform`, `filter` or `contain` there.
+- **Only the user's press has a view or an app fill the screen**, never what its page sends, and the
+  head over it (`phone/ViewHead.tsx`) is in sight at every height, so that no page passes for the
+  app.
 - **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
   its session as read.
 - **An answer counts as read only where its conversation is in sight** (`readInPane` in `store.ts`):
-  one that comes while the changes or a file are shown in its place stays unread until the
+  one that comes while the changes, a file or a view are shown in its place stays unread until the
   conversation is back and the page is looked at. Whatever else comes to hide a conversation goes
   into `phoneShows`, or into that one condition.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
@@ -236,6 +255,9 @@ all there is, at any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **What is to outlive a new reading of a conversation goes by its row's number** (`rowNumbers.ts`),
+  never by an item's key, which is a place in the list the window holds now: after a lost link the
+  list is read again, without the events that are never stored.
 - **A comment on a line is in the store from its first letter** (`reviews`, a pull request's review
   in `reviewDrafts`), and the box it is typed in only shows it (`CommentBox`). `useReview`
   (`components/useReview.ts`) counts, sends and drops a task's: what is counted is what is sent,

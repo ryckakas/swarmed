@@ -32,7 +32,7 @@ function boxHolding(
     text: string,
     touch: boolean,
     status: SessionStatus = "idle",
-    images: PastedImage[] = [],
+    pictures: Partial<Draft> = {},
 ): MessageBox {
     const projects = sampleProjects().map((project) => ({
         ...project,
@@ -45,7 +45,7 @@ function boxHolding(
     if (session === undefined) {
         throw new Error("the sample has no session 3");
     }
-    const drafts = { [ID]: { ...draft(text), images } };
+    const drafts = { [ID]: { ...draft(text), ...pictures } };
     useStore.setState({ projects, drafts, events: { [ID]: [] } });
     const initial = useStore.getInitialState();
     const before = { projects: initial.projects, drafts: initial.drafts };
@@ -114,6 +114,18 @@ describe.each([
         expect(api.sessionSend).not.toHaveBeenCalled();
     });
 
+    it("sends nothing while photos are being made for it, words or none", () => {
+        for (const text of ["Look at these.", ""]) {
+            const box = boxHolding(text, touch, "idle", { making: [{ id: 1 }] });
+            expect([box.canSend, box.making]).toEqual([false, true]);
+            box.send();
+            box.send(true);
+            expect(held()).toBe(text);
+            expect(useStore.getState().drafts[ID]?.making).toEqual([{ id: 1 }]);
+        }
+        expect(api.sessionSend).not.toHaveBeenCalled();
+    });
+
     it("has a message back that could not be sent", async () => {
         vi.mocked(api.sessionSend).mockRejectedValue(new Error("no connection"));
         boxHolding("Keep me.", touch).send();
@@ -176,7 +188,7 @@ describe("a message the Mac did not say whether it got", () => {
         const image = { key: 1, data: "aa", mediaType: "image/png" } as unknown as PastedImage;
         for (const touch of [true, false]) {
             useStore.setState({ problem: null });
-            boxHolding("Look.", touch, "idle", [image]).send();
+            boxHolding("Look.", touch, "idle", { images: [image] }).send();
             await vi.waitFor(() => expect(held()).toBe("Look."));
             expect(knownOf(useLostMessages.getState()[ID])).toBeNull();
             expect(useStore.getState().problem).toMatch(/^Not sent: .* the pictures\.$/);

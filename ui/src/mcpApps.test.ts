@@ -6,17 +6,22 @@ import {
     contextsBack,
     contextsTaken,
     contextsWith,
+    type DisplayMode,
     decide,
+    displayMode,
     hostCapabilities,
     hostContext,
     INVALID_PARAMS,
     initializeResult,
     linkOf,
+    MAX_APP_HEIGHT,
     MAX_CONTEXT,
     METHOD_NOT_FOUND,
+    type Placement,
     PROTOCOL_VERSION,
     REFUSED,
     readMessage,
+    roomContext,
     splitAppContexts,
     startNotifications,
     stillRunning,
@@ -29,13 +34,13 @@ import {
 
 const CALLABLE = ["chart", "refresh"];
 
-/** What the host decides about a request of `method` with `params`. */
-function request(method: string, params: unknown = {}) {
+/** What the host decides about a request of `method` with `params`, from an app shown in `mode`. */
+function request(method: string, params: unknown = {}, mode: DisplayMode = "inline") {
     const incoming = readMessage({ jsonrpc: "2.0", id: 7, method, params });
     if (incoming === null) {
         throw new Error("not read");
     }
-    return decide(incoming, CALLABLE);
+    return decide(incoming, { callable: CALLABLE, mode });
 }
 
 function notified(method: string, params: unknown = {}) {
@@ -43,7 +48,7 @@ function notified(method: string, params: unknown = {}) {
     if (incoming === null) {
         throw new Error("not read");
     }
-    return decide(incoming, CALLABLE);
+    return decide(incoming, { callable: CALLABLE, mode: "inline" });
 }
 
 const theme: AppTheme = {
@@ -119,6 +124,7 @@ describe("decide", () => {
             kind: "initialize",
             id: 7,
             version: "2026-01-26",
+            modes: null,
         });
         expect(request("ui/initialize")).toMatchObject({ version: PROTOCOL_VERSION });
         expect(notified("ui/notifications/initialized")).toEqual({ kind: "initialized" });
@@ -214,19 +220,40 @@ describe("decide", () => {
         expect(request("tools/call", {})).toMatchObject({ kind: "refuse", code: INVALID_PARAMS });
     });
 
+    it("hears which display modes the app says it supports", () => {
+        const modesOf = (appCapabilities: unknown) => request("ui/initialize", { appCapabilities });
+        const both = ["inline", "fullscreen"];
+        expect(modesOf({ availableDisplayModes: both })).toMatchObject({ modes: both });
+        expect(modesOf({ availableDisplayModes: ["inline", 3] })).toMatchObject({
+            modes: ["inline"],
+        });
+        for (const none of [{}, null, { availableDisplayModes: "fullscreen" }]) {
+            expect(modesOf(none)).toMatchObject({ modes: null });
+        }
+    });
+
+    it("answers a display mode asked for with the one it is in, and does nothing about it", () => {
+        for (const mode of ["inline", "fullscreen"] as const) {
+            for (const asked of [{ mode: "inline" }, { mode: "fullscreen" }, { mode: "pip" }, {}]) {
+                expect(request("ui/request-display-mode", asked, mode)).toEqual({
+                    kind: "answer",
+                    id: 7,
+                    result: { mode },
+                });
+            }
+        }
+    });
+
     it("answers what needs no one and refuses what it does not offer", () => {
         expect(request("ping")).toEqual({ kind: "answer", id: 7, result: {} });
-        expect(request("ui/request-display-mode", { mode: "fullscreen" })).toEqual({
-            kind: "answer",
-            id: 7,
-            result: { mode: "inline" },
-        });
         for (const method of ["resources/read", "ui/download-file", "sampling/createMessage"]) {
             expect(request(method)).toMatchObject({ kind: "refuse", code: METHOD_NOT_FOUND });
         }
         expect(notified("notifications/message", { level: "info" })).toEqual({ kind: "ignore" });
         const answered = readMessage({ jsonrpc: "2.0", id: "swarmed-teardown", result: {} });
-        expect(answered && decide(answered, CALLABLE)).toEqual({ kind: "ignore" });
+        expect(answered && decide(answered, { callable: CALLABLE, mode: "inline" })).toEqual({
+            kind: "ignore",
+        });
     });
 });
 
@@ -260,21 +287,23 @@ describe("what an app is told", () => {
         expect(variables["--font-text-md-size"]).toBe("14px");
     });
 
+    const placement: Placement = {
+        toolUseId: "toolu_1",
+        tool: "chart",
+        width: 640.4,
+        room: null,
+        locale: "en-GB",
+        timeZone: "Europe/Vilnius",
+    };
+
     it("is a host context that keeps it inline, at the frame's width", () => {
-        const placement = {
-            toolUseId: "toolu_1",
-            tool: "chart",
-            width: 640.4,
-            locale: "en-GB",
-            timeZone: "Europe/Vilnius",
-        };
         const context = hostContext(theme, placement);
         expect(context).toMatchObject({
             toolInfo: { id: "toolu_1", tool: { name: "chart", inputSchema: { type: "object" } } },
             theme: "dark",
             displayMode: "inline",
             availableDisplayModes: ["inline"],
-            containerDimensions: { width: 640 },
+            containerDimensions: { width: 640, maxHeight: MAX_APP_HEIGHT },
             locale: "en-GB",
             platform: "desktop",
         });
@@ -283,6 +312,33 @@ describe("what an app is told", () => {
         expect(result.hostCapabilities).not.toHaveProperty("serverTools");
         expect(result.hostCapabilities.sandbox).toEqual({ permissions: {} });
         expect(hostCapabilities(true)).toHaveProperty("serverTools");
+    });
+
+    it("is its room on the phone screens, in the one mode it is in", () => {
+        const inline = { mode: "inline", width: 378.4, height: 240 } as const;
+        expect(hostContext(theme, { ...placement, room: inline })).toMatchObject({
+            displayMode: "inline",
+            availableDisplayModes: ["inline"],
+            containerDimensions: { width: 378, height: 240 },
+            platform: "desktop",
+        });
+        const full = { mode: "fullscreen", width: 412, height: 638.6 } as const;
+        // All that is told as it changes: MCP Apps has a host tell what changed alone.
+        expect(roomContext(full)).toEqual({
+            displayMode: "fullscreen",
+            availableDisplayModes: ["fullscreen"],
+            containerDimensions: { width: 412, height: 639 },
+        });
+        expect(hostContext(theme, { ...placement, room: full })).toMatchObject(roomContext(full));
+    });
+
+    it("is full screen only for an app that supports it, or does not say what it does", () => {
+        expect(displayMode(true, null)).toBe("fullscreen");
+        expect(displayMode(true, ["inline", "fullscreen"])).toBe("fullscreen");
+        expect(displayMode(true, ["inline"])).toBe("inline");
+        expect(displayMode(true, [])).toBe("inline");
+        expect(displayMode(false, null)).toBe("inline");
+        expect(displayMode(false, ["fullscreen"])).toBe("inline");
     });
 
     it("is that a call still runs, and that it is going", () => {

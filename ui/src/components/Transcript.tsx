@@ -17,6 +17,7 @@ import { putAwayOfferSaid } from "../putAway";
 import { resetWhen } from "../rateLimit";
 import { commitsSaid, messageWords, rewoundSaid } from "../rewind";
 import { roleChangedSaid } from "../roles";
+import { rowNumbers } from "../rowNumbers";
 import { scheduledSaid } from "../schedules";
 import { screenHtml } from "../screens";
 import { useStore } from "../store";
@@ -55,6 +56,7 @@ import { activityWords, pickWord, uncapitalized, wordsFor } from "../wording";
 import { SentContexts } from "./AppContexts";
 import { CopyButton } from "./Copyable";
 import { FileChips } from "./FileChips";
+import { useUnderView } from "./fullView";
 import { GoOnButton } from "./GoOnButton";
 import { HtmlView } from "./HtmlView";
 import { ForkIcon } from "./IconButton";
@@ -114,6 +116,7 @@ export function Transcript(props: Props) {
         () => shownTools(shownLines(given ?? toItems(events, words), turnEnds), toolCalls),
         [given, events, words, turnEnds, toolCalls],
     );
+    const numbers = useMemo(() => rowNumbers(events), [events]);
     const lastMove = useMemo(() => latestMove(items), [items]);
     // Of each pull request: a group task's session has news of each member's.
     const lastFailures = useMemo(() => latestFailures(items), [items]);
@@ -125,9 +128,11 @@ export function Transcript(props: Props) {
     const sendsFrom = working && sendsToBackground ? sessionId : null;
     const scroller = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLDivElement>(null);
+    const held = useUnderView();
     // The latest message stays in view, unless the user scrolled up to read something; and a
-    // transcript opened again comes back to where it was left.
-    const { atEnd, toLatest, onScroll } = useScrollSpot(scroller, sessionId, place);
+    // transcript opened again comes back to where it was left. Under one of its views that fills
+    // the screen it stays where it is.
+    const { atEnd, toLatest, onScroll } = useScrollSpot(scroller, { sessionId, place, held });
 
     return (
         <div className="transcript-frame" ref={frame}>
@@ -135,8 +140,9 @@ export function Transcript(props: Props) {
                 <ol className="items">
                     {items.map((item) => (
                         <li
-                            key={item.key}
+                            key={numbers[item.key]}
                             data-key={item.key}
+                            data-row={numbers[item.key]}
                             className={`item item-${item.kind}`}
                             // Only the agent's own replies are quoted from (`QUOTE_INTO`).
                             data-quote-into={
@@ -158,6 +164,7 @@ export function Transcript(props: Props) {
                                 ].includes(item.key)}
                                 putBackKey={lastFilesRewind}
                                 sendsFrom={sendsFrom}
+                                numbers={numbers}
                             />
                         </li>
                     ))}
@@ -276,12 +283,15 @@ interface ItemProps {
     sendsFrom: number | null;
     /** The rewind whose files can be put back, by its key; `null` for none. */
     putBackKey: number | null;
+    /** The numbers of the transcript's rows (`rowNumbers`), by the keys of their items. */
+    numbers: number[];
     /** Whether it is in a part a rewind took back, which offers nothing. */
     folded?: boolean;
 }
 
 function ItemView(props: ItemProps) {
-    const { item, sessionId, place, latest, sendsFrom, putBackKey, folded = false } = props;
+    const { item, sessionId, place, latest, sendsFrom, putBackKey, numbers } = props;
+    const { folded = false } = props;
     const words = useWords();
     switch (item.kind) {
         case "user":
@@ -293,6 +303,7 @@ function ItemView(props: ItemProps) {
                     place={place}
                     item={item}
                     putBackKey={putBackKey}
+                    numbers={numbers}
                 />
             );
         case "text":
@@ -347,7 +358,7 @@ function ItemView(props: ItemProps) {
                     html={item.html}
                     title={item.title}
                     data={item.data}
-                    dataKey={item.dataKey}
+                    dataKey={item.dataKey === null ? null : (numbers[item.dataKey] ?? null)}
                 />
             );
         case "view_updated":
@@ -625,8 +636,9 @@ function RewoundLine(props: {
     place: string;
     item: RewoundItem;
     putBackKey: number | null;
+    numbers: number[];
 }) {
-    const { sessionId, place, item, putBackKey } = props;
+    const { sessionId, place, item, putBackKey, numbers } = props;
     const words = useWords();
     const toolCalls = useStore((state) => state.settings?.tool_calls ?? "folded");
     const turnEnds = useStore((state) => state.settings?.turn_end_lines ?? true);
@@ -674,7 +686,7 @@ function RewoundLine(props: {
                     </summary>
                     <ol className="items">
                         {dropped.map((inner) => (
-                            <li key={inner.key} className={`item item-${inner.kind}`}>
+                            <li key={numbers[inner.key]} className={`item item-${inner.kind}`}>
                                 <ItemView
                                     item={inner}
                                     sessionId={sessionId}
@@ -682,6 +694,7 @@ function RewoundLine(props: {
                                     latest={inner.kind === "rewound" && inner.key === putBackKey}
                                     sendsFrom={null}
                                     putBackKey={putBackKey}
+                                    numbers={numbers}
                                     folded={true}
                                 />
                             </li>

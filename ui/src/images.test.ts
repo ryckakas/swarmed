@@ -7,6 +7,7 @@ import {
     isPastedImage,
     isTextWithItsPicture,
     MAX_IMAGE_MB,
+    otherFormatOf,
     readPasted,
     toBase64,
     withImages,
@@ -52,6 +53,17 @@ describe("checkImage", () => {
         expect(checkImage(new Uint8Array(MAX_IMAGE_MB * 1024 * 1024 + 1))).toEqual({
             refused: `an image of more than ${MAX_IMAGE_MB} MB cannot be attached`,
         });
+    });
+});
+
+describe("otherFormatOf", () => {
+    it("names a format agents do not read by its first bytes, and nothing else", () => {
+        expect(otherFormatOf(bytes([0, 0, 0, 24], "ftypheic"))).toBe("HEIC");
+        expect(otherFormatOf(bytes([0, 0, 0, 24], "ftypmif1"))).toBe("HEIC");
+        expect(otherFormatOf(bytes([0, 0, 0, 24], "ftypavif"))).toBe("AVIF");
+        expect(otherFormatOf(bytes("II*\0..."))).toBe("TIFF");
+        expect(otherFormatOf(PNG)).toBeNull();
+        expect(otherFormatOf(bytes())).toBeNull();
     });
 });
 

@@ -219,6 +219,11 @@ export interface RemoteLink {
     /** Whether the Mac serves command `command` over the network; none before `connect`. */
     offers(command: string): boolean;
     /**
+     * The most bytes a call may hold, its arguments and all: one larger is refused before it is
+     * sent. `null` where the Mac does not say, as an older one, and before `connect`.
+     */
+    maxBody(): number | null;
+    /**
      * Calls `listener` whenever pairing is won or lost: lost when the Mac refuses the token, as
      * once the device was revoked.
      */

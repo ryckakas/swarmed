@@ -23,8 +23,8 @@ export type ScrollSpot =
     | { following: true }
     | {
           following: false;
-          /** The row at the top of the view, by its item's key. */
-          key: number;
+          /** The row at the top of the view, by its number (`rowNumbers`). */
+          row: number;
           /** How far below that row's top the view's top was, in pixels. */
           offset: number;
       };
@@ -50,9 +50,42 @@ export function atBottom({ top, height, view }: Scrolled, within = FOLLOW_DISTAN
     return height - top - view < within;
 }
 
-/** A row as it is laid out: its item's key, and its top in the scroller's content. */
+/**
+ * Where a transcript stands while something fills the screen over it (`fullView.ts`): at the row at
+ * the top of its view, wherever that is, and so following nothing. What arrives meanwhile leaves
+ * what its reader comes back to in place.
+ */
+export function heldSpot({ top }: Scrolled, row: Row | null): ScrollSpot {
+    return row === null ? FOLLOWING : { following: false, row: row.number, offset: top - row.top };
+}
+
+/** How a transcript stood when something came to fill the screen over it, in pixels. */
+export interface Held {
+    following: boolean;
+    /** How wide its view was, and how tall what it holds (`scrollHeight`). */
+    width: number;
+    height: number;
+}
+
+/**
+ * Where it stands once that is gone, with its view `width` wide: following again only if it is
+ * still at the end. Right at it, not within the follow distance, or a line that came meanwhile
+ * would take the view along. Or as it was `held`, following and with nothing longer than it was:
+ * what was typed in the view that filled the screen leaves the keyboard open for a moment more, over
+ * the end of a conversation that nothing came to.
+ */
+export function letGoSpot(
+    scrolled: Scrolled,
+    row: Row | null,
+    { held, width }: { held: Held; width: number },
+): ScrollSpot {
+    const asItWas = held.following && held.width === width && scrolled.height <= held.height;
+    return asItWas || atBottom(scrolled, AT_BOTTOM) ? FOLLOWING : heldSpot(scrolled, row);
+}
+
+/** A row as it is laid out: its number (`rowNumbers`), and its top in the scroller's content. */
 export interface Row {
-    key: number;
+    number: number;
     top: number;
 }
 
@@ -93,7 +126,7 @@ export function spotOf(scrolled: Scrolled, row: Row | null, move: Move): ScrollS
     if (following || row === null) {
         return FOLLOWING;
     }
-    return { following: false, key: row.key, offset: scrolled.top - row.top };
+    return { following: false, row: row.number, offset: scrolled.top - row.top };
 }
 
 /** What a look at a transcript whose rows changed size finds, in pixels down its content. */
@@ -106,10 +139,12 @@ export interface Look {
     last: number;
     /** Whether a move of the view now would be the user's (`userMoved`). */
     user: boolean;
+    /** Whether something fills the screen over it (`heldSpot`): no move of it is the user's then. */
+    held: boolean;
     /** The row at the top of the view now; asked only when the view moved. */
     rowAtTop(): Row | null;
-    /** Where the row of an item is now, by its key, or `null` when it is not drawn. */
-    rowTop(key: number): number | null;
+    /** Where a row is now, by its number, or `null` when it is not drawn. */
+    rowTop(row: number): number | null;
 }
 
 /** Where a look puts the view: at the bottom, at a point, or nowhere, leaving it where it is. */
@@ -126,16 +161,19 @@ export type Placement = number | "bottom" | null;
  * moved up still follows. Then the view goes to the bottom to follow, or to its row's top and
  * the offset, once that row is measured. A row that is not drawn leaves the view where it is,
  * except on the first look, which then shows the latest.
+ *
+ * A view that is held goes back to its spot from any move: the browser made it, as with the list
+ * shorter than its view for as long as the phone lies on its side.
  */
 export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top: Placement } {
     const { first, scrolled, last } = look;
-    const moved = !first && movedFrom(last, scrolled.top);
+    const moved = !(first || look.held) && movedFrom(last, scrolled.top);
     const move = { up: scrolled.top < last, following: spot.following, user: look.user };
     const at = moved ? spotOf(scrolled, look.rowAtTop(), move) : spot;
     if (at.following) {
         return { spot: at, top: "bottom" };
     }
-    const rowTop = look.rowTop(at.key);
+    const rowTop = look.rowTop(at.row);
     if (rowTop === null) {
         return first ? { spot: FOLLOWING, top: "bottom" } : { spot: at, top: null };
     }

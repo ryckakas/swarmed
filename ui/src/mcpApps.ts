@@ -27,6 +27,9 @@ export const MAX_APP_HEIGHT = 6000;
 /** How tall an app's frame starts, before it says how tall it is. */
 export const FIRST_APP_HEIGHT = 320;
 
+/** How an app is shown, as MCP Apps names it: among what was said, or over the whole screen. */
+export type DisplayMode = "inline" | "fullscreen";
+
 /** A JSON-RPC request's id. */
 export type RpcId = string | number;
 
@@ -61,8 +64,11 @@ export type Decision =
     | { kind: "answer"; id: RpcId; result: unknown }
     /** Answers with an error. */
     | { kind: "refuse"; id: RpcId; code: number; message: string }
-    /** Answers the handshake with the host's context. */
-    | { kind: "initialize"; id: RpcId; version: string }
+    /**
+     * Answers the handshake with the host's context. `modes` are the display modes the app says it
+     * supports; `null` if it names none.
+     */
+    | { kind: "initialize"; id: RpcId; version: string; modes: string[] | null }
     /** The app is ready: what it was called with and what came of it are sent. */
     | { kind: "initialized" }
     /** Sizes the frame. */
@@ -94,18 +100,23 @@ function record(params: unknown): Record<string, unknown> {
         : {};
 }
 
-/**
- * What the host does about `incoming`, from an app whose server lets it call the tools in
- * `callable`. A request is always answered, a notification never.
- */
-export function decide(incoming: Incoming, callable: readonly string[]): Decision {
+/** What the host knows of the app a message came from. */
+export interface Asking {
+    /** The tools its server lets it call. */
+    callable: readonly string[];
+    /** The display mode it was told it is in. */
+    mode: DisplayMode;
+}
+
+/** What the host does about `incoming`. A request is always answered, a notification never. */
+export function decide(incoming: Incoming, app: Asking): Decision {
     if (incoming.kind === "response") {
         return { kind: "ignore" };
     }
     if (incoming.kind === "notification") {
         return noticed(incoming.method, record(incoming.params));
     }
-    return requested(incoming.id, incoming.method, record(incoming.params), callable);
+    return requested(incoming.id, incoming.method, record(incoming.params), app);
 }
 
 function noticed(method: string, params: Record<string, unknown>): Decision {
@@ -125,7 +136,7 @@ function requested(
     id: RpcId,
     method: string,
     params: Record<string, unknown>,
-    callable: readonly string[],
+    { callable, mode }: Asking,
 ): Decision {
     const refuse = (code: number, message: string): Decision => ({
         kind: "refuse",
@@ -137,12 +148,14 @@ function requested(
         case "ui/initialize": {
             const { protocolVersion } = params;
             const version = typeof protocolVersion === "string" ? protocolVersion : "";
-            return { kind: "initialize", id, version: version || PROTOCOL_VERSION };
+            const modes = displayModes(params.appCapabilities);
+            return { kind: "initialize", id, version: version || PROTOCOL_VERSION, modes };
         }
         case "ping":
             return { kind: "answer", id, result: {} };
         case "ui/request-display-mode":
-            return { kind: "answer", id, result: { mode: "inline" } };
+            // It stays as it is: how much of the screen it has is the user's alone to say.
+            return { kind: "answer", id, result: { mode } };
         case "ui/open-link": {
             const url = linkOf(params.url);
             return url === null
@@ -158,6 +171,12 @@ function requested(
         default:
             return refuse(METHOD_NOT_FOUND, `Swarmed does not offer ${method} to apps.`);
     }
+}
+
+/** The display modes an app says it supports, in what it is capable of; `null` if it names none. */
+function displayModes(capabilities: unknown): string[] | null {
+    const modes = record(capabilities).availableDisplayModes;
+    return Array.isArray(modes) ? modes.filter((mode) => typeof mode === "string") : null;
 }
 
 /**
@@ -380,14 +399,57 @@ export function styleVariables(theme: AppTheme): Record<string, string> {
     return variables;
 }
 
+/**
+ * The room an app has on the phone screens, where it has no say in it: one height among what was
+ * said, or all of the screen while it fills that.
+ */
+export interface AppRoom {
+    mode: DisplayMode;
+    /** In pixels, as the height. */
+    width: number;
+    height: number;
+}
+
+/**
+ * The mode an app is told it is in while it fills the screen, or does not (`full`). One that names
+ * the modes it supports (`modes`) without that one is never told of it, as MCP Apps asks of a host:
+ * it hears that it is inline, and has more room.
+ */
+export function displayMode(full: boolean, modes: readonly string[] | null): DisplayMode {
+    return full && (modes === null || modes.includes("fullscreen")) ? "fullscreen" : "inline";
+}
+
+/**
+ * What an app is told of its room on the phone screens: all of it that changes as that does. The
+ * only mode there is for it is the one it is in, as it cannot change it.
+ */
+export function roomContext({ mode, width, height }: AppRoom) {
+    return {
+        displayMode: mode,
+        availableDisplayModes: [mode],
+        containerDimensions: { width: Math.round(width), height: Math.round(height) },
+    };
+}
+
 /** Where the app is shown, as MCP Apps' host context says it. */
 export interface Placement {
     toolUseId: string;
     tool: string;
     /** How wide the frame is, in pixels. */
     width: number;
+    /** Its room on the phone screens; `null` anywhere else, where it is as high as the app asks. */
+    room: AppRoom | null;
     locale: string;
     timeZone: string;
+}
+
+/** What an app is told of a room whose height is its own to say. */
+function ownRoom(width: number) {
+    return {
+        displayMode: "inline",
+        availableDisplayModes: ["inline"],
+        containerDimensions: { width: Math.round(width), maxHeight: MAX_APP_HEIGHT },
+    };
 }
 
 /** The host context an app is told: theme, type, size and where it is. */
@@ -399,9 +461,7 @@ export function hostContext(theme: AppTheme, placement: Placement) {
         },
         theme: theme.dark ? "dark" : "light",
         styles: { variables: styleVariables(theme) },
-        displayMode: "inline",
-        availableDisplayModes: ["inline"],
-        containerDimensions: { width: Math.round(placement.width), maxHeight: MAX_APP_HEIGHT },
+        ...(placement.room === null ? ownRoom(placement.width) : roomContext(placement.room)),
         locale: placement.locale,
         timeZone: placement.timeZone,
         userAgent: "Swarmed",

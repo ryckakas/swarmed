@@ -96,6 +96,16 @@ describe("an answer on the phone screens", () => {
         expect(unread()).toBe(false);
     });
 
+    it("stays unread under a view that fills the screen, and is read once that is closed", async () => {
+        await store().open(api, SESSION);
+        store().showOnPhone(SESSION, { view: "one" });
+        answer();
+        page.looked();
+        expect(unread()).toBe(true);
+        store().showOnPhone(SESSION, { view: null });
+        expect(unread()).toBe(false);
+    });
+
     it("waits for the page to be looked at, as anywhere", async () => {
         store().showOnPhone(SESSION, { tab: "changes" });
         await store().open(api, SESSION);

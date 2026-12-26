@@ -1,7 +1,7 @@
 import type { Api } from "./api/client";
 import type { SessionStatus } from "./api/types";
 import type { Drawing } from "./drawing";
-import type { PastedImage } from "./images";
+import type { PastedImage, PhotoInMaking } from "./images";
 
 // How a message reaches a session, and what becomes of one that did not. Pure, so it can be
 // tested: the app's own `Api` is handed in.
@@ -102,18 +102,35 @@ export interface Draft {
      * forgotten as the rest of the draft is.
      */
     drawing?: Drawing | undefined;
+    /**
+     * The photos being made smaller for it (`phone/makePhotos.ts`), in the order they come: it is
+     * not sent while there are any. One taken out of here is not added once it is made.
+     */
+    making?: PhotoInMaking[] | undefined;
 }
 
 /**
  * An empty message box; one object, so that reading it twice gives the same thing. A change to
- * `NO_DRAFT` empties a draft, an open drawing too.
+ * `NO_DRAFT` empties a draft, an open drawing and the photos being made too.
  */
-export const NO_DRAFT: Draft = { text: "", files: [], images: [], drawing: undefined };
+export const NO_DRAFT: Draft = {
+    text: "",
+    files: [],
+    images: [],
+    drawing: undefined,
+    making: undefined,
+};
+
+/** Whether photos are being made for a draft, so that it cannot be sent yet. */
+export function isMaking({ making }: Pick<Draft, "making">): boolean {
+    return making !== undefined && making.length > 0;
+}
 
 /** Whether a draft holds nothing at all. */
 export function isEmpty(draft: Draft): boolean {
     const { text, files, images, drawing } = draft;
-    return text === "" && files.length === 0 && images.length === 0 && drawing === undefined;
+    const pictures = images.length > 0 || drawing !== undefined || isMaking(draft);
+    return text === "" && files.length === 0 && !pictures;
 }
 
 /** `drafts` with the one under `key` changed by `change`; one emptied is dropped. */
@@ -148,10 +165,32 @@ export function putBack(now: Draft, unsent: Draft): Draft {
 export function joined(back: Draft, now: Draft): Draft {
     const text = [back.text, now.text].filter((part) => part.trim() !== "").join("\n\n");
     const others = now.files.filter((file) => !back.files.includes(file));
+    const { images, drawing } = keyedAfter(back.images, now);
+    const making = [...(back.making ?? []), ...(now.making ?? [])];
     return {
         text,
         files: [...back.files, ...others],
-        images: [...back.images, ...now.images],
-        drawing: now.drawing ?? back.drawing,
+        images: [...back.images, ...images],
+        drawing: drawing ?? back.drawing,
+        making: making.length > 0 ? making : undefined,
     };
+}
+
+/**
+ * The images of `now`, and the drawing open on one of them, with keys none of `images` has: each
+ * box counted its own from one. Those of `images` stay the very same, by which what came back to a
+ * box is known again (`draftWithout`).
+ */
+function keyedAfter(images: PastedImage[], now: Draft): Pick<Draft, "images" | "drawing"> {
+    const taken = new Set(images.map(({ key }) => key));
+    if (!now.images.some(({ key }) => taken.has(key))) {
+        return now;
+    }
+    const by = Math.max(...taken);
+    const { drawing } = now;
+    const moved =
+        drawing && "pasted" in drawing.source
+            ? { ...drawing, source: { pasted: drawing.source.pasted + by } }
+            : drawing;
+    return { images: now.images.map((one) => ({ ...one, key: one.key + by })), drawing: moved };
 }

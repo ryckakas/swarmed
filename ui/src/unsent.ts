@@ -7,7 +7,7 @@ import { type QueueEdits, queueEditUnchanged } from "./queue";
 import { type Browsing, sameDraft } from "./recall";
 import type { ReviewComment } from "./review";
 import { draftEmpty, draftProject, type ReviewDraft } from "./reviewing";
-import { type Draft, NO_DRAFT } from "./sending";
+import { type Draft, isEmpty, NO_DRAFT } from "./sending";
 import type { SideChats } from "./side";
 import { type TitleDraft, titleUnchanged } from "./titles";
 import { findSession } from "./tree";
@@ -49,9 +49,12 @@ export type UnsentPlace =
     | { kind: "commit" | "comments" | "new-session"; taskId: number }
     | { kind: "new-task" | "review"; project: string };
 
-/** Whether a box holds more than white space: words, a file, an image, or a drawing on one. */
-function draftHolds({ text, files, images, drawing }: Draft): boolean {
-    return written(text) || files.length > 0 || images.length > 0 || drawing !== undefined;
+/**
+ * Whether a box holds more than white space: words, a file, an image, a drawing on one, or a photo
+ * that is still being made.
+ */
+function draftHolds(draft: Draft): boolean {
+    return !isEmpty({ ...draft, text: draft.text.trim() });
 }
 
 /** Whether `text` is more than white space, as each box that sends text alone asks before it does. */

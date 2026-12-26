@@ -189,6 +189,7 @@ import {
     type ReviewDraft,
     type ReviewView,
 } from "./reviewing";
+import { NEVER_STORED } from "./rowNumbers";
 import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import type { PhoneSearch } from "./searching";
@@ -272,6 +273,8 @@ export interface PhoneShows {
     left: Record<string, { top: number; left: number }>;
     /** Whose changes a group's task shows, one repository at a time; `null` for the first. */
     repository: string | null;
+    /** The view or the app that fills the screen, by its id (`fullView.ts`); `null` for none. */
+    view: string | null;
 }
 
 /** A changed file open on the phone screens, and the line of it picked for a comment. */
@@ -290,6 +293,7 @@ export const CONVERSATION_SHOWN: PhoneShows = {
     file: null,
     left: {},
     repository: null,
+    view: null,
 };
 
 interface State {
@@ -1482,31 +1486,6 @@ function treeUnread(read: number, error: unknown) {
 
 /** What follows the link of a window elsewhere, while one is connected; the app's own have none. */
 let linkShown: LinkShown | null = null;
-
-/**
- * The events the core publishes and never stores. Reading the history again finds none of
- * them, so they are no reason to.
- */
-const NEVER_STORED = new Set<AgentEvent["type"]>([
-    "text_delta",
-    "context_now",
-    "compacting",
-    "queue",
-    "config_changed",
-    "deleted",
-    "reordered",
-    "tree_changed",
-    "account_usage",
-    "setup",
-    "publish_hook",
-    "cleanup",
-    "pull_read",
-    "task_removed",
-    "schedule_paused",
-    "watch_paused",
-    "action_run",
-    "beside",
-]);
 
 /** The events that say something in the background started or ended: the lists read again. */
 const MOVES_BACKGROUND = new Set<AgentEvent["type"]>(["background", "action_run"]);
@@ -4806,8 +4785,9 @@ function reloaded(api: Api) {
         read.missedEvent = true;
     }
     // A turn's end may be among what was missed, and with it the end of its running count.
-    // The messages shown whole are kept by where they stood in the list read again, whose
-    // places can differ: they fold again.
+    // The messages shown whole are kept by the places of their events, which can differ in the
+    // list read again: they fold again. The rows themselves, and where the reader was among them,
+    // go by numbers that do not (`rowNumbers`).
     useStore.setState({
         events: {},
         historyUpto: {},
@@ -4986,13 +4966,14 @@ function readIfSeen(api: Api) {
 
 /**
  * Marks session `sessionId`, which is in a pane, read, unless its conversation is out of sight
- * there: the phone screens show what its task changed in the place of that, or a file over it
- * (`phoneShows`), and nobody has seen an answer then. It is read as the conversation is back.
+ * there: the phone screens show what its task changed in the place of that, or a file, a view or an
+ * app over it (`phoneShows`), and nobody has seen an answer then. It is read as the conversation is
+ * back.
  */
 function readInPane(api: Api, sessionId: number) {
     const { onePane, phoneShows, markRead } = useStore.getState();
-    const { tab, file } = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
-    if (!onePane || (tab === "talk" && file === null)) {
+    const { tab, file, view } = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
+    if (!onePane || (tab === "talk" && file === null && view === null)) {
         markRead(api, sessionId);
     }
 }

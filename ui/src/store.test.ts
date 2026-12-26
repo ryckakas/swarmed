@@ -2220,6 +2220,7 @@ describe("unsent messages", () => {
                 tab: "changes",
                 file: { ...file, at },
                 repository: null,
+                view: null,
                 left: { [`${sourceKey(file.source)}:${file.path}`]: { top: 320, left: 48 } },
             },
             5: { ...CONVERSATION_SHOWN, repository: "storefront" },
@@ -2234,7 +2235,13 @@ describe("unsent messages", () => {
         await useStore.getState().close(api, 5, false);
         expect(useStore.getState().phoneShows).toEqual({});
         // Nothing of any session got into what one without an entry shows.
-        expect(CONVERSATION_SHOWN).toEqual({ tab: "talk", file: null, left: {}, repository: null });
+        expect(CONVERSATION_SHOWN).toEqual({
+            tab: "talk",
+            file: null,
+            left: {},
+            repository: null,
+            view: null,
+        });
     });
 
     it("keep where each transcript was left, and go with the session, sub-agents' too", async () => {
@@ -2244,7 +2251,7 @@ describe("unsent messages", () => {
         for (const id of [3, 4, 5]) {
             await useStore.getState().open(api, id);
         }
-        const up = { following: false as const, key: 12, offset: 40 };
+        const up = { following: false as const, row: 12, offset: 40 };
         const { keepScroll } = useStore.getState();
         keepScroll(3, "3", up);
         keepScroll(4, "4", up);

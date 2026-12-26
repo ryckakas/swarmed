@@ -41,11 +41,11 @@ interface ViewWindow {
 }
 
 /**
- * The body of the script a view's document defines `window.swarmed` in: from the `<script>` tag
- * before that to the `</script>` after it, as the document is built. Empty if there is none.
+ * The body of the script a view's document has `words` in: from the `<script>` tag before them to
+ * the `</script>` after them, as the document is built. Empty if there is none.
  */
-function apiScript(document: string): string {
-    const at = document.indexOf("window.swarmed");
+function scriptWith(words: string, document: string): string {
+    const at = document.indexOf(words);
     const open = "<script>";
     const start = document.lastIndexOf(open, at);
     const end = document.indexOf("</script>", at);
@@ -57,7 +57,7 @@ function apiScript(document: string): string {
  * `parent` in the script's scope `scoped`, as an agent's own top-level binding of it would be.
  */
 function runApi(document: string, scoped?: unknown) {
-    const script = apiScript(document);
+    const script = scriptWith("window.swarmed", document);
     const listeners: Heard[] = [];
     const host = { host: true };
     const view: ViewWindow = { parent: host };
@@ -73,6 +73,49 @@ function runApi(document: string, scoped?: unknown) {
         }
     };
     return { view, host, post };
+}
+
+/**
+ * Runs the script that measures a view, in a page scrolled down to `scrolled.y`, and returns what
+ * its host, or another window, tells it with.
+ */
+function runMeasure(scrolled: { y: number }) {
+    const listeners: Heard[] = [];
+    const host = { postMessage: () => undefined };
+    const root = {
+        style: { overflowY: "" },
+        clientHeight: 240,
+        getBoundingClientRect: () => ({ height: 1500 }),
+    };
+    const page = { documentElement: root, styleSheets: [], querySelectorAll: () => [] };
+    const own = {
+        parent: host,
+        document: page,
+        innerHeight: 240,
+        addEventListener: (type: string, listener: Heard) => {
+            if (type === "message") {
+                listeners.push(listener);
+            }
+        },
+        ResizeObserver: class {
+            observe() {}
+        },
+        scrollTo: ({ top }: { top: number }) => {
+            scrolled.y = top;
+        },
+    };
+    // Read as it is asked for, as the page's own is.
+    const script = scriptWith("swarmedViewHeight", viewDocument("<p>hi</p>", theme)).replaceAll(
+        "scrollY",
+        "scrolled.y",
+    );
+    new Function("scrolled", ...Object.keys(own), script)(scrolled, ...Object.values(own));
+    const tell = (data: unknown, source: unknown = host) => {
+        for (const listener of listeners) {
+            listener({ source, data });
+        }
+    };
+    return { root, tell };
 }
 
 describe("viewDocument", () => {
@@ -278,8 +321,34 @@ describe("the script that measures a view", () => {
         expect(shown).toContain('root.style.overflowY = "hidden"');
         // A scrollbar along the bottom is counted into the height it asks for.
         expect(shown).toContain("innerHeight - root.clientHeight");
-        // Until the host says it has stopped following the view.
-        expect(shown).toContain("swarmedViewScrolls");
+    });
+
+    it("has it scroll once the host says so, and only the host", () => {
+        const { root, tell } = runMeasure({ y: 0 });
+        expect(root.style.overflowY).toBe("hidden");
+        tell({ swarmedViewScrolls: true }, { another: "window" });
+        tell({ swarmedViewScrolls: "yes" });
+        tell(null);
+        expect(root.style.overflowY).toBe("hidden");
+        tell({ swarmedViewScrolls: true });
+        expect(root.style.overflowY).toBe("auto");
+    });
+
+    it("shows its start once it is to stop, and goes on from where it was left after", () => {
+        const scrolled = { y: 0 };
+        const { root, tell } = runMeasure(scrolled);
+        tell({ swarmedViewScrolls: false });
+        tell({ swarmedViewScrolls: true });
+        scrolled.y = 640;
+        tell({ swarmedViewScrolls: false });
+        expect([root.style.overflowY, scrolled.y]).toEqual(["hidden", 0]);
+        // Said again, as to a document that has loaded, it changes nothing.
+        tell({ swarmedViewScrolls: false });
+        tell({ swarmedViewScrolls: true });
+        expect([root.style.overflowY, scrolled.y]).toEqual(["auto", 640]);
+        scrolled.y = 700;
+        tell({ swarmedViewScrolls: true });
+        expect(scrolled.y).toBe(700);
     });
 });
 

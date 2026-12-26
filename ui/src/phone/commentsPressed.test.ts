@@ -113,7 +113,7 @@ describe("Send at the foot of the changes", () => {
             projects: idle,
             reviews: { [FIX.task]: [comment] },
             phoneShows: { [FIX.session]: shows },
-            scrolls: { [place]: { following: false, key: 1, offset: 0 } },
+            scrolls: { [place]: { following: false, row: 1, offset: 0 } },
         });
         renderToStaticMarkup(
             createElement(ReviewFoot, {

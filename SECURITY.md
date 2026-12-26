@@ -43,7 +43,10 @@ advisory is published with credit to you, unless you'd rather not be named.
   the message box is attached as a pasted image, kept the same way. Blacking out part of an
   image hides it only in the drawn version: a pasted image is replaced by it, but an attached
   file stays attached as it is. To draw on an attached image, the window reads it only from the
-  task's worktree; one anywhere else is not read.
+  task's worktree; one anywhere else is not read. A photo added with the plus on a phone's own
+  screens is drawn anew on the phone, and only that drawing is sent and kept, as a pasted image is:
+  what the photo's file says of where, when and with what it was taken stays on the phone. An image
+  you paste is kept as it is, with all its file holds.
 - **An image a tool returns is shown to you and nobody else.** A screenshot can show anything a
   page showed, a password included. Images a session's tools return are kept beside its pasted
   images, readable by you alone, deleted with them, and never logged, handed to another
@@ -84,7 +87,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
   their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. A link in a view opens only when you press Open.
+  paired alike. A link in a view opens only when you press Open. On a phone, a view or an app fills
+  the screen only when you press Full screen, and Swarmed's own line stays above it.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`
@@ -261,9 +265,9 @@ turn; change a session's model and supervision; and start tasks, sessions and ch
 then run on this Mac as you, as an agent you started at the window would. It also sees agents'
 views and MCP servers' apps, and lets an app call its own server's tools through the session's
 agent, decided as the agent's own call of that tool would be; sees the images pasted into a
-session and those its tools returned; and pastes images into a message, up to 8 MB a request,
-kept on the Mac in the session's folder as the window keeps them. Treat a paired device as you
-would the Mac's unlocked screen.
+session and those its tools returned; and adds pasted images and photos to a message, up to 8 MB a
+request, kept on the Mac in the session's folder as the window keeps them. Treat a paired device as
+you would the Mac's unlocked screen.
 
 It also reads what each task has changed, and so does a stolen token: the list of changed files and
 each one's diff, of every task, and of every turn of its sessions whose changes are still kept. The

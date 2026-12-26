@@ -1,6 +1,6 @@
 import { typedCode } from "../remoteAccess";
 import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
-import { AWAY, CallsUnderWay } from "./http";
+import { AWAY, CallsUnderWay, overLimit, tooLargeSaid } from "./http";
 import type { MockLink } from "./mockLink";
 import { MockPhone, phoneApi, phoneAsked, samplePhones } from "./mockPhone";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
@@ -17,6 +17,9 @@ import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } f
 
 /** The port the sample listens on: the core's default for `remote_port`. */
 export const SAMPLE_REMOTE_PORT = 24_287;
+
+/** The most a call may hold, as the Mac says it: a message's images are the first to be more. */
+const SAMPLE_MAX_BODY = 8 * 1024 * 1024;
 
 /** The longest name a device may have, as the core takes it. */
 const NAME_LONGEST = 60;
@@ -413,6 +416,18 @@ async function nothingHeard(): Promise<() => void> {
 /** What a window elsewhere does itself: it reads the version from the listing, opens links in its own tabs. */
 const OWN = new Set(["version", "openLink"]);
 
+type Answer = (...args: unknown[]) => Promise<unknown>;
+
+/** `answer`, for calls the Mac takes at once: a larger one is refused as over the network. */
+function withinLimit(answer: Answer): Answer {
+    return async (...args) => {
+        if (overLimit(JSON.stringify(args), SAMPLE_MAX_BODY)) {
+            throw tooLargeSaid(SAMPLE_MAX_BODY);
+        }
+        return answer(...args);
+    };
+}
+
 /**
  * The sample as a window in a browser elsewhere when the address asks for it (`?remote`,
  * `?remote=pair` to start unpaired, or `?remote=shell` for a Mac that serves terminals and the
@@ -457,7 +472,7 @@ export function asRemote(
             return [method, call];
         }
         if (served.includes(commandOf(method))) {
-            const answer = call as (...args: unknown[]) => Promise<unknown>;
+            const answer = withinLimit(call as Answer);
             const over = (...args: unknown[]) =>
                 link.call(commandOf(method), () => answer(...args));
             return [method, (...args: unknown[]) => calls.run(() => over(...args))];
@@ -491,6 +506,7 @@ function sampleLink(
             }
         },
         offers: (command) => served.includes(command),
+        maxBody: () => SAMPLE_MAX_BODY,
         onPaired: (listener) => {
             listeners.add(listener);
             return () => listeners.delete(listener);

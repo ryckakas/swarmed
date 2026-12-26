@@ -278,11 +278,15 @@ describe("the tabs of a conversation", () => {
             at: null,
         } as const;
         const open = await conversationOf(FIX.session, { tab: "changes", file });
-        expect(open).toMatch(/<div class="phone-conversation-under" data-covered="true" inert="">/);
+        expect(open).toMatch(
+            /<div class="phone-conversation-under" data-covered="true"[^>]* inert="">/,
+        );
         expect(open).toContain("phone-dock");
         expect(open).toContain("login.ts");
         const closed = await conversationOf(FIX.session, { tab: "changes" });
-        expect(closed).toMatch(/<div class="phone-conversation-under" data-covered="false">/);
+        expect(closed).toMatch(
+            /<div class="phone-conversation-under" data-covered="false" data-viewing="false">/,
+        );
     });
 });
 

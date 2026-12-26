@@ -1837,7 +1837,7 @@ The same window, in the browser, for what you do while away, or on a narrow scre
   there too;
 - the images pasted into a conversation and those tools returned, and pasting images into a
   message, kept on the Mac in the session's folder: about 6 MB of images a message (8 MB as
-  sent, in base64);
+  sent, in base64). The [phone's own screens](#on-a-phone) add photos too, made smaller to fit;
 - with [Terminals and the task's browser](#terminals-and-the-tasks-browser) on, the session's
   terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its
   Android emulator, as in the window.
@@ -1905,9 +1905,34 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   session waits, a line above names it and leads straight to its conversation. Where the
   conversation says that the task's pull request merged, it offers to put the task away, and asks
   first.
+- **A view of the agent's, or an MCP server's app,** stands in the conversation at one height. Press
+  **Full screen** at its top to use it over the whole screen: what does not fit scrolls there. The
+  arrow at the top, or Back, puts it back where it was, with all you did in it still there. While it
+  is open the conversation stays where you left it, and what arrives counts as unread. When the
+  agent needs you, the end of the line at the top says so and leads there.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
+- **To add photos**, press the plus beside the message box, then **Gallery** for one or several, or
+  **Camera** to take one now. A picture you copied can be pasted into the box as well, and goes as
+  it is.
+  - **They are made smaller on the phone** before anything is sent: the more a message has, the
+    smaller each of them, so that a dozen fit and up to about twenty can. The line under them says
+    how much of the about 6 MB they take. A photo that would have to be too small to be read is not
+    added, and Swarmed says so.
+  - **Only the picture is sent**, as a JPEG. Where, when and with what it was taken stays on the
+    phone. The Mac keeps it in the session's folder, as it does a pasted image.
+  - **Send is off until all are ready.** The cross on a photo takes it off, ready or not. You can go
+    to another session meanwhile: the photos stay with the message you picked them for.
+  - **A photo your browser cannot open is not added**, and Swarmed says so. For most browsers that
+    is one in HEIC, the format of an iPhone's camera.
+  - **Android may end the browser while its camera is open**, to free memory. What you had not sent
+    is lost then: your words, the photos in the box and the new picture. A picture taken with the
+    phone's own camera app first, and then picked from the gallery, is safe.
+  - **If the plus opens nothing any more** after you went back from the gallery or the camera with
+    nothing picked, that is Chrome on Android (seen in version 149), which then opens neither again in
+    that tab, not even once it is reloaded. Send what is in the box, which still works, and open
+    Swarmed in a new tab.
 - **Changes**, beside the conversation under its name, lists the files the whole task or one turn
   changed. What the agent asks stays in sight there too, and a reply that comes meanwhile counts as
   unread until you are back at the conversation. A chat has no such tab.

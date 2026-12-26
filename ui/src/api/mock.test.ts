@@ -8,6 +8,7 @@ import { contextUsage } from "../statusline";
 import { compactedSaid, PLAN_TOOL, toItems } from "../transcript";
 import { wordsFor } from "../wording";
 import { type Api, ON_THE_MAC } from "./client";
+import { tooLargeSaid } from "./http";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
@@ -3450,6 +3451,19 @@ describe("the mock's remote access", () => {
         expect((await taskNamed("rule-engine"))?.done_at).not.toBeNull();
         await api.taskUndone("bonsai-lint", "rule-engine");
         expect((await taskNamed("rule-engine"))?.done_at).toBeNull();
+    });
+
+    it("takes no more under ?remote in one call than its Mac says, as over the network", async () => {
+        const api = createMockApi("?remote");
+        const most = api.remote?.maxBody() ?? 0;
+        expect(most).toBe(8 * 1024 * 1024);
+        const image = `/9j/${"A".repeat(most / 2)}`;
+        await expect(api.sessionImagesKeep(3, [image])).resolves.toHaveLength(1);
+        await expect(api.sessionImagesKeep(3, [image, image])).rejects.toBe(tooLargeSaid(most));
+        // The Mac's own window sends nothing over a network.
+        await expect(createMockApi("").sessionImagesKeep(3, [image, image])).resolves.toHaveLength(
+            2,
+        );
     });
 
     it("shows agents' views, apps and images under ?remote, and takes pasted images", async () => {
