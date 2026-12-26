@@ -1929,6 +1929,10 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   - **Android may end the browser while its camera is open**, to free memory. What you had not sent
     is lost then: your words, the photos in the box and the new picture. A picture taken with the
     phone's own camera app first, and then picked from the gallery, is safe.
+  - **If the plus opens nothing any more** after you went back from the gallery or the camera with
+    nothing picked, that is Chrome on Android (seen in version 149), which then opens neither again in
+    that tab, not even once it is reloaded. Send what is in the box, which still works, and open
+    Swarmed in a new tab.
 - **Changes**, beside the conversation under its name, lists the files the whole task or one turn
   changed. What the agent asks stays in sight there too, and a reply that comes meanwhile counts as
   unread until you are back at the conversation. A chat has no such tab.
