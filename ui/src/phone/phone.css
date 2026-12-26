@@ -45,7 +45,9 @@
     font-size: var(--text-md);
 }
 
+/* A layer of its own: whatever stands over its neighbours in there still lies under a sheet. */
 .phone-under {
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     height: 100%;
