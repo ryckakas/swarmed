@@ -2035,7 +2035,8 @@ the command goes on waiting: press Ctrl-C.
 
 **A phone you lost,** or one you no longer use: `swarmed device revoke ID`, or **Revoke** in
 Settings → Remote access. Once a phone app is paired, `swarmed device list` ends each line with what
-the device is, `browser` or `phone app`.
+the device is, `browser` or `phone app`. For a phone app that is connected it says how, "Connected
+directly" or "Connected through a relay", in place of when it was last seen.
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).

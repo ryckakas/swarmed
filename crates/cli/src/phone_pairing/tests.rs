@@ -413,6 +413,7 @@ fn every_end_has_a_wording_of_its_own() {
         kind: DeviceKind::PhoneApp,
         paired_at: NOW,
         last_seen_at: None,
+        connected: None,
     };
     let said = dialogue().at(Stage::Paired(device.clone()), NOW);
     assert_eq!(said.next, Next::Paired(device.clone()));

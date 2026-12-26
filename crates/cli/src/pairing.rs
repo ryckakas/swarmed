@@ -9,7 +9,9 @@
 //! Tailscale, or no Swarmed open to serve it, the app or `swarmed serve` (only the one that
 //! keeps house serves).
 //! `list` prints one line per device, tab-separated: id, name, when it was paired and when it
-//! was last seen. Only once a phone app is among them, each line ends with which kind it is.
+//! was last seen, or how it is connected for a phone app that is. That comes from the store, since
+//! the Swarmed the phone is connected to is another process. Only once a phone app is among them,
+//! each line ends with which kind it is.
 //! `revoke` takes a device's id, of either kind: its token or key is unknown from its next
 //! request on.
 //!
@@ -26,7 +28,8 @@ use anyhow::{Result, bail};
 use clap::Subcommand;
 use jiff::tz::TimeZone;
 use swarmed_core::{
-    CODE_LIFETIME, Core, DeviceKind, PairedDevice, RemoteStatus, SESSION_ENV, TailscaleState,
+    CODE_LIFETIME, Core, DeviceKind, PairedDevice, PhoneWay, RemoteStatus, SESSION_ENV,
+    TailscaleState,
 };
 
 use crate::limits::{ago, seconds_now};
@@ -196,12 +199,14 @@ fn in_the_way(status: &RemoteStatus) -> Vec<String> {
     notes
 }
 
-/// One device's line: id, name, when paired, when last seen.
+/// One device's line: id, name, when paired, when last seen or how it is connected.
 fn line(device: &PairedDevice, now: i64) -> String {
-    let seen = device.last_seen_at.map_or_else(
-        || "never seen".to_string(),
-        |at| format!("seen {}", ago(at, now)),
-    );
+    let seen = match (device.connected, device.last_seen_at) {
+        (Some(PhoneWay::Direct), _) => "Connected directly".to_string(),
+        (Some(PhoneWay::Relay), _) => "Connected through a relay".to_string(),
+        (None, Some(at)) => format!("seen {}", ago(at, now)),
+        (None, None) => "never seen".to_string(),
+    };
     format!(
         "{}\t{}\tpaired {}\t{seen}",
         device.id,
@@ -341,6 +346,7 @@ mod tests {
             kind: DeviceKind::Browser,
             paired_at: 1_000,
             last_seen_at: None,
+            connected: None,
         };
         let said = line(&device, 2_000);
         assert!(said.starts_with("7\tPhone]0;x\tpaired "), "{said}");
@@ -360,6 +366,7 @@ mod tests {
             kind,
             paired_at: 1_000,
             last_seen_at: None,
+            connected: None,
         };
         let browser = || device(3, DeviceKind::Browser);
         let alone = listed(&[browser()], 2_000);
@@ -369,6 +376,35 @@ mod tests {
         assert!(both[1].starts_with("4\tPixel\t"), "{both:?}");
         assert!(both[1].ends_with("\tnever seen\tphone app"), "{both:?}");
         assert_eq!(listed(&[], 2_000), Vec::<String>::new());
+    }
+
+    /// The phone is connected to one Swarmed, and the command runs in another on the same data.
+    #[test]
+    fn the_list_says_how_a_phone_is_connected_in_place_of_when_it_was_seen() {
+        let dir = TempDir::new().expect("temp dir");
+        let (host, core) = (core_on(dir.path()), core_on(dir.path()));
+        let start = host.pairing_start().expect("starts");
+        host.pairing_redeem(&start.code, "Laptop").expect("pairs");
+        host.phone_app_add("Pixel", &[1; 32]).expect("pairs");
+        let under = host.phone_host_key_or_new().expect("has one");
+        let list = || listed(&core.paired_devices().expect("lists"), seconds_now());
+        let away = list();
+        assert!(away[1].ends_with("\tnever seen\tphone app"), "{away:?}");
+        for (way, said) in [
+            (PhoneWay::Relay, "Connected through a relay"),
+            (PhoneWay::Direct, "Connected directly"),
+        ] {
+            host.phone_app_connected(&under, &[1; 32], way)
+                .expect("notes");
+            // Nothing else of either line is another.
+            let phone = away[1].replace("never seen", said);
+            assert_eq!(list(), [away[0].clone(), phone]);
+        }
+        host.phone_app_disconnected(&under, &[1; 32])
+            .expect("notes");
+        let after = list();
+        assert!(after[1].contains("\tseen "), "{after:?}");
+        assert!(!after[1].contains("Connected"), "{after:?}");
     }
 
     #[tokio::test]

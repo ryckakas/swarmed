@@ -1,12 +1,12 @@
 //! The phone app as the host knows it (`phone_app.rs`): the host key, the phones paired under
-//! it, when the way in for them is wanted, and how it stands.
+//! it, how each is connected, when the way in for them is wanted, and how it stands.
 
 use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
-    Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice, PhoneCaller,
-    PhoneConnection, PhoneHostKey, SEEN_EVERY,
+    CONNECTED_FOR, Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice,
+    PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay, SEEN_EVERY,
 };
 
 use crate::common::{Fixture, fixture};
@@ -229,6 +229,194 @@ fn a_phone_is_seen_at_most_once_a_minute() {
     assert_eq!(seen(), first - SEEN_EVERY / 2);
     seen_at(first - SEEN_EVERY - 1);
     assert!(seen() >= first);
+}
+
+/// How each device on the list of `core` is connected.
+fn ways(core: &Core) -> Vec<Option<PhoneWay>> {
+    let devices = core.paired_devices().expect("lists");
+    devices.iter().map(|device| device.connected).collect()
+}
+
+/// When the only phone was last seen and until when its connection counts, as the store has them.
+fn noted(fx: &Fixture) -> (Option<i64>, Option<i64>) {
+    let sql = "SELECT last_seen_at, connected_until FROM phone_apps";
+    let both = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+    db(fx).query_row(sql, [], both).expect("reads")
+}
+
+/// Has `seconds` pass since the only phone was noted, or the clock set back by as many below zero.
+fn passed(fx: &Fixture, seconds: i64) {
+    let sql = "UPDATE phone_apps SET last_seen_at = last_seen_at - ?1, \
+               connected_until = connected_until - ?1";
+    db(fx).execute(sql, [seconds]).expect("sets");
+}
+
+#[test]
+fn how_a_phone_is_connected_is_on_the_list_of_every_swarmed_and_each_change_is_told_once() {
+    let fx = fixture();
+    let (core, beside) = (core_on(&fx), core_on(&fx));
+    browser(&core, "Laptop");
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    core.phone_app_add("Tablet", &TABLET).expect("pairs");
+    let host = host_key(&core);
+    let (mut bus, mut elsewhere) = (core.subscribe(), beside.subscribe());
+    assert_eq!(ways(&core), [None; 3]);
+    let nobody: [&str; 0] = [];
+
+    for way in [PhoneWay::Relay, PhoneWay::Direct, PhoneWay::Relay] {
+        core.phone_app_connected(&host, &PHONE, way).expect("notes");
+        assert_eq!(told(&mut bus), [DEVICES_CHANGED], "{way:?}");
+        // As the host says it once a minute.
+        core.phone_app_connected(&host, &PHONE, way).expect("notes");
+        assert_eq!(told(&mut bus), nobody, "{way:?}");
+        assert_eq!(ways(&core), [None, Some(way), None]);
+        assert_eq!(ways(&beside), [None, Some(way), None]);
+    }
+    let asked = core.phone_app(&host, &PHONE).expect("asks");
+    assert_eq!(asked.expect("knows it").connected, Some(PhoneWay::Relay));
+
+    core.phone_app_disconnected(&host, &PHONE).expect("notes");
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+    core.phone_app_disconnected(&host, &PHONE).expect("notes");
+    assert_eq!(told(&mut bus), nobody);
+    assert_eq!(ways(&core), [None; 3]);
+    assert_eq!(ways(&beside), [None; 3]);
+    // Each process publishes only what it did itself.
+    assert_eq!(told(&mut elsewhere), nobody);
+}
+
+#[test]
+fn a_connected_phone_is_seen_by_the_note_of_it_and_written_once_a_minute() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let note = || {
+        let noting = core.phone_app_connected(&host, &PHONE, PhoneWay::Direct);
+        noting.expect("notes");
+    };
+    let ask = || {
+        let asked = core.phone_app(&host, &PHONE).expect("asks");
+        asked.expect("knows it");
+    };
+    note();
+    let (seen, until) = noted(&fx);
+    let (seen, until) = (seen.expect("seen"), until.expect("connected"));
+    assert_eq!(until, seen + CONNECTED_FOR);
+
+    // Before the minute is over a note leaves alone when the phone was seen.
+    passed(&fx, SEEN_EVERY / 2);
+    note();
+    let (left, moved) = noted(&fx);
+    assert_eq!(left, Some(seen - SEEN_EVERY / 2));
+    assert!(moved >= Some(until), "{moved:?}");
+
+    // Once it is over, what the phone asks writes nothing, and the note writes both.
+    passed(&fx, SEEN_EVERY);
+    let before = noted(&fx);
+    ask();
+    assert_eq!(noted(&fx), before);
+    note();
+    let (again, moved) = noted(&fx);
+    assert!(again >= Some(seen), "{again:?}");
+    assert!(moved >= Some(until), "{moved:?}");
+
+    // Connected no more, it is seen by what it asks again.
+    core.phone_app_disconnected(&host, &PHONE).expect("notes");
+    passed(&fx, SEEN_EVERY);
+    ask();
+    let (asked, connected) = noted(&fx);
+    assert!(asked >= Some(seen), "{asked:?}");
+    assert_eq!(connected, None);
+}
+
+/// A host that crashed never says that the phone has gone, and one that slept says it late.
+#[test]
+fn a_connection_nobody_notes_any_more_lapses_and_its_end_or_the_next_note_is_told() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let note = || {
+        let noting = core.phone_app_connected(&host, &PHONE, PhoneWay::Relay);
+        noting.expect("notes");
+    };
+    note();
+    let mut bus = core.subscribe();
+    passed(&fx, SEEN_EVERY);
+    assert_eq!(ways(&core), [Some(PhoneWay::Relay)]);
+    passed(&fx, CONNECTED_FOR - SEEN_EVERY);
+    assert_eq!(ways(&core), [None]);
+    assert_eq!(told(&mut bus), Vec::<String>::new());
+
+    note();
+    assert_eq!(ways(&core), [Some(PhoneWay::Relay)]);
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+    passed(&fx, CONNECTED_FOR);
+    core.phone_app_disconnected(&host, &PHONE).expect("notes");
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+    assert_eq!(noted(&fx).1, None);
+}
+
+#[test]
+fn a_clock_that_was_set_back_leaves_no_phone_connected_until_the_next_note() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let note = || {
+        let noting = core.phone_app_connected(&host, &PHONE, PhoneWay::Direct);
+        noting.expect("notes");
+    };
+    note();
+    passed(&fx, -3 * 60 * 60);
+    assert_eq!(ways(&core), [None]);
+    let mut bus = core.subscribe();
+    note();
+    assert_eq!(ways(&core), [Some(PhoneWay::Direct)]);
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+}
+
+#[test]
+fn a_way_of_a_newer_swarmed_reads_as_not_connected() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let noting = core.phone_app_connected(&host, &PHONE, PhoneWay::Direct);
+    noting.expect("notes");
+    let sql = "UPDATE phone_apps SET connected_way = 'satellite'";
+    db(&fx).execute(sql, []).expect("sets");
+    assert_eq!(ways(&core), [None]);
+    let asked = core.phone_app(&host, &PHONE).expect("asks");
+    assert_eq!(asked.expect("knows it").connected, None);
+}
+
+#[test]
+fn a_phone_that_is_not_paired_is_noted_nowhere_and_that_is_no_error() {
+    let fx = fixture();
+    let (core, beside) = (core_on(&fx), core_on(&fx));
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    core.phone_app_add("Tablet", &TABLET).expect("pairs");
+    let host = host_key(&core);
+    let direct = |key| core.phone_app_connected(&host, key, PhoneWay::Direct);
+    direct(&PHONE).expect("notes");
+    // By another Swarmed, so that the host goes on noting it until it finds out.
+    beside.pairing_revoke(id).expect("revokes");
+    let mut bus = core.subscribe();
+    for key in [&PHONE, &STRANGER] {
+        direct(key).expect("is no error");
+        core.phone_app_disconnected(&host, key)
+            .expect("is no error");
+    }
+    assert_eq!(told(&mut bus), Vec::<String>::new());
+    assert_eq!(ways(&core), [None]);
+    let asked = core.phone_caller(&host, &PHONE);
+    assert_eq!(asked.expect("asks"), PhoneCaller::Revoked);
+
+    // Paired again, it is a new device, and not connected until it is noted.
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    assert_eq!(ways(&core), [None; 2]);
 }
 
 #[test]
