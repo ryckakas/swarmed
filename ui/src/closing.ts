@@ -1,8 +1,11 @@
 // Closing a session with the sessions that work for it, all the way down, and putting a task
-// away with the sessions of other tasks that work for its own (#470): what the dialogs list and
-// say, and the walk the sample does as the core does (`parents.rs`). Pure, so it can be tested.
+// away with the sessions of other tasks that work for its own (#470): when putting one away asks
+// first, what the dialogs list and say, and the walk the sample does as the core does
+// (`parents.rs`). Pure, so it can be tested.
 
 import type { Descendant, Project, Session, SessionStatus } from "./api/types";
+import { membersOf } from "./groups";
+import { anyInBackground } from "./inBackground";
 import { findSession, findSessionHome } from "./tree";
 import type { Words } from "./wording";
 
@@ -43,6 +46,57 @@ export function workerRows(
         rows.push({ session, depth, task, atWork: inTurn(session.status) });
     }
     return rows;
+}
+
+/** A session of the task being put away that work goes on in, as the dialog lists it. */
+export interface RunningRow {
+    session: Session;
+    /** The repository it works in, where it is a session of a group task's member; else `null`. */
+    repository: string | null;
+}
+
+/**
+ * The sessions of task `taskId` that work goes on in, and for a group's task those of its
+ * members, which are put away with it: in a turn, or idle with something left running in the
+ * background. A running stack is none of them, as it is no work to the core's rules
+ * (`works_on` in `put_away.rs`).
+ */
+export function runningRows(projects: Project[], taskId: number): RunningRow[] {
+    const own = projects
+        .flatMap((project) => project.tasks)
+        .filter((task) => task.id === taskId)
+        .map((task) => ({ task, repository: null }));
+    const members = membersOf(projects, taskId).map(({ repository, task }) => ({
+        task,
+        repository: repository.name,
+    }));
+    return [...own, ...members].flatMap(({ task, repository }) =>
+        task.sessions
+            .filter((session) => inTurn(session.status) || anyInBackground(session.background))
+            .map((session) => ({ session, repository })),
+    );
+}
+
+/**
+ * Whether putting task `taskId` away asks first: while work goes on in it, which that stops, or
+ * while `elsewhere`, the open sessions of other tasks that work for its own, has any, which it
+ * may close too. Otherwise nothing is lost by it, and it goes at once.
+ */
+export function putAwayAsks(projects: Project[], taskId: number, elsewhere: Descendant[]): boolean {
+    return elsewhere.length > 0 || runningRows(projects, taskId).length > 0;
+}
+
+/** What stands over the sessions that work goes on in, when their task is put away. */
+export function runningHeading(words: Words): string {
+    return `Work goes on in this ${words.terms.task}:`;
+}
+
+/** What becomes of the `count` sessions that work goes on in, when their task is put away. */
+export function runningStoppedSaid(count: number, words: Words): string {
+    const { agent, agents, task } = words.terms;
+    return count === 1
+        ? `Its ${agent} is stopped as the ${task} is put away.`
+        : `Their ${agents} are stopped as the ${task} is put away.`;
 }
 
 /** The tick box that closes the `count` sessions that work for the one being closed too. */

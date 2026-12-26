@@ -1081,6 +1081,13 @@ notes and every conversation stay, and its sessions stay open unless `put_away_c
 says otherwise. Remote Control is turned off for them, and a session set to go on when a usage
 limit resets no longer does.
 
+**Put away** goes at once where nothing is under way. While work goes on in the task it asks first,
+and names each session that is at work, waits for you or left something running in the background,
+since putting the task away stops their agents; for a [group's task](#groups-of-repositories) those
+of its members are named too. It also asks while sessions of other tasks work for its own, and
+closes those as well if you tick that. A running stack alone is no reason to ask, and
+`swarmed task done` never asks.
+
 Once a task's pull request merged, its panel, the line in its conversation that says so and the
 merge dialog offer to put it away; none of them does it unasked. **Bring back** (the arrow on its
 row, or `swarmed task undone`) lists it with the others again, and so does anything that works on
@@ -1769,6 +1776,10 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
+- tidying that can be undone: snoozing, pinning, renaming, closing and reopening a session, and
+  [putting a task away](#finished-tasks), from its panel, and bringing it back. Either asks first
+  where it would stop an agent at work. Deleting a session and removing a task are
+  [done on the Mac](#what-stays-on-the-mac);
 - agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
   origin of its own, under the same policy as in the window; an app's tool calls go through the
   session's agent, as they do from the window, and a permission request one brings is answered
@@ -1834,12 +1845,17 @@ its sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
 
+What cannot be undone stays there: deleting a session, whose conversation is gone for good, and
+removing a task, with its worktree. Closing a session and putting a task away delete neither, so a
+paired device can do those.
+
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
-stays there: opening a view or an image on the Mac, installing a browser for the tasks and
-bringing a task's Chrome window forward, the task panel's files, changes and background, and
-changing Settings, the sites agents may open and the devices the tasks are given among them. So
-do terminals and Claude Code's screens, interactive helpers' terminals, and the task's browser
-and devices, unless [Terminals and the task's browser](#terminals-and-the-tasks-browser) is on.
+stays there too: opening a view or an image on the Mac, installing a browser for the tasks and
+bringing a task's Chrome window forward, the task panel's files, changes, pull request and
+background, and changing Settings, the sites agents may open and the devices the tasks are given
+among them. So do terminals and Claude Code's screens, interactive helpers' terminals, and the
+task's browser and devices, unless
+[Terminals and the task's browser](#terminals-and-the-tasks-browser) is on.
 In the paired browser, each says so in its place, at its size, such as "The terminal is in
 Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "Only on the Mac
 itself" under the pointer, and anything asked of the Mac all the same is answered "This is done

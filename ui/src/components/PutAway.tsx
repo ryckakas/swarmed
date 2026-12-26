@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Descendant, Task } from "../api/types";
-import { alsoCloseElsewhereSaid, workerRows } from "../closing";
+import { alsoCloseElsewhereSaid, putAwayAsks, runningRows, workerRows } from "../closing";
 import { groupTaskOf, memberOfSaid, memberPulls } from "../groups";
 import { kinKept, workersKept } from "../pinned";
 import { doneSaid, putAwayDoes, putAwayOfferSaid } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
 import { useWords } from "../useWords";
-import { useAsked, useWorkersKey, WorkersToClose } from "./CloseWorkers";
+import { RunningSessions, useAsked, useWorkersKey, WorkersToClose } from "./CloseWorkers";
 import { Dialog } from "./Dialog";
+import { macOnly } from "./OnTheMac";
 
 interface Target {
     project: string;
@@ -35,10 +36,11 @@ function useOnce() {
 
 /**
  * Puts a task away: its agents and its stack stopped, and listed with the done ones. Nothing is
- * deleted, so it asks nothing first, unless sessions of other tasks work for its sessions: then
- * it asks whether to close those too. `onDone` is told once it went. Off while a pin keeps the
- * task (`pinned.ts`), and says so. A member task is put away only with its group task, which
- * takes every member: the button puts that one away, and says so.
+ * deleted, so one that nothing goes on in goes at once. It asks first while work goes on in the
+ * task, which it stops, and while sessions of other tasks work for its sessions, which it closes
+ * too if asked to (`putAwayAsks`). `onDone` is told once it went. Off while a pin keeps the task
+ * (`pinned.ts`), and says so. A member task is put away only with its group task, which takes
+ * every member: the button puts that one away, and says so.
  */
 export function PutAwayButton(
     props: Target & { label?: string; primary?: boolean; onDone?(): void },
@@ -67,7 +69,8 @@ export function PutAwayButton(
     const press = () =>
         run(async () => {
             const elsewhere = await api.taskDescendantsElsewhere(project, task.name);
-            if (elsewhere.length > 0) {
+            // By the tree as it is now: an agent may have started since the button was pressed.
+            if (putAwayAsks(useStore.getState().projects, task.id, elsewhere)) {
                 setAsking(elsewhere);
                 return;
             }
@@ -82,6 +85,7 @@ export function PutAwayButton(
                 disabled={busy || kept !== null}
                 title={kept ?? does}
                 onClick={() => void press()}
+                {...macOnly("task_done")}
             >
                 {busy ? "Putting away…" : (label ?? "Put away")}
             </button>
@@ -113,9 +117,10 @@ interface AskProps {
 }
 
 /**
- * Asks before a task is put away while sessions of other tasks work for its sessions: they are
- * listed, read again while the dialog is open whenever who works for whom changes, and a tick
- * box, unticked to begin with, closes them too. Their tasks stay.
+ * Asks before a task is put away that work goes on in, or whose sessions have sessions of other
+ * tasks working for them. The first are named with how they are doing now, as long as the dialog
+ * is open. The others are listed, read again while it is open whenever who works for whom
+ * changes, and a tick box, unticked to begin with, closes them too. Their tasks stay.
  */
 function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskProps) {
     const words = useWords();
@@ -148,6 +153,7 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
         >
             <p className="dialog-subject">{task.name}</p>
             <p>{putAwayDoes(settings)}</p>
+            <RunningSessions rows={runningRows(projects, task.id)} />
             {rows.length > 0 && (
                 <>
                     <WorkersToClose
@@ -180,6 +186,7 @@ export function BringBackButton({ project, task }: Target) {
             disabled={busy}
             title="Not done: lists it with the others again. Nothing is started."
             onClick={() => void run(() => bringBack(api, project, task.name), "Not brought back")}
+            {...macOnly("task_undone")}
         >
             Bring back
         </button>
@@ -190,9 +197,9 @@ export function BringBackButton({ project, task }: Target) {
  * In the task panel: when the task was put away and why, with the way back; the offer to put it
  * away once its pull request merged, or a group task's once every member's did; or else a quiet
  * way to put it away, which an open pull request holds in its own row of buttons
- * (`PullSection`).
+ * (`PullSection`), unless the part stands `alone`, where the pull request is not drawn.
  */
-export function PutAwayPart({ project, task }: Target) {
+export function PutAwayPart({ project, task, alone = false }: Target & { alone?: boolean }) {
     const words = useWords();
     const pull = usePull(task);
     const projects = useStore((state) => state.projects);
@@ -216,7 +223,7 @@ export function PutAwayPart({ project, task }: Target) {
         );
     }
     // Beside an open pull request's own buttons, it stands in their row.
-    if (pull) {
+    if (pull && !alone) {
         return null;
     }
     return (

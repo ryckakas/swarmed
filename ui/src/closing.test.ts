@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Descendant, Project, Session, SessionStatus, Task } from "./api/types";
+import type {
+    BackgroundCount,
+    Descendant,
+    Project,
+    Session,
+    SessionStatus,
+    Task,
+} from "./api/types";
 import {
     alsoCloseElsewhereSaid,
     alsoCloseSaid,
@@ -8,6 +15,10 @@ import {
     descendantsElsewhere,
     descendantsOf,
     type KeptSession,
+    putAwayAsks,
+    runningHeading,
+    runningRows,
+    runningStoppedSaid,
     workerRows,
 } from "./closing";
 import { wordsFor } from "./wording";
@@ -126,6 +137,76 @@ describe("workerRows", () => {
             { session: session(99, 20, 1), depth: 1, closed: false },
         ];
         expect(workerRows(gone, projects, 10)).toEqual([]);
+    });
+});
+
+describe("what goes on in a task put away", () => {
+    const NOTHING: BackgroundCount = { agents: 0, commands: 0 };
+    const doing = (id: number, status: SessionStatus, background = NOTHING): Session => ({
+        ...session(id, 10, null, status),
+        background,
+    });
+    const task = (id: number, sessions: Session[], groupTask: number | null = null): Task =>
+        ({ id, name: `t${id}`, group_task: groupTask, archived: false, sessions }) as Task;
+    const project = (name: string, tasks: Task[], members: string[] = []): Project =>
+        ({ name, tasks, members, group: members.length > 0, chats: false }) as unknown as Project;
+    const only = (...sessions: Session[]) => [project("storefront", [task(10, sessions)])];
+    const listedIn = (projects: Project[], taskId: number) =>
+        runningRows(projects, taskId).map((row) => [row.session.id, row.repository]);
+
+    it("is each session in a turn, and each idle one that left something running", () => {
+        const projects = only(
+            doing(1, "working"),
+            doing(2, "waiting"),
+            doing(3, "idle"),
+            doing(4, "errored"),
+            doing(5, "idle", { agents: 1, commands: 0 }),
+            doing(6, "idle", { agents: 0, commands: 1 }),
+        );
+        expect(listedIn(projects, 10)).toEqual([
+            [1, null],
+            [2, null],
+            [5, null],
+            [6, null],
+        ]);
+        expect(listedIn(projects, 11)).toEqual([]);
+    });
+
+    it("counts a group's members, each with its repository, and no member's siblings", () => {
+        const projects = [
+            project("fsum", [task(21, [doing(4, "waiting")], 10), task(22, [doing(5, "working")])]),
+            project("storefront", [task(20, [doing(2, "working"), doing(3, "idle")], 10)]),
+            project("shop", [task(10, [doing(1, "working")])], ["storefront", "fsum"]),
+        ];
+        expect(listedIn(projects, 10)).toEqual([
+            [1, null],
+            [2, "storefront"],
+            [4, "fsum"],
+        ]);
+        expect(putAwayAsks(projects, 10, [])).toBe(true);
+        expect(listedIn(projects, 21)).toEqual([[4, null]]);
+    });
+
+    it("has it ask first, as sessions elsewhere that work for its own do, and nothing else", () => {
+        const elsewhere: Descendant[] = [{ session: session(9, 20, 3), depth: 1, closed: false }];
+        const quiet = only(doing(3, "idle"), doing(4, "errored"));
+        expect(putAwayAsks(quiet, 10, [])).toBe(false);
+        expect(putAwayAsks(quiet, 10, elsewhere)).toBe(true);
+        expect(putAwayAsks(only(doing(1, "working")), 10, [])).toBe(true);
+        const stack = quiet.map((one) => ({
+            ...one,
+            tasks: one.tasks.map((of) => ({ ...of, stack: "running" as const })),
+        }));
+        expect(putAwayAsks(stack, 10, [])).toBe(false);
+    });
+
+    it("is said to be stopped, in the words of the style", () => {
+        const plain = wordsFor("plain");
+        expect(runningHeading(plain)).toBe("Work goes on in this task:");
+        expect(runningStoppedSaid(1, plain)).toBe("Its agent is stopped as the task is put away.");
+        expect(runningStoppedSaid(2, plain)).toBe(
+            "Their agents are stopped as the task is put away.",
+        );
     });
 });
 

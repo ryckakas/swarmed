@@ -226,9 +226,28 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                     })}
                 </div>
             )}
-            {/* What they read is left to the Mac in a window elsewhere: said under the head. */}
-            {!remoteWindow() && <HeadCards project={project} task={task} />}
+            {remoteWindow() ? (
+                <PutAwayCard project={project} task={task} />
+            ) : (
+                <HeadCards project={project} task={task} />
+            )}
         </header>
+    );
+}
+
+/**
+ * All that a window elsewhere has of the cards under the head: putting the task away and bringing
+ * it back. What the others read is left to the Mac, as is said under the head. None for a chat,
+ * which is never put away.
+ */
+function PutAwayCard({ project, task }: { project: Project; task: Task }) {
+    if (project.chats) {
+        return null;
+    }
+    return (
+        <div className="panel-card">
+            <PutAwayPart project={project.name} task={task} alone={true} />
+        </div>
     );
 }
 

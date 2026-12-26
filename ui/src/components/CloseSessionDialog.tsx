@@ -8,6 +8,7 @@ import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
 import { useAsked, useWorkersKey, WorkersToClose } from "./CloseWorkers";
 import { Dialog } from "./Dialog";
+import { macOnly } from "./OnTheMac";
 
 /**
  * Asks what to do with a session whose close button was pressed: keep it, put it away with its
@@ -39,7 +40,10 @@ function useWithdraw() {
     };
 }
 
-/** The button that deletes the session for good, open or closed: off while a pin keeps it. */
+/**
+ * The button that deletes the session for good, open or closed: off while a pin keeps it, and in
+ * a window elsewhere, which can close a session and never delete one.
+ */
 function DeleteButton({ id, kept = null }: { id: number; kept?: string | null }) {
     const words = useWords();
     const remove = useStore((state) => state.deleteSession);
@@ -50,6 +54,7 @@ function DeleteButton({ id, kept = null }: { id: number; kept?: string | null })
             disabled={kept !== null}
             title={kept ?? undefined}
             onClick={() => void remove(api, id)}
+            {...macOnly("session_delete")}
         >
             {words.deleteSession}
         </button>

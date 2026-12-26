@@ -1,6 +1,12 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import type { Descendant, Project, Session } from "../api/types";
-import { atWorkSaid, type WorkerRow } from "../closing";
+import {
+    atWorkSaid,
+    type RunningRow,
+    runningHeading,
+    runningStoppedSaid,
+    type WorkerRow,
+} from "../closing";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { workersKey } from "../workers";
@@ -109,6 +115,40 @@ function Worker({ row }: { row: WorkerRow }) {
     );
 }
 
+/**
+ * The sessions work goes on in as their task is put away (`runningRows`), each with its status,
+ * and that their agents are stopped. Nothing while there are none.
+ */
+export function RunningSessions({ rows }: { rows: RunningRow[] }) {
+    const words = useWords();
+    if (rows.length === 0) {
+        return null;
+    }
+    return (
+        <div className="close-workers">
+            <p className="close-workers-heading">{runningHeading(words)}</p>
+            <ul className="close-workers-list">
+                {rows.map((row) => (
+                    <Running key={row.session.id} row={row} />
+                ))}
+            </ul>
+            <p className="close-workers-note">{runningStoppedSaid(rows.length, words)}</p>
+        </div>
+    );
+}
+
+/** One of them: its status, in words too, its title, and its repository in a group's task. */
+function Running({ row }: { row: RunningRow }) {
+    const { session, repository } = row;
+    const status = useStatusLabel(session.status, session.unread, session.background);
+    return (
+        <li className="worker-row">
+            <WorkerParts session={session} task={repository} label={status} />
+            <span className="close-workers-status">{status}</span>
+        </li>
+    );
+}
+
 /** How far in a list of those who work for a session draws one `depth` down: at most so far. */
 export function nestedBy(depth: number): CSSProperties {
     return { "--depth": Math.min(depth, DRAWN_DEPTH) - 1 } as CSSProperties;
@@ -116,7 +156,10 @@ export function nestedBy(depth: number): CSSProperties {
 
 interface PartsProps {
     session: Session;
-    /** The name of its task, where that is another; else `null`. */
+    /**
+     * The name of its task, where that is another, or of its repository in the list of a group's
+     * task; else `null`.
+     */
     task: string | null;
     /** What its status mark says, where not its own; none for a closed one. */
     label?: string;

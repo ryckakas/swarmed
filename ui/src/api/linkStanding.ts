@@ -82,6 +82,7 @@ const HARMLESS: ReadonlySet<string> = new Set([
     "find",
     "sessions_closed",
     "session_descendants",
+    "task_descendants_elsewhere",
     "session_image",
     "attachments_root",
     "session_elements",
