@@ -82,7 +82,7 @@ interface HitsProps {
 /** What was found for the words typed so far. It goes with them: words typed anew start empty. */
 function Hits({ query, onGo }: HitsProps) {
     const words = useWords();
-    const answer = useAnswerFor(query, askSaid);
+    const { answer } = useAnswerFor(query, askSaid);
     if (answer === null) {
         return null;
     }

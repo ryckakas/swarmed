@@ -22,9 +22,10 @@ interface Typed {
 }
 
 let now: AnswerFor<string> | null;
+let asking: boolean;
 
 function Box({ words, ...asks }: Typed) {
-    now = useAnswerFor(words, ask, asks);
+    ({ answer: now, asking } = useAnswerFor(words, ask, asks));
     return null;
 }
 
@@ -92,6 +93,21 @@ describe("useAnswerFor", () => {
     it("says that asking failed, not that nothing was found", async () => {
         await typed({ words: "fix" });
         expect(await answered({ words: "fix" }, null)).toEqual({ words: "fix", found: null });
+    });
+
+    it("says whether an answer is still to come, from the first letter on", async () => {
+        await typed({ words: "" });
+        expect(asking).toBe(false);
+        await typed({ words: "fix" }, 0);
+        expect(asking).toBe(true);
+        await typed({ words: "fix" });
+        expect(asking).toBe(true);
+        await answered({ words: "fix" }, null);
+        expect(asking).toBe(false);
+        await typed({ words: "fix", tries: 1 });
+        expect(asking).toBe(true);
+        await typed({ words: "fix", tries: 1, on: false });
+        expect(asking).toBe(false);
     });
 
     it("asks nothing while it is off, drops what was asked, and asks anew once it is on", async () => {

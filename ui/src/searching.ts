@@ -1,6 +1,6 @@
 import type { Found, Project, SearchHit, Session } from "./api/types";
 import type { RowKind } from "./components/TreeParts";
-import type { AnswerFor } from "./components/useAnswerFor";
+import type { AnswerFor, Answering } from "./components/useAnswerFor";
 import {
     foundInOrder,
     goStep,
@@ -88,7 +88,7 @@ export type SearchStanding = "known" | "asking" | "failed" | "waits";
  */
 export function searchStanding(
     words: string,
-    { answer, asking }: { answer: AnswerFor<unknown> | null; asking: boolean },
+    { answer, asking }: Answering<unknown>,
     known: boolean,
     up: boolean,
 ): SearchStanding {
@@ -102,6 +102,32 @@ export function searchStanding(
     return failed ? "failed" : "asking";
 }
 
+/**
+ * How it stands with each part of the tab: the names, and under them what was said, which is not
+ * there (`null`) before anything is, unless both are being asked for. Under older results it speaks
+ * for those: the names alone say how it stands with the words typed.
+ */
+export function partsStanding(
+    words: string,
+    shown: Searched | null,
+    names: Answering<Found[]>,
+    said: Answering<SearchHit[]>,
+    up: boolean,
+): { names: SearchStanding; said: SearchStanding | null } {
+    const current = shown?.words === words;
+    const named = searchStanding(words, names, current, up);
+    if (shown === null) {
+        return { names: named, said: named === "asking" ? named : null };
+    }
+    if (current) {
+        return { names: named, said: searchStanding(words, said, shown.said !== null, up) };
+    }
+    if (shown.said !== null) {
+        return { names: named, said: "known" };
+    }
+    return { names: named, said: up ? "asking" : "waits" };
+}
+
 /** What a tap on a result does. */
 export type SearchStep =
     | { kind: "open"; sessionId: number }
@@ -112,10 +138,10 @@ export type SearchStep =
     /** Has the Mac bring the task back, then goes to New for it. */
     | { kind: "bring-back"; project: string; task: string };
 
-/** Whether the Mac has to do something before anything opens. */
-export function asksTheMac(
-    step: SearchStep,
-): step is SearchStep & { kind: "reopen" | "bring-back" } {
+/** A step the Mac has to do something for before anything opens. */
+export type AskedOfTheMac = SearchStep & { kind: "reopen" | "bring-back" };
+
+export function asksTheMac(step: SearchStep): step is AskedOfTheMac {
     return step.kind === "reopen" || step.kind === "bring-back";
 }
 
@@ -131,10 +157,12 @@ function stepOf(found: Found, projects: Project[], now: number): SearchStep {
     }
 }
 
-/** One result: always three lines, so that all are as tall whatever becomes of their session. */
+/** One result. `resultLines` has it on as many lines whatever becomes of its session. */
 export interface Result {
     /** Stable while it is listed, and another for the same session under the other heading. */
     key: string;
+    /** Which of the two it was found by. */
+    by: "name" | "said";
     title: string;
     /** What it is and where. */
     place: string;
@@ -163,8 +191,10 @@ export function namedResults({ names, words }: Searched, around: Around): Result
         .slice(0, MOST_PER_SECTION)
         .map((found) => {
             const [where, ...known] = placeParts(found, around.words);
-            const kind = capitalized(kindName(found, around.words));
-            const place = where === undefined ? kind : `${kind} · ${where}`;
+            // A session has its status there instead, which nothing else has.
+            const kind =
+                found.kind === "session" ? [] : [capitalized(kindName(found, around.words))];
+            const place = [...kind, ...(where === undefined ? [] : [where])].join(" · ");
             return resultOf(found, "name", { place, more: known.join(" · ") }, around);
         });
 }
@@ -205,7 +235,7 @@ function sessionOf(hit: SearchHit, projects: Project[]): Found {
 
 function resultOf(
     found: Found,
-    by: "name" | "said",
+    by: Result["by"],
     lines: Pick<Result, "place" | "more">,
     { projects, now, words }: Around,
 ): Result {
@@ -214,6 +244,7 @@ function resultOf(
     const step = stepOf(today, projects, now);
     return {
         ...lines,
+        by,
         key: `${by}:${found.kind}:${found.project}:${found.task ?? ""}:${found.session_id ?? ""}`,
         title: today.title || (found.kind === "session" ? words.untitled : ""),
         does: doesSaid(step, today, words),
@@ -259,19 +290,36 @@ function doesSaid(step: SearchStep, found: Found, words: Words): string | null {
     return said && capitalized(said);
 }
 
-/** What is said in the place of `does` while the Mac cannot be asked for it. */
-export function whyOff(step: SearchStep): string | null {
-    if (!asksTheMac(step)) {
-        return null;
-    }
-    return step.kind === "reopen"
-        ? "Closed: it can be reopened once the Mac can be reached"
-        : "Put away: it can be brought back once the Mac can be reached";
+/**
+ * The two lines under a result's title, as many whatever becomes of its session. What a tap does,
+ * where that is more than opening it, stands where it is seen first: before what else a name is
+ * known by, or before the place, as the words that were said have the last line to themselves.
+ * While the Mac does it that is said there, and why it is off while that is `away`.
+ */
+export function resultLines(
+    { by, place, does, more, step }: Result,
+    { going, away }: { going: boolean; away: boolean },
+): [string, string] {
+    const said = asksTheMac(step) ? askedSaid(step, { going, away }, does) : does;
+    const joined = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
+    return by === "name" ? [place, joined(said, more)] : [joined(said, place), more];
 }
 
-/** What is said in the place of `does` while the Mac does it. */
-export function goingSaid(step: SearchStep): string {
-    return step.kind === "reopen" ? "Reopening…" : "Bringing it back…";
+function askedSaid(
+    { kind }: AskedOfTheMac,
+    { going, away }: { going: boolean; away: boolean },
+    does: string | null,
+): string | null {
+    const reopens = kind === "reopen";
+    if (going) {
+        return reopens ? "Reopening…" : "Bringing it back…";
+    }
+    if (away) {
+        return reopens
+            ? "Closed: it can be reopened once the Mac can be reached"
+            : "Put away: it can be brought back once the Mac can be reached";
+    }
+    return does;
 }
 
 /** How many characters stand before the words searched for, on a line cut off at its end. */

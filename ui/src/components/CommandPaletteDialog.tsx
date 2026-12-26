@@ -91,7 +91,7 @@ function opening(): Opened {
  * which `palette.ts` lists only while it is for the words typed; `null` before the first.
  */
 function useFind(text: string): FoundAnswer | null {
-    const answer = useAnswerFor(askedWords(text), askFind);
+    const { answer } = useAnswerFor(askedWords(text), askFind);
     return answer && { words: answer.words, hits: answer.found ?? [] };
 }
 

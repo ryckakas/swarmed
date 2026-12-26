@@ -1,0 +1,78 @@
+/*
+ * The Search tab (Search.tsx): the field in the head, over the names found and what was said. Every
+ * result is as tall as any other, and so is the head of each part whatever it says, so that nothing
+ * moves but by whole rows.
+ */
+
+.phone-search-head {
+    padding-left: var(--space-2);
+}
+
+.phone-search-field {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+/* It keeps room for what clears it, which comes with the first letter. */
+.phone-search-field > input {
+    width: 100%;
+    min-height: 48px;
+    padding: 0 48px 0 var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    text-overflow: ellipsis;
+}
+
+/* The browser's own cross is too small for a thumb. */
+.phone-search-field > input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.phone-search-field > .phone-icon-button {
+    position: absolute;
+    inset-block-start: calc(50% - 24px);
+    inset-inline-end: 0;
+}
+
+/* A part's name, how it stands, and the way to try again, a thumb high with or without that. */
+.phone-search-part {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+    min-height: 48px;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.phone-search-part > h2 {
+    flex: 1;
+    font-size: inherit;
+    font-weight: 600;
+}
+
+/* Three lines, each there with nothing on it as well, and none ever on to a second. */
+.phone-session.phone-found .phone-row-note {
+    flex-wrap: nowrap;
+    min-height: 1lh;
+}
+
+.phone-session.phone-found .phone-row-note > * {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.phone-session.phone-found .phone-status {
+    flex: none;
+    max-width: 60%;
+}
+
+.phone-found:disabled :is(.phone-row-title, .phone-row-mark) {
+    color: var(--faint);
+}

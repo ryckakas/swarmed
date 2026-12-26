@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
 import type { Found, Project, SearchHit } from "./api/types";
-import type { AnswerFor } from "./components/useAnswerFor";
+import type { AnswerFor, Answering } from "./components/useAnswerFor";
 import { MOST_PER_SECTION } from "./palette";
 import {
     asksTheMac,
@@ -9,13 +9,15 @@ import {
     moreNamed,
     namedResults,
     nearMatch,
+    partsStanding,
     type Result,
+    resultLines,
     type Searched,
+    type SearchStep,
     saidResults,
     searchedAfter,
     searchedWords,
     searchStanding,
-    whyOff,
 } from "./searching";
 import { wordsFor } from "./wording";
 
@@ -154,6 +156,43 @@ describe("how it stands with a search", () => {
     });
 });
 
+describe("how it stands with the two parts", () => {
+    const names = [session(1, "Fix")];
+    const nothing: Answering<[]> = { answer: null, asking: false };
+    const under = (found: [] | null, asking = false) => ({
+        answer: answered("log", found),
+        asking,
+    });
+    const older: Searched = { words: "fix", names, said: [] };
+    const stands = (shown: Searched | null, by = nothing, said = nothing, up = true) =>
+        partsStanding("log", shown, by, said, up);
+
+    it("has room held for both while nothing is shown, and why there is none said once", () => {
+        expect(stands(null)).toEqual({ names: "asking", said: "asking" });
+        expect(stands(null, under(null), under(null))).toEqual({ names: "failed", said: null });
+        expect(stands(null, nothing, nothing, false)).toEqual({ names: "waits", said: null });
+    });
+
+    it("speaks of what was said by itself once the names are there", () => {
+        const current: Searched = { words: "log", names, said: null };
+        expect(stands(current, under([]))).toEqual({ names: "known", said: "asking" });
+        expect(stands(current, under([]), under(null))).toEqual({ names: "known", said: "failed" });
+        expect(stands({ ...current, said: [] }, under([]), under([]))).toEqual({
+            names: "known",
+            said: "known",
+        });
+    });
+
+    it("says of older results beside the names alone what became of the new words", () => {
+        expect(stands(older, under(null), under(null))).toEqual({ names: "failed", said: "known" });
+        expect(stands({ ...older, said: null })).toEqual({ names: "asking", said: "asking" });
+        expect(stands({ ...older, said: null }, nothing, nothing, false)).toEqual({
+            names: "waits",
+            said: "waits",
+        });
+    });
+});
+
 /** The sample with task `name` changed as `change` says. */
 function sampleWith(name: string, change: Partial<Project["tasks"][number]>): Project[] {
     return sampleProjects().map((project) => ({
@@ -171,7 +210,7 @@ describe("a result", () => {
     it("opens a session that is open, named and marked as it is by now", () => {
         expect(open).toMatchObject({
             title: "Fix the redirect loop after login",
-            place: "Session · storefront / fix-login-redirect",
+            place: "storefront / fix-login-redirect",
             more: "you/fix-login-redirect",
             does: null,
             step: { kind: "open", sessionId: 1 },
@@ -236,24 +275,48 @@ describe("a result", () => {
         });
     });
 
-    it("is off without the Mac only where that has to do something first", () => {
-        const [opens, reopens, leads] = named([
-            session(1, "Fix"),
-            session(999, "Gone", { closed: true }),
-            repository("storefront"),
-        ])
-            .toSorted((one, other) => one.step.kind.localeCompare(other.step.kind))
-            .reverse();
-        const off = [opens, reopens, leads].map(
-            (one) => one && [one.step.kind, asksTheMac(one.step)],
-        );
-        expect(off).toEqual([
-            ["reopen", true],
-            ["open", false],
-            ["new", false],
+    it("needs the Mac only where that has to do something first", () => {
+        const kinds: SearchStep[] = [
+            { kind: "open", sessionId: 1 },
+            { kind: "reopen", sessionId: 1 },
+            { kind: "new", project: "storefront", task: null },
+            { kind: "bring-back", project: "storefront", task: "docs" },
+        ];
+        expect(kinds.filter(asksTheMac).map(({ kind }) => kind)).toEqual(["reopen", "bring-back"]);
+    });
+});
+
+describe("the two lines under a result", () => {
+    const usual = { going: false, away: false };
+    const closed = { closed: true, branch: "you/docs" };
+    const [byName] = named([session(999, "Gone", closed)]);
+    const [bySaid] = saidResults(
+        { words: "vat", names: [], said: [hit(999, "a vat")] },
+        { projects: sampleProjects(), now: NOW, words },
+    );
+    const lines = (result: Result | undefined, now: Partial<typeof usual> = {}) =>
+        result && resultLines(result, { ...usual, ...now });
+
+    it("say what a tap does where it is seen, and keep the last line for what was said", () => {
+        expect(lines(byName)).toEqual([
+            "storefront / fix-login-redirect",
+            "Closed: a tap reopens it · you/docs",
         ]);
-        expect(whyOff({ kind: "reopen", sessionId: 1 })).toContain("once the Mac can be reached");
-        expect(whyOff({ kind: "open", sessionId: 1 })).toBeNull();
+        expect(lines(bySaid)).toEqual([
+            "Closed: a tap reopens it · storefront / fix-login-redirect",
+            "a vat",
+        ]);
+    });
+
+    it("say that the Mac is at it, and why nothing can be pressed while it is away", () => {
+        expect(lines(byName, { going: true })?.[1]).toBe("Reopening… · you/docs");
+        expect(lines(byName, { away: true })?.[1]).toContain("once the Mac can be reached");
+        expect(lines(bySaid, { going: true })?.[0]).toContain("Reopening…");
+    });
+
+    it("say nothing of the Mac on one that opens without it", () => {
+        const [open] = named([session(1, "Fix")]);
+        expect(lines(open, { away: true })).toEqual(lines(open));
     });
 });
 
