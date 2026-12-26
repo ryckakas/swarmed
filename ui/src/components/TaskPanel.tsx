@@ -1,7 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { api } from "../api";
 import type { Project, Task } from "../api/types";
-import { groupTaskOf, hasRepository, membersOf, namesSaid, sharedBranch } from "../groups";
+import {
+    groupTaskOf,
+    hasChanges,
+    hasRepository,
+    membersOf,
+    namesSaid,
+    sharedBranch,
+} from "../groups";
 import { PANEL_WIDTH } from "../resize";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
@@ -103,11 +110,6 @@ const TAB_COMMANDS: Record<Tab, string> = {
     changes: "task_changes",
     background: "task_background",
 };
-
-/** Whether a task of `project` has changes to show: a chat has no repository, and so none. */
-function hasChanges(project: Project): boolean {
-    return hasRepository(project) || project.group;
-}
 
 /** The tab shown to begin with: what the task changed, or the files of one that has no changes. */
 function firstTab(project: Project): Tab {

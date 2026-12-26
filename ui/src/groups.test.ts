@@ -3,6 +3,7 @@ import { sampleProjects } from "./api/mock";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
 import type { Project, Pull, Session, SiblingLink, Task } from "./api/types";
 import {
+    CHATS,
     inSidebarOrder,
     newTaskPlace,
     newTaskSays,
@@ -17,6 +18,7 @@ import {
     groupsOf,
     groupTaskOf,
     groupTaskOfSession,
+    hasChanges,
     hasRepository,
     linkFailuresSaid,
     linkRefusedSaid,
@@ -97,6 +99,13 @@ describe("groups", () => {
         expect(repositoryNamed(projects, "fsum")).toBe(true);
         expect(repositoryNamed(projects, "shop")).toBe(false);
         expect(repositoryNamed(projects, "gone")).toBe(false);
+    });
+
+    it("have changes to show, their members', as a repository has and a chat has not", () => {
+        const { projects, group } = withGroup();
+        expect(hasChanges(group)).toBe(true);
+        expect(repositoriesOf(projects).every(hasChanges)).toBe(true);
+        expect(projects.filter((one) => !hasChanges(one)).map((one) => one.name)).toEqual([CHATS]);
     });
 
     it("are drawn after the chats, among the repositories in the core's order", () => {

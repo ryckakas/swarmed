@@ -31,14 +31,23 @@ const sources = import.meta.glob<string>("./*.tsx", {
 
 /** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
 const NEED_NO_HOST: Record<string, [number, string]> = {
+    "./Changes.tsx": [1, "opens a file, which says itself what it could not load"],
     "./ClosedSessions.tsx": [1, "opens the sheet of a closed session, which has its own"],
-    "./Conversation.tsx": [2, "leads back to the list, or opens the sheet of its session"],
+    "./CommentPanel.tsx": [2, "goes to the line beside, or closes the panel: it is kept in here"],
+    "./CommentsSheet.tsx": [2, "goes to a comment, or drops comments, which are kept in here"],
+    "./Conversation.tsx": [
+        3,
+        "leads back to the list, opens the sheet of its session, or goes to its other tab",
+    ],
     "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
+    "./FileLines.tsx": [2, "picks a line, or shows the newer diff, which is read already"],
+    "./FilePage.tsx": [2, "closes the file, to the list or to what the agent asks"],
     "./Folds.tsx": [2, "folds what is under a name, or what is put aside"],
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
+    "./ReviewFoot.tsx": [1, "opens the sheet of all comments, which are kept in here"],
     "./SessionRow.tsx": [1, "opens a conversation"],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],

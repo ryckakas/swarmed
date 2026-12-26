@@ -125,8 +125,8 @@ export function boxHolds(said: string, typed: string): { text: string; gone: boo
     return { text: gone ? "" : typed, gone };
 }
 
-/** The comments in the order to read them: by file, then by line. */
-function ordered(comments: ReviewComment[]): ReviewComment[] {
+/** The comments in the order to read them, which is that of their message: by file, then by line. */
+export function ordered(comments: ReviewComment[]): ReviewComment[] {
     return [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
 }
 

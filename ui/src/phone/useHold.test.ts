@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Covered } from "../components/touch";
 import { drawnAgain, forgotten } from "../testHooks";
 import { Fingers, HOLD_MS, SECOND_TAP_MS } from "./hold";
-import { heardOn, OnGlass, useMovedBy } from "./useHold";
+import { heardOn, OnGlass, useMovedBy, useStopsOnly } from "./useHold";
 
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
@@ -66,6 +66,22 @@ describe("what the page hears of the fingers", () => {
         expect(told("mousedown", T + 61)).toBe(false);
         expect(told("click", T + 62)).toBe(false);
         expect(told("click", T + 63)).toBe(true);
+    });
+
+    it.each(PRESSES)("stops a %s in a box whose glide its finger stopped", (press) => {
+        const tap = (at: number, how = touch) => {
+            told("pointerdown", at, how);
+            told("pointerup", at + 60, how);
+            return told(press, at + 61);
+        };
+        const over = fingers.stopsOnly(page);
+        told("scroll", T);
+        expect(tap(T + 20)).toBe(false);
+        told("scroll", T + 1000);
+        expect(tap(T + 1020, { ...finger, pointerType: "mouse" })).toBe(true);
+        over();
+        told("scroll", T + 2000);
+        expect(tap(T + 2020)).toBe(true);
     });
 
     /** Whether a finger that rests on a row is a long press though `happens` on its way there. */
@@ -152,5 +168,26 @@ describe("a list that moves by itself", () => {
         expect(changed).not.toHaveBeenCalled();
         drawn("");
         expect(changed).toHaveBeenCalledTimes(1);
+    });
+});
+
+/** Asks for it for `box`, as a part does that has drawn it. */
+function Box({ box }: { box: HTMLElement }) {
+    useStopsOnly({ current: box });
+    return null;
+}
+
+describe("a box whose glide a tap only stops", () => {
+    it("asks for it for as long as it is drawn", () => {
+        const over = vi.fn();
+        const stopsOnly = vi.fn(() => over);
+        const fingers = Object.assign(new Fingers(), { stopsOnly });
+        const box = {} as HTMLElement;
+        forgotten();
+        drawnAgain(createElement(OnGlass, { value: fingers }, createElement(Box, { box })));
+        expect(stopsOnly).toHaveBeenCalledExactlyOnceWith(box);
+        expect(over).not.toHaveBeenCalled();
+        forgotten();
+        expect(over).toHaveBeenCalledTimes(1);
     });
 });

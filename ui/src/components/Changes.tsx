@@ -403,7 +403,7 @@ function WhoWroteIt({ shown }: { shown: boolean }) {
 }
 
 /** What is said of a turn before its files: who else was at work, and what is not known. */
-function TurnNotes({
+export function TurnNotes({
     turn,
     skipped,
     ended,
@@ -443,7 +443,7 @@ function Totals({ changes }: { changes: FileChange[] }) {
     );
 }
 
-function Counts({ added, removed }: { added: number | null; removed: number | null }) {
+export function Counts({ added, removed }: { added: number | null; removed: number | null }) {
     if (added === null || removed === null) {
         return <span className="counts">binary</span>;
     }
@@ -481,7 +481,8 @@ interface FileRowProps {
     target: Target;
 }
 
-const KIND_MARK = { added: "A", modified: "M", deleted: "D" } as const;
+/** The letter that says what happened to a file. */
+export const KIND_MARK = { added: "A", modified: "M", deleted: "D" } as const;
 
 function FileRow({ change, shown, open, onToggle, onOpenFile, target }: FileRowProps) {
     const { folder, name } = splitPath(shown ?? change.path);

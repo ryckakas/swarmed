@@ -1,0 +1,422 @@
+/*
+ * A changed file open over a conversation on the phone screens (FilePage.tsx): its head, its diff in
+ * the one box that scrolls, and at the foot the comment being written on a line of it, or else what
+ * sends them all (changes.css). It is as large as the conversation it lies over, whose container it
+ * is in, so that its limits are parts of the height the on-screen keyboard leaves. The diff gives
+ * way first. The way to what the agent asks is the last: it is in sight at every height.
+ */
+
+.phone-file {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--dusk);
+    animation: phone-over 180ms ease-out;
+}
+
+/* The head. */
+
+.phone-file-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 56px;
+    padding: var(--space-1);
+    border-bottom: 1px solid var(--line);
+}
+
+.phone-file-head > .phone-icon-button {
+    color: var(--text);
+}
+
+.phone-file-name {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+}
+
+/* Two lines at most, as in the head of the conversation. */
+.phone-file-name h1 {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--bright);
+    font-size: var(--text-md);
+    font-weight: 650;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+/* Cut at its start: its end says more. */
+.phone-file-name p {
+    margin: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    direction: rtl;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* How the session stands, and the words that take its place, whose room is there all along. */
+.phone-file-needs {
+    --icon-zoom: 1.6;
+
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-height: 48px;
+    font-size: var(--text-sm);
+    font-weight: 650;
+}
+
+.phone-file-needs > * {
+    grid-area: 1 / 1;
+}
+
+.phone-file-needs-room {
+    padding-inline: var(--space-3);
+    visibility: hidden;
+}
+
+.phone-file-needs [role="status"] {
+    width: 100%;
+}
+
+.phone-file-needs-button {
+    width: 100%;
+    padding: 0;
+    border: 1px solid var(--pollen);
+    border-radius: 24px;
+    background: var(--pollen-wash);
+    color: var(--pollen);
+    font: inherit;
+}
+
+/* The diff. */
+
+/* What lies over the end of the lines is laid out in it, beside the box that scrolls. */
+.phone-file-room {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/*
+ * Its lines move by what `FileLines` says alone, not by what the browser makes of a diff shown
+ * anew. The room at its end is for the offer of a newer one, which so covers no line for good.
+ */
+.phone-file-box {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+}
+
+/* No padding, which would leave the box a height where there is no room for any. */
+.phone-file-box::after {
+    content: "";
+    display: block;
+    height: calc(48px + 2 * var(--space-3));
+}
+
+.phone-file-offer {
+    position: absolute;
+    inset: auto 0 var(--space-3);
+    display: flex;
+    justify-content: center;
+    padding-inline: var(--space-3);
+    pointer-events: none;
+}
+
+.phone-file-offer .button {
+    border-color: var(--sky);
+    border-radius: 24px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+    pointer-events: auto;
+}
+
+/* What is said between, above and under the lines stays in view as they go sideways. */
+.phone-file-said,
+.phone-file-box > .changes-note {
+    position: sticky;
+    left: 0;
+    width: fit-content;
+    max-width: 100cqi;
+    margin: 0;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.phone-file-said {
+    width: 100cqi;
+    padding-block: var(--space-1);
+    font-size: inherit;
+}
+
+.phone-file-aside {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 0;
+    padding: var(--space-4);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+}
+
+.phone-file-reading {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.phone-file-reading .diff-line {
+    align-items: center;
+    min-height: 32px;
+}
+
+/* A line. How high it is, and why no higher, is in styles/touch.css. */
+.phone-file-line {
+    --tint: transparent;
+
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: var(--tint);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    white-space: pre;
+}
+
+.phone-file-line.diff-added {
+    --tint: color-mix(in srgb, var(--moss) 16%, transparent);
+}
+
+.phone-file-line.diff-removed {
+    --tint: color-mix(in srgb, var(--clay) 16%, transparent);
+}
+
+.phone-file-line:active {
+    --tint: var(--raised);
+}
+
+.phone-file-line > .diff-text {
+    padding-right: var(--space-4);
+}
+
+/* Its number and sign, at the left edge however far the code went under them. */
+.phone-file-line-at {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex: none;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    min-width: calc((var(--digits, 3) + 3.5) * 1ch);
+    background: linear-gradient(var(--tint), var(--tint)), var(--dusk);
+    color: var(--faint);
+}
+
+.phone-file-line-sign {
+    width: 2.5ch;
+    text-align: center;
+}
+
+/* One with a comment has a bar at the edge, in room the numbers never take. */
+.phone-file-line[data-commented="true"] > .phone-file-line-at {
+    box-shadow: inset 4px 0 var(--sky);
+    color: var(--sky);
+    font-weight: 700;
+}
+
+/* The one picked: a line over it and under it, which is there however far it went sideways. */
+.phone-file-line[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-block: 2px solid var(--sky);
+    pointer-events: none;
+}
+
+.phone-file-line[aria-pressed="true"] > .phone-file-line-at {
+    color: var(--sky);
+    font-weight: 700;
+}
+
+.phone-file-line:focus-visible {
+    outline-offset: -2px;
+}
+
+/* The comment being written. */
+
+.phone-comment {
+    flex: 0 1 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    min-height: 0;
+    padding: var(--space-2) var(--space-3);
+    border-top: 2px solid var(--sky);
+    background: var(--panel);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* On the one line it has, whatever the code: what is under it stays where it is. */
+.phone-comment-line {
+    margin: 0;
+    overflow: hidden;
+    color: var(--bright);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-comment-line > code {
+    margin-left: var(--space-1);
+    color: var(--muted);
+}
+
+.phone-comment-note {
+    min-height: 1lh;
+    margin: 0;
+    color: var(--pollen);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+}
+
+.phone-comment-words {
+    display: flex;
+    min-width: 0;
+}
+
+.phone-comment textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 48px;
+    max-height: 26cqh;
+    padding: 11px var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--dusk);
+    color: var(--text);
+    font: inherit;
+    line-height: 1.5;
+    resize: none;
+}
+
+.phone-comment-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.phone-comment-acts > .button:disabled {
+    background: none;
+    color: var(--faint);
+}
+
+.phone-comment-acts > [type="submit"] {
+    margin-left: auto;
+}
+
+/* A phone on its side: what is written and what is done with it stand in one row. */
+@container phone-conversation (height < 420px) and (width >= 560px) {
+    .phone-comment {
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: var(--space-3);
+    }
+
+    .phone-comment-note {
+        text-align: right;
+    }
+}
+
+/*
+ * Lower than that, the keyboard is open: the words, and beside them the way to what the agent asks.
+ * The lines keep their place in no height at all, and are back as the keyboard goes.
+ */
+@container phone-conversation (height < 220px) {
+    .phone-file[data-writing="true"] {
+        display: grid;
+        grid-template: minmax(0, 1fr) 0 / minmax(0, 1fr) auto;
+        background: var(--panel);
+    }
+
+    .phone-file[data-writing="true"] > .phone-file-head {
+        display: contents;
+    }
+
+    .phone-file[data-writing="true"] :is(.phone-file-head > .phone-icon-button, .phone-file-name) {
+        display: none;
+    }
+
+    .phone-file[data-writing="true"] .phone-file-needs {
+        grid-area: 1 / 2;
+        margin-right: var(--space-1);
+    }
+
+    .phone-file[data-writing="true"]
+        > :is(.phone-file-room, .phone-file-aside, .phone-file-reading) {
+        grid-area: 2 / 1 / auto / -1;
+        padding-block: 0;
+        overflow: hidden;
+    }
+
+    .phone-file .phone-comment {
+        grid-area: 1 / 1;
+        align-content: center;
+        padding-block: var(--space-1);
+        border-top: 0;
+    }
+}
+
+/* One field, as in the conversation: what else there is comes back as the keyboard goes. */
+@container phone-conversation (height < 160px) {
+    .phone-comment-acts,
+    .phone-comment-note {
+        display: none;
+    }
+
+    .phone-comment {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .phone-comment textarea {
+        max-height: 60cqh;
+    }
+}
+
+@container phone-conversation (height < 90px) {
+    .phone-comment-line {
+        display: none;
+    }
+
+    .phone-file .phone-comment {
+        padding-block: 0;
+    }
+
+    .phone-comment textarea {
+        max-height: 100cqh;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .phone-file {
+        animation: none;
+    }
+}

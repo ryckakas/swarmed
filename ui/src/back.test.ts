@@ -228,6 +228,46 @@ describe("Back", () => {
         expect(history.at).toBe(1);
     });
 
+    it("closes a comment, then its file, then the conversation, and nothing under the one it closes", () => {
+        const { history, open, settle, closed, back } = page();
+        for (const name of ["conversation", "file", "comment"]) {
+            open(name);
+            settle();
+        }
+        for (const left of [
+            ["comment"],
+            ["comment", "file"],
+            ["comment", "file", "conversation"],
+        ]) {
+            back();
+            expect(closed).toEqual(left);
+            expect(history.at).toBe(3 - left.length);
+        }
+        expect(history.left).toBe(false);
+    });
+
+    it("does so too where all three are there from the start, as after the full window", () => {
+        const { history, layers, open, settle, closed, back } = page();
+        // Each takes its place as it is drawn, and joins only once those in it did.
+        const places = ["conversation", "file", "comment"].map((name) => ({
+            name,
+            place: layers.nextPlace(),
+        }));
+        for (const { name, place } of places.reverse()) {
+            open(name, { place });
+        }
+        settle();
+        expect(history.at).toBe(3);
+        for (const left of [
+            ["comment"],
+            ["comment", "file"],
+            ["comment", "file", "conversation"],
+        ]) {
+            back();
+            expect(closed).toEqual(left);
+        }
+    });
+
     it("goes back from an entry Forward leads to, with nothing behind it any more", () => {
         const { history, open, settle, closed, back, forward } = page();
         open("conversation");
