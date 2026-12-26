@@ -56,7 +56,7 @@ export function ReviewFoot({ sessionId, taskId, source, asked = false }: Props) 
                         {some && <span>{noteSaid(away && !asked, maybeSent)}</span>}
                     </p>
                     {said === null ? (
-                        <p className="phone-review-none">Tap a line to comment on it.</p>
+                        <p className="phone-review-none">Tap a line in a file to comment on it.</p>
                     ) : (
                         <button
                             type="button"

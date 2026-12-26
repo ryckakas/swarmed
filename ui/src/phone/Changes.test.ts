@@ -341,7 +341,7 @@ describe("the list of changes", () => {
 describe("the foot of the changes", () => {
     it("says how to comment while there is none, and has no Send then", async () => {
         const html = await conversationOf(FIX.session, { tab: "changes" });
-        expect(footOf(html)).toContain("Tap a line to comment on it.");
+        expect(footOf(html)).toContain("Tap a line in a file to comment on it.");
         expect(buttons(html)).not.toContain("Send to the agent");
     });
 
