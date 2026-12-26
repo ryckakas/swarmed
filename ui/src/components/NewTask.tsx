@@ -38,7 +38,7 @@ import {
 } from "../environments";
 import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
-import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
+import { type IssueLink, linkedIssue } from "../issues";
 import { linkedMind } from "../links";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
@@ -57,13 +57,13 @@ import { capitalized, wordsFor } from "../wording";
 import { AccountPicker, type Accounts, useAccounts } from "./AccountPicker";
 import { AgentNotice } from "./AgentNotice";
 import { Autocomplete } from "./Autocomplete";
+import { BoxChip, IssueChip, PullChip } from "./BoxChips";
 import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { GameLauncher } from "./GameLauncher";
 import { ClockIcon, GroupIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
-import { IssuePaths } from "./IssueLabels";
 import { type LinkNoted, LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
@@ -393,70 +393,6 @@ export function NewTask({ projects }: { projects: Project[] }) {
     );
 }
 
-interface BoxChipProps {
-    /** What the chip names, in full, for the pointer. */
-    title: string;
-    /** What its × does, which is also the ×'s name. */
-    remove: string;
-    onRemove(): void;
-    /** Moss for what the task is for, such as an issue; outlined otherwise. */
-    tone?: "moss";
-    /** The icon before the words. */
-    icon: ReactNode;
-    children: ReactNode;
-}
-
-/**
- * A chip over the box for what a new task is for, or also runs on, with a × of its own that
- * takes it off: the issue, the pull request, another agent.
- */
-function BoxChip(props: BoxChipProps) {
-    return (
-        <span className="box-chip" data-tone={props.tone} title={props.title}>
-            {props.icon}
-            {props.children}
-            <button
-                type="button"
-                className="box-chip-remove"
-                aria-label={props.remove}
-                title={props.remove}
-                onClick={props.onRemove}
-            >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-                </svg>
-            </button>
-        </span>
-    );
-}
-
-/**
- * The issue a new task is for, by its number or its Linear or Jira key, with a way to start it
- * for none.
- */
-function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): void }) {
-    if (issue === null) {
-        return null;
-    }
-    const named = refSaid(linkRef(issue));
-    const where = trackerWords(issue.tracker_issue?.tracker ?? null);
-    return (
-        <BoxChip
-            tone="moss"
-            icon={
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <IssuePaths />
-                </svg>
-            }
-            title={`Started for ${where} issue ${named}: ${issue.title}`}
-            remove={`Not for issue ${named}`}
-            onRemove={onRemove}
-        >
-            For issue {named}
-        </BoxChip>
-    );
-}
-
 /**
  * Choosing a saved prompt from its chip under the box: it goes in as the `/` list puts it there,
  * its first place to fill in selected, with what was typed kept under it (`withChosenPrompt`).
@@ -742,35 +678,6 @@ function ForkNote({ pull }: { pull: PullLink | null }) {
             {words.terms.branch} <code>{pullTaskBase(pull)}</code>, and cannot push back to the
             contributor's {words.terms.branch}.
         </p>
-    );
-}
-
-/** The pull request a new task works on, with a way to start it on none. */
-function PullChip({ pull, onRemove }: { pull: PullLink | null; onRemove(): void }) {
-    const words = useWords();
-    if (pull === null) {
-        return null;
-    }
-    const made = pull.fork
-        ? `a copy of the head of #${pull.number}`
-        : `the ${words.terms.branch} ${pull.head}`;
-    return (
-        <BoxChip
-            tone="moss"
-            icon={
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="4.5" cy="3.5" r="1.5" />
-                    <circle cx="4.5" cy="12.5" r="1.5" />
-                    <circle cx="11.5" cy="12.5" r="1.5" />
-                    <path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7" />
-                </svg>
-            }
-            title={`Made on ${made}: ${pull.title}`}
-            remove={`Not on ${words.terms.pullRequest} #${pull.number}`}
-            onRemove={onRemove}
-        >
-            On {words.terms.pullRequest} #{pull.number}
-        </BoxChip>
     );
 }
 
