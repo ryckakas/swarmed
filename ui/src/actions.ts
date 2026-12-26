@@ -368,6 +368,20 @@ export async function snoozeSession(id: number, until: number | null) {
 }
 
 /**
+ * Puts closed session `id` back among the open ones, and its task too if that was put away, then
+ * reads the tree again. What went wrong is said.
+ */
+export async function reopenSession(id: number) {
+    const { refresh, report } = useStore.getState();
+    try {
+        await api.sessionReopen(id);
+        await refresh(api);
+    } catch (error) {
+        report(error);
+    }
+}
+
+/**
  * Presses one of the user's actions for session `sessionId`, as its button does (`pressed`): a
  * prompt is sent, or waits its turn in the queue; a command is typed into the session's
  * terminal, where the user sees it, or started in the background. What went wrong is said.

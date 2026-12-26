@@ -194,6 +194,7 @@ import {
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
+import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
 import {
     applySessionEvent,
     findSession,
@@ -862,6 +863,10 @@ interface State {
     snoozing: number | null;
     /** Opens the snooze dialog for a session; `null` puts it away. */
     askToSnooze(sessionId: number | null): void;
+    /** What the phone screens' sheet of what can be done with a session is open for, if anything. */
+    tidying: Tidying | null;
+    /** Opens that sheet; `null` puts it away. */
+    askToTidy(tidying: Tidying | null): void;
     /**
      * Puts a task away and reads the tree again. What went wrong on the way, a `stop` that
      * failed say, is said; a refusal is thrown, for whoever asked to say.
@@ -1925,6 +1930,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
         snoozing:
             state.snoozing !== null && sessionIds.includes(state.snoozing) ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, sessionIds, taskIds),
         browserOpen: withoutIds(state.browserOpen, taskIds),
         devicePaneOpen: withoutIds(state.devicePaneOpen, taskIds),
         devicesStarting: without(state.devicesStarting, taskIds),
@@ -1997,6 +2003,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         closing: state.closing === sessionId ? null : state.closing,
         rewinding: state.rewinding?.sessionId === sessionId ? null : state.rewinding,
         snoozing: state.snoozing === sessionId ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, [sessionId], []),
         renameAsked: state.renameAsked?.sessionId === sessionId ? null : state.renameAsked,
         projects,
         // A task left with snoozed sessions alone folds as one left with none does.
@@ -2095,6 +2102,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         panelFolds: foldsListed(state.panelFolds, projects),
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
+        tidying: tidyingListed(state.tidying, projects),
         browserOpen: stillListed(state.browserOpen, projects),
         devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
@@ -3398,6 +3406,8 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ snoozedShown: toggledId(state.snoozedShown, taskId) })),
     snoozing: null,
     askToSnooze: (sessionId) => set({ snoozing: sessionId }),
+    tidying: null,
+    askToTidy: (tidying) => set({ tidying }),
     // A member task goes with its group's task, which takes every member (`groups.ts`).
     putAway: (api, project, task, closeWorkers) =>
         putTaskAway(

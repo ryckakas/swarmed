@@ -3639,6 +3639,44 @@ describe("closed sessions", () => {
     });
 });
 
+describe("the sheet that tidies a session", () => {
+    it("goes as its session is closed, here or elsewhere, or as its task goes", async () => {
+        const api = createMockApi();
+        const { refresh, askToTidy, close, forgetTasks } = useStore.getState();
+        const tidying = () => useStore.getState().tidying;
+        await refresh(api);
+        askToTidy({ open: 3 });
+        await refresh(api);
+        expect(tidying()).toEqual({ open: 3 });
+        await close(api, 3, false);
+        expect(tidying()).toBeNull();
+        askToTidy({ open: 8 });
+        await api.sessionClose(8, false);
+        await refresh(api);
+        expect(tidying()).toBeNull();
+        askToTidy({ open: 13 });
+        forgetTasks([8]);
+        expect(tidying()).toBeNull();
+    });
+
+    it("of a closed one goes as that is opened again", async () => {
+        const api = createMockApi();
+        const { refresh, askToTidy, close } = useStore.getState();
+        await refresh(api);
+        await close(api, 3, false);
+        const [closed] = await api.sessionsClosed("storefront", "invoice-export");
+        if (closed === undefined) {
+            throw new Error("none is closed");
+        }
+        askToTidy({ closed });
+        await refresh(api);
+        expect(useStore.getState().tidying).toEqual({ closed });
+        await api.sessionReopen(3);
+        await refresh(api);
+        expect(useStore.getState().tidying).toBeNull();
+    });
+});
+
 describe("runInTerminal", () => {
     it("shows the terminal and hands the command over once, to the session it is for", () => {
         useStore.setState({ terminalsOpen: [], terminalCommand: null });

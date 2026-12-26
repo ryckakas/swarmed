@@ -2,6 +2,7 @@ import { useContext, useMemo, useState } from "react";
 import type { AgentEvent, Session, Task } from "../api/types";
 import { placeName } from "../chats";
 import { HelperView } from "../components/HelperView";
+import { MoreIcon } from "../components/IconButton";
 import { HostAway } from "../components/NeedsHost";
 import { useSendsToBackground } from "../components/options";
 import { Facts } from "../components/SessionPane";
@@ -76,7 +77,7 @@ export function useLastRead(events: AgentEvent[] | undefined): AgentEvent[] | un
     return events ?? last;
 }
 
-/** Whose conversation it is, and the way back. */
+/** Whose conversation it is, the way back, and three dots for what can be done with it (`Tidy`). */
 function Head({
     session,
     where,
@@ -88,6 +89,7 @@ function Head({
     onBack: () => void;
 }) {
     const words = useWords();
+    const askToTidy = useStore((state) => state.askToTidy);
     return (
         <header className="phone-conversation-head">
             <button
@@ -109,6 +111,17 @@ function Head({
                 <h1>{session.title || words.untitled}</h1>
                 <p>{where}</p>
             </div>
+            <button
+                type="button"
+                className="phone-icon-button"
+                aria-label={`Tidy this ${words.session}`}
+                aria-haspopup="dialog"
+                onClick={() => askToTidy({ open: session.id })}
+            >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <MoreIcon />
+                </svg>
+            </button>
         </header>
     );
 }

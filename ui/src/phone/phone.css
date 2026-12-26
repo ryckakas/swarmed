@@ -286,6 +286,10 @@
     color: var(--text);
     font: inherit;
     text-align: left;
+    /* A long press is for the row's sheet, not for its words. */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 .phone-icon-button:active,
@@ -526,10 +530,42 @@
     padding: var(--space-2) var(--space-2) 0 var(--space-4);
 }
 
+/* Two lines at most, as in the head of a conversation. */
 .phone-sheet-head h2 {
     flex: 1;
+    display: -webkit-box;
     min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+}
+
+.phone-sheet-about {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-sheet-about[data-off="true"] {
+    color: var(--pollen);
+    white-space: normal;
+}
+
+.phone-sheet-problem {
+    flex: none;
+    max-height: 25vh;
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-2);
+    overflow-y: auto;
+    color: var(--clay);
+    overflow-wrap: anywhere;
 }
 
 .phone-sheet-body {
@@ -556,6 +592,38 @@
 
 .phone-sheet-row svg {
     color: var(--muted);
+}
+
+/* Off, it still says why: only its name and icon step back. */
+.phone-sheet-row:disabled {
+    background: none;
+}
+
+.phone-sheet-row:disabled :is(svg, .phone-row-text > :first-child) {
+    color: var(--faint);
+}
+
+/* What a sheet asks: its words, a field, and what answers it. */
+
+.phone-sheet-asks {
+    padding-inline: var(--space-2);
+}
+
+.phone-sheet-said {
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+}
+
+.phone-sheet-asks .snooze-own,
+.phone-sheet-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+}
+
+.phone-sheet-asks .snooze-own-label {
+    flex: 1 1 min(100%, 12rem);
 }
 
 /*

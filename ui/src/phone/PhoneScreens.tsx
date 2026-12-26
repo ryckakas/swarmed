@@ -20,9 +20,11 @@ import { Conversation } from "./Conversation";
 import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
 import { SheetRoom } from "./Sheet";
+import { Tidy } from "./Tidy";
 import { Top } from "./Top";
 import { TabBar, tabShown } from "./tabs";
 import { useFocusBack } from "./useFocusBack";
+import { OnGlass, useFingers } from "./useHold";
 import { useVisibleRoom } from "./useVisibleRoom";
 
 /** Nothing lies over the screens, without a new array for it. */
@@ -54,33 +56,49 @@ export function PhoneScreens({ always }: Props) {
     const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);
     const [over, setOver] = useState(NOTHING);
-    const cover = useCallback((by: LiesOver) => {
-        setOver((others) => withCover(others, by));
-        return () => setOver((others) => withoutCover(others, by));
-    }, []);
+    const fingers = useFingers();
+    const cover = useCallback(
+        (by: LiesOver) => {
+            fingers.changed(performance.now());
+            setOver((others) => withCover(others, by));
+            return () => {
+                fingers.changed(performance.now());
+                setOver((others) => withoutCover(others, by));
+            };
+        },
+        [fingers],
+    );
     return (
         <Touch value={true}>
             <HostAway value={line.says === "away"}>
                 <BackLayers value={pageLayers}>
                     <SheetRoom value={into}>
                         <Covering value={cover}>
-                            <FullWindowOffered value={!always}>
-                                <div className="phone" data-touch="" style={room}>
-                                    <Covered value={over.length > 0}>
-                                        {/* Never for a dialog: it is drawn in here, and keeps the rest out
+                            <OnGlass value={fingers}>
+                                <FullWindowOffered value={!always}>
+                                    <div className="phone" data-touch="" style={room}>
+                                        <Covered value={over.length > 0}>
+                                            {/* Never for a dialog: it is drawn in here, and keeps the rest out
                                         of reach by itself. */}
-                                        <div className="phone-under" inert={over.includes("sheet")}>
-                                            <Top line={line} />
-                                            {load === "loading" && <Splash />}
-                                            {load === "ready" && <Stage />}
-                                            {typeof load === "object" && (
-                                                <LoadError message={load.error} />
-                                            )}
-                                        </div>
-                                    </Covered>
-                                    <div ref={setInto} className="phone-sheets" />
-                                </div>
-                            </FullWindowOffered>
+                                            <div
+                                                className="phone-under"
+                                                inert={over.includes("sheet")}
+                                            >
+                                                <Top line={line} />
+                                                {load === "loading" && <Splash />}
+                                                {load === "ready" && <Stage />}
+                                                {typeof load === "object" && (
+                                                    <LoadError message={load.error} />
+                                                )}
+                                            </div>
+                                        </Covered>
+                                        <div ref={setInto} className="phone-sheets" />
+                                        {/* Beside what lies under a sheet, which nothing in there
+                                        outlives: a row goes as the list moves. */}
+                                        <Tidy />
+                                    </div>
+                                </FullWindowOffered>
+                            </OnGlass>
                         </Covering>
                     </SheetRoom>
                 </BackLayers>

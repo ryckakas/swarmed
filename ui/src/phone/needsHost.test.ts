@@ -15,6 +15,7 @@ import { toItems } from "../transcript";
 import { Conversation, useLastRead } from "./Conversation";
 import { LinkLine } from "./LinkLine";
 import { Sheet, SheetRoom } from "./Sheet";
+import { NewTitle, SnoozeUntil, Tidy } from "./Tidy";
 
 // A portal cannot be drawn without a page: what a sheet holds is drawn where it stands.
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
@@ -29,15 +30,16 @@ const sources = import.meta.glob<string>("./*.tsx", {
 
 /** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
 const NEED_NO_HOST: Record<string, [number, string]> = {
-    "./Conversation.tsx": [1, "leads back to the list"],
+    "./Conversation.tsx": [2, "leads back to the list, or opens the sheet of its session"],
     "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
     "./SessionRow.tsx": [1, "opens a conversation"],
-    "./Sheet.tsx": [1, "closes the sheet"],
+    "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./TaskList.tsx": [2, "folds what is under a name, or what is put aside"],
+    "./Tidy.tsx": [4, "is a row of a `Sheet`, which has its own"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",
@@ -54,7 +56,7 @@ function strays(files: Readonly<Record<string, string>>): Record<string, number>
     const counts = Object.entries(files).map(([key, text]): [string, number] => {
         let inside = 0;
         let count = 0;
-        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain)\b/g)) {
+        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain|SheetRow)\b/g)) {
             if (tag === "<NeedsHost") {
                 inside += 1;
             } else if (tag === "</NeedsHost") {
@@ -402,6 +404,33 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(pressable(drawn(sheet(false), LINK_UP))).toEqual(["Close", "Finish the task"]);
         expect(pressable(drawn(sheet(false), DOWN))).toEqual(["Close"]);
         expect(pressable(drawn(sheet(true), DOWN))).toEqual(["Close", "Finish the task"]);
+    });
+
+    it("turn off all that tidies a session but the ways to type, and say why in its place", () => {
+        initial.tidying = { open: SESSION };
+        const tidy = () =>
+            createElement(SheetRoom, { value: {} as HTMLElement }, createElement(Tidy));
+        const off = turnedOff(tidy);
+        expect(off.map((one) => /^(Pin|Snooze|Rename)/.exec(one)?.[0])).toEqual([
+            "Pin",
+            "Snooze",
+            "Rename",
+        ]);
+        const html = drawn(tidy(), DOWN);
+        expect(pressable(html)).toEqual(["Close"]);
+        expect(html).toContain("You can do this when the Mac can be reached.");
+        const asked = {
+            session: session(),
+            busy: false,
+            run: () => Promise.resolve(),
+            onDone: () => undefined,
+        };
+        const until = () => createElement(SnoozeUntil, asked);
+        expect(pressable(drawn(until(), LINK_UP)).length).toBeGreaterThan(2);
+        expect(pressable(drawn(until(), DOWN))).toHaveLength(1);
+        const title = () => createElement(NewTitle, asked);
+        expect(turnedOff(title)).toEqual(["Save"]);
+        expect(pressable(drawn(title(), DOWN))).toHaveLength(1);
     });
 
     it("say which it is, the phone or the Mac, with a way to try that shows that it does", () => {

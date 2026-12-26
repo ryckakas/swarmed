@@ -2,8 +2,11 @@ import { createContext, type ReactNode, useContext, useEffect, useId, useRef } f
 import { createPortal } from "react-dom";
 import { useClosedByBack } from "../back";
 import { CloseIcon } from "../components/IconButton";
-import { NeedsHost } from "../components/NeedsHost";
+import { HostAway, NeedsHost, useHostOff } from "../components/NeedsHost";
+import { onMacOnly } from "../components/OnTheMac";
+import { SafePresses } from "../components/SafePresses";
 import { Covered, useCovering } from "../components/touch";
+import { ON_THE_MAC_TITLE } from "../remoteAccess";
 import { useFocusBack } from "./useFocusBack";
 
 /** Where the phone screens draw their sheets, over everything else of theirs. */
@@ -14,8 +17,22 @@ interface Props {
     title: string;
     /** Called by Back, its ×, a press beside it and Esc. */
     onClose(): void;
-    /** Whether nothing in it needs the Mac, so that all of it can be pressed without. */
+    /**
+     * Whether it is not off as a whole while the Mac cannot be reached: nothing in it needs the Mac,
+     * or it has a field to type in, and `NeedsHost` round its buttons itself.
+     */
     local?: boolean;
+    /**
+     * Which of the things it shows one after the other is up, where a choice in it leads to more: it
+     * is one sheet all along, so that Back, the × and a press beside it close all of it.
+     */
+    view?: string;
+    /** What it is about, on a line under its heading, where it says why it is off as well. */
+    about?: string;
+    /** What went wrong, over what can be pressed, where scrolling cannot hide it. */
+    problem?: string | null;
+    /** What it holds in words, where that can change while it is open: see `SafePresses`. */
+    moved?: string;
     children: ReactNode;
 }
 
@@ -23,16 +40,27 @@ interface Props {
  * A sheet from the bottom of the phone screens: a menu, or a few choices, within a thumb's reach.
  * As high as what it holds, up to most of the screen, past which its body scrolls. A question that
  * waits for an answer, or anything the desktop shows too, is a `Dialog` instead.
+ *
+ * It ends at the foot of the screen, so what comes over its choices moves none of them. It takes no
+ * press in its first moment, nor in that of each `view`, as it comes up under a finger.
  */
-export function Sheet({ title, onClose, local = false, children }: Props) {
+export function Sheet(props: Props) {
+    const { title, onClose, local = false, view = "", problem = null, moved = "" } = props;
     const room = useContext(SheetRoom);
     const panel = useRef<HTMLElement>(null);
     const titleId = useId();
     useClosedByBack(onClose);
     useFocusBack();
     // Puts what lies under it out of reach.
-    useCovering("sheet");
-    useEffect(() => panel.current?.focus({ preventScroll: true }), []);
+    useCovering("sheet", view);
+    const off = useHostOff() && !local;
+    // biome-ignore lint/correctness/useExhaustiveDependencies: what had the focus goes with its view
+    useEffect(() => {
+        // A field in it may have taken the focus as it was drawn.
+        if (!panel.current?.contains(document.activeElement)) {
+            panel.current?.focus({ preventScroll: true });
+        }
+    }, [view]);
     if (room === null) {
         return null;
     }
@@ -66,13 +94,62 @@ export function Sheet({ title, onClose, local = false, children }: Props) {
                         </svg>
                     </button>
                 </header>
-                <div className="phone-sheet-body">
+                {props.about !== undefined && <About said={props.about} />}
+                {problem !== null && (
+                    <p className="phone-sheet-problem" role="alert">
+                        {problem}
+                    </p>
+                )}
+                <div key={view} className="phone-sheet-body">
                     <Covered value={false}>
-                        {local ? children : <NeedsHost>{children}</NeedsHost>}
+                        <SafePresses off={off} moved={`${moved} ${problem}`}>
+                            {local ? props.children : <NeedsHost>{props.children}</NeedsHost>}
+                        </SafePresses>
                     </Covered>
                 </div>
             </section>
         </div>,
         room,
+    );
+}
+
+/** What a sheet is about, or in the same place why most of it is off. */
+function About({ said }: { said: string }) {
+    const away = useContext(HostAway);
+    return (
+        <p className="phone-sheet-about" data-off={away}>
+            {away ? "You can do this when the Mac can be reached." : said}
+        </p>
+    );
+}
+
+interface RowProps {
+    /** The paths of a 16 by 16 drawing. */
+    icon: ReactNode;
+    label: string;
+    /** What it does, where its label does not say it all. */
+    note?: string;
+    /** Why it is off, said in place of the note; `null` while it is not. */
+    off?: string | null;
+    /** The command it needs of the Mac, if any: off where the Mac does not serve it here. */
+    command?: string;
+    onPress(): void;
+}
+
+/** One choice of a sheet: its icon, what it is called and, in words, what it does or why it is off. */
+export function SheetRow({ icon, label, note, off = null, command, onPress }: RowProps) {
+    const elsewhere = command !== undefined && onMacOnly(command) ? ON_THE_MAC_TITLE : null;
+    const why = elsewhere ?? off;
+    const said = why ?? note;
+    return (
+        <button type="button" className="phone-sheet-row" disabled={why !== null} onClick={onPress}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                {icon}
+            </svg>
+            <span className="phone-row-text">
+                <span>{label}</span>
+                {said !== undefined && <span className="phone-row-note">{said}</span>}
+            </span>
+        </button>
     );
 }
