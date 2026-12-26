@@ -29,6 +29,11 @@ export function dialogStart<T>(find: (selector: string) => T | null): T | null {
 export interface ClickBeside {
     /** Whether the press that began the click was on the dialog's own element, beside its box. */
     pressedBeside: boolean;
+    /**
+     * Whether that press came in the dialog's first moment under a finger: the second tap of the
+     * double tap that opened it is meant for what lay there before.
+     */
+    tooSoon: boolean;
     /** Whether the click ended there too. */
     endedBeside: boolean;
     closeOnBackdrop: boolean;
@@ -41,5 +46,6 @@ export interface ClickBeside {
  * as text selected past the edge, is no click beside it.
  */
 export function closesBeside(click: ClickBeside): boolean {
-    return click.pressedBeside && click.endedBeside && click.closeOnBackdrop && !click.busy;
+    const beside = click.pressedBeside && click.endedBeside && !click.tooSoon;
+    return beside && click.closeOnBackdrop && !click.busy;
 }

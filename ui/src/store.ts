@@ -164,7 +164,7 @@ import {
 import { type Dismissed, readDismissals, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import type { RemovalWording } from "./removal";
-import { type ReviewComment, withComment } from "./review";
+import { type ReviewComment, withComment, withCommentsBack } from "./review";
 import {
     draftEmpty,
     draftKey,
@@ -194,6 +194,7 @@ import {
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
+import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
 import {
     applySessionEvent,
     findSession,
@@ -862,6 +863,10 @@ interface State {
     snoozing: number | null;
     /** Opens the snooze dialog for a session; `null` puts it away. */
     askToSnooze(sessionId: number | null): void;
+    /** What the phone screens' sheet of what can be done with a session is open for, if anything. */
+    tidying: Tidying | null;
+    /** Opens that sheet; `null` puts it away. */
+    askToTidy(tidying: Tidying | null): void;
     /**
      * Puts a task away and reads the tree again. What went wrong on the way, a `stop` that
      * failed say, is said; a refusal is thrown, for whoever asked to say.
@@ -1130,12 +1135,22 @@ interface State {
      * row; `null` puts it away.
      */
     askToHighlight(target: HighlightTarget | null): void;
-    /** The user's comments on each task's diff, by the task's id, until they are sent. */
+    /**
+     * The user's comments on each task's diff, by the task's id, until they are sent: each as it is
+     * typed, from its first letter on.
+     */
     reviews: Record<number, ReviewComment[]>;
     /** Puts a comment on a line, changes it, or with empty text takes it away. */
     comment(taskId: number, comment: ReviewComment): void;
-    /** Drops a task's comments: they were sent, or are not wanted. */
+    /** Drops a task's comments, which are not wanted. */
     clearReview(taskId: number): void;
+    /** Takes a task's comments out as they are sent; none when it is asked for a second time. */
+    takeReview(taskId: number): ReviewComment[];
+    /**
+     * Puts comments back that could not be sent, beside those written since. Not once the task is
+     * gone: nobody could send or clear them, and a page would wait for them for good.
+     */
+    putReviewBack(taskId: number, comments: ReviewComment[]): void;
     /**
      * Each task's pull request by the task's id, as the core last read it: from the tree, and
      * from each reading it publishes since. `null` for none. The window never asks `gh` on a
@@ -1310,7 +1325,7 @@ interface State {
 
     /**
      * Stops a session and takes it out of the tree; with `withWorkers`, the open sessions that
-     * work for it too, however far down.
+     * work for it too, however far down. Throws what went wrong, for `confirmClose` to tell apart.
      */
     close(api: Api, sessionId: number, withWorkers: boolean): Promise<void>;
     report(problem: unknown): void;
@@ -1849,6 +1864,14 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
     };
 }
 
+/** The comments of each task with `comments` back on task `taskId`, while that is still listed. */
+function reviewsWithBack(state: State, taskId: number, comments: ReviewComment[]) {
+    const listed = state.projects.some(({ tasks }) => tasks.some((task) => task.id === taskId));
+    return listed
+        ? withEntry(state.reviews, taskId, withCommentsBack(state.reviews[taskId] ?? [], comments))
+        : state.reviews;
+}
+
 /** The sessions and the tasks listed in `before` that `projects` no longer lists. */
 function goneFrom(before: Project[], projects: Project[]) {
     const tasksOf = (tree: Project[]) =>
@@ -1925,6 +1948,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
         snoozing:
             state.snoozing !== null && sessionIds.includes(state.snoozing) ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, sessionIds, taskIds),
         browserOpen: withoutIds(state.browserOpen, taskIds),
         devicePaneOpen: withoutIds(state.devicePaneOpen, taskIds),
         devicesStarting: without(state.devicesStarting, taskIds),
@@ -1997,6 +2021,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         closing: state.closing === sessionId ? null : state.closing,
         rewinding: state.rewinding?.sessionId === sessionId ? null : state.rewinding,
         snoozing: state.snoozing === sessionId ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, [sessionId], []),
         renameAsked: state.renameAsked?.sessionId === sessionId ? null : state.renameAsked,
         projects,
         // A task left with snoozed sessions alone folds as one left with none does.
@@ -2095,6 +2120,9 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         panelFolds: foldsListed(state.panelFolds, projects),
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
+        tidying: tidyingListed(state.tidying, projects),
+        // Closed meanwhile, it would be asked about again as soon as it is opened again.
+        closing: findSession(projects, state.closing) ? state.closing : null,
         browserOpen: stillListed(state.browserOpen, projects),
         devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
@@ -3398,6 +3426,8 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ snoozedShown: toggledId(state.snoozedShown, taskId) })),
     snoozing: null,
     askToSnooze: (sessionId) => set({ snoozing: sessionId }),
+    tidying: null,
+    askToTidy: (tidying) => set({ tidying }),
     // A member task goes with its group's task, which takes every member (`groups.ts`).
     putAway: (api, project, task, closeWorkers) =>
         putTaskAway(
@@ -3576,7 +3606,14 @@ export const useStore = create<State>((set, get) => ({
                 [taskId]: withComment(state.reviews[taskId] ?? [], comment),
             },
         })),
-    clearReview: (taskId) => set((state) => ({ reviews: { ...state.reviews, [taskId]: [] } })),
+    clearReview: (taskId) => set((state) => ({ reviews: without(state.reviews, [taskId]) })),
+    takeReview: (taskId) => {
+        const comments = get().reviews[taskId] ?? [];
+        get().clearReview(taskId);
+        return comments;
+    },
+    putReviewBack: (taskId, comments) =>
+        set((state) => ({ reviews: reviewsWithBack(state, taskId, comments) })),
     pulls: {},
     loadPull: async (api, project, task, taskId) => {
         const pull = await api.taskPull(project, task).catch(() => undefined);
@@ -3661,7 +3698,9 @@ export const useStore = create<State>((set, get) => ({
     rewinding: null,
     askToRewind: (rewinding) => set({ rewinding }),
     closing: null,
-    askToClose: (sessionId) => set({ closing: sessionId }),
+    // Asked for in the sheet for a session, the question takes its place in one step: Back would
+    // close whatever were drawn between the two.
+    askToClose: (sessionId) => set({ closing: sessionId, tidying: null }),
     deleting: null,
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
@@ -3745,13 +3784,12 @@ export const useStore = create<State>((set, get) => ({
             const session = await api.sessionConfigure(sessionId, settings);
             set((state) => ({ projects: withSession(state.projects, session) }));
         }),
-    close: (api, sessionId, withWorkers) =>
-        reporting(async () => {
-            const gone = await api.sessionClose(sessionId, withWorkers);
-            set((state) => closedAll(state, gone));
-            // The task now counts one more closed session.
-            await get().refresh(api);
-        }),
+    close: async (api, sessionId, withWorkers) => {
+        const gone = await api.sessionClose(sessionId, withWorkers);
+        set((state) => closedAll(state, gone));
+        // The task now counts one more closed session.
+        await get().refresh(api);
+    },
     deleteSession: (api, sessionId) =>
         reporting(async () => {
             await api.sessionDelete(sessionId);

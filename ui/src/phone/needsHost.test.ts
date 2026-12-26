@@ -12,9 +12,11 @@ import { type Known, useLostMessages } from "../lostMessages";
 import { openRequests } from "../pending";
 import { useStore } from "../store";
 import { toItems } from "../transcript";
+import { wordsFor } from "../wording";
 import { Conversation, useLastRead } from "./Conversation";
 import { LinkLine } from "./LinkLine";
 import { Sheet, SheetRoom } from "./Sheet";
+import { NewTitle, SnoozeUntil, Tidy } from "./Tidy";
 
 // A portal cannot be drawn without a page: what a sheet holds is drawn where it stands.
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
@@ -29,15 +31,17 @@ const sources = import.meta.glob<string>("./*.tsx", {
 
 /** How many buttons of each file work without the Mac, and so stand in no `NeedsHost`: and why. */
 const NEED_NO_HOST: Record<string, [number, string]> = {
-    "./Conversation.tsx": [1, "leads back to the list"],
+    "./ClosedSessions.tsx": [1, "opens the sheet of a closed session, which has its own"],
+    "./Conversation.tsx": [2, "leads back to the list, or opens the sheet of its session"],
     "./Dock.tsx": [1, "goes from one request to the next, each a `Request`, which has its own"],
+    "./Folds.tsx": [2, "folds what is under a name, or what is put aside"],
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
     "./SessionRow.tsx": [1, "opens a conversation"],
-    "./Sheet.tsx": [1, "closes the sheet"],
-    "./TaskList.tsx": [2, "folds what is under a name, or what is put aside"],
+    "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
+    "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",
@@ -54,7 +58,7 @@ function strays(files: Readonly<Record<string, string>>): Record<string, number>
     const counts = Object.entries(files).map(([key, text]): [string, number] => {
         let inside = 0;
         let count = 0;
-        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain)\b/g)) {
+        for (const [tag] of text.matchAll(/<\/?NeedsHost\b|<(?:button|TryAgain|SheetRow)\b/g)) {
             if (tag === "<NeedsHost") {
                 inside += 1;
             } else if (tag === "</NeedsHost") {
@@ -197,11 +201,12 @@ function Reads() {
 
 const conversation = () => createElement(Conversation, { session: session(), onBack: () => null });
 
-/** The words that stand between the tags of `html`, without the names of keys. */
+/** The words that stand between the tags of `html`, without the names of keys and what is unseen. */
 function wordsIn(html: string): string {
     let said = "";
     let key = false;
-    for (const { 1: tag, 2: words } of html.matchAll(/<(\/?\w+)[^>]*>|([^<]+)/g)) {
+    const seen = html.replace(/<span data-said="false">[^<]*<\/span>/g, "");
+    for (const { 1: tag, 2: words } of seen.matchAll(/<(\/?\w+)[^>]*>|([^<]+)/g)) {
         if (tag === "kbd" || tag === "/kbd") {
             key = tag === "kbd";
         } else if (words !== undefined && !key) {
@@ -402,6 +407,33 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(pressable(drawn(sheet(false), LINK_UP))).toEqual(["Close", "Finish the task"]);
         expect(pressable(drawn(sheet(false), DOWN))).toEqual(["Close"]);
         expect(pressable(drawn(sheet(true), DOWN))).toEqual(["Close", "Finish the task"]);
+    });
+
+    it("turn off all that tidies a session but the ways to type, and say why in its place", () => {
+        // One whose task no pin keeps.
+        initial.tidying = { open: 3 };
+        const tidy = () =>
+            createElement(SheetRoom, { value: {} as HTMLElement }, createElement(Tidy));
+        const off = turnedOff(tidy);
+        const { closeSession, terms } = wordsFor(undefined);
+        const away = `Put this ${terms.task} away`;
+        const names = ["Pin", "Snooze", "Rename", closeSession, away];
+        expect(off.map((one) => names.find((name) => one.startsWith(name)))).toEqual(names);
+        const html = drawn(tidy(), DOWN);
+        expect(pressable(html)).toEqual(["Close"]);
+        expect(html).toContain("You can do this when the Mac can be reached.");
+        const asked = {
+            session: session(),
+            busy: false,
+            run: () => Promise.resolve(),
+            onDone: () => undefined,
+        };
+        const until = () => createElement(SnoozeUntil, asked);
+        expect(pressable(drawn(until(), LINK_UP)).length).toBeGreaterThan(2);
+        expect(pressable(drawn(until(), DOWN))).toHaveLength(1);
+        const title = () => createElement(NewTitle, asked);
+        expect(turnedOff(title)).toEqual(["Save"]);
+        expect(pressable(drawn(title(), DOWN))).toHaveLength(1);
     });
 
     it("say which it is, the phone or the Mac, with a way to try that shows that it does", () => {

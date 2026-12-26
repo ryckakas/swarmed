@@ -450,6 +450,34 @@ export function CopyIcon() {
     );
 }
 
+/** A pin, pushed in at a slant: its head, the bar it is held by, and its point. */
+export function PinIcon() {
+    return (
+        <>
+            <path
+                className="pin-head"
+                d="M9.2 2.2 13.8 6.8 11.6 7.6 8.9 10.3 8.4 13 3 7.6 5.7 7.1 8.4 4.4z"
+            />
+            <path d="M5.7 10.3 2.4 13.6" />
+        </>
+    );
+}
+
+/** A pencil: another name. */
+export function RenameIcon() {
+    return <path d="M10.5 2.5l3 3-8 8H2.5v-3zM9 4l3 3" />;
+}
+
+/** A box with its lid: a task put away, or taken out again. */
+export function BoxIcon() {
+    return <path d="M2.2 3h11.6v3H2.2zM3.2 6v7h9.6V6M6.4 8.6h3.2" />;
+}
+
+/** Three dots, one under another: more that can be done. */
+export function MoreIcon() {
+    return <path d="M8 3.2v.1M8 7.95v.1M8 12.7v.1" strokeWidth="2.4" />;
+}
+
 /** An alarm clock: snoozing until a time. */
 export function SnoozeIcon() {
     return (

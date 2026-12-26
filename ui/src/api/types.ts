@@ -1509,6 +1509,8 @@ export interface FileDiff {
     text: string;
     /** Whether the diff was too long and its end is missing. */
     truncated: boolean;
+    /** Whether git ignores the file now: a comment on one of its lines goes without the line's text. */
+    ignored: boolean;
 }
 
 /** Which version of a changed file: as it was, or as it is. */

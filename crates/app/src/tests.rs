@@ -1919,6 +1919,7 @@ fn the_ui_can_list_a_sessions_turns_and_read_what_one_changed() {
     );
     let file = json!({ "id": id, "message": 0, "path": "notes.txt" });
     let diff = app.ok("session_turn_diff", file);
+    assert_eq!(diff["ignored"], false, "{diff}");
     assert!(
         diff["text"]
             .as_str()
@@ -2103,7 +2104,8 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     assert_eq!(app.ok("task_changes", target), added);
     let file = json!({ "project": "demo", "name": "one", "path": "notes.txt" });
     let diff = app.ok("task_diff", file);
-    assert_eq!(diff["truncated"], false);
+    let said = (&diff["truncated"], &diff["ignored"]);
+    assert_eq!(said, (&json!(false), &json!(false)), "{diff}");
     assert!(
         diff["text"]
             .as_str()

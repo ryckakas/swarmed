@@ -2,7 +2,7 @@ import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { LINK_UP } from "../api/client";
+import { AnswerLost, LINK_UP } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { Project, Task } from "../api/types";
 import { helpersClosedSaid, runningHeading, runningRows } from "../closing";
@@ -13,7 +13,8 @@ import { useStore } from "../store";
 import { wordsFor } from "../wording";
 import { CloseSessionDialog } from "./CloseSessionDialog";
 import { RunningSessions } from "./CloseWorkers";
-import { PutAwayAsk, PutAwayButton } from "./PutAway";
+import { HostAway, WHEN_REACHED } from "./NeedsHost";
+import { PutAwayAsk, PutAwayButton, usePutAway } from "./PutAway";
 import { SetupPanel } from "./SetupPanel";
 import { TaskPanel } from "./TaskPanel";
 import { Touch } from "./touch";
@@ -87,9 +88,22 @@ function questionOf(name: string): ReactNode {
         home,
         under: [],
         busy: false,
-        onPut: () => undefined,
+        onPut: () => Promise.resolve(),
         onClose: () => undefined,
     });
+}
+
+/** What `Offer` was told, and its press. */
+const offer = { told: [] as string[], press: () => Promise.resolve() };
+
+/** Offers to put `issue-57` away without a button of its own, as a sheet does. */
+function Offer() {
+    const { press } = usePutAway(placeOf("issue-57"), {
+        onDone: () => void offer.told.push("done"),
+        onEnd: () => void offer.told.push("end"),
+    });
+    offer.press = press;
+    return null;
 }
 
 /** The task panel with session `id` open. */
@@ -238,6 +252,37 @@ describe("putting a task away under a finger", () => {
         expect(api.taskDone).toHaveBeenCalledExactlyOnceWith("bonsai-lint", "issue-57", false);
     });
 
+    /** Presses it for `issue-57` as a sheet's row does, and answers what the sheet was told. */
+    async function pressed(): Promise<string[]> {
+        offer.told = [];
+        underFinger(createElement(Offer));
+        await offer.press();
+        return offer.told;
+    }
+
+    it("tells whoever offers it once nothing is left to ask: not while the question is open", async () => {
+        expect(await pressed()).toEqual([]);
+        expect(api.taskDescendantsElsewhere).toHaveBeenCalledOnce();
+        expect(api.taskDone).not.toHaveBeenCalled();
+    });
+
+    it("tells it of a refusal and of a lost answer before the question too, said at the top", async () => {
+        const problem = () => useStore.getState().problem;
+        const asked = vi.mocked(api.taskDescendantsElsewhere);
+        asked.mockRejectedValueOnce(new Error("no such task"));
+        expect(await pressed()).toEqual(["end"]);
+        expect(problem()).toBe("Not put away: no such task");
+        asked.mockRejectedValueOnce(new AnswerLost());
+        expect(await pressed()).toEqual(["end"]);
+        expect(problem()).toBe(String(new AnswerLost()));
+        useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
+        asked.mockClear();
+        expect(await pressed()).toEqual(["end"]);
+        expect(asked).not.toHaveBeenCalled();
+        expect(problem()).toMatch(/^Not put away: /);
+        useStore.setState({ problem: null });
+    });
+
     it("says in a line why it is off, which under a pointer the button says itself", () => {
         const button = createElement(PutAwayButton, placeOf("fix-login-redirect"));
         const line = '<p class="put-away-said">Pinned: unpin it in Swarmed on the Mac.</p>';
@@ -256,6 +301,13 @@ describe("putting a task away under a finger", () => {
         expect(buttonsIn(question)["Keep it"]?.off).toBe(false);
         const button = underFinger(createElement(PutAwayButton, placeOf("issue-57")));
         expect([...button.matchAll(off)]).toHaveLength(1);
+    });
+
+    it("says in the question that the Mac is away, as it lies over the line that does", () => {
+        const away = createElement(HostAway, { value: true }, questionOf("issue-57"));
+        expect(underFinger(away)).toContain(`role="alert">${WHEN_REACHED}<`);
+        expect(underFinger(questionOf("issue-57"))).not.toContain("alert");
+        expect(drawn(away)).not.toContain("alert");
     });
 });
 
@@ -293,6 +345,55 @@ describe("closing a session in the dialog", () => {
         const helper = closing(3, { interactive: true });
         expect(helper).not.toContain(back);
         expect(helper).toContain("an interactive helper cannot be reopened.");
+    });
+});
+
+describe("closing a session under a finger", () => {
+    beforeEach(() => {
+        initial.projects = sampleProjects();
+    });
+    afterEach(() => {
+        Object.assign(initial, before);
+    });
+
+    /** The dialog for session `id`, with `change` made to it, under a finger. */
+    const asked = (id: number, change: Partial<Task["sessions"][number]> = {}) => {
+        initial.closing = id;
+        const sessions = initial.projects.flatMap((one) => one.tasks).flatMap((t) => t.sessions);
+        Object.assign(sessions.find((one) => one.id === id) ?? {}, change);
+        return underFinger(createElement(CloseSessionDialog));
+    };
+
+    it("always asks, and says what is stopped: a turn, what is left running, a helper for good", () => {
+        expect(textIn(asked(2))).toContain("The agent is still working and will be stopped.");
+        expect(textIn(asked(8))).toContain("left running in the background is stopped with it.");
+        const idle = textIn(asked(3));
+        expect(idle).toContain(words.closeAsk);
+        expect(idle).not.toContain("stopped");
+        expect(textIn(asked(3, { interactive: true }))).toContain("cannot be reopened.");
+    });
+
+    it("never speaks of deleting, which with a pointer it does as before", () => {
+        const html = asked(3);
+        expect(Object.keys(buttonsIn(html))).toEqual(["", "Keep it", words.archiveSession]);
+        expect(textIn(html)).not.toContain(words.deleteSession);
+        expect(textIn(html)).toContain("takes the session out of the list and keeps");
+        const pointed = textIn(drawn(createElement(CloseSessionDialog)));
+        expect(pointed).toContain(`${words.deleteSession} removes the conversation for good`);
+        expect(pointed).toContain("takes the session out of the sidebar and keeps");
+        initial.closing = null;
+        initial.deleting = { id: 3, title: "Tidy the docs" };
+        expect(underFinger(createElement(CloseSessionDialog))).toBe("");
+        expect(drawn(createElement(CloseSessionDialog))).toContain(words.deleteSession);
+    });
+
+    it("turns off what needs the Mac while the link is down, and never the way out", () => {
+        initial.link = { up: false, kind: "silent", since: 1, trying: false };
+        const off = /<fieldset class="needs-host" disabled="">(.*?)<\/fieldset>/g;
+        const html = asked(3);
+        const inside = [...html.matchAll(off)].map(([, held = ""]) => textIn(held));
+        expect(inside).toEqual([words.archiveSession]);
+        expect(buttonsIn(html)["Keep it"]?.off).toBe(false);
     });
 });
 

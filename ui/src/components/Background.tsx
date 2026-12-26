@@ -6,6 +6,7 @@ import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
 import { lazyPart, type MissingPart } from "./lazyPart";
+import { onMacOnly } from "./OnTheMac";
 import { ReloadOffer } from "./ReloadOffer";
 import { Skeleton } from "./Skeleton";
 
@@ -21,7 +22,7 @@ const POLL_MS = 4000;
 /**
  * What the task's agents left running, and its background actions' runs, read again from time
  * to time and whenever one of them starts or ends. `null` until it has been read, a string if
- * it could not be.
+ * it could not be. A window elsewhere that is not served them never asks.
  */
 export function useBackground(project: string, task: string) {
     const [tasks, setTasks] = useState<BackgroundTask[] | string | null>(null);
@@ -32,6 +33,9 @@ export function useBackground(project: string, task: string) {
     );
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new report means read again
     useEffect(() => {
+        if (onMacOnly("task_background")) {
+            return;
+        }
         void read();
         const timer = setInterval(read, POLL_MS);
         return () => clearInterval(timer);

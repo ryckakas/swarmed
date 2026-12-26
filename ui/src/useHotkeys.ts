@@ -457,6 +457,35 @@ function guideStepsHere(event: KeyboardEvent, now: HotkeysNow): boolean {
     return !field && now.guide !== null;
 }
 
+/**
+ * What keeps ⌘↩ and ⌘⌫ to itself while it has the keyboard, whatever the agent waits for: a box a
+ * comment is written in, where ⌘↩ says that it is done. A command allowed by it would be allowed
+ * unseen, by someone who looks at the code.
+ */
+const KEEPS_ANSWER_KEYS = "[data-keeps-answer-keys]";
+
+/** Whether a key press is in such a box. */
+function keptByABox({ target }: KeyboardEvent): boolean {
+    return target instanceof Element && target.closest(KEEPS_ANSWER_KEYS) !== null;
+}
+
+/**
+ * Whether a shortcut's key is left to what has the keyboard, where it means what it means there: a
+ * guide's without a guide to step through, and an answer's without a request, or in a box that
+ * keeps it (`kept`).
+ */
+function leftWhereItIs(
+    id: HotkeyId,
+    event: KeyboardEvent,
+    now: HotkeysNow,
+    kept: boolean,
+): boolean {
+    if (GUIDE_STEPS.has(id)) {
+        return !guideStepsHere(event, now);
+    }
+    return ANSWERS.has(id) && (kept || !doesSomethingNow(id, now));
+}
+
 /** Shortcuts the message box acts on itself, where what is typed is: left to it here. */
 const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
@@ -506,7 +535,11 @@ function onVisibility() {
 /** Listens for the keyboard shortcuts for as long as the app is on screen. */
 export function useHotkeys() {
     useEffect(() => {
+        // Whether the key now held down was a box's: it repeats once that has closed, too, and
+        // would answer then.
+        let kept = false;
         const onKeyDown = (event: KeyboardEvent) => {
+            kept = keptByABox(event) || (kept && event.repeat);
             const id = matchHotkey(event);
             if (!forTheWindow(id, event)) {
                 return;
@@ -514,17 +547,12 @@ export function useHotkeys() {
             // Read as the guards ask, once for this press: the checks here, the guard and the
             // action share what was read.
             const read = readings();
-            // Without a guide on screen, these keys keep what they mean elsewhere.
-            if (GUIDE_STEPS.has(id) && !guideStepsHere(event, read.now)) {
+            if (leftWhereItIs(id, event, read.now, kept)) {
                 return;
             }
             if (ANSWERS.has(id)) {
-                // Without a request to answer, these keys keep what they mean in a text field.
-                if (!doesSomethingNow(id, read.now)) {
-                    return;
-                }
-                // With one, the key is the answer and nothing else: the message box, which has
-                // the keyboard while a request waits, would send its message on the same key.
+                // The key is the answer and nothing else: the message box, which has the
+                // keyboard while a request waits, would send its message on the same key.
                 event.stopPropagation();
             }
             event.preventDefault();

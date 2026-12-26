@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { steppedChoice } from "../choices";
+import type { macOnly } from "./OnTheMac";
 
 /** One choice of a group: its value, and what its button shows, which also names it. */
 export type SegmentedOption = [value: string, label: ReactNode];
@@ -12,6 +13,11 @@ interface Props {
     options: SegmentedOption[];
     /** Nothing can be chosen now, such as while what was chosen is being saved. */
     disabled?: boolean;
+    /**
+     * What leaves one of them inert, by its value, such as one that needs what a window elsewhere
+     * is not served (`macOnly`): it stays in view, and the keyboard passes over it.
+     */
+    inert?(value: string): ReturnType<typeof macOnly>;
 }
 
 /**
@@ -20,8 +26,8 @@ interface Props {
  * chosen button is a Tab stop, and the arrows, Home and End choose another (`steppedChoice`).
  * Where the choices are many or long, `Picker` is the menu to use instead.
  */
-export function Segmented({ label, value, onChange, options, disabled }: Props) {
-    const values = options.map(([each]) => each);
+export function Segmented({ label, value, onChange, options, disabled, inert }: Props) {
+    const values = options.map(([each]) => each).filter((each) => !inert?.(each).disabled);
     // With nothing chosen the first is the Tab stop, so the group can still be reached.
     const stop = values.includes(value) ? value : values[0];
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -48,6 +54,7 @@ export function Segmented({ label, value, onChange, options, disabled }: Props) 
                     tabIndex={each === stop ? 0 : -1}
                     disabled={disabled}
                     onClick={() => onChange(each)}
+                    {...inert?.(each)}
                 >
                     {shown}
                 </button>

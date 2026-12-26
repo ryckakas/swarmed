@@ -3639,6 +3639,71 @@ describe("closed sessions", () => {
     });
 });
 
+describe("the sheet that tidies a session", () => {
+    it("goes as its session is closed, here or elsewhere, or as its task goes", async () => {
+        const api = createMockApi();
+        const { refresh, askToTidy, close, forgetTasks } = useStore.getState();
+        const tidying = () => useStore.getState().tidying;
+        await refresh(api);
+        askToTidy({ open: 3 });
+        await refresh(api);
+        expect(tidying()).toEqual({ open: 3 });
+        await close(api, 3, false);
+        expect(tidying()).toBeNull();
+        askToTidy({ open: 8 });
+        await api.sessionClose(8, false);
+        await refresh(api);
+        expect(tidying()).toBeNull();
+        askToTidy({ open: 13 });
+        forgetTasks([8]);
+        expect(tidying()).toBeNull();
+    });
+
+    it("makes way for the question whether to close its session in one step", () => {
+        const { askToTidy, askToClose } = useStore.getState();
+        askToTidy({ open: 3 });
+        const steps: unknown[] = [];
+        const stop = useStore.subscribe(({ tidying, closing }) => steps.push([tidying, closing]));
+        askToClose(3);
+        stop();
+        expect(steps).toEqual([[null, 3]]);
+        askToClose(null);
+    });
+
+    it("of a closed one goes as that is opened again", async () => {
+        const api = createMockApi();
+        const { refresh, askToTidy, close } = useStore.getState();
+        await refresh(api);
+        await close(api, 3, false);
+        const [closed] = await api.sessionsClosed("storefront", "invoice-export");
+        if (closed === undefined) {
+            throw new Error("none is closed");
+        }
+        askToTidy({ closed });
+        await refresh(api);
+        expect(useStore.getState().tidying).toEqual({ closed });
+        await api.sessionReopen(3);
+        await refresh(api);
+        expect(useStore.getState().tidying).toBeNull();
+    });
+});
+
+describe("the question whether to close a session", () => {
+    it("is not asked again as one closed meanwhile is opened again", async () => {
+        const api = createMockApi();
+        const { refresh, askToClose } = useStore.getState();
+        await refresh(api);
+        askToClose(3);
+        await refresh(api);
+        expect(useStore.getState().closing).toBe(3);
+        await api.sessionClose(3, false);
+        await refresh(api);
+        await api.sessionReopen(3);
+        await refresh(api);
+        expect(useStore.getState().closing).toBeNull();
+    });
+});
+
 describe("runInTerminal", () => {
     it("shows the terminal and hands the command over once, to the session it is for", () => {
         useStore.setState({ terminalsOpen: [], terminalCommand: null });

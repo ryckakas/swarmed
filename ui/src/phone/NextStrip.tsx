@@ -1,5 +1,5 @@
 import { api } from "../api";
-import { SafePresses } from "../components/Request";
+import { SafePresses } from "../components/SafePresses";
 import { StatusMark } from "../components/StatusMark";
 import { FoldChevron } from "../components/TreeParts";
 import { useStore } from "../store";

@@ -286,6 +286,10 @@
     color: var(--text);
     font: inherit;
     text-align: left;
+    /* A long press is for the row's sheet, not for its words. */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 .phone-icon-button:active,
@@ -344,7 +348,15 @@
     color: inherit;
 }
 
-.phone-task > .phone-fold {
+.phone-task-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.phone-task-head > .phone-fold {
+    flex: 1;
+    min-width: 0;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     font-weight: 600;
@@ -466,6 +478,37 @@
     color: var(--muted);
 }
 
+/* A task's closed sessions. Why there are none yet is said over the room they will take. */
+.phone-closed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.phone-closed > .phone-sessions,
+.phone-closed-said {
+    grid-area: 1 / 1;
+}
+
+.phone-closed > .phone-sessions[data-said="true"] {
+    visibility: hidden;
+}
+
+.phone-closed-said {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: start;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--space-2) var(--space-1) 44px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* Under those read before, which stay. */
+.phone-sessions[data-said="false"] + .phone-closed-said {
+    grid-row: 2;
+}
+
 .phone-nothing {
     display: grid;
     gap: var(--space-2);
@@ -526,10 +569,42 @@
     padding: var(--space-2) var(--space-2) 0 var(--space-4);
 }
 
+/* Two lines at most, as in the head of a conversation. */
 .phone-sheet-head h2 {
     flex: 1;
+    display: -webkit-box;
     min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+}
+
+.phone-sheet-about {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-sheet-about[data-off="true"] {
+    color: var(--pollen);
+    white-space: normal;
+}
+
+.phone-sheet-problem {
+    flex: none;
+    max-height: 25vh;
+    margin: 0;
+    padding: 0 var(--space-4) var(--space-2);
+    overflow-y: auto;
+    color: var(--clay);
+    overflow-wrap: anywhere;
 }
 
 .phone-sheet-body {
@@ -558,14 +633,68 @@
     color: var(--muted);
 }
 
+/* Off, it still says why: only its name and icon step back. */
+.phone-sheet-row:disabled {
+    background: none;
+}
+
+.phone-sheet-row:disabled :is(svg, .phone-row-text > :first-child) {
+    color: var(--faint);
+}
+
+/* What a sheet asks: its words, a field, and what answers it. */
+
+.phone-sheet-asks {
+    padding-inline: var(--space-2);
+}
+
+.phone-sheet-said {
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+}
+
+/* What a button says and what it says while the answer is out, one in the other's place. */
+.phone-says {
+    display: inline-grid;
+}
+
+.phone-says > [data-said] {
+    grid-area: 1 / 1;
+}
+
+.phone-says > [data-said="false"] {
+    visibility: hidden;
+}
+
+.snooze-when > .phone-says {
+    justify-items: end;
+}
+
+.phone-sheet-asks .snooze-own,
+.phone-sheet-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+}
+
+.phone-sheet-asks .snooze-own-label {
+    flex: 1 1 min(100%, 12rem);
+}
+
 /*
  * As narrow as this only where the browser enlarges the page for someone who needs large text. Names
  * are read whole then, on as many lines as they take, and what stands beside one goes under it.
  */
 @media (width < 300px) {
     .phone-fold .phone-row,
-    .phone-session {
+    .phone-session,
+    .phone-task-head {
         flex-wrap: wrap;
+    }
+
+    .phone-task-head > .phone-fold {
+        flex-basis: 100%;
     }
 
     .phone-name {

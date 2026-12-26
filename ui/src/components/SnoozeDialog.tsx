@@ -1,11 +1,11 @@
-import { useState } from "react";
-import { api } from "../api";
 import type { Session } from "../api/types";
-import { fieldTime, snoozeChoices, snoozed, snoozeHours, timeOfField, wakeTime } from "../snooze";
+import { fieldTime, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
+import { useSaidHere } from "./useSaidHere";
+import { useSnooze } from "./useSnooze";
 
 /**
  * Snoozes a session until a time: out of the sidebar's list and the inbox until then, back early
@@ -25,29 +25,13 @@ export function SnoozeDialog() {
 function SnoozeChoices({ session }: { session: Session }) {
     const words = useWords();
     const askToSnooze = useStore((state) => state.askToSnooze);
-    const refresh = useStore((state) => state.refresh);
-    const settings = useStore((state) => state.settings);
-    const asleep = useStore((state) => snoozed(session, state.snoozeNow));
-    // The choices are those of the moment the dialog opened, as shown.
-    const [now] = useState(() => new Date());
-    const choices = snoozeChoices(now, snoozeHours(settings));
-    const [own, setOwn] = useState(() => fieldTime(choices.at(-1)?.at ?? now.getTime() / 1000));
-    const [problem, setProblem] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    const ownAt = timeOfField(own);
-    const ownPast = ownAt !== null && ownAt * 1000 <= Date.now();
     const close = () => askToSnooze(null);
-    const snooze = async (until: number | null) => {
-        setBusy(true);
-        try {
-            await api.sessionSnooze(session.id, until);
-            close();
-            await refresh(api);
-        } catch (error) {
-            setProblem(String(error));
-            setBusy(false);
-        }
-    };
+    const { busy, problem, run } = useSaidHere();
+    const { asleep, now, choices, own, setOwn, ownAt, ownPast, snooze } = useSnooze(
+        session,
+        run,
+        close,
+    );
     return (
         <Dialog
             title="Snooze until"
@@ -62,7 +46,7 @@ function SnoozeChoices({ session }: { session: Session }) {
                         type="button"
                         className="button"
                         disabled={busy}
-                        onClick={() => void snooze(null)}
+                        onClick={() => snooze(null)}
                     >
                         {words.wake} now
                     </button>
@@ -83,7 +67,7 @@ function SnoozeChoices({ session }: { session: Session }) {
                             // The keyboard starts on the choices, not on the field below them.
                             data-dialog-start={at === 0 ? "" : undefined}
                             disabled={busy}
-                            onClick={() => void snooze(choice.at)}
+                            onClick={() => snooze(choice.at)}
                         >
                             <span>{choice.label}</span>
                             <span className="snooze-when">{wakeTime(choice.at, now)}</span>
@@ -107,7 +91,7 @@ function SnoozeChoices({ session }: { session: Session }) {
                     className="button"
                     disabled={busy || ownAt === null || ownPast}
                     title={ownPast ? "That time has passed" : undefined}
-                    onClick={() => ownAt !== null && void snooze(ownAt)}
+                    onClick={() => ownAt !== null && snooze(ownAt)}
                 >
                     Snooze
                 </button>

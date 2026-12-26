@@ -120,10 +120,25 @@ all there is, at any width.
   in the flow: a line that something failed or waits, or a mark of which host this is.
 - **A choice is a `Sheet`** (`phone/Sheet.tsx`), from the bottom; a question that waits for an
   answer stays a `Dialog`. What is for the whole app is under the three dots of a tab's head
-  (`Menu`, last in `ScreenHead`).
-- **A conversation keeps room for what it does not have yet**: the end of its head for three dots of
-  its own, the line under the head for a second tab beside the conversation, the start of the
-  message box for a plus.
+  (`Menu`, last in `ScreenHead`). A row that is off says why in its own words.
+- **A long press is `useHold`'s alone** (`phone/useHold.ts`, its rules in `phone/hold.ts`): one
+  finger at rest, never one that scrolls or stops a gliding list, and its lift presses nothing,
+  wherever it lands. It is never the only way: what it opens is under something that is seen too, as
+  the three dots of a conversation. A list that moves by itself says so with `useMovedBy`.
+- **What can be done with a session is one sheet, at the root** (`phone/Tidy.tsx`), opened from
+  anywhere with `askToTidy`. The row it was opened from goes as the list moves, and what lies under
+  a sheet is `inert`, with every dialog drawn in there: so the dialogs a sheet leads to are drawn at
+  the root as well (`PhoneScreens`). What acts at once closes the sheet first, and `Top` says what
+  went wrong.
+- **What Back closed is never replaced by another layer**: Chrome passes over an entry added without
+  a touch since (`back.ts`), and Back would leave the page. A sheet that leads on stays one sheet
+  with another `view`, and one that makes way for a dialog goes in the same commit as that comes.
+- **A dialog that comes up under a finger** takes no press on its footer's buttons in their first
+  moment, but for the way out, nor one beside it. What moves the footer by itself is handed to it as
+  `moved`. It can lie over `Top`, so what went wrong with a press in it is its `problem`
+  (`useSaidInDialog`).
+- **A conversation keeps room for what it does not have yet**: the line under its head for a second
+  tab beside the conversation, the start of the message box for a plus.
 - **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
   its session as read.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
@@ -158,6 +173,18 @@ all there is, at any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **A comment on a line is in the store from its first letter** (`reviews`, a pull request's review
+  in `reviewDrafts`), and the box it is typed in only shows it (`CommentBox`). `useReview`
+  (`components/useReview.ts`) counts, sends and drops a task's: what is counted is what is sent,
+  wherever the line is by now. Two are the same comment only on the same line with the same code
+  (`withComment`): what looks one up by its place alone (`commentKey`) asks `madeOn` too. Comments
+  leave the store as they are sent and come back if that failed, marked (`maybeSent`) where the
+  answer was lost, which the bar then says. What stands under someone's typing is not read anew
+  until the box closes, and the box says when something newer waits.
+- **What the task panel reads goes through `useKeptRead`** (`useKeptRead.ts`, and `useChanges.ts` for
+  the changes): what was read stays while it is read again and while the link to the Mac is lost, and
+  is read again as that is back. What a paired window is not served is greyed out by
+  `macOnly(command)` and never asked for.
 - **A new kind of unsent text counts in `unsentPlaces`** (`ui/src/unsent.ts`) and goes in
   `withoutUnsent` (`store.ts`). A page in a paired browser loads itself again once the Mac serves
   a newer UI (`newerUi.ts`), and what does not count is lost then; what counts and is never

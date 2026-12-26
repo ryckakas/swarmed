@@ -14,6 +14,7 @@ import { wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { statusKind } from "../wording";
+import { useHold } from "./useHold";
 
 interface Props {
     session: Session;
@@ -29,12 +30,15 @@ interface Props {
 
 /**
  * A session in a list of the phone's: its mark, its title, and under it in words what the sidebar
- * leaves to a tooltip, which a finger never sees. All of the row is one button that opens it.
+ * leaves to a tooltip, which a finger never sees. All of the row is one button that opens it, and
+ * pressed long it opens the sheet of what can be done with it (`Tidy`).
  */
 export function SessionRow(props: Props) {
     const { session, place, depth = 0, elsewhere = null, asleep = false } = props;
     const words = useWords();
     const open = useStore((state) => state.open);
+    const askToTidy = useStore((state) => state.askToTidy);
+    const hold = useHold(() => askToTidy({ open: session.id }));
     // Asleep, it does not ask to be read, as the counts and the inbox have it.
     const unread = session.unread && !asleep;
     const said = statusPartsSaid(useStatusParts(standing(session), unread, session.background));
@@ -48,6 +52,7 @@ export function SessionRow(props: Props) {
             data-highlight={session.highlight ?? undefined}
             style={{ "--depth": Math.min(depth, DRAWN_DEPTH) } as CSSProperties}
             onClick={() => void open(api, session.id)}
+            {...hold}
         >
             {/* The words beside it say the same. */}
             <span className="phone-row-mark" aria-hidden="true">

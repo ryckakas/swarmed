@@ -619,17 +619,18 @@ import type {
 //   `?remote` in the address makes the window one in a browser elsewhere, paired: agents'
 //   views, MCP apps and images show as on the Mac and an image can be pasted, sessions are
 //   snoozed, pinned, renamed, closed and reopened, and tasks put away and brought back, from the
-//   task panel too, but what the Mac does not serve over the network shows as on the Mac
-//   (terminals, Claude Code's screens, helpers' terminals, the browser and device panes, the rest
-//   of the task panel, Settings, deleting a session and removing a task), and an
-//   entry to it is inert, saying so under the pointer, as Open in browser on a view and Open on
-//   an image are. `?remote=shell` is that window with terminals and the task's
+//   task panel too. That shows what the task or a turn changed, with comments on lines, a turn's
+//   `.env.local` that git ignores since among it (`mockTurns.ts`). What the Mac does not serve over
+//   the network shows as on the Mac (terminals, Claude Code's screens, helpers' terminals, the
+//   browser and device panes, the rest of the task panel, Settings, deleting a session and removing
+//   a task), and an entry to it is inert, saying so under the pointer, as Open in browser on a view
+//   and Open on an image are. `?remote=shell` is that window with terminals and the task's
 //   browser served: the session's terminal, Claude Code's screens, a helper's terminal (`helper`)
 //   and the browser and device panes are live there, while installing a browser and raising
-//   its window stay inert; the task panel and Settings stay on the Mac. `?remote=pair` starts
-//   it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
-//   and refuses any other code in the Mac's words. `update ui` in any of them updates the
-//   Mac under the open page.
+//   its window stay inert; Settings and all of the task panel but its changes stay on the Mac.
+//   `?remote=pair` starts it unpaired, on the pairing screen, which takes `K7PQ3MWX`
+//   (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words. `update ui` in
+//   any of them updates the Mac under the open page.
 // - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
 //   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
@@ -3227,7 +3228,7 @@ async function sampleChanges(_project: string, name: string): Promise<FileChange
 }
 
 async function sampleDiff(_project: string, _name: string, path: string): Promise<FileDiff> {
-    return { text: VERSION_DIFFS.get(path) ?? SAMPLE_DIFF, truncated: false };
+    return { text: VERSION_DIFFS.get(path) ?? SAMPLE_DIFF, truncated: false, ignored: false };
 }
 
 /** What a status line script would print: here, just its own name and the session. */
