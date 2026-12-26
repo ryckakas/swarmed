@@ -64,7 +64,7 @@ pub(crate) use self::endpoint::{Limits, Nameservers, open};
 pub(crate) use self::meeting::proven;
 use self::serving::Serving;
 use crate::desk::Desk;
-use crate::{LOOK_EVERY, next_look};
+use crate::{LOOK_EVERY, may_change_serving, next_look};
 
 /// What the endpoint opens with: another of either is another endpoint.
 #[derive(Clone, PartialEq, Eq)]
@@ -140,7 +140,7 @@ impl WayIn {
     /// once the core has gone.
     async fn turn(&mut self, looks: &mut Interval, heard: &mut Receiver<SessionEvent>) -> bool {
         tokio::select! {
-            goes_on = next_look(looks, heard) => goes_on && self.look().await,
+            goes_on = next_look(looks, heard, may_change_serving) => goes_on && self.look().await,
             () = stands_anew(self.serving.as_mut()) => true,
         }
     }

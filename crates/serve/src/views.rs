@@ -286,7 +286,7 @@ fn is_id(path: &str) -> bool {
 }
 
 /// A new id: 16 random bytes from the system, in lowercase hex. None if the system gave none.
-fn random_id() -> Option<String> {
+pub(crate) fn random_id() -> Option<String> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut bytes = [0_u8; ID_LENGTH / 2];
     getrandom::fill(&mut bytes).ok()?;

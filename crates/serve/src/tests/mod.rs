@@ -20,6 +20,7 @@ mod phone_quiet;
 mod phone_relays;
 mod phone_strangers;
 mod phone_world;
+mod presses;
 mod security;
 mod shared;
 mod shell;
@@ -30,7 +31,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -41,6 +42,7 @@ use tokio::runtime::Runtime;
 
 use crate::Assets;
 use crate::desk::Desk;
+use crate::presses::Limits;
 use crate::server::Listening;
 use crate::watched::Watched;
 use client::{Answer, Asked};
@@ -116,6 +118,16 @@ fn served() -> Served {
 
 /// The same, serving `assets` as the UI's files.
 fn served_with(assets: Arc<dyn Assets>) -> Served {
+    served_from(|core| Desk::new(core, assets))
+}
+
+/// The same, remembering presses as far as `limits` say.
+fn served_remembering(limits: Limits) -> Served {
+    served_from(|core| Desk::remembering(core, Arc::new(Files), limits))
+}
+
+/// The same, with the desk `desk` makes over the core.
+fn served_from(desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
     let dir = TempDir::new().expect("temp dir");
     let root = dir.path().canonicalize().expect("temp dir resolves");
     let repo = root.join("demo");
@@ -137,7 +149,7 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
         .block_on(core.project_add(&repo, Some("demo")))
         .expect("adds the repository");
     let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
-    let desk = Arc::new(Desk::new(Arc::downgrade(&core), assets));
+    let desk = Arc::new(desk(Arc::downgrade(&core)));
     let listening = runtime
         .block_on(async { Listening::start(&desk, &[loopback], false) })
         .expect("listens");

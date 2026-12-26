@@ -14,6 +14,7 @@
 //!   files are part of the program, so they stay the same for as long as it runs. Their compressed
 //!   copies are made once for both (`compress.rs`).
 //! - **Agents' documents** that were handed out for a frame (`views.rs`).
+//! - **What each device pressed** (`presses.rs`), so that nothing pressed is done twice.
 
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -27,6 +28,7 @@ use crate::caller::Caller;
 use crate::compress::Copies;
 use crate::events::HookLine;
 use crate::ordered::Ordered;
+use crate::presses::{self, Presses};
 use crate::server::{Hooks, MAX_BODY_BYTES};
 use crate::table::{self, Answer, Command, Refusal};
 use crate::views::Documents;
@@ -45,6 +47,7 @@ pub(crate) struct Desk {
     documents: Documents,
     ordered: OnceLock<Ordered>,
     hooks: Hooks,
+    presses: Arc<Presses>,
 }
 
 /// One of the UI's files, as it was just read.
@@ -57,6 +60,15 @@ pub(crate) struct UiFile {
 
 impl Desk {
     pub(crate) fn new(core: Weak<Core>, assets: Arc<dyn Assets>) -> Self {
+        Self::remembering(core, assets, presses::Limits::default())
+    }
+
+    /// The same, remembering presses as far as `limits` say.
+    pub(crate) fn remembering(
+        core: Weak<Core>,
+        assets: Arc<dyn Assets>,
+        limits: presses::Limits,
+    ) -> Self {
         Self {
             core,
             ui: assets.fingerprint(),
@@ -65,6 +77,7 @@ impl Desk {
             documents: Documents::default(),
             ordered: OnceLock::new(),
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
+            presses: Arc::new(Presses::new(limits)),
         }
     }
 
@@ -82,13 +95,18 @@ impl Desk {
         &self.documents
     }
 
+    /// What each device pressed.
+    pub(crate) const fn presses(&self) -> &Arc<Presses> {
+        &self.presses
+    }
+
     /// Hears every line a task's hook prints from now on.
     pub(crate) fn hook_lines(&self) -> broadcast::Receiver<HookLine> {
         self.hooks.subscribe()
     }
 
-    /// The UI's file at `path`, as a page asks for it: with a leading slash, which alone is the root
-    /// page. None for a path that has no file, or that no file could have.
+    /// The UI's file at `path`, as a page asks for it: with a leading slash, which alone is the
+    /// root page. None for a path that has no file, or that no file could have.
     pub(crate) fn file(&self, path: &str) -> Option<UiFile> {
         let path = path.trim_start_matches('/');
         let path = if path.is_empty() { "index.html" } else { path };
@@ -110,7 +128,7 @@ impl Desk {
     /// refuses a larger one in words before it sends it: a body said to be longer is refused
     /// unread, and the browser may lose that answer. `ui` is the fingerprint of the UI's files,
     /// `null` without one, by which a page still open from before an update knows it is an old
-    /// one.
+    /// one. `run` is the name a press gives of this run, `null` if there is none.
     ///
     /// Where agents' views are is for the way in to add.
     pub(crate) fn listing(&self, caller: Caller) -> Value {
@@ -122,6 +140,7 @@ impl Desk {
             "commands": commands,
             "max_body_bytes": MAX_BODY_BYTES,
             "ui": self.ui(),
+            "run": self.presses.run(),
         })
     }
 

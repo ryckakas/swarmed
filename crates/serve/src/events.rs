@@ -179,8 +179,8 @@ fn encoded(line: &Line) -> Bytes {
 }
 
 impl Following {
-    /// Follows `core` for `caller`, with the lines `hooks` hears, for as long as `still_paired` says
-    /// yes, and until `shell` changes. Must be called on a Tokio runtime.
+    /// Follows `core` for `caller`, with the lines `hooks` hears, for as long as `still_paired`
+    /// says yes, and until `shell` changes. Must be called on a Tokio runtime.
     pub(crate) fn new(
         core: &Arc<Core>,
         hooks: Receiver<HookLine>,

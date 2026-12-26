@@ -1,8 +1,8 @@
 //! The server for browsers: listening, and answering each request by the protocol in `lib.rs`.
 //!
-//! - **What it answers is not its own,** but that of the piece it shares with the phone app's way in
-//!   (`desk.rs`), which also outlives it: it is made anew whenever where it listens changes. Its
-//!   own is what is HTTP's: names, ports, the room for connections, tokens and headers.
+//! - **What it answers is not its own,** but that of the piece it shares with the phone app's way
+//!   in (`desk.rs`), which also outlives it: it is made anew whenever where it listens changes.
+//!   Its own is what is HTTP's: names, ports, the room for connections, tokens and headers.
 //! - **Two ports, both or none.** The UI's, and the next for agents' views and MCP apps
 //!   (`views.rs`), each on every address asked for. One that cannot be had, or a UI port with
 //!   no next, is why the server does not listen at all. Both share the connections' room, the
@@ -31,6 +31,9 @@
 //!   hold back; `GET /api`, a few KB asked for once a link; `POST /api/pair`, whose answer
 //!   holds the token; and the views port. What stays on the Mac was blanked before that
 //!   (`kept.rs`, within `table::run`).
+//! - **A call may name the press it is** (`presses.rs`), in the headers `Swarmed-Press` and
+//!   `Swarmed-Run`, read once the device is known. Its command then runs in a task of its own,
+//!   which neither the browser going nor the server stopping ends; without them it is as ever.
 //! - **Whether shells are served** (`remote_shell`) is one value the look in `lib.rs` sets on
 //!   the server listening ([`Listening::shells_served`]), at its start and at every look after,
 //!   through a `watch`: `GET /api` lists `table.rs`'s `SHELL` only while it is on, a call of one
@@ -65,8 +68,9 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use swarmed_core::Core;
+use swarmed_protocol::{PRESS_HEADER, PRESS_PATH, Press, RUN_HEADER};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
@@ -77,6 +81,8 @@ use crate::desk::{self, Desk};
 use crate::events::{self, Following, HookLine};
 use crate::guard;
 use crate::pair;
+use crate::presses::{self, Outcome};
+use crate::table::{Answer, Command, Refusal};
 use crate::views::{ViewsPort, views_addresses};
 use crate::watched::{self, Called, Panes, Watched};
 
@@ -272,9 +278,10 @@ impl Listening {
     }
 
     /// Stops listening and ends every connection, returning once the addresses are free. What
-    /// the devices showed is hidden, as no device is served any more.
+    /// the devices showed is hidden, as no device is served any more: nor is what a press still
+    /// running shows once it has, since shells are no longer served by then.
     pub(crate) async fn stop(self) {
-        self.hidden_all();
+        self.shells_served(false);
         self.accepting.abort();
         // Aborted, as asked: what matters is that it has gone.
         self.accepting.await.ok();
@@ -402,7 +409,7 @@ type Unread = Option<Incoming>;
 
 impl Server {
     /// The answer to `request`, with the headers every answer has.
-    pub(crate) async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
+    pub(crate) async fn answer(self: &Arc<Self>, request: Request<Incoming>) -> Response<Body> {
         let (asked, body) = request.into_parts();
         let mut unread = Some(body);
         let mut response = match guard::refused(&asked.uri, &asked.headers, &self.hosts) {
@@ -418,7 +425,7 @@ impl Server {
         response
     }
 
-    async fn routed(&self, asked: &Parts, unread: &mut Unread) -> Response<Body> {
+    async fn routed(self: &Arc<Self>, asked: &Parts, unread: &mut Unread) -> Response<Body> {
         if !of_api(asked.uri.path()) {
             return self.file(asked).await;
         }
@@ -459,7 +466,12 @@ impl Server {
     }
 
     /// What `/api` and the paths under it answer.
-    async fn api(&self, core: Arc<Core>, asked: &Parts, unread: &mut Unread) -> Response<Body> {
+    async fn api(
+        self: &Arc<Self>,
+        core: Arc<Core>,
+        asked: &Parts,
+        unread: &mut Unread,
+    ) -> Response<Body> {
         let path = asked.uri.path();
         if path == "/api/pair" {
             return pairing(core, &asked.method, unread).await;
@@ -483,9 +495,14 @@ impl Server {
                 let open = self.watched.opened(self.desk.core(), device);
                 events::stream(self.followed(&core, paired), open)
             }
+            (&Method::POST, PRESS_PATH) => {
+                let answer = self.came_of(caller, &asked.headers).await;
+                compressed(answer, &asked.headers, compress::gzipped).await
+            }
             (&Method::POST, path) => match path.strip_prefix("/api/call/") {
                 Some(command) => {
-                    let answer = self.call(core, command, caller, unread).await;
+                    let call = self.call(core, command, caller, &asked.headers, unread);
+                    let answer = answered(call.await.unwrap_or_else(Outcome::from));
                     compressed(answer, &asked.headers, compress::gzipped).await
                 }
                 None => refusal(StatusCode::NOT_FOUND, "Nothing is here."),
@@ -545,37 +562,73 @@ impl Server {
         }
     }
 
-    /// Runs `command` with the request's arguments, for `caller`.
+    /// Runs `command` with the request's arguments, for `caller`; only once if `headers` name the
+    /// press it is. An error is why it was not to be run at all, which uses up no press.
     async fn call(
-        &self,
+        self: &Arc<Self>,
         core: Arc<Core>,
         command: &str,
         caller: Caller,
+        headers: &HeaderMap,
         unread: &mut Unread,
-    ) -> Response<Body> {
-        let served = match desk::served(command, caller) {
-            Ok(served) => served,
-            Err(refused) => return refusal(refused.status, &refused.message),
+    ) -> Result<Outcome, Refusal> {
+        let command = desk::served(command, caller)?;
+        let press = press_named(headers)?;
+        let body = read(unread, MAX_BODY_BYTES).await;
+        let body = body.map_err(|TooLarge| too_large(MAX_BODY_BYTES))?;
+        let arguments = desk::arguments(&body)?;
+        let work = Arc::clone(self).run(core, command, caller, arguments);
+        let Some(press) = press else {
+            return Ok(work.await.into());
         };
-        let Ok(bytes) = read(unread, MAX_BODY_BYTES).await else {
-            return too_large(MAX_BODY_BYTES);
-        };
-        let arguments = match desk::arguments(&bytes) {
-            Ok(arguments) => arguments,
-            Err(refused) => return refusal(refused.status, &refused.message),
-        };
+        let presses = self.desk.presses();
+        Ok(presses
+            .once(caller, &press, (command.name, &body), work)
+            .await)
+    }
+
+    /// Runs `command` for `caller`, keeping count of the panes it shows or hides.
+    async fn run(
+        self: Arc<Self>,
+        core: Arc<Core>,
+        command: &'static Command,
+        caller: Caller,
+        arguments: Value,
+    ) -> Answer {
         let device = caller.device();
-        let pane = watched::called(command, &arguments);
+        let pane = watched::called(command.name, &arguments);
         let before = pane.is_some_and(|called| self.pane_asked(device, called));
-        let answer = self.desk.run(core, served, caller, arguments).await;
+        let answer = self.desk.run(core, command, caller, arguments).await;
         if let Some(shown) = pane.filter(|called| called.shows) {
             self.shown(device, shown, before, answer.is_ok());
         }
-        match answer {
-            Ok(result) => json_answer(StatusCode::OK, &result),
-            Err(refused) => refusal(refused.status, &refused.message),
+        answer
+    }
+
+    /// What came of the press `headers` name, of `caller`'s.
+    async fn came_of(&self, caller: Caller, headers: &HeaderMap) -> Response<Body> {
+        let named = press_named(headers).and_then(|press| press.ok_or_else(presses::unreadable));
+        match named {
+            Ok(press) => {
+                let came = self.desk.presses().came_of(caller, &press).await;
+                json_answer(StatusCode::OK, &came)
+            }
+            Err(refused) => answered(refused.into()),
         }
     }
+}
+
+/// The press `headers` name, or none if they name none. One named wrongly is refused rather than
+/// taken for none: whoever sent it counts on being able to ask after it.
+fn press_named(headers: &HeaderMap) -> Result<Option<Press>, Refusal> {
+    if !headers.contains_key(PRESS_HEADER) && !headers.contains_key(RUN_HEADER) {
+        return Ok(None);
+    }
+    let said = |name: &str| guard::only(headers, name).map(str::to_owned);
+    let press = said(PRESS_HEADER).zip(said(RUN_HEADER));
+    let press = press.map(|(key, run)| Press { key, run });
+    let press = press.filter(Press::key_fits);
+    press.map(Some).ok_or_else(presses::unreadable)
 }
 
 /// Whether `path` is the API's, `/api` or under it, rather than one of the UI's files.
@@ -591,7 +644,7 @@ async fn pairing(core: Arc<Core>, method: &Method, unread: &mut Unread) -> Respo
     }
     match tokio::time::timeout(BODY_TIMEOUT, read(unread, MAX_PAIR_BYTES)).await {
         Ok(Ok(pairing)) => pair::redeem(core, pairing).await,
-        Ok(Err(TooLarge)) => too_large(MAX_PAIR_BYTES),
+        Ok(Err(TooLarge)) => answered(too_large(MAX_PAIR_BYTES).into()),
         Err(_) => refusal(
             StatusCode::REQUEST_TIMEOUT,
             "The pairing took too long to come.",
@@ -651,14 +704,16 @@ async fn read(unread: &mut Unread, limit: usize) -> Result<Bytes, TooLarge> {
 }
 
 /// `413`: the body is more than `limit` bytes.
-fn too_large(limit: usize) -> Response<Body> {
+fn too_large(limit: usize) -> Refusal {
     let size = if limit >= 1024 * 1024 {
         format!("{} MB", limit / (1024 * 1024))
     } else {
         format!("{} KB", limit / 1024)
     };
-    let said = format!("That is more than this server takes at once: {size}.");
-    refusal(StatusCode::PAYLOAD_TOO_LARGE, &said)
+    Refusal {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        message: format!("That is more than this server takes at once: {size}."),
+    }
 }
 
 /// Reads what is left of a body nothing took, dropping each part as it comes, unless it says
@@ -762,9 +817,13 @@ pub(crate) fn whole(bytes: impl Into<Bytes>) -> Body {
 
 /// An answer of `value` as JSON.
 pub(crate) fn json_answer(status: StatusCode, value: &impl Serialize) -> Response<Body> {
-    let bytes = serde_json::to_vec(value).unwrap_or_else(|_| b"null".to_vec());
-    let mut response = Response::new(whole(bytes));
-    *response.status_mut() = status;
+    answered(Outcome::of(status, value))
+}
+
+/// The answer that brings `outcome`.
+fn answered(outcome: Outcome) -> Response<Body> {
+    let mut response = Response::new(whole(outcome.body));
+    *response.status_mut() = outcome.status;
     let json = HeaderValue::from_static("application/json");
     response.headers_mut().insert(CONTENT_TYPE, json);
     response

@@ -95,7 +95,8 @@ impl<'a> Asked<'a> {
         head
     }
 
-    fn sent(&self, address: SocketAddr) -> TcpStream {
+    /// Sends the request and leaves its answer unread.
+    pub(super) fn sent(&self, address: SocketAddr) -> TcpStream {
         let mut stream = TcpStream::connect(address).expect("connects");
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))
