@@ -4,6 +4,7 @@
 
 mod asking;
 mod kept;
+mod names;
 mod pairing;
 mod served;
 
@@ -23,8 +24,10 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_stream::StreamExt;
 
+use self::names::Book;
 use crate::call::Limits;
 use crate::earlier::Earlier;
+use crate::names::LooksUp;
 use crate::{BadHost, Ended, Host, Link, Phone, PhoneKey, ReachError, Side, Unreached};
 
 /// The version the app says it has.
@@ -601,13 +604,35 @@ async fn a_call_that_is_dropped_halfway_leaves_the_way_free() {
     assert_eq!(closed_with(seen.ending).await, CloseCode::Done.number());
 }
 
+/// An endpoint as the phone opens it, for `relay`.
+async fn phones_endpoint(relay: &RelayUrl, looks_up: &LooksUp) -> Endpoint {
+    let relays = std::slice::from_ref(relay);
+    let opened = crate::endpoint::open(&PhoneKey::generate(), relays, looks_up).await;
+    opened.expect("an endpoint on loopback")
+}
+
+#[tokio::test]
+async fn the_app_is_asked_for_the_names_of_the_relays_and_for_no_other() {
+    let relay = relay().await;
+    let port = relay.url.port().expect("a port of its own");
+    let named = format!("https://relay.test:{port}").parse();
+    let book = Book::with(&[Ipv4Addr::LOCALHOST.into()]);
+    let endpoint = phones_endpoint(&named.expect("a relay by its name"), &book.looks_up()).await;
+    let online = timeout(PATIENCE, endpoint.online()).await;
+    assert!(online.is_ok(), "the phone is on the relay the app found");
+    endpoint.close().await;
+    let asked = book.asked();
+    assert!(!asked.is_empty(), "the app was asked");
+    for (name, _) in asked {
+        assert_eq!(name, "relay.test");
+    }
+}
+
 /// Every one of these is on in an endpoint of iroh's own making, or would be with its `N0` preset.
 #[tokio::test]
 async fn the_endpoint_looks_nobody_up_and_binds_where_it_is_told() {
     let relay = relay().await;
-    let endpoint = crate::endpoint::open(&PhoneKey::generate(), std::slice::from_ref(&relay.url))
-        .await
-        .expect("an endpoint on loopback");
+    let endpoint = phones_endpoint(&relay.url, &LooksUp::Iroh).await;
     let lookups = endpoint.address_lookup().expect("an open endpoint");
     assert!(lookups.is_empty(), "n0's DNS is never asked nor told");
     let bound = endpoint.bound_sockets();

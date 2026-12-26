@@ -13,7 +13,10 @@ use super::{
     host_on, machine, phone, reaches, relay, takes, welcome, welcomes,
 };
 use crate::call::Limits;
-use crate::{Answer, AskError, CameOf, Host, Kept, Phone, ReachError, Request, Side, Standing};
+use crate::{
+    Answer, AskError, CameOf, Code, Events, Host, Kept, Pairing, Phone, Press, ReachError, Request,
+    Side, Standing,
+};
 
 /// So long that nothing here waits for it: what happens all the same, the app had tried.
 const NEVER: Duration = Duration::from_secs(3600);
@@ -509,4 +512,30 @@ async fn whatever_else_the_app_asks_of_the_phone_stops_it() {
     world.is_left_alone().await;
     assert_eq!(link.has_ended(), None);
     assert_eq!(seen.connection.close_reason(), None);
+}
+
+/// The app waits for each of these on any thread of its own, and lets go of it on another.
+#[test]
+fn whatever_the_app_waits_for_may_go_from_thread_to_thread() {
+    fn goes<F: Future + Send + 'static>(_calls: impl FnOnce(Whole) -> F) {}
+    goes(async |app: Whole| drop(app.phone.pair(&app.code, "").await));
+    goes(async |app: Whole| app.phone.close().await);
+    goes(async |app: Whole| app.pairing.answered().await);
+    goes(async |app: Whole| app.kept.ask(&app.request).await);
+    goes(async |app: Whole| app.kept.events().await);
+    goes(async |app: Whole| app.kept.came_of(&app.press).await);
+    goes(async |app: Whole| app.kept.standing_after(&app.standing).await);
+    goes(async |mut app: Whole| app.events.next().await);
+}
+
+/// All an app may hold, as it takes it along into a call.
+struct Whole {
+    phone: Phone,
+    code: Code,
+    pairing: Pairing,
+    kept: Kept,
+    request: Request,
+    press: Press,
+    standing: Standing,
+    events: Events,
 }

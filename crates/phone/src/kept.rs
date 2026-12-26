@@ -18,6 +18,7 @@
 use std::fmt;
 use std::pin::pin;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use swarmed_protocol::{CameOf, Press, Welcome};
@@ -58,6 +59,8 @@ pub enum Standing {
     Over(ReachError),
     /// The app itself has ended it.
     Stopped,
+    /// A mistake in here has ended it. The app may keep one again.
+    Broke,
 }
 
 /// The same as [`Standing`], with the link.
@@ -67,6 +70,7 @@ enum State {
     Up(Arc<Link>),
     Over(ReachError),
     Stopped,
+    Broke,
 }
 
 /// What goes on beside the app.
@@ -78,6 +82,25 @@ struct Keeping {
     state: watch::Sender<State>,
     /// That the app wants a try now.
     wanted: Notify,
+}
+
+/// What the task that keeps the link holds.
+///
+/// If that ended without a word, as by a panic, the app would see the link stand as it did for
+/// ever, and wait for it.
+struct Keeps(Arc<Keeping>);
+
+impl Drop for Keeps {
+    fn drop(&mut self) {
+        // A panic drops the task as it passes through. One that was ended is dropped by the
+        // runtime, on a thread where nothing panics.
+        let end = if thread::panicking() {
+            State::Broke
+        } else {
+            State::Stopped
+        };
+        self.0.state.send_if_modified(|state| state.ends(end));
+    }
 }
 
 impl Phone {
@@ -94,8 +117,8 @@ impl Phone {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
         });
-        let keeps = Arc::clone(&keeping);
-        let task = tokio::spawn(async move { keeps.keep().await });
+        let keeps = Keeps(Arc::clone(&keeping));
+        let task = tokio::spawn(async move { keeps.0.keep().await });
         Kept {
             keeping,
             task: task.abort_handle(),
@@ -130,8 +153,9 @@ impl Kept {
     /// and names a press, this finds out what came of that, for up to a minute: the answer is then
     /// the press's own, [`AskError::NotDone`] or [`AskError::AnswerGone`], each of which is certain.
     pub async fn ask(&self, request: &Request) -> Result<Answer, AskError> {
+        let on = |link: Arc<Link>| async move { link.ask(request).await };
         if request.only_reads() {
-            return self.reads(async |link| link.ask(request).await).await;
+            return self.reads(on).await;
         }
         let link = self.keeping.state.borrow().link()?;
         match (link.ask(request).await, request.press()) {
@@ -154,13 +178,15 @@ impl Kept {
     /// Asks what came of `press`, as [`Link::came_of`] does, however long ago it was. Since that
     /// starts nothing, it waits for a link and is asked once more, as what only reads.
     pub async fn came_of(&self, press: &Press) -> Result<CameOf, AskError> {
-        self.reads(async |link| link.came_of(press).await).await
+        self.reads(|link| async move { link.came_of(press).await })
+            .await
     }
 
     /// Ends the link and keeps none up any more.
     pub fn end(&self) {
         self.task.abort();
-        self.keeping.state.send_if_modified(State::stops);
+        let state = &self.keeping.state;
+        state.send_if_modified(|state| state.ends(State::Stopped));
     }
 
     fn limits(&self) -> &crate::call::Limits {
@@ -168,19 +194,22 @@ impl Kept {
     }
 
     /// What `ask` comes to, on the link after this one too if this one is lost under it.
-    async fn reads<T>(
-        &self,
-        ask: impl AsyncFn(&Link) -> Result<T, AskError>,
-    ) -> Result<T, AskError> {
+    ///
+    /// It gets the link itself, since of a borrow the compiler cannot tell that the whole stays
+    /// [`Send`], as a call of the app has to be.
+    async fn reads<T, F>(&self, ask: impl Fn(Arc<Link>) -> F) -> Result<T, AskError>
+    where
+        F: Future<Output = Result<T, AskError>>,
+    {
         let link = self.keeping.link(self.limits().link).await?;
-        let answer = ask(&link).await;
+        let answer = ask(Arc::clone(&link)).await;
         let unanswered = matches!(answer, Err(AskError::NotSent | AskError::NoAnswer));
         if !unanswered || link.has_ended().is_none() {
             return answer;
         }
         drop(link);
         let next = self.keeping.link(self.limits().link).await?;
-        ask(&next).await
+        ask(next).await
     }
 
     /// The answer `press` got, asked for on one link after the other until a host says.
@@ -245,28 +274,30 @@ impl State {
             Self::Up(link) => Standing::Up(link.welcome().clone()),
             Self::Over(why) => Standing::Over(why.clone()),
             Self::Stopped => Standing::Stopped,
+            Self::Broke => Standing::Broke,
         }
     }
 
-    /// Becomes `next`, unless it was stopped, and says whether it did.
+    /// Becomes `next`, unless it has ended, and says whether it did.
     fn becomes(&mut self, next: Self) -> bool {
-        let goes_on = !matches!(self, Self::Stopped);
+        let goes_on = !matches!(self, Self::Stopped | Self::Broke);
         if goes_on {
             *self = next;
         }
         goes_on
     }
 
-    /// Ends what goes on, and says whether that changed anything: what is over stays so.
-    fn stops(&mut self) -> bool {
+    /// Ends what goes on, which then stands as `end`, and says whether that changed anything: what
+    /// is over stays as it is.
+    fn ends(&mut self, end: Self) -> bool {
         if let Self::Up(link) = self {
             link.end();
         }
-        let stops = matches!(self, Self::Reaching(_) | Self::Up(_));
-        if stops {
-            *self = Self::Stopped;
+        let ends = matches!(self, Self::Reaching(_) | Self::Up(_));
+        if ends {
+            *self = end;
         }
-        stops
+        ends
     }
 
     /// The link to ask over, or what a request hears for which there is none.
@@ -274,7 +305,9 @@ impl State {
         match self {
             Self::Up(link) => Ok(Arc::clone(link)),
             Self::Over(ReachError::NotPaired) => Err(AskError::NotPaired),
-            Self::Reaching(_) | Self::Over(_) | Self::Stopped => Err(AskError::NotSent),
+            Self::Reaching(_) | Self::Over(_) | Self::Stopped | Self::Broke => {
+                Err(AskError::NotSent)
+            }
         }
     }
 
@@ -284,7 +317,7 @@ impl State {
             Self::Reaching(_) => true,
             // It ended a moment ago, which is not told yet.
             Self::Up(link) => link.has_ended().is_some(),
-            Self::Over(_) | Self::Stopped => false,
+            Self::Over(_) | Self::Stopped | Self::Broke => false,
         }
     }
 }
@@ -417,11 +450,36 @@ mod tests {
     use std::time::Duration;
 
     use tokio::sync::{Notify, watch};
+    use tokio::time::timeout;
 
-    use super::{Keeping, State};
+    use super::{Keeping, Keeps, Kept, Standing, State};
+    use crate::asking::AskError;
     use crate::call::{Caller, Limits};
     use crate::host::Host;
     use crate::key::PhoneKey;
+    use crate::names::LooksUp;
+    use crate::phone::Phone;
+    use crate::request::Request;
+
+    /// Longer than anything here takes, and shorter than a request waits for a link.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    fn host() -> Host {
+        let relays = ["https://127.0.0.1:4433".to_string()];
+        Host::new(&PhoneKey::generate().public(), &relays).expect("a host")
+    }
+
+    fn keeping(limits: Limits) -> Keeping {
+        let (key, limits) = (PhoneKey::generate(), Arc::new(limits));
+        let caller = Caller::new(key, "a test".into(), LooksUp::Iroh, limits);
+        Keeping {
+            host: host(),
+            caller: Arc::new(caller),
+            turn: 0,
+            state: watch::Sender::new(State::Reaching(None)),
+            wanted: Notify::new(),
+        }
+    }
 
     #[tokio::test]
     async fn each_pause_is_twice_the_last_up_to_the_longest_until_the_app_wants_a_try() {
@@ -431,15 +489,7 @@ mod tests {
             longest_pause: of(5),
             ..Limits::default()
         };
-        let key = PhoneKey::generate();
-        let relays = ["https://127.0.0.1:4433".to_string()];
-        let keeping = Keeping {
-            host: Host::new(&key.public(), &relays).expect("a host"),
-            caller: Arc::new(Caller::new(key, "a test".into(), Arc::new(limits))),
-            turn: 0,
-            state: watch::Sender::new(State::Reaching(None)),
-            wanted: Notify::new(),
-        };
+        let keeping = keeping(limits);
         assert_eq!(keeping.waits(of(1)).await, of(2));
         assert_eq!(keeping.waits(of(2)).await, of(4));
         assert_eq!(keeping.waits(of(4)).await, of(5));
@@ -447,5 +497,41 @@ mod tests {
 
         keeping.wanted.notify_one();
         assert_eq!(keeping.waits(Duration::from_secs(3600)).await, of(1));
+    }
+
+    /// The task alone, without [`Kept::end`], which would say so itself.
+    #[tokio::test]
+    async fn a_link_whose_task_was_ended_has_stopped() {
+        let kept = Phone::new(PhoneKey::generate(), "a test").keep(&host());
+        let before = kept.standing();
+        assert_eq!(before, Standing::Reaching(None));
+        kept.task.abort();
+        let after = timeout(PATIENCE, kept.standing_after(&before)).await;
+        assert_eq!(after, Ok(Standing::Stopped));
+    }
+
+    async fn breaks(keeps: Keeps) {
+        keeps.0.wanted.notified().await;
+        panic!("a mistake in here");
+    }
+
+    #[tokio::test]
+    async fn a_link_whose_task_panics_broke_and_stays_so() {
+        let keeping = Arc::new(keeping(Limits::default()));
+        let keeps = Keeps(Arc::clone(&keeping));
+        let task = tokio::spawn(breaks(keeps));
+        let kept = Kept {
+            keeping,
+            task: task.abort_handle(),
+        };
+        let before = kept.standing();
+        kept.try_now();
+        let after = timeout(PATIENCE, kept.standing_after(&before)).await;
+        assert_eq!(after, Ok(Standing::Broke));
+
+        let asked = timeout(PATIENCE, kept.ask(&Request::listing())).await;
+        assert_eq!(asked, Ok(Err(AskError::NotSent)));
+        kept.end();
+        assert_eq!(kept.standing(), Standing::Broke);
     }
 }

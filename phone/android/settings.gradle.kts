@@ -42,4 +42,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "swarmed-phone"
 
-include(":app")
+include(":app", ":rust", ":rust-api", ":rust-generated")

@@ -39,29 +39,56 @@ build warns of:
 
 ### The phone app
 
-The Android app in `phone/android/` needs JDK 21 and the Android SDK, with platform 37.2 and
-build-tools 36.0.0. The SDK is found where Android Studio puts it; for one in another place, set
-`ANDROID_HOME`, or name it in `phone/android/local.properties` as Android Studio does. Nothing else
-is needed: no Rust, and no `pnpm install`.
+The Android app in `phone/android/` has a part in Rust, which its build compiles too. It needs:
 
-A build never downloads a missing part of the SDK: it fails and names it. So install both once
-(`sdkmanager` is in the SDK's `cmdline-tools/latest/bin`):
+- **JDK 21.**
+- **The Android SDK**, with platform 37.2, build-tools 36.0.0 and the NDK 30.0.16248370, which links
+  the Rust part. The SDK is found where Android Studio puts it; for one in another place, set
+  `ANDROID_HOME`, or name it in `phone/android/local.properties` as Android Studio does.
+- **Rust from rustup**, as for the rest, with the targets of the two kinds of processor the app runs
+  on: a phone's, and that of an emulator on a PC.
+
+It needs no `pnpm install`.
+
+A build never downloads a missing part of the SDK: it fails and names it. So install all of it once
+(`sdkmanager` is in the SDK's `cmdline-tools/latest/bin`). The NDK is a download of 1 GB and takes
+3 GB on the disk.
 
 ```sh
-sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+sdkmanager "platforms;android-37.2" "build-tools;36.0.0" "ndk;30.0.16248370"
+rustup target add aarch64-linux-android x86_64-linux-android    # inside the repository
 ```
+
+**A new version of Rust needs its targets again**, since each version has its own. After
+`rust-toolchain.toml` moved, run the second line once more. Until then the build fails, and says
+that the target may not be installed.
+
+**Where the build looks for cargo:** on the `PATH`, then in `$CARGO_HOME/bin` and `~/.cargo/bin`,
+then where Homebrew puts rustup. So it finds one from Android Studio as well, which knows nothing of
+a shell's `PATH`. For a cargo in another place, name its folder in `phone/android/local.properties`,
+and only that one is taken:
+
+```properties
+cargo.dir=/path/to/the/folder
+```
+
+The commands:
 
 ```sh
 pnpm phone:build                # a test build, as an APK
 pnpm phone:check                # everything that is checked: see Checks
 pnpm phone:format               # formats the Kotlin code and the build scripts
 pnpm phone:checksums            # after a dependency changed: its checksums, written anew
+pnpm phone:device-test '<serial>'   # the tests that need a device, on this one: see below
 pnpm phone:install              # the real app, signed, onto a phone: only the maintainer runs it
 ```
 
-All five go through `phone/gradle.sh`, which also runs any other Gradle task:
+All six go through `phone/gradle.sh`, which also runs any other Gradle task:
 `phone/gradle.sh <arguments>`. What a test build is, is in [The phone app](phone.md#words), and
 when to renew the checksums in [Lints, dependencies and CI](lints-and-ci.md#gradle).
+
+A test build has the Rust part as cargo's `dev` profile builds it. With
+`pnpm phone:build -PrustProfile=release` it has it as the real app does.
 
 To put the test build on a phone or an emulator, take its serial from the list and name it, since
 more than one can be connected (`adb` is in the SDK's `platform-tools`):
@@ -73,10 +100,48 @@ adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.a
 
 `-r` installs over the build that is there and keeps its data.
 
-**The real app** is built, signed with the maintainer's key and installed by one command, over the
-one that is there, which keeps its pairings. It runs on a Mac, and says what is missing before it
-builds. [RELEASING.md](../../RELEASING.md#the-phone-apps-signing-key) says how the key is made and
-kept, and what to answer when macOS asks for its password.
+**The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
+none needs a host:
+
+- the Rust part loads, and the screen shows its version;
+- a panic in it breaks one call and not the app, and a cancelled call ends in it;
+- a link to a host that is not there is tried again until it is ended;
+- Android lets the app look up a name, and says when there is none.
+
+The command builds the test build and its tests, installs both on the device that you name, an
+emulator or a phone, and runs them there:
+
+```sh
+pnpm phone:device-test '<serial>'
+```
+
+It passes only if at least one test ran and all of them passed; one that was left out counts as
+failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
+connected.
+
+This command takes no flags for Gradle. To test the Rust part as the real app has it, run its two
+steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
+
+```sh
+phone/gradle.sh -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest
+phone/device-test.sh '<serial>'
+```
+
+**The native libraries in an APK** are checked by a script, since a build passes with a wrong one:
+
+```sh
+phone/check-apk.sh phone/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+It fails, and names the library, if the APK is not for exactly the two kinds of processor, if the
+Rust part is missing for one of them, or if a library does not load where memory is in pages of
+16 KB, as on newer phones. CI runs it on the APKs it builds, and `pnpm phone:install` before it
+signs one.
+
+**The real app** is built, checked as above, signed with the maintainer's key and installed by one
+command, over the one that is there, which keeps its pairings. It runs on a Mac, and says what is
+missing before it builds. [RELEASING.md](../../RELEASING.md#the-phone-apps-signing-key) says how the
+key is made and kept, and what to answer when macOS asks for its password.
 
 ```sh
 pnpm phone:install              # on the phone, if it is the only device connected
@@ -136,18 +201,21 @@ pnpm build
 pnpm phone:check                # the phone app: ktlint, detekt, Android lint, warnings, JUnit
 pnpm phone:build
 phone/gradle.sh :app:assembleRelease    # unsigned: only that this variant builds too
+phone/check-apk.sh <apk>        # on the APK of each of these two builds
+pnpm phone:device-test '<serial>'
 ```
 
 - **Clippy and the tests run on macOS and on Linux**, so code must compile on both.
-- **The phone app's three** are for a branch that its job in CI runs for:
-  [which one that is](lints-and-ci.md#ci).
+- **The phone app's five** are for a branch that its job in CI runs for:
+  [which one that is](lints-and-ci.md#ci). How the last two are run is under
+  [The phone app](#the-phone-app).
 - **An advisory fails no run.** One is published against crates already locked, so `cargo deny
   check` can report one your change did not bring.
 - **A made-up secret in a test** is marked `gitleaks:allow` on its line; one already in the history
   is listed by its fingerprint in `.gitleaksignore`.
 - **CodeQL** (`codeql.yml`) also scans `main` in every language the repository has, and a pull
   request in the languages whose files it changes. It reads Kotlin only while the phone app is
-  compiled, so that scan builds the app; no other language needs a build.
+  compiled, so that scan compiles the app's Kotlin, without Rust; no other language needs a build.
 
 What the lints ask of the code, and how CI is kept, is in
 [Lints, dependencies and CI](lints-and-ci.md).

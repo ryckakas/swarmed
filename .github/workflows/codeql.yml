@@ -120,13 +120,15 @@ jobs:
       # CodeQL sees only a compiler that really runs, in a process this step started: nothing may
       # come from a cache, and neither Gradle nor Kotlin's compiler may run in a daemon.
       #
-      # It compiles the app's Kotlin and nothing else, and must need no Rust, also once the app
-      # has some: CodeQL reads that by itself, as `rust` above.
+      # It compiles the app's Kotlin and needs no Rust: CodeQL reads that by itself, as `rust` above.
+      # -PwithoutRust fails the build if it asks for cargo all the same. A runner has one, so nobody
+      # would otherwise notice this scan building all of the app's Rust. What it leaves out is in
+      # docs/development/lints-and-ci.md.
       - name: Compile the phone app's Kotlin
         if: matrix.language == 'java-kotlin'
         run: |
           phone/gradle.sh --no-daemon --no-build-cache --no-configuration-cache \
-            -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin
+            -Pkotlin.compiler.execution.strategy=in-process -PwithoutRust :app:compileDebugKotlin
 
       # The category is the one GitHub's default setup used, so its alerts carry over.
       - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4

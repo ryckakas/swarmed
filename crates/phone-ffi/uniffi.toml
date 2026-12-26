@@ -1,0 +1,9 @@
+# How UniFFI writes the Kotlin code, handed to `crates/phone-bindgen` with `--config`. It is in the
+# form of UniFFI's global file, since without its `cargo-metadata` feature, which would bring a
+# second version of that crate, the generator does not look for a file of a crate's own.
+
+[crates.swarmed_phone_ffi.bindings.kotlin]
+package_name = "dev.kauneckas.swarmed.rust.generated"
+generate_immutable_records = true
+# The oldest Kotlin the code is for, not the one in use: from this one on an enum has `entries`.
+kotlin_target_version = "1.9"

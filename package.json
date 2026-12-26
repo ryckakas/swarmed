@@ -20,6 +20,7 @@
         "phone:check": "phone/gradle.sh check --continue",
         "phone:format": "phone/gradle.sh ktlintFormat",
         "phone:checksums": "phone/renew-checksums.sh",
+        "phone:device-test": "phone/gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest && phone/device-test.sh",
         "phone:install": "phone/install.sh"
     },
     "dependencies": {

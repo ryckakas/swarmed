@@ -25,8 +25,10 @@ pub struct Answer {
 }
 
 impl Answer {
-    /// The answer a press got when it was done, as the host kept it: `answer` is JSON.
-    pub(crate) fn kept(status: u16, answer: &impl fmt::Display) -> Self {
+    /// The answer a press got when it was done, from the two parts of
+    /// [`CameOf::Done`](crate::CameOf::Done): `answer` is JSON.
+    #[must_use]
+    pub fn kept(status: u16, answer: &impl fmt::Display) -> Self {
         Self {
             status,
             headers: BTreeMap::from([("Content-Type".into(), "application/json".into())]),
