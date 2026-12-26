@@ -119,8 +119,13 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 
+    // Seen by the tests on a device alone, for what only Rust's own test calls can show there. All of
+    // it is in the app's APK already.
+    androidTestImplementation(project(":rust"))
+    androidTestImplementation(project(":rust-generated"))
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.coroutines.core)
 }

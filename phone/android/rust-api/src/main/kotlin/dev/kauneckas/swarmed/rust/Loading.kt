@@ -12,7 +12,8 @@ sealed interface Loaded {
 
     /**
      * The library is missing, is for another processor, or was not built together with its Kotlin
-     * code. The app can say so and nothing else: it stays that way until another APK is installed.
+     * code: that stays so until another APK is installed. Or the system gave it no threads, which
+     * another start of the app may mend. The app can say that it did not load, and nothing else.
      */
     class Failed(
         val why: Throwable,

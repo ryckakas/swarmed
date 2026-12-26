@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.DnsResolver
 import android.os.Build
 import android.os.CancellationSignal
+import dev.kauneckas.swarmed.rust.generated.Family
+import dev.kauneckas.swarmed.rust.generated.Lookup
+import dev.kauneckas.swarmed.rust.generated.LookupException
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.net.InetAddress
@@ -12,8 +15,10 @@ import kotlin.coroutines.resume
 /**
  * How Android is asked for the addresses of a name: which of [DnsResolver]'s two types, and what
  * hears the answer. Apart from [AndroidLookup] so that a test can answer in Android's place.
+ *
+ * All in this file that is public is so for the test on a device, which the app's test APK holds.
  */
-internal fun interface Asks {
+fun interface Asks {
     fun ask(
         name: String,
         type: Int,
@@ -30,11 +35,16 @@ internal fun interface Asks {
  *
  * What went wrong is told without the name and without an address, since Rust hears of it.
  */
-internal class AndroidLookup(
+class AndroidLookup(
     private val android: Asks,
-) {
+) : Lookup {
+    override suspend fun addresses(
+        name: String,
+        family: Family,
+    ): List<ByteArray> = found(name, family.type()) ?: throw LookupException.NotFound()
+
     /** The addresses of [name] of one [type], or null if there are none to be had. */
-    suspend fun addresses(
+    private suspend fun found(
         name: String,
         type: Int,
     ): List<ByteArray>? =
@@ -46,6 +56,12 @@ internal class AndroidLookup(
                 .onFailure { waiting.goOn(null) }
         }
 }
+
+private fun Family.type(): Int =
+    when (this) {
+        Family.V4 -> DnsResolver.TYPE_A
+        Family.V6 -> DnsResolver.TYPE_AAAA
+    }
 
 /** Hands what Android answers to the coroutine that waits for it. */
 private class Hears(
@@ -67,9 +83,9 @@ private fun <T> CancellableContinuation<T>.goOn(value: T) {
     if (isActive) resume(value)
 }
 
-/** Asks the Android that the app runs on. */
-internal fun asksAndroid(context: Context): Asks {
-    val resolver = resolver(context)
+/** Asks the Android that the app runs on, which has nothing to do with it before the first name. */
+fun asksAndroid(context: Context): Asks {
+    val resolver by lazy { resolver(context) }
     return Asks { name, type, cancelled, answer ->
         val defaultNetwork = null
         val flags = DnsResolver.FLAG_EMPTY

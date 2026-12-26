@@ -45,7 +45,8 @@ sealed interface Pair {
  * A pairing that waits for the yes of the host's user, while both sides show the same number.
  *
  * It waits and calls again by itself, also while nobody asks for its answer, until it has one or
- * [end] is called. Whatever else the app has the same [Phone] do ends it too.
+ * [end] is called. Whatever else the app has the same [Phone] do ends it too. The app holds on to it:
+ * one that nobody has any more ends as well, some time later.
  */
 interface Pairing {
     /** The number to show. The user says yes on the host only if it shows the same. */
@@ -114,6 +115,9 @@ sealed interface PairFailed :
     /** The host cannot say now. The same code may be tried again, and finds out as above. */
     data object TryAgain : PairFailed
 
-    /** The app itself ended it: it called again with the same [Phone], or closed it. */
+    /**
+     * The app itself ended it, by [Pairing.end], or by whatever else it had the same [Phone] do. If
+     * the user said yes meanwhile, [Phone.pair] with the same code finds out.
+     */
     data object Stopped : PairFailed
 }

@@ -21,12 +21,17 @@ interface Phone {
     /** Keeps a link to [host] up from now on. */
     fun keep(host: Host): Kept
 
-    /** Ends the connection and gives back what it used. The phone can pair and keep again after. */
+    /**
+     * Ends the connection for good, and waits until the host has heard of it or a moment is over.
+     * From then on [pair] gives [PairFailed.Stopped], and what [keep] gives is [Standing.Stopped]:
+     * only another [Phone] pairs and keeps again.
+     */
     suspend fun close()
 }
 
 /**
- * A link to a host that is kept up by itself, until [end].
+ * A link to a host that is kept up by itself, until [end] or until the same [Phone] is asked for
+ * something else. The app holds on to it: a link that nobody has any more ends too, some time later.
  *
  * What is asked after that still gets its answer: [AskFailed.NotSent], and [Standing.Stopped].
  */
@@ -48,7 +53,8 @@ interface Kept {
 
     /**
      * What happens on the host, from when it is collected until the link is lost. The app then
-     * collects anew and has the page read everything again.
+     * collects anew and has the page read everything again. It waits up to half a minute for a link
+     * to begin with.
      *
      * A host has one such stream for each phone: a second one ends the first.
      */

@@ -1,0 +1,37 @@
+package dev.kauneckas.swarmed.rust.library
+
+import android.util.Log
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.generated.InternalException
+
+/**
+ * Does [work], or has [broke] say that it broke, with the name of the [call] as the place.
+ *
+ * Rust catches its own bugs and tells where they were. What still comes as an [InternalException] is
+ * a bug at the border, and its text may hold an address. So the exception ends here: nobody shows,
+ * logs or passes on any of it.
+ */
+internal inline fun <T> orBroke(
+    call: String,
+    broke: (Broke) -> T,
+    work: () -> T,
+): T =
+    try {
+        work()
+    } catch (_: InternalException) {
+        broke(Broke(call))
+    }
+
+/** For a call that gives what the app cannot go on without, and has no case for having broken. */
+internal inline fun <T> orThrow(
+    call: String,
+    work: () -> T,
+): T = orBroke(call, { error("Rust broke at ${it.place}") }, work)
+
+/** For a call that gives nothing: the app goes on as if it had been done. */
+internal inline fun orLog(
+    call: String,
+    work: () -> Unit,
+) {
+    orBroke(call, { Log.e("Swarmed", "Rust broke at ${it.place}") }, work)
+}

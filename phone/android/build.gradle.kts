@@ -169,8 +169,11 @@ val kotlinFiles =
 fun JavaExec.runKtlint(vararg options: String) {
     classpath = ktlint
     mainClass = "com.pinterest.ktlint.Main"
-    args(*options, "--relative", "**/*.kt", "**/*.kts")
-    args(notOurs.map { "!$it" })
+    args(*options, "--relative")
+    // Each file by its name. By a pattern ktlint would look for them itself, in the build folders
+    // too, and break off when another task deletes a file there at that moment.
+    val files: FileCollection = kotlinFiles
+    argumentProviders.add(CommandLineArgumentProvider { files.map(File::getPath) })
 }
 
 val ktlintCheck =
