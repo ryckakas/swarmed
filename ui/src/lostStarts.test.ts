@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Api, LINK_UP, type LinkStanding } from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Project, Session, Task } from "./api/types";
-import { type Press, startLost, startsAnew, wordsLeave } from "./lostStarts";
+import { CHATS } from "./chats";
+import { type Press, startLost, startsAnew, WRITTEN_WITHIN, wordsLeave } from "./lostStarts";
 import { type NewPlace, NO_CHOICES, placeKey } from "./phoneNew";
 import { NO_DRAFT } from "./sending";
 import { useStore } from "./store";
@@ -18,6 +19,7 @@ if (!(shop && old)) {
 }
 const HOME: NewPlace = { home: shop.name };
 const IN_TASK: NewPlace = { home: shop.name, task: old.id };
+const CHAT: NewPlace = { home: CHATS };
 
 /** What the Mac holds, as it answers once it is asked again. */
 let tree: Project[];
@@ -71,24 +73,26 @@ describe("a start whose answer was lost", () => {
         });
     });
     afterEach(() => {
-        startsAnew(HOME);
-        startsAnew(IN_TASK);
+        for (const place of [HOME, IN_TASK, CHAT]) {
+            startsAnew(place);
+        }
         vi.useRealTimers();
         vi.clearAllMocks();
     });
 
+    /** A task called `name`, asked for `ago`: long enough to be written down unless told otherwise. */
+    const task = (name: string, ago = WRITTEN_WITHIN) => ({ name, at: Date.now() - ago });
+
     /** Loses the answer to a start at `place`, and has the link come back. */
-    async function lose(place: NewPlace, name: string | null) {
-        const press = pressed(place);
-        startLost(api, press, name);
+    async function lose(place: NewPlace, name: string | null, ago?: number) {
+        startLost(api, pressed(place), name === null ? null : task(name, ago));
         expect(said(place)).toEqual({ known: "asked", words: words("Fix it") });
         useStore.setState({ link: LINK_UP });
         await later();
-        return press;
     }
 
     it("is not known to have come to anything while the Mac cannot be reached", async () => {
-        startLost(api, pressed(HOME), "fix-it");
+        startLost(api, pressed(HOME), task("fix-it"));
         await later(60_000);
         expect(said(HOME)?.known).toBe("asked");
         expect(api.overview).not.toHaveBeenCalled();
@@ -113,12 +117,58 @@ describe("a start whose answer was lost", () => {
 
     it("keeps words that were written on since", async () => {
         tree = withTask("fix-it");
-        startLost(api, pressed(HOME), "fix-it");
+        startLost(api, pressed(HOME), task("fix-it"));
         store().editNewWords(HOME, words("Fix it all"));
         useStore.setState({ link: LINK_UP });
         await later();
         expect(said(HOME)?.known).toBe("there");
         expect(boxOf(HOME)?.text).toBe("Fix it all");
+    });
+
+    it("is not said to be missing before the Mac had the time to write it down", async () => {
+        await lose(HOME, "fix-it", 10_000);
+        expect(api.overview).toHaveBeenCalledOnce();
+        await later(WRITTEN_WITHIN - 10_000 - 1);
+        // Read again all the while, and never offered.
+        expect(vi.mocked(api.overview).mock.calls.length).toBeGreaterThan(3);
+        expect(said(HOME)?.known).toBe("asked");
+        await later(5000);
+        expect(said(HOME)).toEqual({ known: "missing", words: words("Fix it") });
+        const reads = vi.mocked(api.overview).mock.calls.length;
+        await later(60_000);
+        expect(api.overview).toHaveBeenCalledTimes(reads);
+    });
+
+    it("is known soon after the Mac wrote it down in that time", async () => {
+        await lose(HOME, "fix-it", 0);
+        expect(said(HOME)?.known).toBe("asked");
+        await later(8000);
+        tree = withTask("fix-it");
+        await later(3000);
+        expect(said(HOME)).toMatchObject({ known: "there", session: 901, lost: true });
+        expect(boxOf(HOME)).toBeUndefined();
+    });
+
+    it("costs no more waiting where the link was away for longer than that", async () => {
+        startLost(api, pressed(HOME), task("fix-it", 0));
+        await later(WRITTEN_WITHIN);
+        expect(said(HOME)?.known).toBe("asked");
+        useStore.setState({ link: LINK_UP });
+        await later();
+        expect(api.overview).toHaveBeenCalledOnce();
+        expect(said(HOME)?.known).toBe("missing");
+    });
+
+    it("is given up in that time once its words are gone from the box", async () => {
+        await lose(HOME, "fix-it", 0);
+        store().editNewWords(HOME, NO_DRAFT);
+        await later(3000);
+        expect(said(HOME)).toBeUndefined();
+    });
+
+    it("is said to be missing at once for a chat, which is written down without that work", async () => {
+        await lose(CHAT, "fix-it", 0);
+        expect(said(CHAT)?.known).toBe("missing");
     });
 
     it("may still come where it was not there, and is known as it does", async () => {

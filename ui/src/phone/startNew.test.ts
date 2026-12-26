@@ -4,12 +4,14 @@ import { AnswerLost, LINK_UP, LinkError, type LinkStanding } from "../api/client
 import { sampleProjects } from "../api/mock";
 import type { Session, SessionSetup } from "../api/types";
 import { Covered } from "../components/touch";
-import { startsAnew } from "../lostStarts";
+import { startsAnew, WRITTEN_WITHIN } from "../lostStarts";
+import { expandTokens, forgetTokens, tokenFor } from "../pastes";
 import { type NewPlace, placeKey } from "../phoneNew";
 import { NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
-import { type NewSetup, pressStart, useInFront } from "./startNew";
+import { useInFront } from "./inFront";
+import { type NewSetup, pressStart } from "./startNew";
 
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
@@ -23,7 +25,9 @@ const api = vi.hoisted(() => ({
     sessionNew: vi.fn(),
 }));
 vi.mock("../api", () => ({ api }));
-const handOver = vi.hoisted(() => vi.fn(async () => undefined));
+const handOver = vi.hoisted(() =>
+    vi.fn(async (_id: number, _draft: { text: string }) => undefined),
+);
 vi.mock("../components/handOver", () => ({ handOver }));
 
 const DOWN: LinkStanding = { up: false, kind: "silent", since: 1000, trying: false };
@@ -91,6 +95,7 @@ describe("a press on New's Start", () => {
         forgotten();
         startsAnew(HOME);
         startsAnew(IN_TASK);
+        vi.restoreAllMocks();
         vi.clearAllMocks();
     });
 
@@ -213,12 +218,38 @@ describe("a press on New's Start", () => {
         pressStart(HOME, HOW);
         await settled();
         expect(api.taskStart).toHaveBeenCalledOnce();
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + WRITTEN_WITHIN);
         useStore.setState({ link: LINK_UP });
         await settled();
         expect(store().newStarted[HOME.home]?.known).toBe("missing");
         pressStart(HOME, HOW);
         await settled();
         expect(api.taskStart).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps what was pasted where the box was written on during the start", async () => {
+        const pasted = "a line\n".repeat(20);
+        const token = tokenFor(pasted);
+        for (const place of [HOME, IN_TASK]) {
+            store().editNewWords(place, words(token));
+            pressStart(place, HOW);
+            store().editNewWords(place, words(`${token} and more`));
+            await settled();
+            expect(boxOf(place)).toBe(`${token} and more`);
+            expect(expandTokens(boxOf(place) ?? "")).toContain(pasted);
+        }
+        // The session's message has it too, and forgets no more than its own as it is sent.
+        const sent = handOver.mock.calls[0]?.[1].text ?? "";
+        expect(expandTokens(sent)).toContain(pasted);
+        forgetTokens(sent);
+        expect(expandTokens(token)).toContain(pasted);
+        // Where the words left the box, nothing is kept of them.
+        store().editNewWords(HOME, words(token));
+        pressStart(HOME, HOW);
+        await settled();
+        expect(boxOf(HOME)).toBeUndefined();
+        expect(expandTokens(token)).toBe(token);
     });
 
     it("makes a session in a task and sends its words by its own message box", async () => {

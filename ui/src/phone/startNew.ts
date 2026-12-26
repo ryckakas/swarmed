@@ -1,4 +1,3 @@
-import { useLayoutEffect } from "react";
 import { api } from "../api";
 import { AnswerLost, LinkError, NotSent } from "../api/client";
 import type {
@@ -19,15 +18,17 @@ import {
     taskBase,
     taskStarted,
 } from "../components/startTask";
-import { useCovered } from "../components/touch";
-import { type Press, startLost, startsAnew, wordsLeave } from "../lostStarts";
+import { type Asked, type Press, startLost, startsAnew, wordsLeave } from "../lostStarts";
 import { mentionsAsWords } from "../mentions";
-import { forgetTokens } from "../pastes";
+import { expandTokens, forgetTokens, tokensAgain } from "../pastes";
 import { type NewPlace, placeKey, startHeld, wordsAt } from "../phoneNew";
 import { githubRead, NO_DRAFT } from "../sending";
 import { hookKey, useStore } from "../store";
 import { bringBack } from "../takeBack";
 import { repositoryOf, uniqueTaskName } from "../tree";
+import { isInFront } from "./inFront";
+
+export { useInFront } from "./inFront";
 
 // What a press on New's Start does. It goes on by itself, whatever the phone shows meanwhile: how
 // it stands is in the store (`creating`, `newStarted`), for New to say as it is on screen again.
@@ -44,20 +45,6 @@ export interface NewSetup {
     environment: EnvironmentChoice;
     account: AccountChoice;
     setup: SessionSetup;
-}
-
-/** The place New shows with nothing over it, by `placeKey`; `null` while it is not in front. */
-let inFront: string | null = null;
-
-/** Says that New shows the place `key` for as long as what calls this is drawn uncovered. */
-export function useInFront(key: string) {
-    const covered = useCovered();
-    useLayoutEffect(() => {
-        inFront = covered ? null : key;
-        return () => {
-            inFront = null;
-        };
-    }, [covered, key]);
 }
 
 /**
@@ -81,18 +68,18 @@ export function pressStart(place: NewPlace, how: NewSetup) {
 
 async function started(press: Press, how: NewSetup) {
     const { noteCreating, refresh } = useStore.getState();
-    /** What the task was asked for as, once it was. */
-    let name: string | null = null;
+    /** The task or the chat, once the Mac was asked for it. */
+    let task: Asked | null = null;
     let session: Session;
     try {
         session = await (press.place.task === undefined
             ? taskFor(press, how, (asked) => {
-                  name = asked;
+                  task = asked;
               })
             : sessionFor(press, how));
     } catch (error) {
         if (error instanceof AnswerLost) {
-            startLost(api, press, name);
+            startLost(api, press, task);
         } else {
             reportStartFailed(error);
             await refresh(api);
@@ -103,11 +90,11 @@ async function started(press: Press, how: NewSetup) {
     await isThere(press, session).catch(useStore.getState().report);
 }
 
-/** Starts a task or a chat with the words of `press`, and says by `asked` what it is to be called. */
+/** Starts a task or a chat with the words of `press`, and says by `asked` as what and when. */
 async function taskFor(
     { place, words }: Press,
     how: NewSetup,
-    asked: (name: string) => void,
+    asked: (task: Asked) => void,
 ): Promise<Session> {
     const { home } = place;
     const { newTaskIssues, newTaskPulls, noteCreating, forgetHookLine } = useStore.getState();
@@ -128,7 +115,7 @@ async function taskFor(
     const title = naming?.title ?? null;
     const start = startOf(typed, { name, title, branch, environment, account, setup });
     await sinceThePress(() => githubRead(api, home, start.github));
-    asked(name);
+    asked({ name, at: Date.now() });
     return taskStarted(start);
 }
 
@@ -186,10 +173,13 @@ async function sessionFor({ place }: Press, how: NewSetup): Promise<Session> {
 async function isThere(press: Press, session: Session) {
     const { place, words } = press;
     const inTask = place.task !== undefined;
-    wordsLeave(press);
+    const left = wordsLeave(press);
     if (inTask) {
-        bringBack(session.id, words);
-    } else {
+        // Where they were written on in New, both boxes hold them: each with pastes and quotes of
+        // its own then, as those of the message are forgotten once it is sent.
+        const text = left ? words.text : tokensAgain(expandTokens(words.text));
+        bringBack(session.id, { ...words, text });
+    } else if (left) {
         forgetTokens(words.text);
     }
     const { refresh, open, noteStarted, noteCreating } = useStore.getState();
@@ -204,7 +194,7 @@ async function isThere(press: Press, session: Session) {
         });
     }
     noteCreating(placeKey(place), null);
-    if (inFront === placeKey(place)) {
+    if (isInFront(placeKey(place))) {
         await open(api, session.id);
     } else {
         noteStarted(place, { known: "there", session: session.id, lost: false, unsent: false });

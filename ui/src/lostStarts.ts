@@ -1,5 +1,6 @@
 import type { Api } from "./api/client";
 import type { Project } from "./api/types";
+import { isChats } from "./chats";
 import { READ_AGAIN } from "./linkShown";
 import { draftWithout } from "./lostMessages";
 import { forgetTokens } from "./pastes";
@@ -13,9 +14,18 @@ import { nextTry } from "./tries";
 // Starts from the phone screens' New whose answer never came. The Mac goes on with what it was
 // asked for when the link drops, so the task may be there, on its way, or never asked for at all.
 // The words stay in the box meanwhile. Once the Mac can be reached the tree is read again. Where
-// the start is in it, the words leave the box, unless they were written on. Where it is not, they
-// can be started again, and the tree goes on being watched, as it may still come: setting a task
-// up takes a while. What is known is said by New (`NewStarted`).
+// the start is in it, the words leave the box, unless they were written on. Where it is not, though
+// it had the time to come (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being
+// watched, as it may still come. What is known is said by New (`NewStarted`).
+
+/**
+ * How long after a task was asked for a tree without it says nothing. The core writes a task down
+ * last: before that it fetches from the remote and makes the worktree. Until then the start may be
+ * well under way, and one offered again would make a second task. By the clock, as a phone that
+ * sleeps counts no time by itself, and from when it was asked for, so that a link that was away for
+ * longer costs no more waiting. A chat and a session in a task are written down at once.
+ */
+export const WRITTEN_WITHIN = 30_000;
 
 /** One press on New's Start. */
 export interface Press {
@@ -28,18 +38,25 @@ export interface Press {
     // belongs here: this object is made once a press, and never for a second one.
 }
 
-/** A press whose answer was lost, with the name it asked for; `null` for a session. */
+/** What a press asked the Mac for: a task or a chat. */
+export interface Asked {
+    name: string;
+    /** When that went out, by the clock. */
+    at: number;
+}
+
+/** A press whose answer was lost, with the task it asked for; `null` for a session in one. */
 interface Lost {
     press: Press;
-    name: string | null;
+    asked: Asked | null;
 }
 
 /** The last lost start of each place, by `placeKey`, until it is known or given up. */
 const lostAt = new Map<string, Lost>();
 
-/** Looks for what `press` asked for under `name`, whose answer was lost, and has New say so. */
-export function startLost(api: Api, press: Press, name: string | null) {
-    const lost = { press, name };
+/** Looks for what `press` `asked` for, whose answer was lost, and has New say so. */
+export function startLost(api: Api, press: Press, asked: Asked | null) {
+    const lost = { press, asked };
     lostAt.set(placeKey(press.place), lost);
     useStore.getState().noteStarted(press.place, { known: "asked", words: press.words });
     void lookedFor(api, lost);
@@ -51,27 +68,47 @@ export function startsAnew(place: NewPlace) {
     useStore.getState().noteStarted(place, null);
 }
 
-/** Reads the tree again as soon as that can be done, and settles `lost` by it. */
+/** Reads the tree again as soon as that can be done, and until `lost` is settled by it. */
 async function lookedFor(api: Api, lost: Lost) {
-    let projects: Project[] | null = null;
-    // Read here and not by the store, which does not say whether a read of its own failed.
-    for (let wait = 0; projects === null; wait = READ_AGAIN) {
+    for (let wait = 0; isWaitedFor(lost); wait = READ_AGAIN) {
         await nextTry(wait);
-        projects = await api.overview().catch(() => null);
+        // As the read begins: what is written down while it goes on may not be in it.
+        const inTime = mayBeUnwritten(lost);
+        // Read here and not by the store, which does not say whether a read of its own failed.
+        const projects = await api.overview().catch(() => null);
+        if (
+            projects !== null &&
+            isWaitedFor(lost) &&
+            (await settled(api, lost, projects, inTime))
+        ) {
+            return;
+        }
     }
-    if (!isWaitedFor(lost)) {
-        return;
-    }
+}
+
+/** Whether `lost` can be under way on the Mac with nothing of it written down so far. */
+function mayBeUnwritten({ press, asked }: Lost): boolean {
+    return asked !== null && !isChats(press.place.home) && Date.now() - asked.at < WRITTEN_WITHIN;
+}
+
+/**
+ * Settles `lost` by `projects`, and says whether it is: not while it is not there and may be
+ * `unwritten`, unless its words were taken out of the box, which gives it up.
+ */
+async function settled(api: Api, lost: Lost, projects: Project[], unwritten: boolean) {
     const { place, words } = lost.press;
     const session = startedIn(projects, lost);
     if (session !== undefined) {
         await isThere(api, lost, session);
     } else if (isEmpty(wordsAt(useStore.getState(), place))) {
         startsAnew(place);
+    } else if (unwritten) {
+        return false;
     } else {
         useStore.getState().noteStarted(place, { known: "missing", words });
         watched(api);
     }
+    return true;
 }
 
 function isWaitedFor(lost: Lost): boolean {
@@ -83,15 +120,15 @@ function isWaitedFor(lost: Lost): boolean {
  * stepped on to where that was taken, or a new session of its task that no agent started. `null`
  * for a task with none, and `undefined` where nothing of it is there.
  */
-function startedIn(projects: Project[], { press, name }: Lost): number | null | undefined {
+function startedIn(projects: Project[], { press, asked }: Lost): number | null | undefined {
     const { place, before } = press;
     const tasks = projects.find((project) => project.name === place.home)?.tasks ?? [];
-    if (name === null) {
+    if (asked === null) {
         const sessions = tasks.find((task) => task.id === place.task)?.sessions ?? [];
         return sessions.find(({ id, spawned }) => !(before.has(id) || spawned))?.id;
     }
-    const made = tasks.filter((task) => !before.has(task.id) && steppedOnTo(task.name, name));
-    const task = made.find((one) => one.name === name) ?? made[0];
+    const made = tasks.filter((task) => !before.has(task.id) && steppedOnTo(task.name, asked.name));
+    const task = made.find((one) => one.name === asked.name) ?? made[0];
     return task && (task.sessions[0]?.id ?? null);
 }
 
