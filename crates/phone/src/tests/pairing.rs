@@ -660,6 +660,24 @@ async fn whatever_else_the_app_asks_for_ends_the_wait() {
     assert_eq!(link.expect("a welcome").has_ended(), None);
 }
 
+#[tokio::test]
+async fn a_pairing_the_app_ends_is_stopped_unless_its_answer_had_come() {
+    let world = world().await;
+    let (ends, shown) = world.asked().await;
+    let (answer, ()) = tokio::join!(answered(&ends), async { ends.end() });
+    assert_eq!(answer, Err(PairError::Stopped));
+    assert_eq!(
+        closed_with(shown.asked.ending).await,
+        CloseCode::Done.number()
+    );
+
+    let (ends, mut shown) = world.asked().await;
+    shown.asked.says(&PairingWord::Paired).await;
+    assert_eq!(answered(&ends).await, Ok(()));
+    ends.end();
+    assert_eq!(answered(&ends).await, Ok(()));
+}
+
 /// As when the app was started anew while the user is asked: it is neither in nor revoked.
 #[tokio::test]
 async fn a_phone_that_reaches_for_the_host_before_the_yes_is_not_in() {

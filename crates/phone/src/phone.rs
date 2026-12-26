@@ -7,6 +7,7 @@ use crate::call::{Caller, Limits};
 use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::Link;
+use crate::names::{LooksUp, Names};
 
 /// The phone, as one host knows it.
 ///
@@ -73,9 +74,27 @@ pub enum Unreached {
 impl Phone {
     /// The phone with this key, in an app of this version. Nothing opens before
     /// [`Phone::reach`] or [`Phone::pair`].
+    ///
+    /// iroh looks up the relays' names, by the name servers of the system. On Android it could ask
+    /// none, so there is only [`Phone::with_names`].
+    #[cfg(not(target_os = "android"))]
     #[must_use]
     pub fn new(key: PhoneKey, app_version: impl Into<String>) -> Self {
-        let caller = Caller::new(key, app_version.into(), Arc::new(Limits::default()));
+        Self::looking_up(key, app_version.into(), LooksUp::Iroh)
+    }
+
+    /// The same as `Phone::new`, with the relays' names looked up by `names` alone.
+    #[must_use]
+    pub fn with_names(
+        key: PhoneKey,
+        app_version: impl Into<String>,
+        names: Arc<dyn Names>,
+    ) -> Self {
+        Self::looking_up(key, app_version.into(), LooksUp::App(names))
+    }
+
+    fn looking_up(key: PhoneKey, app_version: String, looks_up: LooksUp) -> Self {
+        let caller = Caller::new(key, app_version, looks_up, Arc::new(Limits::default()));
         Self {
             caller: Arc::new(caller),
         }
@@ -85,8 +104,9 @@ impl Phone {
     #[cfg(all(test, feature = "loopback"))]
     pub(crate) fn with_limits(self, limits: Limits) -> Self {
         let (key, version) = (self.caller.key().clone(), self.caller.version().into());
+        let looks_up = self.caller.looks_up().clone();
         Self {
-            caller: Arc::new(Caller::new(key, version, Arc::new(limits))),
+            caller: Arc::new(Caller::new(key, version, looks_up, Arc::new(limits))),
         }
     }
 

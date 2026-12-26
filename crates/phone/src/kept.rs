@@ -56,7 +56,7 @@ pub enum Standing {
     Up(Welcome),
     /// The phone tries no more: it is not paired any more, or the versions do not fit.
     Over(ReachError),
-    /// The app itself has ended it.
+    /// The app itself has ended it, or a mistake in here has.
     Stopped,
 }
 
@@ -80,6 +80,18 @@ struct Keeping {
     wanted: Notify,
 }
 
+/// What the task that keeps the link holds.
+///
+/// If that ends in a way nobody meant it to, as by a panic, the app would see the link stand as it
+/// did for ever, and wait for it.
+struct Keeps(Arc<Keeping>);
+
+impl Drop for Keeps {
+    fn drop(&mut self) {
+        self.0.state.send_if_modified(State::stops);
+    }
+}
+
 impl Phone {
     /// Keeps a link to `host` up from now on, and asks over it.
     ///
@@ -94,8 +106,8 @@ impl Phone {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
         });
-        let keeps = Arc::clone(&keeping);
-        let task = tokio::spawn(async move { keeps.keep().await });
+        let keeps = Keeps(Arc::clone(&keeping));
+        let task = tokio::spawn(async move { keeps.0.keep().await });
         Kept {
             keeping,
             task: task.abort_handle(),
@@ -417,11 +429,19 @@ mod tests {
     use std::time::Duration;
 
     use tokio::sync::{Notify, watch};
+    use tokio::time::timeout;
 
-    use super::{Keeping, State};
+    use super::{Keeping, Standing, State};
     use crate::call::{Caller, Limits};
     use crate::host::Host;
     use crate::key::PhoneKey;
+    use crate::names::LooksUp;
+    use crate::phone::Phone;
+
+    fn host() -> Host {
+        let relays = ["https://127.0.0.1:4433".to_string()];
+        Host::new(&PhoneKey::generate().public(), &relays).expect("a host")
+    }
 
     #[tokio::test]
     async fn each_pause_is_twice_the_last_up_to_the_longest_until_the_app_wants_a_try() {
@@ -431,11 +451,15 @@ mod tests {
             longest_pause: of(5),
             ..Limits::default()
         };
-        let key = PhoneKey::generate();
-        let relays = ["https://127.0.0.1:4433".to_string()];
+        let caller = Caller::new(
+            PhoneKey::generate(),
+            "a test".into(),
+            LooksUp::Iroh,
+            Arc::new(limits),
+        );
         let keeping = Keeping {
-            host: Host::new(&key.public(), &relays).expect("a host"),
-            caller: Arc::new(Caller::new(key, "a test".into(), Arc::new(limits))),
+            host: host(),
+            caller: Arc::new(caller),
             turn: 0,
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
@@ -447,5 +471,16 @@ mod tests {
 
         keeping.wanted.notify_one();
         assert_eq!(keeping.waits(Duration::from_secs(3600)).await, of(1));
+    }
+
+    /// As a panic would leave it: nothing goes on that could still say how it stands.
+    #[tokio::test]
+    async fn a_link_that_nothing_keeps_any_more_has_stopped() {
+        let kept = Phone::new(PhoneKey::generate(), "a test").keep(&host());
+        let before = kept.standing();
+        assert_eq!(before, Standing::Reaching(None));
+        kept.task.abort();
+        let after = timeout(Duration::from_secs(20), kept.standing_after(&before)).await;
+        assert_eq!(after, Ok(Standing::Stopped));
     }
 }

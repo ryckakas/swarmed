@@ -63,7 +63,8 @@ pub enum Pair {
 /// A pairing that waits for the yes of the host's user, while both sides show the same number.
 ///
 /// It waits and calls again by itself, also while nobody asks for its answer. Dropping it ends
-/// that. So does calling [`Phone::reach`] or [`Phone::pair`] again, and [`Phone::close`].
+/// that, and so does [`Pairing::end`]. So does calling [`Phone::reach`] or [`Phone::pair`] again, and
+/// [`Phone::close`].
 pub struct Pairing {
     number: String,
     host_name: String,
@@ -119,7 +120,8 @@ pub enum PairError {
     /// the time was over.
     #[error("the host cannot answer now")]
     TryAgain,
-    /// The app itself ended it: it called again with the same [`Phone`], or closed it.
+    /// The app itself ended it: by [`Pairing::end`], or as it called again with the same [`Phone`] or
+    /// closed it.
     #[error("the app has ended this pairing")]
     Stopped,
 }
@@ -431,11 +433,19 @@ impl Pairing {
         let answer = answered.ok().and_then(|answer| answer.clone());
         answer.unwrap_or(Err(PairError::Stopped))
     }
+
+    /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
+    ///
+    /// The host's user may still say yes, and the phone is then paired all the same:
+    /// [`Phone::pair`] with the same code finds out.
+    pub fn end(&self) {
+        self.waiting.abort();
+    }
 }
 
 impl Drop for Pairing {
     fn drop(&mut self) {
-        self.waiting.abort();
+        self.end();
     }
 }
 
