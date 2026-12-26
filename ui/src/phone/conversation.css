@@ -17,13 +17,27 @@
     background: var(--dusk);
 }
 
+/* All of it but a file open over it (FilePage.tsx), under which it keeps its place. */
+.phone-conversation-under {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.phone-conversation-under[data-covered="true"] {
+    visibility: hidden;
+}
+
 /* The head. */
 
 .phone-conversation-head {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: 0 var(--space-2);
     min-height: 56px;
     padding: var(--space-1);
     border-bottom: 1px solid var(--line);
@@ -36,6 +50,46 @@
 .phone-conversation-name {
     flex: 1;
     min-width: 0;
+}
+
+/* Its tabs, on a line of their own. The number is laid over the end of one, and moves nothing. */
+
+.phone-shows {
+    flex: 1 0 100%;
+    display: flex;
+    margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-1));
+}
+
+.phone-shows-tab {
+    flex: 1;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.phone-shows-tab[aria-selected="true"] {
+    border-bottom-color: var(--sky);
+    color: var(--bright);
+}
+
+.phone-shows-tab:active {
+    background: var(--raised);
+}
+
+.phone-shows-tab > span {
+    position: relative;
+}
+
+.phone-shows-tab .phone-commented {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 6px);
+    translate: 0 -50%;
 }
 
 /* Two lines at most: a long title still says what it is about, and leaves the rest its room. */
@@ -278,6 +332,18 @@
 /* Nothing to send while the agent works: Stop stands alone, and Send's room is kept beside it. */
 .phone-box .round-button-send[data-alone="true"] {
     visibility: hidden;
+}
+
+/* Wide and low, as a phone on its side: beside the name, whose room they take, not its height. */
+@container phone-conversation (height < 420px) and (width >= 520px) {
+    .phone-shows {
+        flex: 0 0 auto;
+        margin-block: calc(-1 * var(--space-1));
+    }
+
+    .phone-shows-tab:last-child {
+        padding-right: 40px;
+    }
 }
 
 /* A screen this low is only read and typed in. */

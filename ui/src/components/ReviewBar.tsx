@@ -2,7 +2,8 @@ import { useWords } from "../useWords";
 import { NeedsHost } from "./NeedsHost";
 import { useReview } from "./useReview";
 
-const MAYBE_SENT_HINT =
+/** Why comments are marked as maybe sent, and what to do about it. */
+export const MAYBE_SENT_HINT =
     "The Mac did not say whether it got them. Look in the conversation before you send them again.";
 
 /**

@@ -35,6 +35,14 @@ export function hasRepository(project: Pick<Project, "chats" | "group">): boolea
     return !(project.chats || project.group);
 }
 
+/**
+ * Whether a task of `project` has changes to show: its own repository's, or for a group's task those
+ * of its members. A chat has no repository, and so none.
+ */
+export function hasChanges(project: Pick<Project, "chats" | "group">): boolean {
+    return hasRepository(project) || project.group;
+}
+
 /** Whether the project called `name` has a repository of its own (`hasRepository`). */
 export function repositoryNamed(projects: Project[], name: string): boolean {
     const project = projects.find((one) => one.name === name);
