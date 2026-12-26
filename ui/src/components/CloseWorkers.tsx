@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import type { Descendant, Project, Session } from "../api/types";
 import {
     atWorkSaid,
+    helpersClosedSaid,
     type RunningRow,
     runningHeading,
     runningStoppedSaid,
@@ -118,22 +119,24 @@ function Worker({ row }: { row: WorkerRow }) {
 
 /**
  * The sessions work goes on in as their task is put away (`runningRows`), each with its status,
- * and that their agents are stopped. Nothing while there are none.
+ * that their agents are stopped, and which are closed for good. Nothing while there are none.
  */
 export function RunningSessions({ rows }: { rows: RunningRow[] }) {
     const words = useWords();
     if (rows.length === 0) {
         return null;
     }
+    const helpers = helpersClosedSaid(rows, words);
     return (
         <div className="close-workers">
-            <p className="close-workers-heading">{runningHeading(words)}</p>
+            <p className="close-workers-heading">{runningHeading(rows, words)}</p>
             <ul className="close-workers-list">
                 {rows.map((row) => (
                     <Running key={row.session.id} row={row} />
                 ))}
             </ul>
-            <p className="close-workers-note">{runningStoppedSaid(rows.length, words)}</p>
+            <p className="close-workers-note">{runningStoppedSaid(rows, words)}</p>
+            {helpers !== null && <p className="close-workers-note">{helpers}</p>}
         </div>
     );
 }

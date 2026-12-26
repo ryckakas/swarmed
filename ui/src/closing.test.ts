@@ -11,9 +11,12 @@ import {
     alsoCloseElsewhereSaid,
     alsoCloseSaid,
     atWorkSaid,
+    closeStopsSaid,
     deepestFirst,
     descendantsElsewhere,
     descendantsOf,
+    endsWork,
+    helpersClosedSaid,
     type KeptSession,
     putAwayAsks,
     runningHeading,
@@ -200,13 +203,55 @@ describe("what goes on in a task put away", () => {
         expect(putAwayAsks(stack, 10, [])).toBe(false);
     });
 
+    const plain = wordsFor("plain");
+    const rowsOf = (...sessions: Session[]) => runningRows(only(...sessions), 10);
+    const helper = (id: number, status: SessionStatus = "idle"): Session => ({
+        ...doing(id, status),
+        interactive: true,
+    });
+
     it("is said to be stopped, in the words of the style", () => {
-        const plain = wordsFor("plain");
-        expect(runningHeading(plain)).toBe("Work goes on in this task:");
-        expect(runningStoppedSaid(1, plain)).toBe("Its agent is stopped as the task is put away.");
-        expect(runningStoppedSaid(2, plain)).toBe(
+        const [one, two] = [rowsOf(doing(1, "working")), rowsOf(doing(1, "working"), helper(2))];
+        expect(runningHeading(one, plain)).toBe("Work goes on in this task:");
+        expect(runningStoppedSaid(one, plain)).toBe(
+            "Its agent is stopped as the task is put away.",
+        );
+        expect(runningStoppedSaid(two, plain)).toBe(
             "Their agents are stopped as the task is put away.",
         );
+    });
+
+    it("counts an interactive helper whatever its status says, and says that it is gone for good", () => {
+        expect(endsWork(helper(1))).toBe(true);
+        expect(putAwayAsks(only(helper(1)), 10, [])).toBe(true);
+        // It may be at work without a status that says so.
+        expect(runningHeading(rowsOf(helper(1)), plain)).toBe("Work may go on in this task:");
+        expect(runningHeading(rowsOf(helper(1, "working")), plain)).toBe(
+            "Work goes on in this task:",
+        );
+        expect(helpersClosedSaid(rowsOf(doing(1, "working")), plain)).toBeNull();
+        expect(helpersClosedSaid(rowsOf(doing(1, "working"), helper(2)), plain)).toBe(
+            "“s2” is an interactive helper: it is closed with the task and cannot be reopened.",
+        );
+        expect(helpersClosedSaid(rowsOf(helper(1), helper(2), helper(3)), plain)).toBe(
+            "“s1”, “s2” and “s3” are interactive helpers: they are closed with the task and cannot be reopened.",
+        );
+    });
+
+    it("is said of one session closed by the same rule", () => {
+        const stopped = "The agent is still working and will be stopped.";
+        expect(closeStopsSaid(doing(1, "working"))).toBe(stopped);
+        expect(closeStopsSaid(doing(1, "waiting", { agents: 1, commands: 0 }))).toBe(stopped);
+        for (const background of [
+            { agents: 1, commands: 0 },
+            { agents: 0, commands: 2 },
+        ]) {
+            expect(closeStopsSaid(doing(1, "idle", background))).toBe(
+                "What the agent left running in the background is stopped with it.",
+            );
+        }
+        expect(closeStopsSaid(doing(1, "idle"))).toBeNull();
+        expect(closeStopsSaid(doing(1, "errored"))).toBeNull();
     });
 });
 

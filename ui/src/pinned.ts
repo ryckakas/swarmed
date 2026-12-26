@@ -4,8 +4,9 @@
 // is pinned. A group's task goes with its members, so a pin on any of them, or on an open
 // session of any, keeps all, and the group with them. The pin of a closed session, or of a task
 // put away, keeps nothing: neither can be unpinned there. Each function says why, for the
-// button it turns off, or `null` when nothing is kept; the core refuses all the same. Pure, so
-// it can be tested.
+// button it turns off, or `null` when nothing is kept; the core refuses all the same. A window
+// elsewhere can take off a session's pin and not a task's, which it is told where to do
+// (`pinsHere`). Pure, so it can be tested.
 
 import type { Descendant, Project, Session, Task } from "./api/types";
 import { membersOf } from "./groups";
@@ -13,15 +14,23 @@ import { capitalized, type Words } from "./wording";
 
 const UNPIN_FIRST = "unpin it first";
 
+/** What to do about a task's own pin, by whether it can be taken off in this window. */
+function unpinTask(pinsHere: boolean): string {
+    return pinsHere ? UNPIN_FIRST : "unpin it in Swarmed on the Mac";
+}
+
 /** Why a session cannot be closed or deleted: its pin. */
 export function sessionKept(session: Pick<Session, "pinned">): string | null {
     return session.pinned ? `Pinned: ${UNPIN_FIRST}` : null;
 }
 
-/** Why a task cannot be put away or removed: its own pin, or that of one of its open sessions. */
-export function taskKept(task: Task, words: Words): string | null {
+/**
+ * Why a task cannot be put away or removed: its own pin, or that of one of its open sessions.
+ * `pinsHere` is whether this window can take a task's own pin off.
+ */
+export function taskKept(task: Task, words: Words, pinsHere = true): string | null {
     if (ownPin(task)) {
-        return `Pinned: ${UNPIN_FIRST}`;
+        return `Pinned: ${unpinTask(pinsHere)}`;
     }
     const session = pinnedSession(task);
     return session
@@ -34,8 +43,16 @@ export function taskKept(task: Task, words: Words): string | null {
  * of its members keeps it, which goes with it: the member's own pin or one of its open
  * sessions', named by the member's repository (`task_unpinned` in `pinned.rs`).
  */
-export function kinKept(projects: Project[], task: Task, words: Words): string | null {
-    return taskKept(task, words) ?? membersKept(projects, task, words, null);
+export function kinKept(
+    projects: Project[],
+    task: Task,
+    words: Words,
+    pinsHere = true,
+): string | null {
+    return (
+        taskKept(task, words, pinsHere) ??
+        membersKept(projects, task, words, { of: null, pinsHere })
+    );
 }
 
 /**
@@ -53,7 +70,7 @@ export function projectKept(projects: Project[], project: Project, words: Words)
             const which = `The ${words.session} ${quoted(session, words)} of its ${task} ${one.name}`;
             return `${which} is pinned: ${UNPIN_FIRST}`;
         }
-        const member = membersKept(projects, one, words, one.name);
+        const member = membersKept(projects, one, words, { of: one.name, pinsHere: true });
         if (member) {
             return member;
         }
@@ -94,7 +111,7 @@ function membersKept(
     projects: Project[],
     task: Task,
     words: Words,
-    of: string | null,
+    { of, pinsHere }: { of: string | null; pinsHere: boolean },
 ): string | null {
     const word = words.terms.task;
     for (const { repository, task: member } of membersOf(projects, task.id)) {
@@ -103,6 +120,7 @@ function membersKept(
             member,
             of === null ? `its ${where}` : `the ${where} of its ${word} ${of}`,
             words,
+            pinsHere,
         );
         if (kept !== null) {
             return kept;
@@ -112,9 +130,9 @@ function membersKept(
 }
 
 /** Why member task `member`, said as `where`, keeps its group's task: its pin or a session's. */
-function memberKept(member: Task, where: string, words: Words): string | null {
+function memberKept(member: Task, where: string, words: Words, pinsHere: boolean): string | null {
     if (ownPin(member)) {
-        return `${capitalized(where)} is pinned: ${UNPIN_FIRST}`;
+        return `${capitalized(where)} is pinned: ${unpinTask(pinsHere)}`;
     }
     const session = pinnedSession(member);
     return session

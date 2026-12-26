@@ -1114,10 +1114,14 @@ limit resets no longer does.
 
 **Put away** goes at once where nothing is under way. While work goes on in the task it asks first,
 and names each session that is at work, waits for you or left something running in the background,
-since putting the task away stops their agents; for a [group's task](#groups-of-repositories) those
-of its members are named too. It also asks while sessions of other tasks work for its own, and
-closes those as well if you tick that. A running stack alone is no reason to ask, and
-`swarmed task done` never asks.
+since putting the task away stops their agents. An open
+[interactive helper](coding-agents.md#interactive-helpers-tools-claude-code-has-only-on-its-own-screen)
+is named whatever its row says: it is closed with its task and cannot be reopened. For a
+[group's task](#groups-of-repositories) the sessions of its members are named too, and asked for on
+a member, it says that the whole group's task goes, with every member. It also asks while sessions
+of other tasks work for its own, and closes those as well if you tick that. A running stack alone is
+no reason to ask. On the [screens made for a phone](#on-a-phone) it always asks, and
+`swarmed task done` never does.
 
 Once a task's pull request merged, its panel, the line in its conversation that says so and the
 merge dialog offer to put it away; none of them does it unasked. **Bring back** (the arrow on its
@@ -1154,8 +1158,9 @@ A pin keeps what it is on. A pinned task, or one with a pinned session, is put a
 neither by hand nor by a rule, **Clean up** does not list it, and its repository is not removed;
 a pinned session is not closed or deleted, nor closed along with the session it works for or a
 task put away. Each is refused until you unpin it, with nothing stopped: the buttons say to
-unpin first, and so does `swarmed`. A session closed, or a task put away, before pins kept
-anything keeps its pin for when it comes back, but the pin keeps nothing until then.
+unpin first, and so does `swarmed`. In a paired browser they say to unpin a task in Swarmed on the
+Mac, since only a session's pin is taken off there. A session closed, or a task put away, before
+pins kept anything keeps its pin for when it comes back, but the pin keeps nothing until then.
 
 With `put_away_remove_days` above 0, a task put away that many days ago is removed by itself.
 The days are counted from when it was put away, by hand or by a rule; a task brought back
@@ -1808,8 +1813,9 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - stopping a turn;
 - starting a task, a session or a chat;
 - tidying that can be undone: snoozing, pinning, renaming, closing and reopening a session, and
-  [putting a task away](#finished-tasks), from its panel, and bringing it back. Either asks first
-  where it would stop an agent at work. Deleting a session and removing a task are
+  [putting a task away](#finished-tasks), from its panel, and bringing it back. Closing and putting
+  away ask first where they would stop an agent at work, or what one left running in the background.
+  Deleting a session, removing a task, and pinning a task or a repository are
   [done on the Mac](#what-stays-on-the-mac);
 - agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
   origin of its own, under the same policy as in the window; an app's tool calls go through the
@@ -1845,7 +1851,9 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
 - **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
   a question, stands above the message box, with a way to the others when several wait. In its first
   moment it takes no press, so that one meant for something else never answers it. While another
-  session waits, a line above names it and leads straight to its conversation.
+  session waits, a line above names it and leads straight to its conversation. Where the
+  conversation says that the task's pull request merged, it offers to put the task away, and asks
+  first; it is brought back in the full window.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
@@ -1878,7 +1886,8 @@ its sidebar, leads back. The browser keeps that choice until you change it.
 
 What cannot be undone stays there: deleting a session, whose conversation is gone for good, and
 removing a task, with its worktree. Closing a session and putting a task away delete neither, so a
-paired device can do those.
+paired device can do those. A task or a repository is pinned and unpinned on the Mac too, and a
+session from either.
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
 stays there too: opening a view or an image on the Mac, installing a browser for the tasks and

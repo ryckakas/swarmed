@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Session } from "../api/types";
-import { alsoCloseSaid, workerRows } from "../closing";
+import { alsoCloseSaid, closeStopsSaid, workerRows } from "../closing";
 import { sessionKept, workersKept } from "../pinned";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
@@ -91,11 +91,10 @@ function CloseAsk({ session }: { session: Session }) {
     );
     const rows = workerRows(under, projects, session.task_id);
     const [ticked, setTicked] = useState(false);
-    const busy = session.status === "working" || session.status === "waiting";
     const kept = sessionKept(session);
     const held = workersKept(under, words);
     const withWorkers = ticked && rows.length > 0 && held === null;
-    // Putting away is the main button, since it loses nothing.
+    // Putting away is the main button, since it loses no conversation.
     return (
         <Dialog
             title={words.closeAsk}
@@ -131,16 +130,28 @@ function CloseAsk({ session }: { session: Session }) {
                     onTick={setTicked}
                 />
             )}
-            <p>
-                {busy ? "The agent is still working and will be stopped. " : ""}
-                <strong>{words.archiveSession}</strong> takes the session out of the sidebar and
-                keeps its conversation: it can be brought back from under its task.
-                {rows.length > 0 && !withWorkers
-                    ? ` Those that work for it stay open, working for it.`
-                    : ""}
-            </p>
+            <ArchiveSaid session={session} workersStay={rows.length > 0 && !withWorkers} />
             <DeleteSaid />
         </Dialog>
+    );
+}
+
+/**
+ * What putting an open session away does: what it stops, and that it can be brought back, which
+ * an interactive helper cannot.
+ */
+function ArchiveSaid({ session, workersStay }: { session: Session; workersStay: boolean }) {
+    const words = useWords();
+    const stops = closeStopsSaid(session);
+    return (
+        <p>
+            {stops === null ? "" : `${stops} `}
+            <strong>{words.archiveSession}</strong>{" "}
+            {session.interactive
+                ? "takes the session out of the sidebar for good, with its Claude Code: an interactive helper cannot be reopened."
+                : "takes the session out of the sidebar and keeps its conversation: it can be brought back from under its task."}
+            {workersStay ? " Those that work for it stay open, working for it." : ""}
+        </p>
     );
 }
 

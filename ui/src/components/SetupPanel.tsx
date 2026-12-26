@@ -16,6 +16,7 @@ import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Incubating } from "./Incubating";
 import { NeedsHost } from "./NeedsHost";
+import { macOnly } from "./OnTheMac";
 import { useTouch } from "./touch";
 
 /** How many of the last lines a setup printed are shown. */
@@ -209,6 +210,7 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
                         type="button"
                         className="button button-danger"
                         onClick={() => askToRemove({ project, task: task.name })}
+                        {...macOnly("task_remove")}
                     >
                         Remove task
                     </button>

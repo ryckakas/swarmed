@@ -1,8 +1,15 @@
 import { useState } from "react";
+import {
+    type Came,
+    confirmPutAway,
+    pressBringBack,
+    pressPutAway,
+    type TaskPlace,
+} from "../actions";
 import { api } from "../api";
-import type { Descendant, Task } from "../api/types";
-import { alsoCloseElsewhereSaid, putAwayAsks, runningRows, workerRows } from "../closing";
-import { groupTaskOf, memberOfSaid, memberPulls } from "../groups";
+import type { Descendant } from "../api/types";
+import { alsoCloseElsewhereSaid, runningRows, workerRows } from "../closing";
+import { type GroupTask, groupPutAwaySaid, groupTaskOf, memberPulls } from "../groups";
 import { kinKept, workersKept } from "../pinned";
 import { doneSaid, putAwayDoes, putAwayOfferSaid } from "../putAway";
 import { useStore } from "../store";
@@ -10,102 +17,107 @@ import { usePull } from "../usePull";
 import { useWords } from "../useWords";
 import { RunningSessions, useAsked, useWorkersKey, WorkersToClose } from "./CloseWorkers";
 import { Dialog } from "./Dialog";
-import { macOnly } from "./OnTheMac";
+import { NeedsHost } from "./NeedsHost";
+import { macOnly, onMacOnly } from "./OnTheMac";
+import { useTouch } from "./touch";
 
-interface Target {
-    project: string;
-    task: Task;
-}
-
-/** Asks one thing at a time, and says a refusal where the user is. */
-function useOnce() {
-    const report = useStore((state) => state.report);
+/**
+ * Puts `place` away as asked: what its button and its question do, what is asked meanwhile, and
+ * whether the Mac is being asked. `onDone` is told once it went.
+ */
+function usePutAway(place: TaskPlace, onDone?: () => void) {
+    const touch = useTouch();
     const [busy, setBusy] = useState(false);
-    const run = async (asked: () => Promise<void>, refused: string) => {
+    const [asking, setAsking] = useState<Descendant[] | null>(null);
+    const came = async <T,>(asked: Promise<T | Came>) => {
         setBusy(true);
-        try {
-            await asked();
-        } catch (error) {
-            report(`${refused}: ${String(error).replace(/^Error: /, "")}`);
-        } finally {
-            setBusy(false);
+        const what = await asked;
+        setBusy(false);
+        if (what === "done") {
+            onDone?.();
         }
+        return what;
     };
-    return { busy, run };
+    return {
+        busy,
+        asking,
+        keep: () => setAsking(null),
+        // Under a finger it can come up where something else was meant, and the phone screens have
+        // no way to bring a task back.
+        press: async () => {
+            const what = await came<{ asks: Descendant[] }>(pressPutAway(place, touch));
+            if (typeof what === "object") {
+                setAsking(what.asks);
+            }
+        },
+        // A refusal leaves the question to be answered again. A lost answer does not: it may be done.
+        confirm: async (closeWorkers: boolean) => {
+            if ((await came(confirmPutAway(place, closeWorkers))) !== "refused") {
+                setAsking(null);
+            }
+        },
+    };
 }
 
 /**
  * Puts a task away: its agents and its stack stopped, and listed with the done ones. Nothing is
- * deleted, so one that nothing goes on in goes at once. It asks first while work goes on in the
- * task, which it stops, and while sessions of other tasks work for its sessions, which it closes
- * too if asked to (`putAwayAsks`). `onDone` is told once it went. Off while a pin keeps the task
- * (`pinned.ts`), and says so. A member task is put away only with its group task, which takes
- * every member: the button puts that one away, and says so.
+ * deleted, so one that nothing goes on in goes at once under a pointer. It asks first while work
+ * goes on in the task, which it stops, and while sessions of other tasks work for its sessions,
+ * which it closes too if asked to (`putAwayAsks`); and always under a finger. `onDone` is told once
+ * it went. Off while a pin keeps the task (`pinned.ts`), and says so, under a finger in a line
+ * beside it. A member task is put away only with its group task, which takes every member: the
+ * button puts that one away, and says so.
  */
 export function PutAwayButton(
-    props: Target & { label?: string; primary?: boolean; onDone?(): void },
+    props: TaskPlace & { label?: string; primary?: boolean; onDone?(): void },
 ) {
     const words = useWords();
+    const touch = useTouch();
     const projects = useStore((state) => state.projects);
-    const home = groupTaskOf(projects, props.task);
-    const project = home?.group.name ?? props.project;
-    const task = home?.task ?? props.task;
-    const { label, primary, onDone } = props;
     const settings = useStore((state) => state.settings);
+    const home = groupTaskOf(projects, props.task);
+    const place = {
+        project: home?.group.name ?? props.project,
+        task: home?.task ?? props.task,
+    };
+    const { label, primary, onDone } = props;
     // Its members' pins keep a group's task too.
-    const kept = kinKept(projects, task, words);
-    const does = home
-        ? `${memberOfSaid(home, words)}: that one is put away, with every member. ${putAwayDoes(settings)}`
-        : putAwayDoes(settings);
-    const putAway = useStore((state) => state.putAway);
-    const { busy, run } = useOnce();
-    const [asking, setAsking] = useState<Descendant[] | null>(null);
-    const put = (closeWorkers: boolean) =>
-        run(async () => {
-            await putAway(api, project, task.name, closeWorkers);
-            setAsking(null);
-            onDone?.();
-        }, "Not put away");
-    const press = () =>
-        run(async () => {
-            const elsewhere = await api.taskDescendantsElsewhere(project, task.name);
-            // By the tree as it is now: an agent may have started since the button was pressed.
-            if (putAwayAsks(useStore.getState().projects, task.id, elsewhere)) {
-                setAsking(elsewhere);
-                return;
-            }
-            await putAway(api, project, task.name, false);
-            onDone?.();
-        }, "Not put away");
+    const kept = kinKept(projects, place.task, words, !onMacOnly("task_pin"));
+    const whole = home && groupPutAwaySaid(home, words);
+    const does = [whole, putAwayDoes(settings)].filter((said) => said !== null).join(" ");
+    const { busy, asking, keep, press, confirm } = usePutAway(place, onDone);
     return (
         <>
-            <button
-                type="button"
-                className={primary ? "button button-primary" : "button"}
-                disabled={busy || kept !== null}
-                title={kept ?? does}
-                onClick={() => void press()}
-                {...macOnly("task_done")}
-            >
-                {busy ? "Putting away…" : (label ?? "Put away")}
-            </button>
+            <NeedsHost>
+                <button
+                    type="button"
+                    className={primary ? "button button-primary" : "button"}
+                    disabled={busy || kept !== null}
+                    title={kept ?? does}
+                    onClick={() => void press()}
+                    {...macOnly("task_done")}
+                >
+                    {busy ? "Putting away…" : (label ?? "Put away")}
+                </button>
+            </NeedsHost>
+            {touch && kept !== null && <p className="put-away-said">{kept}.</p>}
             {asking && (
                 <PutAwayAsk
-                    project={project}
-                    task={task}
+                    {...place}
+                    home={home}
                     under={asking}
                     busy={busy}
-                    onPut={(closeWorkers) => void put(closeWorkers)}
-                    onClose={() => setAsking(null)}
+                    onPut={(closeWorkers) => void confirm(closeWorkers)}
+                    onClose={keep}
                 />
             )}
         </>
     );
 }
 
-interface AskProps {
-    project: string;
-    task: Task;
+interface AskProps extends TaskPlace {
+    /** The group's task this is, where it was asked for on one of its members; else `null`. */
+    home: GroupTask | null;
     /**
      * The open sessions of other tasks that work for its sessions, as the core listed them when
      * the button was pressed.
@@ -118,11 +130,13 @@ interface AskProps {
 
 /**
  * Asks before a task is put away that work goes on in, or whose sessions have sessions of other
- * tasks working for them. The first are named with how they are doing now, as long as the dialog
- * is open. The others are listed, read again while it is open whenever who works for whom
- * changes, and a tick box, unticked to begin with, closes them too. Their tasks stay.
+ * tasks working for them, and before any under a finger. The first are named with how they are
+ * doing now, as long as the dialog is open. The others are listed, read again while it is open
+ * whenever who works for whom changes, and a tick box, unticked to begin with, closes them too.
+ * Their tasks stay. Asked for on a member of a group's task, it says that the whole of it goes.
  */
-function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskProps) {
+export function PutAwayAsk(props: AskProps) {
+    const { project, task, home, under: first, busy, onPut, onClose } = props;
     const words = useWords();
     const settings = useStore((state) => state.settings);
     const projects = useStore((state) => state.projects);
@@ -142,16 +156,19 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
             onClose={onClose}
             dismiss="Keep it"
             actions={
-                <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => onPut(ticked && rows.length > 0 && held === null)}
-                >
-                    {busy ? "Putting away…" : "Put away"}
-                </button>
+                <NeedsHost>
+                    <button
+                        type="button"
+                        className="button button-primary"
+                        onClick={() => onPut(ticked && rows.length > 0 && held === null)}
+                    >
+                        {busy ? "Putting away…" : "Put away"}
+                    </button>
+                </NeedsHost>
             }
         >
             <p className="dialog-subject">{task.name}</p>
+            {home && <p>{groupPutAwaySaid(home, words)}</p>}
             <p>{putAwayDoes(settings)}</p>
             <RunningSessions rows={runningRows(projects, task.id)} />
             {rows.length > 0 && (
@@ -176,20 +193,26 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
 }
 
 /** Brings a task that was put away back to the others. Nothing is started. */
-export function BringBackButton({ project, task }: Target) {
-    const bringBack = useStore((state) => state.bringBack);
-    const { busy, run } = useOnce();
+export function BringBackButton(place: TaskPlace) {
+    const [busy, setBusy] = useState(false);
+    const press = async () => {
+        setBusy(true);
+        await pressBringBack(place);
+        setBusy(false);
+    };
     return (
-        <button
-            type="button"
-            className="button"
-            disabled={busy}
-            title="Not done: lists it with the others again. Nothing is started."
-            onClick={() => void run(() => bringBack(api, project, task.name), "Not brought back")}
-            {...macOnly("task_undone")}
-        >
-            Bring back
-        </button>
+        <NeedsHost>
+            <button
+                type="button"
+                className="button"
+                disabled={busy}
+                title="Not done: lists it with the others again. Nothing is started."
+                onClick={() => void press()}
+                {...macOnly("task_undone")}
+            >
+                Bring back
+            </button>
+        </NeedsHost>
     );
 }
 
@@ -199,7 +222,7 @@ export function BringBackButton({ project, task }: Target) {
  * way to put it away, which an open pull request holds in its own row of buttons
  * (`PullSection`), unless the part stands `alone`, where the pull request is not drawn.
  */
-export function PutAwayPart({ project, task, alone = false }: Target & { alone?: boolean }) {
+export function PutAwayPart({ project, task, alone = false }: TaskPlace & { alone?: boolean }) {
     const words = useWords();
     const pull = usePull(task);
     const projects = useStore((state) => state.projects);

@@ -292,6 +292,11 @@ export function memberOfSaid(home: GroupTask, words: Words): string {
     return `Part of the ${words.terms.group} ${words.terms.task} ${home.group.name}/${home.task.name}`;
 }
 
+/** What putting a member task away does: its group's task goes, and every member with it. */
+export function groupPutAwaySaid(home: GroupTask, words: Words): string {
+    return `${memberOfSaid(home, words)}: that one is put away, with every member.`;
+}
+
 /** Why a group cannot be added as it is filled in, before the core is asked; `null` if it can. */
 export function groupAddProblem(
     projects: Project[],

@@ -48,6 +48,30 @@ export function workerRows(
     return rows;
 }
 
+/**
+ * Whether closing `session`, or putting its task away, ends something with it: a turn under way,
+ * or what its agent left running in the background. An interactive helper's Claude Code always:
+ * no status tells for certain that it does nothing, and nothing starts it again (`helpers.rs`).
+ */
+export function endsWork(session: Session): boolean {
+    return session.interactive || busyNow(session);
+}
+
+/** Whether something is known to go on in `session`. */
+function busyNow(session: Session): boolean {
+    return inTurn(session.status) || anyInBackground(session.background);
+}
+
+/** What closing `session` stops, as the dialog that closes it says first; `null` for nothing. */
+export function closeStopsSaid(session: Session): string | null {
+    if (!busyNow(session)) {
+        return null;
+    }
+    return inTurn(session.status)
+        ? "The agent is still working and will be stopped."
+        : "What the agent left running in the background is stopped with it.";
+}
+
 /** A session of the task being put away that work goes on in, as the dialog lists it. */
 export interface RunningRow {
     session: Session;
@@ -56,10 +80,9 @@ export interface RunningRow {
 }
 
 /**
- * The sessions of task `taskId` that work goes on in, and for a group's task those of its
- * members, which are put away with it: in a turn, or idle with something left running in the
- * background. A running stack is none of them, as it is no work to the core's rules
- * (`works_on` in `put_away.rs`).
+ * The sessions of task `taskId` that putting it away ends something of (`endsWork`), and for a
+ * group's task those of its members, which are put away with it. A running stack is none of them,
+ * as it is no work to the core's rules (`works_on` in `put_away.rs`).
  */
 export function runningRows(projects: Project[], taskId: number): RunningRow[] {
     const own = projects
@@ -71,9 +94,7 @@ export function runningRows(projects: Project[], taskId: number): RunningRow[] {
         repository: repository.name,
     }));
     return [...own, ...members].flatMap(({ task, repository }) =>
-        task.sessions
-            .filter((session) => inTurn(session.status) || anyInBackground(session.background))
-            .map((session) => ({ session, repository })),
+        task.sessions.filter(endsWork).map((session) => ({ session, repository })),
     );
 }
 
@@ -86,17 +107,39 @@ export function putAwayAsks(projects: Project[], taskId: number, elsewhere: Desc
     return elsewhere.length > 0 || runningRows(projects, taskId).length > 0;
 }
 
-/** What stands over the sessions that work goes on in, when their task is put away. */
-export function runningHeading(words: Words): string {
-    return `Work goes on in this ${words.terms.task}:`;
+/**
+ * What stands over `rows` when their task is put away: that work goes on in it, or only may, where
+ * all there is are interactive helpers that look idle.
+ */
+export function runningHeading(rows: RunningRow[], words: Words): string {
+    const known = rows.some((row) => busyNow(row.session));
+    return `Work ${known ? "goes" : "may go"} on in this ${words.terms.task}:`;
 }
 
-/** What becomes of the `count` sessions that work goes on in, when their task is put away. */
-export function runningStoppedSaid(count: number, words: Words): string {
+/** What becomes of `rows` when their task is put away. */
+export function runningStoppedSaid(rows: RunningRow[], words: Words): string {
     const { agent, agents, task } = words.terms;
-    return count === 1
+    return rows.length === 1
         ? `Its ${agent} is stopped as the ${task} is put away.`
         : `Their ${agents} are stopped as the ${task} is put away.`;
+}
+
+/**
+ * That the interactive helpers among `rows` are closed as their task is put away, whatever the
+ * settings say of its other sessions, and for good; `null` without one.
+ */
+export function helpersClosedSaid(rows: RunningRow[], words: Words): string | null {
+    const names = rows
+        .filter((row) => row.session.interactive)
+        .map((row) => `“${row.session.title || words.untitled}”`);
+    const last = names.pop();
+    if (last === undefined) {
+        return null;
+    }
+    const closed = `closed with the ${words.terms.task} and cannot be reopened`;
+    return names.length === 0
+        ? `${last} is an interactive helper: it is ${closed}.`
+        : `${names.join(", ")} and ${last} are interactive helpers: they are ${closed}.`;
 }
 
 /** The tick box that closes the `count` sessions that work for the one being closed too. */
