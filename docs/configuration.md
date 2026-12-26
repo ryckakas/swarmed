@@ -1949,8 +1949,9 @@ Mac answers, and **Try again** beside the line tries at once.
   that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
 - **So can the answer to a start.** New then says "The Mac did not say whether it started this.",
   and looks once the Mac answers: "The Mac started it.", with **Open**, or "It is not in Tasks so
-  far, and may still come.", with **Start it again**. If the link goes while the Mac still thinks of
-  a name for the task, nothing is started, and your words stay.
+  far, and may still come.", with **Start it again**. For a task it offers that only half a minute
+  after the start went out, as the Mac fetches the repository before it lists the task. If the link
+  goes while the Mac still thinks of a name for the task, nothing is started, and your words stay.
 - **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
   stays; a closed session among it can be reopened once the Mac is back.
 
