@@ -1,0 +1,7 @@
+{
+  "hook": {
+    "project": "garden",
+    "task": "water-the-roses",
+    "line": "Installed 412 packages."
+  }
+}

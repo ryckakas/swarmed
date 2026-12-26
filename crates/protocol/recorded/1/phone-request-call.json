@@ -1,0 +1,6 @@
+{
+  "door": "call",
+  "method": "POST",
+  "path": "/api/call/session_events",
+  "length": 9
+}

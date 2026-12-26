@@ -2,7 +2,10 @@
 //! Nothing here leaves the machine: both ends bind to loopback alone, and `Host` takes no other
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
+mod asking;
+mod kept;
 mod pairing;
+mod served;
 
 use std::net::Ipv4Addr;
 use std::pin::Pin;

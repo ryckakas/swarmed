@@ -19,6 +19,8 @@
 //! - **"Not paired" is for a phone the user revoked,** and for no other ([`device`]): it forgets
 //!   all it holds of this host. Whoever is not paired and was not revoked, as when the store is an
 //!   older copy put back, hears "try again".
+//! - **Once a phone is in, it asks** (`requests/`), and this stays with it until its connection has
+//!   ended.
 //! - **A refusal has to arrive.** Closing at once could lose the words, so the connection stays
 //!   until the phone has closed it or a short time is over. The code it is closed with says the
 //!   same, for when the words were lost all the same.
@@ -61,7 +63,7 @@ enum Who {
 /// Who a caller turned out to be that stays.
 enum Met {
     /// A paired phone, which is in.
-    In,
+    In(Phone),
     /// A phone that waits for the user's yes, and is not.
     Waits(Asking),
 }
@@ -85,8 +87,7 @@ pub(super) async fn meet(host: Arc<Host>, call: Call) {
     let met = timeout_at(until, host.met(&connection)).await;
     drop(call.place);
     match met.unwrap_or(Err(CloseCode::NotUnderstood)) {
-        // #859: the phone's requests are taken here, for as long as it is connected.
-        Ok(Met::In) => drop(connection.closed().await),
+        Ok(Met::In(phone)) => host.stays_with(phone).await,
         Ok(Met::Waits(asking)) => {
             let code = host.waits(&connection, asking).await;
             close(&connection, code);
@@ -162,25 +163,31 @@ impl Host {
         key: [u8; KEY_BYTES],
         device: i64,
     ) -> Result<Met, CloseCode> {
-        if let Err(code) = self.kept(connection, key, device).await {
-            return Err(self.refused(connection, code).await);
-        }
-        self.welcomed(connection).await?;
-        Ok(Met::In)
-    }
-
-    /// Keeps the connection of a paired phone among those that are in.
-    async fn kept(
-        &self,
-        connection: &Connection,
-        key: [u8; KEY_BYTES],
-        device: i64,
-    ) -> Result<(), CloseCode> {
-        self.phones.keep(Phone {
+        let phone = Phone {
             device,
             key,
             connection: connection.clone(),
-        })?;
+        };
+        if let Err(code) = self.kept(phone.clone()).await {
+            return Err(self.refused(connection, code).await);
+        }
+        self.welcomed(connection).await?;
+        Ok(Met::In(phone))
+    }
+
+    /// Answers what a phone that is in asks for, until its connection has ended, and notes that
+    /// end.
+    async fn stays_with(self: &Arc<Self>, phone: Phone) {
+        let (connection, key) = (phone.connection.clone(), phone.key);
+        self.serves(phone).await;
+        self.phones.forget(&connection);
+        self.notes(key).await;
+    }
+
+    /// Keeps the connection of a paired phone among those that are in.
+    async fn kept(&self, phone: Phone) -> Result<(), CloseCode> {
+        let Phone { device, key, .. } = phone;
+        self.phones.keep(phone)?;
         // A revoke between the two would otherwise be seen at the next check only.
         match self.who_is(key).await? {
             Who::Paired(now) if now == device => Ok(()),
@@ -218,7 +225,7 @@ impl Host {
         let talk = Talk::of_one_word(connection, &hello).await;
         let mut talk = talk.ok_or(CloseCode::NotUnderstood)?;
         let answer = talk.answer().await.ok_or(CloseCode::NotUnderstood)?;
-        // #859 goes by the number the two agreed on, of which there is only one yet.
+        // There is only one number yet. Once there is another, requests have to go by it.
         let agreed = answer.agreed().map(|_number| ());
         agreed.ok_or(CloseCode::VersionsDoNotFit)
     }

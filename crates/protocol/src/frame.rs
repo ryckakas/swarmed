@@ -1,5 +1,8 @@
 //! How a message is laid out on a stream: its body's length, then the body.
 //!
+//! The head of a request or of an answer is a message too. What follows a head is in no frame: the
+//! head names its length.
+//!
 //! The length is four bytes, the highest first. Reading and writing the stream is the caller's: it
 //! reads [`PREFIX`] bytes, asks [`body_length`] what follows, and only then makes room for it.
 
@@ -19,6 +22,15 @@ pub const FIRST_MESSAGE: usize = 4096;
 /// It is the only thing a caller that is not paired gets to say beside its answer, and holds a name
 /// and a key.
 pub const CLAIM: usize = 1024;
+
+/// The longest head a request may have, in bytes: as much as the host takes of a browser's headers.
+pub const REQUEST_HEAD: usize = 16 * 1024;
+
+/// The longest head an answer may have, in bytes.
+///
+/// An MCP app names the origins it reaches, and the policy it is shown under has them in several
+/// places. At most that is about 60 KB, where every other head has less than one.
+pub const ANSWER_HEAD: usize = 64 * 1024;
 
 /// A message longer than its limit, refused by its length alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -46,7 +58,7 @@ pub fn framed(body: &[u8], limit: usize) -> Result<Vec<u8>, TooLong> {
 
 /// `message` as JSON in a frame.
 pub(crate) fn message(message: &impl Serialize, limit: usize) -> Result<Vec<u8>, TooLong> {
-    // Text, numbers and lists of them always have a form in JSON.
+    // Text, numbers, and lists and maps of them always have a form in JSON.
     let body = serde_json::to_vec(message).unwrap_or_default();
     framed(&body, limit)
 }

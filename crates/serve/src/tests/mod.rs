@@ -3,6 +3,7 @@
 //! names are the ones `ui/src/api/tauri.ts` sends, as in the app's own tests over IPC.
 
 mod alike;
+mod callers;
 mod client;
 mod commands;
 mod compressed;
@@ -10,16 +11,26 @@ mod fingerprint;
 mod kept;
 mod listed;
 mod panes;
+mod phone_asks;
 mod phone_beside;
+mod phone_calls;
+mod phone_connected;
+mod phone_cut_off;
 mod phone_direct;
+mod phone_limits;
+mod phone_listens;
 mod phone_met;
 mod phone_off;
 mod phone_pairing;
 mod phone_quiet;
+mod phone_raw;
 mod phone_relays;
+mod phone_shell;
 mod phone_strangers;
 mod phone_world;
+mod presses;
 mod security;
+mod shared;
 mod shell;
 mod views;
 mod working;
@@ -28,7 +39,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -38,9 +49,12 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use crate::Assets;
+use crate::desk::Desk;
+use crate::presses::Limits;
 use crate::server::Listening;
 use crate::watched::Watched;
 use client::{Answer, Asked};
+use phone_calls::Caller;
 
 /// How long a wait for something the agent does may take: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
@@ -68,10 +82,14 @@ struct Served {
     repo: PathBuf,
     core: Arc<Core>,
     runtime: Runtime,
+    /// What the server shares with the phone app's way in.
+    desk: Arc<Desk>,
     listening: Option<Listening>,
     address: SocketAddr,
     /// Where agents' views are served.
     views: SocketAddr,
+    /// The phone that is in, once there is one ([`Served::phone`]).
+    phone: OnceLock<Caller>,
     /// The commands called through [`Served::call`], to check that every one served was.
     called: Mutex<BTreeSet<String>>,
 }
@@ -111,6 +129,16 @@ fn served() -> Served {
 
 /// The same, serving `assets` as the UI's files.
 fn served_with(assets: Arc<dyn Assets>) -> Served {
+    served_from(|core| Desk::new(core, assets))
+}
+
+/// The same, remembering presses as far as `limits` say.
+fn served_remembering(limits: Limits) -> Served {
+    served_from(|core| Desk::remembering(core, Arc::new(Files), limits))
+}
+
+/// The same, with the desk `desk` makes over the core.
+fn served_from(desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
     let dir = TempDir::new().expect("temp dir");
     let root = dir.path().canonicalize().expect("temp dir resolves");
     let repo = root.join("demo");
@@ -132,8 +160,9 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
         .block_on(core.project_add(&repo, Some("demo")))
         .expect("adds the repository");
     let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
+    let desk = Arc::new(desk(Arc::downgrade(&core)));
     let listening = runtime
-        .block_on(async { Listening::start(&Arc::downgrade(&core), &[loopback], false, assets) })
+        .block_on(async { Listening::start(&desk, &[loopback], false) })
         .expect("listens");
     let address = listening.bound()[0];
     let views = listening.views_bound()[0];
@@ -142,15 +171,20 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
         repo,
         core,
         runtime,
+        desk,
         listening: Some(listening),
         address,
         views,
+        phone: OnceLock::new(),
         called: Mutex::new(BTreeSet::new()),
     }
 }
 
 impl Drop for Served {
     fn drop(&mut self) {
+        if let Some(phone) = self.phone.take() {
+            self.runtime.block_on(phone.goes());
+        }
         if let Some(listening) = self.listening.take() {
             self.runtime.block_on(listening.stop());
         }
@@ -163,6 +197,20 @@ impl Served {
     fn shells(&self, shell: bool) {
         let listening = self.listening.as_ref().expect("listening");
         listening.shells_served(shell);
+    }
+
+    /// Has the server listen anew at another port, as when the port is changed in the settings.
+    fn moves(&mut self) {
+        let listening = self.listening.take().expect("listening");
+        self.runtime.block_on(listening.stop());
+        let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
+        let listening = self
+            .runtime
+            .block_on(async { Listening::start(&self.desk, &[loopback], false) })
+            .expect("listens");
+        self.address = listening.bound()[0];
+        self.views = listening.views_bound()[0];
+        self.listening = Some(listening);
     }
 
     /// What each paired device shows, as the server noted it.
@@ -186,10 +234,16 @@ impl Served {
         token
     }
 
-    /// Calls `command` with `arguments` as the device with `token`.
+    /// Calls `command` with `arguments` as the device with `token`: over HTTP, or over iroh as the
+    /// phone that is in ([`Served::phone`]).
     fn call(&self, token: &str, command: &str, arguments: &Value) -> Answer {
-        let path = format!("/api/call/{command}");
-        let answer = self.send(&Asked::new("POST", &path).token(token).json(arguments));
+        let phone = self.phone.get().filter(|phone| phone.is(token));
+        let answer = if let Some(phone) = phone {
+            self.runtime.block_on(phone.calls(command, arguments))
+        } else {
+            let path = format!("/api/call/{command}");
+            self.send(&Asked::new("POST", &path).token(token).json(arguments))
+        };
         if answer.status != 404 {
             let mut called = self.called.lock().expect("the list of calls");
             called.insert(command.to_owned());

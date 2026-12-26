@@ -16,8 +16,9 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
 - **`crates/app/src/tests.rs` calls every command** as the UI does: a new or changed one gets a
   call there, with the argument names `ui/src/api/tauri.ts` sends.
 - **Every command `tauri.ts` invokes is classified in `swarmed-serve`** when it is added: served
-  to paired browsers, served only while `remote_shell` is on, or not, with the reason. A served
-  command is held to the app's command of its name, so change both together.
+  to paired browsers and phone apps alike, served to browsers alone and only while `remote_shell` is
+  on, or not, with the reason. A served command is held to the app's command of its name, so change
+  both together.
   [Remote access](../architecture.md#remote-access) says how, and which tests hold it.
 - **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`). The updater
   plugin's own commands are in no capability.

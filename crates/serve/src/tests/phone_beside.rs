@@ -1,14 +1,19 @@
 //! The two ways in do not wait for each other or end each other: browsers over HTTP, phones over
 //! iroh, both from `follow_remote`.
 
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
+use serde_json::json;
 use swarmed_core::PhoneConnection;
-use swarmed_phone::PhoneKey;
+use swarmed_phone::{PhoneKey, Request};
 
-use super::client::Asked;
-use super::phone_world::{Running, Ui, World, free_port, phone, relay, run, until, ways, world};
+use super::client::{Asked, Lines, Next};
+use super::phone_listens::{happened, heard};
+use super::phone_world::{
+    Running, Ui, World, free_port, held_port, phone, relay, run, until, ways, world,
+};
+use super::shell::ended;
 use crate::phone::Ways;
 
 /// Runs both ways in, as `follow_remote` does.
@@ -74,9 +79,8 @@ async fn phones_get_in_while_the_server_for_browsers_cannot_listen() {
     let host = world();
     let key = PhoneKey::generate();
     host.pair(&key);
-    let port = free_port();
-    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).expect("the port");
-    let page = at_port(&host, port);
+    let taken = held_port();
+    let page = at_port(&host, taken.local_addr().expect("an address").port());
     let relay = relay().await;
     let _both = both(&host, ways(&relay.map));
 
@@ -84,6 +88,8 @@ async fn phones_get_in_while_the_server_for_browsers_cannot_listen() {
     host.connected().await;
     let app = phone(&key);
     let link = app.reach(&host.host(&[&relay.url])).await.expect("gets in");
+    let answer = link.ask(&Request::call("overview", "{}")).await;
+    assert_eq!(answer.expect("an answer").status, 200);
 
     // And stay in while the server begins to listen.
     drop(taken);
@@ -92,5 +98,63 @@ async fn phones_get_in_while_the_server_for_browsers_cannot_listen() {
     })
     .await;
     assert!(served(page).await);
+    assert_eq!(link.has_ended(), None);
+}
+
+/// A browser that pairs at `page` with a code of `host`'s: its token.
+async fn browser_at(host: &World, page: SocketAddr) -> String {
+    let code = host.core.pairing_start().expect("a code").code;
+    let pairing = json!({ "code": code, "name": "Browser" });
+    let paired = tokio::task::spawn_blocking(move || {
+        let asked = Asked::new("POST", "/api/pair").json(&pairing);
+        asked.send(page).json()["token"].as_str().map(str::to_owned)
+    });
+    paired.await.expect("asks").expect("a token")
+}
+
+/// Its events, once the first of them has come.
+async fn browser_listens(token: &str, page: SocketAddr) -> Lines {
+    let token = token.to_owned();
+    let listens = tokio::task::spawn_blocking(move || {
+        let asked = Asked::new("GET", "/api/events").token(&token);
+        let (answer, mut lines) = asked.stream(page);
+        assert_eq!(answer.status, 200, "{answer:?}");
+        let first = lines.next(super::WAIT_LIMIT);
+        assert!(matches!(first, Next::Line(_)), "{first:?}");
+        lines
+    });
+    listens.await.expect("listens")
+}
+
+/// What a browser is served changes with it, and nothing a phone is.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_shells_on_and_off_ends_a_browsers_events_and_never_a_phones() {
+    let host = world();
+    let key = PhoneKey::generate();
+    host.pair(&key);
+    let page = at_port(&host, free_port());
+    let relay = relay().await;
+    let _both = both(&host, ways(&relay.map));
+    host.connected().await;
+    until("the server to listen", || {
+        host.core.remote_status().problem.is_none().then_some(())
+    })
+    .await;
+    let app = phone(&key);
+    let link = app.reach(&host.host(&[&relay.url])).await.expect("gets in");
+    let mut events = link.events().await.expect("listens");
+    let token = browser_at(&host, page).await;
+
+    for shell in [true, false] {
+        let mut lines = browser_listens(&token, page).await;
+        let mut settings = host.core.settings().expect("reads");
+        settings.remote_shell = shell;
+        host.core.set_settings(&settings).expect("saves");
+        let over = tokio::task::spawn_blocking(move || ended(&mut lines));
+        assert_eq!(over.await.expect("listens"), Next::Ended);
+        host.core
+            .remote_problem_set(Some(format!("shells: {shell}")));
+        heard(&mut events, happened).await;
+    }
     assert_eq!(link.has_ended(), None);
 }

@@ -52,6 +52,14 @@ pub(crate) const MAX_RESULT_BYTES: usize = 1024 * 1024;
 /// The most origins of one kind taken from a declaration.
 const MAX_DOMAINS: usize = 32;
 
+/// The most characters a declared origin's host may have: as many as a DNS name can, so a longer
+/// one names nothing. A `*.` in front counts too, since every name it stands for is as long or
+/// longer.
+///
+/// A policy names an origin up to five times and is kept in memory while its app is served, so
+/// without a limit a paired browser or phone could fill this machine's memory.
+const MAX_HOST_CHARS: usize = 253;
+
 /// What every kept app's file name starts with; a hash and `.html` follow.
 const NAME_START: &str = "app-";
 
@@ -198,8 +206,9 @@ fn origins(
 }
 
 /// `entry` as an origin a policy can name, if it is one: a scheme of `schemes`, a host of
-/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address, an
-/// optional port, and nothing after it but a slash. Written in lower case.
+/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address and has at
+/// most [`MAX_HOST_CHARS`], an optional port, and nothing after it but a slash. Written in lower
+/// case.
 fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
     let entry = entry.trim().to_ascii_lowercase();
     let (scheme, rest) = entry.split_once("://")?;
@@ -229,7 +238,10 @@ fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
         .rsplit('.')
         .next()
         .is_some_and(|last| !last.bytes().all(|b| b.is_ascii_digit()));
-    let host_ok = named && bare.contains('.') && bare.split('.').all(label_ok);
+    let host_ok = host.len() <= MAX_HOST_CHARS
+        && named
+        && bare.contains('.')
+        && bare.split('.').all(label_ok);
     (port_ok && host_ok).then(|| format!("{scheme}://{authority}"))
 }
 
@@ -654,6 +666,55 @@ mod tests {
         let built = app_policy(&csp(&many, &[]));
         assert_eq!(built.reaches.len(), MAX_DOMAINS);
         assert_eq!(built.refused.len(), 40 - MAX_DOMAINS);
+    }
+
+    /// A host of this many characters, another one for each `number`.
+    fn host_of(chars: usize, number: usize) -> String {
+        let end = ".example.com";
+        format!("{number:0>width$}{end}", width = chars - end.len())
+    }
+
+    #[test]
+    fn a_host_longer_than_a_dns_name_can_be_is_refused_and_named() {
+        let longest = [
+            format!("https://{}", host_of(253, 1)),
+            format!("https://*.{}", host_of(251, 1)),
+        ];
+        let too_long = [
+            format!("https://{}", host_of(254, 1)),
+            format!("https://*.{}", host_of(252, 1)),
+            format!("https://{}", host_of(60_000, 1)),
+        ];
+        let declared: Vec<&str> = longest
+            .iter()
+            .chain(&too_long)
+            .map(String::as_str)
+            .collect();
+        let built = app_policy(&csp(&[], &declared));
+        assert_eq!(built.reaches, longest);
+        assert_eq!(built.refused.len(), too_long.len());
+        for (refused, entry) in built.refused.iter().zip(&too_long) {
+            assert!(refused.starts_with(&entry[..80]), "{refused}");
+            assert!(
+                refused.ends_with("(files: not an https origin)"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_policy_stays_small_whatever_was_declared() {
+        let longest = |number| format!("https://{}:65535", host_of(MAX_HOST_CHARS, number));
+        let most: Vec<String> = (0..2 * MAX_DOMAINS).map(longest).collect();
+        let built = app_policy(&AppCsp {
+            connect: most.clone(),
+            resources: most.clone(),
+            frames: most.clone(),
+            base_uris: most,
+        });
+        assert_eq!(built.reaches.len(), MAX_DOMAINS);
+        let size = built.policy.len();
+        assert!((60_000..64 * 1024).contains(&size), "{size}");
     }
 
     #[test]
