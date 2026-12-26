@@ -4,11 +4,13 @@ import { CHATS } from "./chats";
 import {
     choicesAlong,
     goesAlong,
+    type NewStarted,
     NO_CHOICES,
     type PhoneNewState,
     placeKey,
     placeShown,
     placesListed,
+    startHeld,
     withChoices,
     wordsAt,
 } from "./phoneNew";
@@ -31,6 +33,7 @@ const NOTHING: PhoneNewState = {
     newTaskDrafts: {},
     newSessionDrafts: {},
     creating: {},
+    newStarted: {},
     newTaskIssues: {},
     newTaskPulls: {},
 };
@@ -72,6 +75,18 @@ describe("the words in New's box", () => {
         expect(goesAlong(starting, inTask, home)).toBe(false);
         expect(goesAlong(starting, home, inTask)).toBe(false);
         expect(goesAlong(starting, home, chat)).toBe(true);
+    });
+
+    it("stay while the Mac did not say whether it started them, and no longer once it is known", () => {
+        const known = (started: NewStarted): PhoneNewState => ({
+            ...NOTHING,
+            newStarted: { [placeKey(home)]: started },
+        });
+        const asked = known({ known: "asked", words: NO_DRAFT });
+        const missing = known({ known: "missing", words: NO_DRAFT });
+        expect([startHeld(asked, home), goesAlong(asked, home, chat)]).toEqual([true, false]);
+        expect([startHeld(missing, home), goesAlong(missing, home, chat)]).toEqual([false, true]);
+        expect(startHeld(asked, chat)).toBe(false);
     });
 
     it("stay with the repository whose issue or pull request they were written for", () => {

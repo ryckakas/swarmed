@@ -142,6 +142,8 @@ import {
     NEW_TAB,
     type NewChoices,
     type NewPlace,
+    type NewStarted,
+    placeKey,
     placeShown,
     placesListed,
     withChoices,
@@ -344,6 +346,9 @@ interface State {
     newSessionDrafts: Record<number, Draft>;
     /** Changes what New's box holds for `place`. */
     editNewWords(place: NewPlace, change: Partial<Draft>): void;
+    /** What New has to say of the last start at each place, as `placeKey` calls it. */
+    newStarted: Record<string, NewStarted>;
+    noteStarted(place: NewPlace, started: NewStarted | null): void;
     /** What the phone screens' Search found last, and what it is on its way to; in memory. */
     phoneSearch: PhoneSearch;
     setPhoneSearch(change: Partial<PhoneSearch>): void;
@@ -2207,6 +2212,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
         newChoices: placesListed(state.newChoices, projects),
+        newStarted: placesListed(state.newStarted, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
         guides: draftsListed(state.guides, projects),
@@ -2451,6 +2457,14 @@ function newWordsEdited(state: State, place: NewPlace, change: Partial<Draft>): 
     return place.task === undefined
         ? newTaskEdited(state, place.home, change)
         : { newSessionDrafts: withDraft(state.newSessionDrafts, place.task, change) };
+}
+
+/** That something started at `place` was said until its box is written in again. */
+function startSaid(state: State, place: NewPlace): Partial<State> {
+    const key = placeKey(place);
+    return state.newStarted[key]?.known === "there"
+        ? { newStarted: withEntry(state.newStarted, key, null) }
+        : {};
 }
 
 /**
@@ -3867,7 +3881,14 @@ export const useStore = create<State>((set, get) => ({
     chooseNew: (place, change) =>
         set((state) => ({ newChoices: withChoices(state.newChoices, place, change) })),
     newSessionDrafts: {},
-    editNewWords: (place, change) => set((state) => newWordsEdited(state, place, change)),
+    editNewWords: (place, change) =>
+        set((state) => ({
+            ...newWordsEdited(state, place, change),
+            ...startSaid(state, place),
+        })),
+    newStarted: {},
+    noteStarted: (place, started) =>
+        set((state) => ({ newStarted: withEntry(state.newStarted, placeKey(place), started) })),
     phoneSearch: { shown: null, going: null },
     setPhoneSearch: (change) =>
         set(({ phoneSearch }) => ({ phoneSearch: { ...phoneSearch, ...change } })),

@@ -53,4 +53,13 @@ describe("TabBar", () => {
     it("has none where nothing needs them", () => {
         expect(drawn([])).not.toContain("phone-tab-number");
     });
+
+    it("says on New that something is being started, whatever tab shows", () => {
+        expect(drawn([])).not.toContain("starting something");
+        initial.creating = { storefront: "" };
+        const tabs = drawn([]).split("<button").slice(1);
+        expect(tabs.map((tab) => tab.includes("starting something"))).toEqual(
+            TABS.map(({ id }) => id === "new"),
+        );
+    });
 });

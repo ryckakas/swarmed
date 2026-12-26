@@ -8,6 +8,7 @@ import {
     heldSaid,
     planKeptSaid,
     roleAbout,
+    roleBrings,
     roleChangedSaid,
     roleChosen,
     roleHolds,
@@ -19,6 +20,35 @@ import { wordsFor } from "./wording";
 const plain = wordsFor("plain");
 const swarm = wordsFor("swarm");
 const label = (supervision: Supervision) => `${supervision} mode`;
+
+describe("what a role brings to a new session", () => {
+    const model = (value: string) => ({ value, name: value, description: "", efforts: null });
+    const offered = { models: [model("opus"), model("haiku")], default: null } as never;
+    const brings = (name: string | null, reviewer: Partial<RoleDefault>) =>
+        roleBrings(name, { reviewer: reviewer as RoleDefault }, offered);
+
+    it("is its default model and effort", () => {
+        expect(brings("reviewer", { model: "haiku", effort: "low" })).toEqual({
+            model: "haiku",
+            effort: "low",
+        });
+    });
+
+    it("passes over a model the account does not offer, and brings the effort all the same", () => {
+        expect(brings("reviewer", { model: "opus[1m]", effort: "low" })).toEqual({
+            model: null,
+            effort: "low",
+        });
+    });
+
+    it("is nothing without a role, for one with no defaults, and before they are read", () => {
+        const nothing = { model: null, effort: null };
+        expect(brings(null, { model: "haiku" })).toEqual(nothing);
+        expect(brings("planner", { model: "haiku" })).toEqual(nothing);
+        expect(brings("reviewer", {})).toEqual(nothing);
+        expect(roleBrings("reviewer", undefined, offered)).toEqual(nothing);
+    });
+});
 
 describe("the role menu", () => {
     it("offers none, then every role, and keeps one it does not know", () => {

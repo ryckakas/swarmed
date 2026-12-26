@@ -2,19 +2,10 @@ import type { ReactNode } from "react";
 import type { Project, Session, Task } from "../api/types";
 import { inSidebarOrder, placeName } from "../chats";
 import { HighlightWords } from "../components/Highlight";
-import { RunningDeviceIcon, TurningGlobeIcon } from "../components/IconButton";
+import { PlusIcon, RunningDeviceIcon, TurningGlobeIcon } from "../components/IconButton";
 import { BringBackButton } from "../components/PutAway";
 import { StatusMark } from "../components/StatusMark";
-import {
-    ChatIcon,
-    GroupRowIcon,
-    HookBadge,
-    RepositoryIcon,
-    type RowKind,
-    SetupFlag,
-    SetupLine,
-    TaskIcon,
-} from "../components/TreeParts";
+import { HookBadge, type RowKind, SetupFlag, SetupLine, TaskIcon } from "../components/TreeParts";
 import { badgeLabel, devicesShown } from "../devices";
 import { doneSaid, doneTasks, openTasks } from "../putAway";
 import { awakeSessions, snoozedMark, snoozedSessions } from "../snooze";
@@ -33,6 +24,7 @@ import { capitalized, withArticle } from "../wording";
 import { ClosedSessions } from "./ClosedSessions";
 import { Fold, QuietFold } from "./Folds";
 import { Menu } from "./Menu";
+import { PlaceIcon } from "./PlaceIcon";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
 import { useMovedBy } from "./useHold";
@@ -89,12 +81,6 @@ function Nothing() {
     );
 }
 
-const PLACE_ICONS = {
-    chat: <ChatIcon />,
-    group: <GroupRowIcon />,
-    repository: <RepositoryIcon />,
-};
-
 function Place({ place }: { place: Project }) {
     const words = useWords();
     const folded = useStore((state) => state.folded.includes(place.id));
@@ -110,7 +96,7 @@ function Place({ place }: { place: Project }) {
     return (
         <section className="phone-place">
             <Fold heading="h2" folded={folded} onToggle={() => toggleFolded(place.id)}>
-                {PLACE_ICONS[kind]}
+                <PlaceIcon kind={kind} />
                 <span className="phone-name">{placeName(place.name, words)}</span>
                 {status && (
                     <StatusMark
@@ -126,7 +112,13 @@ function Place({ place }: { place: Project }) {
             )}
             {!folded &&
                 tasks.map((task) => (
-                    <TaskRows key={task.id} project={place.name} task={task} kind={kind} />
+                    <TaskRows
+                        key={task.id}
+                        project={place.name}
+                        task={task}
+                        kind={kind}
+                        atEnd={<NewSession project={place.name} task={task} />}
+                    />
                 ))}
             {!folded && done.length > 0 && <Done place={place} tasks={done} kind={kind} />}
         </section>
@@ -153,7 +145,7 @@ function Done({ place, tasks, kind }: { place: Project; tasks: Task[]; kind: Row
                         project={place.name}
                         task={task}
                         kind={kind}
-                        wayBack={<BringBackButton project={place.name} task={task} />}
+                        atEnd={<BringBackButton project={place.name} task={task} />}
                     />
                 ))}
         </div>
@@ -166,11 +158,32 @@ interface TaskProps {
     task: Task;
     kind: RowKind;
     /** What stands at the end of its row, beside the fold. */
-    wayBack?: ReactNode;
+    atEnd: ReactNode;
+}
+
+/**
+ * Leads to New for another session in a task. It starts none at once, as the sidebar's does: what
+ * that would start with is nowhere to be seen here.
+ */
+function NewSession({ project, task }: { project: string; task: Task }) {
+    const words = useWords();
+    const showPhoneNew = useStore((state) => state.showPhoneNew);
+    return (
+        <button
+            type="button"
+            className="phone-icon-button"
+            aria-label={`${words.newSession} in ${task.name}`}
+            onClick={() => showPhoneNew({ home: project, task: task.id })}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <PlusIcon />
+            </svg>
+        </button>
+    );
 }
 
 /** A task and, unless it is folded, its sessions. */
-function TaskRows({ project, task, kind, wayBack }: TaskProps) {
+function TaskRows({ project, task, kind, atEnd }: TaskProps) {
     const folded = useStore((state) => state.foldedTasks.includes(task.id));
     const toggleTaskFolded = useStore((state) => state.toggleTaskFolded);
     const now = useStore((state) => state.snoozeNow);
@@ -198,7 +211,7 @@ function TaskRows({ project, task, kind, wayBack }: TaskProps) {
                     )}
                     {summary && <span className="phone-count">{summary.count}</span>}
                 </Fold>
-                {wayBack}
+                {atEnd}
             </div>
             {!folded && <TaskSessions project={project} task={task} />}
         </div>

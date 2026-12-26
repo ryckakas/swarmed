@@ -1,9 +1,12 @@
 import type { ComponentType, ReactNode } from "react";
 import type { Project } from "../api/types";
-import { SearchIcon } from "../components/IconButton";
+import { PlusIcon, SearchIcon } from "../components/IconButton";
+import { Incubating } from "../components/Incubating";
+import { NEW_TAB } from "../phoneNew";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
+import { New } from "./New";
 import { Search } from "./Search";
 import { TaskList } from "./TaskList";
 import { WaitingList } from "./WaitingList";
@@ -18,6 +21,8 @@ export interface Tab {
     icon: ReactNode;
     /** How many sessions need the user behind it at `now`, for one that says so on the bar. */
     needYou?(projects: Project[], now: number): number;
+    /** Whether what it starts goes on while another tab shows, which the bar then says. */
+    starts?: boolean;
     Screen: ComponentType;
 }
 
@@ -41,6 +46,13 @@ export const TABS: readonly [Tab, ...Tab[]] = [
         label: (words) => capitalized(words.terms.tasks),
         icon: <path d="M2.5 3.5h11M5.5 8h8M5.5 12.5h8M2.5 3.5v9h.6M2.5 8h.6" />,
         Screen: TaskList,
+    },
+    {
+        id: NEW_TAB,
+        label: () => "New",
+        icon: <PlusIcon />,
+        starts: true,
+        Screen: New,
     },
     {
         id: "search",
@@ -74,6 +86,7 @@ export function TabBar({ shown }: { shown: Tab }) {
                     </svg>
                     <span>{tab.label(words)}</span>
                     {tab.needYou && <NeedYou count={tab.needYou} />}
+                    {tab.starts && <Starting />}
                 </button>
             ))}
         </nav>
@@ -95,6 +108,22 @@ function NeedYou({ count }: { count(projects: Project[], now: number): number })
                 {many}
             </span>
             <span className="unseen">, {words.needYou(many)}</span>
+        </>
+    );
+}
+
+/** That something is being started, over the tab's icon: it goes on whatever is on screen. */
+function Starting() {
+    const starting = useStore((state) => Object.keys(state.creating).length > 0);
+    if (!starting) {
+        return null;
+    }
+    return (
+        <>
+            <span className="phone-tab-starting">
+                <Incubating />
+            </span>
+            <span className="unseen">, starting something</span>
         </>
     );
 }

@@ -49,6 +49,16 @@ export const NO_CHOICES: NewChoices = {
     account: undefined,
 };
 
+/** What New still has to say of the last start at a place, once that is no longer under way. */
+export type NewStarted =
+    /**
+     * Its answer was lost, sent with `words`: the Mac was not asked again so far, or did not have
+     * it when it was, which it may all the same come to (`lostStarts.ts`).
+     */
+    | { known: "asked" | "missing"; words: Draft }
+    /** It is there: its first session, whether the answer was `lost`, and if so the words `unsent`. */
+    | { known: "there"; session: number | null; lost: boolean; unsent: boolean };
+
 /** The part of the store's state this goes by. */
 export interface PhoneNewState {
     projects: Project[];
@@ -56,6 +66,7 @@ export interface PhoneNewState {
     newSessionDrafts: Record<number, Draft>;
     /** What is being made, by `placeKey`. */
     creating: Record<string, string>;
+    newStarted: Record<string, NewStarted>;
     /** What the box of a repository was filled for, by its name: an issue, a pull request. */
     newTaskIssues: Record<string, unknown>;
     newTaskPulls: Record<string, unknown>;
@@ -85,16 +96,31 @@ export function wordsAt(
 }
 
 /**
+ * Whether nothing can be started at `place` for now: something is, or the Mac did not say so far
+ * whether it was. Read from the store as Start is pressed, never from what is drawn: of two taps in
+ * one frame, the second finds what the first set.
+ */
+export function startHeld(
+    { creating, newStarted }: Pick<PhoneNewState, "creating" | "newStarted">,
+    place: NewPlace,
+): boolean {
+    const key = placeKey(place);
+    return creating[key] !== undefined || newStarted[key]?.known === "asked";
+}
+
+/**
  * Whether the words in the box of `from` go along to `to`. Not those of a start under way, nor to
- * a place where one is, whose box is closed until it is over. And not those that were written for
- * an issue or a pull request of their repository, which mean nothing in another.
+ * a place where one is, which takes its words out of its box as it is there. And not those that
+ * were written for an issue or a pull request of their repository, which mean nothing in another.
  */
 export function goesAlong(state: PhoneNewState, from: NewPlace, to: NewPlace): boolean {
-    const starting = (place: NewPlace) => state.creating[placeKey(place)] !== undefined;
     const linked =
         from.task === undefined &&
         (state.newTaskIssues[from.home] ?? state.newTaskPulls[from.home]) !== undefined;
-    return placeKey(from) !== placeKey(to) && !(starting(from) || starting(to) || linked);
+    return (
+        placeKey(from) !== placeKey(to) &&
+        !(startHeld(state, from) || startHeld(state, to) || linked)
+    );
 }
 
 /** `all` with what is chosen at `place` changed by `change`; everything left open is dropped. */

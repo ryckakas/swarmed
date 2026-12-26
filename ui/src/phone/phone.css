@@ -145,6 +145,20 @@
     background: var(--dusk);
 }
 
+/*
+ * Beside the on-screen keyboard on a low screen, the bar of tabs gives its room to what is typed in.
+ * Not on the height alone: a phone on its side with no keyboard keeps its bar.
+ */
+.phone-home {
+    container: phone-home / size;
+}
+
+@container phone-home (height < 520px) {
+    .phone-home:has(:is(input, textarea):focus) > .phone-tabs {
+        display: none;
+    }
+}
+
 /* Out of sight, not out of the page: its list keeps its place. */
 .phone-home[data-covered="true"] {
     visibility: hidden;
@@ -265,6 +279,21 @@
     font-size: 12px;
     font-weight: 700;
     line-height: 20px;
+}
+
+/* That something is being started, at the same corner. */
+.phone-tab-starting {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 10px);
+    color: var(--pollen);
+}
+
+.phone-tab-starting > .incubating {
+    display: block;
+    width: 12px;
+    height: 14px;
+    margin: 0;
 }
 
 .phone-tab[aria-current="page"] {
@@ -633,6 +662,17 @@
 
 .phone-sheet-row svg {
     color: var(--muted);
+}
+
+/* A provider's mark is a shape, not lines. */
+.phone-sheet-row .provider-mark {
+    fill: currentcolor;
+    stroke: none;
+}
+
+.phone-sheet-row[aria-pressed="true"] :is(.phone-row-text > :first-child, .phone-chosen) {
+    color: var(--sky);
+    font-weight: 600;
 }
 
 /* Off, it still says why: only its name and icon step back. */

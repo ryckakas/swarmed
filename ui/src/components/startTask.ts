@@ -2,6 +2,7 @@ import { api } from "../api";
 import type {
     AccountChoice,
     EnvironmentChoice,
+    Session,
     SessionSetup,
     TaskNaming,
     TrackerIssue,
@@ -133,18 +134,23 @@ export function reportStartFailed(error: unknown) {
 
 /**
  * Starts the task and its first session, which the core makes at once with the prompt waiting
- * for the task's setup, and opens it if asked to: the session shows the setup as it goes, and
- * the prompt goes once it is done. The core may have stepped past a name that is taken, to
- * `name-2` and so on.
+ * for the task's setup: the session shows the setup as it goes, and the prompt goes once it is
+ * done. The core may have stepped past a name that is taken, to `name-2` and so on.
  */
-export async function startTask(start: Start, show: boolean) {
+export async function taskStarted(start: Start): Promise<Session> {
     const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
         start;
-    const { refresh, open } = useStore.getState();
     const { environment, account, tracker_issue } = start;
     const how = { branch: start.branch, environment, account, setup, title };
     const begun = { ...how, prompt, files, sessions, github, images, issue, tracker_issue, pull };
     const { session } = await api.taskStart(project, name, begun);
+    return session;
+}
+
+/** Starts the task (`taskStarted`), and opens its session if asked to. */
+export async function startTask(start: Start, show: boolean) {
+    const { refresh, open } = useStore.getState();
+    const session = await taskStarted(start);
     await refresh(api);
     if (show) {
         await open(api, session.id);

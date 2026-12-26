@@ -76,6 +76,20 @@ describe("TaskList", () => {
         expect(heading).toContain(`phone-count">${task?.sessions.length}<`);
     });
 
+    it("leads to New from the end of each open task's row, and from no finished one", () => {
+        const projects = sampleProjects();
+        initial.doneShown = projects.map(({ id }) => id);
+        const { newSession } = wordsFor(undefined);
+        const found = drawn(projects).matchAll(/aria-label="([^"]*)"/g);
+        const adds = Array.from(found, ([, label = ""]) => label)
+            .filter((label) => label.startsWith(newSession))
+            .toSorted();
+        const open = projects
+            .flatMap(({ tasks }) => tasks)
+            .filter((task) => task.done_at === null && !task.archived);
+        expect(adds).toEqual(open.map(({ name }) => `${newSession} in ${name}`).toSorted());
+    });
+
     it("folds a task's closed sessions away, unread, under a line that says how many", () => {
         const projects = sampleProjects();
         const task = projects.flatMap((project) => project.tasks)[0];

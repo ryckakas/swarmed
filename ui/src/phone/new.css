@@ -1,0 +1,248 @@
+/*
+ * The New tab (New.tsx): the words, what is chosen for them, and at the foot the note, the settings
+ * and Start. The words have all the room the rest leaves, and scroll inside it. The tab is a
+ * container, so that what gives way beside the on-screen keyboard goes by the height that is left.
+ */
+
+.phone-new-tab {
+    container: phone-new / size;
+}
+
+.phone-new-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+    padding: 0 var(--space-3) var(--space-1);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.phone-new-body > * {
+    flex: none;
+}
+
+.phone-new-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.phone-new-body > .phone-new-words {
+    flex: 1 0 calc(3lh + 2 * var(--space-3));
+    width: 100%;
+    min-height: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    line-height: 1.5;
+    overscroll-behavior: contain;
+    resize: none;
+}
+
+.phone-new-words:focus {
+    border-color: var(--faint);
+    outline: none;
+}
+
+.phone-new-words::placeholder {
+    color: var(--faint);
+}
+
+.phone-new-words:read-only {
+    color: var(--muted);
+}
+
+.phone-new-where {
+    display: flex;
+    align-items: center;
+}
+
+.phone-new-row {
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.phone-new-leads {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--faint);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.phone-new-row:disabled .phone-row-title {
+    color: var(--muted);
+}
+
+/* The foot. */
+
+.phone-new-foot {
+    flex: none;
+    max-height: 70cqh;
+    padding: var(--space-1) var(--space-3) var(--space-3);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.phone-new-foot > .request-safe {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* Room for two lines, or for the button of what was started: most of what it says fits, and moves
+   nothing over it as it changes. */
+.phone-new-note {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 48px;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.phone-new-note > p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.phone-new-note[data-says="there"] {
+    color: var(--text);
+}
+
+.phone-new-note:is([data-says="away"], [data-says="asked"], [data-says="missing"]) {
+    color: var(--pollen);
+}
+
+/* All of what is chosen, on as many lines as it takes: what is cut off would go unsaid. */
+.phone-new-settings {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 56px;
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+}
+
+.phone-new-settings > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.phone-new-settings:active {
+    background: var(--raised);
+}
+
+.phone-new-settings:disabled {
+    color: var(--muted);
+}
+
+.phone-new-start {
+    width: 100%;
+    min-height: 52px;
+    border-radius: 14px;
+}
+
+/* Beside the keyboard: what only explains gives its room to the words. */
+@container phone-new (height < 480px) {
+    .phone-new-note[data-says="hint"] {
+        display: none;
+    }
+
+    .phone-new-foot {
+        padding-bottom: var(--space-2);
+    }
+}
+
+/* Lower still, the name of the tab, which the bar of tabs has too. */
+@container phone-new (height < 400px) {
+    .phone-new-tab > .phone-head {
+        display: none;
+    }
+
+    .phone-new-body {
+        padding-top: var(--space-2);
+    }
+}
+
+/* On its side: the settings and Start in one line. */
+@container phone-new (height < 400px) and (width > 560px) {
+    .phone-new-foot > .request-safe {
+        flex-flow: row wrap;
+    }
+
+    .phone-new-note {
+        flex: 1 0 100%;
+    }
+
+    .phone-new-settings {
+        flex: 1;
+        width: auto;
+    }
+
+    .phone-new-foot .needs-host > .phone-new-start {
+        width: auto;
+        min-width: 10rem;
+        height: 100%;
+    }
+}
+
+/* The sheets. */
+
+/* One that is searched keeps its height, or the field would move as one types. */
+.phone-sheet:has(.phone-new-find) {
+    height: 88%;
+}
+
+.phone-new-find {
+    position: sticky;
+    top: 0;
+    padding: var(--space-1) var(--space-2) var(--space-2);
+    background: var(--panel);
+}
+
+.phone-new-find > input {
+    width: 100%;
+}
+
+.phone-new-group {
+    margin: 0;
+    padding: var(--space-3) var(--space-2) var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.phone-new-found {
+    margin: 0;
+    padding: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.phone-new-found:empty {
+    display: none;
+}

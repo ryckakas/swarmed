@@ -120,15 +120,23 @@ export function useSlashCommands(sessionId: number | null, refreshOn?: unknown):
     return commands;
 }
 
+/** The agents as they were read last, for what is drawn anew to start with. */
+let agentsRead: AgentInfo[] = [];
+
 /** The agents sessions can run on; empty until they are read. */
 export function useAgents(): AgentInfo[] {
-    const [agents, setAgents] = useState<AgentInfo[]>([]);
+    const [agents, setAgents] = useState(agentsRead);
     // Read again when an agent is set up or its models are changed in the settings.
     const version = useStore((state) => state.agentsVersion);
     const linkBack = useLinkBack();
     // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
-        api.agents().then(setAgents).catch(reportUnasked);
+        api.agents()
+            .then((read) => {
+                agentsRead = read;
+                setAgents(read);
+            })
+            .catch(reportUnasked);
     }, [version, linkBack]);
     return agents;
 }
