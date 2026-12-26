@@ -7,6 +7,8 @@ import { useTouch } from "./touch";
 export interface SaidInDialog {
     /** Its `problem`: what went wrong last with what was pressed in it, or why that is off. */
     problem: string | null;
+    /** Whether the answer to what was pressed is still out, for the dialog's `busy`. */
+    busy: boolean;
     /** Has what went wrong with `did` said, if the dialog is still open by then. */
     after(did: Promise<unknown>): Promise<void>;
 }
@@ -20,10 +22,14 @@ export function useSaidInDialog(): SaidInDialog {
     const touch = useTouch();
     const away = useContext(HostAway);
     const [wrong, setWrong] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
     return {
         problem: touch ? (wrong ?? (away ? WHEN_REACHED : null)) : null,
+        busy,
         after: async (did) => {
+            setBusy(true);
             await did;
+            setBusy(false);
             // Still open, so it did not go through, and that was what was said last.
             setWrong(useStore.getState().problem);
         },

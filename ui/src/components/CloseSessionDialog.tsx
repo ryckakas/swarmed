@@ -97,7 +97,7 @@ function CloseAsk({ session }: { session: Session }) {
     const [ticked, setTicked] = useState(false);
     const kept = sessionKept(session);
     const held = workersKept(under, words);
-    const { problem, after } = useSaidInDialog();
+    const { problem, busy, after } = useSaidInDialog();
     const withWorkers = ticked && rows.length > 0 && held === null;
     // Putting away is the main button, since it loses no conversation.
     return (
@@ -105,6 +105,7 @@ function CloseAsk({ session }: { session: Session }) {
             title={words.closeAsk}
             size={rows.length > 0 ? "medium" : "small"}
             closeOnBackdrop={!withWorkers}
+            busy={busy}
             onClose={withdraw}
             dismiss="Keep it"
             problem={problem}
@@ -120,7 +121,7 @@ function CloseAsk({ session }: { session: Session }) {
                             title={kept ?? undefined}
                             onClick={() => void after(close(api, session.id, withWorkers))}
                         >
-                            {words.archiveSession}
+                            {busy ? "Closing…" : words.archiveSession}
                         </button>
                     </NeedsHost>
                 </>
@@ -134,7 +135,7 @@ function CloseAsk({ session }: { session: Session }) {
                     rows={rows}
                     label={alsoCloseSaid(rows.length, words)}
                     ticked={ticked}
-                    disabled={false}
+                    disabled={busy}
                     held={held === null ? null : `${held}.`}
                     onTick={setTicked}
                 />
