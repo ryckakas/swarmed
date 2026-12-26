@@ -8,66 +8,81 @@ import {
     useRef,
     useState,
 } from "react";
+import { useCovered } from "../components/touch";
 import { Fingers } from "./hold";
 
 /** The fingers on the phone screens (`hold.ts`); `null` anywhere else. */
 export const OnGlass = createContext<Fingers | null>(null);
 
 /**
- * The fingers on this page, for as long as what calls this is drawn, with the presses stopped that
- * are nobody's. Heard on the window before anything else hears of them, and once for all rows.
+ * Tells `fingers` what `page` hears of them, and stops the presses there that are nobody's, before
+ * anything in it hears of either. Returns what ends that.
  */
-export function useFingers(): Fingers {
-    const [fingers] = useState(() => new Fingers());
-    useLayoutEffect(() => {
-        const down = (event: globalThis.PointerEvent) =>
-            fingers.down({
-                id: event.pointerId,
-                x: event.clientX,
-                y: event.clientY,
-                at: event.timeStamp,
-                alone: event.isPrimary,
-                touches: event.pointerType !== "mouse",
-            });
-        const moved = (event: globalThis.PointerEvent) =>
-            fingers.moved(event.pointerId, event.clientX, event.clientY);
-        const up = (event: globalThis.PointerEvent) => fingers.up(event.pointerId, event.timeStamp);
-        const scrolled = (event: Event) => fingers.scrolled(event.timeStamp);
-        const stopStray = (event: Event) => {
+export function heardOn(page: EventTarget, fingers: Fingers): () => void {
+    const over = new AbortController();
+    const early = { capture: true, signal: over.signal };
+    const hear = <E extends Event>(type: string, does: (event: E) => void, passive = false) =>
+        page.addEventListener(type, does as (event: Event) => void, { ...early, passive });
+    hear<globalThis.PointerEvent>("pointerdown", (event) =>
+        fingers.down({
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            at: event.timeStamp,
+            alone: event.isPrimary,
+            touches: event.pointerType !== "mouse",
+        }),
+    );
+    const moved = (event: globalThis.PointerEvent) =>
+        fingers.moved(event.pointerId, event.clientX, event.clientY);
+    hear("pointermove", moved, true);
+    for (const lifts of ["pointerup", "pointercancel"]) {
+        hear<globalThis.PointerEvent>(lifts, ({ pointerId, timeStamp }) =>
+            fingers.up(pointerId, timeStamp),
+        );
+    }
+    hear("scroll", (event) => fingers.scrolled(event.timeStamp), true);
+    // The first is told before the click, and is what takes the keyboard from a field.
+    for (const press of ["mousedown", "click", "contextmenu"]) {
+        hear(press, (event) => {
             if (fingers.isStray(event.timeStamp)) {
                 event.preventDefault();
                 event.stopPropagation();
             }
-            if (event.type === "click") {
+            if (press === "click") {
                 fingers.told();
             }
-        };
-        const over = new AbortController();
-        const early = { capture: true, signal: over.signal };
-        window.addEventListener("pointerdown", down, early);
-        window.addEventListener("pointermove", moved, { ...early, passive: true });
-        window.addEventListener("pointerup", up, early);
-        window.addEventListener("pointercancel", up, early);
-        window.addEventListener("scroll", scrolled, { ...early, passive: true });
-        // The first is told before the click, and is what takes the keyboard from a field.
-        for (const press of ["mousedown", "click", "contextmenu"]) {
-            window.addEventListener(press, stopStray, early);
-        }
-        return () => over.abort();
-    }, [fingers]);
+        });
+    }
+    return () => over.abort();
+}
+
+/**
+ * The fingers on this page, for as long as what calls this is drawn. Heard on the window, and once
+ * for all rows.
+ */
+export function useFingers(): Fingers {
+    const [fingers] = useState(() => new Fingers());
+    useLayoutEffect(() => heardOn(window, fingers), [fingers]);
     return fingers;
 }
 
 /**
  * Has the second tap of a double tap press nothing where the first one moved the list: it does each
- * time `moved` changes, which says in words what else lies under the finger then.
+ * time `moved` changes, which says in words what else lies under the finger then. Not as the list is
+ * first drawn, nor while something lies over it (`Covered`): the finger is on that then, and a press
+ * there is meant.
  */
 export function useMovedBy(moved: string) {
     const fingers = useContext(OnGlass);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: told whenever `moved` changes
+    const covered = useCovered();
+    const last = useRef(moved);
     useLayoutEffect(() => {
-        fingers?.changed(performance.now());
-    }, [fingers, moved]);
+        if (last.current !== moved && !covered) {
+            fingers?.changed(performance.now());
+        }
+        last.current = moved;
+    }, [fingers, moved, covered]);
 }
 
 /** What a row is given to hear that it is pressed long. */
