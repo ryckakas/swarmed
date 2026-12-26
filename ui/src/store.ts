@@ -2103,6 +2103,8 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
         tidying: tidyingListed(state.tidying, projects),
+        // Closed meanwhile, it would be asked about again as soon as it is opened again.
+        closing: findSession(projects, state.closing) ? state.closing : null,
         browserOpen: stillListed(state.browserOpen, projects),
         devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),

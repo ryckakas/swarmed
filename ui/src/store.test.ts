@@ -3677,6 +3677,22 @@ describe("the sheet that tidies a session", () => {
     });
 });
 
+describe("the question whether to close a session", () => {
+    it("is not asked again as one closed meanwhile is opened again", async () => {
+        const api = createMockApi();
+        const { refresh, askToClose } = useStore.getState();
+        await refresh(api);
+        askToClose(3);
+        await refresh(api);
+        expect(useStore.getState().closing).toBe(3);
+        await api.sessionClose(3, false);
+        await refresh(api);
+        await api.sessionReopen(3);
+        await refresh(api);
+        expect(useStore.getState().closing).toBeNull();
+    });
+});
+
 describe("runInTerminal", () => {
     it("shows the terminal and hands the command over once, to the session it is for", () => {
         useStore.setState({ terminalsOpen: [], terminalCommand: null });
