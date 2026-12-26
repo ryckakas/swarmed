@@ -23,8 +23,8 @@ interface Phone {
 
     /**
      * Ends the connection for good, and waits until the host has heard of it or a moment is over.
-     * From then on [pair] gives [PairFailed.Stopped], and what [keep] gives is [Standing.Stopped]:
-     * only another [Phone] pairs and keeps again.
+     * From then on [pair] gives [PairFailed.Stopped], and what [keep] gives is [Standing.Stopped].
+     * Another [Phone] with the same key can pair and keep again, once this has returned.
      */
     suspend fun close()
 }
