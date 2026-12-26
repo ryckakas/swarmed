@@ -17,6 +17,13 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Read what an agent changed from a paired browser, and comment on it.** In the full window, the
+  task panel now shows the whole task's changes or one turn's, for a group's task too, each file
+  with its diff. Press a line's number to comment on it; your comments, in one file or several, go
+  to the agent as one message, or wait in the queue while it works. When the link to the Mac drops,
+  what you were reading stays, and so do the comments. A diff longer than about 400 KB is cut, and
+  the tab says so. Committing, pushing, the pull request, and comparing pictures stay on the Mac. See
+  [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
 - **Tidy up from a paired browser.** In the full window you can now snooze, pin, rename, close and
   reopen a session, and put a task away or bring it back. Closing a session or putting a task away
   asks first where it would stop an agent at work. Deleting a session and removing a task, which
@@ -71,6 +78,14 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
+  box, and emptying it takes the comment away. What is still half written counts among the comments
+  and is sent with them. This holds for a task's changes, a file read in the panel and the review of
+  a pull request. The line with **Send to this session** now stands at the foot of the changes, so
+  that nothing moves as it appears, and the diff of a file stays as it is while you write on one of
+  its lines.
+- **A comment on a file git ignores goes without the line's text from its diff too,** not only from
+  the file itself, since such a line can hold a secret. The Changes tab says so above the lines.
 - **Put away asks first while work goes on in the task.** It names the sessions that are at work,
   wait for you or left something running in the background, whose agents it would stop. It also asks
   while an interactive helper of the task is open, and says that it is closed and cannot be
