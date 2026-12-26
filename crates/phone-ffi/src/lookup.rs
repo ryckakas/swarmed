@@ -18,7 +18,8 @@ use swarmed_phone::{LookUp, Names, NotFound};
 pub trait Lookup: Send + Sync {
     /// The addresses `name` has in `family`, each as its 4 or 16 bytes.
     ///
-    /// The coroutine is cancelled once nobody waits for it any more, after 3 seconds at the latest.
+    /// The coroutine is cancelled once nobody waits for it any more: after 5 seconds at the latest,
+    /// and by iroh usually after 3.
     async fn addresses(&self, name: String, family: Family) -> Result<Vec<Vec<u8>>, LookupError>;
 }
 

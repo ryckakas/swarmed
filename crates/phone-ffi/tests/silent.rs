@@ -12,8 +12,9 @@ const PANICS: &str = "SWARMED_PHONE_FFI_PANICS";
 
 #[tokio::test]
 async fn a_panic_prints_nothing() {
-    let engine = Engine::start().expect("a runtime");
     if env::var_os(PANICS).is_some() {
+        // Only here: once it has started, the asserts below would fail without a word.
+        let engine = Engine::start().expect("a runtime");
         let broken = engine.tries(Trial::Panics).await;
         assert!(matches!(broken, Err(Broken::Broke { .. })), "{broken:?}");
         return;
