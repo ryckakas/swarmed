@@ -202,6 +202,24 @@ impl Following {
         }
     }
 
+    /// Whether it follows what terminals print, what Claude Code opened in one does, the tasks'
+    /// browsers, and their emulators.
+    #[cfg(test)]
+    pub(crate) const fn follows_shells(&self) -> [bool; 4] {
+        let Shells {
+            terminals,
+            claude_terminals,
+            browsers,
+            devices,
+        } = &self.shells;
+        [
+            terminals.is_some(),
+            claude_terminals.is_some(),
+            browsers.is_some(),
+            devices.is_some(),
+        ]
+    }
+
     /// The next line, or none once the stream is to end.
     pub(crate) async fn next(&mut self) -> Option<Line> {
         tokio::select! {

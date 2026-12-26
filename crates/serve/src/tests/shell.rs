@@ -21,7 +21,7 @@ use crate::table::{SERVED, SHELL};
 use crate::{Serving, Wanted, moved, stopped, wanted};
 
 /// What the scripted agent's screens hold.
-const ON_THE_SCREEN: &str = "Scripted";
+pub(super) const ON_THE_SCREEN: &str = "Scripted";
 
 /// The names of the commands `GET /api` lists to the device with `token`.
 fn listed(served: &Served, token: &str) -> Vec<Value> {
@@ -40,7 +40,10 @@ pub(super) fn stream(served: &Served, token: &str) -> Lines {
 
 /// The lines that come until those heard so far are `wanted`, or every line heard as the
 /// error if the stream ended or went quiet first.
-fn until(lines: &mut Lines, wanted: impl Fn(&[Value]) -> bool) -> Result<Vec<Value>, Vec<Value>> {
+pub(super) fn until(
+    lines: &mut Lines,
+    wanted: impl Fn(&[Value]) -> bool,
+) -> Result<Vec<Value>, Vec<Value>> {
     let mut heard = Vec::new();
     loop {
         let Next::Line(line) = lines.next_said(WAIT_LIMIT) else {
@@ -54,12 +57,12 @@ fn until(lines: &mut Lines, wanted: impl Fn(&[Value]) -> bool) -> Result<Vec<Val
 }
 
 /// Whether the last of the lines `heard` holds to `wanted`.
-fn last(wanted: impl Fn(&Value) -> bool) -> impl Fn(&[Value]) -> bool {
+pub(super) fn last(wanted: impl Fn(&Value) -> bool) -> impl Fn(&[Value]) -> bool {
     move |heard| heard.last().is_some_and(&wanted)
 }
 
 /// What the lines heard of `kind` (`terminal` or `claude_terminal`) printed for session `id`.
-fn printed(heard: &[Value], kind: &str, id: &Value) -> String {
+pub(super) fn printed(heard: &[Value], kind: &str, id: &Value) -> String {
     heard
         .iter()
         .map(|line| &line[kind])
@@ -151,7 +154,7 @@ fn with_shells_off_what_a_terminal_prints_never_reaches_the_stream() {
 }
 
 /// Whether `line` is one only sent while shells are served.
-fn of_shells(line: &Value) -> bool {
+pub(super) fn of_shells(line: &Value) -> bool {
     ["terminal", "claude_terminal", "browser", "device"]
         .iter()
         .any(|key| line.get(key).is_some())
@@ -326,7 +329,7 @@ fn a_change_of_shells_served_ends_every_open_stream_and_the_same_value_none() {
 }
 
 /// What `lines` came to once no more lines came: ended, or quiet.
-fn ended(lines: &mut Lines) -> Next {
+pub(super) fn ended(lines: &mut Lines) -> Next {
     let mut next = lines.next(Duration::from_secs(5));
     while matches!(next, Next::Line(_)) {
         next = lines.next(Duration::from_secs(5));

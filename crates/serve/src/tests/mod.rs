@@ -13,6 +13,7 @@ mod listed;
 mod panes;
 mod phone_asks;
 mod phone_beside;
+mod phone_calls;
 mod phone_connected;
 mod phone_cut_off;
 mod phone_direct;
@@ -24,6 +25,7 @@ mod phone_pairing;
 mod phone_quiet;
 mod phone_raw;
 mod phone_relays;
+mod phone_shell;
 mod phone_strangers;
 mod phone_world;
 mod presses;
@@ -37,7 +39,7 @@ use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -52,6 +54,7 @@ use crate::presses::Limits;
 use crate::server::Listening;
 use crate::watched::Watched;
 use client::{Answer, Asked};
+use phone_calls::Caller;
 
 /// How long a wait for something the agent does may take: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
@@ -85,6 +88,8 @@ struct Served {
     address: SocketAddr,
     /// Where agents' views are served.
     views: SocketAddr,
+    /// The phone that is in, once there is one ([`Served::phone`]).
+    phone: OnceLock<Caller>,
     /// The commands called through [`Served::call`], to check that every one served was.
     called: Mutex<BTreeSet<String>>,
 }
@@ -170,12 +175,16 @@ fn served_from(desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
         listening: Some(listening),
         address,
         views,
+        phone: OnceLock::new(),
         called: Mutex::new(BTreeSet::new()),
     }
 }
 
 impl Drop for Served {
     fn drop(&mut self) {
+        if let Some(phone) = self.phone.take() {
+            self.runtime.block_on(phone.goes());
+        }
         if let Some(listening) = self.listening.take() {
             self.runtime.block_on(listening.stop());
         }
@@ -225,10 +234,16 @@ impl Served {
         token
     }
 
-    /// Calls `command` with `arguments` as the device with `token`.
+    /// Calls `command` with `arguments` as the device with `token`: over HTTP, or over iroh as the
+    /// phone that is in ([`Served::phone`]).
     fn call(&self, token: &str, command: &str, arguments: &Value) -> Answer {
-        let path = format!("/api/call/{command}");
-        let answer = self.send(&Asked::new("POST", &path).token(token).json(arguments));
+        let phone = self.phone.get().filter(|phone| phone.is(token));
+        let answer = if let Some(phone) = phone {
+            self.runtime.block_on(phone.calls(command, arguments))
+        } else {
+            let path = format!("/api/call/{command}");
+            self.send(&Asked::new("POST", &path).token(token).json(arguments))
+        };
         if answer.status != 404 {
             let mut called = self.called.lock().expect("the list of calls");
             called.insert(command.to_owned());

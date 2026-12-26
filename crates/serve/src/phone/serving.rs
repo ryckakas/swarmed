@@ -68,7 +68,7 @@ pub(super) struct Host {
 }
 
 /// The open endpoint, as the loop in `mod.rs` holds it.
-pub(super) struct Serving {
+pub(crate) struct Serving {
     wanted: Wanted,
     stands: watch::Receiver<PhoneConnection>,
     /// Dropped, it tells the task to close everything: also when the loop itself is dropped.
@@ -78,7 +78,7 @@ pub(super) struct Serving {
 
 impl Serving {
     /// Opens the endpoint, or says why it cannot, in words for the user.
-    pub(super) async fn start(
+    pub(crate) async fn start(
         wanted: Wanted,
         desk: &Arc<Desk>,
         ways: &Ways,
@@ -137,7 +137,7 @@ impl Serving {
     }
 
     /// How the way to the relay stands.
-    pub(super) fn stands(&self) -> PhoneConnection {
+    pub(crate) fn stands(&self) -> PhoneConnection {
         self.stands.borrow().clone()
     }
 
@@ -150,7 +150,7 @@ impl Serving {
     }
 
     /// Closes it, and waits until its port is free again.
-    pub(super) async fn stop(self) {
+    pub(crate) async fn stop(self) {
         drop(self.stop);
         let _ended = self.task.await;
     }

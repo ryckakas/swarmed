@@ -184,14 +184,12 @@ impl World {
 
     /// The host's ID, by which callers find it.
     pub(super) fn id(&self) -> iroh::EndpointId {
-        let key = self.core.phone_host_key().expect("reads").expect("a key");
-        SecretKey::from_bytes(key.bytes()).public()
+        id_of(&self.core)
     }
 
     /// The host as a pairing code would name it, on `relays`.
     pub(super) fn host(&self, relays: &[&RelayUrl]) -> Host {
-        let relays: Vec<String> = relays.iter().map(ToString::to_string).collect();
-        Host::new(self.id().as_bytes(), &relays).expect("a host on loopback")
+        host_of(&self.core, relays)
     }
 
     /// Runs the loop for phones, the one `follow_remote` runs.
@@ -234,6 +232,17 @@ impl World {
         self.connected().await;
         running
     }
+}
+
+fn id_of(core: &Core) -> iroh::EndpointId {
+    let key = core.phone_host_key().expect("reads").expect("a key");
+    SecretKey::from_bytes(key.bytes()).public()
+}
+
+/// The host whose core this is, as a pairing code would name it, on `relays`.
+pub(super) fn host_of(core: &Core, relays: &[&RelayUrl]) -> Host {
+    let relays: Vec<String> = relays.iter().map(ToString::to_string).collect();
+    Host::new(id_of(core).as_bytes(), &relays).expect("a host on loopback")
 }
 
 /// Waits until `seen` gives something.

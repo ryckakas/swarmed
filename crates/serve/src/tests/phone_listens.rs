@@ -52,7 +52,7 @@ impl Heard {
 }
 
 /// The next line that `wanted` holds to.
-async fn heard(events: &mut Events, wanted: impl Fn(&EventLine) -> bool) -> EventLine {
+pub(super) async fn heard(events: &mut Events, wanted: impl Fn(&EventLine) -> bool) -> EventLine {
     loop {
         let line = timeout(PATIENCE, events.next()).await.expect("in time");
         let line = line.expect("a line before the end");
@@ -74,7 +74,7 @@ async fn all_heard(mut events: Events) {
 
 /// Whether it is what [`Heard::happens`] has published, and not that a phone is connected, which
 /// every window and every phone is told as well.
-fn happened(line: &EventLine) -> bool {
+pub(super) fn happened(line: &EventLine) -> bool {
     matches!(line, EventLine::Session(event) if event["event"]["kind"] == "remote_access")
 }
 
@@ -116,14 +116,6 @@ async fn a_phone_hears_a_ping_at_once_and_what_happens_after_it() {
     let begun = Instant::now();
     heard(&mut events, |line| matches!(line, EventLine::Ping(_))).await;
     assert!(begun.elapsed() < PING_EVERY / 2, "it came with the next");
-    host.happens(1);
-    heard(&mut events, happened).await;
-
-    // A browser's stream ends with this change, since what it is served changes.
-    let mut settings = host.host.core.settings().expect("reads");
-    settings.remote_shell = true;
-    host.host.core.set_settings(&settings).expect("saves");
-    tokio::time::sleep(crate::LOOK_EVERY + Duration::from_millis(500)).await;
     host.happens(1);
     heard(&mut events, happened).await;
 }

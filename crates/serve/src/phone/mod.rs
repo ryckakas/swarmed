@@ -72,7 +72,7 @@ pub(crate) use self::endpoint::{Limits, Nameservers, open};
 pub(crate) use self::meeting::proven;
 #[cfg(test)]
 pub(crate) use self::requests::RequestLimits;
-use self::serving::Serving;
+pub(crate) use self::serving::Serving;
 use crate::desk::Desk;
 use crate::{LOOK_EVERY, may_change_serving, next_look};
 
