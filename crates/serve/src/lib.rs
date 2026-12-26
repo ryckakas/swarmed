@@ -57,11 +57,13 @@
 //! - **What stays on the Mac** (`kept.rs`): Claude Code's screens, while `remote_shell` is
 //!   off, and an environment's variable values, always, are blanked before they leave.
 //! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
-//!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both.
+//!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both, and
+//!   makes what they share once for both (`desk.rs`).
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
 mod compress;
+mod desk;
 mod events;
 mod guard;
 mod kept;
@@ -85,6 +87,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Interval, MissedTickBehavior};
 
+use crate::desk::Desk;
 use crate::phone::Ways;
 use crate::server::Listening;
 
@@ -148,28 +151,30 @@ pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }
 
-/// The two ways in, side by side: neither waits for the other or ends it.
+/// The two ways in, side by side: neither waits for the other or ends it. What they share is made
+/// here, once.
 async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
-    let phones = phone::follow(Weak::clone(&core), Arc::clone(&assets), ways);
-    tokio::join!(follow_browsers(core, assets), phones);
+    let desk = Arc::new(Desk::new(core, assets));
+    let phones = phone::follow(Arc::clone(&desk), ways);
+    tokio::join!(follow_browsers(desk), phones);
 }
 
 /// The server for browsers, while it is wanted.
-async fn follow_browsers(core: Weak<Core>, assets: Arc<dyn Assets>) {
-    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+async fn follow_browsers(desk: Arc<Desk>) {
+    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
         return;
     };
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut serving = Serving::Off;
     while next_look(&mut looks, &mut heard).await {
-        let Some(strong) = core.upgrade() else {
+        let Some(strong) = desk.core().upgrade() else {
             break;
         };
         let wanted = tokio::task::spawn_blocking(move || wanted(&strong))
             .await
             .unwrap_or_default();
-        serving = moved(serving, wanted, &core, &assets).await;
+        serving = moved(serving, wanted, &desk).await;
     }
     if let Serving::On(listening) = serving {
         listening.stop().await;
@@ -213,12 +218,8 @@ fn wanted(core: &Core) -> Option<Wanted> {
 
 /// Goes from `serving` to what is `wanted`, saying through the core why it could not. Still
 /// listening where it did, it is told whether shells are served all the same.
-async fn moved(
-    serving: Serving,
-    wanted: Option<Wanted>,
-    core: &Weak<Core>,
-    assets: &Arc<dyn Assets>,
-) -> Serving {
+async fn moved(serving: Serving, wanted: Option<Wanted>, desk: &Arc<Desk>) -> Serving {
+    let core = desk.core();
     let Some(wanted) = wanted else {
         stopped(serving).await;
         said(core, false, None);
@@ -232,7 +233,7 @@ async fn moved(
     }
     // Its addresses are let go of before they are listened on again.
     stopped(serving).await;
-    match Listening::start(core, &wanted.addresses, wanted.shell, Arc::clone(assets)) {
+    match Listening::start(desk, &wanted.addresses, wanted.shell) {
         Ok(listening) => {
             said(core, true, None);
             Serving::On(listening)

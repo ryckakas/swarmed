@@ -20,6 +20,7 @@ mod phone_relays;
 mod phone_strangers;
 mod phone_world;
 mod security;
+mod shared;
 mod shell;
 mod views;
 mod working;
@@ -38,6 +39,7 @@ use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use crate::Assets;
+use crate::desk::Desk;
 use crate::server::Listening;
 use crate::watched::Watched;
 use client::{Answer, Asked};
@@ -68,6 +70,8 @@ struct Served {
     repo: PathBuf,
     core: Arc<Core>,
     runtime: Runtime,
+    /// What the server shares with the phone app's way in.
+    desk: Arc<Desk>,
     listening: Option<Listening>,
     address: SocketAddr,
     /// Where agents' views are served.
@@ -132,8 +136,9 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
         .block_on(core.project_add(&repo, Some("demo")))
         .expect("adds the repository");
     let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
+    let desk = Arc::new(Desk::new(Arc::downgrade(&core), assets));
     let listening = runtime
-        .block_on(async { Listening::start(&Arc::downgrade(&core), &[loopback], false, assets) })
+        .block_on(async { Listening::start(&desk, &[loopback], false) })
         .expect("listens");
     let address = listening.bound()[0];
     let views = listening.views_bound()[0];
@@ -142,6 +147,7 @@ fn served_with(assets: Arc<dyn Assets>) -> Served {
         repo,
         core,
         runtime,
+        desk,
         listening: Some(listening),
         address,
         views,
@@ -163,6 +169,20 @@ impl Served {
     fn shells(&self, shell: bool) {
         let listening = self.listening.as_ref().expect("listening");
         listening.shells_served(shell);
+    }
+
+    /// Has the server listen anew at another port, as when the port is changed in the settings.
+    fn moves(&mut self) {
+        let listening = self.listening.take().expect("listening");
+        self.runtime.block_on(listening.stop());
+        let loopback: SocketAddr = "127.0.0.1:0".parse().expect("an address");
+        let listening = self
+            .runtime
+            .block_on(async { Listening::start(&self.desk, &[loopback], false) })
+            .expect("listens");
+        self.address = listening.bound()[0];
+        self.views = listening.views_bound()[0];
+        self.listening = Some(listening);
     }
 
     /// What each paired device shows, as the server noted it.

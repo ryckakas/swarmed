@@ -29,9 +29,9 @@
 //!   told whether it is on.
 //! - **A document for a frame is handed out by the server.** `view_put` and `app_put` run as
 //!   [`Run::Shown`]: in order, as the app's plain commands of those names, with the same one
-//!   call of the core. What the core answers names the document by the core's own id; the
-//!   server (`call` in `server.rs`) then swaps it for a random one of its own, kept with the
-//!   device that asked, which the views port serves it by (`views.rs`).
+//!   call of the core. What the core answers names the document by the core's own id;
+//!   `Desk::run` (`desk.rs`) then swaps it for a random one, kept with the device that asked,
+//!   which the document is served by (`views.rs`).
 //! - **One definition of a start.** What a session runs with and how a task is started
 //!   (`Running`, `Start`, `TaskChoice`) are the core's (`start_options.rs`), which the app's
 //!   commands take too: a field added there reaches both.

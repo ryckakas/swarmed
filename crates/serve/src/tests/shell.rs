@@ -15,9 +15,10 @@ use swarmed_core::{BrowserEvent, DeviceEvent, TerminalOutput};
 
 use super::client::{Asked, Lines, Next};
 use super::{Files, Served, WAIT_LIMIT, served};
+use crate::desk::Desk;
 use crate::events::{Line, sent};
 use crate::table::{SERVED, SHELL};
-use crate::{Assets, Serving, Wanted, moved, stopped, wanted};
+use crate::{Serving, Wanted, moved, stopped, wanted};
 
 /// What the scripted agent's screens hold.
 const ON_THE_SCREEN: &str = "Scripted";
@@ -339,8 +340,7 @@ fn each_look_tells_the_server_whether_shells_are_served_even_where_it_listens_st
         .enable_all()
         .build()
         .expect("a runtime");
-    let assets: Arc<dyn Assets> = Arc::new(Files);
-    let core = Weak::new();
+    let desk = Arc::new(Desk::new(Weak::new(), Arc::new(Files)));
     let loopback = "127.0.0.1:0".parse().expect("an address");
     let wanted = |shell| {
         Some(Wanted {
@@ -349,13 +349,13 @@ fn each_look_tells_the_server_whether_shells_are_served_even_where_it_listens_st
         })
     };
     runtime.block_on(async {
-        let serving = moved(Serving::Off, wanted(false), &core, &assets).await;
+        let serving = moved(Serving::Off, wanted(false), &desk).await;
         let Serving::On(listening) = &serving else {
             panic!("not listening: {serving:?}");
         };
         let bound = listening.bound().to_vec();
         assert!(!listening.shells());
-        let serving = moved(serving, wanted(true), &core, &assets).await;
+        let serving = moved(serving, wanted(true), &desk).await;
         let Serving::On(listening) = &serving else {
             panic!("not listening: {serving:?}");
         };

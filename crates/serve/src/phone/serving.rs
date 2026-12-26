@@ -41,7 +41,7 @@ use super::pairing::Waiting;
 use super::phones::{Phone, Phones, close};
 use super::places::Places;
 use super::{Wanted, Ways, endpoint, meeting, relay};
-use crate::Assets;
+use crate::desk::Desk;
 
 /// What every caller is met with.
 pub(super) struct Host {
@@ -68,12 +68,8 @@ pub(super) struct Serving {
 
 impl Serving {
     /// Opens the endpoint, or says why it cannot, in words for the user.
-    pub(super) async fn start(
-        wanted: Wanted,
-        core: &Weak<Core>,
-        assets: &Arc<dyn Assets>,
-        ways: &Ways,
-    ) -> Result<Self, String> {
+    pub(super) async fn start(wanted: Wanted, desk: &Desk, ways: &Ways) -> Result<Self, String> {
+        let core = desk.core();
         let there = core.upgrade().ok_or("Swarmed is quitting")?;
         let events = there.subscribe();
         // Before the first call, so that no paired phone is ever taken for a stranger.
@@ -83,7 +79,7 @@ impl Serving {
             check_wanted: Arc::new(Notify::new()),
             core: Weak::clone(core),
             key: wanted.key.clone(),
-            welcome: Welcome::new(env!("CARGO_PKG_VERSION"), assets.fingerprint()),
+            welcome: Welcome::new(env!("CARGO_PKG_VERSION"), desk.ui().map(str::to_owned)),
             places: Places::new(&ways.limits, &keys),
             phones: Phones::new(&ways.limits),
             waiting: Waiting::default(),

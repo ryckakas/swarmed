@@ -1,5 +1,8 @@
-//! The server itself: listening, and answering each request by the protocol in `lib.rs`.
+//! The server for browsers: listening, and answering each request by the protocol in `lib.rs`.
 //!
+//! - **What it answers is not its own,** but that of the piece it shares with the phone app's way in
+//!   (`desk.rs`), which also outlives it: it is made anew whenever where it listens changes. Its
+//!   own is what is HTTP's: names, ports, the room for connections, tokens and headers.
 //! - **Two ports, both or none.** The UI's, and the next for agents' views and MCP apps
 //!   (`views.rs`), each on every address asked for. One that cannot be had, or a UI port with
 //!   no next, is why the server does not listen at all. Both share the connections' room, the
@@ -35,21 +38,16 @@
 //!   stream open (`events.rs`), so that each browser reads what is served again. A change to
 //!   off hides every task's browser and emulator a device showed, and so does the server
 //!   stopping (`watched.rs`).
-//! - **Which UI it serves** is read once, as it starts listening ([`Assets::fingerprint`]), and
-//!   said by `GET /api` as `ui`: the files are part of the program, so they stay the same for as
-//!   long as it runs, and a newer UI comes with a new server.
 //! - **What each device shows** (`watched.rs`): a `browser_show` or `device_show` is noted for
 //!   the device that called it as it is asked, so that the first pictures reach it, and kept
 //!   once it succeeded; its `browser_hide` or `device_hide` forgets it. Its event streams carry
 //!   those pictures alone.
-//! - **A path of the UI** is only letters, digits and `.`, `_`, `-` between slashes, never a
-//!   `..`: the app's assets are read from the disk in a development build.
 //! - **Nothing of a request is logged**, nor of its answer.
 
 use std::convert::Infallible;
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -67,20 +65,18 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use swarmed_core::Core;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::Assets;
-use crate::compress::{self, Copies};
+use crate::compress;
+use crate::desk::{self, Desk};
 use crate::events::{self, HookLine};
 use crate::guard;
-use crate::ordered::Ordered;
 use crate::pair;
-use crate::table::{self, Refusal};
-use crate::views::{Views, views_addresses};
+use crate::views::{ViewsPort, views_addresses};
 use crate::watched::{self, Called, Panes, Watched};
 
 /// The policy the UI's files are served under: its own scripts and styles, inline styles as
@@ -122,29 +118,19 @@ pub(crate) const MAX_CONNECTIONS: usize = 32;
 /// How long the server waits after an accept that failed before it tries the next.
 pub(crate) const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
-/// How many hook lines wait for a slow event stream before the oldest are dropped.
-const HOOK_LINES_KEPT: usize = 256;
-
 /// The body of every answer: whole, or streamed for the events.
 pub(crate) type Body = BoxBody<Bytes, Infallible>;
 
-/// Where hook lines go: to every event stream open (`events.rs`).
+/// Where hook lines go: to every event stream open (`events.rs`), of either way in.
 pub(crate) type Hooks = broadcast::Sender<HookLine>;
 
 /// What every connection of one server shares, on both its ports.
 pub(crate) struct Server {
-    core: Weak<Core>,
-    assets: Arc<dyn Assets>,
-    /// The fingerprint of `assets`, as read when the server started listening.
-    ui: Option<String>,
-    /// The files of `assets` compressed, each once.
-    copies: Copies,
+    desk: Arc<Desk>,
     /// The `Host` values a request to the UI's port may carry (`guard.rs`).
     hosts: Vec<String>,
-    /// The views port's side, and the documents handed out for it.
-    views: Views,
-    ordered: Ordered,
-    hooks: Hooks,
+    /// The views port's side.
+    views: ViewsPort,
     /// Whether terminals, Claude Code's screens and the tasks' browsers and emulators are
     /// served too (`remote_shell`), as [`Listening::shells_served`] last said.
     shell: watch::Receiver<bool>,
@@ -166,9 +152,9 @@ pub(crate) struct Listening {
     accepting: JoinHandle<()>,
     /// Says whether shells are served (`remote_shell`) to the server's connections.
     shell: watch::Sender<bool>,
-    /// What each paired device shows, hidden in `core` once shells are no longer served.
+    /// What each paired device shows, hidden in the core once shells are no longer served.
     watched: Arc<Watched>,
-    core: Weak<Core>,
+    desk: Arc<Desk>,
 }
 
 /// Which of a server's two ports a connection came to.
@@ -191,34 +177,29 @@ impl fmt::Debug for Listening {
 }
 
 impl Listening {
-    /// Listens on every address of `addresses`, and at the next port of each for agents'
-    /// views, or on none, saying for the user why not; serving terminals, Claude Code's screens
+    /// Serves what `desk` answers on every address of `addresses`, and at the next port of each
+    /// agents' views, or on none, saying for the user why not; terminals, Claude Code's screens
     /// and the tasks' browsers and emulators too while `shell` says so (`remote_shell`). Must
     /// be called on a Tokio runtime.
     pub(crate) fn start(
-        core: &Weak<Core>,
+        desk: &Arc<Desk>,
         addresses: &[SocketAddr],
         shell: bool,
-        assets: Arc<dyn Assets>,
     ) -> Result<Self, String> {
         let (listeners, bound) = listened(addresses, "")?;
         let views_asked = views_addresses(addresses)?;
         // Should these fail, the UI's listeners go with this call, and their port with them.
         let (views_listeners, views_bound) = listened(&views_asked, " for agents' views")?;
-        let ordered =
-            Ordered::start().map_err(|error| format!("Remote access could not start: {error}"))?;
+        // Found out now rather than at the first command that needs it.
+        desk.ordered()
+            .map_err(|error| format!("Remote access could not start: {error}"))?;
         let ui_port = bound.first().map_or(0, SocketAddr::port);
         let (shell, shell_heard) = watch::channel(shell);
         let watched = Arc::new(Watched::default());
         let server = Arc::new(Server {
-            core: Weak::clone(core),
-            ui: assets.fingerprint(),
-            assets,
-            copies: Copies::default(),
+            desk: Arc::clone(desk),
             hosts: guard::hosts(&bound),
-            views: Views::new(&views_bound, ui_port),
-            ordered,
-            hooks: broadcast::channel(HOOK_LINES_KEPT).0,
+            views: ViewsPort::new(&views_bound, ui_port),
             shell: shell_heard,
             watched: Arc::clone(&watched),
             room: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
@@ -235,7 +216,7 @@ impl Listening {
             accepting,
             shell,
             watched,
-            core: Weak::clone(core),
+            desk: Arc::clone(desk),
         })
     }
 
@@ -262,7 +243,7 @@ impl Listening {
     /// Hides every task's browser and emulator a device showed, and forgets them.
     fn hidden_all(&self) {
         let panes = self.watched.taken();
-        watched::hide_later(&self.core, move || panes);
+        watched::hide_later(self.desk.core(), move || panes);
     }
 
     /// Whether it serves them, as last said.
@@ -398,7 +379,7 @@ async fn connection(
         async move {
             let answer = match port {
                 Port::Ui => server.answer(request).await,
-                Port::Views => server.views.answer(&server.core, request).await,
+                Port::Views => server.views.answer(&server.desk, request).await,
             };
             Ok::<_, Infallible>(answer)
         }
@@ -440,7 +421,7 @@ impl Server {
         if !of_api(asked.uri.path()) {
             return self.file(asked).await;
         }
-        let mut response = match self.core.upgrade() {
+        let mut response = match self.desk.core().upgrade() {
             Some(core) => self.api(core, asked, unread).await,
             None => refusal(StatusCode::SERVICE_UNAVAILABLE, "Swarmed is quitting."),
         };
@@ -454,10 +435,7 @@ impl Server {
         if asked.method != Method::GET {
             return only_allowed(&Method::GET);
         }
-        let path = asked.uri.path().trim_start_matches('/');
-        let path = if path.is_empty() { "index.html" } else { path };
-        let found = asset_path(path).then(|| self.assets.get(path)).flatten();
-        let Some((bytes, mime)) = found else {
+        let Some(file) = self.desk.file(asked.uri.path()) else {
             return refusal(StatusCode::NOT_FOUND, "Nothing is here.");
         };
         // The guard let the request through: its `Host` is one of the server's own names.
@@ -466,16 +444,16 @@ impl Server {
         let Ok(policy) = HeaderValue::from_str(&ui_policy(&views)) else {
             return refusal(StatusCode::NOT_FOUND, "Nothing is here.");
         };
-        let mut response = Response::new(whole(bytes));
+        let mut response = Response::new(whole(file.bytes));
         let headers = response.headers_mut();
-        if let Ok(value) = HeaderValue::from_str(&mime) {
+        if let Ok(value) = HeaderValue::from_str(&file.mime) {
             headers.insert(CONTENT_TYPE, value);
         }
         headers.insert(CONTENT_SECURITY_POLICY, policy);
-        if mime.starts_with("text/html") {
+        if file.mime.starts_with("text/html") {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         }
-        let pack = |bytes| self.copies.gzipped(path, bytes);
+        let pack = |bytes| self.desk.packed(&file.path, bytes);
         compressed(response, &asked.headers, pack).await
     }
 
@@ -490,11 +468,15 @@ impl Server {
             return refusal(StatusCode::UNAUTHORIZED, said);
         };
         match (&asked.method, path) {
-            (&Method::GET, "/api") => json_answer(StatusCode::OK, &self.listing()),
+            (&Method::GET, "/api") => {
+                let mut listing = self.desk.listing(self.shells());
+                listing["views"] = json!(self.views.port());
+                json_answer(StatusCode::OK, &listing)
+            }
             (&Method::GET, "/api/events") => {
-                let open = self.watched.opened(&self.core, paired.device);
+                let open = self.watched.opened(self.desk.core(), paired.device);
                 let shell = self.shell.clone();
-                events::stream(&core, paired.token, self.hooks.subscribe(), shell, open)
+                events::stream(&core, paired.token, self.desk.hook_lines(), shell, open)
             }
             (&Method::POST, called) => match called.strip_prefix("/api/call/") {
                 Some(command) => {
@@ -511,26 +493,6 @@ impl Server {
     /// served now (`remote_shell`).
     fn shells(&self) -> bool {
         *self.shell.borrow()
-    }
-
-    /// What `GET /api` says: the version, each command served with whether it runs in order,
-    /// those of terminals and the tasks' browsers and emulators only while they are served
-    /// (`remote_shell`), the port agents' views are served at, `views`, and the largest body a
-    /// call may have, `max_body_bytes`, so that the window refuses a larger one in words before
-    /// it sends it: a body said to be longer is refused unread, and the browser may lose that
-    /// answer. `ui` is the fingerprint of the UI's files, `null` without one, by which a page
-    /// still open from before an update knows it is an old one.
-    fn listing(&self) -> Value {
-        let commands: Vec<Value> = table::offered(self.shells())
-            .map(|command| json!({ "name": command.name, "ordered": command.ordered() }))
-            .collect();
-        json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "commands": commands,
-            "views": self.views.port(),
-            "max_body_bytes": MAX_BODY_BYTES,
-            "ui": self.ui,
-        })
     }
 
     /// Before `device`'s call on a pane runs: a hide forgets the pane, so that the device's
@@ -561,7 +523,7 @@ impl Server {
         }
         if !self.watched.noted(device, pane, task, || self.shells()) {
             let panes = Panes::one(pane, task);
-            watched::hide_later(&self.core, move || panes);
+            watched::hide_later(self.desk.core(), move || panes);
         }
     }
 
@@ -574,34 +536,23 @@ impl Server {
         unread: &mut Unread,
     ) -> Response<Body> {
         let shell = self.shells();
-        let Some(served) = table::served(command, shell) else {
-            return unserved(command);
+        let served = match desk::served(command, shell) {
+            Ok(served) => served,
+            Err(refused) => return refusal(refused.status, &refused.message),
         };
         let Ok(bytes) = read(unread, MAX_BODY_BYTES).await else {
             return too_large(MAX_BODY_BYTES);
         };
-        let arguments = match arguments(&bytes) {
+        let arguments = match desk::arguments(&bytes) {
             Ok(arguments) => arguments,
-            Err(error) => {
-                let said = format!("The arguments are not JSON: {error}");
-                return refusal(StatusCode::BAD_REQUEST, &said);
-            }
+            Err(refused) => return refusal(refused.status, &refused.message),
         };
         let pane = watched::called(command, &arguments);
         let before = pane.is_some_and(|called| self.pane_asked(device, called));
-        let answer = table::run(served, core, &self.ordered, &self.hooks, shell, arguments);
-        let answer = answer.await;
+        let answer = self.desk.run(core, served, device, shell, arguments).await;
         if let Some(shown) = pane.filter(|called| called.shows) {
             self.shown(device, shown, before, answer.is_ok());
         }
-        // A document for a frame is handed out under an id of the server's (`views.rs`).
-        let answer = match served.shows() {
-            Some(kind) => answer.and_then(|result| {
-                let handed = self.views.handed(device, kind, result);
-                handed.ok_or_else(|| Refusal::failed(served.name))
-            }),
-            None => answer,
-        };
         match answer {
             Ok(result) => json_answer(StatusCode::OK, &result),
             Err(refused) => refusal(refused.status, &refused.message),
@@ -630,32 +581,11 @@ async fn pairing(core: Arc<Core>, method: &Method, unread: &mut Unread) -> Respo
     }
 }
 
-/// `404` for `command`, which the server does not run now: one served only with `remote_shell`
-/// on names that setting, one never served says it is done on the Mac itself (never "open
-/// Swarmed there": `swarmed serve` serves with no window to open), and either is said apart
-/// from a name it never heard.
-fn unserved(command: &str) -> Response<Body> {
-    let said = if table::of_shell(command) {
-        format!(
-            "`{command}` is served only while the Mac serves terminals and the task's browser \
-             too: turn on Terminals and the task's browser in Settings → Remote access there, \
-             or set remote_shell = true in settings.toml."
-        )
-    } else if table::NOT_SERVED.contains(&command) {
-        format!(
-            "`{command}` is not served to a browser elsewhere: it is done only on the Mac itself."
-        )
-    } else {
-        format!("There is no command `{command}`.")
-    };
-    refusal(StatusCode::NOT_FOUND, &said)
-}
-
 /// A device paired, as a request of it was found to come from.
 struct Paired {
     /// The token it sent.
     token: String,
-    /// Its id, which the documents handed out to it are kept with (`views.rs`).
+    /// Its id, which what is handed out to it is kept with (`desk.rs`).
     device: i64,
 }
 
@@ -734,27 +664,6 @@ async fn discarded(mut body: Incoming) {
     {
         read += frame.data_ref().map_or(0, Bytes::len);
     }
-}
-
-/// A command's arguments: a JSON object, `{}` when there is no body.
-fn arguments(bytes: &Bytes) -> serde_json::Result<Value> {
-    if bytes.is_empty() {
-        return Ok(json!({}));
-    }
-    serde_json::from_slice(bytes)
-}
-
-/// Whether `path` can name one of the UI's files: only letters, digits, `.`, `_` and `-`
-/// between single slashes, and no `.` or `..` alone.
-fn asset_path(path: &str) -> bool {
-    path.split('/').all(|part| {
-        !part.is_empty()
-            && part != "."
-            && part != ".."
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    })
 }
 
 /// `answer` as a request with the headers `asked` takes it: with its body in gzip, by `pack`,
@@ -919,25 +828,6 @@ mod tests {
         ];
         for lines in refused {
             assert!(!gzip_goes(lines), "{lines:?}");
-        }
-    }
-
-    #[test]
-    fn a_path_of_the_ui_never_leaves_its_folder() {
-        for allowed in ["index.html", "assets/index-Bc1_x.js", "fonts/a.woff2"] {
-            assert!(asset_path(allowed), "{allowed}");
-        }
-        for refused in [
-            "../secret",
-            "assets/../../x",
-            "./index.html",
-            "a//b",
-            "a/",
-            "%2e%2e/x",
-            "a\\b",
-            "a b",
-        ] {
-            assert!(!asset_path(refused), "{refused}");
         }
     }
 }

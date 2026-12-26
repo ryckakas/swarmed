@@ -51,7 +51,7 @@ mod relay;
 mod serving;
 mod talk;
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use swarmed_core::{Core, Error, PhoneConnection, PhoneHostKey, SessionEvent};
 use tokio::sync::broadcast::Receiver;
@@ -63,7 +63,8 @@ pub(crate) use self::endpoint::{Limits, Nameservers, open};
 #[cfg(test)]
 pub(crate) use self::meeting::proven;
 use self::serving::Serving;
-use crate::{Assets, LOOK_EVERY, next_look};
+use crate::desk::Desk;
+use crate::{LOOK_EVERY, next_look};
 
 /// What the endpoint opens with: another of either is another endpoint.
 #[derive(Clone, PartialEq, Eq)]
@@ -106,15 +107,14 @@ fn wanted(core: &Core) -> Result<Option<Wanted>, Error> {
 }
 
 /// Keeps the way in for phones open while the core wants it, for as long as the core is there.
-pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
-    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+pub(crate) async fn follow(desk: Arc<Desk>, ways: Ways) {
+    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
         return;
     };
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut way_in = WayIn {
-        core,
-        assets,
+        desk,
         ways,
         serving: None,
         problem: None,
@@ -127,8 +127,8 @@ pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways
 
 /// The way in, open or not.
 struct WayIn {
-    core: Weak<Core>,
-    assets: Arc<dyn Assets>,
+    /// What this way in shares with the server for browsers.
+    desk: Arc<Desk>,
     ways: Ways,
     serving: Option<Serving>,
     /// What the last look found wrong, which is said before how the relay stands.
@@ -146,7 +146,7 @@ impl WayIn {
     }
 
     async fn look(&mut self) -> bool {
-        let Some(core) = self.core.upgrade() else {
+        let Some(core) = self.desk.core().upgrade() else {
             return false;
         };
         let found = tokio::task::spawn_blocking(move || look(&core))
@@ -172,7 +172,7 @@ impl WayIn {
             return;
         }
         self.close().await;
-        match Serving::start(wanted, &self.core, &self.assets, &self.ways).await {
+        match Serving::start(wanted, &self.desk, &self.ways).await {
             Ok(serving) => self.serving = Some(serving),
             Err(why) => self.problem = Some(PhoneConnection::CouldNotOpen(why)),
         }
@@ -189,7 +189,7 @@ impl WayIn {
     async fn say(&self) {
         let relay = || self.serving.as_ref().map(Serving::stands);
         let stands = self.problem.clone().or_else(relay).unwrap_or_default();
-        let Some(core) = self.core.upgrade() else {
+        let Some(core) = self.desk.core().upgrade() else {
             return;
         };
         core.phone_connection_set(stands.clone());

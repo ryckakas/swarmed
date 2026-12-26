@@ -33,6 +33,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 
 use super::{Files, paths_in};
+use crate::desk::Desk;
 use crate::phone::{Limits, Nameservers, Ways};
 use crate::{Assets, FINGERPRINT};
 
@@ -195,8 +196,8 @@ impl World {
 
     /// Runs the loop for phones, the one `follow_remote` runs.
     pub(super) fn follow(&self, ways: Ways) -> Running {
-        let core = Arc::downgrade(&self.core);
-        run(crate::phone::follow(core, Arc::new(Ui), ways))
+        let desk = Desk::new(Arc::downgrade(&self.core), Arc::new(Ui));
+        run(crate::phone::follow(Arc::new(desk), ways))
     }
 
     /// Waits until how the way in stands is as `wanted` says, and gives it.
