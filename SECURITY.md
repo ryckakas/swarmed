@@ -192,13 +192,14 @@ advisory is published with credit to you, unless you'd rather not be named.
 - **Remote access is off unless you turn it on, and lets in only devices you paired.** You
   turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed serves browsers on
   this Mac and on its Tailscale address, never on the local network or any other interface, and
-  serves nothing of yours without a paired device's token. Terminals and the task's browser reach a
-  paired device only if you turn on a second switch of their own. What it exposes, and what a
-  stolen token can do, is in [Remote access](#remote-access) below.
+  serves nothing of yours to a browser without a paired device's token. Terminals and the task's
+  browser reach a paired browser only if you turn on a second switch of their own, and a phone app
+  never. What it exposes, and what a stolen token can do, is in [Remote access](#remote-access)
+  below.
 - **The code for a phone app is in every release, off.** The app itself is not released, so nothing
   in Swarmed shows it until you turn it on by hand or a phone is paired. Unless it is turned on, and
   a phone is paired or being paired, Swarmed opens no connection for it, listens on no port and asks
-  no server. What it does then, and how a phone is paired, is in
+  no server. What it does then, how a phone is paired and what a paired one can do, is in
   [The phone app](#the-phone-app-not-released) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
@@ -304,7 +305,7 @@ by itself, apart from every other view and app, and only the app's page at the s
 frame it. Its policy is the window's: a view makes no request, and an app reaches only what its
 server declared. The server hands the browser a random 128-bit id for each document, never the
 window's, which for a view is a hash of its content; it keeps which device it handed each id to
-in memory only, and forgets it when it stops or once 200 newer ones came.
+in memory only, and forgets it when Swarmed quits or once 200 newer ones came.
 
 **What it cannot do.** Deleting a session with its conversation and removing a task with its
 worktree cannot be undone, and are never served, whichever way `remote_shell` is. (With that on, it
@@ -502,14 +503,16 @@ and the public half of its key.
 else: there is no token, and a browser's does not work there. A phone has another key for each host
 it is paired with, so neither a relay nor two hosts can tell by the key that it is the same phone,
 though its IP address may. Swarmed keeps the public half in `swarmed.db`, which lets nobody in who
-reads it. The key is looked up at every connection.
+reads it. The key is looked up at every connection, and again for every request: once all of the
+request is there, and right before anything is done or given.
 
 At the words "not paired" the app deletes what it holds of this Mac, so Swarmed says them only to a
 phone that you revoked, and only when it is sure. While it cannot read its list of phones, or the
 host key they were paired under is not in its file, it tells paired phones "try again", lets nobody
-in and ends the connections there are. The phones keep their pairing. One that is neither paired nor
-revoked here, as after an older copy of the data directory was put back, hears "try again" if it is
-connected, and is refused like a stranger after that. Nothing tells it to delete anything.
+in, does nothing they ask for and ends the connections there are. The phones keep their pairing. One
+that is neither paired nor revoked here, as after an older copy of the data directory was put back,
+hears "try again" if it is connected, and is refused like a stranger after that. Nothing tells it to
+delete anything.
 
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
@@ -517,11 +520,66 @@ While all of these are taken, whoever else calls without room of their own is re
 look. So whoever has the host ID can keep these places taken, and by that keep a new phone from
 pairing, but never a paired phone from getting in.
 
-**What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
-fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
-learns this Mac's network addresses, those on the local network among them, as the connection is
-made: that is how the two find the direct way. No request of it is answered, and it is sent nothing
-of yours.
+**What a paired phone can do,** and so what whoever holds it unlocked can do: what
+[a paired browser](#remote-access) can do while `remote_shell` is off. What weighs most is that it
+can:
+
+- read and search every conversation, of every repository and the chats;
+- read what each task and each turn of a session changed, as diffs, which can show a file git
+  ignores today;
+- send messages to any agent, queue them, and stop what an agent is doing;
+- start tasks, sessions and chats;
+- answer what agents ask: their questions, their plans, whether they may run a command or open a
+  site, and the changes they propose to Swarmed itself, such as a button that runs a command;
+- change a session's model and its supervision, which is how much the agent may do without asking.
+  That includes Bypass, in which it asks nothing.
+
+It also tidies as a paired browser does, with the same consequences, sees agents' views, MCP
+servers' apps and the images of a conversation, and sends images with a message.
+
+**So a phone can have commands run on this Mac.** It never gets a shell itself. But agents run
+commands here, as you, and a phone can tell an agent what to do and allow it, or have it ask
+nothing. Through an agent it can also read and change the files you can. Swarmed asks for nothing
+more than the phone's key, neither for a password nor for a yes on this Mac. Treat a paired phone as
+you would the Mac's unlocked screen.
+
+As it connects, a phone also learns the version of Swarmed, a fingerprint of the page it serves,
+which numbers of the phone app's protocol it speaks, and this Mac's network addresses, those on the
+local network among them: that is how the two find the direct way.
+
+**What a phone never gets,** whichever way `remote_shell` is: the sessions' terminals, Claude Code
+opened in one, interactive helpers' terminals, and the tasks' browsers, emulators and simulators.
+What would control them is refused, and what they print or show is not sent. Claude Code's screens
+reach a phone by their command and title alone, and a repository's environments with their
+variables' names alone. Everything else that stays on the Mac for [a paired browser](#remote-access)
+stays there for a phone too, such as deleting a session, removing a task, changing Settings, API
+keys, secrets, sign-ins and the list of paired devices. As with a browser, what you ran in a
+terminal goes to the agent with your next message, and from then on a phone reads it in the
+conversation.
+
+**How a phone asks.** At one of three doors, each with code of its own. One gives the files of
+Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
+those handed to that very phone, and under the rules they have in a paired browser. Neither has a
+way to a command. Only the third does. At each of them a request that says which web page it comes
+from (`Origin`), or brings a cookie or a token, is refused before anything of it is acted on: a
+phone is known by its key, and by nothing a page could add.
+
+How much one phone may ask for and send at once, and how long a request may take to come and its
+answer to be taken, is limited. So one that fell silent, or that somebody else holds, can neither
+fill this Mac's memory nor take the room of all the others.
+
+**What is remembered of what you press.** A phone can lose its link just after it sent something,
+such as your yes to an agent, and cannot know then whether it was done. So it can give a request a
+name. As long as Swarmed remembers the name, it does nothing twice that comes with it, and can tell
+the phone what came of it. It remembers, for each device:
+
+- the name, and a SHA-256 of what was asked, never the text itself: for 24 hours at most;
+- the answer, unless it is long: for ten minutes at most.
+
+The time this Mac sleeps does not count. All of it is in memory only, and gone when Swarmed quits.
+What a revoked device pressed is forgotten at once, or within 15 seconds when another Swarmed on the
+same data revoked it. The server for browsers does the same with a request that has such a name;
+Swarmed's own page does not give any yet.
 
 **Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access, or with
 `swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone gets
@@ -532,6 +590,12 @@ while another phone is paired or being paired, since the way in is closed otherw
 it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a
 revoked phone again, [as it can a browser](#remote-access).
 
+Until it is cut off, the phone still gets what was on its way to it and hears what happens in your
+sessions. It can have nothing new done: its next request is refused, and cuts it off at once. **What
+it had begun goes on.** A command of Swarmed's that was already running, such as making a task, is
+finished, and an agent it gave work to keeps working. Look at your sessions after you revoked a lost
+phone, and stop what you did not ask for.
+
 To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
 nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
 Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
@@ -541,7 +605,13 @@ Turning `remote_phone` or remote access off closes the way in for every phone wi
 also while a code waits or a phone waits for your yes, and revokes none. While one of them is off, or
 no Swarmed is open to answer phones, a yes pairs nobody.
 
-**Nothing is logged:** no key, no pairing code, no number, no address and nothing of what passes.
+**What is kept of a connection.** While a phone is connected, `swarmed.db` holds whether that is
+directly or through a relay, and until when this counts, which is 90 seconds at most unless it is
+noted anew. `swarmed device list` shows it. It is taken back as the phone goes, and what stays is
+when the phone was last seen. No address is kept, neither the phone's nor this Mac's.
+
+**Nothing is logged:** no key, no pairing code, no number, no address and nothing of what passes, be
+it a request, its answer or the name it was given.
 
 ## What counts
 
@@ -557,9 +627,12 @@ Anything that breaks one of the promises above is in scope, for example:
   Code's screens and the task's browser and devices among it while `remote_shell` is off), or
   the server for browsers listening beyond this Mac and its Tailscale address.
 - The phone app's way in opening, listening or asking a relay while it is off, or while no phone is
-  paired or being paired; letting in a phone that is not paired or was revoked; pairing one without
-  your yes; telling a stranger more than that this Mac is there; doing any of what is left out on
-  purpose; or the host key, the host ID or a pairing code reaching a log.
+  paired or being paired; letting in a phone that is not paired or was revoked, or doing what one
+  asks; pairing one without your yes; telling a stranger more than that this Mac is there; doing any
+  of what is left out on purpose; or the host key, the host ID or a pairing code reaching a log.
+- A paired phone reaching a terminal, a Claude Code screen, a task's browser or its devices,
+  whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
+  app handed to a phone reaching another device; or a phone's address being kept.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

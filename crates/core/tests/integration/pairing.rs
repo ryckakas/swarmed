@@ -6,7 +6,8 @@ use std::sync::Arc;
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
     CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, DeviceKind, Error, MAX_TRIES,
-    NewTaskOptions, PairedDevice, PairingStart, REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
+    NewTaskOptions, PairedDevice, PairingStart, PhoneWay, REMOTE_PORT, SEEN_EVERY, SessionOptions,
+    hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -284,16 +285,26 @@ async fn what_front_ends_read_is_written_with_these_names() {
         kind: DeviceKind::Browser,
         paired_at: 2,
         last_seen_at: None,
+        connected: None,
     };
+    // How it is connected is left out while it is not, as always for a browser.
     assert_eq!(
         serde_json::to_value(&device).expect("writes"),
         serde_json::json!({ "id": 3, "name": "Phone", "kind": "browser", "paired_at": 2,
             "last_seen_at": null })
     );
-    assert_eq!(
-        serde_json::to_value(DeviceKind::PhoneApp).expect("writes"),
-        "phone_app"
-    );
+    for (way, word) in [(PhoneWay::Direct, "direct"), (PhoneWay::Relay, "relay")] {
+        let phone = PairedDevice {
+            kind: DeviceKind::PhoneApp,
+            connected: Some(way),
+            ..device.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&phone).expect("writes"),
+            serde_json::json!({ "id": 3, "name": "Phone", "kind": "phone_app", "paired_at": 2,
+                "last_seen_at": null, "connected": word })
+        );
+    }
 
     let status = core.remote_status();
     let written = serde_json::to_value(&status).expect("writes");

@@ -5986,6 +5986,7 @@ dependencies = [
 name = "swarmed-phone"
 version = "0.4.40"
 dependencies = [
+ "flate2",
  "iroh",
  "log",
  "swarmed-protocol",

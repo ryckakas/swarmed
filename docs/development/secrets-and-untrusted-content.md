@@ -54,8 +54,13 @@ untrue updates it. These are the rules that keep the promises.
   hears (`dictation.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
   logged, or handed to an agent, another session, a fork, the cloud or search. An export of a
   conversation (`export.rs`) leaves them out too, and has the terminal output that went to the
-  agent and pasted images only if asked. A paired device is the user's eyes (`pairing.rs`): the
-  server logs nothing of what passes through it.
+  agent and pasted images only if asked. A paired device is the user's eyes (`pairing.rs`):
+  `swarmed-serve` logs nothing of what passes through it, whether to a browser or to a phone app.
+- **What a device pressed is remembered by a hash** (`presses.rs` in `swarmed-serve`): never its
+  arguments, which may hold anything the user wrote. Its answer is kept for minutes, in memory
+  alone, and nothing of either is logged.
+- **How a phone app is connected is kept without an address** (`phone_app.rs` in the core): directly
+  or through a relay, and no more.
 - **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command): no
   tool of an agent's gives it, `configure` does not propose it, and the command that asks for it is
   refused in an agent's shell.
@@ -74,8 +79,9 @@ untrue updates it. These are the rules that keep the promises.
 
 - **Agent HTML never runs as the app.** A view (an `html-view` block, `show_html`, or a changed
   HTML file's preview in Changes, `versions.rs`) is shown only in a sandboxed frame from
-  `swarmed-view://`, or for a paired browser `swarmed-serve`'s views port (its `views.rs`),
-  under its own policy (`views.rs`, `view_response` in the app crate). Tauri checks no
+  `swarmed-view://`, for a paired browser from `swarmed-serve`'s views port (its `views.rs`), or for
+  a phone app through a door of its own (`phone/requests/view.rs` there), under its own policy
+  (`views.rs`, `view_response` in the app crate). Tauri checks no
   capability for that scheme: never show agent HTML in the app's own origin, never loosen the
   app's policy for it, never hand a frame the invoke key or the token. How views are shown is in
   [HTML views](../architecture.md#html-views).

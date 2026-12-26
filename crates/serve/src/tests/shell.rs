@@ -15,12 +15,13 @@ use swarmed_core::{BrowserEvent, DeviceEvent, TerminalOutput};
 
 use super::client::{Asked, Lines, Next};
 use super::{Files, Served, WAIT_LIMIT, served};
+use crate::desk::Desk;
 use crate::events::{Line, sent};
 use crate::table::{SERVED, SHELL};
-use crate::{Assets, Serving, Wanted, moved, stopped, wanted};
+use crate::{Serving, Wanted, moved, stopped, wanted};
 
 /// What the scripted agent's screens hold.
-const ON_THE_SCREEN: &str = "Scripted";
+pub(super) const ON_THE_SCREEN: &str = "Scripted";
 
 /// The names of the commands `GET /api` lists to the device with `token`.
 fn listed(served: &Served, token: &str) -> Vec<Value> {
@@ -39,7 +40,10 @@ pub(super) fn stream(served: &Served, token: &str) -> Lines {
 
 /// The lines that come until those heard so far are `wanted`, or every line heard as the
 /// error if the stream ended or went quiet first.
-fn until(lines: &mut Lines, wanted: impl Fn(&[Value]) -> bool) -> Result<Vec<Value>, Vec<Value>> {
+pub(super) fn until(
+    lines: &mut Lines,
+    wanted: impl Fn(&[Value]) -> bool,
+) -> Result<Vec<Value>, Vec<Value>> {
     let mut heard = Vec::new();
     loop {
         let Next::Line(line) = lines.next_said(WAIT_LIMIT) else {
@@ -53,12 +57,12 @@ fn until(lines: &mut Lines, wanted: impl Fn(&[Value]) -> bool) -> Result<Vec<Val
 }
 
 /// Whether the last of the lines `heard` holds to `wanted`.
-fn last(wanted: impl Fn(&Value) -> bool) -> impl Fn(&[Value]) -> bool {
+pub(super) fn last(wanted: impl Fn(&Value) -> bool) -> impl Fn(&[Value]) -> bool {
     move |heard| heard.last().is_some_and(&wanted)
 }
 
 /// What the lines heard of `kind` (`terminal` or `claude_terminal`) printed for session `id`.
-fn printed(heard: &[Value], kind: &str, id: &Value) -> String {
+pub(super) fn printed(heard: &[Value], kind: &str, id: &Value) -> String {
     heard
         .iter()
         .map(|line| &line[kind])
@@ -150,7 +154,7 @@ fn with_shells_off_what_a_terminal_prints_never_reaches_the_stream() {
 }
 
 /// Whether `line` is one only sent while shells are served.
-fn of_shells(line: &Value) -> bool {
+pub(super) fn of_shells(line: &Value) -> bool {
     ["terminal", "claude_terminal", "browser", "device"]
         .iter()
         .any(|key| line.get(key).is_some())
@@ -325,7 +329,7 @@ fn a_change_of_shells_served_ends_every_open_stream_and_the_same_value_none() {
 }
 
 /// What `lines` came to once no more lines came: ended, or quiet.
-fn ended(lines: &mut Lines) -> Next {
+pub(super) fn ended(lines: &mut Lines) -> Next {
     let mut next = lines.next(Duration::from_secs(5));
     while matches!(next, Next::Line(_)) {
         next = lines.next(Duration::from_secs(5));
@@ -339,8 +343,7 @@ fn each_look_tells_the_server_whether_shells_are_served_even_where_it_listens_st
         .enable_all()
         .build()
         .expect("a runtime");
-    let assets: Arc<dyn Assets> = Arc::new(Files);
-    let core = Weak::new();
+    let desk = Arc::new(Desk::new(Weak::new(), Arc::new(Files)));
     let loopback = "127.0.0.1:0".parse().expect("an address");
     let wanted = |shell| {
         Some(Wanted {
@@ -349,13 +352,13 @@ fn each_look_tells_the_server_whether_shells_are_served_even_where_it_listens_st
         })
     };
     runtime.block_on(async {
-        let serving = moved(Serving::Off, wanted(false), &core, &assets).await;
+        let serving = moved(Serving::Off, wanted(false), &desk).await;
         let Serving::On(listening) = &serving else {
             panic!("not listening: {serving:?}");
         };
         let bound = listening.bound().to_vec();
         assert!(!listening.shells());
-        let serving = moved(serving, wanted(true), &core, &assets).await;
+        let serving = moved(serving, wanted(true), &desk).await;
         let Serving::On(listening) = &serving else {
             panic!("not listening: {serving:?}");
         };

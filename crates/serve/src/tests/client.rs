@@ -12,7 +12,7 @@ use serde_json::Value;
 #[derive(Debug)]
 pub(super) struct Answer {
     pub(super) status: u16,
-    headers: Vec<(String, String)>,
+    pub(super) headers: Vec<(String, String)>,
     pub(super) body: Vec<u8>,
 }
 
@@ -95,7 +95,8 @@ impl<'a> Asked<'a> {
         head
     }
 
-    fn sent(&self, address: SocketAddr) -> TcpStream {
+    /// Sends the request and leaves its answer unread.
+    pub(super) fn sent(&self, address: SocketAddr) -> TcpStream {
         let mut stream = TcpStream::connect(address).expect("connects");
         stream
             .set_read_timeout(Some(Duration::from_secs(20)))

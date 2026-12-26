@@ -30,9 +30,13 @@
 //! - **The protocol** (`server.rs`): `GET /` and every other path is a file of the UI, from
 //!   [`Assets`]; `POST /api/pair` redeems a pairing code for a device token (`pair.rs`);
 //!   `GET /api` lists what is served, the views port as `views`, the largest body a call may
-//!   have as `max_body_bytes`, the one place that limit is told, and the fingerprint of the
-//!   UI's files as `ui`; `POST /api/call/<command>` runs one (`table.rs`); and
-//!   `GET /api/events` streams the events as lines of JSON (`events.rs`).
+//!   have as `max_body_bytes`, the one place that limit is told, the fingerprint of the UI's
+//!   files as `ui`, and the name of this run as `run`; `POST /api/call/<command>` runs one
+//!   (`table.rs`); `POST /api/press` says what came of a press; and `GET /api/events` streams
+//!   the events as lines of JSON (`events.rs`).
+//! - **A press is done only once** (`presses.rs`, #855): a call that names itself, with
+//!   `Swarmed-Press` and the `run`, starts nothing when it comes again, and can be asked after
+//!   once a link was lost.
 //! - **Smaller over a slow network** (`compress.rs`, #845): the UI's files and the answers to
 //!   calls go in gzip to a request that takes it; the events never do, as each line has to
 //!   leave at once.
@@ -57,17 +61,22 @@
 //! - **What stays on the Mac** (`kept.rs`): Claude Code's screens, while `remote_shell` is
 //!   off, and an environment's variable values, always, are blanked before they leave.
 //! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
-//!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both.
+//!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both, and
+//!   makes what they share once for both (`desk.rs`).
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
+mod caller;
 mod compress;
+mod desk;
 mod events;
+mod files;
 mod guard;
 mod kept;
 mod ordered;
 mod pair;
 mod phone;
+mod presses;
 mod server;
 mod table;
 #[cfg(test)]
@@ -85,6 +94,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Interval, MissedTickBehavior};
 
+use crate::desk::Desk;
 use crate::phone::Ways;
 use crate::server::Listening;
 
@@ -148,44 +158,54 @@ pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }
 
-/// The two ways in, side by side: neither waits for the other or ends it.
+/// The two ways in, side by side: neither waits for the other or ends it. What they share is made
+/// here, once, and what it remembers is looked after for as long.
 async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
-    let phones = phone::follow(Weak::clone(&core), Arc::clone(&assets), ways);
-    tokio::join!(follow_browsers(core, assets), phones);
+    let desk = Arc::new(Desk::new(core, assets));
+    let phones = phone::follow(Arc::clone(&desk), ways);
+    tokio::join!(
+        follow_browsers(Arc::clone(&desk)),
+        phones,
+        presses::forget(&desk)
+    );
 }
 
 /// The server for browsers, while it is wanted.
-async fn follow_browsers(core: Weak<Core>, assets: Arc<dyn Assets>) {
-    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+async fn follow_browsers(desk: Arc<Desk>) {
+    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
         return;
     };
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut serving = Serving::Off;
-    while next_look(&mut looks, &mut heard).await {
-        let Some(strong) = core.upgrade() else {
+    while next_look(&mut looks, &mut heard, may_change_serving).await {
+        let Some(strong) = desk.core().upgrade() else {
             break;
         };
         let wanted = tokio::task::spawn_blocking(move || wanted(&strong))
             .await
             .unwrap_or_default();
-        serving = moved(serving, wanted, &core, &assets).await;
+        serving = moved(serving, wanted, &desk).await;
     }
     if let Serving::On(listening) = serving {
         listening.stop().await;
     }
 }
 
-/// Waits for the next look: the next tick, or an event that could change what is wanted. Says
-/// `false` once the core has gone.
-async fn next_look(looks: &mut Interval, heard: &mut Receiver<SessionEvent>) -> bool {
+/// Waits for the next look: the next tick, or an event that `matters`. Says `false` once the core
+/// has gone.
+async fn next_look(
+    looks: &mut Interval,
+    heard: &mut Receiver<SessionEvent>,
+    matters: fn(&AgentEvent) -> bool,
+) -> bool {
     loop {
         let event = tokio::select! {
             _ = looks.tick() => return true,
             event = heard.recv() => event,
         };
         match event {
-            Ok(event) if !may_change_serving(&event.event) => {}
+            Ok(event) if !matters(&event.event) => {}
             Err(RecvError::Closed) => return false,
             Ok(_) | Err(RecvError::Lagged(_)) => return true,
         }
@@ -213,12 +233,8 @@ fn wanted(core: &Core) -> Option<Wanted> {
 
 /// Goes from `serving` to what is `wanted`, saying through the core why it could not. Still
 /// listening where it did, it is told whether shells are served all the same.
-async fn moved(
-    serving: Serving,
-    wanted: Option<Wanted>,
-    core: &Weak<Core>,
-    assets: &Arc<dyn Assets>,
-) -> Serving {
+async fn moved(serving: Serving, wanted: Option<Wanted>, desk: &Arc<Desk>) -> Serving {
+    let core = desk.core();
     let Some(wanted) = wanted else {
         stopped(serving).await;
         said(core, false, None);
@@ -232,7 +248,7 @@ async fn moved(
     }
     // Its addresses are let go of before they are listened on again.
     stopped(serving).await;
-    match Listening::start(core, &wanted.addresses, wanted.shell, Arc::clone(assets)) {
+    match Listening::start(desk, &wanted.addresses, wanted.shell) {
         Ok(listening) => {
             said(core, true, None);
             Serving::On(listening)

@@ -5,10 +5,12 @@
 //! knows only relays there, and asks a nameserver there, which nobody runs. Never use iroh's `N0`
 //! preset, nor its default relays.
 
+use std::iter::StepBy;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::ops::Range;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use iroh::dns::{DnsResolver, NameserverConfig};
@@ -31,7 +33,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::timeout;
 
 use super::{Files, paths_in};
-use crate::phone::{Limits, Nameservers, Ways};
+use crate::desk::Desk;
+use crate::phone::{Limits, Nameservers, RequestLimits, Ways};
 use crate::{Assets, FINGERPRINT};
 
 /// Longer than anything here takes, so that a test that hangs fails.
@@ -181,20 +184,29 @@ impl World {
 
     /// The host's ID, by which callers find it.
     pub(super) fn id(&self) -> iroh::EndpointId {
-        let key = self.core.phone_host_key().expect("reads").expect("a key");
-        SecretKey::from_bytes(key.bytes()).public()
+        id_of(&self.core)
     }
 
     /// The host as a pairing code would name it, on `relays`.
     pub(super) fn host(&self, relays: &[&RelayUrl]) -> Host {
-        let relays: Vec<String> = relays.iter().map(ToString::to_string).collect();
-        Host::new(self.id().as_bytes(), &relays).expect("a host on loopback")
+        host_of(&self.core, relays)
     }
 
     /// Runs the loop for phones, the one `follow_remote` runs.
     pub(super) fn follow(&self, ways: Ways) -> Running {
-        let core = Arc::downgrade(&self.core);
-        run(crate::phone::follow(core, Arc::new(Ui), ways))
+        run(crate::phone::follow(self.desk(Ui), ways))
+    }
+
+    /// What both ways in share, with `assets` for the UI's files.
+    pub(super) fn desk(&self, assets: impl Assets + 'static) -> Arc<Desk> {
+        Arc::new(Desk::new(Arc::downgrade(&self.core), Arc::new(assets)))
+    }
+
+    /// Runs the loop for phones over `desk`, and waits until the host is connected to its relay.
+    pub(super) async fn up_with(&self, desk: &Arc<Desk>, ways: Ways) -> Running {
+        let running = run(crate::phone::follow(Arc::clone(desk), ways));
+        self.connected().await;
+        running
     }
 
     /// Waits until how the way in stands is as `wanted` says, and gives it.
@@ -220,6 +232,17 @@ impl World {
         self.connected().await;
         running
     }
+}
+
+fn id_of(core: &Core) -> iroh::EndpointId {
+    let key = core.phone_host_key().expect("reads").expect("a key");
+    SecretKey::from_bytes(key.bytes()).public()
+}
+
+/// The host whose core this is, as a pairing code would name it, on `relays`.
+pub(super) fn host_of(core: &Core, relays: &[&RelayUrl]) -> Host {
+    let relays: Vec<String> = relays.iter().map(ToString::to_string).collect();
+    Host::new(id_of(core).as_bytes(), &relays).expect("a host on loopback")
 }
 
 /// Waits until `seen` gives something.
@@ -304,6 +327,15 @@ pub(super) fn ways(relays: &RelayMap) -> Ways {
         }),
         proxy: None,
         limits: Limits::default(),
+        requests: RequestLimits::default(),
+    }
+}
+
+/// The same, with these limits on what a phone may ask for.
+pub(super) fn asking(relays: &RelayMap, requests: RequestLimits) -> Ways {
+    Ways {
+        requests,
+        ..ways(relays)
     }
 }
 
@@ -439,24 +471,80 @@ pub(super) fn through(relay: &Relay, id: iroh::EndpointId) -> EndpointAddr {
     EndpointAddr::new(id).with_relay_url(relay.url.clone())
 }
 
-/// A port nobody has now, over UDP and over TCP, and the next one over TCP too: the server for
-/// browsers takes two in a row. Below those a system hands out by itself, so that no other test is
+/// The ports the tests hand out themselves: below those a system hands out, so that no other test is
 /// given one of them meanwhile.
+const PORTS: Range<u16> = 20_000..32_000;
+
+/// How many of them one run of the tests has to itself.
+const BLOCK: u16 = 500;
+
+/// How long a port may stay taken after it was let go of: longer than a short program runs.
+///
+/// On macOS a socket is kept from other programs only a moment after it was made. One that another
+/// thread starts in between has the socket too, and with it the port, until it ends.
+const LET_GO: Duration = Duration::from_millis(100);
+
+/// The ports of this run of the tests. Runs side by side on one computer each have their own.
+struct Block {
+    /// The first of them, held until the run ends: by it other runs see whose they are.
+    _held: std::net::TcpListener,
+    /// Those not given to a test yet, of each two in a row the first.
+    left: StepBy<Range<u16>>,
+}
+
+impl Block {
+    /// The first block that no other run has, looked for from one that is seldom another's.
+    fn new() -> Self {
+        let blocks = PORTS.step_by(BLOCK.into());
+        let from = usize::try_from(std::process::id()).expect("a number") % blocks.len();
+        let mut in_turn = blocks.clone().skip(from).chain(blocks.take(from));
+        let ours = in_turn.find_map(|start| {
+            let held = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, start)).ok()?;
+            Some(Self {
+                _held: held,
+                left: (start + 2..start + BLOCK).step_by(2),
+            })
+        });
+        ours.expect("a block no other run has")
+    }
+}
+
+/// A port nobody has now, over UDP and over TCP, and the next one over TCP too: the server for
+/// browsers takes two in a row. No other test is given it, in this run or in another.
+///
+/// It can still be taken for a moment ([`LET_GO`]) when it is used. The two ways in try again by
+/// themselves; a test that takes a port itself asks for a [`held_port`].
 pub(super) fn free_port() -> u16 {
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let first = 20_000 + u16::try_from(std::process::id() % 8_000).expect("a small number");
+    static OURS: LazyLock<std::sync::Mutex<Block>> =
+        LazyLock::new(|| std::sync::Mutex::new(Block::new()));
     let over_tcp = |port: u16| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok();
     loop {
-        let port = first + NEXT.fetch_add(2, Ordering::Relaxed);
+        let next = OURS.lock().expect("not poisoned").left.next();
+        let port = next.expect("a port is left of this run's");
         if port_is_free(port) && over_tcp(port) && over_tcp(port + 1) {
             return port;
         }
     }
 }
 
-/// Whether nobody has `port` over UDP.
+/// A [`free_port`] that is taken over TCP until this is dropped: another one where it was gone
+/// before it could be taken.
+pub(super) fn held_port() -> std::net::TcpListener {
+    loop {
+        if let Ok(held) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, free_port())) {
+            return held;
+        }
+    }
+}
+
+/// Whether nobody has `port` over UDP. One that is taken is looked at once more after [`LET_GO`]: an
+/// earlier look may be all that still holds it.
 pub(super) fn port_is_free(port: u16) -> bool {
-    std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+    let free = || std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok();
+    free() || {
+        std::thread::sleep(LET_GO);
+        free()
+    }
 }
 
 /// What stands where a relay would and only counts who comes: connections over TCP and packets

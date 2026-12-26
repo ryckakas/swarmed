@@ -55,6 +55,17 @@
 //!   device, whichever kind it is, in [`Core::paired_devices`] and [`Core::pairing_revoke`].
 //! - **How it stands** ([`PhoneConnection`]) is said by the endpoint, as the server for browsers
 //!   says its problem (`remote_access.rs`), and a change of it is told once.
+//! - **How a phone is connected** ([`PhoneWay`]) is on the list of paired devices while it is: which
+//!   way, and no address of either side. It is in the store, since the command line reads the list
+//!   in a process of its own. The host notes it as a phone connects, as the way changes and once a
+//!   minute ([`Core::phone_app_connected`]), and each note counts for [`CONNECTED_FOR`] seconds: a
+//!   host that crashed cannot take it back. A note from further ahead than that does not count
+//!   either, so that a clock that was set back leaves nobody connected for hours.
+//! - **Only a beginning, a change of the way and an end are told**
+//!   ([`DEVICES_CHANGED`](crate::DEVICES_CHANGED)). The host looks up every phone that is in when
+//!   that is told, and front ends read the list again, which nobody needs once a minute.
+//! - **Being connected is being seen,** so a note also says when the phone was last seen, and
+//!   [`Core::phone_app`] leaves that alone meanwhile: one write a minute for a phone, not two.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
 
 use std::collections::HashSet;
@@ -87,6 +98,10 @@ pub const PHONE_RELAYS: [&str; 4] = [
     "https://euc1-1.relay.n0.iroh.link./",
     "https://aps1-1.relay.n0.iroh.link./",
 ];
+
+/// How long, in seconds, a phone counts as connected after the host last noted that it is: a minute
+/// until the next note, and half of one more for a host that is late with it.
+pub const CONNECTED_FOR: i64 = 90;
 
 /// The key phones know this host by: whoever has it can pretend to be this host to them.
 ///
@@ -150,6 +165,35 @@ pub enum PhoneConnection {
     HostKey(String),
     /// It is wanted and could not be opened, which is tried again: why, in words for the user.
     CouldNotOpen(String),
+}
+
+/// Which way a phone that is connected reaches this host.
+///
+/// The way alone, and never an address of either side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneWay {
+    /// From one to the other, with nothing in between that passes it on.
+    Direct,
+    /// Through a relay, which passes on what it cannot read.
+    Relay,
+}
+
+impl PhoneWay {
+    /// The word the store has for it.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Relay => "relay",
+        }
+    }
+
+    /// The way the store's word names, or none for a word of a newer Swarmed.
+    fn parse(word: &str) -> Option<Self> {
+        [Self::Direct, Self::Relay]
+            .into_iter()
+            .find(|way| way.as_str() == word)
+    }
 }
 
 /// Who is calling, by its key.
@@ -251,15 +295,24 @@ fn unhexed(written: &str) -> Option<[u8; KEY_BYTES]> {
 }
 
 /// The columns of a phone app, as [`phone_from_row`] reads them.
-const COLUMNS: &str = "id, name, paired_at, last_seen_at";
+const COLUMNS: &str = "id, name, paired_at, last_seen_at, connected_way, connected_until";
+
+/// How a phone is connected at `now`, by the last note of it, which counts until `until`.
+fn connected_at(now: i64, way: Option<&str>, until: Option<i64>) -> Option<PhoneWay> {
+    let left = until? - now;
+    let counts = 0 < left && left <= CONNECTED_FOR;
+    way.filter(|_| counts).and_then(PhoneWay::parse)
+}
 
 fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
+    let way: Option<String> = row.get(4)?;
     Ok(PairedDevice {
         id: row.get(0)?,
         name: row.get(1)?,
         kind: DeviceKind::PhoneApp,
         paired_at: row.get(2)?,
         last_seen_at: row.get(3)?,
+        connected: connected_at(seconds_now(), way.as_deref(), row.get(5)?),
     })
 }
 
@@ -395,6 +448,41 @@ impl Store {
         Ok(())
     }
 
+    /// Notes that the phone with this key is connected this way `now`, and seen with it. Says
+    /// whether that is news to whoever read the list before. A phone that is not there is noted
+    /// nowhere, and is no news.
+    fn phone_app_connected(
+        &self,
+        phone_key: &str,
+        host_key_hash: &str,
+        way: PhoneWay,
+        now: i64,
+    ) -> Result<bool> {
+        let Some(before) = phone_app_by_key_on(&self.conn, phone_key, host_key_hash)? else {
+            return Ok(false);
+        };
+        let seen = if seen_due(&before, now) {
+            Some(now)
+        } else {
+            before.last_seen_at
+        };
+        let sql = "UPDATE phone_apps SET connected_way = ?2, connected_until = ?3, \
+                   last_seen_at = ?4 WHERE id = ?1";
+        let noted = params![before.id, way.as_str(), now + CONNECTED_FOR, seen];
+        // Another process may have revoked it since it was read.
+        let there = self.conn.execute(sql, noted)? > 0;
+        Ok(there && before.connected != Some(way))
+    }
+
+    /// Notes that the phone with this key is connected no more. Says whether it was noted as
+    /// connected, also when that has lapsed since: nobody was told of the lapse.
+    fn phone_app_disconnected(&self, phone_key: &str, host_key_hash: &str) -> Result<bool> {
+        let sql = "UPDATE phone_apps SET connected_way = NULL, connected_until = NULL \
+                   WHERE phone_key = ?1 AND host_key_hash = ?2 AND connected_way IS NOT NULL";
+        let ended = self.conn.execute(sql, params![phone_key, host_key_hash])?;
+        Ok(ended > 0)
+    }
+
     /// Deletes phone `id` and keeps its key as a revoked one; says whether it was there. The key
     /// is kept under the host key the phone was paired under, which its row alone knows while the
     /// key's file cannot be read.
@@ -444,7 +532,8 @@ impl Core {
     /// The phone with this key, paired under the host key `under`, or none for one that was never
     /// paired or was revoked: the check of every connection and request of a phone. `under` is
     /// the key the phone reached this host by, the endpoint's own. Sets when the phone was last
-    /// seen, as [`Core::paired_device`] does.
+    /// seen, as [`Core::paired_device`] does, unless it is connected: [`Core::phone_app_connected`]
+    /// does it then.
     ///
     /// An error when that cannot be told, which must never pass for none: a phone told it is not
     /// paired forgets everything it holds of this host. [`Error::HostKeyGone`] is one: `under` is
@@ -460,10 +549,53 @@ impl Core {
             return Ok(None);
         };
         let now = seconds_now();
-        if seen_due(&device, now) && self.store().phone_app_seen(device.id, now).is_ok() {
+        let due = device.connected.is_none() && seen_due(&device, now);
+        if due && self.store().phone_app_seen(device.id, now).is_ok() {
             device.last_seen_at = Some(now);
         }
         Ok(Some(device))
+    }
+
+    /// Notes that the phone with this key, paired under the host key `under`, is connected and which
+    /// way. For the endpoint alone: as the phone gets in, as its way changes, and once a minute
+    /// while it stays, since a note counts for [`CONNECTED_FOR`] seconds. Sets when it was last
+    /// seen, unless that was less than [`SEEN_EVERY`](crate::SEEN_EVERY) ago.
+    ///
+    /// Publishes [`DEVICES_CHANGED`](crate::DEVICES_CHANGED) when the phone was not connected before,
+    /// or was another way; the same said again publishes nothing. A phone that was revoked, or was
+    /// never paired, is noted nowhere, which is no error.
+    pub fn phone_app_connected(
+        &self,
+        under: &PhoneHostKey,
+        key: &[u8; KEY_BYTES],
+        way: PhoneWay,
+    ) -> Result<()> {
+        let news =
+            self.store()
+                .phone_app_connected(&hex(key), &under.hashed(), way, seconds_now())?;
+        if news {
+            self.paired_devices_changed();
+        }
+        Ok(())
+    }
+
+    /// Notes that the phone with this key, paired under the host key `under`, is connected no more.
+    /// For the endpoint alone, once the last connection of the phone has ended.
+    ///
+    /// Publishes [`DEVICES_CHANGED`](crate::DEVICES_CHANGED) if it was noted as connected. One that
+    /// was not, or is not paired, is no error.
+    pub fn phone_app_disconnected(
+        &self,
+        under: &PhoneHostKey,
+        key: &[u8; KEY_BYTES],
+    ) -> Result<()> {
+        let news = self
+            .store()
+            .phone_app_disconnected(&hex(key), &under.hashed())?;
+        if news {
+            self.paired_devices_changed();
+        }
+        Ok(())
     }
 
     /// Who calls with this key, for a host that phones know by the key `under`: asked before the
@@ -685,6 +817,30 @@ mod tests {
         std::fs::remove_dir(&path).expect("removes");
         std::os::unix::fs::symlink(dir.path().join("nowhere"), &path).expect("links");
         assert!(host_key_made(&path).is_err());
+    }
+
+    #[test]
+    fn a_note_of_a_phone_counts_for_ninety_seconds_and_none_from_further_ahead() {
+        let read = |until, way| connected_at(1_000, Some(way), Some(until));
+        for (until, counts) in [
+            (999, false),
+            (1_000, false),
+            (1_001, true),
+            (1_000 + CONNECTED_FOR, true),
+            // The clock was set back since.
+            (1_001 + CONNECTED_FOR, false),
+            (9_000, false),
+        ] {
+            let direct = counts.then_some(PhoneWay::Direct);
+            assert_eq!(read(until, "direct"), direct, "{until}");
+            let relay = counts.then_some(PhoneWay::Relay);
+            assert_eq!(read(until, "relay"), relay, "{until}");
+        }
+        for unknown in ["", "Direct", "carrier pigeon"] {
+            assert_eq!(read(1_050, unknown), None, "{unknown}");
+        }
+        assert_eq!(connected_at(1_000, None, Some(1_050)), None);
+        assert_eq!(connected_at(1_000, Some("direct"), None), None);
     }
 
     #[test]

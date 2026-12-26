@@ -11,7 +11,7 @@ crates/
 ├── cli/        swarmed: the command, a thin front end over the core
 ├── app/        swarmed-app: the desktop app, a Tauri shell over the core
 ├── protocol/   swarmed-protocol: what a host and its phone app say to each other, published too
-├── phone/      swarmed-phone: the phone app's side of reaching a host, never published
+├── phone/      swarmed-phone: the phone app's side: reaching a host and asking it, never published
 ├── serve/      swarmed-serve: the server for paired browsers and the phone app's way in, published
 │               for the command
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
@@ -138,8 +138,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | --- | --- | --- | --- |
 | UI | `GET /`, `GET /<file>` | none | a file of `ui/dist` |
 | UI | `POST /api/pair` `{code, name}` | none | `{token, device}`, or `403` |
-| UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it, and `ui`, the fingerprint of the UI's files, or `null` when they have none |
-| UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none |
+| UI | `GET /api` | yes | the version, the commands it serves (those of `SHELL` only while `remote_shell` is on), each with whether its calls keep their order, `views`, the views port, `max_body_bytes`, the largest body a call may have (8 MB), which the window checks a call against before sending it, `ui`, the fingerprint of the UI's files, or `null` when they have none, and `run`, the name of this run of Swarmed, which a [press](#what-a-device-pressed-is-done-once) names |
+| UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none. With the headers `Swarmed-Press` and `Swarmed-Run` it is a [press](#what-a-device-pressed-is-done-once), which is done once |
+| UI | `POST /api/press` | yes | what came of the press that the same two headers name. It never starts it |
 | UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`), their pictures only to a device that shows that pane |
 | views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
 
@@ -158,34 +159,36 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   ping for one revoked by another, and ends once it is revoked. Pairing and tokens
   are the core's (`pairing.rs`): a one-time code, and a token kept only as its SHA-256.
 - **Commands keep their order** where the app's do: a command the app runs on its main thread
-  runs on one thread of the server's, one at a time in the order they come, and `http.ts` sends
-  the next only once the last has answered.
+  runs on one thread, one at a time in the order they come, and `http.ts` sends the next only once
+  the last has answered. The thread is one for browsers and phones together (`ordered.rs`).
 - **Agents' HTML on a port of its own.** `view_put` and `app_put` make the app's call of the
   core; the server then answers with a random 128-bit id in place of the core's (a hash of the
-  view's document), kept in its memory with the device that asked, at most 200, and gone when it
-  stops. `GET /<id>` on the views port serves the document only while that device is paired, as
+  view's document), kept in memory with the device that asked, at most 200 of all devices, until
+  Swarmed quits. So a frame goes on being served when the server listens anew, as after its port
+  changed. `GET /<id>` on the views port serves the document only while that device is paired, as
   `text/html` under its policy (`VIEW_POLICY`, or the app's from `app_policy`) followed by
   `sandbox allow-scripts` and `frame-ancestors` of the UI's origin. `sandbox` in the header gives
   every document an opaque origin of its own, so views and apps need no port each, and none can
   read another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as
   the window does, and its own policy allows frames from the views port alone.
 - **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
-  commands it always serves, among them those that read what a task or one turn changed, as lists of
-  files and their diffs; `SHELL` those served only while `remote_shell` is on too, a shell or a
-  screen of the Mac (the session's terminal, Claude Code opened in one, interactive helpers'
-  terminals, the task's browser and its devices); `NOT_SERVED` those it never serves, each group
-  with its reason: what cannot be undone (deleting a session, removing a task), what would hand out
-  whole files of a worktree or is no part of reading its changes (a changed file's picture and
-  preview, a worktree's images, who wrote a line), what opens something on the Mac's screen
-  (installing a browser, bringing its window forward) and what is the user's alone or widens what
-  agents may do (keys, secrets, sign-ins, MCP servers, settings, the sites agents may open and the
-  devices tasks are given, notes, pairing itself). A test reads every command `tauri.ts` invokes and
-  fails unless each is in exactly one of the three. Another (`tests/alike.rs`) reads the app's
-  `commands.rs` and `generate_handler!`, and fails unless each served command takes arguments of the
-  same names and types, makes the same calls of the core and runs the same way as the app's command
-  of its name. What a served answer or event would carry of what stays on the Mac is blanked on its
-  way out (`kept.rs`): Claude Code's screens, while `remote_shell` is off, keep their command and
-  title alone, and environments, always, their variables' names alone.
+  commands it always serves, to a phone app too, among them those that read what a task or one turn
+  changed, as lists of files and their diffs; `SHELL` those served only to a browser, and only while
+  `remote_shell` is on too, a shell or a screen of the Mac (the session's terminal, Claude Code
+  opened in one, interactive helpers' terminals, the task's browser and its devices); `NOT_SERVED`
+  those it never serves, each group with its reason: what cannot be undone (deleting a session,
+  removing a task), what would hand out whole files of a worktree or is no part of reading its
+  changes (a changed file's picture and preview, a worktree's images, who wrote a line), what opens
+  something on the Mac's screen (installing a browser, bringing its window forward) and what is the
+  user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers, settings, the
+  sites agents may open and the devices tasks are given, notes, pairing itself). A test reads every
+  command `tauri.ts` invokes and fails unless each is in exactly one of the three. Another
+  (`tests/alike.rs`) reads the app's `commands.rs` and `generate_handler!`, and fails unless each
+  served command takes arguments of the same names and types, makes the same calls of the core and
+  runs the same way as the app's command of its name. What a served answer or event would carry of
+  what stays on the Mac is blanked on its way out (`kept.rs`): Claude Code's screens, while
+  `remote_shell` is off, keep their command and title alone, and environments, always, their
+  variables' names alone.
 - **`remote_shell` is followed as `remote_access` is.** Each look of `follow_remote` reads both
   from the same settings and hands `remote_shell` to the server listening through a `watch`,
   even when where it listens stays the same, so a change applies within a look (two seconds).
@@ -215,8 +218,8 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   the files it builds: a SHA-256 over all their names and contents (`ui/src/fingerprint.ts`). The
   app and the command each embed it with the rest of `ui/dist`, so both say the same value for the
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
-  embeds it. The server reads it once, as it starts listening (`Assets::fingerprint`), and
-  `GET /api` says it as `ui`.
+  embeds it. `swarmed-serve` reads it once, as it begins to follow the settings and before it
+  listens (`Assets::fingerprint`), and `GET /api` says it as `ui`.
 - **Compressed when the request takes it** (`compress.rs`, which says the rest). The UI's files
   and the answers to calls go in gzip to a request whose `Accept-Encoding` takes it, unless they
   are small or of a type that is compressed already. A file of the UI is compressed once and kept.
@@ -225,6 +228,16 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 - **The served page** comes with a policy of its own (`default-src 'self'`, frames only from the
   views port, no forms), and answers to `/api` and the views port are never cached. The server
   logs nothing of what passes through it: no body and no token.
+
+### What a device pressed is done once
+
+A device can lose its link just after it sent something, and cannot tell then whether it was done.
+So a call can name the press it is, by a key the device makes up and by the run it is meant for, as
+`GET /api` says it in `run`. The same key again starts nothing and gets what came of the first, and
+`POST /api/press` asks after it. Once a device was told "not done", the key is void: the press
+starts nothing if it arrives after all. What is remembered, for how long and why, is in `presses.rs`
+of `swarmed-serve`. The words for it are in `swarmed-protocol` (`press.rs`), the same over HTTP and
+over iroh. A call that names no press runs each time it comes, and `http.ts` names none yet.
 
 ## The phone app
 
@@ -235,17 +248,53 @@ stops no phone, and an endpoint that cannot open stops no browser.
 
 | Part | Does |
 | --- | --- |
-| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones and the keys of revoked ones |
+| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, and the keys of revoked ones |
 | `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, so far the only front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
-| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in and cuts off a revoked one |
-| `swarmed-protocol` | the first messages, those of pairing, the code's format and the protocol numbers, for both sides. Knows nothing of iroh |
-| `swarmed-phone` | the phone's side, reaching a host and pairing with it. The server's tests dial the real server with it |
+| `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |
+| `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
+| `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told
 to users in [SECURITY.md](../SECURITY.md#the-phone-app-not-released); the reasons are in the module
 comments.
+
+### What a phone asks
+
+A phone that is in opens a two-way stream for each request. It writes a head, with the door it asks
+at, the method, the path, the length of the body and the press it is, if it is one, and then the
+body. The host answers on the same stream, with a head that has HTTP's status and headers. So one
+request that is slow or refused holds up no other. There are three doors, each with code of its own:
+
+| Door | Request | Answer |
+| --- | --- | --- |
+| `file` | `GET /<file>` | a file of `ui/dist`, as over HTTP |
+| `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
+| `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
+
+- **Only `call` leads to a command.** The code of the other two can run none: all it can look a path
+  up in is the UI's files, or the documents of that phone. So no path at them can have anything
+  done.
+- **Who asks is the phone's key,** which its connection proved, looked up in the store for each
+  request: once all of it has come, and right before anything is done or given. There is no token,
+  no `Host` and no `/api/pair`. A request with an `Origin`, a `Cookie` or an `Authorization` header
+  is refused with `403` at every door.
+- **Nothing of `SHELL` is served to a phone,** whatever `remote_shell` says, and its events carry
+  nothing of terminals, or of the tasks' browsers and Device panes (`caller.rs`).
+- **The page has an address no network knows.** `GET /api` says no views port to a phone (`views` is
+  `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
+  in `.invalid`, which nobody can register: the app is to answer them itself, with what it asked
+  over iroh (`address.rs` in `swarmed-protocol`).
+- **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`.
+
+### What both ways in share
+
+What a browser and a phone are answered from is one (`desk.rs`), made as `follow_remote` begins and
+there until Swarmed quits: the UI's files with their fingerprint and compressed copies, the views
+and apps handed out, the thread for the commands that keep their order, the lines of the tasks'
+hooks, and what was pressed. So a command that is served does the same whichever way it was asked.
+How a request comes, who may ask and how the answer goes is each way's own.
 
 ## Math in replies
 

@@ -4,9 +4,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 use swarmed_protocol::{
-    Answer, Claim, Hello, Numbers, PairingCode, PairingWord, SPOKEN, Welcome, frame,
+    Answer, AnswerHead, CameOf, Claim, Coding, Door, EventLine, Hello, HookLine, Method,
+    NotStarted, Numbers, PAGE_ADDRESS, PRESS_PATH, PairingCode, PairingWord, Press, Refused,
+    RequestHead, SPOKEN, VIEWS_ADDRESS, Welcome, frame,
 };
 
 /// The made-up fingerprint of the recorded welcome's UI.
@@ -23,10 +26,30 @@ enum Said {
     Claimed(Claim),
     /// By the host to a phone that pairs.
     Word(PairingWord),
+    /// By a phone that asks for something, before the body.
+    Asked(RequestHead),
+    /// By the host to a request, before the body.
+    Answered(AnswerHead),
+    /// By the host as the body of an answer to a phone that asks after a press.
+    Came(CameOf),
+    /// By the host as the body of a refusal.
+    Refused(Refused),
+    /// By the host to a phone that listens.
+    Told(EventLine),
 }
 
 /// The name of every example of protocol number 1, with what it must read as.
 fn expected() -> BTreeMap<&'static str, Said> {
+    let mut expected = first_words();
+    expected.extend(requests());
+    expected.extend(answers());
+    expected.extend(of_presses());
+    expected.extend(events());
+    expected
+}
+
+/// What the two say before a phone is in.
+fn first_words() -> BTreeMap<&'static str, Said> {
     let welcome = |ui: Option<&str>| {
         Said::ByHost(Hello::Welcome(Welcome {
             version: "0.4.41".into(),
@@ -69,6 +92,204 @@ fn expected() -> BTreeMap<&'static str, Said> {
         ("phone-answer.json", answer(Some(1))),
         ("phone-claim.json", Said::Claimed(claim("Pixel 9"))),
     ])
+}
+
+/// What a phone asks for.
+fn requests() -> [(&'static str, Said); 7] {
+    let head = |door, method, path: &str, length| RequestHead {
+        door,
+        method,
+        path: path.into(),
+        length,
+        press: None,
+        headers: BTreeMap::new(),
+    };
+    let view = format!("/{}", "1122".repeat(8));
+    let file = head(Door::File, Method::Get, "/index.html", 0);
+    let view = head(Door::View, Method::Get, &view, 0);
+    let call = head(Door::Call, Method::Post, "/api/call/session_events", 9);
+    let events = head(Door::Call, Method::Get, "/api/events", 0);
+    let pressed = RequestHead {
+        press: Some(press()),
+        ..head(Door::Call, Method::Post, "/api/call/session_send", 25)
+    };
+    let after = RequestHead {
+        press: Some(press()),
+        ..head(Door::Call, Method::Post, PRESS_PATH, 0)
+    };
+    let with_a_cookie = RequestHead {
+        headers: headers(&[("cookie", "theme=dark")]),
+        ..head(Door::Call, Method::Get, "/api", 0)
+    };
+    [
+        ("phone-request-after-a-press.json", Said::Asked(after)),
+        ("phone-request-call.json", Said::Asked(call)),
+        ("phone-request-events.json", Said::Asked(events)),
+        ("phone-request-file.json", Said::Asked(file)),
+        ("phone-request-press.json", Said::Asked(pressed)),
+        ("phone-request-view.json", Said::Asked(view)),
+        (
+            "phone-request-with-a-cookie.json",
+            Said::Asked(with_a_cookie),
+        ),
+    ]
+}
+
+/// The heads of what a host answers, and the body of a refusal.
+fn answers() -> [(&'static str, Said); 7] {
+    let head = |status, mime: &str, more: &[(&str, &str)], length| {
+        let always = [
+            ("Content-Type", mime),
+            ("Referrer-Policy", "no-referrer"),
+            ("X-Content-Type-Options", "nosniff"),
+        ];
+        AnswerHead {
+            status,
+            headers: headers(&[&always, more].concat()),
+            coding: None,
+            length,
+        }
+    };
+    let page = format!(
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+         connect-src 'self'; frame-src {VIEWS_ADDRESS}; frame-ancestors 'none'; \
+         form-action 'none'; base-uri 'none'"
+    );
+    let document = format!(
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+         img-src data:; font-src data:; form-action 'none'; base-uri 'none'; \
+         sandbox allow-scripts; frame-ancestors {PAGE_ADDRESS}"
+    );
+    let page = ("Content-Security-Policy", page.as_str());
+    let document = ("Content-Security-Policy", document.as_str());
+    let no_cache = ("Cache-Control", "no-cache");
+    let no_store = ("Cache-Control", "no-store");
+    let (html, script) = ("text/html; charset=utf-8", "text/javascript; charset=utf-8");
+    let (json, lines) = ("application/json", "application/x-ndjson");
+
+    let packed = AnswerHead {
+        coding: Some(Coding::Gzip),
+        ..head(200, script, &[page], Some(301_877))
+    };
+    let answered = Said::Answered;
+    [
+        (
+            "host-answer-call.json",
+            answered(head(200, json, &[no_store], Some(4))),
+        ),
+        (
+            "host-answer-events.json",
+            answered(head(200, lines, &[no_store], None)),
+        ),
+        ("host-answer-file-packed.json", answered(packed)),
+        (
+            "host-answer-file.json",
+            answered(head(200, html, &[page, no_cache], Some(498))),
+        ),
+        (
+            "host-answer-refused.json",
+            answered(head(404, json, &[no_store], Some(28))),
+        ),
+        (
+            "host-answer-view.json",
+            answered(head(200, html, &[document, no_store], Some(2310))),
+        ),
+        ("host-refused.json", refused("Nothing is here.", None)),
+    ]
+}
+
+/// What came of a press, and why a call that names one started nothing.
+fn of_presses() -> [(&'static str, Said); 9] {
+    let done = |status, answer| Said::Came(CameOf::Done { status, answer });
+    let no_session = json!({ "error": "There is no session 12." });
+    let void = "This was given up before it arrived, so it was not done.";
+    let another_run = "Swarmed has started anew since, so this was not done now.";
+    let answer_gone = "This was done before, and its answer is no longer kept.";
+    let not_this = "This press was used for something else before.";
+    [
+        (
+            "host-not-started-another-run.json",
+            refused(another_run, Some(NotStarted::AnotherRun)),
+        ),
+        (
+            "host-not-started-answer-gone.json",
+            refused(answer_gone, Some(NotStarted::AnswerGone)),
+        ),
+        (
+            "host-not-started-not-this.json",
+            refused(not_this, Some(NotStarted::NotThis)),
+        ),
+        (
+            "host-not-started-void.json",
+            refused(void, Some(NotStarted::Void)),
+        ),
+        (
+            "host-press-another-run.json",
+            Said::Came(CameOf::AnotherRun),
+        ),
+        (
+            "host-press-answer-gone.json",
+            Said::Came(CameOf::AnswerGone),
+        ),
+        ("host-press-done-refused.json", done(422, no_session)),
+        ("host-press-done.json", done(200, Value::Null)),
+        ("host-press-not-done.json", Said::Came(CameOf::NotDone)),
+    ]
+}
+
+/// The lines a phone that listens is told.
+fn events() -> [(&'static str, Said); 4] {
+    let hook = HookLine {
+        project: "garden".into(),
+        task: "water-the-roses".into(),
+        line: "Installed 412 packages.".into(),
+    };
+    // As the core writes one today, each field that says nothing among it.
+    let session = json!({
+        "session_id": 12,
+        "event_id": 3481,
+        "status": null,
+        "unread": null,
+        "background": null,
+        "active_at": 1_798_279_200,
+        "status_since": null,
+        "event": { "type": "text", "text": "All 27 tests pass." },
+    });
+    [
+        ("host-event-hook.json", Said::Told(EventLine::Hook(hook))),
+        (
+            "host-event-lagged.json",
+            Said::Told(EventLine::Lagged(true)),
+        ),
+        (
+            "host-event-ping.json",
+            Said::Told(EventLine::Ping(1_798_279_215_000)),
+        ),
+        (
+            "host-event-session.json",
+            Said::Told(EventLine::Session(session)),
+        ),
+    ]
+}
+
+/// The made-up name of the recorded press.
+fn press() -> Press {
+    Press {
+        key: "7788".repeat(4),
+        run: "9900".repeat(4),
+    }
+}
+
+fn headers(named: &[(&str, &str)]) -> BTreeMap<String, String> {
+    let owned = |(name, value): &(&str, &str)| ((*name).into(), (*value).into());
+    named.iter().map(owned).collect()
+}
+
+fn refused(error: &str, press: Option<NotStarted>) -> Said {
+    Said::Refused(Refused {
+        error: error.into(),
+        press,
+    })
 }
 
 /// A made-up code, with as many relays as a host names.
@@ -120,6 +341,11 @@ fn read_like(like: &Said, example: &Value) -> Said {
         }
         Said::Claimed(_) => Said::Claimed(Claim::read(body.as_bytes()).expect("a claim")),
         Said::Word(_) => Said::Word(PairingWord::read(body.as_bytes())),
+        Said::Asked(_) => Said::Asked(RequestHead::read(body.as_bytes()).expect("a head")),
+        Said::Answered(_) => Said::Answered(AnswerHead::read(body.as_bytes()).expect("a head")),
+        Said::Came(_) => Said::Came(CameOf::read(body.as_bytes())),
+        Said::Refused(_) => Said::Refused(Refused::read(body.as_bytes()).expect("a refusal")),
+        Said::Told(_) => Said::Told(EventLine::read(body.as_bytes()).expect("a known kind")),
     }
 }
 
@@ -131,9 +357,19 @@ fn sent(said: &Said) -> Value {
         Said::ByCode(code) => return json!({ "code": code.written() }),
         Said::Claimed(claim) => claim.framed(),
         Said::Word(word) => word.framed(),
+        Said::Asked(head) => head.framed(),
+        Said::Answered(head) => head.framed(),
+        // What follows a head is in no frame.
+        Said::Came(came_of) => return in_json(came_of),
+        Said::Refused(refused) => return in_json(refused),
+        Said::Told(line) => return in_json(line),
     };
     let frame = frame.expect("each of these is short");
     serde_json::from_slice(&frame[frame::PREFIX..]).expect("a body is JSON")
+}
+
+fn in_json(body: &impl Serialize) -> Value {
+    serde_json::to_value(body).expect("a body has a form in JSON")
 }
 
 #[test]
@@ -160,6 +396,22 @@ fn a_field_nobody_knows_changes_nothing() {
         fields.insert("a list".into(), json!([1, null, { "deep": [true] }]));
         fields.insert("nothing".into(), Value::Null);
         assert_eq!(read_like(&said, &newer), said, "{name}");
+    }
+}
+
+/// The same a level deeper, where a message holds another.
+#[test]
+fn a_field_nobody_knows_changes_nothing_within_a_press_or_a_hooks_line() {
+    let recorded = recorded();
+    let expected = expected();
+    for (name, within) in [
+        ("phone-request-press.json", "press"),
+        ("phone-request-after-a-press.json", "press"),
+        ("host-event-hook.json", "hook"),
+    ] {
+        let mut newer = recorded[name].clone();
+        newer[within]["later"] = json!({ "deep": [true] });
+        assert_eq!(read_like(&expected[name], &newer), expected[name], "{name}");
     }
 }
 
@@ -215,6 +467,18 @@ fn what_is_sent_today_still_has_all_an_example_has() {
         let sent = sent(&said);
         for (field, value) in recorded[name].as_object().expect("a message is an object") {
             assert_eq!(sent.get(field), Some(value), "{name}: {field}");
+        }
+    }
+}
+
+/// What a head does not say has no field in it: a phone's names no headers, and that of the events
+/// no length, which a phone would wait for.
+#[test]
+fn a_head_says_only_what_there_is_to_say() {
+    let recorded = recorded();
+    for (name, said) in expected() {
+        if matches!(said, Said::Asked(_) | Said::Answered(_)) {
+            assert_eq!(sent(&said), recorded[name], "{name}");
         }
     }
 }

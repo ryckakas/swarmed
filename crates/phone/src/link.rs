@@ -1,20 +1,27 @@
 //! A connection to a host that welcomed the phone.
 
 use std::fmt;
+use std::sync::Arc;
 
 use iroh::endpoint::{Connection, ConnectionError, VarInt};
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::watch;
 
+use crate::call::Limits;
+
 /// A connection to a host that knows the phone, from its welcome to its end.
+///
+/// What is asked of the host goes over it: [`Link::ask`], [`Link::events`] and [`Link::came_of`]
+/// (`asking.rs`).
 ///
 /// Dropping it ends the connection, and so does dropping or closing its [`Phone`](crate::Phone).
 /// So does calling [`Phone::reach`](crate::Phone::reach) again: a phone has one connection at a
 /// time, since each begins at a relay and a new one would not beside an open one.
 pub struct Link {
-    connection: Connection,
+    pub(crate) connection: Connection,
     welcome: Welcome,
     number: u32,
+    pub(crate) limits: Arc<Limits>,
     /// Why it ended first. iroh's own word on that changes: as the endpoint shuts down, "the
     /// driver was dropped" takes the place of what ended the connection before.
     end: watch::Receiver<Option<Ended>>,
@@ -37,7 +44,12 @@ pub enum Ended {
 }
 
 impl Link {
-    pub(crate) fn new(connection: Connection, welcome: Welcome, number: u32) -> Self {
+    pub(crate) fn new(
+        connection: Connection,
+        welcome: Welcome,
+        number: u32,
+        limits: Arc<Limits>,
+    ) -> Self {
         let (ends, end) = watch::channel(None);
         let closed = connection.weak_handle().closed();
         tokio::spawn(async move {
@@ -48,6 +60,7 @@ impl Link {
             connection,
             welcome,
             number,
+            limits,
             end,
         }
     }
@@ -88,6 +101,14 @@ impl Link {
     /// Ends the connection.
     pub fn end(&self) {
         close(&self.connection, CloseCode::Done);
+    }
+}
+
+/// iroh would end the connection only with the last of its streams, and somebody may still hold
+/// the [`Events`](crate::Events) of this one.
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 

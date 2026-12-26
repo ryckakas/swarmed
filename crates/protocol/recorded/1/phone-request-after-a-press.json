@@ -1,0 +1,10 @@
+{
+  "door": "call",
+  "method": "POST",
+  "path": "/api/press",
+  "length": 0,
+  "press": {
+    "key": "7788778877887788",
+    "run": "9900990099009900"
+  }
+}

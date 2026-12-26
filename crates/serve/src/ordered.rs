@@ -3,9 +3,9 @@
 //! In the app, a plain `#[tauri::command]` runs on the main thread, which serves the window:
 //! what is typed, sent, queued or answered keeps its order there, and nothing it reaches may
 //! spawn with Tokio, since that thread has no runtime (`docs/development/core.md`). This thread
-//! is the same for a browser elsewhere: a thread of its own, with no runtime, that takes each
-//! command as it comes and answers once it has run. It ends with the server: once every
-//! connection has gone, no command is left to send it.
+//! is the same for a device elsewhere: a thread of its own, with no runtime, that takes each
+//! command as it comes and answers once it has run. It takes them of both ways in (`desk.rs`), so
+//! that a browser's and a phone's keep their order too.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
@@ -33,7 +33,7 @@ impl Ordered {
     }
 
     /// Runs `command` on the thread, after every command handed over before it, and gives its
-    /// answer; `failed` says what a browser is told if it panicked. It is handed over at once,
+    /// answer; `failed` says what the caller is told if it panicked. It is handed over at once,
     /// not when the answer is first waited for, so that the order is the order of the calls.
     pub(crate) fn run(
         &self,
@@ -42,7 +42,7 @@ impl Ordered {
     ) -> impl Future<Output = Answer> {
         let (answered, answer) = oneshot::channel();
         let job: Job = Box::new(move || {
-            // The browser may have gone: nobody to answer is no reason to stop.
+            // Whoever called may have gone: nobody to answer is no reason to stop.
             answered.send(command()).ok();
         });
         // Were the thread gone, the job would go, and its sender with it: a failure.
