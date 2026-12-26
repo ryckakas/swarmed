@@ -110,7 +110,8 @@ function Field() {
 
 /**
  * The two parts, each in `SafePresses` of its own: what was said joins under the names, which stay
- * where they are and can be pressed all the while.
+ * where they are and can be pressed all the while. That a part is being asked for moves nothing in
+ * it; that it failed does, as the way to try again comes with it.
  */
 function Results() {
     const { words, shown, stands, tryAgain } = useSearched();
@@ -139,7 +140,7 @@ function Results() {
     }
     return (
         <div className="phone-scroll" ref={box}>
-            <SafePresses moved={`${listed}\n${stands.names}`}>
+            <SafePresses moved={`${listed}\n${stands.names === "failed"}`}>
                 <Part
                     heading="By name"
                     stands={stands.names}
@@ -153,7 +154,9 @@ function Results() {
                 </Part>
             </SafePresses>
             {stands.said && (
-                <SafePresses moved={`${listed}\n${stands.said}\n${listedKeys(said ?? [])}`}>
+                <SafePresses
+                    moved={`${listed}\n${stands.said === "failed"}\n${listedKeys(said ?? [])}`}
+                >
                     <Part
                         heading="Said in conversations"
                         stands={stands.said}
