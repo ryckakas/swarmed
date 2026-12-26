@@ -2854,11 +2854,11 @@ async function sideKeep(api: Api, sessionId: number) {
 let renamesAsked = 0;
 
 /**
- * Shows session `sessionId` in its pane as the user opened it there: marks it read, and reads
- * its history (`historyRead`).
+ * Shows session `sessionId` in its pane as the user opened it there: marks it read, if its
+ * conversation is what they see (`readInPane`), and reads its history (`historyRead`).
  */
 async function shown(api: Api, sessionId: number) {
-    useStore.getState().markRead(api, sessionId);
+    readInPane(api, sessionId);
     await historyRead(api, sessionId);
 }
 
@@ -4812,8 +4812,20 @@ function readIfSeen(api: Api) {
     if (!seen) {
         return;
     }
-    const { panes, markRead } = useStore.getState();
-    for (const sessionId of panes) {
+    for (const sessionId of useStore.getState().panes) {
+        readInPane(api, sessionId);
+    }
+}
+
+/**
+ * Marks session `sessionId`, which is in a pane, read, unless its conversation is out of sight
+ * there: the phone screens show what its task changed in the place of that, or a file over it
+ * (`phoneShows`), and nobody has seen an answer then. It is read as the conversation is back.
+ */
+function readInPane(api: Api, sessionId: number) {
+    const { onePane, phoneShows, markRead } = useStore.getState();
+    const { tab, file } = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
+    if (!onePane || (tab === "talk" && file === null)) {
         markRead(api, sessionId);
     }
 }
@@ -4867,6 +4879,10 @@ export function connect(api: Api): () => void {
                 void historyRead(api, sessionId);
             }
             // Read as the window is looked at, as an answer is: nobody may see it load again.
+            readIfSeen(api);
+        }
+        if (state.phoneShows !== before.phoneShows || state.onePane !== before.onePane) {
+            // A conversation may be in sight again, with an answer that came meanwhile.
             readIfSeen(api);
         }
     });
