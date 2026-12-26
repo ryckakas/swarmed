@@ -28,8 +28,6 @@ import { bringBack } from "../takeBack";
 import { repositoryOf, uniqueTaskName } from "../tree";
 import { isInFront } from "./inFront";
 
-export { useInFront } from "./inFront";
-
 // What a press on New's Start does. It goes on by itself, whatever the phone shows meanwhile: how
 // it stands is in the store (`creating`, `newStarted`), for New to say as it is on screen again.
 //

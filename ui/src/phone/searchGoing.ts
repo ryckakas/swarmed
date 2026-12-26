@@ -7,8 +7,8 @@ import { isInFront, SEARCH } from "./inFront";
  * Does what the result `key` of the Search tab says. What the Mac is asked for first can take a
  * while: until it has answered nothing else in the list does anything, by the store and not by what
  * is drawn, so that two taps in one frame ask once. Then it opens only if the user is still where
- * they pressed it, with nothing over it, since nothing comes up under a finger that is at something else by now. What went
- * wrong is said at the top of the screen.
+ * they pressed it, with nothing over it, since nothing comes up under a finger that is at something
+ * else by now. What went wrong is said at the top of the screen.
  */
 export async function goFrom(key: string, step: SearchStep): Promise<void> {
     const { phoneSearch, setPhoneSearch, report } = useStore.getState();
