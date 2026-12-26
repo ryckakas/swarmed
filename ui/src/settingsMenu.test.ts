@@ -202,7 +202,12 @@ describe("findSettings", () => {
 });
 
 describe("the phone app's settings", () => {
-    const NAMED = ["Phone app", "How phones reach this Mac", "Pair the phone app"];
+    const NAMED = [
+        "Phone app",
+        "How phones reach this Mac",
+        "Pair the phone app",
+        "Keep this Mac awake for the phone app",
+    ];
     const remote = (phoneApp: boolean) =>
         settingsIndex(plain, "plain", phoneApp).filter((entry) => entry.tab === "remote");
 
@@ -221,5 +226,7 @@ describe("the phone app's settings", () => {
         expect(labels).not.toContain("Pair a device");
         const found = findSettings(settingsIndex(plain, "plain", true), "relay", plain);
         expect(found.map((entry) => entry.label)).toEqual(NAMED.slice(0, 2));
+        const sleeps = findSettings(settingsIndex(plain, "plain", true), "sleep", plain);
+        expect(sleeps.map((entry) => entry.label)).toEqual(NAMED.slice(3));
     });
 });

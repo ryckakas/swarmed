@@ -12,10 +12,14 @@ crates/
 ├── app/        swarmed-app: the desktop app, a Tauri shell over the core
 ├── protocol/   swarmed-protocol: what a host and its phone app say to each other, published too
 ├── phone/      swarmed-phone: the phone app's side: reaching a host and asking it, never published
+├── phone-ffi/  swarmed-phone-ffi: what the app's Kotlin part calls of it, never published
+├── phone-bindgen/
+│               swarmed-phone-bindgen: writes the Kotlin code for that, never published
 ├── serve/      swarmed-serve: the server for paired browsers and the phone app's way in, published
 │               for the command
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
+phone/          the phone app, for Android: Kotlin, built by Gradle, with crates/phone in it
 ```
 
 ## One core, two front ends
@@ -259,11 +263,13 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, and the keys of revoked ones |
 | `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
+| `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself for the phone app, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, the other front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
 | `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |
 | `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
 | `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
+| `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told

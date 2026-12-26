@@ -6,18 +6,19 @@
 //!
 //! - **Port mapping,** which asks the router to open a port. It is not in the build either.
 //! - **The captive portal check,** a plain HTTP request.
-//! - **Public DNS servers,** which iroh asks when the system's give no answer.
+//! - **Public DNS servers,** which iroh asks when the system's give no answer. `names.rs` has who is
+//!   asked instead.
 //!
 //! What iroh logs, the host's ID and addresses among it, is compiled out.
 //!
 //! Early data (0-RTT) is never used, since it can be replayed, and iroh's options to write a
 //! connection's secrets or its packets to a file (`keylog`, `qlog`) stay off.
 
-use iroh::dns::DnsResolver;
 use iroh::endpoint::{Builder, PortmapperConfig, QuicTransportConfig, VarInt, presets};
 use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl};
 
 use crate::key::PhoneKey;
+use crate::names::LooksUp;
 
 /// A build in which either of the two could still log does not compile. A dependency that brings a
 /// logger then has nothing of iroh's to print.
@@ -33,23 +34,23 @@ const _: () = assert!(
 const HOST_STREAMS: u32 = 1;
 
 /// Opens the phone's endpoint, which connects to the nearest of `relays`. None if it cannot.
-pub(crate) async fn open(key: &PhoneKey, relays: &[RelayUrl]) -> Option<Endpoint> {
+pub(crate) async fn open(
+    key: &PhoneKey,
+    relays: &[RelayUrl],
+    looks_up: &LooksUp,
+) -> Option<Endpoint> {
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
     let transport = QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(HOST_STREAMS))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .build();
-    let dns = DnsResolver::builder()
-        .with_system_defaults()
-        .disable_fallback()
-        .build();
     let builder = Endpoint::builder(presets::Minimal)
         .secret_key(key.secret())
         .relay_mode(RelayMode::Custom(RelayMap::from_iter(
             relays.iter().cloned(),
         )))
-        .dns_resolver(dns)
+        .dns_resolver(looks_up.resolver())
         .portmapper_config(PortmapperConfig::Disabled)
         .net_report_config(report)
         .transport_config(transport);

@@ -1,0 +1,46 @@
+package dev.kauneckas.swarmed.rust.library
+
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.rust.Welcome
+import dev.kauneckas.swarmed.rust.generated.ReachError
+import dev.kauneckas.swarmed.rust.generated.Side as RustSide
+import dev.kauneckas.swarmed.rust.generated.Standing as RustStanding
+import dev.kauneckas.swarmed.rust.generated.Unreached as RustUnreached
+import dev.kauneckas.swarmed.rust.generated.Welcome as RustWelcome
+
+internal fun RustStanding.told(): Standing =
+    when (this) {
+        is RustStanding.Reaching -> Standing.Reaching(why?.told())
+        is RustStanding.Up -> Standing.Up(welcome.told())
+        is RustStanding.Over -> Standing.Over(why.told())
+        is RustStanding.Stopped -> Standing.Stopped
+        is RustStanding.Broke -> Broke(place)
+    }
+
+private fun RustWelcome.told() = Welcome(version, ui)
+
+internal fun ReachError.told(): ReachFailed =
+    when (this) {
+        is ReachError.NotPaired -> ReachFailed.NotPaired
+        is ReachError.TryAgain -> ReachFailed.TryAgain
+        is ReachError.VersionsDoNotFit -> ReachFailed.VersionsDoNotFit(older.told(), hostVersion)
+        is ReachError.NotReached -> ReachFailed.NotReached(how.told())
+    }
+
+internal fun RustSide.told(): Side =
+    when (this) {
+        RustSide.APP -> Side.App
+        RustSide.HOST -> Side.Host
+    }
+
+internal fun RustUnreached.told(): Unreached =
+    when (this) {
+        RustUnreached.PHONE -> Unreached.Phone
+        RustUnreached.NO_ANSWER -> Unreached.NoAnswer
+        RustUnreached.REFUSED -> Unreached.Refused
+        RustUnreached.SILENT -> Unreached.Silent
+    }

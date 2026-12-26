@@ -160,6 +160,7 @@ export const PHONE_LABELS = {
     app: "Phone app",
     reach: "How phones reach this Mac",
     pair: "Pair the phone app",
+    awake: "Keep this Mac awake for the phone app",
 } as const;
 
 /** What pairing a browser is called: beside "Pair the phone app" it says which of the two it is. */
@@ -229,6 +230,16 @@ export function phonePairLocked(settings: PhoneSwitches): string | null {
         return REMOTE_FIRST;
     }
     return settings.remote_phone ? null : "Turn the phone app on first";
+}
+
+/**
+ * Why the switch that keeps the Mac awake for the phone app is inert, `null` when it is not: only for
+ * turning it on while no phone could reach the Mac anyway. Once on, it can always be turned off.
+ */
+export function keepAwakeLocked(
+    settings: PhoneSwitches & Pick<Settings, "remote_keep_awake">,
+): string | null {
+    return settings.remote_keep_awake ? null : phonePairLocked(settings);
 }
 
 /**

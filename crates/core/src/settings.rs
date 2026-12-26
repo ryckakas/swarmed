@@ -302,6 +302,14 @@ pub struct Settings {
     /// it only for whoever turned it on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub remote_phone: bool,
+    /// Whether a Mac on its power adapter is kept from going to sleep by itself while a phone app
+    /// is paired and may reach it (`keep_awake.rs`): it counts only while `remote_access` and
+    /// `remote_phone` are on too. Off by default. Not reachable through `configure`, not even as a
+    /// proposal, as they are not.
+    ///
+    /// Left out of what is written while it is off, as `remote_phone` is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub remote_keep_awake: bool,
 }
 
 /// The last hour of a day, as the snooze hours take it.
@@ -542,6 +550,9 @@ const NOTIFY: &str = "notify";
 /// The key of [`Settings::remote_phone`], which is written only while it is on.
 const REMOTE_PHONE: &str = "remote_phone";
 
+/// The key of [`Settings::remote_keep_awake`], which is written only while it is on.
+const REMOTE_KEEP_AWAKE: &str = "remote_keep_awake";
+
 /// The sound `notify_sound` names when the user chose none in particular: the system's.
 pub(crate) const DEFAULT_SOUND: &str = "default";
 
@@ -620,6 +631,7 @@ impl Default for Settings {
             remote_port: REMOTE_PORT,
             remote_shell: false,
             remote_phone: false,
+            remote_keep_awake: false,
         }
     }
 }
@@ -1062,7 +1074,8 @@ fn overlaid(
 
 /// The keys this version of the settings file has: every field, as it is written, and those
 /// that are not written while they have their default: the role defaults, naming and side
-/// question models and notices' levels, and whether the phone app is on.
+/// question models and notices' levels, whether the phone app is on, and whether the Mac is kept
+/// awake for it.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
@@ -1075,6 +1088,7 @@ fn known_keys() -> Vec<String> {
         SIDE_MODELS,
         NOTIFY,
         REMOTE_PHONE,
+        REMOTE_KEEP_AWAKE,
     ];
     keys.extend(unwritten.map(String::from));
     keys
@@ -1313,6 +1327,7 @@ mod tests {
             remote_port: 24_300,
             remote_shell: true,
             remote_phone: true,
+            remote_keep_awake: true,
         };
         chosen.save(&path).expect("saves");
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
@@ -1923,6 +1938,41 @@ mod tests {
         let (read, problems) = Settings::read(&path).expect("reads");
         assert!(!read.remote_phone);
         assert!(problems[0].contains("remote_phone"), "{problems:?}");
+    }
+
+    #[test]
+    fn keeping_the_mac_awake_is_off_and_named_in_the_file_only_while_it_is_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let named = || {
+            std::fs::read_to_string(&path)
+                .expect("reads")
+                .contains("awake")
+        };
+        assert!(!Settings::load(&path).expect("defaults").remote_keep_awake);
+        // The phone app alone does not name it.
+        let phone = Settings {
+            remote_phone: true,
+            ..Settings::default()
+        };
+        phone.save(&path).expect("saves");
+        assert!(!named());
+        let on = Settings {
+            remote_keep_awake: true,
+            ..phone.clone()
+        };
+        on.save(&path).expect("saves");
+        assert!(named());
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((read, problems.len()), (on, 0));
+        // Turned off again, it is not taken for a newer Swarmed's setting and written back.
+        phone.save(&path).expect("saves");
+        assert!(!named());
+        // A value it cannot take is off, and is said.
+        std::fs::write(&path, "remote_keep_awake = \"always\"\n").expect("writes");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert!(!read.remote_keep_awake);
+        assert!(problems[0].contains("remote_keep_awake"), "{problems:?}");
     }
 
     #[test]

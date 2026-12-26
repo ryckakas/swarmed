@@ -1,0 +1,34 @@
+[package]
+name = "swarmed-phone-ffi"
+description = "What the phone app's Kotlin part calls: crates/phone through UniFFI"
+# Built into the phone app alone: nothing on crates.io depends on it.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# `cdylib` is the library in the app, `lib` is for the tests.
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+swarmed-phone = { path = "../phone" }
+async-trait = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time"] }
+uniffi = { workspace = true, features = ["macro-scaffolding"] }
+
+[dev-dependencies]
+# The tests' phones stay on this machine, and so does the small host they reach.
+swarmed-phone = { path = "../phone", features = ["loopback"] }
+swarmed-protocol = { workspace = true }
+iroh = { workspace = true, features = ["test-utils"] }
+tokio = { workspace = true, features = ["macros"] }

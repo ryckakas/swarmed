@@ -7,6 +7,7 @@ import {
     deviceSaid,
     hasPhoneApp,
     inertProps,
+    keepAwakeLocked,
     leftToMac,
     listensSaid,
     ON_THE_MAC_TITLE,
@@ -241,6 +242,16 @@ describe("the phone app beside browsers", () => {
         );
         expect(phonePairLocked({ remote_access: true })).toBe("Turn the phone app on first");
         expect(phonePairLocked({ remote_access: true, remote_phone: true })).toBeNull();
+    });
+
+    it("has the Mac kept awake only with both on, and lets that be turned off at any time", () => {
+        for (const remote_access of [false, true]) {
+            for (const remote_phone of [false, true]) {
+                const settings = { remote_access, remote_phone };
+                expect(keepAwakeLocked(settings)).toBe(phonePairLocked(settings));
+                expect(keepAwakeLocked({ ...settings, remote_keep_awake: true })).toBeNull();
+            }
+        }
     });
 });
 

@@ -37,7 +37,8 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
 - **Configuration through `configure` alone, in three kinds** (`configure.rs`): done at once,
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what lets other devices in
-  (`remote_access`, `remote_port`, `remote_shell`, `remote_phone`, pairing), not even as a proposal,
+  (`remote_access`, `remote_port`, `remote_shell`, `remote_phone`, pairing) or keeps the Mac awake for
+  them (`remote_keep_awake`), not even as a proposal,
   what acts by itself (sending messages, stopping agents: `continue_after_limit`, the put-away
   rules), and what holds secrets.
   The exceptions: a schedule or a watch sends by itself, and a repository's secret holds a value,

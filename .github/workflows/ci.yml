@@ -128,7 +128,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           archive=zig-x86_64-linux-0.17.1.tar.xz
-          curl -fsSLO "https://ziglang.org/download/0.17.1/$archive"
+          curl -fsSL --retry 3 --retry-all-errors \
+            -O "https://ziglang.org/download/0.17.1/$archive"
           echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $archive" \
             | sha256sum --check
           tar -xJf "$archive"
@@ -165,11 +166,15 @@ jobs:
 
       # install-action has no actionlint, so the release archive is pinned by its hash, the way the
       # actions are pinned by commit. It finds shellcheck on the PATH and runs it over `run:` blocks.
+      #
+      # What curl downloads in this file is tried again, so that no required check hangs on a single
+      # connection. By --retry alone curl gives up on one that is reset, which is what happens.
       - name: Install actionlint
         working-directory: ${{ runner.temp }}
         run: |
           archive=actionlint_1.7.12_linux_amd64.tar.gz
-          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$archive"
+          curl -fsSL --retry 3 --retry-all-errors \
+            -O "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$archive"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" \
             | sha256sum --check
           mkdir bin
@@ -221,7 +226,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           archive=gitleaks_8.30.1_linux_x64.tar.gz
-          curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive"
+          curl -fsSL --retry 3 --retry-all-errors \
+            -O "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/$archive"
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" \
             | sha256sum --check
           mkdir bin
@@ -328,10 +334,10 @@ jobs:
           # The history, for the merge base the pull request's changes are counted from.
           fetch-depth: 0
 
-      # What the app is made of: its folder, its Rust in two crates, what pins their dependencies
-      # and Rust itself, and the job. git does the matching, so a file moved out of one of them
-      # counts too. main is always built, and is where a change to package.json's `phone:` commands
-      # alone is first run.
+      # What the app is made of: its folder, its Rust in three crates, the one that writes the
+      # Kotlin code around it, what pins their dependencies and Rust itself, and the job. git does
+      # the matching, so a file moved out of one of them counts too. main is always built, and is
+      # where a change to package.json's `phone:` commands alone is first run.
       - name: Pick whether the phone app can have changed
         id: pick
         env:
@@ -343,6 +349,9 @@ jobs:
             phone
             crates/protocol
             crates/phone
+            crates/phone-ffi
+            crates/phone-bindgen
+            Cargo.toml
             Cargo.lock
             rust-toolchain.toml
             .github/workflows/ci.yml
@@ -376,6 +385,15 @@ jobs:
       - name: Check Gradle's wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
+      # The app has Rust in it, for the two kinds of processor it runs on. The NDK, which links it,
+      # is the runner's own.
+      - name: Install Rust
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
       # The Android SDK is the runner's own. The cache is named after the two files that pin
       # what Gradle downloads, Gradle itself among it, so another version of anything is another
       # cache. CodeQL's scan of Kotlin installs the same JDK and reads this cache: change both.
@@ -397,17 +415,63 @@ jobs:
       - name: Install pnpm
         run: corepack enable
 
-      # The formatter, the linters, the compiler's warnings and the tests, without a device.
+      # The formatter, the linters, the compiler's warnings and the tests, without a device. Rust is
+      # built for the runner itself here: one of the tests calls it, and the Kotlin code around it is
+      # written from it.
       - name: Check
         run: pnpm phone:check
 
-      - name: Build a test build
-        run: pnpm phone:build
+      # The test build, its tests for the emulator, and the release variant. That one is unsigned and
+      # used for nothing: what breaks only in it would otherwise first show when a release is made.
+      # Rust is built for Android as it ships, once for all three, so the emulator tests what a
+      # phone gets.
+      - name: Build
+        run: |
+          phone/gradle.sh -PrustProfile=release \
+            :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 
-      # Unsigned, and used for nothing: what breaks only in this variant would otherwise first
-      # show when a release is made.
-      - name: Build the release variant
-        run: phone/gradle.sh :app:assembleRelease
+      - name: Check the native libraries
+        run: |
+          phone/check-apk.sh phone/android/app/build/outputs/apk/debug/app-debug.apk
+          phone/check-apk.sh phone/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      # GitHub's own rule for it: a runner has KVM, without which the emulator is too slow to be of
+      # use, but the user of a job may not open it.
+      - name: Let the job use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The runner has neither. Both archives are pinned by their hashes, as actionlint's is, where
+      # sdkmanager would take the newest there is. The image is the one with Google's WebView in it,
+      # of Android 16, which the app is made for.
+      - name: Install the emulator and its Android
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir device && cd device
+          emulator="emulator-linux_x64-16970787.zip"
+          image="x86_64-36_r07.zip"
+          repository=https://dl.google.com/android/repository
+          curl -fsSL --retry 3 --retry-all-errors \
+            -O "$repository/$emulator" \
+            -O "$repository/sys-img/google_apis/$image"
+          sha256sum --check <<EOF
+          a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26  $emulator
+          b1bb0769d0bed7698e61f203d7dc9bf6e7c37cd01a39d0d8788a11186bc78160  $image
+          EOF
+          unzip -q "$emulator"
+          unzip -q "$image"
+          rm "$emulator" "$image"
+
+      - name: Start the emulator
+        run: phone/start-emulator.sh "$RUNNER_TEMP/device"
+
+      # The limit is for a test that hangs, which nothing else would end for hours.
+      - name: Test on the emulator
+        timeout-minutes: 5
+        run: phone/device-test.sh emulator-5554
 
   test:
     # Swarmed is a macOS app first, so that is where the tests have to pass. Linux is kept
@@ -528,7 +592,8 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           archive=zig-x86_64-linux-0.17.1.tar.xz
-          curl -fsSLO "https://ziglang.org/download/0.17.1/$archive"
+          curl -fsSL --retry 3 --retry-all-errors \
+            -O "https://ziglang.org/download/0.17.1/$archive"
           echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $archive" \
             | sha256sum --check
           tar -xJf "$archive"

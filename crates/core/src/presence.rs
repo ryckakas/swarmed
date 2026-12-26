@@ -61,8 +61,11 @@ impl Core {
     /// so do the actions it runs in the background (`action_runs.rs`), which only the one that
     /// started them holds, the dictation it runs (`dictation.rs`), and the pairing of a phone app
     /// that a window has open (`phone_settings.rs`). The agents' navigations it holds fail first,
-    /// which Chrome would let through once its connections go (`browser/hold.rs`).
+    /// which Chrome would let through once its connections go (`browser/hold.rs`). Before any of it
+    /// goes what keeps this Mac awake (`keep_awake.rs`), so that nothing slow after it does so for
+    /// longer.
     pub async fn leave(&self) {
+        self.keep_awake.leave();
         lock(&self.session_tools).take();
         lock(&self.git_hooks).take();
         self.browsers_hold_leave().await;

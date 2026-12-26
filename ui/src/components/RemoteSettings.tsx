@@ -16,7 +16,7 @@ import {
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Copyable } from "./Copyable";
-import { PhonePairRow, PhoneReach, PhoneSwitch } from "./PhoneSettings";
+import { KeepAwakeSwitch, PhonePairRow, PhoneReach, PhoneSwitch } from "./PhoneSettings";
 import { QrCode } from "./QrCode";
 import { ChangesRow, Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
@@ -114,6 +114,7 @@ export function RemoteSettings({ settings, phoneApp }: { settings: Settings; pho
             </Row>
             {code !== null && <PairingCode code={code} onDone={() => setCode(null)} />}
             {phoneApp && <PhonePairRow settings={settings} />}
+            {phoneApp && <KeepAwakeSwitch settings={settings} />}
             <Devices devices={devices.list} onRevoke={devices.revoke} />
         </section>
     );

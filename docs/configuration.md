@@ -2104,6 +2104,7 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
 | How phones reach this Mac | the relay they reach it by, or since when none can and why |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
+| Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
 
 The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
@@ -2222,6 +2223,35 @@ unlocked can have an agent run commands on this Mac.
 **That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
 [what stays on the Mac](#what-stays-on-the-mac).
+
+### Keeping this Mac awake
+
+**A Mac that sleeps is reached by no phone,** and its agents stop until it wakes. Left alone, most
+Macs go to sleep by themselves after a while. To keep yours awake while you are out, without
+changing the system's settings, turn on **Keep this Mac awake for the phone app** in
+Settings → Remote access. It is off by default. It works on a Mac alone: on another system, where
+only `swarmed serve` runs, the setting does nothing.
+
+This Mac then does not go to sleep by itself while all of these are so:
+
+- remote access and the phone app are on, and a phone app is paired: a pairing code that waits is
+  not enough;
+- it is on its power adapter: on battery it sleeps as ever, and once the adapter is back it is kept
+  awake again;
+- the app or `swarmed serve` is running.
+
+**What this changes:** the Mac stays on day and night, and uses power. Its display still goes to
+sleep.
+
+**With the lid closed it goes to sleep all the same.**
+
+**It ends by itself** within a few seconds once you turn off one of the three switches or revoke the
+last phone, and when Swarmed quits, also after a crash. If Swarmed cannot read which phones are
+paired, it ends after about a minute. macOS's own `caffeinate` does the work, so your energy settings
+stay as they are, and `pmset -g assertions` in a terminal lists it while it runs.
+
+The setting is `remote_keep_awake`. Swarmed does not write it into `settings.toml` while it is off.
+Agents cannot turn it on: `configure` refuses it, and does not propose it either.
 
 ### The host key
 

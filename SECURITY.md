@@ -368,9 +368,10 @@ list of paired devices: one you revoked after that copy was made, a browser or a
 paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
-change its port, turn on terminals and the task's browser (`remote_shell`) or the phone app
-(`remote_phone`), or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
-`swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is pressed in
+change its port, turn on terminals and the task's browser (`remote_shell`), the phone app
+(`remote_phone`) or keeping the Mac awake for it (`remote_keep_awake`), or pair a device, not even as
+a proposal, and `swarmed device pair`, `revoke` and `swarmed serve` refuse to run in an agent's
+shell. The yes that lets a phone app in is pressed in
 Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A device an
 agent paired would answer that agent's own permission requests. These are rails, not walls: Swarmed
 does not sandbox agents, and a program running as you, an agent included, can do with Swarmed's
@@ -401,6 +402,10 @@ way in for phones only while all of these are so:
 Settings that cannot be read count as off. Until then it opens no connection for phones, listens on
 no port for them and asks no relay: tests hold this with each of the four missing in turn. It asks
 no name server for them either, since the only names it looks up are the relays'.
+
+A setting of its own, `remote_keep_awake`, off by default too, has Swarmed run macOS's own
+`/usr/bin/caffeinate` while it is on, the switches above are on and a phone app is paired, which
+keeps this Mac from going to sleep by itself on its power adapter and does nothing else.
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a

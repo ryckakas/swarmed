@@ -3,4 +3,10 @@
     <string name="app_name" translatable="false">Swarmed</string>
     <string name="no_host_heading">No host is paired</string>
     <string name="no_host_body">This build of the phone app cannot pair with a host yet.</string>
+    <!-- One below the other. The three for Rust take turns: while it loads, then one of the other
+         two. Each has to fit on one line, or the screen moves when the next one comes. -->
+    <string name="app_version">App %1$s</string>
+    <string name="rust_loading">Rust …</string>
+    <string name="rust_version">Rust %1$s</string>
+    <string name="rust_failed">Rust did not load</string>
 </resources>

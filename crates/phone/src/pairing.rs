@@ -19,6 +19,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::thread;
 
 use swarmed_protocol::{BadCode, Claim, Hello, NAME_LENGTH, PairingCode, PairingWord, Welcome};
 use tokio::sync::watch;
@@ -63,13 +64,17 @@ pub enum Pair {
 /// A pairing that waits for the yes of the host's user, while both sides show the same number.
 ///
 /// It waits and calls again by itself, also while nobody asks for its answer. Dropping it ends
-/// that. So does calling [`Phone::reach`] or [`Phone::pair`] again, and [`Phone::close`].
+/// that, and so does [`Pairing::end`]. So does calling [`Phone::reach`] or [`Phone::pair`] again, and
+/// [`Phone::close`].
 pub struct Pairing {
     number: String,
     host_name: String,
-    answer: watch::Receiver<Option<Result<(), PairError>>>,
+    answer: watch::Receiver<Answered>,
     waiting: AbortHandle,
 }
+
+/// What came of the wait for the yes, or none while it goes on.
+type Answered = Option<Result<(), PairError>>;
 
 /// Why a phone was not paired.
 ///
@@ -119,9 +124,14 @@ pub enum PairError {
     /// the time was over.
     #[error("the host cannot answer now")]
     TryAgain,
-    /// The app itself ended it: it called again with the same [`Phone`], or closed it.
+    /// The app itself ended it: by [`Pairing::end`], or as it called again with the same [`Phone`] or
+    /// closed it.
     #[error("the app has ended this pairing")]
     Stopped,
+    /// A mistake in here ended the wait for the yes. The host's user may have said yes all the same:
+    /// [`Phone::pair`] with the same code finds out.
+    #[error("a mistake in the app has ended this pairing")]
+    Broke,
 }
 
 /// What a host says to the phone's own key: that it is in, or how its pairing stands.
@@ -318,6 +328,37 @@ const fn refusals_after(before: u32, error: &PairError) -> Option<u32> {
     }
 }
 
+/// What the task that waits for the yes holds, to say what came of it.
+///
+/// If that ends without an answer, this says why, as `Keeps` does in `kept.rs`.
+struct Says(watch::Sender<Answered>);
+
+impl Drop for Says {
+    fn drop(&mut self) {
+        let why = if thread::panicking() {
+            PairError::Broke
+        } else {
+            PairError::Stopped
+        };
+        self.0.send_modify(|answer| {
+            answer.get_or_insert(Err(why));
+        });
+    }
+}
+
+/// Has `wait` go on beside the app. Gives where its answer comes out, and what ends it.
+fn beside(
+    wait: impl Future<Output = Result<(), PairError>> + Send + 'static,
+) -> (watch::Receiver<Answered>, AbortHandle) {
+    let (says, answer) = watch::channel(None);
+    let says = Says(says);
+    let waiting = tokio::spawn(async move {
+        let answer = wait.await;
+        says.0.send_replace(Some(answer));
+    });
+    (answer, waiting.abort_handle())
+}
+
 /// The wait for the yes, which goes on beside the app.
 struct Waiting {
     caller: Arc<Caller>,
@@ -330,15 +371,12 @@ struct Waiting {
 impl Waiting {
     fn begin(self, call: Call, host_name: String) -> Pairing {
         let number = self.number.clone();
-        let (says, answer) = watch::channel(None);
-        let waiting = tokio::spawn(async move {
-            says.send_replace(Some(self.answer(call).await));
-        });
+        let (answer, waiting) = beside(self.answer(call));
         Pairing {
             number,
             host_name,
             answer,
-            waiting: waiting.abort_handle(),
+            waiting,
         }
     }
 
@@ -431,11 +469,19 @@ impl Pairing {
         let answer = answered.ok().and_then(|answer| answer.clone());
         answer.unwrap_or(Err(PairError::Stopped))
     }
+
+    /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
+    ///
+    /// The host's user may still say yes, and the phone is then paired all the same:
+    /// [`Phone::pair`] with the same code finds out.
+    pub fn end(&self) {
+        self.waiting.abort();
+    }
 }
 
 impl Drop for Pairing {
     fn drop(&mut self) {
-        self.waiting.abort();
+        self.end();
     }
 }
 
@@ -468,5 +514,56 @@ impl fmt::Debug for Pairing {
             .field("number", &self.number)
             .field("host_name", &self.host_name)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::{pending, ready};
+    use std::time::Duration;
+
+    use tokio::task::yield_now;
+    use tokio::time::timeout;
+
+    use super::{PairError, Pairing, beside};
+
+    fn pairing(wait: impl Future<Output = Result<(), PairError>> + Send + 'static) -> Pairing {
+        let (answer, waiting) = beside(wait);
+        Pairing {
+            number: "4821".into(),
+            host_name: "Studio".into(),
+            answer,
+            waiting,
+        }
+    }
+
+    async fn answered(pairing: &Pairing) -> Result<(), PairError> {
+        let answered = timeout(Duration::from_secs(20), pairing.answered()).await;
+        answered.expect("an answer")
+    }
+
+    async fn breaks() -> Result<(), PairError> {
+        yield_now().await;
+        panic!("a mistake in here");
+    }
+
+    #[tokio::test]
+    async fn a_wait_that_panics_broke_and_one_that_is_ended_has_stopped() {
+        let broke = pairing(breaks());
+        assert_eq!(answered(&broke).await, Err(PairError::Broke));
+        broke.end();
+        assert_eq!(answered(&broke).await, Err(PairError::Broke));
+
+        let ended = pairing(pending());
+        ended.end();
+        assert_eq!(answered(&ended).await, Err(PairError::Stopped));
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_came_stays_as_the_wait_ends() {
+        let refused = pairing(ready(Err(PairError::Refused)));
+        assert_eq!(answered(&refused).await, Err(PairError::Refused));
+        refused.end();
+        assert_eq!(answered(&refused).await, Err(PairError::Refused));
     }
 }

@@ -20,6 +20,7 @@ use crate::earlier::Earlier;
 use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::{self, Link};
+use crate::names::LooksUp;
 use crate::phone::{ReachError, Side, Unreached};
 
 /// How long each step may take, and how much an answer may hold.
@@ -79,6 +80,7 @@ impl Default for Limits {
 pub(crate) struct Caller {
     key: PhoneKey,
     version: String,
+    looks_up: LooksUp,
     /// Shared with each [`Link`], which has limits of its own to keep to.
     pub(crate) limits: Arc<Limits>,
     opened: Mutex<Option<Opened>>,
@@ -103,10 +105,16 @@ pub(crate) struct Call {
 }
 
 impl Caller {
-    pub(crate) fn new(key: PhoneKey, version: String, limits: Arc<Limits>) -> Self {
+    pub(crate) fn new(
+        key: PhoneKey,
+        version: String,
+        looks_up: LooksUp,
+        limits: Arc<Limits>,
+    ) -> Self {
         Self {
             key,
             version,
+            looks_up,
             limits,
             opened: Mutex::new(None),
             earlier: Mutex::new(None),
@@ -116,7 +124,8 @@ impl Caller {
 
     /// Another caller of the same app, with an endpoint of its own.
     pub(crate) fn with_key(&self, key: PhoneKey) -> Self {
-        Self::new(key, self.version.clone(), Arc::clone(&self.limits))
+        let limits = Arc::clone(&self.limits);
+        Self::new(key, self.version.clone(), self.looks_up.clone(), limits)
     }
 
     pub(crate) const fn key(&self) -> &PhoneKey {
@@ -125,6 +134,11 @@ impl Caller {
 
     pub(crate) fn version(&self) -> &str {
         &self.version
+    }
+
+    #[cfg(all(test, feature = "loopback"))]
+    pub(crate) const fn looks_up(&self) -> &LooksUp {
+        &self.looks_up
     }
 
     /// Begins something the app asked for, and gives the number it goes by. What goes on by itself,
@@ -217,7 +231,8 @@ impl Caller {
         }
         // On the heap: it is by far the largest part of a call, and seldom needed. Every future
         // that calls a host would hold the room for it otherwise.
-        let endpoint = Box::pin(crate::endpoint::open(&self.key, relays)).await?;
+        let opening = crate::endpoint::open(&self.key, relays, &self.looks_up);
+        let endpoint = Box::pin(opening).await?;
         *opened = Some(Opened {
             endpoint: endpoint.clone(),
             relays: relays.to_vec(),

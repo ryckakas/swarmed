@@ -56,18 +56,18 @@ fun versionCode(): Provider<Int> =
 
 android {
     namespace = "dev.kauneckas.swarmed"
-    // Newer than the target because this Compose compiles against nothing older. What Android
-    // changes for an app follows the target, so nothing of 17 is switched on.
-    compileSdk {
-        version = release(37) { minorApiLevel = 2 }
-    }
-    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         // Never changes: under another one Android sees another app, and the pairings are lost.
         applicationId = "dev.kauneckas.swarmed"
-        minSdk = 29
         targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // The processors the Rust library is built for. JNA brings its own for more of them, on which
+        // the app would install and then not find ours.
+        ndk {
+            abiFilters += setOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -78,13 +78,14 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
     buildFeatures {
         compose = true
+    }
+
+    // JNA's for a processor that Android no longer runs on. The build would say that it cannot take
+    // the names of the functions out of them, though the APK leaves them out anyway.
+    packaging {
+        jniLibs.excludes += "lib/mips*/**"
     }
 
     testOptions {
@@ -103,40 +104,28 @@ androidComponents {
     }
 }
 
-val robolectricAndroid =
-    configurations.create("robolectricAndroid") {
-        isCanBeConsumed = false
-        isTransitive = false
-    }
-
 dependencies {
+    implementation(project(":rust-api"))
+    // Found as the app runs, and seen by no code of the app's: so its Kotlin compiles without Rust.
+    runtimeOnly(project(":rust"))
+
     implementation(platform(libs.compose.bom))
     implementation(libs.activity.compose)
     implementation(libs.compose.material3)
+    implementation(libs.coroutines.core)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 
-    robolectricAndroid(libs.robolectric.android)
-}
-
-// Robolectric would download the Android it runs the tests on by itself, past Gradle and its
-// checksums. Given a folder, it downloads nothing and fails if its Android is not in there.
-val robolectricFolder =
-    tasks.register<Sync>("robolectricFolder") {
-        from(robolectricAndroid)
-        into(layout.buildDirectory.dir("robolectric"))
-    }
-
-tasks.withType<Test>().configureEach {
-    inputs.files(robolectricFolder).withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty(
-        "robolectric.dependency.dir",
-        layout.buildDirectory
-            .dir("robolectric")
-            .get()
-            .asFile.path,
-    )
+    // Seen by the tests on a device alone, for what only Rust's own test calls can show there. All of
+    // it is in the app's APK already.
+    androidTestImplementation(project(":rust"))
+    androidTestImplementation(project(":rust-generated"))
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.coroutines.core)
 }

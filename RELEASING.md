@@ -13,7 +13,7 @@ and fails if there is none, so a release's `swarmed` always serves the UI.
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-protocol`, `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation` and `swarmed-phone` are not published | `release.yml` |
+| crates.io | `swarmed-protocol`, `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation`, `swarmed-phone`, `swarmed-phone-ffi` and `swarmed-phone-bindgen` are not published | `release.yml` |
 
 ## Every release
 
@@ -108,6 +108,8 @@ release and the cask do not wait for it. Set the secret and rerun the job.
 
 `swarmed-phone`, the phone's side, is never published. `swarmed-serve` uses it in its tests alone
 and names it by its path, without a version, so cargo leaves it out of the published manifest.
+Neither are the two crates that put it into the app, `swarmed-phone-ffi` and
+`swarmed-phone-bindgen`, which nothing published uses.
 
 ## Signing
 
@@ -123,7 +125,8 @@ secrets.
 Android takes an update of an app only if it is signed with the key the app already has, and
 uninstalling the app loses its pairings. So the phone app has one key from its first build on. It is
 on the maintainer's Mac alone: CI never holds it, and no release carries an APK.
-`pnpm phone:install` signs with it, and how to install is in
+`pnpm phone:install` signs with it. It builds the app's Rust part too, so that Mac also needs the
+NDK and Rust's targets for Android. How to install those, and the app, is in
 [Building, running and checking](docs/development/commands.md#the-phone-app).
 
 Make it once:

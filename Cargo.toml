@@ -6,6 +6,8 @@ members = [
     "crates/core",
     "crates/dictation",
     "crates/phone",
+    "crates/phone-bindgen",
+    "crates/phone-ffi",
     "crates/protocol",
     "crates/serve",
 ]
@@ -163,6 +165,10 @@ tokio = "1.54.1"
 tokio-stream = { version = "0.1.19", default-features = false }
 toml = "1.2.1"
 toml_edit = "0.25.19"
+# What the phone app's Kotlin calls Rust through (`crates/phone-ffi`), and the program that writes the
+# Kotlin side of it (`crates/phone-bindgen`): the two have to be the same version. Without
+# `cargo-metadata`, a default feature, which would bring a second version of that crate.
+uniffi = { version = "0.33.0", default-features = false }
 url = "2.5.9"
 
 # The same lint policy as bonsai-lint. Group lints carry a lower priority so the individual

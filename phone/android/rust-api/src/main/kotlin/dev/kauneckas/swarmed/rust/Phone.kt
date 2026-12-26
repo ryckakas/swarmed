@@ -1,0 +1,148 @@
+package dev.kauneckas.swarmed.rust
+
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * The phone, as one host knows it.
+ *
+ * It does one thing at a time: pairing, keeping a link or nothing. Each call of [pair], [keep] and
+ * [close] ends what the one before it began.
+ */
+interface Phone {
+    /**
+     * Pairs with the host that shows [code], under [name]: up to where the host's user is asked, or
+     * through if the host knows the phone already.
+     */
+    suspend fun pair(
+        code: Code,
+        name: String,
+    ): Pair
+
+    /** Keeps a link to [host] up from now on. */
+    fun keep(host: Host): Kept
+
+    /**
+     * Ends the connection and gives back what it used, and waits until the host has heard of it or a
+     * moment is over. What [keep] gave before stands as [Standing.Stopped] from then on. The phone
+     * can pair and keep again after.
+     */
+    suspend fun close()
+}
+
+/**
+ * A link to a host that is kept up by itself, until [end] or until the same [Phone] is asked for
+ * something else. The app holds on to it: a link that nobody has any more ends too, some time later.
+ *
+ * What is asked after that still gets its answer: [AskFailed.NotSent], and [Standing.Stopped].
+ */
+interface Kept {
+    /**
+     * How the link stands, from now on. It ends after [Standing.Over], [Standing.Stopped] or
+     * [Broke], since nothing comes after those.
+     */
+    val standing: Flow<Standing>
+
+    /**
+     * Asks the host for something. A refusal is an [Answer] too, whose status says so.
+     *
+     * What only reads waits up to half a minute for a link. A call is [AskFailed.NotSent] at once
+     * without one, so that nothing is done late. If a call that names a press gets no answer, this
+     * asks after it for up to a minute.
+     */
+    suspend fun ask(request: Request): Asked
+
+    /**
+     * What happens on the host, from when it is collected until the link is lost. The app then
+     * collects anew and has the page read everything again. It waits up to half a minute for a link
+     * to begin with.
+     *
+     * A host has one such stream for each phone: a second one ends the first.
+     */
+    val events: Flow<Heard>
+
+    /** Asks what came of [press], however long ago it was. That never starts it. */
+    suspend fun cameOf(press: Press): CameOf
+
+    /**
+     * Has the phone look at its link now. The app calls it when it comes back to the front and when
+     * the network changed: a link that is down is tried at once, and one that is up has to answer.
+     */
+    fun tryNow()
+
+    /** Ends the link and keeps none up any more. */
+    fun end()
+}
+
+/** How a [Kept] link stands. After [Broke] nothing keeps it up, and the app may [Phone.keep] again. */
+sealed interface Standing {
+    /**
+     * There is no link, and the phone tries to reach the host. With why the last try failed, or null
+     * before the first has, and when a link was just lost.
+     */
+    data class Reaching(
+        val why: ReachFailed?,
+    ) : Standing
+
+    /** The host is reached. */
+    data class Up(
+        val welcome: Welcome,
+    ) : Standing
+
+    /** The phone tries no more: it is not paired any more, or the versions do not fit. */
+    data class Over(
+        val why: ReachFailed,
+    ) : Standing
+
+    /** The app itself has ended it. */
+    data object Stopped : Standing
+}
+
+/** What a host says of itself once it is reached. */
+data class Welcome(
+    /** The host's Swarmed version. */
+    val version: String,
+    /** The fingerprint of the host's UI, or null if it has none: 64 hexadecimal digits. */
+    val ui: String?,
+)
+
+/** Why a host was not reached. */
+sealed interface ReachFailed {
+    /** The phone was paired and was revoked. **The app forgets what it holds of the host.** */
+    data object NotPaired : ReachFailed
+
+    /** The host cannot say now. The app keeps everything. */
+    data object TryAgain : ReachFailed
+
+    /** One side has to be updated. The app keeps everything. */
+    data class VersionsDoNotFit(
+        val older: Side,
+        /** The Swarmed version of the host. */
+        val hostVersion: String,
+    ) : ReachFailed
+
+    /** The host said nothing. The app keeps everything. */
+    data class NotReached(
+        val how: Unreached,
+    ) : ReachFailed
+}
+
+/** One of the two sides of a connection. */
+enum class Side { App, Host }
+
+/** How far the phone came towards a host that it heard no word from. */
+enum class Unreached {
+    /** The phone could not open a connection of any kind. */
+    Phone,
+
+    /** No relay led to the host, or nothing answered there. */
+    NoAnswer,
+
+    /**
+     * The host is there and does not take this phone now. That is not [ReachFailed.NotPaired], since
+     * a relay could say it too: the app keeps everything, and offers to pair again if it stays so.
+     */
+    Refused,
+
+    /** The host connected, and then said nothing. */
+    Silent,
+}

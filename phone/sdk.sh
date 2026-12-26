@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 #
-# Finds the Android SDK. For the scripts beside it, which source it: the folder is in ${sdk} then.
+# Finds the Android SDK. For the scripts beside it, which source it: the folder is in ${sdk} then, and
+# sdk_version says which version of a part of it the app is built with.
 #
 # It looks where Gradle looks and in the same order, so that a tool taken from there is of the SDK
 # that Gradle builds with: sdk.dir in phone/android/local.properties, which Android Studio writes,
@@ -28,3 +29,16 @@ if [ -z "${sdk}" ]; then
     fi
     export ANDROID_HOME="${sdk}"
 fi
+
+# By the part's name in the build script, such as buildToolsVersion. The one place that has it is
+# there, so that a script takes the same tools as the build.
+sdk_version() {
+    local build found
+    build="$(dirname "${BASH_SOURCE[0]}")/android/build.gradle.kts"
+    found="$(sed -n "s/^ *$1 = \"\(.*\)\"\$/\1/p" "${build}")"
+    if [ -z "${found}" ]; then
+        echo "FAIL: no $1 = \"...\" was found in ${build}, which says whose tools to take" >&2
+        return 1
+    fi
+    echo "${found}"
+}

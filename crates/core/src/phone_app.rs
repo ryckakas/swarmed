@@ -663,6 +663,15 @@ impl Core {
         self.store().phone_apps(under.as_deref())
     }
 
+    /// Whether a phone is paired under the host key there is. An error when that cannot be told: the
+    /// host key or the store cannot be read.
+    pub(crate) fn phone_app_paired(&self) -> Result<bool> {
+        let Some(host) = self.phone_host_key()? else {
+            return Ok(false);
+        };
+        Ok(!self.store().phone_apps(Some(&host.hashed()))?.is_empty())
+    }
+
     /// Whether the way in for phones is to be open here, now: the one decision, for the endpoint
     /// to ask at each look.
     ///
