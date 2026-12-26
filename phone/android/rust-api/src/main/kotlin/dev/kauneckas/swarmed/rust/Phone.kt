@@ -73,7 +73,7 @@ interface Kept {
     fun end()
 }
 
-/** How a [Kept] link stands. */
+/** How a [Kept] link stands. After [Broke] nothing keeps it up, and the app may [Phone.keep] again. */
 sealed interface Standing {
     /**
      * There is no link, and the phone tries to reach the host. With why the last try failed, or null

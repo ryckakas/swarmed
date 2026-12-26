@@ -105,8 +105,9 @@ sealed interface HostRead {
  */
 data class Broke(
     /**
-     * Where, for whoever mends it: the file and the line in Rust, such as `kept.rs:88`, or the call
-     * that broke. Never what Rust said of it, which could hold an address.
+     * Where, for whoever mends it: the file and the line in Rust, such as `kept.rs:88`, the file
+     * alone for what goes on by itself, such as a link that is kept, or the call that broke. Never
+     * what Rust said of it, which could hold an address.
      */
     val place: String,
 ) : KeyRead,
