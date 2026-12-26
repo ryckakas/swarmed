@@ -1,8 +1,9 @@
 //! The phone's door to agents' documents: views and MCP apps (`views.rs`).
 //!
 //! - **Nothing here can run a command.** What comes to this door is an id, and all there is to look
-//!   it up in is the documents that were handed to this very phone: no core, no desk and no table
-//!   of commands.
+//!   it up in is the documents that were handed to this very phone ([`Own`]). That reads them from
+//!   the core, keeps it to itself and gives out nothing but documents. There is no desk here and no
+//!   table of commands.
 //! - **The rules are those of the views port:** an origin of its own for each document, its own
 //!   policy, and a frame of the UI's page alone, which on a phone has [`PAGE_ADDRESS`].
 

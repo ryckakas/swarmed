@@ -10,7 +10,7 @@ use swarmed_phone::PhoneKey;
 use swarmed_protocol::frame;
 use tokio::time::{sleep, timeout};
 
-use super::phone_raw::{Exchange, HeldUp, RawPhone, call, framed, get, press, pressed};
+use super::phone_raw::{Exchange, HeldUp, RawPhone, after, call, framed, get, press, pressed};
 use super::phone_world::{Relay, Running, Ui, Valve, World, asking, behind, relay, through, world};
 use super::views::DOCUMENT;
 use crate::Assets;
@@ -73,6 +73,16 @@ impl Limited {
         self.host.pair(&key);
         RawPhone::taking(&self.host, &self.relay, &key, bytes).await
     }
+
+    /// The same, which has no way but through the relay, behind `valve`, and so can call again while
+    /// it is in.
+    async fn behind(&self, valve: &Valve) -> RawPhone {
+        let key = PhoneKey::generate();
+        self.host.pair(&key);
+        let key = SecretKey::from_bytes(&key.to_bytes());
+        let at = through(&self.relay, self.host.id());
+        RawPhone::with(behind(valve, &self.relay, key).await, at).await
+    }
 }
 
 /// The arguments of a call that hands out a document. Such calls run in order, one after another.
@@ -117,7 +127,7 @@ async fn still_served(phone: &RawPhone) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_connection_has_so_many_requests_at_once_and_more_wait_unread() {
+async fn a_connection_has_so_many_places_and_only_what_costs_something_waits_for_one() {
     let two = RequestLimits {
         of_connection: 2,
         ..RequestLimits::default()
@@ -126,24 +136,95 @@ async fn a_connection_has_so_many_requests_at_once_and_more_wait_unread() {
     let phone = limited.phone().await;
     let held = HeldUp::new(&limited.desk).await;
     let running = [runs(&phone, &view()).await, runs(&phone, &view()).await];
-    // Two streams more, one of which may be for the events. Neither is read, not even to refuse it.
     let mut waiting = [
         phone.begins(&get("file", "/")).await,
-        phone.begins(&json!("no head")).await,
+        phone.begins(&get("view", "/")).await,
+        views(&phone, &view()).await,
     ];
     for exchange in &mut waiting {
         assert!(exchange.is_silent().await);
     }
-    let fifth = timeout(SHORT, phone.connection.open_bi()).await;
-    assert!(fifth.is_err(), "it has a fifth stream");
+    for (refused, status) in [
+        (json!("no head"), 400),
+        (call("no_such_command", 0), 404),
+        (call("view_put", MAX_BODY_BYTES + 1), 413),
+        (get("no such door", "/"), 404),
+    ] {
+        answered_with(phone.begins(&refused).await, status).await;
+    }
+    // Five of its ten streams are left.
+    let mut unsaid = Vec::new();
+    for _ in 0..5 {
+        unsaid.push(phone.stream().await);
+    }
+    let eleventh = timeout(SHORT, phone.connection.open_bi()).await;
+    assert!(eleventh.is_err(), "it has an eleventh stream");
 
     drop(held);
     for exchange in running {
         answered_with(exchange, 200).await;
     }
-    let [file, unreadable] = waiting;
-    answered_with(file, 200).await;
-    answered_with(unreadable, 400).await;
+    for (exchange, status) in waiting.into_iter().zip([200, 404, 200]) {
+        answered_with(exchange, status).await;
+    }
+}
+
+/// By these the phone finds out that its link is good, and what became of what it pressed: were they
+/// to wait too, it would give up a good link, and with it all that runs over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_all_places_held_a_phone_still_looks_listens_and_asks_after_its_presses() {
+    let quick = RequestLimits {
+        room: SHORT,
+        ..RequestLimits::default()
+    };
+    let limited = Limited::new(quick).await;
+    let valve = Valve::new().await;
+    let first = limited.behind(&valve).await;
+    let held = HeldUp::new(&limited.desk).await;
+    let runs_long = press(&limited.desk, "runs-for-a-long-time");
+    let view = view();
+    let mut running = first
+        .begins(&pressed("view_put", view.len(), &runs_long))
+        .await;
+    running.says(view.as_bytes()).await;
+    let mut all = vec![running];
+    for _ in 1..quick.of_phone {
+        all.push(runs(&first, &view).await);
+    }
+
+    // What a command holds is held when the phone calls again, too.
+    let second = first.again().await;
+    let mut asked_after = second.begins(&after(&runs_long)).await;
+    for (phone, key) in [
+        (&first, "one-too-many-here"),
+        (&second, "one-too-many-there"),
+    ] {
+        assert_eq!(phone.asks(&get("call", "/api")).await.head.status, 200);
+        let mut events = phone.begins(&get("call", "/api/events")).await;
+        assert_eq!(events.heard().await.expect("listens").head.status, 200);
+        let never = press(&limited.desk, "never-arrived-here");
+        let came_of = phone.asks(&after(&never)).await;
+        assert_eq!(came_of.json()["press"], "not_done");
+
+        let begun = Instant::now();
+        let further = pressed("view_put", view.len(), &press(&limited.desk, key));
+        let refused = phone.asks_with(&further, view.as_bytes()).await;
+        assert_eq!(refused.head.status, 503);
+        assert!(refused.error().contains("still working"));
+        assert!(begun.elapsed() >= SHORT, "it did not wait");
+    }
+    assert!(asked_after.is_silent().await, "it runs still");
+
+    drop(held);
+    for exchange in all {
+        answered_with(exchange, 200).await;
+    }
+    assert_eq!(asked_after.answer().await.json()["press"], "done");
+    for key in ["one-too-many-here", "one-too-many-there"] {
+        let again = pressed("view_put", view.len(), &press(&limited.desk, key));
+        let done = second.asks_with(&again, view.as_bytes()).await;
+        assert_eq!(done.head.status, 200, "{key} was used up");
+    }
 }
 
 /// It could otherwise have more and more done by calling again and again.
@@ -154,12 +235,8 @@ async fn what_a_phone_asked_for_counts_until_it_is_done_whatever_becomes_of_its_
         ..RequestLimits::default()
     };
     let limited = Limited::new(one).await;
-    let key = PhoneKey::generate();
-    limited.host.pair(&key);
     let valve = Valve::new().await;
-    let key = SecretKey::from_bytes(&key.to_bytes());
-    let at = through(&limited.relay, limited.host.id());
-    let first = RawPhone::with(behind(&valve, &limited.relay, key).await, at).await;
+    let first = limited.behind(&valve).await;
     let held = HeldUp::new(&limited.desk).await;
     let running = runs(&first, &view()).await;
 

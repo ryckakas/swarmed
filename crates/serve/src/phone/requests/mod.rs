@@ -5,9 +5,10 @@
 //!   open streams only from here on, and its window is raised only here: until it is in it has none
 //!   and little (`endpoint.rs`).
 //! - **Three doors, each with code of its own.** The one for files (`file.rs`) is given the UI's
-//!   files and nothing else, and the one for agents' documents (`view.rs`) the documents of this
-//!   very phone. Neither has a core, a desk or a command in reach, so that no path at them, and no
-//!   mistake in reading one, can have anything done. Only the third (`call.rs`) leads to commands.
+//!   files and nothing else. The one for agents' documents (`view.rs`) is given what reads the
+//!   documents of this very phone, from a core it does not hand on (`views::Own`). Neither has a
+//!   desk or a command in reach, so that no path at them, and no mistake in reading one, can have
+//!   anything done. Only the third (`call.rs`) leads to commands.
 //! - **Who asks is looked up for each request** ([`Asking::known`]), once all of it has come and
 //!   right before anything is done or given. Getting in is not enough: a phone that was revoked
 //!   while it still sent gets nothing done, also by another Swarmed on the data, which this one
@@ -18,7 +19,8 @@
 //! - **A request is refused alone,** in words and on its own stream, and the connection stays: one
 //!   that cannot be read, one for a door, a path or a method there is none of, and one that cannot
 //!   be told whose it is.
-//! - **Only so much at once, and only for so long** (`limits.rs`, `room.rs`).
+//! - **Only so much at once, and only for so long** (`limits.rs`, `room.rs`). The head is read
+//!   first, and what costs something then takes a place.
 //! - **All of it ends with the connection,** except a command that has begun: that goes on, as over
 //!   HTTP, and keeps its place until it is done.
 //! - **Nothing is logged,** of a request or of its answer.
@@ -39,6 +41,7 @@ use iroh::endpoint::{RecvStream, SendStream, VarInt};
 use swarmed_core::Core;
 use swarmed_protocol::{CloseCode, Door, Method, RequestHead};
 use tokio::task::JoinSet;
+use tokio::time::timeout;
 
 use self::answering::{Answering, Reply, nothing_here};
 pub(crate) use self::limits::RequestLimits;
@@ -68,7 +71,8 @@ struct Asking {
 
 /// What a request comes to.
 enum Given {
-    Whole(Reply),
+    /// An answer with an end, and the place it keeps until that is taken, if it needed one.
+    Whole(Reply, Option<Place>),
     /// Lines for as long as there are any.
     Events(Following),
 }
@@ -147,15 +151,13 @@ impl Asking {
 
     async fn answers(&self, answering: Answering, from_app: RecvStream) {
         let limits = &self.host.requests;
-        let Some(place) = self.rooms.place().await else {
-            return;
-        };
         let request = Reading::new(from_app, *limits);
-        match self.given(request, &place).await {
-            Ok(Given::Whole(reply)) => answering.gives(reply, limits).await,
-            Ok(Given::Events(following)) => {
-                // It stays for as long as the phone does, and a request needs the place.
+        match self.given(request).await {
+            Ok(Given::Whole(reply, place)) => {
+                answering.gives(reply, limits).await;
                 drop(place);
+            }
+            Ok(Given::Events(following)) => {
                 self.listening.listens(answering, following, limits).await;
             }
             Err(Stop::Refused(why)) => answering.gives(why.into(), limits).await,
@@ -164,7 +166,7 @@ impl Asking {
     }
 
     /// Reads `request`, and gives what it asks for.
-    async fn given(&self, mut request: Reading, place: &Place) -> Result<Given, Stop> {
+    async fn given(&self, mut request: Reading) -> Result<Given, Stop> {
         let head = request.head().await?;
         if head.headers.keys().any(|name| never_counts(name)) {
             let said = "A phone is known by its key alone: a request with an origin, a cookie or \
@@ -173,28 +175,44 @@ impl Asking {
         }
         match head.door {
             Door::File => {
-                self.reads(&head, request).await?;
-                let files = self.desk().files();
-                Ok(Given::Whole(file::given(files, &head.path).await))
+                let (_, place) = self.reads(&head, request).await?;
+                let file = file::given(self.desk().files(), &head.path).await;
+                Ok(Given::Whole(file, Some(place)))
             }
             Door::View => {
-                let core = self.reads(&head, request).await?;
+                let (core, place) = self.reads(&head, request).await?;
                 let documents = self.desk().documents().of(self.phone.device, core);
-                Ok(Given::Whole(view::given(documents, &head.path).await))
+                let document = view::given(documents, &head.path).await;
+                Ok(Given::Whole(document, Some(place)))
             }
-            Door::Call => call::given(self, head, request, place).await,
+            Door::Call => call::given(self, head, request).await,
             Door::Unknown => Err(nothing_here().into()),
         }
     }
 
-    /// Sees that a request is one that only reads, and whose it is. It has no body, or one that
-    /// nobody reads.
-    async fn reads(&self, head: &RequestHead, request: Reading) -> Result<Arc<Core>, Stop> {
+    /// Sees that a request is one that only reads, and whose it is, and gives it a place. It has no
+    /// body, or one that nobody reads.
+    async fn reads(
+        &self,
+        head: &RequestHead,
+        request: Reading,
+    ) -> Result<(Arc<Core>, Place), Stop> {
         drop(request);
         if head.method != Method::Get {
             return Err(other_way("GET"));
         }
-        self.known().await
+        let place = self.place().await?;
+        Ok((self.known().await?, place))
+    }
+
+    /// A place for what costs something, or why there is none: as long as a body waits for room.
+    async fn place(&self) -> Result<Place, Stop> {
+        let place = timeout(self.host.requests.room, self.rooms.place()).await;
+        place.ok().flatten().ok_or_else(|| {
+            let said = "The Mac is still working on other things that this phone or another one \
+                        asked for, so nothing was done. Try again in a moment.";
+            refused(StatusCode::SERVICE_UNAVAILABLE, said)
+        })
     }
 
     /// The core, once it is sure that the phone is still the one that got in. One that is not has

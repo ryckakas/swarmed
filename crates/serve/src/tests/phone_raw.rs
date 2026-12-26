@@ -12,7 +12,7 @@ use iroh::endpoint::{
 use iroh::{Endpoint, EndpointAddr, SecretKey};
 use serde_json::{Value, json};
 use swarmed_phone::PhoneKey;
-use swarmed_protocol::{AnswerHead, Press, frame};
+use swarmed_protocol::{AnswerHead, PRESS_PATH, Press, frame};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
@@ -204,6 +204,11 @@ pub(super) fn pressed(command: &str, length: usize, press: &Press) -> Value {
     let mut head = call(command, length);
     head["press"] = json!(press);
     head
+}
+
+/// The head of a request for what came of `press`.
+pub(super) fn after(press: &Press) -> Value {
+    json!({ "door": "call", "method": "POST", "path": PRESS_PATH, "length": 0, "press": press })
 }
 
 /// The press `key` for the run that `desk` is.

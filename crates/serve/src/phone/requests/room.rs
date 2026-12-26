@@ -1,5 +1,18 @@
 //! The places for requests, and the room for their bodies.
 //!
+//! - **Only what costs something takes a place:** a command, once its head was read and before its
+//!   body is, and the look for a file or a document. The listing, the events, asking after a press
+//!   and what is refused by its head take none: they hold a stream and little else, and a connection
+//!   has only so many of those. By them the phone finds out whether its link is good, and what
+//!   became of what it pressed, so they must not wait behind its own commands: it would give up a
+//!   link that is good.
+//! - **Who waits for a place waits only for a while,** and is then refused, with nothing done.
+//! - **A command that never ends keeps its place.** With all of a phone's places held by such, it
+//!   can still listen, look at its link and ask after its presses, but has nothing more done until
+//!   one of them ends.
+//! - **Two things can still hold up those that take no place,** for as long as somebody waits here:
+//!   so many calls that wait for a place that no stream is left, and four large bodies that wait
+//!   for room, which fill what may be on its way on one connection.
 //! - **Each is taken of the phone's own share first, and then of what all phones have.** So one
 //!   phone that asks for a lot waits for itself, and holds up the others only as far as its share
 //!   goes.

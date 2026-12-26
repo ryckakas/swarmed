@@ -286,7 +286,10 @@ request that is slow or refused holds up no other. There are three doors, each w
   `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
   in `.invalid`, which nobody can register: the app is to answer them itself, with what it asked
   over iroh (`address.rs` in `swarmed-protocol`).
-- **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`.
+- **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
+  command, a file and a document each take one of its places. `GET /api`, the events and asking
+  after a press take none, so that a phone whose commands all still run can tell that its link is
+  good (`room.rs`).
 
 ### What both ways in share
 

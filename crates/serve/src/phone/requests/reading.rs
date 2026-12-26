@@ -1,7 +1,8 @@
 //! Reading a request: its head, and the body behind it where something takes one.
 //!
 //! - **Nothing is taken for whole that is not.** iroh ends a stream that was dropped as if all of it
-//!   had been written, so a body is as long as its head says or it is refused.
+//!   had been written, so a body that is shorter than its head says is refused. What comes behind
+//!   one that is as long is not read, as over HTTP.
 //! - **What nobody reads is given back at once.** The bytes of all of a phone's requests share one
 //!   window, so this is dropped before the answer begins, and with it whatever still comes.
 
@@ -37,16 +38,13 @@ impl Reading {
         RequestHead::read(&head).map_err(|_| unreadable())
     }
 
-    /// The body, `length` bytes as the head says, and the room it takes, which is to be held for as
-    /// long as the body or what was made of it is.
+    /// The body, `length` bytes as the head says ([`taken`]), and the room it takes, which is to be
+    /// held for as long as the body or what was made of it is.
     pub(super) async fn body(
         mut self,
-        length: u64,
+        length: usize,
         rooms: &Rooms,
     ) -> Result<(Bytes, BodyRoom), Stop> {
-        let length = usize::try_from(length).ok();
-        let length = length.filter(|length| *length <= MAX_BODY_BYTES);
-        let length = length.ok_or_else(|| too_large(MAX_BODY_BYTES))?;
         let room = timeout(self.limits.room, rooms.for_body(length)).await;
         let room = room.ok().flatten().ok_or_else(no_room)?;
         let RequestLimits {
@@ -78,6 +76,13 @@ impl Reading {
         }
         Ok(bytes)
     }
+}
+
+/// The length of a body that may come, by what its head says of it.
+pub(super) fn taken(length: u64) -> Result<usize, Stop> {
+    let length = usize::try_from(length).ok();
+    let length = length.filter(|length| *length <= MAX_BODY_BYTES);
+    Ok(length.ok_or_else(|| too_large(MAX_BODY_BYTES))?)
 }
 
 fn unreadable() -> Stop {
