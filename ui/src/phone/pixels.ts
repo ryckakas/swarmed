@@ -8,9 +8,11 @@
 // `createImageBitmap` has to be told, to open one smaller. The page's policy lets an `<img>` load
 // `data:` addresses alone, never `blob:` ones.
 //
-// The canvas is kept in memory (`willReadFrequently`), though a photo is then opened whole: Chrome
-// opens one at a smaller scale only for a canvas on the graphics card, which takes about half for 50
-// megapixels but more for the usual 12, and which can be lost while the phone's camera is in front.
+// The canvas is not kept in memory (`willReadFrequently`), though it is read from: only for a canvas on
+// the graphics card does Chrome open a photo at a smaller scale. On an Android emulator, drawing one of
+// 50 megapixels had the page grow by some 320 MB rather than 380 at the first step, and by 220 rather
+// than 410 at the third. What the card itself holds is not in these: an emulator draws without one. A
+// card can be lost while the phone's camera is in front: then nothing is drawn, which `hasPixels` sees.
 
 import type { Size } from "../drawing";
 import { type OtherFormat, otherFormatOf, toBase64 } from "../images";
@@ -87,7 +89,7 @@ function loaded(image: HTMLImageElement, address: string, signal: AbortSignal): 
 function draw(canvas: HTMLCanvasElement, image: HTMLImageElement, size: Size) {
     canvas.width = size.width;
     canvas.height = size.height;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const context = canvas.getContext("2d");
     if (context === null) {
         throw new Error("no canvas can be drawn on");
     }
