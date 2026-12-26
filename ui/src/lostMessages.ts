@@ -159,7 +159,7 @@ function takenOut(id: number, lost: Lost) {
 }
 
 /**
- * `draft` without what came `back` into it (`joined` in `takeBack.ts`), or `null` where that was
+ * `draft` without what came `back` into it (`joined` in `sending.ts`), or `null` where that was
  * written on: what is typed is never taken for what was sent.
  */
 export function draftWithout(draft: Draft, back: Draft): Draft | null {

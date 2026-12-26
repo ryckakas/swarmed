@@ -136,6 +136,17 @@ import {
     revisionPending,
     revisionsAfter,
 } from "./pending";
+import {
+    choicesAlong,
+    goesAlong,
+    NEW_TAB,
+    type NewChoices,
+    type NewPlace,
+    placeShown,
+    placesListed,
+    withChoices,
+    wordsAt,
+} from "./phoneNew";
 import { type PromptBox, promptBox } from "./promptBox";
 import {
     hookHeard,
@@ -178,7 +189,7 @@ import {
 import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import type { PhoneSearch } from "./searching";
-import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
+import { type Draft, joined, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
 import {
@@ -319,6 +330,20 @@ interface State {
     /** The phone screens' tab, by its id (`phone/tabs.tsx`); `null` until one was chosen. */
     phoneTab: string | null;
     showPhoneTab(tab: string): void;
+    /**
+     * Where the phone screens' New starts something (`phoneNew.ts`); `null` until it was chosen.
+     * Read it with `placeShown`, as what it names may be gone.
+     */
+    phoneNew: NewPlace | null;
+    /** Shows New for `place`, whatever is on screen; the words typed there go along. */
+    showPhoneNew(place: NewPlace): void;
+    /** What is chosen in New by place, as `placeKey` calls it; nothing where all is left open. */
+    newChoices: Record<string, NewChoices>;
+    chooseNew(place: NewPlace, change: Partial<NewChoices>): void;
+    /** What New holds for a session in a task and has not sent, by the task's id; in memory. */
+    newSessionDrafts: Record<number, Draft>;
+    /** Changes what New's box holds for `place`. */
+    editNewWords(place: NewPlace, change: Partial<Draft>): void;
     /** What the phone screens' Search found last, and what it is on its way to; in memory. */
     phoneSearch: PhoneSearch;
     setPhoneSearch(change: Partial<PhoneSearch>): void;
@@ -1931,6 +1956,7 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         titleDrafts: without(state.titleDrafts, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
+        newSessionDrafts: without(state.newSessionDrafts, taskIds),
     };
 }
 
@@ -2180,6 +2206,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
         actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
+        newChoices: placesListed(state.newChoices, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
         guides: draftsListed(state.guides, projects),
@@ -2417,6 +2444,32 @@ function newTaskEdited(state: State, project: string, change: Partial<Draft>): P
         return { newTaskDrafts: drafts };
     }
     return { newTaskDrafts: drafts, newTaskLinked: withEntry(state.newTaskLinked, project, null) };
+}
+
+/** What changing the words New holds for `place` changes: those of a repository are New task's. */
+function newWordsEdited(state: State, place: NewPlace, change: Partial<Draft>): Partial<State> {
+    return place.task === undefined
+        ? newTaskEdited(state, place.home, change)
+        : { newSessionDrafts: withDraft(state.newSessionDrafts, place.task, change) };
+}
+
+/**
+ * What choosing `place` in New changes. The words go along, with what is chosen of the agent
+ * (`goesAlong`): what was just typed first, and what stood in that place's box under it.
+ */
+function newPlaceTaken(state: State, place: NewPlace): Partial<State> {
+    const from = placeShown(state.phoneNew, state.projects);
+    if (!goesAlong(state, from, place)) {
+        return { phoneNew: place };
+    }
+    const both = joined(wordsAt(state, from), wordsAt(state, place));
+    const left = newWordsEdited(state, from, NO_DRAFT);
+    return {
+        phoneNew: place,
+        ...left,
+        ...newWordsEdited({ ...state, ...left }, place, both),
+        newChoices: choicesAlong(state.newChoices, from, place),
+    };
 }
 
 /** What taking the link beside box `home` changes (`linkTaken`); nothing with none there. */
@@ -3802,6 +3855,19 @@ export const useStore = create<State>((set, get) => ({
     },
     phoneTab: null,
     showPhoneTab: (phoneTab) => set({ phoneTab }),
+    phoneNew: null,
+    showPhoneNew: (place) =>
+        set((state) => ({
+            ...newPlaceTaken(state, placeShown(place, state.projects)),
+            ...NOTHING_ON_SCREEN,
+            reviewing: null,
+            phoneTab: NEW_TAB,
+        })),
+    newChoices: {},
+    chooseNew: (place, change) =>
+        set((state) => ({ newChoices: withChoices(state.newChoices, place, change) })),
+    newSessionDrafts: {},
+    editNewWords: (place, change) => set((state) => newWordsEdited(state, place, change)),
     phoneSearch: { shown: null, going: null },
     setPhoneSearch: (change) =>
         set(({ phoneSearch }) => ({ phoneSearch: { ...phoneSearch, ...change } })),

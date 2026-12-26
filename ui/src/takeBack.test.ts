@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_UP } from "./api/client";
 import type { Project, QueuedMessage } from "./api/types";
 import { withAppContexts } from "./mcpApps";
-import { NO_DRAFT } from "./sending";
+import { joined, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
-import { joined, NO_LONGER_WAITS, RENEW_MS, STILL_WAITS, takeBack, useLeaving } from "./takeBack";
+import { NO_LONGER_WAITS, RENEW_MS, STILL_WAITS, takeBack, useLeaving } from "./takeBack";
 import { withFiles } from "./transcript";
 
 const draft = (text: string, files: string[] = []) => ({ ...NO_DRAFT, text, files });

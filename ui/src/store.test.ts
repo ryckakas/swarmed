@@ -29,6 +29,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { NO_CHOICES } from "./phoneNew";
 import { typeOwn, unanswered } from "./questions";
 import { removalKey, removalShown } from "./removal";
 import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
@@ -1655,6 +1656,87 @@ describe("a title being typed", () => {
             "Fix the login",
         );
         expect(store().titleDrafts).toEqual({});
+    });
+});
+
+describe("New on the phone screens", () => {
+    const store = () => useStore.getState();
+    const words = (text: string) => ({ ...NO_DRAFT, text });
+    /** A repository of the sample with a task that has a session, and another repository. */
+    const [home, other] = sampleProjects().filter(
+        ({ chats, group, tasks }) => !(chats || group) && tasks.some((task) => task.sessions[0]),
+    );
+    const task = home?.tasks.find(({ sessions }) => sessions.length > 0);
+    if (!(home && other && task)) {
+        throw new Error("the sample has no two repositories with a session");
+    }
+    const shop = { home: home.name };
+    const inTask = { home: home.name, task: task.id };
+    beforeEach(async () => {
+        const { projects: _none, ...empty } = useStore.getInitialState();
+        useStore.setState(empty);
+        await store().refresh(createMockApi());
+    });
+
+    it("comes up for a place in front of whatever was open", async () => {
+        await store().open(createMockApi(), task.sessions[0]?.id ?? 0);
+        store().showPhoneNew(inTask);
+        expect(store()).toMatchObject({
+            phoneTab: "new",
+            phoneNew: inTask,
+            panes: [],
+            selectedSessionId: null,
+        });
+        store().showPhoneNew({ home: "gone" });
+        expect(store().phoneNew).toEqual({ home: CHATS });
+    });
+
+    it("takes the words along from place to place, over what was typed there before", () => {
+        store().editNewTaskDraft(home.name, words("older"));
+        store().editNewWords({ home: CHATS }, words("just typed"));
+        store().showPhoneNew(shop);
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("just typed\n\nolder") });
+        store().showPhoneNew(inTask);
+        expect(store().newTaskDrafts).toEqual({});
+        expect(store().newSessionDrafts).toEqual({ [task.id]: words("just typed\n\nolder") });
+        store().showPhoneNew({ home: other.name });
+        expect(store().newSessionDrafts).toEqual({});
+        expect(store().newTaskDrafts).toEqual({ [other.name]: words("just typed\n\nolder") });
+    });
+
+    it("leaves the words of a start under way where they are", () => {
+        store().showPhoneNew(shop);
+        store().editNewWords(shop, words("being started"));
+        store().chooseNew(shop, { role: "reviewer" });
+        store().noteCreating(home.name, "");
+        store().showPhoneNew({ home: other.name });
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("being started") });
+        expect(store().newChoices).toEqual({ [home.name]: { ...NO_CHOICES, role: "reviewer" } });
+    });
+
+    it("keeps words and choices while another tab or a conversation shows", async () => {
+        store().showPhoneNew(shop);
+        store().editNewWords(shop, words("half"));
+        store().chooseNew(shop, { model: "opus" });
+        store().showPhoneTab("tasks");
+        await store().open(createMockApi(), task.sessions[0]?.id ?? 0);
+        await store().refresh(createMockApi());
+        expect(store().phoneNew).toEqual(shop);
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("half") });
+        expect(store().newChoices).toEqual({ [home.name]: { ...NO_CHOICES, model: "opus" } });
+    });
+
+    it("forgets what was typed and chosen for a session in a task that is gone", async () => {
+        store().showPhoneNew(inTask);
+        store().editNewWords(inTask, words("half"));
+        store().chooseNew(inTask, { model: "opus" });
+        const projects = sampleProjects().map((project) => ({
+            ...project,
+            tasks: project.tasks.filter(({ id }) => id !== task.id),
+        }));
+        await store().refresh({ ...createMockApi(), overview: async () => projects });
+        expect(store().newSessionDrafts).toEqual({});
+        expect(store().newChoices).toEqual({});
     });
 });
 

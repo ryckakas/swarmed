@@ -28,6 +28,7 @@ export interface UnsentState {
     queueEdits: QueueEdits;
     titleDrafts: Record<number, TitleDraft>;
     newTaskDrafts: Record<string, Draft>;
+    newSessionDrafts: Record<number, Draft>;
     commitDrafts: Record<number, string>;
     reviews: Record<number, ReviewComment[]>;
     reviewDrafts: Record<string, ReviewDraft>;
@@ -37,15 +38,15 @@ export interface UnsentState {
  * A place that holds something unsent. Of a session: its message box, what was typed there before
  * a sent message was brought back, its Compact now line, its side chat's box, an answer half
  * given, a waiting message whose edit changed something, another title. Of a task: its commit
- * message, the comments on its lines. Of a repository, by its name: its New task box, a review of
- * one of its pull requests.
+ * message, the comments on its lines, the box for a new session in it. Of a repository, by its
+ * name: its New task box, a review of one of its pull requests.
  */
 export type UnsentPlace =
     | {
           kind: "message" | "recalled" | "compact" | "side" | "answer" | "queued" | "title";
           sessionId: number;
       }
-    | { kind: "commit" | "comments"; taskId: number }
+    | { kind: "commit" | "comments" | "new-session"; taskId: number }
     | { kind: "new-task" | "review"; project: string };
 
 /** Whether a box holds more than white space: words, a file, an image, or a drawing on one. */
@@ -106,6 +107,7 @@ export function unsentPlaces(state: UnsentState): UnsentPlace[] {
             "comments",
             holding(state.reviews, (comments) => comments.length > 0),
         ),
+        ...ofTask("new-session", holding(state.newSessionDrafts, draftHolds)),
         ...holding(state.newTaskDrafts, draftHolds).map(
             (project): UnsentPlace => ({ kind: "new-task", project }),
         ),

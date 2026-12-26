@@ -18,6 +18,7 @@ const NOTHING: UnsentState = {
     queueEdits: {},
     titleDrafts: {},
     newTaskDrafts: {},
+    newSessionDrafts: {},
     commitDrafts: {},
     reviews: {},
     reviewDrafts: {},
@@ -96,6 +97,12 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { newTaskDrafts: { shop: typed("Add VAT") } },
         { newTaskDrafts: { shop: NO_DRAFT } },
         { kind: "new-task", project: "shop" },
+    ],
+    [
+        "a session not started in a task",
+        { newSessionDrafts: { 9: typed("Look at it again") } },
+        { newSessionDrafts: { 9: NO_DRAFT } },
+        { kind: "new-session", taskId: 9 },
     ],
     [
         "a review of a pull request",
