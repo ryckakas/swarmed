@@ -3,9 +3,12 @@ package dev.kauneckas.swarmed.rust
 /**
  * The Rust side of the app: how it pairs with a host and reaches it. [loadRust] gives it.
  *
- * - **A failure is a value, never an exception.** What can go wrong is a case of a sealed type, so
- *   that a `when` which forgets one does not compile. The one exception is Kotlin's own
- *   cancellation.
+ * - **A failure is a value, not an exception.** What can go wrong is a case of a sealed type, so
+ *   that a `when` which forgets one does not compile.
+ * - **Two things are thrown all the same.** One is Kotlin's own cancellation. The other is an
+ *   [IllegalStateException] from [phone], [Phone.keep] and [PhoneKey.bytes], for a bug of Rust's:
+ *   what they give has no case that could be [Broke]. Nothing in them is known to break. It names
+ *   the call, and never what Rust said.
  * - **Cancelling a call ends its work in Rust too.** The host may have done by then what was asked.
  * - **No content in any text.** `toString` of what holds a key, an address or the user's words
  *   shows none of it, so that no log can.
