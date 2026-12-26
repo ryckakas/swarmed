@@ -214,6 +214,7 @@ import {
 import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
+import type { Source } from "./useChanges";
 import type { WatchAsk } from "./watches";
 import { poppedOut, windowClosed } from "./windows";
 import { wordsFor } from "./wording";
@@ -245,6 +246,28 @@ export interface Rewinding {
     sessionId: number;
     message: number | null;
 }
+
+/** What the phone screens show of a session beside its conversation. */
+export interface PhoneShows {
+    tab: "talk" | "changes";
+    /** The file open over the conversation, whichever tab is under it. */
+    file: FileShown | null;
+    /** Where each file was left, by its source and path. */
+    left: Record<string, { top: number; left: number }>;
+}
+
+/** A changed file open on the phone screens, and the line of it picked for a comment. */
+export interface FileShown {
+    /** Whose comments they are: the task's, or the member's of a group's task. */
+    taskId: number;
+    source: Source;
+    path: string;
+    /** The line picked for a comment, by its place and what it reads; `null` for none. */
+    at: { line: number; side: "new" | "old"; code: string } | null;
+}
+
+/** What is shown of a session nobody chose anything for: one object, so that a read makes none. */
+export const CONVERSATION_SHOWN: PhoneShows = { tab: "talk", file: null, left: {} };
 
 interface State {
     projects: Project[];
@@ -614,6 +637,14 @@ interface State {
     turnShown: Record<number, number>;
     /** Shows the turn of `sessionId` begun by message `message`; `null` shows the whole task. */
     showTurn(sessionId: number, message: number | null): void;
+    /**
+     * What the phone screens show of each session beside its conversation, by the session's id; one
+     * with no entry shows `CONVERSATION_SHOWN`. Kept here, so that a turn of the phone, or going to
+     * the full window and back, finds the same tab, file and picked line. In memory only.
+     */
+    phoneShows: Record<number, PhoneShows>;
+    /** Changes what the phone screens show of `sessionId`; what `change` leaves out stays. */
+    showOnPhone(sessionId: number, change: Partial<PhoneShows>): void;
     /**
      * The sub-agents each session's agent has started and not yet seen done, as far as this
      * window has heard; which are at work is `working` in `subagents.ts`.
@@ -1922,6 +1953,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
         turnShown: without(state.turnShown, sessionIds),
+        phoneShows: without(state.phoneShows, sessionIds),
         actionsStarting: without(state.actionsStarting, sessionIds),
         recentSessions: withoutIds(state.recentSessions, sessionIds),
         promptWaiting: promptKept(state.promptWaiting, sessionIds),
@@ -2040,6 +2072,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
         turnShown: without(state.turnShown, [sessionId]),
+        phoneShows: without(state.phoneShows, [sessionId]),
         actionsStarting: without(state.actionsStarting, [sessionId]),
         terminalsOpen: withoutIds(state.terminalsOpen, [sessionId]),
         // Closed, it leaves the palette's first list; the palette still finds it by its title.
@@ -3297,6 +3330,12 @@ export const useStore = create<State>((set, get) => ({
     turnShown: {},
     showTurn: (sessionId, message) =>
         set((state) => ({ turnShown: withEntry(state.turnShown, sessionId, message) })),
+    phoneShows: {},
+    showOnPhone: (sessionId, change) =>
+        set(({ phoneShows }) => {
+            const shown = phoneShows[sessionId] ?? CONVERSATION_SHOWN;
+            return { phoneShows: { ...phoneShows, [sessionId]: { ...shown, ...change } } };
+        }),
     turnBegan: {},
     turnTokens: {},
     backgroundHeard: 0,
