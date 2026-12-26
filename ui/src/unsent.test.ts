@@ -16,6 +16,7 @@ const NOTHING: UnsentState = {
     sideChats: {},
     halfAnswers: {},
     queueEdits: {},
+    titleDrafts: {},
     newTaskDrafts: {},
     commitDrafts: {},
     reviews: {},
@@ -71,6 +72,12 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { queueEdits: { 4: { 7: { draft: typed("next, then"), opened: typed("next") } } } },
         { queueEdits: { 4: { 7: { draft: typed("next"), opened: typed("next") } } } },
         { kind: "queued", sessionId: 4 },
+    ],
+    [
+        "a title being typed",
+        { titleDrafts: { 4: { typed: "Fix the login", was: "Fix it" } } },
+        { titleDrafts: { 4: { typed: " Fix it ", was: "Fix it" } } },
+        { kind: "title", sessionId: 4 },
     ],
     [
         "a commit message",

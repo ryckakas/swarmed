@@ -18,8 +18,9 @@ import { useSnooze } from "../components/useSnooze";
 import { sessionKept } from "../pinned";
 import { BRINGS_BACK, PUTTING_AWAY } from "../putAway";
 import { fieldTime, snoozed, wakeTime } from "../snooze";
-import { useStore } from "../store";
+import { saveTitle, useStore } from "../store";
 import { type Tidying, titleTyped } from "../tidying";
+import { titleDraft } from "../titles";
 import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
 import { Sheet, SheetRow, type SheetRowProps } from "./Sheet";
@@ -133,7 +134,12 @@ function TidyOpen({ session, about, busy: asking, taskRows, onClose }: SheetProp
     const words = useWords();
     const askToClose = useStore((state) => state.askToClose);
     const asleep = useStore((state) => snoozed(session, state.snoozeNow));
-    const [view, setView] = useState<"choices" | "snooze" | "rename">("choices");
+    const editTitle = useStore((state) => state.editTitle);
+    // One typed before that could not be saved is what the sheet shows first: nothing else says
+    // where it is, and a newer page waits for it.
+    const [view, setView] = useState<"choices" | "snooze" | "rename">(() =>
+        useStore.getState().titleDrafts[session.id] === undefined ? "choices" : "rename",
+    );
     const { busy, problem, run } = useSaidHere();
     const title = session.title || words.untitled;
     if (view === "snooze") {
@@ -152,6 +158,10 @@ function TidyOpen({ session, about, busy: asking, taskRows, onClose }: SheetProp
         );
     }
     if (view === "rename") {
+        const over = () => {
+            editTitle(session.id, null);
+            onClose();
+        };
         return (
             <Sheet
                 title="Rename"
@@ -159,9 +169,9 @@ function TidyOpen({ session, about, busy: asking, taskRows, onClose }: SheetProp
                 view={view}
                 problem={problem}
                 local={true}
-                onClose={onClose}
+                onClose={over}
             >
-                <NewTitle session={session} busy={busy} run={run} onDone={onClose} />
+                <NewTitle session={session} busy={busy} run={run} onDone={over} />
             </Sheet>
         );
     }
@@ -362,11 +372,17 @@ export function SnoozeUntil({ session, busy, run, onDone }: AskedProps) {
     );
 }
 
-/** Another title. The field has the keyboard from the start, since it was asked for to type in. */
+/**
+ * Another title. The field has the keyboard from the start, since it was asked for to type in. What
+ * is typed is in the store from the first change on (`titleDrafts`), where it counts as unsent.
+ */
 export function NewTitle({ session, busy, run, onDone }: AskedProps) {
     const words = useWords();
     const off = useHostOff();
-    const [typed, setTyped] = useState(session.title);
+    const editTitle = useStore((state) => state.editTitle);
+    const draft = useStore((state) => state.titleDrafts[session.id]);
+    const [opened] = useState(draft?.was ?? session.title);
+    const { typed, was } = draft ?? { typed: opened, was: opened };
     const wanted = titleTyped(typed);
     const save = (event: FormEvent) => {
         event.preventDefault();
@@ -378,7 +394,7 @@ export function NewTitle({ session, busy, run, onDone }: AskedProps) {
             return;
         }
         void run(async () => {
-            await api.sessionRename(session.id, wanted);
+            await saveTitle(api, session.id, wanted);
             onDone();
         });
     };
@@ -396,7 +412,7 @@ export function NewTitle({ session, busy, run, onDone }: AskedProps) {
                     // biome-ignore lint/a11y/noAutofocus: the user just asked to type here
                     autoFocus
                     onFocus={(event) => event.currentTarget.select()}
-                    onChange={(event) => setTyped(event.target.value)}
+                    onChange={(event) => editTitle(session.id, titleDraft(event.target.value, was))}
                 />
             </label>
             <NeedsHost>

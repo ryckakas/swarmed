@@ -195,6 +195,7 @@ import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
 import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
+import { type TitleDraft, titleDraft } from "./titles";
 import {
     applySessionEvent,
     findSession,
@@ -1096,7 +1097,15 @@ interface State {
     /** The part of Storage and activity on screen, or shown last. */
     usageTab: UsageTab;
     showUsageTab(tab: UsageTab): void;
-    /** Gives a session a new title. The tree follows when the app confirms it. */
+    /**
+     * The titles being typed and not saved, by session, from the first change on: a field that
+     * was only opened holds nothing. In memory only, and forgotten with the session, as its draft
+     * is.
+     */
+    titleDrafts: Record<number, TitleDraft>;
+    /** Keeps what the title's field of session `sessionId` holds; `null` once it is over. */
+    editTitle(sessionId: number, draft: TitleDraft | null): void;
+    /** Gives a session a new title, as `saveTitle` does, and says what went wrong. */
     rename(api: Api, sessionId: number, title: string): Promise<void>;
     /** The repository or task the user asked to remove, until they confirm or think again. */
     removing: RemoveTarget | null;
@@ -1848,6 +1857,24 @@ async function reporting(action: () => Promise<void>) {
     }
 }
 
+/**
+ * Gives session `sessionId` the title `title`; the tree follows when the app confirms it. One that
+ * could not be saved is there to be saved again, as its field may be gone by then: not over what
+ * was typed since, nor for a session that went meanwhile. Throws what went wrong.
+ */
+export async function saveTitle(api: Api, sessionId: number, title: string): Promise<void> {
+    try {
+        await api.sessionRename(sessionId, title);
+    } catch (error) {
+        const { projects, titleDrafts, editTitle } = useStore.getState();
+        const session = findSession(projects, sessionId);
+        if (session && titleDrafts[sessionId] === undefined) {
+            editTitle(sessionId, titleDraft(title, session.title));
+        }
+        throw error;
+    }
+}
+
 /** `record` without the entries of `ids`; the same object if it had none of them. */
 function without<K extends string | number, T>(record: Record<K, T>, ids: K[]): Record<K, T> {
     if (!ids.some((id) => id in record)) {
@@ -1897,6 +1924,7 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         halfAnswers: without(state.halfAnswers, sessionIds),
         lostAnswers: without(state.lostAnswers, sessionIds),
         queueEdits: without(state.queueEdits, sessionIds),
+        titleDrafts: without(state.titleDrafts, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
     };
@@ -3579,10 +3607,10 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ settingsOpen: open, settingsTab: tab ?? state.settingsTab })),
     usageTab: "warnings",
     showUsageTab: (usageTab) => set({ usageTab }),
-    rename: (api, sessionId, title) =>
-        reporting(async () => {
-            await api.sessionRename(sessionId, title);
-        }),
+    titleDrafts: {},
+    editTitle: (sessionId, draft) =>
+        set((state) => ({ titleDrafts: withEntry(state.titleDrafts, sessionId, draft) })),
+    rename: (api, sessionId, title) => reporting(() => saveTitle(api, sessionId, title)),
     removing: null,
     // A member task goes only with its group task, which is asked about wherever the asking
     // starts: its row, its setup's card or a comparison.

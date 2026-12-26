@@ -1592,6 +1592,72 @@ describe("split view", () => {
     });
 });
 
+describe("a title being typed", () => {
+    const store = () => useStore.getState();
+    const typing = { typed: "Fix the login", was: "Fix it" };
+    /** The sample's API, whose rename is answered by `answer`. */
+    const renaming = (answer: () => Promise<Session>): Api => ({
+        ...createMockApi(),
+        sessionRename: answer,
+    });
+    beforeEach(async () => {
+        useStore.setState({ titleDrafts: {}, problem: null });
+        await store().refresh(createMockApi());
+    });
+
+    it("is kept until it is over, and goes with its session, however that goes", async () => {
+        store().editTitle(3, typing);
+        store().editTitle(4, typing);
+        expect(store().titleDrafts).toEqual({ 3: typing, 4: typing });
+        store().editTitle(3, null);
+        expect(store().titleDrafts).toEqual({ 4: typing });
+        // Read again, it stays; closed here, or gone from the tree meanwhile, it does not.
+        await store().refresh(createMockApi());
+        expect(store().titleDrafts).toEqual({ 4: typing });
+        await store().close(createMockApi(), 4, false);
+        expect(store().titleDrafts).toEqual({});
+        store().editTitle(3, typing);
+        await store().refresh({ ...createMockApi(), overview: async () => [] });
+        expect(store().titleDrafts).toEqual({});
+    });
+
+    it("comes back where it could not be saved, with what went wrong said", async () => {
+        const was = findSession(store().projects, 3)?.title;
+        const api = renaming(() => Promise.reject(new Error("no answer")));
+        await store().rename(api, 3, "Fix the login");
+        expect(store().titleDrafts).toEqual({ 3: { typed: "Fix the login", was } });
+        expect(store().problem).toContain("no answer");
+        // Saved, nothing is left of it.
+        store().editTitle(3, null);
+        await store().rename(
+            renaming(async () => ({}) as Session),
+            3,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({});
+    });
+
+    it("takes the place of nothing typed since, and never waits for a session that went", async () => {
+        const later = { typed: "Something else", was: "Fix it" };
+        await store().rename(
+            renaming(() => {
+                store().editTitle(3, later);
+                return Promise.reject(new Error("no answer"));
+            }),
+            3,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({ 3: later });
+        useStore.setState({ titleDrafts: {} });
+        await store().rename(
+            renaming(() => Promise.reject(new Error("no such session"))),
+            9999,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({});
+    });
+});
+
 describe("one session at a time, as on the phone screens", () => {
     const view = () => {
         const { panes, selectedSessionId } = useStore.getState();
