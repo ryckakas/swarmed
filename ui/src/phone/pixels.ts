@@ -6,7 +6,11 @@
 // is opened at a time, and everything is let go of at once, rather than whenever the browser comes to
 // tidy up. It is read through an `<img>`, which says how large it is before it is opened: that
 // `createImageBitmap` has to be told, to open one smaller. The page's policy lets an `<img>` load
-// `data:` addresses alone, never `blob:` ones. The canvas is kept in memory, as it is read back.
+// `data:` addresses alone, never `blob:` ones.
+//
+// The canvas is kept in memory (`willReadFrequently`), though a photo is then opened whole: Chrome
+// opens one at a smaller scale only for a canvas on the graphics card, which takes about half for 50
+// megapixels but more for the usual 12, and which can be lost while the phone's camera is in front.
 
 import type { Size } from "../drawing";
 import { type OtherFormat, otherFormatOf, toBase64 } from "../images";
