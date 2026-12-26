@@ -128,12 +128,13 @@ phone/check-apk.sh phone/android/app/build/outputs/apk/debug/app-debug.apk
 
 It fails, and names the library, if the APK is not for exactly the two kinds of processor, if the
 Rust part is missing for one of them, or if a library does not load where memory is in pages of
-16 KB, as on newer phones.
+16 KB, as on newer phones. CI runs it on the APKs it builds, and `pnpm phone:install` before it
+signs one.
 
-**The real app** is built, signed with the maintainer's key and installed by one command, over the
-one that is there, which keeps its pairings. It runs on a Mac, and says what is missing before it
-builds. [RELEASING.md](../../RELEASING.md#the-phone-apps-signing-key) says how the key is made and
-kept, and what to answer when macOS asks for its password.
+**The real app** is built, checked as above, signed with the maintainer's key and installed by one
+command, over the one that is there, which keeps its pairings. It runs on a Mac, and says what is
+missing before it builds. [RELEASING.md](../../RELEASING.md#the-phone-apps-signing-key) says how the
+key is made and kept, and what to answer when macOS asks for its password.
 
 ```sh
 pnpm phone:install              # on the phone, if it is the only device connected

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Builds the real phone app from what is checked out, signs it with the maintainer's key and
-# installs it over adb, by cable or Wi-Fi, over the one that is there, which keeps its pairings.
+# Builds the real phone app from what is checked out, checks the native libraries in it, signs it
+# with the maintainer's key and installs it over adb, by cable or Wi-Fi, over the one that is there,
+# which keeps its pairings.
 #
 #   phone/install.sh             # on the phone, if it is the only device connected
 #   phone/install.sh <serial>    # on this device, which may be an emulator
@@ -222,6 +223,10 @@ rm -f "${unsigned}"
 "${here}/gradle.sh" :app:assembleRelease
 [ -f "${unsigned}" ] ||
     fail "the build did not make ${unsigned}, so nothing is signed"
+# CI checks the APKs that it builds itself. This one goes to a real phone, which can be the first
+# device it meets with memory in pages of 16 KB.
+"${here}/check-apk.sh" "${unsigned}" ||
+    fail "the APK did not pass phone/check-apk.sh, so nothing is signed"
 
 [ "$(state_of "${serial}")" = device ] ||
     fail "${name} is not connected any more, so nothing is signed. Connect it and run this again."

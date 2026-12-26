@@ -132,7 +132,8 @@ plugin is a program that runs on every computer that builds the app, so this cov
   test is run once: one that passes only at the second try has found something.
 - **No build fails on a wrong native library**, so `phone/check-apk.sh` looks at those in both APKs
   ([what it checks](commands.md#the-phone-app)). It alone guards the pages of 16 KB: the emulator's
-  memory is in pages of 4 KB, so a library that newer phones refuse passes every test there.
+  memory is in pages of 4 KB, so a library that newer phones refuse passes every test there. No job
+  sees the real app, so `pnpm phone:install` runs the script too, before it signs.
 - **A language new to the repository** goes into CodeQL's list in `codeql.yml`, with the patterns
   that name its files; a language listed there keeps at least one file. One that CodeQL reads only
   while it is compiled, as Kotlin, also needs steps there that build it.
