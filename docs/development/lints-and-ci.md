@@ -124,6 +124,8 @@ plugin is a program that runs on every computer that builds the app, so this cov
   runs `--locked` and `pnpm install` `--frozen-lockfile`. Dependabot moves the actions, crates, npm
   packages, Rust and what the phone app is built with, as far as [Gradle](#gradle) says; tools,
   Node, pnpm, the JDK, and the emulator with its Android move by hand.
+- **A download in `ci.yml` is tried again,** with curl's `--retry 3 --retry-all-errors`, so that no
+  required check hangs on a single connection. Its SHA-256 is checked after that all the same.
 - **The job "Phone app"** runs on `main` always, and on a pull request only if it touches `phone/`
   or something else the app is made of. The job before it, `phone-changes` in `ci.yml`, has the
   list and decides. GitHub counts a skipped job as passed, so "Phone app" can be a required check.
