@@ -62,6 +62,7 @@ mod peer_tasks;
 mod peers;
 mod phone_app;
 mod phone_pairing;
+mod phone_settings;
 mod pick;
 mod pinned;
 mod project_secrets;

@@ -50,6 +50,14 @@ How the crates fit together with the core and the server is in
 - **A phone gets in by the user's yes alone.** `Core::phone_pairing_answer` is the one place that
   adds one. A front end calls it with a yes only after it showed the user the number and got their
   answer to it. What is typed or pressed before the number shows is no answer.
+- **A pairing ends with what showed its code.** A front end ends it as soon as the user closes, puts
+  away or quits that, and shows the code nowhere else: a window has it from the reply to its start,
+  and no event ever holds it (`phone_settings.rs`).
+- **What the command and Settings both say is in `phone_words.rs`,** once. Each adds only its own
+  next step: a terminal names a command, and a window what to press.
+- **The switch's list in Settings repeats facts of
+  [SECURITY.md](../../SECURITY.md#the-phone-app-not-released)**
+  (`ui/src/components/PhoneSettings.tsx`): whoever changes one changes the other.
 - **What is a shell or a screen of the Mac is never served to a phone,** whatever `remote_shell`
   says: terminals, Claude Code's screens, and the tasks' browsers and devices. `Caller::shells` in
   `crates/serve/src/caller.rs` is the one place that says so, and nothing else asks the setting for

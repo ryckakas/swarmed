@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use swarmed_core::TailscaleState;
+use swarmed_core::phone_words::way_in;
+use swarmed_core::{PhoneConnection, TailscaleState};
 use tempfile::TempDir;
 
 use super::*;
@@ -14,6 +15,14 @@ use crate::testing::core_on;
 
 /// How long the server is waited for: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
+
+// Words this shares with Settings, written out: a change of one there that would change what is
+// printed here has to be made here too.
+
+const CLOSED: &str = "The phone app is on. Its way in is closed until a phone is paired or a \
+                      pairing code waits.";
+
+const OPENING: &str = "The way in for the phone app is being opened: it connects to a relay.";
 
 #[test]
 fn each_kind_of_file_has_its_type() {
@@ -299,21 +308,21 @@ async fn a_second_ending_while_it_leaves_cuts_leaving_short() {
 fn how_phones_reach_this_mac_is_said_with_the_relay_or_why_there_is_none() {
     let relay = || "https://relay.example./".to_string();
     assert_eq!(
-        phones_way_in(&PhoneConnection::Relay { relay: relay() }),
+        way_in(&PhoneConnection::Relay { relay: relay() }),
         "Phones reach this Mac from any network, by the relay https://relay.example./"
     );
     let none = PhoneConnection::NoRelay {
         since: 1_000_000,
         why: "the relay could not be reached".to_string(),
     };
-    let said = phones_way_in(&none);
+    let said = way_in(&none);
     assert!(said.starts_with("No relay has answered since "), "{said}");
     assert!(
         said.ends_with(": the relay could not be reached. It is tried again by itself."),
         "{said}"
     );
     for soon in [PhoneConnection::Off, PhoneConnection::Connecting] {
-        assert_eq!(phones_way_in(&soon), PHONES_SOON);
+        assert_eq!(way_in(&soon), OPENING);
     }
 }
 
@@ -332,7 +341,7 @@ async fn how_the_phone_apps_way_in_stands_is_said_only_while_the_phone_app_is_on
     let relay = PhoneConnection::Relay {
         relay: "https://relay.example./".to_string(),
     };
-    let by_relay = phones_way_in(&relay);
+    let by_relay = way_in(&relay);
     let (stop, first) = tokio::sync::oneshot::channel::<()>();
     let told = Mutex::new(Vec::<String>::new());
     let tell = |line: &str| told.lock().expect("told").push(line.to_string());
@@ -347,12 +356,12 @@ async fn how_the_phone_apps_way_in_stands_is_said_only_while_the_phone_app_is_on
         set(|settings| settings.remote_access = true);
         told_at(&told, &by_relay).await;
         stands(PhoneConnection::Off);
-        told_at(&told, NO_PHONE).await;
+        told_at(&told, CLOSED).await;
         set(|settings| settings.remote_phone = false);
         stands(relay.clone());
         tokio::time::sleep(LOOK_EVERY + Duration::from_millis(500)).await;
         stop.send(()).expect("stops");
     };
     tokio::join!(told_until(&core, once(Some(first)), &tell), checking);
-    assert_eq!(*told.lock().expect("told"), [OFF, &by_relay, NO_PHONE]);
+    assert_eq!(*told.lock().expect("told"), [OFF, &by_relay, CLOSED]);
 }

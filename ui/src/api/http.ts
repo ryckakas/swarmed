@@ -191,6 +191,7 @@ export const AWAY = {
     onNoticeOpened: nothingHeard,
     onLinkWaiting: nothingHeard,
     onDictation: nothingHeard,
+    onPhonePairing: nothingHeard,
     onMenu: nothingHeard,
     onSessionWindowClosed: nothingHeard,
     onWindowCloseAsked: nothingHeard,

@@ -48,13 +48,12 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    Core, PhoneConnection, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices,
-    follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
+    Core, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices, follow_others,
+    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
 };
 use swarmed_serve::{Assets, LOOK_EVERY, follow_remote};
 use tokio::time::MissedTickBehavior;
 
-use crate::phone_pairing::no_way_in;
 use crate::{aside, pairing, say};
 
 // The window's files, as `build.rs` found them in `ui/dist`: `static FILES`, sorted by path.
@@ -94,13 +93,6 @@ const SHELL_KEPT: &str = "Terminals, Claude Code's screens, the tasks' browsers 
 /// Said while the setting is on and this Swarmed keeps house, but the server could not listen.
 const NOT_SERVED: &str = "Remote access is on, but nothing is served: listening is tried again \
                           every few seconds.";
-
-/// Said while the phone app is on and its way in is closed, since nobody needs it.
-const NO_PHONE: &str = "The phone app is on. Its way in is closed until a phone is paired or a \
-                        pairing code waits.";
-
-/// Said while the way in for phones is being opened.
-const PHONES_SOON: &str = "The way in for the phone app is being opened: it connects to a relay.";
 
 /// Said once it is told to end, as it leaves.
 const LEAVING: &str = "Ending: stopping what this Swarmed runs. A second Ctrl-C ends it at once.";
@@ -284,23 +276,7 @@ fn phones(core: &Core, status: &RemoteStatus) -> Option<String> {
     if !on || !status.on || status.elsewhere {
         return None;
     }
-    let stands = core.phone_connection();
-    // Off, it may also be about to open.
-    let closed =
-        stands == PhoneConnection::Off && matches!(core.phone_endpoint_wanted(), Ok(false));
-    Some(if closed {
-        NO_PHONE.to_string()
-    } else {
-        phones_way_in(&stands)
-    })
-}
-
-/// How the way in for phones stands, while it is wanted.
-fn phones_way_in(stands: &PhoneConnection) -> String {
-    if let PhoneConnection::Relay { relay } = stands {
-        return format!("Phones reach this Mac from any network, by the relay {relay}");
-    }
-    no_way_in(stands).unwrap_or_else(|| PHONES_SOON.to_string())
+    Some(core.phone_way_in_said())
 }
 
 /// Whether terminals and the tasks' browsers are served too, and how to change that.

@@ -111,6 +111,8 @@ export interface PaletteInput {
     text: string;
     words: Words;
     style: Style | undefined;
+    /** Whether anything may show the phone app (`PhoneStatus.shown`). */
+    phoneApp: boolean;
     projects: Project[];
     /** The time snoozes are looked at, in milliseconds, as the sidebar's (`snoozeNow`). */
     now: number;
@@ -553,7 +555,7 @@ function settingsEntries(input: PaletteInput, typed: boolean): PaletteEntry[] {
     if (!typed) {
         return tabs;
     }
-    const entries = settingsIndex(words, style)
+    const entries = settingsIndex(words, style, input.phoneApp)
         .filter((entry) => entry.label !== tabLabel(entry.tab, words))
         .map((entry) =>
             row(

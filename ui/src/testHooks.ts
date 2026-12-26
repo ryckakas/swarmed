@@ -4,14 +4,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 // For tests alone, of what a part does over time. They have no page, and drawn to text a part keeps
 // nothing from one drawing to the next and runs no effect. With `hooks` in the place of React's own
 // (`vi.mock("react")`) it does both. What it keeps goes by the order it is asked for in, so the same
-// parts are to be drawn each time.
+// parts are to be drawn each time, but for the last ones: those can go, and start anew if they come
+// again.
 
 interface Effect {
     on: DependencyList | undefined;
     ends: ReturnType<EffectCallback>;
 }
 
-let slots: unknown[] = [];
+const slots: unknown[] = [];
 let next = 0;
 let due: (() => void)[] = [];
 
@@ -56,6 +57,7 @@ export function drawnAgain(node: ReactNode): string {
     next = 0;
     due = [];
     const html = renderToStaticMarkup(node);
+    ended(slots.splice(next));
     for (const run of due) {
         run();
     }
@@ -64,9 +66,12 @@ export function drawnAgain(node: ReactNode): string {
 
 /** Takes what was drawn off the screen: its effects end, and what is drawn next starts anew. */
 export function forgotten() {
-    const ended = slots;
-    slots = [];
-    for (const one of ended) {
+    ended(slots.splice(0));
+}
+
+/** Ends the effects among what was kept in `gone`. */
+function ended(gone: unknown[]) {
+    for (const one of gone) {
         if (typeof one === "object" && one !== null && "ends" in one) {
             (one as Effect).ends?.();
         }

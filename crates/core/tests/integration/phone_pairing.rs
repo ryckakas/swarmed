@@ -753,6 +753,30 @@ fn a_pairing_nobody_looks_at_is_over_soon_while_no_relay_answers() {
     assert!(!host.wanted());
 }
 
+/// The five minutes of its code never begin there, so that nothing else would end it.
+#[test]
+fn a_pairing_nobody_looks_at_is_over_soon_while_a_switch_is_off() {
+    for (access, phone, why) in [
+        (false, true, PhoneUnserved::RemoteAccessOff),
+        (true, false, PhoneUnserved::PhoneAppOff),
+    ] {
+        let host = host();
+        set(&host.core, access, phone);
+        let pairing = host.core.phone_pairing_start().expect("starts");
+        // Looked at, it lasts, for longer than its code would.
+        for _ in 0..13 {
+            host.pass(LEASE - 5);
+            assert_eq!(host.look(&pairing), Stage::NotServed(why));
+        }
+        host.pass(LEASE);
+        assert_eq!(host.look(&pairing), Stage::Ended, "{why:?}");
+        // The switch comes too late for it.
+        set(&host.core, true, true);
+        assert_eq!(host.look(&pairing), Stage::Ended, "{why:?}");
+        assert!(!host.wanted(), "{why:?}");
+    }
+}
+
 /// Brings a pairing to where it waits for something.
 type Waiting = fn(&Host) -> PhonePairing;
 

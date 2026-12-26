@@ -2,6 +2,7 @@ import { typedCode } from "../remoteAccess";
 import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
 import { AWAY, CallsUnderWay } from "./http";
 import type { MockLink } from "./mockLink";
+import { MockPhone, phoneApi, phoneAsked, samplePhones } from "./mockPhone";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
@@ -11,7 +12,8 @@ import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } f
 // `?remote=shell`, it is paired with a Mac that serves terminals and the task's browser too
 // (`remote_shell`), so they are live there. `update ui`, sent in a session there, has the Mac
 // serve a newer UI a moment after the turn ends, as an update of Swarmed does (`MockUi`). How such
-// a window loses its link to the Mac is `mockLink.ts`'s.
+// a window loses its link to the Mac is `mockLink.ts`'s. With `?phone=` there is a phone app too,
+// as `mockPhone.ts` says: without it, nothing of one.
 
 /** The port the sample listens on: the core's default for `remote_port`. */
 export const SAMPLE_REMOTE_PORT = 24_287;
@@ -164,11 +166,16 @@ export function shellAsked(search: string): boolean {
 /** The sample's paired devices and the code it hands out, shared by Settings and `?remote`. */
 export class MockPairing {
     devices: PairedDevice[];
-    private nextId = 3;
+    private nextId = 5;
     /** Tells what belongs to no session, as the core does on session 0. */
     private readonly announce: (event: AgentEvent) => void;
 
-    constructor(now: number, announce: (event: AgentEvent) => void = () => undefined) {
+    /** `search` is the page's address, whose `?phone=` says which phones are paired too. */
+    constructor(
+        now: number,
+        announce: (event: AgentEvent) => void = () => undefined,
+        readonly search = "",
+    ) {
         this.announce = announce;
         const seconds = Math.floor(now / 1000);
         // Oldest first, as the core lists them.
@@ -176,10 +183,18 @@ export class MockPairing {
             {
                 id: 1,
                 name: "iPad",
+                kind: "browser",
                 paired_at: seconds - 20 * 86_400,
                 last_seen_at: seconds - 6 * 86_400,
             },
-            { id: 2, name: "iPhone", paired_at: seconds - 3 * 86_400, last_seen_at: seconds - 120 },
+            {
+                id: 2,
+                name: "iPhone",
+                kind: "browser",
+                paired_at: seconds - 3 * 86_400,
+                last_seen_at: seconds - 120,
+            },
+            ...samplePhones(phoneAsked(search), seconds),
         ];
     }
 
@@ -198,16 +213,26 @@ export class MockPairing {
             throw `Give this device a name of at most ${NAME_LONGEST} characters, to know it by in Settings.`;
         }
         const seconds = Math.floor(now / 1000);
-        const device = {
-            id: this.nextId,
+        return this.add({
             name: name.trim(),
+            kind: "browser",
             paired_at: seconds,
             last_seen_at: seconds,
-        };
+        });
+    }
+
+    /** Puts a device on the list, under an id none has had, and tells of it. */
+    add(paired: Omit<PairedDevice, "id">): PairedDevice {
+        const device = { id: this.nextId, ...paired };
         this.nextId += 1;
         this.devices = [...this.devices, device];
         this.announce({ type: "config_changed", kind: "paired_devices" });
         return device;
+    }
+
+    /** Tells that how remote access or the phone app's way in stands changed. */
+    standsAnew() {
+        this.announce({ type: "config_changed", kind: "remote_access" });
     }
 
     /**
@@ -219,7 +244,7 @@ export class MockPairing {
             before.remote_access !== after.remote_access ||
             before.remote_port !== after.remote_port
         ) {
-            this.announce({ type: "config_changed", kind: "remote_access" });
+            this.standsAnew();
         }
     }
 
@@ -261,17 +286,27 @@ export class MockUi {
     }
 }
 
-/** Remote access's commands on the sample: where it listens, a code, and the devices. */
-export function pairingApi(
-    pairing: MockPairing,
-    settings: () => Settings,
-): Pick<Api, "remoteStatus" | "pairingStart" | "pairingDevices" | "pairingRevoke"> {
+/**
+ * Remote access's commands on the sample: where it listens, a code, and the devices; and the phone
+ * app's.
+ */
+export function pairingApi(pairing: MockPairing, settings: () => Settings) {
+    const now = Date.now();
+    const pair = (name: string) => {
+        const seconds = Math.floor(Date.now() / 1000);
+        const seen = { paired_at: seconds, last_seen_at: seconds };
+        pairing.add({ name, kind: "phone_app", ...seen, connected: "direct" });
+    };
+    const devices = () => pairing.devices;
+    const host = { settings, devices, pair, changed: () => pairing.standsAnew() };
+    const phone = new MockPhone(phoneAsked(pairing.search), host, now);
     return {
         remoteStatus: async () => sampleStatus(settings()),
         pairingStart: async () => sampleCode(Date.now()),
-        pairingDevices: async () => structuredClone(pairing.devices),
-        pairingRevoke: async (id) => pairing.revoke(id),
-    };
+        pairingDevices: async () => structuredClone(phone.seen(pairing.devices)),
+        pairingRevoke: async (id: number) => phone.seen(pairing.revoke(id)),
+        ...phoneApi(phone, sampleQr),
+    } satisfies Partial<Api>;
 }
 
 /** How remote access stands in the sample: on loopback and the tailnet while it is on. */

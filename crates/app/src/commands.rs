@@ -30,14 +30,14 @@ use swarmed_core::{
     IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, LinkOpened, McpServerInput,
     McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
     MouseInput, NewSchedule, NewWatch, Older, OutsideSessions, PairedDevice, PairingStart,
-    PickedElement, Project, ProjectOverview, Published, Pull, PullDraft, PullFixes, PullListKind,
-    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus, RemoveOptions, ReviewList,
-    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Running,
-    Schedule, SearchHit, Session, SessionHistory, Settings, SetupLog, SiblingLink, SideAnswer,
-    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Start, Stylesheet, Task,
-    TaskChoice, TaskFile, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened,
-    Tracker, TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    PhonePairing, PhoneStatus, PickedElement, Project, ProjectOverview, Published, Pull, PullDraft,
+    PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoteStatus,
+    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
+    RewindDone, Role, Running, Schedule, SearchHit, Session, SessionHistory, Settings, SetupLog,
+    SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot,
+    Start, Stylesheet, Task, TaskChoice, TaskFile, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Tracker, TrackerSignIn, Turn, TurnChanges, TurnStats,
+    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -2972,4 +2972,58 @@ pub(crate) fn pairing_devices(core: CoreState<'_>) -> Command<Vec<PairedDevice>>
 pub(crate) fn pairing_revoke(core: CoreState<'_>, id: i64) -> Command<Vec<PairedDevice>> {
     core.pairing_revoke(id)?;
     Ok(core.paired_devices()?)
+}
+
+/// The event how a pairing of the phone app goes is told as, to the window that started it.
+pub(crate) const PHONE_PAIRING: &str = "phone-pairing";
+
+/// Whether Settings shows the phone app, how phones reach this Mac, and that in words. Off the main
+/// thread: it reads the settings and the store.
+#[tauri::command(async)]
+pub(crate) fn phone_status(core: CoreState<'_>) -> PhoneStatus {
+    core.phone_status()
+}
+
+/// A new code that pairs the phone app, for the window that asks: the code is in this reply alone,
+/// and how the pairing goes is told to that window alone, as `phone-pairing` events without it. The
+/// first may come before the reply. Off the main thread: it writes the store and asks the system
+/// for the computer's name.
+#[tauri::command(async)]
+pub(crate) fn phone_pairing_start<R: Runtime>(
+    core: CoreState<'_>,
+    window: WebviewWindow<R>,
+) -> Command<PhonePairing> {
+    let label = window.label();
+    let target = EventTarget::webview_window(label);
+    let app = window.app_handle().clone();
+    // A window that went hears nothing: its pairing is ended as it goes (`windows.rs`), or below if
+    // it went before there was one.
+    let sink = move |seen: swarmed_core::PhonePairingSeen| {
+        app.emit_to(target.clone(), PHONE_PAIRING, seen).ok();
+    };
+    let is_away = || windows::is_away(&window);
+    Ok(core.phone_pairing_open(label, Box::new(sink), is_away)?)
+}
+
+/// The user's answer to the phone that asks in pairing `id`, which the window that asks has open.
+/// Null once it counted, or else why not. Off the main thread: it writes the store.
+#[tauri::command(async)]
+pub(crate) fn phone_pairing_answer<R: Runtime>(
+    core: CoreState<'_>,
+    window: WebviewWindow<R>,
+    id: i64,
+    yes: bool,
+) -> Command<Option<String>> {
+    Ok(core.phone_pairing_answer_from(window.label(), id, yes)?)
+}
+
+/// Ends the pairing the window that asks has open, if it is `id`, or whichever it is for null: its
+/// code is void. A window never ends another's. Off the main thread: it writes the store.
+#[tauri::command(async)]
+pub(crate) fn phone_pairing_end<R: Runtime>(
+    core: CoreState<'_>,
+    window: WebviewWindow<R>,
+    id: Option<i64>,
+) -> Command<()> {
+    Ok(core.phone_pairing_close(window.label(), id)?)
 }
