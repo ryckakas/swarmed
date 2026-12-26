@@ -21,7 +21,7 @@ export interface Pairing {
     heard: PhonePairingEvent | null;
     early: PhonePairingEvent[];
     answer: Answer;
-    /** Why the last answer did not count, until the next one or a new pairing. */
+    /** Why the last answer did not count, until the next one, a new pairing or an end by itself. */
     refused: string | null;
     /** Why there is no pairing at all, in words. */
     failed: string | null;
@@ -45,6 +45,9 @@ export function begun(pairing: Pairing, start: PhonePairingStart): Pairing {
     return pairing.early.reduce(heardOf, now);
 }
 
+/** What the app says of an answer that the pairing's end was ahead of (`phone_words.rs`). */
+const TOO_LATE = "came too late";
+
 /** `pairing` once `event` was heard: one of another pairing, such as the one before, is nothing. */
 export function heardOf(pairing: Pairing, event: PhonePairingEvent): Pairing {
     if (pairing.id === null) {
@@ -57,11 +60,16 @@ export function heardOf(pairing: Pairing, event: PhonePairingEvent): Pairing {
     const usable = stage === "connecting" || stage === "no_way_in" || stage === "waits";
     // Heard again while the answer is on its way, a question is still the one that was answered.
     const same = stage === "asks" && pairing.answer === "sent";
+    const ended = stage === "paired" || stage === "over";
+    const { refused } = pairing;
     return {
         ...pairing,
         heard: event,
         code: usable ? pairing.code : null,
         answer: same ? "sent" : "none",
+        // Nobody is asked again once it has ended. Told before the end, only that it came too late
+        // is about that end.
+        refused: ended && !refused?.includes(TOO_LATE) ? null : refused,
     };
 }
 

@@ -18928,6 +18928,13 @@ span.device-badge:hover {
     animation: request-settles 600ms ease-in;
 }
 
+/* Off while an answer is on its way, but not disabled: the one pressed keeps the keyboard. */
+.phone-pairing-answers .button[aria-disabled="true"] {
+    border-color: var(--line);
+    color: var(--faint);
+    cursor: default;
+}
+
 /* Why an answer did not count, beside the two: as many lines as the longest reason takes. */
 .dialog .phone-pairing-refused {
     flex: none;

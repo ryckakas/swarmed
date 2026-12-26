@@ -23,8 +23,8 @@ export function PhoneSwitch({ settings }: { settings: Settings }) {
             label={PHONE_LABELS.app}
             said="Lets Swarmed's own app on your phone reach this Mac from any network, without Tailscale, once paired with a code from here and while remote access is on."
             changes={[
-                "While a phone is paired or being paired, this Mac connects out to public relays on the internet. They are run by n0, who make iroh, which this is built on. A relay cannot read what it passes on, but sees IP addresses, and when and how much is sent. Where the network allows it, the phone and this Mac also connect directly.",
-                "Meanwhile it listens on a UDP port on every network interface, the local network's among them. Only a phone you paired gets in.",
+                "While a phone is paired or being paired, and for two minutes after a pairing has ended, this Mac connects out to public relays on the internet. They are run by n0, who make iroh, which this is built on. A relay cannot read what it passes on, but sees IP addresses, and when and how much is sent. Where the network allows it, the phone and this Mac also connect directly.",
+                "Meanwhile it listens on two UDP ports, one for IPv4 and one for IPv6, on every network interface, the local network's among them. Only a phone you paired gets in.",
                 "A paired phone reads and searches every conversation, sends messages, starts tasks, answers what agents ask and changes how much they may do without asking.",
                 "It never gets a shell itself, but can have an agent run commands on this Mac, as you: treat a paired phone as you would this Mac's unlocked screen.",
                 "Turning it off cuts every phone off and revokes none: they stay paired.",

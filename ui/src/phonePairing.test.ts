@@ -122,13 +122,24 @@ describe("the user's answer", () => {
     });
 
     it("says that it came too late, whether the end is heard before the reason or after", () => {
+        const LATE = "Your yes came too late: no phone used the code in time.";
         const sent = answering(having(ASKS));
         for (const end of [OVER, PAIRED]) {
-            const before = answered(heardOf(sent, end), "too late");
-            const behind = heardOf(answered(sent, "too late"), end);
-            expect(before.refused).toBe("too late");
-            expect(behind.refused).toBe("too late");
+            const before = answered(heardOf(sent, end), LATE);
+            const behind = heardOf(answered(sent, LATE), end);
+            expect(before.refused).toBe(LATE);
+            expect(behind.refused).toBe(LATE);
             expect(shownOf(before)).toEqual(shownOf(behind));
+        }
+    });
+
+    it("drops a reason that it is asked again once the pairing ends, and not before", () => {
+        const asked = answered(answering(having(ASKS)), "It did not count. You are asked again.");
+        for (const event of [NO_WAY_IN, ASKS]) {
+            expect(heardOf(asked, event).refused, event.stage).toBe(asked.refused);
+        }
+        for (const end of [OVER, PAIRED]) {
+            expect(heardOf(asked, end).refused, end.stage).toBeNull();
         }
     });
 

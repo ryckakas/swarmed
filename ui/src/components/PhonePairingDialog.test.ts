@@ -62,9 +62,63 @@ let hear: (event: PhonePairingEvent) => void;
 let now = 0;
 const settled = () => new Promise((done) => setTimeout(done, 0));
 
+/** What has the keyboard, by what the button says. */
+let focused: string | null = null;
+let closed = false;
+
+/** Takes the dialog off the screen, as its Close, its × and Esc do. */
+function close() {
+    closed = true;
+    forgotten();
+}
+
 function drawn(): string {
     parts.drawn = [];
-    return drawnAgain(createElement(PhonePairingDialog, { onClose: () => undefined }));
+    return drawnAgain(createElement(PhonePairingDialog, { onClose: close }));
+}
+
+const isButton = (said: unknown) => (part: Part) =>
+    part.tag === "button" && part.does.children === said;
+
+/** The dialog's Close, which the page can give the keyboard. */
+const wayOut = {
+    focus: () => {
+        focused = "Close";
+    },
+};
+
+/**
+ * As much of a page as the keyboard needs: what has it, which is told by the words of a button, and
+ * Close beside what the dialog draws of its own.
+ */
+function onPage() {
+    const dialog = {
+        open: true,
+        contains: (said: unknown) => said === "Close" || parts.drawn.some(isButton(said)),
+        querySelector: (selector: string) => (selector.startsWith(".dialog-foot") ? wayOut : null),
+    };
+    const body = parts.drawn.find(({ does }) => does.className === "phone-pairing");
+    (body?.does.ref as { current: unknown }).current = { closest: () => dialog };
+    focused = "Close";
+}
+
+/** A press of Enter on what has the keyboard, or one more of a key that is `held`. */
+function enter(held = false) {
+    let stopped = false;
+    const preventDefault = () => {
+        stopped = true;
+    };
+    const target = focused === "Close" ? wayOut : null;
+    const event = { key: "Enter", repeat: held, timeStamp: now, preventDefault, target };
+    act(({ does }) => does.title === "Pair the phone app", "onKeyDown", event);
+    if (stopped || focused === null) {
+        return;
+    }
+    if (focused === "Close") {
+        close();
+    } else {
+        press(focused);
+    }
 }
 
 /** The dialog once `events` were told, one after another, each drawn. */
@@ -81,9 +135,9 @@ function told(...events: PhonePairingEvent[]): string {
 const buttons = () =>
     parts.drawn
         .filter(({ tag }) => tag === "button")
-        .map(({ does }) => [does.children, does.disabled !== true]);
+        .map(({ does }) => [does.children, does["aria-disabled"] !== true]);
 
-/** Presses the button that says `said`, as the browser would: only what nothing stops, and is on. */
+/** Presses the button that says `said`, as the browser would: unless something stops it. */
 function press(said: string) {
     const event = {
         timeStamp: now,
@@ -94,9 +148,8 @@ function press(said: string) {
         },
     };
     act(({ does }) => does.className === "request-safe", "onClickCapture", event);
-    const isButton = ({ tag, does }: Part) => tag === "button" && does.children === said;
-    if (!event.stopped && parts.drawn.find(isButton)?.does.disabled !== true) {
-        act(isButton, "onClick", event);
+    if (!event.stopped) {
+        act(isButton(said), "onClick", event);
     }
 }
 
@@ -111,10 +164,14 @@ function act(is: (part: Part) => boolean, on: string, event: unknown) {
 
 beforeEach(async () => {
     now = 5000;
+    closed = false;
     vi.spyOn(performance, "now").mockImplementation(() => now);
     vi.stubGlobal("document", {
         addEventListener: () => undefined,
         removeEventListener: () => undefined,
+        get activeElement() {
+            return focused;
+        },
     });
     vi.spyOn(api, "onPhonePairing").mockImplementation(async (listener) => {
         hear = listener;
@@ -236,6 +293,9 @@ describe("the dialog that pairs the phone app", () => {
             ["Refuse", false],
             ["Pair", false],
         ]);
+        press("Pair");
+        press("Refuse");
+        expect(api.phonePairingAnswer).toHaveBeenCalledTimes(1);
         await settled();
         expect(drawn()).toContain('role="alert">Pressed too early.<');
         expect(buttons()).toEqual([
@@ -258,5 +318,121 @@ describe("the dialog that pairs the phone app", () => {
         const before = told(WAITS);
         expect(told({ ...ASKS, id: 6 })).toBe(before);
         expect(buttons()).toEqual([]);
+    });
+});
+
+describe("an answer given by the keyboard", () => {
+    /** Goes to Pair by the keyboard once a phone asks and its first moment is over. */
+    const onPair = () => {
+        onPage();
+        told(ASKS);
+        now += SAFE_AFTER_MS;
+        focused = "Pair";
+    };
+    const answers = () => vi.mocked(api.phonePairingAnswer).mock.calls;
+
+    describe.each([
+        ["pressed twice", 1, false],
+        ["held", 40, true],
+    ])("with Enter %s", (_, more, held) => {
+        /** The presses after the first, 30 ms apart, with the dialog drawn after each. */
+        const goesOn = () => {
+            for (let press = 0; press < more; press += 1) {
+                now += 30;
+                enter(held);
+                expect(closed).toBe(false);
+                drawn();
+            }
+        };
+
+        it("says what came of it while the app takes its time", async () => {
+            let answer: (why: string | null) => void = () => undefined;
+            vi.mocked(api.phonePairingAnswer).mockReturnValue(
+                new Promise((done) => {
+                    answer = done;
+                }),
+            );
+            onPair();
+            enter();
+            drawn();
+            // The one pressed keeps the keyboard, and takes no more presses.
+            goesOn();
+            expect(focused).toBe("Pair");
+            hear(PAIRED);
+            answer(null);
+            await settled();
+            expect(drawn()).toContain("Paired it.");
+            expect(focused).toBe("Close");
+            goesOn();
+            expect(answers()).toEqual([[7, true]]);
+            expect(api.phonePairingEnd).not.toHaveBeenCalled();
+        });
+
+        it.each([PAIRED, OVER])("says it when it is there at once: $stage", (end) => {
+            onPair();
+            enter();
+            const html = told(end);
+            expect(html).toContain(end.said);
+            expect(focused).toBe("Close");
+            goesOn();
+            expect(answers()).toEqual([[7, true]]);
+            expect(api.phonePairingEnd).not.toHaveBeenCalled();
+        });
+
+        it("does not answer again when the app asks again at once", async () => {
+            vi.mocked(api.phonePairingAnswer).mockResolvedValue("You are asked again.");
+            onPair();
+            enter();
+            drawn();
+            await settled();
+            expect(drawn()).toContain("You are asked again.");
+            expect(focused).toBe("Pair");
+            goesOn();
+            expect(answers()).toEqual([[7, true]]);
+        });
+    });
+
+    it("is not given by Enter alone, which closes the dialog and ends the pairing", () => {
+        onPage();
+        told(SCANNED, ASKS);
+        now += SAFE_AFTER_MS;
+        expect(focused).toBe("Close");
+        enter();
+        expect(closed).toBe(true);
+        expect(answers()).toEqual([]);
+        expect(vi.mocked(api.phonePairingEnd).mock.calls).toEqual([[7]]);
+    });
+
+    it("counts right after the keyboard came back from outside: only Close waits then", () => {
+        onPage();
+        told(ASKS);
+        now += SAFE_AFTER_MS;
+        focused = null;
+        drawn();
+        expect(focused).toBe("Close");
+        focused = "Pair";
+        enter();
+        expect(answers()).toEqual([[7, true]]);
+    });
+
+    it("lets a press on Close that is meant close the dialog", () => {
+        onPair();
+        enter();
+        told(PAIRED);
+        now += SAFE_AFTER_MS - 1;
+        enter();
+        expect(closed).toBe(false);
+        now += 1;
+        enter();
+        expect(closed).toBe(true);
+    });
+
+    it("leaves Esc alone, held or not, and at any moment", () => {
+        onPair();
+        enter();
+        told(PAIRED);
+        const event = { key: "Escape", repeat: true, timeStamp: now, preventDefault: vi.fn() };
+        act(({ does }) => does.title === "Pair the phone app", "onKeyDown", event);
+        expect(event.preventDefault).not.toHaveBeenCalled();
     });
 });
