@@ -228,6 +228,11 @@
     width: 100%;
 }
 
+/* The browser's own cross is too small for a thumb. */
+.phone-new-find > input::-webkit-search-cancel-button {
+    display: none;
+}
+
 .phone-new-group {
     margin: 0;
     padding: var(--space-3) var(--space-2) var(--space-1);
