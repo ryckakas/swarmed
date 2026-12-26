@@ -5903,9 +5903,12 @@ version = "0.4.40"
 dependencies = [
  "anyhow",
  "clap",
+ "ed25519-dalek",
  "jiff 1.0.3",
+ "rustix",
  "serde_json",
  "swarmed-core",
+ "swarmed-protocol",
  "swarmed-serve",
  "tempfile",
  "tokio",
@@ -5941,6 +5944,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "bytes",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "ghostty-vt",
  "h2",
@@ -5959,6 +5963,7 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha2 0.11.3",
+ "swarmed-protocol",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5994,6 +5999,7 @@ dependencies = [
 name = "swarmed-protocol"
 version = "0.4.40"
 dependencies = [
+ "data-encoding",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

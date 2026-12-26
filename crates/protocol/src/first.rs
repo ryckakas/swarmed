@@ -5,9 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::frame::{self, TooLong};
 use crate::numbers::{SPOKEN, picked};
-
-/// The longest version one side takes from the other, in characters.
-const VERSION_LENGTH: usize = 64;
+use crate::shown;
 
 /// How many hexadecimal digits the fingerprint of a UI has.
 const FINGERPRINT_LENGTH: usize = 64;
@@ -18,6 +16,9 @@ const FINGERPRINT_LENGTH: usize = 64;
 pub enum Hello {
     /// The host knows the phone.
     Welcome(Welcome),
+    /// The phone may pair: it called with the key of a code that waits, or with its own after it
+    /// claimed one. What the two say then is in `pairing.rs`.
+    Pair(Numbers),
     /// The phone was paired once and is not any more: it was revoked. The app forgets what it holds
     /// of the host. A phone the host never knew gets no connection, and so no hello.
     NotPaired,
@@ -32,7 +33,7 @@ pub enum Hello {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Welcome {
     /// The host's Swarmed version, for a person to read.
-    #[serde(deserialize_with = "version")]
+    #[serde(deserialize_with = "shown::version")]
     pub version: String,
     /// The protocol numbers the host speaks.
     pub speaks: Vec<u32>,
@@ -46,11 +47,22 @@ pub struct Welcome {
     pub ui: Option<String>,
 }
 
-/// What the app says back to a [`Welcome`], whether or not they fit.
+/// What the host tells a phone that pairs: enough to find out whether the two fit, and nothing of
+/// the host yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Numbers {
+    /// The host's Swarmed version, for a person to read.
+    #[serde(deserialize_with = "shown::version")]
+    pub version: String,
+    /// The protocol numbers the host speaks.
+    pub speaks: Vec<u32>,
+}
+
+/// What the app says back to a [`Welcome`] or to [`Numbers`], whether or not they fit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answer {
     /// The app's version, for a person to read.
-    #[serde(deserialize_with = "version")]
+    #[serde(deserialize_with = "shown::version")]
     pub version: String,
     /// The protocol numbers the app speaks.
     pub speaks: Vec<u32>,
@@ -59,9 +71,9 @@ pub struct Answer {
     pub picked: Option<u32>,
 }
 
-/// A first message that is not one: no JSON, or without a field it always has.
+/// A message that is not the one that is due: no JSON, or without a field it always has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the first message could not be read")]
+#[error("the message could not be read")]
 pub struct Unreadable;
 
 impl Hello {
@@ -74,7 +86,7 @@ impl Hello {
 
     /// The hello as it goes onto the stream.
     pub fn framed(&self) -> Result<Vec<u8>, TooLong> {
-        framed(self)
+        frame::message(self, frame::FIRST_MESSAGE)
     }
 }
 
@@ -86,6 +98,17 @@ impl Welcome {
             version: version.into(),
             speaks: SPOKEN.to_vec(),
             ui,
+        }
+    }
+}
+
+impl Numbers {
+    /// The numbers a host of this version speaks.
+    #[must_use]
+    pub fn new(version: impl Into<String>) -> Self {
+        Self {
+            version: version.into(),
+            speaks: SPOKEN.to_vec(),
         }
     }
 }
@@ -108,7 +131,7 @@ impl Answer {
 
     /// The answer as it goes onto the stream.
     pub fn framed(&self) -> Result<Vec<u8>, TooLong> {
-        framed(self)
+        frame::message(self, frame::FIRST_MESSAGE)
     }
 
     /// The number the two go by from here on: the one the app picked, if this host speaks it.
@@ -117,24 +140,6 @@ impl Answer {
     pub fn agreed(&self) -> Option<u32> {
         self.picked.filter(|number| SPOKEN.contains(number))
     }
-}
-
-/// `message` as JSON in a frame.
-fn framed(message: &impl Serialize) -> Result<Vec<u8>, TooLong> {
-    // Text, numbers and lists of them always have a form in JSON.
-    let body = serde_json::to_vec(message).unwrap_or_default();
-    frame::framed(&body, frame::FIRST_MESSAGE)
-}
-
-/// A version as the other side wrote it, kept to what can stand in one line of a list or a
-/// terminal: it is shown there, and the other side may write anything.
-fn version<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
-    let written = String::deserialize(from)?;
-    Ok(written
-        .chars()
-        .filter(|letter| letter.is_ascii_graphic() || *letter == ' ')
-        .take(VERSION_LENGTH)
-        .collect())
 }
 
 /// A fingerprint, or none for anything else: the app keeps a host's files under it.

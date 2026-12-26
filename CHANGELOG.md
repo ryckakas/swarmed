@@ -63,9 +63,9 @@ notice adds its line under Unreleased.
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
-  reach it from any network. The app is not released and cannot be paired yet, and this code is off:
-  it connects to nothing and listens on nothing.
-  [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it will do once it is turned on.
+  reach it from any network. The app is not released and cannot pair yet, and this code is off: it
+  connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
+  [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
 
 ### Fixed
 

@@ -1,7 +1,9 @@
 //! The first messages with a caller, from its call until a phone is in or was told why it is not.
 //!
-//! - **Few get this far:** paired phones, and those the user revoked. Everybody else's call is
-//!   refused before it is a connection (`door.rs`).
+//! - **Few get this far:** paired phones, those the user revoked, and whoever pairs. Everybody
+//!   else's call is refused before it is a connection (`door.rs`).
+//! - **Whose the key is, is asked once more** after the handshake proved it ([`who`]): the door went
+//!   by the relay's word, and by what was known a moment ago. Who pairs is met in `pairing.rs`.
 //! - **Nothing before the whole handshake.** `Accepting` gives a connection only once the
 //!   caller's last handshake message came, which proves its key. It has to be the one the relay
 //!   named, or the connection is closed without a word. iroh's server side always lets a caller
@@ -25,14 +27,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::EndpointId;
-use iroh::endpoint::{Accepting, Connection, Incoming, RecvStream};
+use iroh::endpoint::{Accepting, Connection, Incoming};
 use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey};
-use swarmed_protocol::{Answer, CloseCode, Hello, frame};
+use swarmed_protocol::{CloseCode, Hello};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
+use super::pairing::Asking;
 use super::phones::{Phone, close};
 use super::places::Place;
 use super::serving::Host;
+use super::talk::Talk;
 
 /// A call that came by a relay, and for which there is a place.
 pub(super) struct Call {
@@ -42,8 +46,28 @@ pub(super) struct Call {
     pub(super) place: Place,
 }
 
-/// Meets who is calling, or refuses it, and stays with a phone that got in until its connection
-/// has ended.
+/// Whose a key is that a connection has proven.
+enum Who {
+    /// The phone paired as the device with this id.
+    Paired(i64),
+    /// Whoever has a pairing code: the key is the code's.
+    HasCode,
+    /// A phone that has claimed a code.
+    Asks,
+    /// Nobody who gets any further: what the connection is to end with.
+    Nobody(CloseCode),
+}
+
+/// Who a caller turned out to be that stays.
+enum Met {
+    /// A paired phone, which is in.
+    In,
+    /// A phone that waits for the user's yes, and is not.
+    Waits(Asking),
+}
+
+/// Meets who is calling, or refuses it, and stays with a phone that got in, or that waits for the
+/// user's yes, until its connection has ended.
 pub(super) async fn meet(host: Arc<Host>, call: Call) {
     let until = Instant::now() + host.limits.meeting;
     let Some(handshake) = host.admits(&call.named, &call.place).await else {
@@ -62,7 +86,11 @@ pub(super) async fn meet(host: Arc<Host>, call: Call) {
     drop(call.place);
     match met.unwrap_or(Err(CloseCode::NotUnderstood)) {
         // #859: the phone's requests are taken here, for as long as it is connected.
-        Ok(()) => drop(connection.closed().await),
+        Ok(Met::In) => drop(connection.closed().await),
+        Ok(Met::Waits(asking)) => {
+            let code = host.waits(&connection, asking).await;
+            close(&connection, code);
+        }
         Err(code) => close(&connection, code),
     }
     host.phones.forget(&connection);
@@ -91,93 +119,107 @@ pub(super) fn device(
     under: &PhoneHostKey,
     key: &[u8; KEY_BYTES],
 ) -> Result<i64, CloseCode> {
+    match who(core, under, key) {
+        Who::Paired(device) => Ok(device),
+        Who::Nobody(told) => Err(told),
+        // Revoked, and about to be paired again.
+        Who::HasCode | Who::Asks => Err(CloseCode::TryAgain),
+    }
+}
+
+/// Whose this key is.
+fn who(core: &Core, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Who {
     match core.phone_app(under, key) {
-        Ok(Some(device)) => Ok(device.id),
-        Ok(None) => match core.phone_caller(under, key) {
-            Ok(PhoneCaller::Revoked) => Err(CloseCode::NotPaired),
-            _ => Err(CloseCode::TryAgain),
-        },
-        Err(_) => Err(CloseCode::TryAgain),
+        Ok(Some(device)) => return Who::Paired(device.id),
+        Ok(None) => {}
+        Err(_) => return Who::Nobody(CloseCode::TryAgain),
+    }
+    match core.phone_caller(under, key) {
+        Ok(PhoneCaller::Code) => Who::HasCode,
+        Ok(PhoneCaller::Asking) => Who::Asks,
+        Ok(PhoneCaller::Revoked) => Who::Nobody(CloseCode::NotPaired),
+        Ok(PhoneCaller::Paired | PhoneCaller::Unknown) | Err(_) => Who::Nobody(CloseCode::TryAgain),
     }
 }
 
 impl Host {
-    /// Says the first word to who is calling, and hears the answer of a phone that is paired. An
-    /// error is what to close the connection with.
-    async fn met(&self, connection: &Connection) -> Result<(), CloseCode> {
-        if let Err(code) = self.admitted(connection).await {
-            self.refused(connection, code).await;
-            return Err(code);
+    /// Says the first word to who is calling, and hears what it has to say. An error is what to
+    /// close the connection with.
+    async fn met(&self, connection: &Connection) -> Result<Met, CloseCode> {
+        let key = *connection.remote_id().as_bytes();
+        match self.who_is(key).await? {
+            Who::Paired(device) => self.comes_in(connection, key, device).await,
+            Who::HasCode => Err(self.claimed(connection, key).await),
+            Who::Asks => self.asked(connection, key).await.map(Met::Waits),
+            Who::Nobody(code) => Err(self.refused(connection, code).await),
         }
-        self.welcomed(connection).await
     }
 
-    /// Whether the key this connection proved is a paired phone's, which is then kept.
-    async fn admitted(&self, connection: &Connection) -> Result<(), CloseCode> {
-        let key = *connection.remote_id().as_bytes();
-        let device = self.device_of(key).await?;
+    /// Keeps a paired phone, welcomes it, and hears its answer.
+    async fn comes_in(
+        &self,
+        connection: &Connection,
+        key: [u8; KEY_BYTES],
+        device: i64,
+    ) -> Result<Met, CloseCode> {
+        if let Err(code) = self.kept(connection, key, device).await {
+            return Err(self.refused(connection, code).await);
+        }
+        self.welcomed(connection).await?;
+        Ok(Met::In)
+    }
+
+    /// Keeps the connection of a paired phone among those that are in.
+    async fn kept(
+        &self,
+        connection: &Connection,
+        key: [u8; KEY_BYTES],
+        device: i64,
+    ) -> Result<(), CloseCode> {
         self.phones.keep(Phone {
             device,
             key,
             connection: connection.clone(),
         })?;
         // A revoke between the two would otherwise be seen at the next check only.
-        if self.device_of(key).await? == device {
-            Ok(())
-        } else {
-            Err(CloseCode::TryAgain)
+        match self.who_is(key).await? {
+            Who::Paired(now) if now == device => Ok(()),
+            Who::Nobody(code) => Err(code),
+            Who::Paired(_) | Who::HasCode | Who::Asks => Err(CloseCode::TryAgain),
         }
     }
 
-    /// The device paired with this key ([`device`]).
-    async fn device_of(&self, key: [u8; KEY_BYTES]) -> Result<i64, CloseCode> {
+    /// Whose this key is ([`who`]).
+    async fn who_is(&self, key: [u8; KEY_BYTES]) -> Result<Who, CloseCode> {
         let core = self.core.upgrade().ok_or(CloseCode::Going)?;
         let under = self.key.clone();
-        let looked = tokio::task::spawn_blocking(move || device(&core, &under, &key));
-        looked.await.unwrap_or(Err(CloseCode::TryAgain))
+        let looked = tokio::task::spawn_blocking(move || who(&core, &under, &key));
+        looked.await.map_err(|_| CloseCode::TryAgain)
     }
 
-    /// Says to who is calling that it does not get in, and gives the word time to arrive.
-    async fn refused(&self, connection: &Connection, code: CloseCode) {
+    /// Says to who is calling that it does not get in, and gives the word time to arrive. Gives
+    /// back `code`, to close the connection with.
+    async fn refused(&self, connection: &Connection, code: CloseCode) -> CloseCode {
         let hello = match code {
             CloseCode::NotPaired => Hello::NotPaired,
             _ => Hello::TryAgain,
         };
         let arrived = async {
-            let _from_app = said(connection, &hello).await;
+            let _talk = Talk::of_one_word(connection, &hello).await;
             connection.closed().await
         };
         let _closed = timeout(self.limits.farewell, arrived).await;
+        code
     }
 
     /// Welcomes a paired phone, and hears whether its protocol fits.
     async fn welcomed(&self, connection: &Connection) -> Result<(), CloseCode> {
         let hello = Hello::Welcome(self.welcome.clone());
-        let from_app = said(connection, &hello).await;
-        let mut from_app = from_app.ok_or(CloseCode::NotUnderstood)?;
-        let answer = answer(&mut from_app).await;
-        let answer = answer.ok_or(CloseCode::NotUnderstood)?;
+        let talk = Talk::of_one_word(connection, &hello).await;
+        let mut talk = talk.ok_or(CloseCode::NotUnderstood)?;
+        let answer = talk.answer().await.ok_or(CloseCode::NotUnderstood)?;
         // #859 goes by the number the two agreed on, of which there is only one yet.
         let agreed = answer.agreed().map(|_number| ());
         agreed.ok_or(CloseCode::VersionsDoNotFit)
     }
-}
-
-/// Says `hello` on a stream of the host's own, and gives the way back.
-async fn said(connection: &Connection, hello: &Hello) -> Option<RecvStream> {
-    let frame = hello.framed().ok()?;
-    let (mut to_app, from_app) = connection.open_bi().await.ok()?;
-    to_app.write_all(&frame).await.ok()?;
-    to_app.finish().ok()?;
-    Some(from_app)
-}
-
-/// What the app says back. A length over the limit is refused before there is room made for it.
-async fn answer(from_app: &mut RecvStream) -> Option<Answer> {
-    let mut prefix = [0; frame::PREFIX];
-    from_app.read_exact(&mut prefix).await.ok()?;
-    let length = frame::body_length(prefix, frame::FIRST_MESSAGE).ok()?;
-    let mut body = vec![0; length];
-    from_app.read_exact(&mut body).await.ok()?;
-    Answer::read(&body).ok()
 }

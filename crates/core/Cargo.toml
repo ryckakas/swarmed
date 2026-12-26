@@ -14,9 +14,11 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
+swarmed-protocol = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
+ed25519-dalek = { workspace = true }
 getrandom = { workspace = true }
 ghostty-vt = { workspace = true }
 h2 = { workspace = true }

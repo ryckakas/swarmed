@@ -9,7 +9,9 @@
 //!   but hears "try again".
 //! - **Any other key is looked up while its call waits.** It may be a phone that another Swarmed on
 //!   the data paired seconds ago, which gets in. It may be one the user revoked, which has to hear
-//!   that. Everybody else is refused, and so is a caller that cannot be looked up.
+//!   that. It may be the key of a pairing code that waits, or of the phone that claimed one, which
+//!   are met in `pairing.rs`. Everybody else is refused, also while a code waits, and so is a caller
+//!   that cannot be looked up.
 //! - **There are few looks at once.** Each takes one of the shared places, and a refused caller
 //!   keeps its place for a moment longer (`Limits::refused`). Nobody who holds none is looked up.
 
@@ -29,18 +31,17 @@ impl Host {
         }
         let core = self.core.upgrade()?;
         let (under, key) = (self.key.clone(), *named.as_bytes());
-        let looked = tokio::task::spawn_blocking(move || {
-            let caller = core.phone_caller(&under, &key).ok()?;
-            Some((caller, core.phone_unknown_may_call()))
-        });
-        match looked.await.ok()?? {
-            (PhoneCaller::Paired, _) => {
+        let looked = tokio::task::spawn_blocking(move || core.phone_caller(&under, &key));
+        match looked.await.ok()?.ok()? {
+            PhoneCaller::Paired => {
                 // So that it has places of its own from now on.
                 self.check_wanted.notify_one();
                 Some(self.limits.meeting)
             }
-            (PhoneCaller::Revoked, _) | (PhoneCaller::Unknown, true) => Some(self.limits.handshake),
-            (PhoneCaller::Unknown, false) => None,
+            PhoneCaller::Code | PhoneCaller::Asking | PhoneCaller::Revoked => {
+                Some(self.limits.handshake)
+            }
+            PhoneCaller::Unknown => None,
         }
     }
 }

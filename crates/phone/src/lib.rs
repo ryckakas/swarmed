@@ -5,6 +5,8 @@
 //!   [`Phone::reach`] and closes at [`Phone::close`]. Each host knows the phone by a key of its
 //!   own, so that neither a relay nor two hosts can tell by it that it is the same phone: the app
 //!   has a `Phone` for each host it is paired with, and reaches only the one it shows.
+//! - **It pairs by a code** that the host shows ([`Phone::pair`], `pairing.rs`): it claims the code
+//!   with a key the code gives it, calls again with its own, and waits for the user's yes.
 //! - **One connection at a time.** Each begins at a relay, which a new one would not beside one
 //!   that is open, so calling again ends the earlier first (`earlier.rs`).
 //! - **The host's first word decides.** iroh reports a connection about a millisecond before the
@@ -13,10 +15,10 @@
 //!   closes behind it, so the code it closed with counts where no word came. [`swarmed_protocol`]
 //!   has the messages, and why they are as they are.
 //! - **Only a definite "not paired" is one** ([`ReachError::NotPaired`], [`Ended::NotPaired`]),
-//!   since the app then forgets all it holds of that host. Only a phone that was revoked hears it.
-//!   One the host does not know is refused before it is connected ([`Unreached::Refused`]), where
-//!   nobody has proven anything yet, so that takes nothing from the app. Whatever the phone does
-//!   not understand is "try again".
+//!   since the app then forgets all it holds of that host. Pairing never says it. Only a phone that
+//!   was revoked hears it. One the host does not know is refused before it is connected
+//!   ([`Unreached::Refused`]), where nobody has proven anything yet, so that takes nothing from the
+//!   app. Whatever the phone does not understand is "try again".
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
 //!   and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
 //!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address
@@ -25,11 +27,13 @@
 //! - **No type of iroh's is public,** and every type owns what it holds: the app calls this from
 //!   Kotlin.
 
+mod call;
 mod earlier;
 mod endpoint;
 mod host;
 mod key;
 mod link;
+mod pairing;
 mod phone;
 #[cfg(all(test, feature = "loopback"))]
 mod tests;
@@ -37,5 +41,6 @@ mod tests;
 pub use host::{BadHost, Host};
 pub use key::PhoneKey;
 pub use link::{Ended, Link};
+pub use pairing::{Code, Pair, PairError, Pairing};
 pub use phone::{Phone, ReachError, Side, Unreached};
-pub use swarmed_protocol::Welcome;
+pub use swarmed_protocol::{BadCode, Welcome};

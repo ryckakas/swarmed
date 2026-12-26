@@ -6,19 +6,20 @@
 //! preset, nor its default relays.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use iroh::dns::{DnsResolver, NameserverConfig};
-use iroh::endpoint::{Builder, Connection, ConnectionError, PortmapperConfig, presets};
+use iroh::endpoint::{Builder, Closed, Connection, ConnectionError, PortmapperConfig, presets};
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
 };
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Core, Paths, PhoneConnection};
+use swarmed_core::{Core, Paths, PhoneConnection, PhonePairingTimes};
 use swarmed_phone::{Host, Link, Phone, PhoneKey, ReachError, Unreached};
 use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
 use tempfile::TempDir;
@@ -99,7 +100,15 @@ pub(super) fn world_beside_the_house() -> World {
 
 /// A host that keeps house, with everything on. Nobody is paired yet.
 pub(super) fn world() -> World {
-    let world = world_beside_the_house();
+    world_with(PhonePairingTimes::default())
+}
+
+/// The same, where the parts of a pairing last as long as `times` says.
+pub(super) fn world_with(times: PhonePairingTimes) -> World {
+    let mut world = world_beside_the_house();
+    let core = Arc::get_mut(&mut world.core);
+    core.expect("nobody else has it yet")
+        .set_phone_pairing_times(times);
     world.core.arrive().expect("arrives");
     assert!(world.core.house_here());
     world.set(true, true);
@@ -137,11 +146,21 @@ impl World {
 
     /// Makes the phones' table unreadable, as a damaged store is, or readable again.
     pub(super) fn store_readable(&self, readable: bool) {
+        self.table_readable("phone_apps", readable);
+    }
+
+    /// Does the same to the pairings' table.
+    pub(super) fn pairings_readable(&self, readable: bool) {
+        self.table_readable("phone_pairings", readable);
+    }
+
+    fn table_readable(&self, table: &str, readable: bool) {
         let store = rusqlite::Connection::open(self.paths.db_file()).expect("opens");
+        let gone = format!("{table}_gone");
         let (from, to) = if readable {
-            ("phone_apps_gone", "phone_apps")
+            (gone.as_str(), table)
         } else {
-            ("phone_apps", "phone_apps_gone")
+            (table, gone.as_str())
         };
         store
             .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
@@ -360,10 +379,21 @@ pub(super) async fn welcomed(caller: &Endpoint, host: EndpointAddr) -> Connectio
     through.expect("in time")
 }
 
-/// The code the host closed `connection` with.
-pub(super) async fn closed_with(connection: &Connection) -> CloseCode {
-    let closed = timeout(PATIENCE, connection.closed()).await;
-    match closed.expect("the host closes it") {
+/// How a connection ends, heard by listening from its start on.
+///
+/// Who asks the connection later is told what came last, and that need not be the host's code: an
+/// endpoint soon forgets a connection it closed, and answers what still comes for it with a reset.
+pub(super) type Ending = Pin<Box<dyn Future<Output = Option<Closed>> + Send>>;
+
+/// Begins to listen for how `connection` ends: to be called as soon as it is there.
+pub(super) fn ending_of(connection: &Connection) -> Ending {
+    Box::pin(connection.weak_handle().closed())
+}
+
+/// The code the host closed a connection with, by how that ended.
+pub(super) async fn closed_with(ending: impl Future<Output = Option<Closed>>) -> CloseCode {
+    let closed = timeout(PATIENCE, ending).await.expect("an end");
+    match closed.expect("it was open").reason {
         ConnectionError::ApplicationClosed(close) => {
             CloseCode::from_number(close.error_code.into_inner()).expect("a known code")
         }

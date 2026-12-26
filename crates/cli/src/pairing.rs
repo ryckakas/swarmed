@@ -9,7 +9,11 @@
 //! Tailscale, or no Swarmed open to serve it, the app or `swarmed serve` (only the one that
 //! keeps house serves).
 //! `list` prints one line per device, tab-separated: id, name, when it was paired and when it
-//! was last seen. `revoke` takes a device's id: its token is unknown from its next request on.
+//! was last seen. Only once a phone app is among them, each line ends with which kind it is.
+//! `revoke` takes a device's id, of either kind: its token or key is unknown from its next
+//! request on.
+//!
+//! `pair --app` pairs the phone app, which is not released (`phone_pairing.rs`). No help names it.
 //!
 //! Only the user pairs and revokes: both are refused in an agent's shell, a session's, where
 //! `SWARMED_SESSION` is set, or a chat's, which gets `SWARMED_BROWSER`. A device paired by an
@@ -21,17 +25,23 @@ use std::io::IsTerminal;
 use anyhow::{Result, bail};
 use clap::Subcommand;
 use jiff::tz::TimeZone;
-use swarmed_core::{CODE_LIFETIME, Core, PairedDevice, RemoteStatus, SESSION_ENV, TailscaleState};
+use swarmed_core::{
+    CODE_LIFETIME, Core, DeviceKind, PairedDevice, RemoteStatus, SESSION_ENV, TailscaleState,
+};
 
 use crate::limits::{ago, seconds_now};
-use crate::say;
 use crate::times::local;
+use crate::{phone_pairing, say};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum DeviceCommand {
     /// Make a one-time code that pairs a browser on another device, valid for five minutes:
     /// printed with the address to open on a phone on your tailnet, and its QR code.
-    Pair,
+    Pair {
+        /// Pair the phone app instead, which is not released.
+        #[arg(long, hide = true)]
+        app: bool,
+    },
     /// List the paired devices: id, name, when each was paired and when it was last seen.
     List,
     /// Revoke a paired device, by the id `swarmed device list` shows: its browser can reach
@@ -44,7 +54,7 @@ pub(crate) enum DeviceCommand {
 const BROWSER_ENV: &str = "SWARMED_BROWSER";
 
 /// How many modules of light a QR code needs around it to be read.
-const QUIET_ZONE: usize = 4;
+pub(crate) const QUIET_ZONE: usize = 4;
 
 /// What only the user does here, said when it is refused in an agent's shell.
 const PAIRS: &str = "pairs and revokes devices";
@@ -116,6 +126,21 @@ fn half_blocks(rows: &[String], quiet: usize) -> Vec<String> {
         .collect()
 }
 
+/// The lines that draw a QR code given as [`half_blocks`] takes one, light around it included:
+/// `coloured` black on white, whatever a terminal's colours, or else nothing but text, as down a
+/// pipe.
+pub(crate) fn qr_lines(rows: &[String], coloured: bool) -> Vec<String> {
+    let (before, after) = if coloured {
+        (BLACK_ON_WHITE, PLAIN)
+    } else {
+        ("", "")
+    };
+    half_blocks(rows, QUIET_ZONE)
+        .into_iter()
+        .map(|line| format!("{before}{line}{after}"))
+        .collect()
+}
+
 /// Prints a pairing code, its address and QR code, then what stands in the way of its use.
 fn pair(core: &Core) -> Result<()> {
     let start = core.pairing_start()?;
@@ -126,14 +151,8 @@ fn pair(core: &Core) -> Result<()> {
     ));
     if let Some(url) = &start.url {
         say(&format!("Open on your phone: {url}"));
-        // Black on white whatever the terminal's colours, and nothing but text down a pipe.
-        let (before, after) = if std::io::stdout().is_terminal() {
-            (BLACK_ON_WHITE, PLAIN)
-        } else {
-            ("", "")
-        };
-        for line in half_blocks(&start.qr, QUIET_ZONE) {
-            say(&format!("{before}{line}{after}"));
+        for line in qr_lines(&start.qr, std::io::stdout().is_terminal()) {
+            say(&line);
         }
     }
     for note in in_the_way(&core.remote_status()) {
@@ -191,16 +210,39 @@ fn line(device: &PairedDevice, now: i64) -> String {
     )
 }
 
-pub(crate) fn run(core: &Core, command: &DeviceCommand) -> Result<()> {
+/// The lines of `devices`. Which kind each is comes last, and only where one is a phone app, so
+/// that nobody else's list changes.
+fn listed(devices: &[PairedDevice], now: i64) -> Vec<String> {
+    let kinds = devices
+        .iter()
+        .any(|device| device.kind == DeviceKind::PhoneApp);
+    let listed = |device: &PairedDevice| {
+        let line = line(device, now);
+        match (kinds, device.kind) {
+            (false, _) => line,
+            (true, DeviceKind::Browser) => format!("{line}\tbrowser"),
+            (true, DeviceKind::PhoneApp) => format!("{line}\tphone app"),
+        }
+    };
+    devices.iter().map(listed).collect()
+}
+
+pub(crate) async fn run(core: &Core, command: &DeviceCommand) -> Result<()> {
+    run_by(core, command, by_the_user_here(PAIRS)).await
+}
+
+/// Does `command`, which only the user may, unless it is the list: `by_the_user` says whether it is
+/// they who ask.
+async fn run_by(core: &Core, command: &DeviceCommand, by_the_user: Result<()>) -> Result<()> {
     if !matches!(command, DeviceCommand::List) {
-        by_the_user_here(PAIRS)?;
+        by_the_user?;
     }
     match command {
-        DeviceCommand::Pair => pair(core),
+        DeviceCommand::Pair { app: false } => pair(core),
+        DeviceCommand::Pair { app: true } => phone_pairing::run(core).await,
         DeviceCommand::List => {
-            let now = seconds_now();
-            for device in core.paired_devices()? {
-                say(&line(&device, now));
+            for line in listed(&core.paired_devices()?, seconds_now()) {
+                say(&line);
             }
             Ok(())
         }
@@ -214,9 +256,11 @@ pub(crate) fn run(core: &Core, command: &DeviceCommand) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use swarmed_core::DeviceKind;
+    use clap::CommandFactory;
+    use tempfile::TempDir;
 
     use super::*;
+    use crate::testing::core_on;
 
     #[test]
     fn two_rows_of_modules_make_one_line_of_half_blocks() {
@@ -306,5 +350,84 @@ mod tests {
             ..device
         };
         assert!(line(&seen, 1_000 + 3 * 60).ends_with("\tseen 3m ago"));
+    }
+
+    #[test]
+    fn the_list_says_which_kind_each_is_only_once_a_phone_app_is_on_it() {
+        let device = |id, kind| PairedDevice {
+            id,
+            name: "Pixel".to_string(),
+            kind,
+            paired_at: 1_000,
+            last_seen_at: None,
+        };
+        let browser = || device(3, DeviceKind::Browser);
+        let alone = listed(&[browser()], 2_000);
+        assert_eq!(alone, [line(&browser(), 2_000)]);
+        let both = listed(&[browser(), device(4, DeviceKind::PhoneApp)], 2_000);
+        assert_eq!(both[0], format!("{}\tbrowser", alone[0]));
+        assert!(both[1].starts_with("4\tPixel\t"), "{both:?}");
+        assert!(both[1].ends_with("\tnever seen\tphone app"), "{both:?}");
+        assert_eq!(listed(&[], 2_000), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn revoke_takes_a_browser_and_a_phone_app() {
+        let dir = TempDir::new().expect("temp dir");
+        let core = core_on(dir.path());
+        let start = core.pairing_start().expect("starts");
+        let (_token, browser) = core.pairing_redeem(&start.code, "Laptop").expect("pairs");
+        let phone = core.phone_app_add("Pixel", &[1; 32]).expect("pairs");
+        let revoke = async |id| run_by(&core, &DeviceCommand::Revoke { id }, Ok(())).await;
+        let left = || core.paired_devices().expect("lists");
+        revoke(browser.id).await.expect("revokes");
+        assert_eq!(left(), std::slice::from_ref(&phone));
+        revoke(phone.id).await.expect("revokes");
+        assert_eq!(left(), []);
+        assert!(revoke(phone.id).await.is_err());
+    }
+
+    /// Sees that pairing the phone app is refused in the shell of an agent with these variables, and
+    /// that nothing is changed.
+    async fn pairs_no_phone(session: Option<&str>, browser: Option<&str>) {
+        let dir = TempDir::new().expect("temp dir");
+        let core = core_on(dir.path());
+        let pair = DeviceCommand::Pair { app: true };
+        let refused = run_by(&core, &pair, by_the_user(PAIRS, session, browser)).await;
+        let said = refused.expect_err("refused").to_string();
+        assert!(said.starts_with("only the user pairs"), "{said}");
+        assert!(!core.settings().expect("reads").remote_phone);
+        // A pairing makes the host key first of all.
+        assert_eq!(core.phone_host_key().expect("reads"), None);
+    }
+
+    #[tokio::test]
+    async fn an_agents_shell_pairs_no_phone_and_changes_nothing() {
+        pairs_no_phone(Some("42"), None).await;
+        pairs_no_phone(None, Some("http://127.0.0.1:9222")).await;
+    }
+
+    /// The help of `command` and of every one below it, short and long.
+    fn helps(command: &mut clap::Command) -> Vec<String> {
+        let own = [command.render_help(), command.render_long_help()];
+        let mut all: Vec<String> = own.iter().map(ToString::to_string).collect();
+        for below in command.get_subcommands_mut() {
+            all.extend(helps(below));
+        }
+        all
+    }
+
+    #[test]
+    fn no_help_names_pairing_the_phone_app() {
+        let mut command = crate::Cli::command();
+        command.build();
+        let helps = helps(&mut command);
+        let of_pair = |help: &&String| help.contains("Usage: swarmed device pair");
+        assert_eq!(helps.iter().filter(of_pair).count(), 2);
+        for help in &helps {
+            let mut words = help.split(|c: char| c != '-' && !c.is_alphanumeric());
+            assert!(words.all(|word| word != "--app"), "{help}");
+            assert!(!help.to_lowercase().contains("phone app"), "{help}");
+        }
     }
 }
