@@ -35,6 +35,7 @@ import { snoozed } from "../snooze";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { type StatusKind, statusKind } from "../wording";
+import { SEARCH, useInFront } from "./inFront";
 import { keepFocus } from "./keepFocus";
 import { Menu } from "./Menu";
 import { goFrom } from "./searchGoing";
@@ -51,6 +52,7 @@ import "./search.css";
  * in the store, so that both are there again after another tab.
  */
 export function Search() {
+    useInFront(SEARCH);
     return (
         <main className="phone-screen">
             <header className="phone-head phone-search-head">

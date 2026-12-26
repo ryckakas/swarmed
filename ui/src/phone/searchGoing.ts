@@ -1,12 +1,13 @@
 import { api } from "../api";
 import { type AskedOfTheMac, asksTheMac, type SearchStep } from "../searching";
 import { useStore } from "../store";
+import { isInFront, SEARCH } from "./inFront";
 
 /**
  * Does what the result `key` of the Search tab says. What the Mac is asked for first can take a
  * while: until it has answered nothing else in the list does anything, by the store and not by what
  * is drawn, so that two taps in one frame ask once. Then it opens only if the user is still where
- * they pressed it, since nothing comes up under a finger that is at something else by now. What went
+ * they pressed it, with nothing over it, since nothing comes up under a finger that is at something else by now. What went
  * wrong is said at the top of the screen.
  */
 export async function goFrom(key: string, step: SearchStep): Promise<void> {
@@ -22,7 +23,7 @@ export async function goFrom(key: string, step: SearchStep): Promise<void> {
     setPhoneSearch({ going: key });
     try {
         const then = await askedOfTheMac(step);
-        if (whereabouts().every((one, at) => one === from[at])) {
+        if (isInFront(SEARCH) && whereabouts().every((one, at) => one === from[at])) {
             opened(then);
         }
     } catch (error) {

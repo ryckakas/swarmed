@@ -1,11 +1,28 @@
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { LinkError } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { Project, Session } from "../api/types";
+import { Covered } from "../components/touch";
 import type { SearchStep } from "../searching";
 import { useStore } from "../store";
+import { drawnAgain, forgotten } from "../testHooks";
+import { SEARCH, useInFront } from "./inFront";
 import { goFrom } from "./searchGoing";
+
+vi.mock("react", async (original) => ({
+    ...(await original<typeof import("react")>()),
+    ...(await import("../testHooks")).hooks,
+}));
+
+function Shown() {
+    useInFront(SEARCH);
+    return null;
+}
+/** Has the Search tab on the screen, with something over it where it is `covered`. */
+const show = (covered: boolean) =>
+    drawnAgain(createElement(Covered, { value: covered }, createElement(Shown)));
 
 const REOPENS: SearchStep = { kind: "reopen", sessionId: 14 };
 const BRINGS_BACK: SearchStep = { kind: "bring-back", project: "storefront", task: "dark-mode" };
@@ -30,6 +47,7 @@ const idOf = (projects: Project[], name: string) =>
 
 describe("what a result of the search does", () => {
     beforeEach(() => {
+        show(false);
         useStore.setState({
             projects: sampleProjects(),
             phoneTab: "search",
@@ -46,6 +64,7 @@ describe("what a result of the search does", () => {
         vi.spyOn(api, "sessionReopen").mockImplementation(asked({ id: 14 } as Session));
     });
     afterEach(() => {
+        forgotten();
         vi.restoreAllMocks();
         vi.clearAllMocks();
         useStore.setState(before, true);
@@ -97,15 +116,19 @@ describe("what a result of the search does", () => {
         expect(open).toHaveBeenCalledExactlyOnceWith(api, 14);
     });
 
-    const elsewhere: [string, Partial<ReturnType<typeof useStore.getState>>][] = [
-        ["on another tab", { phoneTab: "tasks" }],
-        ["in a conversation", { selectedSessionId: 1 }],
-        ["at other words", { searchWords: "notes from" }],
-        ["in a sheet", { tidying: { open: 1 } }],
-    ];
-    it.each(elsewhere)("opens nothing once the user is %s", async (_, moved) => {
-        const going = goFrom("a", REOPENS);
+    const to = (moved: Partial<ReturnType<typeof useStore.getState>>) => () =>
         useStore.setState(moved);
+    const elsewhere: [string, () => unknown][] = [
+        ["on another tab", to({ phoneTab: "tasks" })],
+        ["in a conversation", to({ selectedSessionId: 1 })],
+        ["at other words", to({ searchWords: "notes from" })],
+        ["in a sheet", to({ tidying: { open: 1 } })],
+        // As the sheet of the three dots is, which no store knows of.
+        ["in a sheet that only what is drawn knows of", () => show(true)],
+    ];
+    it.each(elsewhere)("opens nothing once the user is %s", async (_, go) => {
+        const going = goFrom("a", REOPENS);
+        go();
         answer();
         await going;
         expect(open).not.toHaveBeenCalled();
