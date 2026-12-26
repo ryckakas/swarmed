@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed
 
 import android.net.DnsResolver
+import android.os.Looper
 import android.system.ErrnoException
 import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,35 +96,47 @@ class RustBorderTest {
     @Test
     fun android_lets_the_app_look_up_a_name_and_says_when_there_is_none() =
         soon {
-            val why = CompletableDeferred<Throwable?>()
+            val wrong = CompletableDeferred<Throwable?>()
             val android = asksAndroid(app)
             val names =
                 AndroidLookup { name, type, cancelled, answer ->
-                    android.ask(name, type, cancelled, Overhears(answer, why))
+                    runCatching { android.ask(name, type, cancelled, Overhears(answer, wrong)) }
+                        .onFailure(wrong::complete)
+                        .getOrThrow()
                 }
             val none = runCatching { names.addresses("relay.invalid", Family.V4) }
             assertTrue("$none", none.exceptionOrNull() is LookupException.NotFound)
-
-            val refused = (why.await() as? ErrnoException)?.errno
-            assertFalse(refused == OsConstants.EPERM || refused == OsConstants.EACCES)
+            assertNull(wrong.await())
         }
 
-    /** Tells [why] Android could not ask, or null if it did, and then hands on what it said. */
+    /**
+     * Tells what is [wrong] with how Android answers, or null, and then hands on what it said: that
+     * it did not let the app ask, or that it has the answer read on the thread that draws.
+     */
     private class Overhears(
         private val answer: DnsResolver.Callback<List<InetAddress>>,
-        private val why: CompletableDeferred<Throwable?>,
+        private val wrong: CompletableDeferred<Throwable?>,
     ) : DnsResolver.Callback<List<InetAddress>> {
         override fun onAnswer(
             addresses: List<InetAddress>,
             rcode: Int,
         ) {
-            why.complete(null)
+            wrong.complete(misread())
             answer.onAnswer(addresses, rcode)
         }
 
         override fun onError(error: DnsResolver.DnsException) {
-            why.complete(error.cause)
+            val why = error.cause as? ErrnoException
+            wrong.complete(why?.takeIf { it.errno in NOT_LET } ?: misread())
             answer.onError(error)
+        }
+
+        private fun misread(): Throwable? =
+            IllegalStateException("read on the thread that draws")
+                .takeIf { Looper.getMainLooper().isCurrentThread }
+
+        private companion object {
+            val NOT_LET = setOf(OsConstants.EPERM, OsConstants.EACCES)
         }
     }
 
