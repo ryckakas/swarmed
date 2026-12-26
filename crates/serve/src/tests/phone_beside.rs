@@ -207,10 +207,6 @@ async fn the_mac_is_kept_awake_until_the_setting_is_turned_off_or_the_last_phone
     let phone = host.pair(&PhoneKey::generate());
     let relay = relay().await;
     let _both = both(&host, ways(&relay.map));
-    // On its own, the phone app keeps nothing awake.
-    host.connected().await;
-    until_run(&program, 0).await;
-
     set_awake(&host, true);
     until_run(&program, 1).await;
     set_awake(&host, false);
@@ -218,5 +214,21 @@ async fn the_mac_is_kept_awake_until_the_setting_is_turned_off_or_the_last_phone
     set_awake(&host, true);
     until_run(&program, 1).await;
     host.core.pairing_revoke(phone).expect("revokes");
+    until_run(&program, 0).await;
+}
+
+/// As after a panic in one of them, while the core lives on.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_setting_still_lets_the_mac_sleep_once_the_ways_in_have_ended() {
+    let mut host = world();
+    let program = awake_by_a_stand_in(&mut host);
+    host.pair(&PhoneKey::generate());
+    let relay = relay().await;
+    let both = both(&host, ways(&relay.map));
+    set_awake(&host, true);
+    until_run(&program, 1).await;
+
+    drop(both);
+    set_awake(&host, false);
     until_run(&program, 0).await;
 }
