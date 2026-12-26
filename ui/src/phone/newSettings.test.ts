@@ -34,6 +34,7 @@ const REPOSITORY = {
 } as unknown as RepositoryRead;
 const READ: NewRead = {
     agents: [AGENT],
+    notInstalled: [],
     roles: MOCK_ROLES,
     roleDefaults: undefined,
     usualMode: "auto",

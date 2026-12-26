@@ -37,6 +37,8 @@ import { capitalized, uncapitalized, type Words } from "../wording";
 /** What New goes by, as it was read from the host. */
 export interface NewRead {
     agents: AgentInfo[];
+    /** The ids of those that are not installed on the Mac, as far as that is known. */
+    notInstalled: string[];
     roles: RoleInfo[];
     roleDefaults: Record<string, RoleDefault> | undefined;
     /** The mode new sessions start in unless told otherwise. */

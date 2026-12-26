@@ -77,12 +77,16 @@ export function WhereSheet({ now, onClose }: Props) {
 export function AgentSheet({ now, onClose }: Props) {
     const words = useWords();
     const chooseNew = useStore((state) => state.chooseNew);
-    const { agents } = now.read;
+    const { agents, notInstalled } = now.read;
     return (
         <ListSheet
             list={{
                 title: capitalized(words.terms.agent),
-                choices: agents.map(({ id, name }) => ({ value: id, label: name })),
+                choices: agents.map(({ id, name }) => ({
+                    value: id,
+                    label: name,
+                    ...(notInstalled.includes(id) ? { hint: "Not installed on the Mac" } : {}),
+                })),
                 value: now.choices.agent,
                 marks: Object.fromEntries(
                     agents.map(({ id }) => [id, <ProviderMark key={id} icon={iconForAgent(id)} />]),
@@ -173,9 +177,10 @@ function shownOf({ choices }: List, typed: string): { shown: Choice[]; many: num
     return { shown: matching.slice(0, LONG), many: matching.length };
 }
 
+/** What the rows of `list` stand by: a hint is a line more, and can come after its row. */
 function movedIn(list: List, typed: string): string {
     const { shown } = shownOf(list, typed);
-    return shown.map(({ value }) => value).join("\n");
+    return shown.map(({ value, hint }) => `${value}${hint === undefined ? "" : " +"}`).join("\n");
 }
 
 /** The choices of `list`, the one chosen marked, under a field to find one with where they are many. */

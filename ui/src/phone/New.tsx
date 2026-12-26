@@ -56,7 +56,7 @@ export function New() {
     const line = settingsLine(now.choices, now.read, words);
     // The foot grows upwards, with the note and as what the settings say was read: the rows over it
     // move then, and what Start does can have changed.
-    const moved = [stands, start, line].join("\n");
+    const moved = [stands, start, line, now.read.notInstalled.join()].join("\n");
     return (
         <main className="phone-screen phone-new-tab">
             <ScreenHead title="New">
@@ -240,11 +240,16 @@ function Where({ now: { place, task }, onChoose }: { now: Now; onChoose(): void 
     );
 }
 
-/** The agent it runs on, where there is more than one. Until they are read it has its room. */
+/**
+ * The agent it runs on, where there is more than one, or where the one there is is not installed,
+ * which nothing else here says. Until they are read it has its room.
+ */
 function Agent({ now, onChoose }: { now: Now; onChoose(): void }) {
     const words = useWords();
     const { choices, creating, read } = now;
-    if (read.agents.length === 1) {
+    const missing = read.notInstalled.includes(choices.agent);
+    const label = capitalized(words.terms.agent);
+    if (read.agents.length === 1 && !missing) {
         return null;
     }
     const chosen = read.agents.find(({ id }) => id === choices.agent);
@@ -258,7 +263,7 @@ function Agent({ now, onChoose }: { now: Now; onChoose(): void }) {
                     (chosen?.name ?? agentName(choices.agent))
                 )
             }
-            label={capitalized(words.terms.agent)}
+            label={missing ? `${label}, not installed on the Mac` : label}
             off={creating !== null || read.agents.length === 0}
             onChoose={onChoose}
         />

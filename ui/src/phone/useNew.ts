@@ -4,7 +4,7 @@ import type { Project, Task } from "../api/types";
 import { branchAsked, newTaskPlace } from "../chats";
 import { CLAUDE } from "../claude";
 import { useAccounts } from "../components/AccountPicker";
-import { useAgents, useEffortDefault, useRoles } from "../components/options";
+import { useAgents, useEffortDefault, useNotInstalled, useRoles } from "../components/options";
 import {
     NEW_BRANCH,
     useBranchChoices,
@@ -80,6 +80,7 @@ function taskOf(projects: Project[], place: NewPlace): Task | null {
 function useNewRead(choices: NewChoices, repository: Project | null, task: Task | null) {
     const name = repository?.name;
     const agents = useAgents();
+    const notInstalled = useNotInstalled(choices.agent).map(({ id }) => id);
     const roles = useRoles();
     const accounts = useAccounts(name);
     const branches = useBranchChoices(name);
@@ -101,6 +102,7 @@ function useNewRead(choices: NewChoices, repository: Project | null, task: Task 
     const usualEffort = useEffortDefault(choices.agent, runs || null);
     const read: NewRead = {
         agents,
+        notInstalled,
         roles,
         roleDefaults,
         usualMode,

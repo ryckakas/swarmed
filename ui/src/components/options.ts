@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type {
     AgentInfo,
+    AgentSetup,
     LimitWarnings,
     MathShown,
     NoticeKind,
@@ -139,6 +140,32 @@ export function useAgents(): AgentInfo[] {
             .catch(reportUnasked);
     }, [version, linkBack]);
     return agents;
+}
+
+/**
+ * The agents whose program was not found on the Mac; none until that is known. Asked again as
+ * another agent is `chosen`, since one can be installed in a terminal meanwhile.
+ */
+export function useNotInstalled(chosen: string): AgentSetup[] {
+    const [missing, setMissing] = useState<AgentSetup[]>([]);
+    const version = useStore((state) => state.agentsVersion);
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: all three exist to trigger a re-read
+    useEffect(() => {
+        let current = true;
+        api.agentSetups()
+            .then((setups) => {
+                if (current) {
+                    setMissing(setups.filter(({ installed }) => installed === null));
+                }
+            })
+            // Not knowing is no reason to say anything.
+            .catch(() => undefined);
+        return () => {
+            current = false;
+        };
+    }, [chosen, version, linkBack]);
+    return missing;
 }
 
 /** The roles read once from the core, which keeps them for as long as it runs. */

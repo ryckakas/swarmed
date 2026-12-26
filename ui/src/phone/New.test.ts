@@ -3,11 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_UP, type LinkStanding } from "../api/client";
 import { createMockApi, sampleProjects } from "../api/mock";
-import type { AgentInfo } from "../api/types";
+import type { AgentInfo, AgentSetup } from "../api/types";
 import { CHATS } from "../chats";
 import { HostAway } from "../components/NeedsHost";
 import { Touch } from "../components/touch";
-import { type NewPlace, type NewStarted, placeKey } from "../phoneNew";
+import { type NewPlace, type NewStarted, NO_CHOICES, placeKey } from "../phoneNew";
 import { NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { capitalized, wordsFor } from "../wording";
@@ -20,10 +20,11 @@ import { type New as Now, useNew } from "./useNew";
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
 vi.mock("./useFocusBack", () => ({ useFocusBack: () => undefined }));
 // Read by an effect, of which none runs in what is drawn to text: here they are given.
-const read = vi.hoisted(() => ({ agents: [] as AgentInfo[] }));
+const read = vi.hoisted(() => ({ agents: [] as AgentInfo[], missing: [] as AgentSetup[] }));
 vi.mock("../components/options", async (original) => ({
     ...(await original<typeof import("../components/options")>()),
     useAgents: () => read.agents,
+    useNotInstalled: () => read.missing,
 }));
 
 // A store drawn on the server is its initial state.
@@ -75,6 +76,7 @@ const note = (html: string) => strip(part(html, "phone-new-note"));
 describe("the New tab", () => {
     beforeEach(async () => {
         read.agents = await createMockApi("?remote").agents();
+        read.missing = [];
         Object.assign(initial, { projects: sampleProjects(), link: LINK_UP });
     });
     afterEach(() => {
@@ -108,6 +110,22 @@ describe("the New tab", () => {
         expect(drawn(HOME)).toContain("skeleton");
         read.agents = one ? [one] : [];
         expect(rows(drawn(HOME))).toBe(1);
+    });
+
+    it("says of an agent that is not installed that it is not, and lets it be started on", async () => {
+        const setups = await createMockApi("?remote").agentSetups();
+        read.missing = setups.filter(({ installed }) => installed === null);
+        expect(strip(drawn(HOME, "Fix it"))).not.toContain("not installed");
+        const key = placeKey(HOME);
+        initial.newChoices = { [key]: { ...NO_CHOICES, agent: "codex" } };
+        const html = drawn(HOME, "Fix it");
+        expect(strip(html)).toContain(
+            `Codex ${capitalized(words.terms.agent)}, not installed on the Mac`,
+        );
+        expect(start(html).off).toBe(false);
+        // The only agent there is has its row for it, which it has none of otherwise.
+        read.agents = read.agents.filter(({ id }) => id === "codex");
+        expect(strip(drawn(HOME, "Fix it"))).toContain("not installed on the Mac");
     });
 
     it("can only be read while its own start goes on, and says what that is at", () => {
@@ -193,6 +211,13 @@ describe("the New tab", () => {
             const rows = sheet(AgentSheet, HOME);
             expect(rows).toHaveLength(read.agents.length);
             expect(rows.filter(({ chosen }) => chosen)).toHaveLength(1);
+        });
+
+        it("says which agents are not installed", async () => {
+            const setups = await createMockApi("?remote").agentSetups();
+            read.missing = setups.filter(({ id }) => id === "codex");
+            const noted = sheet(AgentSheet, HOME).filter(({ said }) => said.includes("installed"));
+            expect(noted.map(({ said }) => said)).toEqual(["Codex Not installed on the Mac"]);
         });
 
         it("has a row for each setting, none of a repository for a session in a task", () => {
