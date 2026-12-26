@@ -1,8 +1,9 @@
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
 import type { PullUnderReview, ReviewFile, ReviewThread } from "../api/types";
 import { type FileInDiff, splitPath } from "../diff";
-import type { ReviewComment } from "../review";
+import { commentsOn, type ReviewComment } from "../review";
 import {
     aboveSaid,
     ageSaid,
@@ -192,9 +193,6 @@ function FileRow({ file, diff, threads, open, viewed, onToggle, onViewed, place 
     );
 }
 
-/** A reference that stays the same, so a file without comments is not drawn again. */
-const NO_COMMENTS: ReviewComment[] = [];
-
 interface FileDiffProps {
     path: string;
     diff: FileInDiff | undefined;
@@ -221,11 +219,11 @@ export function FileDiff({
 }: FileDiffProps) {
     const text = cut ?? diff?.text ?? "";
     const key = draftKey(place.project, place.number);
-    const all = useStore((state) => state.reviewDrafts[key]?.comments);
-    const comments = useMemo(
-        () => all?.filter((comment) => comment.path === path) ?? NO_COMMENTS,
-        [all, path],
+    // The very same while those of this file are: what is typed on another draws it not again.
+    const comments = useStore(
+        useShallow((state) => commentsOn(state.reviewDrafts[key]?.comments, path)),
     );
+    const [writing, setWriting] = useState<string | null>(null);
     const editReviewDraft = useStore((state) => state.editReviewDraft);
     const onComment = useCallback(
         (made: ReviewComment) =>
@@ -260,8 +258,10 @@ export function FileDiff({
                 <DiffLines
                     text={text}
                     path={path}
-                    comments={comments.length > 0 ? comments : NO_COMMENTS}
+                    comments={comments}
                     onComment={onComment}
+                    writing={writing}
+                    onWriting={setWriting}
                     under={under}
                 />
             )}

@@ -28,6 +28,12 @@ untrue updates it. These are the rules that keep the promises.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
   nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
   key, and `Debug` shows neither the code nor its QR code. The number goes into no log either.
+- **A line of a file git ignores is never quoted to an agent**: such a file may hold secrets, as a
+  `.env` does. A comment on one goes with the file and the line's number, without its text
+  (`unquoted` in `ui/src/review.ts`). The core says which files these are as it hands over their
+  lines: `TaskFile::ignored` for a file in the Files tab (`files.rs`), and `FileDiff::ignored` for
+  a diff (`changes.rs`), which can hold lines of a file that git ignores only since. What git cannot
+  say counts as ignored. Anything new that shows a file's lines to comment on says it too.
 - **Notes may hold credentials** (`notes.rs`): never logged, never handed to an agent.
 - **Swarmed never handles Claude.ai credentials.** It only shapes the child's environment
   (`Auth`).
@@ -58,7 +64,8 @@ untrue updates it. These are the rules that keep the promises.
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the
   clipboard's contents: OSC 52 only writes (`TerminalBox.tsx`).
 - **A path from a front end** is refused unless it stays inside the worktree, by its wording
-  (`stays_inside`) and once links are followed (`files::inside`).
+  (`stays_inside`) and once links are followed (`files::inside`). A diff is held to the wording
+  alone, since it follows no link: it shows one by where it points.
 - **Attaching a file is naming its path** (`attach.rs`): nothing is uploaded or copied. A pasted
   image is the one part kept, as a file in the session's `attachments/` (`pasted.rs`), then
   attached by path: no agent is sent image content, and `UserMessage` stays text.

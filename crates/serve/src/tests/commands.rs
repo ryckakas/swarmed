@@ -5,11 +5,12 @@
 //! not take is `400`, never the core's `422`.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::client::Answer;
-use super::{Served, polled, served};
+use super::{Served, git, polled, served};
 use crate::table::{SERVED, SHELL};
 
 #[test]
@@ -25,6 +26,7 @@ fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
     questions(&served, &token, &id);
     started(&served, &token);
     tidied(&served, &token);
+    changed(&served, &token);
     shown(&served, &token);
 
     let called = served.called.lock().expect("the list of calls").clone();
@@ -545,6 +547,40 @@ fn put_away(served: &Served, token: &str, id: &Value) {
     assert_eq!(task_named(served, token, "tidy")["done_at"], json!(null));
 }
 
+/// What a task has changed and what one turn of its session did: the files, and each one's diff.
+fn changed(served: &Served, token: &str) {
+    let id = served.session_in(token, "changed");
+    let write = json!({ "id": id, "text": "write: notes.txt = first" });
+    served.ok(token, "session_send", write);
+    served.wait_for_event(token, &id, "turn_done");
+    let files = json!([{ "path": "notes.txt", "kind": "added", "added": 1, "removed": 0 }]);
+
+    let task = json!({ "project": "demo", "name": "changed" });
+    assert_eq!(served.ok(token, "task_changes", task), files);
+    let file = json!({ "project": "demo", "name": "changed", "path": "notes.txt" });
+    let whole = served.ok(token, "task_diff", file);
+
+    let turns = served.ok(token, "session_turns", json!({ "id": id }));
+    assert_eq!(turns.as_array().map(Vec::len), Some(1), "{turns}");
+    let said = (&turns[0]["message"], &turns[0]["words"], &turns[0]["ended"]);
+    let words = json!("write: notes.txt = first");
+    assert_eq!(said, (&json!(0), &words, &json!(true)));
+    let turn = json!({ "id": id, "message": 0 });
+    assert_eq!(
+        served.ok(token, "session_turn_changes", turn),
+        json!({ "files": files, "skipped": [], "ended": true })
+    );
+    let file = json!({ "id": id, "message": 0, "path": "notes.txt" });
+    let of_turn = served.ok(token, "session_turn_diff", file);
+    for diff in [whole, of_turn] {
+        let text = diff["text"].as_str().expect("a diff");
+        assert!(text.contains("\n+++ b/notes.txt\n@@ -0,0 +1"), "{text}");
+        assert!(text.ends_with("\n+first\n"), "{text}");
+        let said = (&diff["truncated"], &diff["ignored"]);
+        assert_eq!(said, (&json!(false), &json!(false)), "{diff}");
+    }
+}
+
 /// The bytes a PNG begins with, in base64: an image as far as the core looks.
 const PNG: &str = "iVBORw0KGgo=";
 
@@ -622,5 +658,200 @@ fn what_cannot_be_undone_is_never_served() {
         let kept = task_named(&served, &token, "one");
         assert_eq!(kept["archived"], false, "{kept}");
         assert_eq!(kept["sessions"][0]["id"], id, "{kept}");
+    }
+}
+
+/// Task `name` of `demo`, whose session's only turn had `work` done in its worktree: the
+/// session's id and the worktree.
+fn worked_in(
+    served: &Served,
+    token: &str,
+    name: &str,
+    work: impl FnOnce(&Path),
+) -> (Value, PathBuf) {
+    let id = served.session_in(token, name);
+    let task = task_named(served, token, name);
+    let worktree = PathBuf::from(task["worktree_path"].as_str().expect("a path"));
+    served.ok(token, "session_send", json!({ "id": id, "text": "slow" }));
+    // Its first words come once the turn's beginning is kept.
+    served.wait_for_event(token, &id, "text");
+    work(&worktree);
+    served.ok(token, "session_interrupt", json!({ "id": id }));
+    served.wait_for_event(token, &id, "turn_done");
+    (id, worktree)
+}
+
+/// The calls that read the diff of `path` in task `name` and in the only turn of its session
+/// `id`.
+fn diffs_of(name: &str, id: &Value, path: &str) -> [(&'static str, Value); 2] {
+    [
+        (
+            "task_diff",
+            json!({ "project": "demo", "name": name, "path": path }),
+        ),
+        (
+            "session_turn_diff",
+            json!({ "id": id, "message": 0, "path": path }),
+        ),
+    ]
+}
+
+/// The calls that list what task `name` and the only turn of its session `id` changed.
+fn lists_of(name: &str, id: &Value) -> [(&'static str, Value); 3] {
+    [
+        ("task_changes", json!({ "project": "demo", "name": name })),
+        ("session_turns", json!({ "id": id })),
+        ("session_turn_changes", json!({ "id": id, "message": 0 })),
+    ]
+}
+
+#[test]
+fn a_diff_of_a_path_that_leaves_the_worktree_is_refused() {
+    let served = served();
+    let token = served.paired();
+    let (id, worktree) = worked_in(&served, &token, "one", |worktree| {
+        std::fs::write(worktree.join("notes.txt"), "a\n").expect("writes");
+    });
+    let beside = worktree.with_file_name("beside.txt");
+    std::fs::write(&beside, "beside\n").expect("writes");
+    let absolute = worktree.join("notes.txt").display().to_string();
+    let out = [
+        "../beside.txt",
+        "../demo/README.md",
+        "src/../../demo/README.md",
+        &absolute,
+        "",
+    ];
+    for path in out {
+        for (command, arguments) in diffs_of("one", &id, path) {
+            assert_eq!(
+                served.refused(&token, command, arguments),
+                format!("`{path}` is not a path inside the worktree"),
+                "`{command}`"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_diff_through_a_link_out_of_the_worktree_gives_nothing_of_the_file_outside() {
+    let served = served();
+    let token = served.paired();
+    // A folder the base tracks, which the branch replaces by a link, and a link of its own.
+    std::fs::create_dir(served.repo.join("docs")).expect("a folder");
+    std::fs::write(served.repo.join("docs/guide.txt"), "ours\n").expect("writes");
+    git(&served.repo, &["add", "docs"]);
+    git(&served.repo, &["commit", "--quiet", "-m", "docs"]);
+    let outside = served.repo.with_file_name("outside");
+    std::fs::create_dir(&outside).expect("a folder");
+    std::fs::write(outside.join("guide.txt"), "theirs\n").expect("writes");
+    let (id, _) = worked_in(&served, &token, "one", |worktree| {
+        std::fs::remove_dir_all(worktree.join("docs")).expect("removes");
+        for link in ["docs", "elsewhere"] {
+            std::os::unix::fs::symlink(&outside, worktree.join(link)).expect("links");
+        }
+    });
+
+    let changes = served.ok(
+        &token,
+        "task_changes",
+        json!({ "project": "demo", "name": "one" }),
+    );
+    let paths: Vec<_> = (changes.as_array().expect("a list").iter())
+        .map(|file| (file["path"].as_str(), file["kind"].as_str()))
+        .collect();
+    let links = [
+        (Some("docs"), Some("added")),
+        (Some("docs/guide.txt"), Some("deleted")),
+        (Some("elsewhere"), Some("added")),
+    ];
+    assert_eq!(paths, links);
+    for link in ["docs", "elsewhere"] {
+        for (command, arguments) in diffs_of("one", &id, link) {
+            let diff = served.ok(&token, command, arguments);
+            let text = diff["text"].as_str().expect("a diff");
+            let target = format!("+{}\n", outside.display());
+            assert!(text.contains(&target), "`{command}` of {link}: {text}");
+        }
+    }
+    let through = ["docs", "docs/guide.txt", "elsewhere", "elsewhere/guide.txt"];
+    let diffs = through.map(|path| diffs_of("one", &id, path));
+    let every = lists_of("one", &id).into_iter();
+    for (command, arguments) in every.chain(diffs.into_iter().flatten()) {
+        let answer = taken(&served, &token, command, &arguments);
+        let said = String::from_utf8_lossy(&answer.body);
+        assert!(
+            !said.contains("theirs"),
+            "`{command}` with {arguments}: {said}"
+        );
+    }
+    // What the folder held in the repository is still read as deleted.
+    for (command, arguments) in diffs_of("one", &id, "docs/guide.txt") {
+        let diff = served.ok(&token, command, arguments);
+        let text = diff["text"].as_str().expect("a diff");
+        assert!(text.trim_end().ends_with("\n-ours"), "`{command}`: {text}");
+    }
+}
+
+#[test]
+fn a_file_git_ignores_is_in_nothing_a_tasks_changes_answer() {
+    let served = served();
+    let token = served.paired();
+    std::fs::write(served.repo.join(".gitignore"), ".env\n").expect("writes");
+    git(&served.repo, &["add", ".gitignore"]);
+    git(&served.repo, &["commit", "--quiet", "-m", "ignore"]);
+    let (id, _) = worked_in(&served, &token, "one", |worktree| {
+        std::fs::write(worktree.join(".env"), "NAME=made-up-value\n").expect("writes");
+        std::fs::write(worktree.join("notes.txt"), "a\n").expect("writes");
+    });
+
+    for (command, arguments) in lists_of("one", &id) {
+        let answer = served.ok(&token, command, arguments).to_string();
+        assert!(!answer.contains(".env"), "`{command}`: {answer}");
+    }
+    let changes = served.ok(
+        &token,
+        "session_turn_changes",
+        json!({ "id": id, "message": 0 }),
+    );
+    assert_eq!(changes["files"][0]["path"], "notes.txt", "{changes}");
+    // Asked for by its name, there is nothing of it either.
+    for (command, arguments) in diffs_of("one", &id, ".env") {
+        let nothing = json!({ "text": "", "truncated": false, "ignored": true });
+        assert_eq!(
+            served.ok(&token, command, arguments),
+            nothing,
+            "`{command}`"
+        );
+    }
+}
+
+#[test]
+fn whole_files_pictures_and_who_wrote_a_line_are_never_served() {
+    let served = served();
+    let token = served.paired();
+    let (id, worktree) = worked_in(&served, &token, "one", |worktree| {
+        std::fs::write(worktree.join("notes.txt"), "a\n").expect("writes");
+    });
+    let file = json!({ "project": "demo", "name": "one", "path": "notes.txt" });
+    let mut version = file.clone();
+    version["side"] = json!("new");
+    let of_turn = json!({ "id": id, "message": 0, "path": "notes.txt", "side": "new" });
+    let image = json!({ "id": id, "path": worktree.join("notes.txt") });
+    for shell in [false, true] {
+        served.shells(shell);
+        for (command, arguments) in [
+            ("task_change_version", &version),
+            ("session_turn_version", &of_turn),
+            ("session_worktree_image", &image),
+            ("task_line_authors", &file),
+        ] {
+            let refused = served.call(&token, command, arguments);
+            assert_eq!(refused.status, 404, "`{command}`: {refused:?}");
+            assert!(
+                refused.error().contains("done only on the Mac itself"),
+                "`{command}`: {refused:?}"
+            );
+        }
     }
 }

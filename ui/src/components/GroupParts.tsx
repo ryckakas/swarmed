@@ -11,8 +11,9 @@ import {
     membersOf,
 } from "../groups";
 import { useStore } from "../store";
+import { useFilesVersion, useTurnShown, useTurns } from "../useChanges";
 import { useWords } from "../useWords";
-import { Changes, ChangesShown, TurnPicker, useTurnShown, useTurns } from "./Changes";
+import { Changes, ChangesShown, TurnPicker } from "./Changes";
 import { FoldBody, FoldButton, usePanelFolded } from "./PanelFold";
 import { Publish, PublishingMark } from "./Publish";
 import { PullBadge, PullSection } from "./PullRequest";
@@ -114,27 +115,22 @@ export function GroupChanges({ project, task }: { project: Project; task: Task }
     const members = membersOf(projects, task.id);
     const selected = useStore((state) => state.selectedSessionId);
     const sessionId = task.sessions.some((one) => one.id === selected) ? selected : null;
-    // Goes up when one of its sessions' agents finishes a tool call, which is when files change.
-    const edits = useStore((state) => state.edits[task.id] ?? 0);
-    const [manual, setManual] = useState(0);
-    const version = edits + manual;
+    const { version, readAgain } = useFilesVersion(task);
     const turns = useTurns(sessionId, version);
-    const turn = useTurnShown(sessionId, turns);
+    const shown = useTurnShown(sessionId, turns);
     // Kept here, so a turn looked at and left finds the same repository chosen.
     const [chosen, setChosen] = useState<string | null>(null);
     return (
         <div className="group-changes">
-            {sessionId !== null && turns.length > 0 && (
-                <TurnPicker sessionId={sessionId} turns={turns} turn={turn} />
-            )}
-            {turn && sessionId !== null ? (
+            <TurnPicker sessionId={sessionId} turns={turns} shown={shown} />
+            {shown ? (
                 <section className="changes" aria-label={words.changes}>
                     <ChangesShown
                         project={project}
                         task={task}
-                        turn={{ session: sessionId, turn }}
+                        shown={shown}
                         version={version}
-                        onRefresh={() => setManual((count) => count + 1)}
+                        onRefresh={readAgain}
                         members={members}
                     />
                 </section>

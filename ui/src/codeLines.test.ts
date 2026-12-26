@@ -100,6 +100,17 @@ describe("commentsByLine", () => {
         expect(commentsByLine([comment(9, "nine")], "src/a.ts", lines).size).toBe(0);
     });
 
+    it("places the one made on the line's code, of two at one number", () => {
+        const here = comment(2, "two");
+        const before = comment(2, "zwei", { text: "about what stood here" });
+        for (const both of [
+            [here, before],
+            [before, here],
+        ]) {
+            expect([...commentsByLine(both, "src/a.ts", lines)]).toEqual([[2, here]]);
+        }
+    });
+
     it("leaves out another file's comments and those on removed lines", () => {
         const others = [
             comment(1, "one", { path: "src/b.ts" }),

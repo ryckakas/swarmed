@@ -81,6 +81,7 @@ export function Files({ project, task }: { project: Project; task: Task }) {
             </section>
             {shown !== null && (
                 <FileView
+                    key={shown}
                     project={project}
                     task={task}
                     path={shown}

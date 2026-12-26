@@ -2084,6 +2084,27 @@ async fn a_group_turns_diff_and_versions_are_read_from_the_member_its_path_names
 }
 
 #[tokio::test]
+async fn a_group_turns_diff_asks_the_member_whether_it_ignores_the_file() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, members, session) = group_session(&core, &fx).await;
+    let id = session.id;
+    say(&core, &mut bus, id, "write: web/.env = NAME=made-up").await;
+    say(&core, &mut bus, id, "write: demo/.env = NAME=made-up").await;
+
+    // Ignored since, by one of the two members alone.
+    let web = &members[0].task.worktree_path;
+    std::fs::write(web.join(".gitignore"), "/.env\n").expect("writes");
+    for (message, path, ignored) in [(0, "web/.env", true), (1, "demo/.env", false)] {
+        let diff = core.session_turn_diff(id, message, path).await;
+        let diff = diff.expect("reads");
+        assert!(diff.text.contains("+NAME=made-up\n"), "{}", diff.text);
+        assert_eq!(diff.ignored, ignored, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn a_member_whose_checkpoint_cannot_be_taken_keeps_none_of_the_turn() {
     let fx = fixture();
     let core = core_with_project(&fx).await;

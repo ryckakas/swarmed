@@ -286,10 +286,11 @@ code {
 }
 
 /* The tabs and what they show, in the last card: the room left at the bottom, and never less
-   than its tabs and a few rows. */
+   than its tabs and, over the bar that sends the comments, a line with the box its comment is
+   written in. What a box needs is there before one opens: nothing moves with the first letter. */
 .panel-tabs-card {
     flex: 1 1 0;
-    min-height: 14rem;
+    min-height: 19rem;
     display: flex;
     flex-direction: column;
     margin: var(--space-3) var(--space-4) var(--space-4);
@@ -297,6 +298,11 @@ code {
     border-radius: 8px;
     background: var(--dusk);
     overflow: hidden;
+}
+
+/* As much again under the row that picks the group's repository. */
+.panel-tabs-card:has(> .group-changes) {
+    min-height: 22rem;
 }
 
 /* Folded to its tabs, it leaves the panel to the cards above. */
@@ -2037,6 +2043,12 @@ code {
     color: var(--text);
 }
 
+/* Greyed where only the Mac shows it, in a window elsewhere: colour only. */
+.panel-tab:disabled {
+    color: var(--faint);
+    cursor: default;
+}
+
 /* How many still run, in the tab's name: a count in the figures' face. */
 .panel-tab-count {
     font-family: var(--font-mono);
@@ -2207,6 +2219,15 @@ code {
 .changes-pick {
     flex: none;
     padding: var(--space-3) var(--space-3) 0 var(--space-4);
+}
+
+/* The menu's room while the turns are read: a bar as tall as a menu, its line, padding and border. */
+.skeleton.changes-pick-skeleton {
+    display: block;
+    width: 24ch;
+    height: calc(1lh + 8px);
+    border-radius: 999px;
+    font-size: var(--text-xs);
 }
 
 .changes-turn-note {
@@ -2452,6 +2473,12 @@ code {
     border-top: 1px solid var(--line);
 }
 
+/* The list's skeleton rows, which are laid out as its own and answer no pointer. */
+.changes-reading {
+    display: contents;
+    pointer-events: none;
+}
+
 /* A changed file's line: the button that folds its diff, then the one that opens it. */
 .change-line {
     display: flex;
@@ -2514,6 +2541,13 @@ code {
 .change-open:focus-visible {
     background: var(--line);
     color: var(--text);
+}
+
+/* Greyed where only the Mac opens it, in a window elsewhere: colour only. */
+.change-open:disabled {
+    background: none;
+    color: var(--faint);
+    cursor: default;
 }
 
 /* Where a deleted file, which has nothing to open, keeps the button's room. */
@@ -2740,9 +2774,25 @@ button.diff-author:focus-visible {
     gap: var(--space-2);
 }
 
-.diff-comment-box textarea {
+.diff-comment-write {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+}
+
+/* What the box says of the lines it holds: as high with nothing to say. */
+.diff-comment-newer {
+    height: 1.45em;
+    padding-left: var(--space-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diff-comment-box textarea {
     padding: 4px var(--space-2);
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -2753,20 +2803,39 @@ button.diff-author:focus-visible {
     resize: vertical;
 }
 
-/* The comments made so far, and the way to send them. */
+/* The comments made so far, and the way to send them: at the foot, under what scrolls. */
 .review-bar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
-    padding: 0 var(--space-3) var(--space-2) var(--space-4);
+    justify-content: flex-end;
+    gap: 2px var(--space-2);
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
+    border-top: 1px solid var(--line);
     color: var(--sky);
     font-size: var(--text-sm);
     font-weight: 600;
 }
 
-.review-bar span {
-    margin-right: auto;
+/*
+ * The count and what is said of it, side by side, or one under the other in the bar's own height.
+ * In a panel too narrow for that beside the buttons, they have a line above them.
+ */
+.review-bar-said {
+    flex: 1 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-2);
+    width: min-content;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.review-bar-maybe {
+    color: var(--pollen);
+    font-size: var(--text-xs);
 }
 
 .diff-sign {
@@ -18496,6 +18565,22 @@ span.device-badge:hover {
     stroke-width: 1.3;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+/* A line above the task panel's tabs, as wide as their card, its words beside the icon. */
+.panel-line-on-the-mac {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding: var(--space-3) var(--space-4) 0;
+    font-size: var(--text-xs);
+    text-align: left;
+}
+
+.panel-line-on-the-mac .on-the-mac-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
 }
 
 /* The room a view starts with before it says its own height (`INITIAL_FRAME`). */

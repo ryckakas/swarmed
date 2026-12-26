@@ -165,6 +165,9 @@ pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
 /// in sees it: by its `.gitignore` files, its `info/exclude` and the user's own excludes. A
 /// file git tracks is not ignored, and nothing is in a folder in no repository.
 ///
+/// `name` may be a path below `dir`, of which nothing need be there any more: git goes by the
+/// words of the path. Beyond a link, or in a submodule, it does not say, which is an error.
+///
 /// `check-ignore` takes no `--literal-pathspecs`, and matches a `*` or `?` in a name as the
 /// character it is anyway. The name is asked as `./<name>`, so that one that starts with `:` is
 /// not read as pathspec magic.
@@ -234,28 +237,27 @@ fn quietly(said: Result<String>) -> Result<Option<String>> {
 /// stops what else may write when it can, such as an untracked cache.
 const READ_ONLY: [&str; 3] = ["--no-optional-locks", "-c", "diff.autoRefreshIndex=false"];
 
+/// What has `git diff` print a unified diff of its own, whatever the user's git is set up with: a
+/// file's own lines, in no colours, its paths after `a/` and `b/`.
+///
+/// A branch's `.gitattributes` can name any diff driver the user has, and `diff.external` takes
+/// every file. Without these, looking at a branch's changes would run that program, and what it
+/// printed would be no diff whose lines can be counted.
+pub(crate) const OWN_DIFF: [&str; 5] = [
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
 /// The changes of the worktree at `top` since `commit`, staged or not, as a patch that
-/// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name. Fixed
-/// prefixes and three lines of context, so that a user's `diff.noprefix`,
-/// `diff.mnemonicPrefix` or `diff.context` does not change it, and no external diff or text
-/// conversion. The worktree is only read ([`READ_ONLY`]).
+/// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name, git's
+/// own ([`OWN_DIFF`]) with three lines of context, whatever a user's `diff.context` says. The
+/// worktree is only read ([`READ_ONLY`]).
 pub(crate) async fn diff_binary(top: &Path, commit: &str) -> Result<Vec<u8>> {
-    let args = [
-        READ_ONLY[0],
-        READ_ONLY[1],
-        READ_ONLY[2],
-        "diff",
-        "--binary",
-        "-U3",
-        "--full-index",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        commit,
-        "--",
-    ];
+    let patch = ["diff", "--binary", "-U3", "--full-index"];
+    let args = [&READ_ONLY[..], &patch, &OWN_DIFF, &[commit, "--"]].concat();
     git_bytes(top, &args, None).await
 }
 
@@ -1022,6 +1024,23 @@ mod tests {
         // What git cannot answer is an error: a folder that is not there.
         let gone = check_ignore(&repo.join("gone"), "x").await;
         assert!(matches!(gone, Err(Error::Git { .. })), "{gone:?}");
+    }
+
+    #[tokio::test]
+    async fn whether_a_path_that_is_gone_is_ignored_is_asked_from_above_it() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let repo = dir.path();
+        run(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(repo.join(".gitignore"), ".env\nbuild/\n").expect("test setup");
+
+        // Nothing of these is on the disk, nor their folders.
+        let asked = ["config/.env", "build/out/a.txt", "config/a.txt"];
+        let ignored = ignored_of(repo, &asked).await;
+        assert_eq!(ignored, ["config/.env", "build/out/a.txt"]);
+        // Beyond a link git does not say, ignored or not.
+        std::os::unix::fs::symlink(repo, repo.join("link")).expect("links");
+        let beyond = check_ignore(repo, "link/a.txt").await;
+        assert!(matches!(beyond, Err(Error::Git { .. })), "{beyond:?}");
     }
 
     #[tokio::test]

@@ -927,10 +927,10 @@ session loses nothing, and quitting Swarmed loses it. **Send review…** shows t
 verdict (Comment, Approve or Request changes) and the comments it will post, and sends them as
 one review on the commit you read. If someone pushed since, it says so instead and offers to
 read the pull request again, since GitHub would pin the comments to the old commit; they stay in
-the draft. A comment whose line is no longer in the diff is left out and named, and is dropped
-from the draft with the others once the review is sent. Asking for changes needs a summary, and
-a comment needs a summary or a comment on a line: both are refused before `gh` is asked. A reply
-to a thread is sent at once.
+the draft. A comment whose line is no longer in the diff, or reads otherwise by now, is left out
+and named, and is dropped from the draft with the others once the review is sent. Asking for
+changes needs a summary, and a comment needs a summary or a comment on a line: both are refused
+before `gh` is asked. A reply to a thread is sent at once.
 
 Everything goes to the repository the pull request is in. `gh pr list` and `gh pr view` find it
 `gh`'s own way, and each `gh api` call after names the repository the pull request's address
@@ -1812,6 +1812,16 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
+- reading what a task changed, in the Changes tab of its panel: the whole task's changes or
+  [one turn's](#what-a-turn-changed), a group's task's by repository, each file with its diff.
+  Comments on lines, in as many files as you like, go to the agent as one message, or wait in the
+  queue while it works. For a group's whole task, those in one repository go as one message, with
+  the repository's folder in front of each path. If the link breaks as you send them they come back,
+  and the line that counts them says "maybe sent already" where the Mac may have them: look in the
+  conversation before you send them again. A diff longer than about 400 KB is cut there, as it is in
+  the window, and the tab says so. A changed image or page is shown as its diff alone, and a file
+  git ignores is left out, but for what a diff still says of it from before it was ignored: a
+  comment there goes without the line's text. Nothing in the worktree can be changed from there;
 - tidying that can be undone: snoozing, pinning, renaming, closing and reopening a session, and
   [putting a task away](#finished-tasks) and bringing it back, from the task's panel or, on a phone,
   from the sheet of one of its sessions. Closing and putting away ask first where they would stop an
@@ -1903,12 +1913,13 @@ paired device can do those. A task or a repository is pinned and unpinned on the
 session from either.
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
-stays there too: opening a view or an image on the Mac, installing a browser for the tasks and
-bringing a task's Chrome window forward, the task panel's files, changes, pull request and
-background, and changing Settings, the sites agents may open and the devices the tasks are given
-among them. So do terminals and Claude Code's screens, interactive helpers' terminals, and the
-task's browser and devices, unless
-[Terminals and the task's browser](#terminals-and-the-tasks-browser) is on.
+stays there too: opening a view, an image or a changed file on the Mac, installing a browser for the
+tasks and bringing a task's Chrome window forward, and changing Settings, the sites agents may open
+and the devices the tasks are given among them. Of the task panel, the changes are read from a
+paired device, and the rest stays: browsing the files, comparing and previewing a changed one, who
+wrote each line, committing, pushing, the pull request, and what runs in the background. So do
+terminals and Claude Code's screens, interactive helpers' terminals, and the task's browser and
+devices, unless [Terminals and the task's browser](#terminals-and-the-tasks-browser) is on.
 In the paired browser, each says so in its place, at its size, such as "The terminal is in
 Swarmed on the Mac."; a button for one is greyed out, never hidden, and says "Only on the Mac
 itself" under the pointer, and anything asked of the Mac all the same is answered "This is done
@@ -1927,14 +1938,14 @@ and opens the sessions that were on screen. While something you typed or chose t
 in any session, it waits and says where: "Swarmed was updated. This page loads again by itself
 once what you typed in “Fix the login” and “Tidy the docs” is sent or cleared. Reloading now loses
 it." It names two sessions, tasks or repositories at most, and counts the others. What is not sent
-is a message, an answer half given, a waiting message you opened and changed, a task not started
-yet, and the like. The edit of a waiting message stays while its message still waits: once the
-message is sent, the edit goes. **Reload** beside the line loads the page at once, and loses what
-is not sent. The page never loads itself while the Mac cannot be reached: it waits until it can. A
-part of the window that could not be loaded, such as the terminal once its file is gone from the
-updated Mac, says so in its place and offers **Reload** too. Where only the link was lost, **Try
-again** beside it is enough, and the part also tries once by itself as soon as the Mac can be
-reached.
+is a message, an answer half given, a waiting message you opened and changed, a comment on a line,
+if only its first letter, a task not started yet, and the like. The edit of a waiting message stays
+while its message still waits: once the message is sent, the edit goes. **Reload** beside the line
+loads the page at once, and loses what is not sent. The page never loads itself while the Mac cannot
+be reached: it waits until it can. A part of the window that could not be loaded, such as the
+terminal once its file is gone from the updated Mac, says so in its place and offers **Reload** too.
+Where only the link was lost, **Try again** beside it is enough, and the part also tries once by
+itself as soon as the Mac can be reached.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
 own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.

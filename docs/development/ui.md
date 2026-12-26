@@ -173,6 +173,18 @@ all there is, at any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **A comment on a line is in the store from its first letter** (`reviews`, a pull request's review
+  in `reviewDrafts`), and the box it is typed in only shows it (`CommentBox`). `useReview`
+  (`components/useReview.ts`) counts, sends and drops a task's: what is counted is what is sent,
+  wherever the line is by now. Two are the same comment only on the same line with the same code
+  (`withComment`): what looks one up by its place alone (`commentKey`) asks `madeOn` too. Comments
+  leave the store as they are sent and come back if that failed, marked (`maybeSent`) where the
+  answer was lost, which the bar then says. What stands under someone's typing is not read anew
+  until the box closes, and the box says when something newer waits.
+- **What the task panel reads goes through `useKeptRead`** (`useKeptRead.ts`, and `useChanges.ts` for
+  the changes): what was read stays while it is read again and while the link to the Mac is lost, and
+  is read again as that is back. What a paired window is not served is greyed out by
+  `macOnly(command)` and never asked for.
 - **A new kind of unsent text counts in `unsentPlaces`** (`ui/src/unsent.ts`) and goes in
   `withoutUnsent` (`store.ts`). A page in a paired browser loads itself again once the Mac serves
   a newer UI (`newerUi.ts`), and what does not count is lost then; what counts and is never

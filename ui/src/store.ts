@@ -164,7 +164,7 @@ import {
 import { type Dismissed, readDismissals, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import type { RemovalWording } from "./removal";
-import { type ReviewComment, withComment } from "./review";
+import { type ReviewComment, withComment, withCommentsBack } from "./review";
 import {
     draftEmpty,
     draftKey,
@@ -1135,12 +1135,22 @@ interface State {
      * row; `null` puts it away.
      */
     askToHighlight(target: HighlightTarget | null): void;
-    /** The user's comments on each task's diff, by the task's id, until they are sent. */
+    /**
+     * The user's comments on each task's diff, by the task's id, until they are sent: each as it is
+     * typed, from its first letter on.
+     */
     reviews: Record<number, ReviewComment[]>;
     /** Puts a comment on a line, changes it, or with empty text takes it away. */
     comment(taskId: number, comment: ReviewComment): void;
-    /** Drops a task's comments: they were sent, or are not wanted. */
+    /** Drops a task's comments, which are not wanted. */
     clearReview(taskId: number): void;
+    /** Takes a task's comments out as they are sent; none when it is asked for a second time. */
+    takeReview(taskId: number): ReviewComment[];
+    /**
+     * Puts comments back that could not be sent, beside those written since. Not once the task is
+     * gone: nobody could send or clear them, and a page would wait for them for good.
+     */
+    putReviewBack(taskId: number, comments: ReviewComment[]): void;
     /**
      * Each task's pull request by the task's id, as the core last read it: from the tree, and
      * from each reading it publishes since. `null` for none. The window never asks `gh` on a
@@ -1852,6 +1862,14 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
     };
+}
+
+/** The comments of each task with `comments` back on task `taskId`, while that is still listed. */
+function reviewsWithBack(state: State, taskId: number, comments: ReviewComment[]) {
+    const listed = state.projects.some(({ tasks }) => tasks.some((task) => task.id === taskId));
+    return listed
+        ? withEntry(state.reviews, taskId, withCommentsBack(state.reviews[taskId] ?? [], comments))
+        : state.reviews;
 }
 
 /** The sessions and the tasks listed in `before` that `projects` no longer lists. */
@@ -3588,7 +3606,14 @@ export const useStore = create<State>((set, get) => ({
                 [taskId]: withComment(state.reviews[taskId] ?? [], comment),
             },
         })),
-    clearReview: (taskId) => set((state) => ({ reviews: { ...state.reviews, [taskId]: [] } })),
+    clearReview: (taskId) => set((state) => ({ reviews: without(state.reviews, [taskId]) })),
+    takeReview: (taskId) => {
+        const comments = get().reviews[taskId] ?? [];
+        get().clearReview(taskId);
+        return comments;
+    },
+    putReviewBack: (taskId, comments) =>
+        set((state) => ({ reviews: reviewsWithBack(state, taskId, comments) })),
     pulls: {},
     loadPull: async (api, project, task, taskId) => {
         const pull = await api.taskPull(project, task).catch(() => undefined);
