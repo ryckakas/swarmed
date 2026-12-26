@@ -254,7 +254,7 @@ pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, Phon
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};
-pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes};
+pub use pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR, PullFix, PullFixes, times};
 pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;

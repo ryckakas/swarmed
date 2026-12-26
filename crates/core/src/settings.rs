@@ -162,10 +162,20 @@ pub struct Settings {
     /// reachable through `configure`, not even as a proposal: it sends messages by itself.
     pub fix_pull_requests: bool,
     /// How many times in an hour that may send into one task, within [`FIX_LIMITS`]; past it,
-    /// sending pauses for the task until the user resumes it. One out of range in the file is
-    /// read as the default, [`FIXES_PER_HOUR`], and said. Not reachable through `configure`:
-    /// it caps what sending by itself can make agents spend.
+    /// sending pauses for the task until the user resumes it. With `push_pull_request_fixes` on,
+    /// how many times in a row without a message of the user's too, however slow; that pause
+    /// ends with such a message as well. One out of range in the file is read as the default,
+    /// [`FIXES_PER_HOUR`], and said. Not reachable through `configure`: it caps what sending by
+    /// itself can make agents spend.
     pub fix_pull_requests_per_hour: u32,
+    /// Whether an agent asked to fix what holds a task's pull request back is asked to commit
+    /// the fix and push it to the pull request's branch too, in what is sent by itself
+    /// (`fix_pull_requests`) and in what the user sends (`Core::task_pull_failure`); off, both
+    /// ask it to push nothing. Only for an open pull request known not to be from a fork
+    /// (`pull_fixes::push_asked`). It gives no permission: whether `git push` is asked about
+    /// stays with the session's supervision. Off unless chosen. Not reachable through
+    /// `configure`, not even as a proposal: it has agents publish.
+    pub push_pull_request_fixes: bool,
     /// The built-in pieces of the status line under the message box, in order.
     pub status_items: Vec<StatusItem>,
     /// A command whose first line of output replaces the built-in pieces. Empty for none.
@@ -579,6 +589,7 @@ impl Default for Settings {
             switch_account_after_limit: false,
             fix_pull_requests: false,
             fix_pull_requests_per_hour: FIXES_PER_HOUR,
+            push_pull_request_fixes: false,
             status_items: StatusItem::defaults(),
             status_command: String::new(),
             rules: String::new(),
@@ -1271,6 +1282,7 @@ mod tests {
             switch_account_after_limit: true,
             fix_pull_requests: true,
             fix_pull_requests_per_hour: 7,
+            push_pull_request_fixes: true,
             status_items: vec![StatusItem::Cost],
             status_command: "~/bin/status".to_string(),
             rules: "Keep answers short.\nNo em dashes.".to_string(),

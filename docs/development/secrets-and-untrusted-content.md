@@ -78,7 +78,8 @@ untrue updates it. These are the rules that keep the promises.
   in the window, never in a view or a frame. Nothing may make the window fetch an address: it
   loads images only from `data:` addresses (`session_image`, `Markdown.tsx`, `issueHtml.ts`). A
   review or comment is told by who, never what; with `fix_pull_requests` on, its text goes to the
-  agent alone, inside `<github_data>` tags (`pull_fixes.rs`).
+  agent alone, inside `<github_data>` tags (`pull_fixes.rs`). With `push_pull_request_fixes` on
+  too, that agent is asked to push what it makes of it, so neither is ever within an agent's reach.
 - **What a phone calls itself is a stranger's text** (`phone_pairing.rs` in the core): whoever has
   the code chooses it, before anybody said yes. The core makes it one short line of what can be
   seen. A front end shows it as a name somebody gave, never as what to go by: that is the number.

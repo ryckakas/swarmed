@@ -67,8 +67,11 @@
 //!   `switching.rs`), and whether a task's pull request news is
 //!   sent to its agent by itself, and how often (`fix_pull_requests`,
 //!   `fix_pull_requests_per_hour`, `pull_fixes.rs`), on text anyone with write access or a
-//!   GitHub App wrote. Nor voice input, whether it is offered or the language it listens for
-//!   (`voice_input`, `voice_language`, `dictation.rs`): no agent turns the microphone on. Nor
+//!   GitHub App wrote. Nor whether an agent that fixes a pull request is asked to push the fix
+//!   (`push_pull_request_fixes`), not even as a proposal: it has agents publish, and with
+//!   sending by itself on, without the user having read what they push. Nor voice input, whether
+//!   it is offered or the language it listens for (`voice_input`, `voice_language`,
+//!   `dictation.rs`): no agent turns the microphone on. Nor
 //!   which sites agents may open in a task's browser, not even as a proposal: whether a site
 //!   on no list is asked about (`browser_sites`), whether one on the local network is
 //!   (`browser_local_network`), and the lists of sites allowed and refused

@@ -1362,7 +1362,9 @@ export interface ReviewerList {
 /**
  * What changed on a task's pull request: who reviewed or commented, never what they wrote.
  * `fixes_paused` once its news went to the agent by itself `per_hour` times in an hour, and
- * stops going until resumed; `fixes_resumed` once it was; `fix_not_sent` when news due could
+ * stops going until resumed; or, with `without_you` (left out when false), that often without a
+ * message from the user while the agent is asked to push its fixes, and stops until they write
+ * in the task or resume it. `fixes_resumed` once it goes on; `fix_not_sent` when news due could
  * not be delivered to the session, `why` in Swarmed's words, and nothing was counted.
  */
 export type PullChange =
@@ -1375,7 +1377,7 @@ export type PullChange =
     | { kind: "conflicts" }
     | { kind: "merged" }
     | { kind: "closed" }
-    | { kind: "fixes_paused"; per_hour: number }
+    | { kind: "fixes_paused"; per_hour: number; without_you?: boolean }
     | { kind: "fixes_resumed" }
     | { kind: "fix_not_sent"; why: string };
 
@@ -1394,12 +1396,17 @@ export interface PullFix {
 
 /** How sending a task's pull request news by itself stands. */
 export interface PullFixes {
-    /** Whether it paused, having sent `per_hour` times in the last hour, until resumed. */
+    /** Whether it paused at the cap, until the user resumes it, or writes if `without_you`. */
     paused: boolean;
     per_hour: number;
     sent_last_hour: number;
     /** When it last sent, in seconds since 1970; `null` if it has not. */
     last_sent_at: number | null;
+    /**
+     * Whether it paused because it sent that often without a message from the user, with the
+     * agent asked to push its fixes, and not that often in an hour. Left out when false.
+     */
+    without_you?: boolean;
 }
 
 /**
@@ -1937,9 +1944,18 @@ export interface Settings {
     fix_pull_requests: boolean;
     /**
      * How many times an hour, from 1 to 20, that news goes to one task's agent before sending
-     * pauses for the task until Resume. Three unless changed. Agents cannot change it.
+     * pauses for the task until Resume. With `push_pull_request_fixes` on, how many times in a
+     * row without a message of the user's too, however slow; that pause ends with such a message
+     * as well. Three unless changed. Agents cannot change it.
      */
     fix_pull_requests_per_hour: number;
+    /**
+     * Whether an agent asked to fix what holds a task's pull request back, by the user or
+     * unasked, is asked to commit the fix and push it to the pull request's branch too; off,
+     * to push nothing. Only for an open pull request known not to be from a fork. It gives no
+     * permission to push. Off unless turned on. Agents cannot change it.
+     */
+    push_pull_request_fixes: boolean;
     /**
      * Whether Claude Code sessions start with Claude Code's Artifact tools on, which read,
      * comment on and publish claude.ai artifacts by their link. A `CLAUDE_CODE_ARTIFACT` in the

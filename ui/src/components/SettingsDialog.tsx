@@ -7,7 +7,7 @@ import type { SettingsTab } from "../settingsMenu";
 import { movedItem, STATUS_ITEMS, statusItemName, withItem } from "../statusline";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { capitalized, type Words } from "../wording";
+import { capitalized, type Words, withArticle } from "../wording";
 import { About, lookForUpdate } from "./About";
 import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
@@ -497,13 +497,15 @@ function FinishedTasks({ settings }: { settings: Settings }) {
 }
 
 /**
- * Sending a task's pull request news to its agent by itself: off unless turned on, and at most
- * so many times an hour per task. The hint lists all it changes. Agents cannot change either.
+ * Sending a task's pull request news to its agent by itself, at most so many times an hour per
+ * task, and having agents push what they fix: each off unless turned on. The hints list all they
+ * change, and say the same whichever is on, so that turning one on moves nothing. Agents cannot
+ * change either.
  */
 function PullRequestNews({ settings }: { settings: Settings }) {
     const words = useWords();
     const change = useStore((state) => state.changeSettings);
-    const { task, pullRequest, agent } = words.terms;
+    const { task, pullRequest, agent, push } = words.terms;
     const perHour = settings.fix_pull_requests_per_hour;
     const label = `Send ${pullRequest} failures and reviews to the ${agent} unasked`;
     return (
@@ -511,7 +513,7 @@ function PullRequestNews({ settings }: { settings: Settings }) {
             <h3>{pullRequestsTitle(words)}</h3>
             <Row
                 label="Send failures and reviews"
-                hint={`Failed checks with their logs and summaries, conflicts with the base, and reviews and comments from people with write access and GitHub Apps go to the ${task}'s ${agent} unasked, queued, as data from GitHub, never your own comments. At most ${perHour} an hour per ${task}; past that, sending pauses until you resume it on the ${pullRequest}'s card. Nothing is pushed or replied to on GitHub. Agents cannot change this.`}
+                hint={`Failed checks with their logs and summaries, conflicts with the base, and reviews and comments from people with write access and GitHub Apps go to the ${task}'s ${agent} unasked, queued, as data from GitHub, never your own comments. At most ${perHour} an hour per ${task}; past that, sending pauses until you resume it on the ${pullRequest}'s card. Nothing is replied to on GitHub, and nothing is ${words.terms.pushed} unless Push the fixes is on. Agents cannot change this.`}
             >
                 <span className="rule-days">
                     <input
@@ -533,8 +535,31 @@ function PullRequestNews({ settings }: { settings: Settings }) {
                     <span className="rule-days-unit">an hour</span>
                 </span>
             </Row>
+            <Row label="Push the fixes" hint={pushFixesHint(perHour, words)}>
+                <input
+                    type="checkbox"
+                    aria-label={`Have the ${agent} ${push} what it fixes on a ${pullRequest}`}
+                    checked={settings.push_pull_request_fixes}
+                    onChange={(event) =>
+                        void change(api, { push_pull_request_fixes: event.target.checked })
+                    }
+                />
+            </Row>
         </section>
     );
+}
+
+/** All that having agents push their fixes changes, `perHour` being the cap set beside it. */
+function pushFixesHint(perHour: number, words: Words): string {
+    const { task, pullRequest, agent, branch, commit, push } = words.terms;
+    return [
+        `${capitalized(withArticle(agent))} asked to fix ${withArticle(pullRequest)}'s failed checks, conflict or reviews, by you or unasked, is also asked to ${commit} the fix and ${push} it to the ${pullRequest}'s ${branch}.`,
+        "The fix is on GitHub before you have read it, and the checks run again, which costs time and may send the next failure.",
+        `With Send failures and reviews on too, the two go round without you: after ${perHour} in a row without a message from you, sending pauses until you write in the ${task} or resume it.`,
+        `${capitalized(withArticle(pullRequest))} from a fork is left to you.`,
+        `Whether the ${agent} may ${push} without asking stays with its session's mode.`,
+        "Agents cannot change this.",
+    ].join(" ");
 }
 
 /** The heading pull request settings are under, in the style's words: "Pull requests". */

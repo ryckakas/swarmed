@@ -1011,7 +1011,8 @@ async fn an_agent_cannot_turn_on_removing_put_away_tasks() {
 }
 
 #[tokio::test]
-async fn an_agent_cannot_turn_on_sending_pull_request_news_by_itself_nor_change_its_cap() {
+async fn an_agent_cannot_turn_on_sending_pull_request_news_or_pushing_its_fixes_nor_change_the_cap()
+{
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
@@ -1021,26 +1022,35 @@ async fn an_agent_cannot_turn_on_sending_pull_request_news_by_itself_nor_change_
         (
             settings.fix_pull_requests,
             settings.fix_pull_requests_per_hour,
+            settings.push_pull_request_fixes,
         )
     };
 
     // Given among the looks, they are not of them: the rest is changed, these are not.
     let asked = serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest",
-        "fix_pull_requests": true, "fix_pull_requests_per_hour": 20 });
+        "fix_pull_requests": true, "fix_pull_requests_per_hour": 20,
+        "push_pull_request_fixes": true });
     let (ok, said) = configure(&socket, session.id, asked).await;
     assert!(ok, "{said}");
     assert!(!said.contains("fix_pull_requests"), "{said}");
+    assert!(!said.contains("push_pull_request_fixes"), "{said}");
     assert_eq!(core.settings().expect("reads").palette, Palette::Forest);
-    assert_eq!(fixing(), (false, 3));
+    assert_eq!(fixing(), (false, 3, false));
 
     // Nor is there a kind of their own, done at once or proposed.
-    for kind in ["settings", "pull_requests", "fix_pull_requests", "pulls"] {
+    for kind in [
+        "settings",
+        "pull_requests",
+        "fix_pull_requests",
+        "push_pull_request_fixes",
+        "pulls",
+    ] {
         let asked = serde_json::json!({ "kind": kind, "op": "save", "fix_pull_requests": true,
-            "fix_pull_requests_per_hour": 20 });
+            "fix_pull_requests_per_hour": 20, "push_pull_request_fixes": true });
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
     }
-    assert_eq!(fixing(), (false, 3));
+    assert_eq!(fixing(), (false, 3, false));
 }
 
 #[tokio::test]

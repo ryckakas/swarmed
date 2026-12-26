@@ -141,3 +141,30 @@ impl Namer for AskedNamer {
         Box::pin(async move { Some(answer) })
     }
 }
+
+/// Has `minutes` go by for what sends a pull request's news by itself: all that was said in a
+/// session, sent and paused is that much older.
+pub fn minutes_pass(fx: &Fixture, minutes: i64) {
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    let older = "UPDATE session_events SET created_at = datetime(created_at, ?1)";
+    db.execute(older, [format!("-{minutes} minutes")])
+        .expect("writes");
+    let mut kept = db
+        .prepare("SELECT id, pull_fixes FROM tasks WHERE pull_fixes IS NOT NULL")
+        .expect("reads");
+    let kept = kept.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+    let kept: rusqlite::Result<Vec<(i64, String)>> = kept.expect("reads").collect();
+    for (task, state) in kept.expect("reads") {
+        let mut state: serde_json::Value = serde_json::from_str(&state).expect("json");
+        let earlier = |at: &serde_json::Value| (at.as_i64().expect("a time") - minutes * 60).into();
+        for sent in state["sent"].as_array_mut().expect("a list") {
+            *sent = earlier(sent);
+        }
+        if let Some(paused_at) = state.get_mut("paused_at") {
+            *paused_at = earlier(paused_at);
+        }
+        let write = "UPDATE tasks SET pull_fixes = ?2 WHERE id = ?1";
+        db.execute(write, rusqlite::params![task, state.to_string()])
+            .expect("writes");
+    }
+}

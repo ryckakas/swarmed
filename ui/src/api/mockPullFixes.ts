@@ -6,7 +6,9 @@ import type { AgentEvent, Check, Pull, PullFix, PullFixes } from "./types";
 // paused at the cap. Turned off in the settings, nothing is said of it, as the core says
 // nothing. Resume forgets what was kept, count included, as the core's does: what came during
 // the pause is not sent, and the card says only that news goes unasked again. There is no
-// GitHub here: what is sent is what the sample says it was.
+// GitHub here: what is sent is what the sample says it was. With agents asked to push their
+// fixes, the message for one says so and the sample's agent answers that it pushed; the pause
+// that comes of sending without the user is the core's alone, as the sample has no second round.
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -90,9 +92,28 @@ export function pullFixRecorded(fix: PullFix): string {
     return `Sent by Swarmed: ${listed} on pull request #${fix.number}`;
 }
 
-/** What the agent answers news sent by itself with, having been told not to push or reply. */
-export const PULL_FIX_REPLY =
-    "I read what failed and why, fixed the cause in this worktree and ran the tests again; they pass here. I have not pushed or replied on GitHub.";
+/**
+ * What the agent answers news sent by itself with, having been told not to reply, and to push
+ * nothing or, with `push`, its fix.
+ */
+export function pullFixReply(push: boolean): string {
+    const fixed =
+        "I read what failed and why, fixed the cause in this worktree and ran the tests again; they pass here.";
+    return push
+        ? `${fixed} I committed the fix and pushed it to the pull request's branch, and have not replied on GitHub.`
+        : `${fixed} I have not pushed or replied on GitHub.`;
+}
+
+/**
+ * What the core ends its message about `pull` with, to be fixed in `place`: to push nothing, or
+ * with `push`, the setting, to push the fix (`push_told`). Only an open one's is pushed; none of
+ * the sample's is from a fork.
+ */
+export function pushAsked(pull: Pull, place: string, push: boolean): string {
+    return push && pull.state === "open"
+        ? `Commit what you changed in ${place}, and push it to the pull request's branch with an ordinary \`git push\`. Never force a push, push to another branch or merge the pull request, and do not reply on GitHub. If the push is refused, say why.`
+        : "Do not push.";
+}
 
 /** What the paused task's agent answered the last news sent by itself with. */
 const PULL_FIX_ANSWER =
@@ -135,9 +156,13 @@ interface Kept {
  */
 export class MockPullFixes {
     private readonly kept = new Map<string, Kept>();
-    /** Whether the setting is on, and the cap: the settings', as the sample changes them. */
+    /**
+     * Whether the setting is on, the cap, and whether agents are asked to push what they fix:
+     * the settings', as the sample changes them.
+     */
     on = true;
     perHour = 3;
+    push = false;
 
     constructor(now: number) {
         this.kept.set("fix-login-redirect", { sent: [now - 2 * HOUR], paused: false });

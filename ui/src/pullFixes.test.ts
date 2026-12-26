@@ -105,6 +105,16 @@ describe("pullFixesSaid", () => {
             "Paused: its news went to the agent 3 times in an hour, the most it may. Nothing more goes until you resume.",
         );
     });
+
+    it("says that it paused without a message from the user, which one ends too", () => {
+        const alone = stands({ paused: true, sent_last_hour: 2, without_you: true });
+        expect(pullFixesSaid(alone, 3, NOW)).toBe(
+            "Paused: its news went to the agent 3 times without a message from you, the most it may. Nothing more goes until you write in the task or resume.",
+        );
+        expect(pullFixesSaid({ ...alone, per_hour: 1 }, 3, NOW, wordsFor("colony"))).toBe(
+            "Paused: its news went to the species once without a message from you, the most it may. Nothing more goes until you write in the brood or resume.",
+        );
+    });
 });
 
 describe("pullNewsTasks", () => {
