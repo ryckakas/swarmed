@@ -3,8 +3,6 @@
 use std::fmt;
 use std::sync::Arc;
 
-use swarmed_phone::Names;
-
 use crate::calls::{Held, Runs};
 use crate::kept::Kept;
 use crate::lookup::{ByKotlin, Lookup};
@@ -13,13 +11,10 @@ use crate::values::PairError;
 
 /// The phone, as one host knows it, from [`Engine::phone`](crate::Engine::phone).
 ///
-/// It does one thing at a time: pairing, keeping a link or nothing. Each call of [`Phone::pair`]
-/// and [`Phone::keep`] ends what the one before it began.
+/// It does one thing at a time: pairing, keeping a link or nothing. Each call of [`Phone::pair`],
+/// [`Phone::keep`] and [`Phone::shut`] ends what the one before it began.
 #[derive(uniffi::Object)]
-pub struct Phone {
-    phone: Held<swarmed_phone::Phone>,
-    names: Arc<ByKotlin>,
-}
+pub struct Phone(Held<swarmed_phone::Phone>);
 
 /// What came of [`Phone::pair`].
 #[derive(Debug, uniffi::Enum)]
@@ -47,13 +42,9 @@ impl Phone {
         app_version: String,
         lookup: Arc<dyn Lookup>,
     ) -> Self {
-        let names = Arc::new(ByKotlin::new(lookup));
-        let asked: Arc<dyn Names> = Arc::<ByKotlin>::clone(&names);
-        let phone = swarmed_phone::Phone::with_names(key.0.clone(), app_version, asked);
-        Self {
-            phone: Held::new(runs, Arc::new(phone)),
-            names,
-        }
+        let names = Arc::new(ByKotlin(lookup));
+        let phone = swarmed_phone::Phone::with_names(key.0.clone(), app_version, names);
+        Self(Held::new(runs, Arc::new(phone)))
     }
 }
 
@@ -62,11 +53,8 @@ impl Phone {
     /// Pairs with the host that shows `code`, under `name`: up to where its user is asked, or
     /// through if the host knows the phone already.
     pub async fn pair(&self, code: &Code, name: String) -> Result<Pair, PairError> {
-        if self.names.has_ended() {
-            return Err(PairError::Stopped);
-        }
-        let (runs, code) = (self.phone.runs.clone(), code.0.clone());
-        let paired = self.phone.call(async move |phone| {
+        let (runs, code) = (self.0.runs.clone(), code.0.clone());
+        let paired = self.0.call(async move |phone| {
             let paired = phone.pair(&code, &name).await;
             // In here, since a link that is dropped ends its connection.
             paired.map(|pair| Pair::of(runs, pair))
@@ -77,22 +65,18 @@ impl Phone {
     /// Keeps a link to `host` up from now on.
     #[must_use]
     pub fn keep(&self, host: &Host) -> Arc<Kept> {
-        let runs = &self.phone.runs;
-        let kept = runs.within(|| self.phone.it().keep(&host.0));
-        if self.names.has_ended() {
-            kept.end();
-        }
+        let runs = &self.0.runs;
+        let kept = runs.within(|| self.0.it().keep(&host.0));
         Arc::new(Kept::new(runs.clone(), kept))
     }
 
-    /// Ends the connection for good, and waits until the host has heard of it or a moment is over.
-    /// The phone lets go of what looks up names for it. From then on [`Phone::pair`] gives
-    /// [`PairError::Stopped`], and what [`Phone::keep`] gives stands as stopped.
+    /// Ends the connection and closes the endpoint, and waits until the host has heard of it or a
+    /// moment is over. A link that was kept stands as stopped then. [`Phone::pair`] and
+    /// [`Phone::keep`] open a new one.
     ///
     /// Not `close`, since every object in Kotlin has a `close` that only lets go of it.
     pub async fn shut(&self) {
-        self.names.ends();
-        let closed = self.phone.call(async |phone| phone.close().await);
+        let closed = self.0.call(async |phone| phone.close().await);
         // Whatever broke, there is nothing the app could do about a connection it is done with.
         let _nothing_to_tell = closed.await;
     }

@@ -4,11 +4,11 @@
 //! - **What Kotlin throws says nothing here.** An exception it did not mean to throw comes with its
 //!   text, which may hold a name or an address, so that text is dropped at once.
 //! - **What Kotlin gives is checked.** An address that is none makes the lookup fail, and no more.
-//! - **Kotlin's object is let go of once the phone closes.** UniFFI keeps it from being collected
-//!   for as long as Rust holds it, whoever else has forgotten the phone.
+//! - **Kotlin's object lives as long as its phone,** since UniFFI keeps it from being collected
+//!   while Rust holds it. It holds no phone itself, so the two do not keep each other.
 
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use swarmed_phone::{LookUp, Names, NotFound};
 
@@ -55,35 +55,13 @@ impl From<swarmed_phone::Family> for Family {
     }
 }
 
-/// Kotlin's lookup as `crates/phone` asks it, until the phone closes.
-pub(crate) struct ByKotlin(Mutex<Option<Arc<dyn Lookup>>>);
-
-impl ByKotlin {
-    pub(crate) const fn new(lookup: Arc<dyn Lookup>) -> Self {
-        Self(Mutex::new(Some(lookup)))
-    }
-
-    /// Lets go of Kotlin's object. From now on nothing is found.
-    pub(crate) fn ends(&self) {
-        let lookup = self.lock().take();
-        // Kotlin hears of it, and that may take as long as it likes.
-        drop(lookup);
-    }
-
-    pub(crate) fn has_ended(&self) -> bool {
-        self.lock().is_none()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<dyn Lookup>>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
+/// Kotlin's lookup as `crates/phone` asks it.
+pub(crate) struct ByKotlin(pub(crate) Arc<dyn Lookup>);
 
 impl Names for ByKotlin {
     fn look_up(&self, name: String, family: swarmed_phone::Family) -> LookUp {
-        let lookup = self.lock().clone();
+        let lookup = Arc::clone(&self.0);
         Box::pin(async move {
-            let lookup = lookup.ok_or(NotFound)?;
             let found = lookup.addresses(name, family.into()).await;
             let found = found.map_err(|LookupError::NotFound| NotFound)?;
             let found: Option<Vec<IpAddr>> = found.iter().map(|bytes| address(bytes)).collect();

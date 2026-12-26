@@ -9,8 +9,8 @@ use tokio::time::timeout;
 use super::host::{Met, SmallHost, asked, revokes};
 use super::{Nothing, engine, key, phone, soon, until};
 use crate::{
-    AskError, BadCode, BadHost, BadKey, CameOf, Code, Host, Kept, Lookup, Pair, PairError, Pairing,
-    Phone, PhoneKey, Press, ReachError, Request, Standing, Standings,
+    AskError, BadCode, BadHost, BadKey, CameOf, Code, Host, Kept, Pair, PairError, Pairing, Phone,
+    PhoneKey, Press, ReachError, Request, Standing, Standings,
 };
 
 const LISTING: Request = Request::Listing;
@@ -230,24 +230,27 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     assert_eq!(soon(standings.next()).await, None);
 }
 
+/// As the app does that goes to the background and comes back.
 #[tokio::test]
-async fn a_phone_that_was_shut_keeps_and_pairs_no_more_and_lets_go_of_kotlins_lookup() {
+async fn a_phone_that_was_shut_has_ended_its_link_and_keeps_one_again() {
     let small = SmallHost::new().await;
-    let engine = engine();
-    let lookup = Arc::new(Nothing);
-    let held = Arc::downgrade(&lookup);
-    let lookup: Arc<dyn Lookup> = lookup;
-    let phone = engine.phone(&key(), "0.4.41".into(), lookup);
-    let kept = phone.keep(&small.found());
+    let phone = phone(&engine());
+    let before = phone.keep(&small.found());
     let connection = soon(small.welcomes()).await;
-
     soon(phone.shut()).await;
     soon(connection.closed()).await;
-    until("Kotlin's object is let go of", || held.strong_count() == 0).await;
-    is_stopped(&kept).await;
-    is_stopped(&phone.keep(&small.found())).await;
-    let paired = soon(phone.pair(&small.code(), "a phone".into())).await;
-    assert!(matches!(paired, Err(PairError::Stopped)), "{paired:?}");
+    is_stopped(&before).await;
+
+    let again = phone.keep(&small.found());
+    let _connection = soon(small.welcomes()).await;
+    let is_up = |standing: &Standing| matches!(standing, Standing::Up { .. });
+    stands(&again.standings(), is_up).await;
+    is_stopped(&before).await;
+
+    soon(phone.shut()).await;
+    is_stopped(&again).await;
+    let (pairing, _met) = asks_its_user(&phone, &small).await;
+    assert_eq!(pairing.number(), "4821");
 }
 
 /// Kotlin may simply lose a phone and all it had, and its cleaner lets go of them in any order. The
@@ -268,8 +271,8 @@ async fn what_kotlin_loses_ends_by_itself() {
         drop(standings);
     });
     cleaner.join().expect("no panic");
-    // The phone held it, and what kept the link held the phone.
-    until("all has ended", || held.strong_count() == 0).await;
+    // Rust held it for the phone and for the link, so neither is left.
+    until("Kotlin's lookup is let go of", || held.strong_count() == 0).await;
 }
 
 /// Pairs with `small` up to the number.

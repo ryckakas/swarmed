@@ -2,8 +2,8 @@
 
 use std::future::pending;
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use swarmed_phone::{Family as Asked, Names, NotFound};
@@ -29,7 +29,7 @@ impl Lookup for Says {
 }
 
 async fn finds(found: Found) -> Result<Vec<IpAddr>, NotFound> {
-    let names = ByKotlin::new(Arc::new(Says(found)));
+    let names = ByKotlin(Arc::new(Says(found)));
     names.look_up("relay.example".into(), Asked::V6).await
 }
 
@@ -89,22 +89,9 @@ impl Lookup for Waits {
 #[tokio::test]
 async fn a_lookup_that_is_given_up_is_given_up_in_kotlin() {
     let (waits, given_up) = channel();
-    let names = ByKotlin::new(Arc::new(Waits(waits)));
+    let names = ByKotlin(Arc::new(Waits(waits)));
     let looks_up = names.look_up("relay.example".into(), Asked::V4);
     let found = timeout(Duration::from_millis(20), looks_up).await;
     assert!(found.is_err(), "{found:?}");
     given_up.recv_timeout(PATIENCE).expect("it was given up");
-}
-
-#[tokio::test]
-async fn once_it_ends_kotlins_object_is_let_go_of_and_nothing_is_found() {
-    let lookup = Arc::new(Says(Ok(vec![vec![127, 0, 0, 1]])));
-    let held: Weak<Says> = Arc::downgrade(&lookup);
-    let names = ByKotlin::new(lookup);
-    assert!(!names.has_ended());
-    names.ends();
-    assert!(names.has_ended());
-    assert!(held.upgrade().is_none(), "it is still held");
-    let found = names.look_up("relay.example".into(), Asked::V6).await;
-    assert_eq!(found, Err(NotFound));
 }
