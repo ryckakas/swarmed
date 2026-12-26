@@ -484,6 +484,11 @@ phone's number is shown, and takes no press in its first moment. The code a wind
 soon as you close the dialog, close the window, which puts Swarmed away, start another pairing or
 quit Swarmed. No paired device can start a pairing, answer one or end one.
 
+**The code can be copied,** by the button beside its text or from the terminal, for a phone that
+cannot scan it. Only you do that, never Swarmed. What you copied lies on the clipboard, which other
+apps on this Mac can read, clipboard managers keep and your other devices may share. What protects
+you then is what does whenever somebody else has seen the code: the number, and your yes.
+
 **In the terminal,** the code and the question last only while the command runs.
 
 Once the command is killed or paused, Swarmed is killed, this Mac sleeps, or the end of a pairing

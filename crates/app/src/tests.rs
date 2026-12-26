@@ -5413,6 +5413,39 @@ fn phone_pairing_is_void(app: &App, id: &Value) -> bool {
     stage.expect("looks") == swarmed_core::PhonePairingStage::Ended
 }
 
+/// Waits until `there`, which has to be so soon.
+fn soon(what: &str, there: impl Fn() -> bool) {
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while !there() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Starts a pairing in `window`, as its page does.
+fn phone_pairing_started(window: &WebviewWindow<MockRuntime>, origin: Url) -> Value {
+    let start = App::request("phone_pairing_start", json!({}), origin, INVOKE_KEY);
+    let started = get_ipc_response(window, start).expect("starts");
+    started.deserialize::<Value>().expect("reads")
+}
+
+/// Has `window` take until the sender given back goes to hear that a pairing is over, and says when
+/// it does.
+fn phone_pairing_end_held_up(
+    window: &WebviewWindow<MockRuntime>,
+) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (begins, begun) = std::sync::mpsc::channel();
+    let (goes_on, held_up) = std::sync::mpsc::channel::<()>();
+    window.listen("phone-pairing", move |event| {
+        if !event.payload().contains("\"over\"") {
+            return;
+        }
+        begins.send(()).ok();
+        held_up.recv().ok();
+    });
+    (begun, goes_on)
+}
+
 #[test]
 fn the_ui_can_say_how_the_phone_app_stands_and_shows_nothing_of_it_by_default() {
     let app = app();
@@ -5426,7 +5459,7 @@ fn the_ui_can_say_how_the_phone_app_stands_and_shows_nothing_of_it_by_default() 
 }
 
 #[test]
-fn a_phone_is_paired_in_the_window_that_asked_and_no_other_hears_or_ends_it() {
+fn a_pairing_is_told_answered_and_ended_in_the_window_that_started_it_alone() {
     let app = app();
     let other = session_window(&app);
     let (heard, overheard) = (
@@ -5488,27 +5521,50 @@ fn a_phone_is_paired_in_the_window_that_asked_and_no_other_hears_or_ends_it() {
 fn a_window_that_goes_or_is_put_away_voids_the_code_it_shows() {
     let app = app();
     let other = session_window(&app);
-    let start = App::request(
-        "phone_pairing_start",
-        json!({}),
-        app.origin.clone(),
-        INVOKE_KEY,
-    );
-    let started = get_ipc_response(&other, start).expect("starts");
-    let started = started.deserialize::<Value>().expect("reads");
+    let started = phone_pairing_started(&other, app.origin.clone());
     // Putting the main window away ends nothing of another's.
     crate::put_away(app.window.app_handle());
+    std::thread::sleep(Duration::from_millis(300));
     assert!(!phone_pairing_is_void(&app, &started["id"]));
     // Tauri's mock runtime says no window event, so the app is told as the real one tells it.
     crate::windows::window_event(&other.as_ref().window(), &tauri::WindowEvent::Destroyed);
-    assert!(phone_pairing_is_void(&app, &started["id"]));
+    soon("the code of a window that went is void", || {
+        phone_pairing_is_void(&app, &started["id"])
+    });
 
     let heard = phone_pairing_heard(&app.window);
     let started = app.ok("phone_pairing_start", json!({}));
     phone_pairing_at(&heard, &started["id"], "no_way_in");
     crate::put_away(app.window.app_handle());
-    assert!(phone_pairing_is_void(&app, &started["id"]));
     // The dialog is still there when the window comes back, so it hears of it.
     let said = phone_pairing_at(&heard, &started["id"], "over");
     assert!(said.contains("pairs nobody any more"), "{said}");
+    assert!(phone_pairing_is_void(&app, &started["id"]));
+}
+
+/// Both happen on the app's main thread, which a start could hold up for as long as the system
+/// takes to say the computer's name.
+#[test]
+fn neither_a_window_that_goes_nor_one_put_away_waits_for_a_start_under_way() {
+    let app = app();
+    let other = session_window(&app);
+    phone_pairing_started(&app.window, app.origin.clone());
+    let (begun, goes_on) = phone_pairing_end_held_up(&app.window);
+    let (window, origin) = (other.clone(), app.origin.clone());
+    let start = std::thread::spawn(move || phone_pairing_started(&window, origin));
+    begun.recv_timeout(WAIT_LIMIT).expect("is under way");
+
+    let (handle, window) = (app.window.app_handle().clone(), other.as_ref().window());
+    let main_thread = std::thread::spawn(move || {
+        crate::put_away(&handle);
+        crate::windows::window_event(&window, &tauri::WindowEvent::Destroyed);
+    });
+    soon("neither waits for the start", || main_thread.is_finished());
+    assert!(!start.is_finished(), "the start is under way");
+
+    drop(goes_on);
+    let started = start.join().expect("starts");
+    soon("what was starting is void", || {
+        phone_pairing_is_void(&app, &started["id"])
+    });
 }

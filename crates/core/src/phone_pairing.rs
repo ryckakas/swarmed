@@ -57,6 +57,7 @@
 
 use std::fmt;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -165,8 +166,8 @@ pub enum PhoneUnserved {
     NoHouse,
 }
 
-/// How long the parts of a pairing last, in seconds, as only a test changes it: the default is what
-/// Swarmed does.
+/// How long the parts of a pairing last, in seconds, and how often one is looked at, as only a test
+/// changes it: the default is what Swarmed does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhonePairingTimes {
     /// How long it stays open at most after a look, and half of that at least.
@@ -179,6 +180,8 @@ pub struct PhonePairingTimes {
     pub known: i64,
     /// For how long no relay is nothing to speak of in Settings (`phone_settings.rs`).
     pub patience: i64,
+    /// How often Settings looks at the one a window has open (`phone_settings.rs`).
+    pub look_every: Duration,
 }
 
 impl Default for PhonePairingTimes {
@@ -189,6 +192,7 @@ impl Default for PhonePairingTimes {
             answer: CODE_LIFETIME,
             known: 2 * 60,
             patience: PATIENCE,
+            look_every: Duration::from_secs(1),
         }
     }
 }

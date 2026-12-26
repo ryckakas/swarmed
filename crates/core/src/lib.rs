@@ -400,6 +400,8 @@ pub struct Core {
     phone_pairing_times: PhonePairingTimes,
     /// The pairing of a phone app that a window has open (`phone_settings.rs`).
     phone_pairing_watched: Mutex<Option<phone_settings::Watched>>,
+    /// How many of them windows have started so far (`phone_settings.rs`).
+    phone_pairing_starts: std::sync::atomic::AtomicU64,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -466,6 +468,7 @@ impl Core {
             remote_server: remote_access::RemoteServer::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),
+            phone_pairing_starts: std::sync::atomic::AtomicU64::new(0),
         })
     }
 

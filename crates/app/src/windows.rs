@@ -144,6 +144,19 @@ pub(crate) fn is_looked_at<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     focused && shown && !put_away
 }
 
+/// Whether `window` has gone or was put away. One in the Dock is neither.
+///
+/// One hidden with all of Swarmed (⌘H) counts as put away: it says the same of itself.
+pub(crate) fn is_away<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    away(window.is_minimized().ok(), window.is_visible().ok())
+}
+
+/// Whether a window is away that says this of itself, which is nothing once it has gone. macOS
+/// calls one in the Dock not visible too.
+fn away(in_the_dock: Option<bool>, visible: Option<bool>) -> bool {
+    in_the_dock != Some(true) && visible != Some(true)
+}
+
 /// Whether the user has any of Swarmed's windows in front of them.
 pub(crate) fn any_looked_at<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.webview_windows().values().any(is_looked_at)
@@ -271,8 +284,7 @@ pub(crate) fn window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) 
     // the one that showed it.
     if let (WindowEvent::Destroyed, Some(core)) = (event, app.try_state::<Arc<Core>>()) {
         core.dictate_stop_for(window.label());
-        // One that cannot be voided now is over within half a minute, since nobody looks at it.
-        core.phone_pairing_close(window.label(), None).ok();
+        core.phone_pairing_window_gone(window.label());
     }
     if window.label() == MAIN_WINDOW {
         if matches!(event, WindowEvent::Destroyed) {
@@ -355,6 +367,20 @@ mod tests {
         assert_eq!(session_of("session-+5"), None);
         assert_eq!(session_of("session-0"), None);
         assert_eq!(session_of("session- 5"), None);
+    }
+
+    /// What macOS says of a window in each state, in the Dock and visible: Tauri's mock runtime
+    /// calls every window visible.
+    #[test]
+    fn a_window_that_was_hidden_or_has_gone_is_away_and_one_in_the_dock_is_not() {
+        for (what, in_the_dock, visible, is_away) in [
+            ("shown", Some(false), Some(true), false),
+            ("in the Dock", Some(true), Some(false), false),
+            ("hidden", Some(false), Some(false), true),
+            ("gone", None, None, true),
+        ] {
+            assert_eq!(away(in_the_dock, visible), is_away, "{what}");
+        }
     }
 
     #[test]

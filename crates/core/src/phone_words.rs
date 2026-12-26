@@ -1,16 +1,16 @@
 //! What is said of the phone app, in the words the command and Settings share.
 //!
-//! How its way in stands, how a pairing goes, and how a phone is connected. The command prints these
-//! words (`phone_pairing.rs`, `serve.rs` and `pairing.rs` in `crates/cli`), and Settings shows them
-//! (`phone_settings.rs`), so that nobody is told the same thing in two ways.
+//! How its way in stands, how a pairing goes, and how a phone is connected. The command prints
+//! these words (`phone_pairing.rs`, `serve.rs` and `pairing.rs` in `crates/cli`), and Settings
+//! shows them (`phone_settings.rs`), so that nobody is told the same thing in two ways.
 //!
 //! - **What to do next is each front end's own.** A terminal names a command, and a window a switch
 //!   beside the text. So what is said for both ends before that, or takes it.
-//! - **A name a phone gave itself is a stranger's.** It is passed in as the core keeps it, one short
-//!   line of what can be seen, and is always said to be what the phone calls itself. The command
-//!   makes it printable once more.
-//! - **Nothing here is a secret.** Neither a pairing code nor the host ID is ever handed to a function
-//!   here.
+//! - **A name a phone gave itself is a stranger's.** It is passed in as the core keeps it, one
+//!   short line of what can be seen, and is always said to be what the phone calls itself. The
+//!   command makes it printable once more.
+//! - **Nothing here is a secret.** Neither a pairing code nor the host ID is ever handed to a
+//!   function here.
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -190,8 +190,8 @@ pub(crate) mod window {
     };
     use crate::{PhonePairingStage, PhoneUnserved};
 
-    /// How the phone app stands while it is off and Settings shows it all the same, since a phone is
-    /// paired.
+    /// How the phone app stands while it is off and Settings shows it all the same, since a phone
+    /// is paired.
     pub(crate) const PHONE_APP_OFF: &str = "The phone app is off, so no phone can reach this Mac.";
 
     /// How it stands in a Swarmed that arrived second.
@@ -272,6 +272,113 @@ mod tests {
 
     /// What Settings shows of a device in the window.
     const REMOTE_ACCESS_TS: &str = include_str!("../../../ui/src/remoteAccess.ts");
+
+    /// The sample data the window is worked on with, which says all this without a core.
+    const MOCK_PHONE_TS: &str = include_str!("../../../ui/src/api/mockPhone.ts");
+
+    /// What the window makes of each thing it is told of its pairing.
+    const PHONE_PAIRING_TS: &str = include_str!("../../../ui/src/phonePairing.ts");
+
+    /// What stands where a sentence takes something in, a time or a reason.
+    const GAP: &str = "\u{2026}";
+
+    /// `source`, in TypeScript, with a gap for each `${...}`.
+    fn with_gaps(source: &str) -> String {
+        let mut parts = source.split("${");
+        let first = parts.next().unwrap_or_default().to_string();
+        parts.fold(first, |read, part| {
+            let rest = part.split_once('}').map_or("", |(_, rest)| rest);
+            read + GAP + rest
+        })
+    }
+
+    /// Every sentence the sample shows that is made here.
+    fn shown_by_the_sample() -> Vec<String> {
+        let since = 1_000_000;
+        let (relay, why) = (|| GAP.to_string(), || GAP.to_string());
+        let stands = [
+            PhoneConnection::Relay { relay: relay() },
+            PhoneConnection::NoRelay { since, why: why() },
+            PhoneConnection::RelayRefuses {
+                since,
+                relay: relay(),
+            },
+            PhoneConnection::HostKey(why()),
+            PhoneConnection::CouldNotOpen(why()),
+            PhoneConnection::Connecting,
+        ];
+        let ends = [
+            PhonePairingStage::Refused,
+            PhonePairingStage::Expired,
+            PhonePairingStage::Unanswered {
+                name: String::new(),
+            },
+        ];
+        let whole = [
+            CLOSED,
+            CONNECTING,
+            SCANNED,
+            window::PHONE_APP_OFF,
+            window::PAIRED,
+            window::NOT_OPEN,
+            window::NO_NUMBER,
+        ];
+        let made = [
+            format!("{}.", unserved(PhoneUnserved::RemoteAccessOff)),
+            window::connecting(),
+            window::waits(),
+            window::asks(),
+            window::stopped(),
+        ];
+        let at = clock(since);
+        let stands = stands.iter().map(|stands| way_in(stands).replace(&at, GAP));
+        let whole = whole.iter().map(ToString::to_string);
+        let ends = ends.iter().map(window::over);
+        stands.chain(whole).chain(ends).chain(made).collect()
+    }
+
+    #[test]
+    fn the_sample_says_all_it_shows_in_the_words_of_the_app() {
+        let sample = with_gaps(MOCK_PHONE_TS);
+        for said in shown_by_the_sample() {
+            let literal = ['"', '`'].map(|quote| format!("{quote}{said}{quote}"));
+            assert!(
+                literal.iter().any(|literal| sample.contains(literal)),
+                "{said}"
+            );
+        }
+    }
+
+    /// By these words the window tells a reason that belongs beside the end of its pairing from one
+    /// that the end has made pointless, which it drops.
+    #[test]
+    fn an_answer_that_came_too_late_says_so_in_the_words_the_window_looks_for() {
+        let words = "came too late";
+        let looks_for = format!("const TOO_LATE = \"{words}\";");
+        assert!(PHONE_PAIRING_TS.contains(&looks_for), "{looks_for}");
+        let unanswered = PhonePairingStage::Unanswered {
+            name: String::new(),
+        };
+        let late = [
+            PhonePairingStage::Refused,
+            PhonePairingStage::Expired,
+            unanswered,
+            PhonePairingStage::Replaced,
+            PhonePairingStage::Ended,
+        ];
+        let late = late.iter().map(window::too_late);
+        for said in late.chain([window::PAIRED_ALREADY.to_string()]) {
+            assert!(said.contains(words), "{said}");
+        }
+        for said in [
+            window::NOT_OPEN,
+            window::NO_NUMBER,
+            YES_WAITS,
+            YES_ASKED_AGAIN,
+        ] {
+            assert!(!said.contains(words), "{said}");
+        }
+    }
 
     #[test]
     fn how_a_phone_is_connected_is_said_in_the_window_as_in_the_command() {

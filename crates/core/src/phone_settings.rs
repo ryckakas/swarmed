@@ -1,41 +1,51 @@
 //! The phone app as Settings shows it, in the window (#860): how it stands, and pairing one in a
-//! dialog. What pairing is, and all that decides about it, is in `phone_pairing.rs`; what is said is
-//! in `phone_words.rs`, one wording for the window and the command.
+//! dialog. What pairing is, and all that decides about it, is in `phone_pairing.rs`; what is said
+//! is in `phone_words.rs`, one wording for the window and the command.
 //!
 //! - **How it stands** ([`Core::phone_status`]) is what Settings shows beside the switch: whether
-//!   anything is shown at all, which [`Core::phone_app_shown`] alone decides, how the way in stands,
-//!   and that in words.
-//! - **A pairing belongs to the window that opened it** ([`Core::phone_pairing_open`]). The code goes
-//!   to it in the one reply and nowhere else: what is kept here is the pairing's id. How the pairing
-//!   goes is told to that window's sink alone, each time it changes, and never with the code. Only
-//!   that window answers it or ends it, by the id it was given, so that a call that comes late, for
-//!   an earlier pairing, does nothing to a newer one.
-//! - **It is looked at here and not by the page.** A pairing that nobody looks at is over after half
-//!   a minute, and a page's timers sleep while its window is hidden. So a thread looks every
-//!   [`LOOK_EVERY`], as the command does.
+//!   anything is shown at all, which [`Core::phone_app_shown`] alone decides, how the way in
+//!   stands, and that in words.
+//! - **A pairing belongs to the window that opened it** ([`Core::phone_pairing_open`]). The code
+//!   goes to it in the one reply and nowhere else: what is kept here is the pairing's id. How the
+//!   pairing goes is told to that window's sink alone, each time it changes, and never with the
+//!   code. Only that window answers it or ends it, by the id it was given, so that a call that
+//!   comes late, for an earlier pairing, does nothing to a newer one.
+//! - **It is looked at here and not by the page.** A pairing that nobody looks at is over after
+//!   half a minute, and a page's timers sleep while its window is hidden. So a thread looks every
+//!   second ([`PhonePairingTimes::look_every`]), as the command does.
 //! - **Two threads of its own, both plain ones:** a command that is not `async` runs with no Tokio
 //!   runtime. One looks, and hands what is new to the other, which tells the window. So a window
 //!   that takes long to hear something costs the pairing no look.
 //! - **No relay is nothing to speak of for the first seconds** ([`PhonePairingTimes::patience`]):
 //!   until then it is only connecting, and a code that was shown stays as it is. What does not pass
-//!   by itself in a moment is said at once: a relay that refuses this version, a switch that is off,
-//!   and that no Swarmed answers phones. All of it is looked at again all the same, since it may be
-//!   set right meanwhile.
+//!   by itself in a moment is said at once: a relay that refuses this version, a switch that is
+//!   off, and that no Swarmed answers phones. All of it is looked at again all the same, since it
+//!   may be set right meanwhile.
 //! - **A yes that paired nobody is told why,** by a look right after it
-//!   ([`Core::phone_pairing_answer_from`]). An answer is looked at at once by the thread too, so that
-//!   nobody waits a second to see what came of it.
+//!   ([`Core::phone_pairing_answer_from`]). An answer is looked at at once by the thread too, so
+//!   that nobody waits a second to see what came of it.
 //! - **It ends with what showed the code:** when the window ends it
 //!   ([`Core::phone_pairing_close`]), starts another, is put away or goes, and when Swarmed quits
 //!   ([`Core::leave`]). The code is void from then on. The window hears that it is over, since one
 //!   that was put away still shows the dialog when it comes back, and hears nothing of that pairing
-//!   afterwards. One that was killed with Swarmed ends by itself, since nobody looks at it. Not
-//!   covered is a window that goes, or is put away, before its start has begun to run: that pairing,
-//!   whose code no window shows, stays open until its time is up, which begins only with a relay,
-//!   or until another is started or Swarmed quits.
+//!   afterwards. One that was killed with Swarmed ends by itself, since nobody looks at it.
+//! - **A window that goes during its own start takes that pairing with it,** though nothing was
+//!   there to end as it went. So a start asks at its end whether its window is still there. A
+//!   window is away before it says so ([`Core::phone_pairing_window_gone`]), and a start is counted
+//!   before it asks: whichever of the two comes last ends the pairing. Else the thread here would
+//!   keep it open behind a window that is gone, and without a relay for as long as Swarmed runs,
+//!   since its five minutes begin only with one.
+//! - **The app's main thread waits for it only to quit.** A start asks the system for the computer's
+//!   name and writes the store, and both can take long. So a window that goes, or is put away, has
+//!   its pairing ended on a thread of its own ([`Core::phone_pairing_window_gone`]). That thread
+//!   waits for a start under way, and leaves alone what the window started afterwards, as one shown
+//!   again may have.
 //!
+//! [`PhonePairingTimes::look_every`]: crate::PhonePairingTimes::look_every
 //! [`PhonePairingTimes::patience`]: crate::PhonePairingTimes::patience
 
 use std::fmt;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -46,9 +56,6 @@ use crate::account_usage::seconds_now;
 use crate::error::Result;
 use crate::phone_words::{self as words, window};
 use crate::{Core, PhoneConnection, PhonePairing, PhonePairingStage as Stage, PhoneUnserved, lock};
-
-/// How often the pairing a window has open is looked at.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// How the phone app stands, for Settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -135,6 +142,8 @@ type Told = Arc<Mutex<Option<Hearer>>>;
 #[derive(Debug)]
 pub(crate) struct Watched {
     id: i64,
+    /// The how-manieth start of this Swarmed's windows it came from.
+    start: u64,
     /// Who opened it: for the app, the label of the window that shows the code.
     owner: String,
     told: Told,
@@ -152,10 +161,12 @@ fn tell(said: &Receiver<PhonePairingSeen>, told: &Told) {
     }
 }
 
-/// Looks at the pairing of `dialogue` until it has ended or was ended, and hands on what is new.
+/// Looks at the pairing of `dialogue` so often until it has ended or was ended, and hands on what
+/// is new.
 fn watch(
     core: &Weak<Core>,
     mut dialogue: Dialogue,
+    every: Duration,
     looks: &Receiver<()>,
     say: &Sender<PhonePairingSeen>,
 ) {
@@ -163,7 +174,7 @@ fn watch(
     while let Some(core) = core.upgrade() {
         let goes_on = look(&core, &mut dialogue, say);
         drop(core);
-        if !goes_on || looks.recv_timeout(LOOK_EVERY) == Err(RecvTimeoutError::Disconnected) {
+        if !goes_on || looks.recv_timeout(every) == Err(RecvTimeoutError::Disconnected) {
             return;
         }
     }
@@ -306,7 +317,8 @@ impl Dialogue {
     }
 
     /// There is no relay, or nobody can say that there is one, for the reason `why`: nothing to
-    /// speak of until it has lasted for a while. A code or a question that is shown stays until then.
+    /// speak of until it has lasted for a while. A code or a question that is shown stays until
+    /// then.
     fn without(&mut self, why: &str, now: i64) -> Option<(PhonePairingShown, String)> {
         let since = *self.without_since.get_or_insert(now);
         if now - since >= self.patience {
@@ -389,8 +401,8 @@ impl Core {
         }
     }
 
-    /// How the way in for phones stands here, in words, while the user has the phone app on and this
-    /// process keeps house.
+    /// How the way in for phones stands here, in words, while the user has the phone app on and
+    /// this process keeps house.
     #[must_use]
     pub fn phone_way_in_said(&self) -> String {
         let stands = self.phone_connection();
@@ -410,20 +422,42 @@ impl Core {
     /// has the reply. The last thing told is how it ended. Spawns nothing with Tokio.
     ///
     /// The pairing stays open until it ends by itself, however long nobody asks for it. So a window
-    /// that goes, or is put away, has it ended by [`Core::phone_pairing_close`].
+    /// that goes, or is put away, has it ended by [`Core::phone_pairing_window_gone`]. That may
+    /// have been before this start began: `is_away` says whether the window has gone or was put
+    /// away, and the pairing is over before this returns if so. It is asked with nothing held, and
+    /// may wait for the app's main thread.
     pub fn phone_pairing_open(
         self: &Arc<Self>,
         owner: &str,
         sink: PhonePairingSink,
+        is_away: impl FnOnce() -> bool,
     ) -> Result<PhonePairing> {
-        // Held until the new one is in place: a window that goes meanwhile waits here to end it.
+        let pairing = self.phone_pairing_begin(owner, sink)?;
+        // Not asked any earlier: a window that goes after this finds the pairing in place.
+        if is_away() {
+            // If its code cannot be voided, it is over within half a minute: nobody looks any more.
+            self.phone_pairing_close(owner, Some(pairing.id)).ok();
+        }
+        Ok(pairing)
+    }
+
+    /// Starts a pairing for `owner` in place of the one a window had open.
+    fn phone_pairing_begin(
+        self: &Arc<Self>,
+        owner: &str,
+        sink: PhonePairingSink,
+    ) -> Result<PhonePairing> {
+        // Counted before anything is waited for, so that a window that goes meanwhile ends this
+        // one.
+        let start = 1 + self.phone_pairing_starts.fetch_add(1, Ordering::SeqCst);
+        // Held until the new one is in place: what ends it as its window goes waits here for that.
         let mut open = lock(&self.phone_pairing_watched);
         let pairing = self.phone_pairing_start()?;
         if let Some(before) = open.take() {
             // Over already by the new one's start: this says so to whoever showed it.
             self.phone_pairing_ended_by_us(&before).ok();
         }
-        match self.phone_pairing_watch(owner, pairing.id, sink) {
+        match self.phone_pairing_watch(owner, (pairing.id, start), sink) {
             Ok(watched) => *open = Some(watched),
             Err(error) => {
                 self.phone_pairing_end(pairing.id)?;
@@ -433,17 +467,19 @@ impl Core {
         Ok(pairing)
     }
 
-    /// Looks at pairing `id` on a thread of its own from now on, and tells `sink` on another.
+    /// Looks at pairing `id` of that `start` on a thread of its own from now on, and tells `sink`
+    /// on another.
     fn phone_pairing_watch(
         self: &Arc<Self>,
         owner: &str,
-        id: i64,
+        (id, start): (i64, u64),
         sink: PhonePairingSink,
     ) -> std::io::Result<Watched> {
         let told: Told = Arc::new(Mutex::new(Some(Hearer(sink))));
         let ((looks, looking), (say, said)) = (channel(), channel());
         let watched = Watched {
             id,
+            start,
             owner: owner.to_string(),
             told: Arc::clone(&told),
             looks,
@@ -451,8 +487,10 @@ impl Core {
         let named = |name: &str| std::thread::Builder::new().name(name.to_string());
         named("phone pairing told").spawn(move || tell(&said, &told))?;
         let core = Arc::downgrade(self);
-        let dialogue = Dialogue::of(id, self.phone_pairing_times.patience);
-        named("phone pairing").spawn(move || watch(&core, dialogue, &looking, &say))?;
+        let times = self.phone_pairing_times;
+        let dialogue = Dialogue::of(id, times.patience);
+        let looks = move || watch(&core, dialogue, times.look_every, &looking, &say);
+        named("phone pairing").spawn(looks)?;
         Ok(watched)
     }
 
@@ -495,23 +533,55 @@ impl Core {
         }
     }
 
-    /// Ends the pairing the window `owner` has open, if it is `id`, or whichever it is for none: its
-    /// code pairs nobody from now on, and the window hears that it is over. Nothing for a window that
-    /// has none open, or another. An error if the code could not be voided: it ends by itself within
-    /// half a minute then.
+    /// Ends the pairing the window `owner` has open, if it is `id`, or whichever it is for none:
+    /// its code pairs nobody from now on, and the window hears that it is over. Nothing for a
+    /// window that has none open, or another. An error if the code could not be voided: it ends by
+    /// itself within half a minute then.
     pub fn phone_pairing_close(&self, owner: &str, id: Option<i64>) -> Result<()> {
-        let theirs =
-            |watched: &mut Watched| watched.owner == owner && id.is_none_or(|id| watched.id == id);
-        let watched = lock(&self.phone_pairing_watched).take_if(theirs);
-        watched.map_or(Ok(()), |watched| self.phone_pairing_ended_by_us(&watched))
+        self.phone_pairing_end_if(|watched| {
+            watched.owner == owner && id.is_none_or(|id| watched.id == id)
+        })
+    }
+
+    /// Ends the pairing that the window `owner` has open or is starting, as that window goes or is
+    /// put away. One it starts after this stays.
+    ///
+    /// Returns at once, for the app's main thread: the pairing is ended on a thread of its own,
+    /// which waits for a start that is under way. One whose code cannot be voided then is over
+    /// within half a minute, since nobody looks at it any more.
+    pub fn phone_pairing_window_gone(self: &Arc<Self>, owner: &str) {
+        let so_far = self.phone_pairing_starts.load(Ordering::SeqCst);
+        if so_far == 0 {
+            return;
+        }
+        let (core, label) = (Arc::clone(self), owner.to_string());
+        let ends = move || {
+            core.phone_pairing_close_started(&label, so_far).ok();
+        };
+        let named = std::thread::Builder::new().name("phone pairing ends".to_string());
+        if named.spawn(ends).is_err() {
+            // Without a thread to spare, a wait is better than a code that stays valid.
+            self.phone_pairing_close_started(owner, so_far).ok();
+        }
+    }
+
+    /// Ends the pairing the window `owner` has open, if it came from one of the first `so_far`
+    /// starts.
+    fn phone_pairing_close_started(&self, owner: &str, so_far: u64) -> Result<()> {
+        self.phone_pairing_end_if(|watched| watched.owner == owner && watched.start <= so_far)
     }
 
     /// Ends the pairing a window has open, whichever window that is.
     pub(crate) fn phone_pairing_leave(&self) {
-        let watched = lock(&self.phone_pairing_watched).take();
-        if let Some(watched) = watched {
-            self.phone_pairing_ended_by_us(&watched).ok();
-        }
+        self.phone_pairing_end_if(|_| true).ok();
+    }
+
+    /// Ends the pairing that is open if it is one that `ends`.
+    fn phone_pairing_end_if(&self, ends: impl Fn(&Watched) -> bool) -> Result<()> {
+        // Held until its code is void, so that quitting waits for one that another thread ends.
+        let mut open = lock(&self.phone_pairing_watched);
+        let watched = open.take_if(|watched| ends(watched));
+        watched.map_or(Ok(()), |watched| self.phone_pairing_ended_by_us(&watched))
     }
 
     /// Takes pairing `id` for one that has ended by itself. Says no if somebody ended it before.
@@ -550,6 +620,87 @@ mod tests {
     const NOW: i64 = 1_000_000;
 
     const REFUSES: &str = "https://relay.example./";
+
+    /// A Swarmed on data of its own, with no agent and nothing turned on.
+    fn core() -> (tempfile::TempDir, Arc<Core>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = dir.path();
+        let paths = crate::Paths {
+            data_dir: at.join("data"),
+            worktrees_root: at.join("worktrees"),
+            claude_config: at.join("claude.json"),
+            codex_config: at.join("codex.toml"),
+            opencode_config_dir: at.join("opencode"),
+            grok_config: at.join("grok/config.toml"),
+            cursor_mcp: at.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let backend = Arc::new(crate::agent::FakeBackend::default());
+        let core = Core::with_backend(paths, backend).expect("opens");
+        (dir, Arc::new(core))
+    }
+
+    /// A window that is shown again may start another before the thread that ends the one from
+    /// before has come to it.
+    #[test]
+    fn a_window_that_went_takes_with_it_only_what_it_had_started_by_then() {
+        let (_dir, core) = core();
+        let open = |owner| {
+            let pairing = core.phone_pairing_open(owner, Box::new(|_| ()), || false);
+            pairing.expect("opens").id
+        };
+        let earlier = open("main");
+        let later = open("main");
+        core.phone_pairing_close_started("main", 1).expect("ends");
+        assert!(core.phone_pairing_is_open("main", later), "{earlier}");
+        core.phone_pairing_close_started("other", 2).expect("ends");
+        assert!(core.phone_pairing_is_open("main", later));
+        core.phone_pairing_close_started("main", 2).expect("ends");
+        assert!(!core.phone_pairing_is_open("main", later));
+        let stage = core.phone_pairing_look(later).expect("looks");
+        assert_eq!(stage, Stage::Ended);
+    }
+
+    /// Starts a pairing whose window is found gone, with remote access and the phone app on or off,
+    /// and waits until neither of its threads is left.
+    fn threads_end_with_a_window_that_is_gone(access: bool, phone: bool) {
+        let (_dir, core) = core();
+        core.arrive().expect("arrives");
+        let mut settings = core.settings().expect("reads");
+        (settings.remote_access, settings.remote_phone) = (access, phone);
+        core.set_settings(&settings).expect("saves");
+        let others = Arc::weak_count(&core);
+        let told = std::cell::OnceCell::new();
+        let is_away = || {
+            let open = lock(&core.phone_pairing_watched);
+            let watched = open.as_ref().expect("is open");
+            told.set(Arc::downgrade(&watched.told)).expect("once");
+            true
+        };
+        let pairing = core.phone_pairing_open("main", Box::new(|_| ()), is_away);
+        let id = pairing.expect("opens").id;
+        let told = told.into_inner().expect("was asked");
+        // One thread holds the core, weakly, and the other what tells the window.
+        let threads = || (Arc::weak_count(&core) - others, told.strong_count());
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while threads() != (0, 0) {
+            let left = std::time::Instant::now() < deadline;
+            assert!(left, "{:?} go on, {access} {phone}", threads());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let stage = core.phone_pairing_look(id).expect("looks");
+        assert_eq!(stage, Stage::Ended, "{access} {phone}");
+    }
+
+    /// The five minutes of such a pairing never begin, so a thread that went on looking at it would
+    /// keep it open for as long as Swarmed runs.
+    #[test]
+    fn a_window_gone_before_its_start_returned_leaves_no_thread_whatever_keeps_phones_out() {
+        // No relay, and either switch off.
+        for (access, phone) in [(true, true), (false, true), (true, false)] {
+            threads_end_with_a_window_that_is_gone(access, phone);
+        }
+    }
 
     fn dialogue() -> Dialogue {
         Dialogue::of(7, words::PATIENCE)

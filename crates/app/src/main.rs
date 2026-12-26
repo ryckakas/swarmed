@@ -130,8 +130,7 @@ fn put_away<R: Runtime>(app: &AppHandle<R>) {
     }
     if let Some(core) = app.try_state::<Arc<Core>>() {
         core.dictate_stop_for(MAIN_WINDOW);
-        // One that cannot be voided now is over within half a minute, since nobody looks at it.
-        core.phone_pairing_close(MAIN_WINDOW, None).ok();
+        core.phone_pairing_window_gone(MAIN_WINDOW);
     }
 }
 

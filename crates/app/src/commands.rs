@@ -2996,11 +2996,13 @@ pub(crate) fn phone_pairing_start<R: Runtime>(
     let label = window.label();
     let target = EventTarget::webview_window(label);
     let app = window.app_handle().clone();
-    // A window that went hears nothing: its pairing is ended as it goes (`windows.rs`).
+    // A window that went hears nothing: its pairing is ended as it goes (`windows.rs`), or below if
+    // it went before there was one.
     let sink = move |seen: swarmed_core::PhonePairingSeen| {
         app.emit_to(target.clone(), PHONE_PAIRING, seen).ok();
     };
-    Ok(core.phone_pairing_open(label, Box::new(sink))?)
+    let is_away = || windows::is_away(&window);
+    Ok(core.phone_pairing_open(label, Box::new(sink), is_away)?)
 }
 
 /// The user's answer to the phone that asks in pairing `id`, which the window that asks has open.

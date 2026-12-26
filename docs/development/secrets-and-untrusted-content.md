@@ -28,7 +28,10 @@ untrue updates it. These are the rules that keep the promises.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
   nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
   key, and `Debug` shows neither the code nor its QR code. A window has it from the reply to its
-  start alone, never from an event (`phone_settings.rs`). The number goes into no log either.
+  start alone, never from an event (`phone_settings.rs`). The number goes into no log either. Only
+  a press of the user's copies the code. From then on it lies on the clipboard, which other apps can
+  read, clipboard managers keep and the user's other devices may share. What protects then is the
+  number and the yes.
 - **A line of a file git ignores is never quoted to an agent**: such a file may hold secrets, as a
   `.env` does. A comment on one goes with the file and the line's number, without its text
   (`unquoted` in `ui/src/review.ts`). The core says which files these are as it hands over their

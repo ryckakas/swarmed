@@ -3,7 +3,8 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::FakeBackend;
@@ -25,8 +26,9 @@ const OTHER: &str = "session-7";
 /// How long anything is waited for: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(20);
 
-/// Longer than from one look to the next.
-const SOME_LOOKS: Duration = Duration::from_millis(2_500);
+/// Longer than from one look to the next. A busy computer looks less often in that time, which
+/// makes no test fail.
+const SOME_LOOKS: Duration = Duration::from_millis(300);
 
 /// A Swarmed that keeps house with remote access and the phone app on.
 struct Host {
@@ -39,8 +41,25 @@ fn core_on(fx: &Fixture) -> Core {
     Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens")
 }
 
+/// The times Swarmed has, but for looks that nobody has to wait a second for.
+fn times() -> PhonePairingTimes {
+    PhonePairingTimes {
+        look_every: Duration::from_millis(50),
+        ..PhonePairingTimes::default()
+    }
+}
+
 fn host() -> Host {
-    host_with(PhonePairingTimes::default())
+    host_with(times())
+}
+
+/// Waits until `there`, which has to be so soon.
+fn wait_until(what: &str, there: impl Fn() -> bool) {
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while !there() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn host_with(times: PhonePairingTimes) -> Host {
@@ -89,6 +108,20 @@ fn ear() -> (PhonePairingSink, Heard) {
     (Box::new(sink), Heard::by(heard))
 }
 
+/// A sink that says as it hears the end, which takes it until the sender given back goes.
+fn slow_to_hear_the_end() -> (PhonePairingSink, Receiver<()>, Sender<()>) {
+    let (begins, begun) = channel();
+    let (goes_on, held_up) = channel::<()>();
+    let sink = move |seen: PhonePairingSeen| {
+        if seen.stage != Shown::Over {
+            return;
+        }
+        begins.send(()).ok();
+        held_up.recv().ok();
+    };
+    (Box::new(sink), begun, goes_on)
+}
+
 impl Heard {
     const fn by(to_come: Receiver<PhonePairingSeen>) -> Self {
         Self {
@@ -120,6 +153,18 @@ impl Heard {
         last
     }
 
+    /// The last thing told, whatever comes before it.
+    fn in_the_end(&self) -> PhonePairingSeen {
+        let mut last = self.next();
+        loop {
+            match self.to_come.recv_timeout(WAIT_LIMIT) {
+                Ok(seen) => last = seen,
+                Err(RecvTimeoutError::Disconnected) => return last,
+                Err(RecvTimeoutError::Timeout) => panic!("goes on after {last:?}"),
+            }
+        }
+    }
+
     /// Why the pairing is over, which is the last thing told.
     fn over(&self) -> String {
         let last = self.last();
@@ -131,9 +176,14 @@ impl Heard {
 impl Host {
     /// Opens a pairing in the window `owner`.
     fn open(&self, owner: &str) -> (PhonePairing, Heard) {
+        self.open_in(owner, || false)
+    }
+
+    /// Opens a pairing in the window `owner`, which says by `is_away` whether it is still there.
+    fn open_in(&self, owner: &str, is_away: impl FnOnce() -> bool) -> (PhonePairing, Heard) {
         let (sink, heard) = ear();
-        let pairing = self.core.phone_pairing_open(owner, sink).expect("opens");
-        (pairing, heard)
+        let pairing = self.core.phone_pairing_open(owner, sink, is_away);
+        (pairing.expect("opens"), heard)
     }
 
     /// Opens a pairing in the window `owner`, whose code waits for a phone.
@@ -158,6 +208,25 @@ impl Host {
         }
         assert!(matches!(seen.stage, Shown::Asks { .. }), "{seen:?}");
         (pairing, heard, number)
+    }
+
+    /// A start in the window `owner` that is under way until the sender given back goes: it ends a
+    /// pairing of another window, which takes that long to hear so.
+    fn start_under_way(
+        &self,
+        owner: &'static str,
+    ) -> (Sender<()>, JoinHandle<(PhonePairing, Heard)>) {
+        let (sink, begun, goes_on) = slow_to_hear_the_end();
+        let opened = self.core.phone_pairing_open(OTHER, sink, || false);
+        opened.expect("opens");
+        let core = Arc::clone(&self.core);
+        let start = std::thread::spawn(move || {
+            let (sink, heard) = ear();
+            let pairing = core.phone_pairing_open(owner, sink, || false);
+            (pairing.expect("opens"), heard)
+        });
+        begun.recv_timeout(WAIT_LIMIT).expect("is under way");
+        (goes_on, start)
     }
 
     fn relay_answers(&self) {
@@ -252,10 +321,14 @@ fn each_stage_is_told_once_and_in_order_until_the_phone_is_paired() {
 
 #[test]
 fn no_relay_is_spoken_of_only_after_a_while_and_a_relay_that_comes_then_counts() {
-    assert_eq!(PhonePairingTimes::default().patience, 10);
+    let swarmed = PhonePairingTimes::default();
+    assert_eq!(
+        (swarmed.patience, swarmed.look_every),
+        (10, Duration::from_secs(1))
+    );
     let host = host_with(PhonePairingTimes {
         patience: 3,
-        ..PhonePairingTimes::default()
+        ..times()
     });
     let opened = Instant::now();
     let (_pairing, heard) = host.open(MAIN);
@@ -318,9 +391,10 @@ fn the_codes_five_minutes_begin_only_once_a_relay_answers() {
 /// Its page's timers sleep while a window is hidden, and it may take long to hear something.
 #[test]
 fn a_pairing_stays_open_though_its_window_neither_asks_for_it_nor_hears() {
+    // Renewed once half of it has gone, so that a computer busy for some seconds ends it not.
     let host = host_with(PhonePairingTimes {
         lease: 8,
-        ..PhonePairingTimes::default()
+        ..times()
     });
     let (says, heard) = channel();
     let (begins, begun) = channel();
@@ -331,7 +405,7 @@ fn a_pairing_stays_open_though_its_window_neither_asks_for_it_nor_hears() {
         held_up.recv().ok();
         says.send(seen).ok();
     };
-    let opened = host.core.phone_pairing_open(MAIN, Box::new(sink));
+    let opened = host.core.phone_pairing_open(MAIN, Box::new(sink), || false);
     let pairing = opened.expect("opens");
     // Else the first look may find the relay there, and nothing is said of connecting.
     begun.recv_timeout(WAIT_LIMIT).expect("is told");
@@ -352,7 +426,8 @@ fn an_open_pairing_goes_with_its_swarmed() {
     let host = host();
     let (_pairing, heard) = host.waiting(MAIN);
     let core = host.core;
-    assert_eq!(Arc::strong_count(&core), 1);
+    // The thread that looks holds it for as long as each look takes.
+    wait_until("only looks hold the core", || Arc::strong_count(&core) == 1);
     drop(core);
     let after = heard.to_come.recv_timeout(WAIT_LIMIT);
     assert_eq!(after, Err(RecvTimeoutError::Disconnected));
@@ -386,6 +461,13 @@ async fn whatever_ends_it_voids_the_code_and_is_the_last_thing_told() {
     host.close(MAIN, None);
     assert_eq!(heard.over(), closed);
     assert_eq!(host.claim(&pairing), Word::Ended);
+    // As its window goes, but not as another does.
+    let (pairing, heard) = host.waiting(MAIN);
+    host.core.phone_pairing_window_gone(OTHER);
+    heard.nothing_for(SOME_LOOKS);
+    host.core.phone_pairing_window_gone(MAIN);
+    assert_eq!(heard.over(), closed);
+    assert_eq!(host.claim(&pairing), Word::Ended);
     // As Swarmed quits.
     let (pairing, heard) = host.waiting(OTHER);
     host.core.leave().await;
@@ -394,19 +476,87 @@ async fn whatever_ends_it_voids_the_code_and_is_the_last_thing_told() {
     assert_eq!(host.paired(), 0);
 }
 
+/// A start asks the system for the computer's name and writes the store, and a window goes on the
+/// app's main thread.
 #[test]
-fn what_ends_by_itself_says_why() {
-    let host = host_with(PhonePairingTimes {
-        code: 1,
-        ..PhonePairingTimes::default()
+fn a_window_that_goes_during_a_start_waits_for_nothing_and_what_it_started_ends() {
+    let host = host();
+    let (goes_on, start) = host.start_under_way(MAIN);
+    let core = Arc::clone(&host.core);
+    let goes = std::thread::spawn(move || core.phone_pairing_window_gone(MAIN));
+    wait_until("the window waits for the start", || goes.is_finished());
+    assert!(!start.is_finished(), "the start is under way");
+    drop(goes_on);
+    let (pairing, heard) = start.join().expect("starts");
+    let last = heard.in_the_end();
+    assert_eq!(last.stage, Shown::Over, "{last:?}");
+    assert!(last.said.contains("was ended before"), "{last:?}");
+    assert_eq!(host.claim(&pairing), Word::Ended);
+}
+
+/// The page of a window that is put away is still there, and shows the dialog when it comes back.
+#[test]
+fn a_window_put_away_before_its_start_returned_has_its_code_voided_and_hears_so() {
+    let host = host();
+    // Before the start began, when there was nothing to end.
+    host.core.phone_pairing_window_gone(MAIN);
+    let before = host.open_in(MAIN, || true);
+    // Right after the start found it shown.
+    let core = Arc::clone(&host.core);
+    let after = host.open_in(MAIN, move || {
+        core.phone_pairing_window_gone(MAIN);
+        false
     });
+    for (pairing, heard) in [before, after] {
+        let last = heard.in_the_end();
+        assert_eq!(last.stage, Shown::Over, "{last:?}");
+        assert!(last.said.contains("pairs nobody any more"), "{last:?}");
+        assert_eq!(host.look(&pairing), Stage::Ended);
+        assert_eq!(host.claim(&pairing), Word::Ended);
+    }
+}
+
+#[test]
+fn a_window_gone_before_its_start_returned_keeps_no_way_in_open() {
+    // How long a phone can still be told that the code is void, and the way in stays open for that.
+    let host = host_with(PhonePairingTimes {
+        known: 1,
+        ..times()
+    });
+    let wanted = |core: &Core| core.phone_endpoint_wanted().expect("asks");
+    let core = Arc::clone(&host.core);
+    let (pairing, heard) = host.open_in(MAIN, move || {
+        // Even a relay may have answered by now, which gives the code its five minutes.
+        core.phone_pairing_stands(&relay()).expect("says");
+        assert!(wanted(&core));
+        true
+    });
+    assert_eq!(heard.in_the_end().stage, Shown::Over);
+    assert_eq!(host.look(&pairing), Stage::Ended);
+    wait_until("the way in is still wanted", || !wanted(&host.core));
+}
+
+#[test]
+fn a_code_nobody_used_and_a_no_end_it_and_say_so() {
+    let host = host_with(PhonePairingTimes { code: 1, ..times() });
     let (_pairing, heard) = host.waiting(MAIN);
     let why = heard.over();
     assert!(why.contains("no phone used the code in time"), "{why}");
 
+    let host = self::host();
+    let (pairing, heard, _) = host.asking(MAIN);
+    assert_eq!(host.answer(MAIN, pairing.id, false), None);
+    let why = heard.over();
+    assert!(why.contains("you said no"), "{why}");
+    assert_eq!(host.paired(), 0);
+}
+
+#[test]
+fn a_question_nobody_answered_ends_it_and_a_yes_after_that_counts_for_nothing() {
+    // Long enough for a busy computer to come to the question before its time is up.
     let host = host_with(PhonePairingTimes {
-        answer: 6,
-        ..PhonePairingTimes::default()
+        answer: 5,
+        ..times()
     });
     let (pairing, heard, _) = host.asking(MAIN);
     let why = heard.over();
@@ -414,11 +564,6 @@ fn what_ends_by_itself_says_why() {
     // It is not open there any more, and a yes that comes now pairs nobody.
     let late = host.answer(MAIN, pairing.id, true).expect("did not count");
     assert!(late.contains("did not count"), "{late}");
-
-    let (pairing, heard, _) = host.asking(MAIN);
-    assert_eq!(host.answer(MAIN, pairing.id, false), None);
-    let why = heard.over();
-    assert!(why.contains("you said no"), "{why}");
     assert_eq!(host.paired(), 0);
 }
 
