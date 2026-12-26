@@ -1,5 +1,5 @@
 //! The phone app's side of Swarmed (#857): how a phone reaches a host over iroh, from any network,
-//! directly or through a relay.
+//! directly or through a relay, and what it asks of it there (#859).
 //!
 //! - **A [`Phone`] holds one key and one iroh endpoint,** which opens at the first
 //!   [`Phone::reach`] and closes at [`Phone::close`]. Each host knows the phone by a key of its
@@ -19,28 +19,48 @@
 //!   was revoked hears it. One the host does not know is refused before it is connected
 //!   ([`Unreached::Refused`]), where nobody has proven anything yet, so that takes nothing from the
 //!   app. Whatever the phone does not understand is "try again".
+//! - **What the page asks for crosses as a [`Request`],** which the app makes anew and which holds
+//!   none of the page's headers. [`Link::ask`] gives the host's [`Answer`], unpacked (`asking.rs`),
+//!   and [`Link::events`] what happens on the host, line by line (`events.rs`).
+//! - **Nothing that does something is sent twice or late.** Every [`AskError`] says whether the host
+//!   may have done it, and a [`Press`] whose answer was lost can be asked after, which never starts
+//!   it.
+//! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
+//!   that asks after a press by itself ([`Kept`], `kept.rs`).
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
 //!   and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
 //!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address
 //!   or a key, and `Debug` shows neither.
-//! - **Everything has a time limit** (`Limits`), since a host that is asleep answers nothing.
+//! - **Everything has a time limit** (`Limits`), since a host that is asleep answers nothing. Only a
+//!   call that has not begun to answer ends with its link alone, since making a task may take
+//!   minutes.
 //! - **No type of iroh's is public,** and every type owns what it holds: the app calls this from
 //!   Kotlin.
 
+mod answer;
+mod asking;
 mod call;
 mod earlier;
 mod endpoint;
+mod events;
 mod host;
+mod kept;
 mod key;
 mod link;
 mod pairing;
 mod phone;
+mod request;
 #[cfg(all(test, feature = "loopback"))]
 mod tests;
 
+pub use answer::Answer;
+pub use asking::AskError;
+pub use events::Events;
 pub use host::{BadHost, Host};
+pub use kept::{Kept, Standing};
 pub use key::PhoneKey;
 pub use link::{Ended, Link};
 pub use pairing::{Code, Pair, PairError, Pairing};
 pub use phone::{Phone, ReachError, Side, Unreached};
-pub use swarmed_protocol::{BadCode, Welcome};
+pub use request::Request;
+pub use swarmed_protocol::{BadCode, CameOf, Door, Method, Press, Welcome};

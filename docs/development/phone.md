@@ -18,9 +18,9 @@ How to build, check and install it is in
   go beside the Android one, into `phone/ios/`.
 - **`crates/protocol`** is what a host and the app say to each other, defined once for both, with a
   recorded example of each message.
-- **`crates/phone`** is the app's side of reaching a host and of pairing with it, in Rust. So far
-  only tests use it, and [a test program](commands.md#tests) that pairs as the app will: no APK has
-  it in it yet.
+- **`crates/phone`** is the app's side of reaching a host, of pairing with it and of asking it for
+  what the page needs, in Rust. So far only tests use it, and
+  [a test program](commands.md#tests) that pairs as the app will: no APK has it in it yet.
 - **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen. The
   app is to show them at any width: `always` in `ui/src/phoneScreens.ts` is for that, and nothing
   passes it yet. Their rules are in [The UI](ui.md#the-phone-screens).
