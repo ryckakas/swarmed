@@ -366,14 +366,14 @@ paired again.
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`) or the phone app
 (`remote_phone`), or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
-`swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is typed into
-that same command, and no tool of Swarmed's gives it. A device an agent paired would answer that
-agent's own permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a
-program running as you, an agent included, can do with Swarmed's files what you can. It can find a
-browser's waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access`,
-`remote_shell` and `remote_phone` on in `settings.toml`, add a device of its own to `swarmed.db` and
-call the server on `127.0.0.1`. This is the trust Swarmed places in agents everywhere else: what
-runs as you can already act as you on this Mac, without remote access.
+`swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is pressed in
+Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A device an
+agent paired would answer that agent's own permission requests. These are rails, not walls: Swarmed
+does not sandbox agents, and a program running as you, an agent included, can do with Swarmed's
+files what you can. It can find a browser's waiting code from its hash in `swarmed.db` and pair with
+it, or turn `remote_access`, `remote_shell` and `remote_phone` on in `settings.toml`, add a device
+of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust Swarmed places in
+agents everywhere else: what runs as you can already act as you on this Mac, without remote access.
 
 ## The phone app (not released)
 
@@ -383,9 +383,10 @@ for whoever never turns it on and for whoever does. The app itself cannot pair y
 test program in Swarmed's source can.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
-it until it is turned on by hand or a phone is paired. Hiding it spares people a switch that leads
-nowhere; it is not a protection. The protection is that Swarmed opens its way in for phones only
-while all of these are so:
+it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has
+its switch, says how phones reach this Mac, and pairs and revokes them. Hiding it until then spares
+people a switch that leads nowhere; it is not a protection. The protection is that Swarmed opens its
+way in for phones only while all of these are so:
 
 - remote access is on;
 - `remote_phone` is on;
@@ -461,30 +462,42 @@ holds the key.
 
 **How a phone is paired.** With a one-time code, a number and your yes:
 
-1. You run `swarmed device pair --app` in a terminal of your own. It turns `remote_phone` on if it
-   is off, and says so. It leaves remote access as it is.
-2. Once a relay answers, the terminal shows the code, as a QR code and as text. In it are this Mac's
-   host ID, the addresses of the relays, and 32 random bytes that make a key for this one pairing.
-   It can be used once, within five minutes.
+1. You press **Pair the phone app** in Settings → Remote access, which works only while remote
+   access and the phone app are on. Or you run `swarmed device pair --app` in a terminal of your
+   own. It turns `remote_phone` on if it is off, and says so. It leaves remote access as it is.
+2. Once a relay answers, the window or the terminal shows the code, as a QR code and as text. In it
+   are this Mac's host ID, the addresses of the relays, and 32 random bytes that make a key for this
+   one pairing. It can be used once, within five minutes.
 3. The phone reads the code, calls this Mac and proves that it has the code's key. It says what it
    is called, and which key is its own. That uses the code up.
 4. The phone calls again and proves its own key. Only then does Swarmed make a number, four random
    digits, and tell it to that phone.
-5. The phone shows the number and so does the terminal, which asks whether the two are the same. You
-   have five minutes to answer. Your yes is the one thing that puts the phone on the list of paired
-   devices. A no, Enter alone, no answer in time and ending the command all pair nobody.
+5. The phone shows the number and so does the window or the terminal, which asks whether the two are
+   the same. You have five minutes to answer. Your yes is the one thing that puts the phone on the
+   list of paired devices: a press on **Pair** in the window, or a yes typed in the terminal, where
+   Enter alone is a no. A no, no answer in time and ending the pairing all pair nobody.
 
-The code and the question last only while the command runs. Once it is killed or paused, or this Mac
-sleeps, both are good for 30 seconds at most. After that only a new code pairs a phone.
+**In the window,** the code goes to the one window that asked for it, in the answer to that. What a
+window is told afterwards, of how its pairing goes, never has the code in it, and no other window is
+told anything. Only the window that shows the code can answer. **Pair** is there only while a
+phone's number is shown, and takes no press in its first moment. The code a window shows is void as
+soon as you close the dialog, close the window, which puts Swarmed away, start another pairing or
+quit Swarmed. No paired device can start a pairing, answer one or end one.
+
+**In the terminal,** the code and the question last only while the command runs.
+
+Once the command is killed or paused, Swarmed is killed, this Mac sleeps, or the end of a pairing
+cannot be written to `swarmed.db`, both are good for 30 seconds at most. After that only a new code
+pairs a phone.
 
 A phone that is paired already gets in by its own key as ever: it only takes over the relays the
 code names, you are not asked, and the code stays unused.
 
 **The number is what protects you.** Whoever sees the code before your phone has used it can use it
-first. The terminal then shows the number of *their* phone, while yours says that the code was used
-and shows none. So say yes only if the number is on your own phone at that moment. If your phone
-shows another number, or none, no is the right answer. The name beside the number proves nothing: a
-phone calls itself what it likes. Nobody gets in without your yes.
+first. This Mac then shows the number of *their* phone, while yours says that the code was used and
+shows none. So say yes only if the number is on your own phone at that moment. If your phone shows
+another number, or none, no is the right answer. The name beside the number proves nothing: a phone
+calls itself what it likes. Nobody gets in without your yes.
 
 **Show the code to nobody,** not on a shared screen or in a recording either. Whoever has it can
 connect to this Mac for as long as Swarmed knows the code, which is until two minutes after the
