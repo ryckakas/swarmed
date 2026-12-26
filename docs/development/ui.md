@@ -147,10 +147,12 @@ all there is, at any width.
 - **An open file lies over all of its conversation** (`phone/FilePage.tsx`), and what is under it is
   `inert` and `Covered` in the same commit. It is one layer for Back whichever file it shows, and
   the comment being written is another over it. Only the user closes it: a file that leaves the list
-  meanwhile stays and says so.
+  meanwhile stays and says so. The list under it is `held` (`phone/useListed.ts`): it stays drawn,
+  and is read again once as the file closes, not after each of the agent's tools.
 - **A list without a limit has rows of one height, each memoised**, as that of the changed files
-  (`phone/Changes.tsx`): one that is read again moves only by whole rows, and says so with
-  `useMovedBy`.
+  (`phone/Changes.tsx`): one that is read again moves only by whole rows. What it says with
+  `useMovedBy` names all that can bring something else under a finger: the rows, what is said over
+  them, and a request docked over the last of them.
 - **A diff never changes under a finger** (`phone/useShownDiff.ts`): what is shown stays until the
   reader takes the newer one, and nothing is read while a line is picked, but once for a file opened
   at a line. One that reads the same is taken without a word.
@@ -167,6 +169,10 @@ all there is, at any width.
   plus.
 - **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
   its session as read.
+- **An answer counts as read only where its conversation is in sight** (`readInPane` in `store.ts`):
+  one that comes while the changes or a file are shown in its place stays unread until the
+  conversation is back and the page is looked at. Whatever else comes to hide a conversation goes
+  into `phoneShows`, or into that one condition.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
   that is relied on, and nothing reaches the host but through `Api` and `RemoteLink`.
 - **They follow what can be seen of the page** (`phone/visible.ts`), so that the keyboard covers

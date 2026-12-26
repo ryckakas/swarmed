@@ -1882,7 +1882,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
 - **Changes**, beside the conversation under its name, lists the files the whole task or one turn
-  changed. What the agent asks stays in sight there too. A chat has no such tab.
+  changed. What the agent asks stays in sight there too, and a reply that comes meanwhile counts as
+  unread until you are back at the conversation. A chat has no such tab.
   - **Press a file** to read its diff over the whole screen. A long line goes sideways in its place,
     with its number still at the edge. If the file changes while you read, the diff stays as it is,
     and **Changed since. Show it now** brings the newer one.
