@@ -1867,7 +1867,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   button at the foot, which says what it starts.
   - **Where** is no repository, for a chat, or a repository or a group, for a task. For a session in
     a task that is there, come by the plus on its row in **Tasks**; the cross beside its name leads
-    out of it again. Which agent it runs on has a row of its own once you have more than one.
+    out of it again. Which agent it runs on has a row of its own once you have more than one. An
+    agent that is not installed on the Mac says so there and in the list you choose it from.
   - **The line over the button** says all that is chosen besides, and what a role brings where you
     left something open. Press it to choose the model, the effort, the permissions and the role,
     and for a task in a repository its branch, environment and account.
