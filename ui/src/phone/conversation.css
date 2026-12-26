@@ -341,8 +341,9 @@
         margin-block: calc(-1 * var(--space-1));
     }
 
+    /* The number's room, on both sides so that the word stands in the middle. */
     .phone-shows-tab:last-child {
-        padding-right: 40px;
+        padding-inline: 36px;
     }
 }
 

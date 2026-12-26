@@ -176,6 +176,18 @@
     color: var(--muted);
 }
 
+/* On its side a phone has no height to spare: the line stands beside the buttons, still held. */
+@container phone-conversation (height < 420px) and (width >= 520px) {
+    .phone-review-in {
+        grid-template: minmax(max(48px, 2lh), auto) / minmax(0, 1fr) minmax(0, 1fr) auto;
+        padding-block: var(--space-1);
+    }
+
+    .phone-review-note {
+        grid-area: 1 / 2;
+    }
+}
+
 /* All that is not sent yet (CommentsSheet.tsx). */
 
 .phone-lot + .phone-lot {
