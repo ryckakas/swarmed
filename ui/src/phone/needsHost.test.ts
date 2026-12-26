@@ -46,11 +46,21 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./LinkLine.tsx": [1, "tries the link itself"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
+    "./New.tsx": [
+        4,
+        "chooses what to start, which is kept in here, or opens what was started. Start itself has one",
+    ],
+    "./NewSheet.tsx": [3, "chooses what to start with, which is kept in here"],
     "./NextStrip.tsx": [1, "opens a conversation, which says itself what it could not load"],
     "./ReviewFoot.tsx": [1, "opens the sheet of all comments, which are kept in here"],
+    "./Search.tsx": [
+        2,
+        "clears the field, or is a result, which is off by itself where the Mac has to reopen it first",
+    ],
     "./SessionRow.tsx": [1, "opens a conversation"],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
+    "./TaskList.tsx": [1, "goes to New for a task, which says itself what it can do"],
     "./WaitingCard.tsx": [
         2,
         "opens a conversation: by the card's name, or by what stands under it",

@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { sampleProjects } from "../api/mock";
@@ -9,9 +9,12 @@ import { snoozeChoices, snoozeHours, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
 import { wordsFor } from "../wording";
-import { NewTitle, SnoozeUntil } from "./Tidy";
+import { SheetRoom } from "./Sheet";
+import { NewTitle, SnoozeUntil, Tidy } from "./Tidy";
 
-vi.mock("react-dom", () => ({ createPortal: () => null }));
+// A portal cannot be drawn without a page: what a sheet holds is drawn where it stands.
+vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
+vi.mock("./useFocusBack", () => ({ useFocusBack: () => undefined }));
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
     ...(await import("../testHooks")).hooks,
@@ -20,17 +23,23 @@ vi.mock("react", async (original) => ({
 interface Handlers {
     onClick?(): void;
     onSubmit?(event: { preventDefault(): void }): void;
+    onChange?(event: { target: { value: string } }): void;
+    value?: string;
 }
 
 // What was drawn with something to press in it, in its order, so that a test without a page can.
-const drawn = vi.hoisted(() => ({ buttons: [] as Handlers[], forms: [] as Handlers[] }));
+const drawn = vi.hoisted(() => ({
+    buttons: [] as Handlers[],
+    forms: [] as Handlers[],
+    inputs: [] as Handlers[],
+}));
 vi.mock("react/jsx-dev-runtime", async (original) => {
     const runtime = await original<{ jsxDEV: (...given: unknown[]) => unknown }>();
     return {
         ...runtime,
         jsxDEV: (tag: unknown, does: Handlers, ...more: unknown[]) => {
-            if (tag === "button" || tag === "form") {
-                (tag === "button" ? drawn.buttons : drawn.forms).push(does);
+            if (tag === "button" || tag === "form" || tag === "input") {
+                drawn[`${tag}s`].push(does);
             }
             return runtime.jsxDEV(tag, does, ...more);
         },
@@ -66,13 +75,99 @@ function buttons(): { said: string; off: boolean }[] {
 
 const saidBy = (all: { said: string }[]) => all.map(({ said }) => said);
 
+// A store drawn on the server is its initial state.
+const initial = useStore.getInitialState();
+const before = { ...initial };
+const store = () => useStore.getState();
+const settled = () => new Promise((done) => setTimeout(done, 0));
+
+describe("a title half typed in the sheet of its session", () => {
+    /** Draws the sheet as the store has it now. */
+    const sheet = () => {
+        Object.assign(initial, store());
+        Object.assign(drawn, { buttons: [], forms: [], inputs: [] });
+        const room = createElement(SheetRoom, { value: {} as HTMLElement }, createElement(Tidy));
+        return drawnAgain(createElement(Touch, { value: true }, room));
+    };
+    const rename = (title: string) => {
+        const rows = sheet().split("<button").slice(1);
+        drawn.buttons[rows.findIndex((row) => row.includes("Rename"))]?.onClick?.();
+        sheet();
+        drawn.inputs[0]?.onChange?.({ target: { value: title } });
+        sheet();
+    };
+    const close = () => drawn.buttons[0]?.onClick?.();
+    const typed = () => store().titleDrafts[3]?.typed;
+
+    beforeEach(() => {
+        forgotten();
+        vi.stubGlobal("document", {
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+        });
+        useStore.setState({
+            projects: sampleProjects(),
+            snoozeNow: Date.now(),
+            titleDrafts: {},
+            tidying: { open: 3 },
+            problem: null,
+        });
+    });
+    afterEach(() => {
+        forgotten();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        useStore.setState({ projects: [], titleDrafts: {}, tidying: null, problem: null });
+        Object.assign(initial, before);
+    });
+
+    it("is kept from its first change on, and dropped as the sheet closes", () => {
+        rename("Fix the login");
+        expect(typed()).toBe("Fix the login");
+        expect(drawn.inputs[0]?.value).toBe("Fix the login");
+        close();
+        expect(store()).toMatchObject({ titleDrafts: {}, tidying: null });
+    });
+
+    it("is dropped once it is saved, and stays with what went wrong where it was not", async () => {
+        const saves = vi.spyOn(api, "sessionRename").mockRejectedValueOnce(new Error("no answer"));
+        rename("Fix the login");
+        drawn.forms[0]?.onSubmit?.({ preventDefault: () => undefined });
+        await settled();
+        expect(sheet()).toMatch(/role="alert">[^<]*no answer/);
+        expect(drawn.inputs[0]?.value).toBe("Fix the login");
+        saves.mockResolvedValueOnce({} as Session);
+        drawn.forms[0]?.onSubmit?.({ preventDefault: () => undefined });
+        await settled();
+        expect(store()).toMatchObject({ titleDrafts: {}, tidying: null });
+    });
+
+    it("is back, and what the sheet opens on, where it was closed before saving it failed", async () => {
+        vi.spyOn(api, "sessionRename").mockRejectedValueOnce(new Error("no answer"));
+        rename("Fix the login");
+        drawn.forms[0]?.onSubmit?.({ preventDefault: () => undefined });
+        close();
+        forgotten();
+        await settled();
+        expect(typed()).toBe("Fix the login");
+        expect(store().problem).toContain("no answer");
+        store().askToTidy({ open: 3 });
+        sheet();
+        expect(drawn.inputs[0]?.value).toBe("Fix the login");
+        // And of another session it says nothing.
+        forgotten();
+        store().askToTidy({ open: 4 });
+        sheet();
+        expect(drawn.inputs).toEqual([]);
+    });
+});
+
 describe("what a sheet says while the Mac is asked", () => {
     let refuse: (why: Error) => void;
     const slow = () =>
         new Promise<never>((_yes, no) => {
             refuse = no;
         });
-    const settled = () => new Promise((done) => setTimeout(done, 0));
 
     beforeEach(() => {
         forgotten();

@@ -137,6 +137,19 @@ import {
     revisionPending,
     revisionsAfter,
 } from "./pending";
+import {
+    choicesAlong,
+    goesAlong,
+    NEW_TAB,
+    type NewChoices,
+    type NewPlace,
+    type NewStarted,
+    placeKey,
+    placeShown,
+    placesListed,
+    withChoices,
+    wordsAt,
+} from "./phoneNew";
 import { type PromptBox, promptBox } from "./promptBox";
 import {
     hookHeard,
@@ -178,7 +191,8 @@ import {
 } from "./reviewing";
 import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
-import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
+import type { PhoneSearch } from "./searching";
+import { type Draft, joined, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
 import {
@@ -196,6 +210,7 @@ import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
 import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
+import { type TitleDraft, titleDraft, titlesSaved } from "./titles";
 import {
     applySessionEvent,
     findSession,
@@ -318,6 +333,26 @@ interface State {
     /** The phone screens' tab, by its id (`phone/tabs.tsx`); `null` until one was chosen. */
     phoneTab: string | null;
     showPhoneTab(tab: string): void;
+    /**
+     * Where the phone screens' New starts something (`phoneNew.ts`); `null` until it was chosen.
+     * Read it with `placeShown`, as what it names may be gone.
+     */
+    phoneNew: NewPlace | null;
+    /** Shows New for `place`, whatever is on screen; the words typed there go along. */
+    showPhoneNew(place: NewPlace): void;
+    /** What is chosen in New by place, as `placeKey` calls it; nothing where all is left open. */
+    newChoices: Record<string, NewChoices>;
+    chooseNew(place: NewPlace, change: Partial<NewChoices>): void;
+    /** What New holds for a session in a task and has not sent, by the task's id; in memory. */
+    newSessionDrafts: Record<number, Draft>;
+    /** Changes what New's box holds for `place`. */
+    editNewWords(place: NewPlace, change: Partial<Draft>): void;
+    /** What New has to say of the last start at each place, as `placeKey` calls it. */
+    newStarted: Record<string, NewStarted>;
+    noteStarted(place: NewPlace, started: NewStarted | null): void;
+    /** What the phone screens' Search found last, and what it is on its way to; in memory. */
+    phoneSearch: PhoneSearch;
+    setPhoneSearch(change: Partial<PhoneSearch>): void;
     /**
      * The sessions popped out of the main window into windows of their own (`windows.ts`), in
      * memory only. A session is in one place at a time: none of these is in `panes`, and
@@ -1102,7 +1137,15 @@ interface State {
     /** The part of Storage and activity on screen, or shown last. */
     usageTab: UsageTab;
     showUsageTab(tab: UsageTab): void;
-    /** Gives a session a new title. The tree follows when the app confirms it. */
+    /**
+     * The titles being typed and not saved, by session, from the first change on: a field that
+     * was only opened holds nothing. In memory only, and forgotten with the session, as its draft
+     * is.
+     */
+    titleDrafts: Record<number, TitleDraft>;
+    /** Keeps what the title's field of session `sessionId` holds; `null` once it is over. */
+    editTitle(sessionId: number, draft: TitleDraft | null): void;
+    /** Gives a session a new title, as `saveTitle` does, and says what went wrong. */
     rename(api: Api, sessionId: number, title: string): Promise<void>;
     /** The repository or task the user asked to remove, until they confirm or think again. */
     removing: RemoveTarget | null;
@@ -1854,6 +1897,26 @@ async function reporting(action: () => Promise<void>) {
     }
 }
 
+/**
+ * Gives session `sessionId` the title `title`; the tree follows when the app confirms it. One that
+ * could not be saved is there to be saved again, as its field may be gone by then: not over what
+ * was typed since, nor for a session that went meanwhile. It goes by itself where only the answer
+ * was lost, once the session is called that (`titlesSaved`). Throws what went wrong.
+ */
+export async function saveTitle(api: Api, sessionId: number, title: string): Promise<void> {
+    try {
+        await api.sessionRename(sessionId, title);
+    } catch (error) {
+        const { projects, titleDrafts, editTitle } = useStore.getState();
+        const session = findSession(projects, sessionId);
+        if (session && titleDrafts[sessionId] === undefined) {
+            const draft = titleDraft(title, session.title);
+            editTitle(sessionId, draft && { ...draft, unsaved: true });
+        }
+        throw error;
+    }
+}
+
 /** `record` without the entries of `ids`; the same object if it had none of them. */
 function without<K extends string | number, T>(record: Record<K, T>, ids: K[]): Record<K, T> {
     if (!ids.some((id) => id in record)) {
@@ -1903,8 +1966,10 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         halfAnswers: without(state.halfAnswers, sessionIds),
         lostAnswers: without(state.lostAnswers, sessionIds),
         queueEdits: without(state.queueEdits, sessionIds),
+        titleDrafts: without(state.titleDrafts, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
+        newSessionDrafts: without(state.newSessionDrafts, taskIds),
     };
 }
 
@@ -2154,6 +2219,8 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
         actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
+        newChoices: placesListed(state.newChoices, projects),
+        newStarted: placesListed(state.newStarted, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
         guides: draftsListed(state.guides, projects),
@@ -2391,6 +2458,40 @@ function newTaskEdited(state: State, project: string, change: Partial<Draft>): P
         return { newTaskDrafts: drafts };
     }
     return { newTaskDrafts: drafts, newTaskLinked: withEntry(state.newTaskLinked, project, null) };
+}
+
+/** What changing the words New holds for `place` changes: those of a repository are New task's. */
+function newWordsEdited(state: State, place: NewPlace, change: Partial<Draft>): Partial<State> {
+    return place.task === undefined
+        ? newTaskEdited(state, place.home, change)
+        : { newSessionDrafts: withDraft(state.newSessionDrafts, place.task, change) };
+}
+
+/** That something started at `place` was said until its box is written in again. */
+function startSaid(state: State, place: NewPlace): Partial<State> {
+    const key = placeKey(place);
+    return state.newStarted[key]?.known === "there"
+        ? { newStarted: withEntry(state.newStarted, key, null) }
+        : {};
+}
+
+/**
+ * What choosing `place` in New changes. The words go along, with what is chosen of the agent
+ * (`goesAlong`): what was just typed first, and what stood in that place's box under it.
+ */
+function newPlaceTaken(state: State, place: NewPlace): Partial<State> {
+    const from = placeShown(state.phoneNew, state.projects);
+    if (!goesAlong(state, from, place)) {
+        return { phoneNew: place };
+    }
+    const both = joined(wordsAt(state, from), wordsAt(state, place));
+    const left = newWordsEdited(state, from, NO_DRAFT);
+    return {
+        phoneNew: place,
+        ...left,
+        ...newWordsEdited({ ...state, ...left }, place, both),
+        newChoices: choicesAlong(state.newChoices, from, place),
+    };
 }
 
 /** What taking the link beside box `home` changes (`linkTaken`); nothing with none there. */
@@ -3588,10 +3689,10 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ settingsOpen: open, settingsTab: tab ?? state.settingsTab })),
     usageTab: "warnings",
     showUsageTab: (usageTab) => set({ usageTab }),
-    rename: (api, sessionId, title) =>
-        reporting(async () => {
-            await api.sessionRename(sessionId, title);
-        }),
+    titleDrafts: {},
+    editTitle: (sessionId, draft) =>
+        set((state) => ({ titleDrafts: withEntry(state.titleDrafts, sessionId, draft) })),
+    rename: (api, sessionId, title) => reporting(() => saveTitle(api, sessionId, title)),
     removing: null,
     // A member task goes only with its group task, which is asked about wherever the asking
     // starts: its row, its setup's card or a comparison.
@@ -3779,6 +3880,29 @@ export const useStore = create<State>((set, get) => ({
     },
     phoneTab: null,
     showPhoneTab: (phoneTab) => set({ phoneTab }),
+    phoneNew: null,
+    showPhoneNew: (place) =>
+        set((state) => ({
+            ...newPlaceTaken(state, placeShown(place, state.projects)),
+            ...NOTHING_ON_SCREEN,
+            reviewing: null,
+            phoneTab: NEW_TAB,
+        })),
+    newChoices: {},
+    chooseNew: (place, change) =>
+        set((state) => ({ newChoices: withChoices(state.newChoices, place, change) })),
+    newSessionDrafts: {},
+    editNewWords: (place, change) =>
+        set((state) => ({
+            ...newWordsEdited(state, place, change),
+            ...startSaid(state, place),
+        })),
+    newStarted: {},
+    noteStarted: (place, started) =>
+        set((state) => ({ newStarted: withEntry(state.newStarted, placeKey(place), started) })),
+    phoneSearch: { shown: null, going: null },
+    setPhoneSearch: (change) =>
+        set(({ phoneSearch }) => ({ phoneSearch: { ...phoneSearch, ...change } })),
     nextArrangement: () => {
         const { arrangement, panes, arrange } = get();
         if (panes.length > 1) {
@@ -3877,6 +4001,17 @@ useStore.subscribe((state, before) => {
     }
     if (state.devicePaneOpen !== before.devicePaneOpen) {
         writeStored(DEVICE_PANE_OPEN, JSON.stringify(state.devicePaneOpen));
+    }
+});
+
+// However a title comes, by an event or with the tree: left behind, a page would wait for its draft.
+useStore.subscribe((state, before) => {
+    if (state.projects === before.projects) {
+        return;
+    }
+    const saved = titlesSaved(state);
+    if (saved.length > 0) {
+        useStore.setState({ titleDrafts: without(state.titleDrafts, saved) });
     }
 });
 

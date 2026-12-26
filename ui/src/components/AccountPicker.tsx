@@ -11,6 +11,7 @@ import {
 import { api } from "../api";
 import type { Account } from "../api/types";
 import { useStore } from "../store";
+import { useLinkBack } from "../useLinkBack";
 import { Picker, PickerFace } from "./Picker";
 import { Skeleton } from "./Skeleton";
 
@@ -81,15 +82,17 @@ function AccountPaths() {
 
 /**
  * Claude Code's accounts, read once and again when the settings close, where they are added
- * and removed, and `project`'s default, read again when it changes too. What was read last
- * stays while they are read again, with whose default it is (`defaultFor` tells it apart); a
- * task sent meanwhile on the default still runs on it, which the core settles.
+ * and removed, and once a lost link is back; and `project`'s default, read again when it changes
+ * too. What was read last stays while they are read again, with whose default it is
+ * (`defaultFor` tells it apart); a task sent meanwhile on the default still runs on it, which the
+ * core settles.
  */
 export function useAccounts(project: string | undefined): Accounts {
     const [list, setList] = useState<Account[] | null>(null);
     const [read, setRead] = useState<DefaultRead | null>(null);
     const settingsOpen = useStore((state) => state.settingsOpen);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: settingsOpen exists to trigger a re-read
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: settingsOpen and linkBack exist to trigger a re-read
     useEffect(() => {
         let current = true;
         api.accounts()
@@ -100,8 +103,8 @@ export function useAccounts(project: string | undefined): Accounts {
         return () => {
             current = false;
         };
-    }, [settingsOpen]);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: settingsOpen exists to trigger a re-read
+    }, [settingsOpen, linkBack]);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: settingsOpen and linkBack exist to trigger a re-read
     useEffect(() => {
         if (project === undefined) {
             return;
@@ -113,6 +116,6 @@ export function useAccounts(project: string | undefined): Accounts {
         return () => {
             current = false;
         };
-    }, [project, settingsOpen]);
+    }, [project, settingsOpen, linkBack]);
     return { list, read };
 }

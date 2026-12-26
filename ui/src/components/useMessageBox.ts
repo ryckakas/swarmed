@@ -1,25 +1,17 @@
 import { type RefObject, useEffect } from "react";
-import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import { AnswerLost, NotSent } from "../api/client";
 import type { Session, SlashCommand } from "../api/types";
-import { noteCommandSent } from "../commandSent";
-import { elementsIn, withElementToken } from "../elements";
-import { githubOf } from "../githubMentions";
-import { messageLost, type Sending, sendingOf } from "../lostMessages";
-import { type AppContext, withAppContexts } from "../mcpApps";
-import { mentionedIn } from "../mentions";
+import { withElementToken } from "../elements";
 import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../pastes";
 import { promptPlaced } from "../promptBox";
 import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
-import { scrollKey } from "../scrollSpot";
-import { type Draft, filesWith, NO_DRAFT, waitsItsTurn } from "../sending";
-import { boxOpensChoice, calledCommand, goesAtOnce, sideQuestionOf } from "../slash";
+import { type Draft, NO_DRAFT, waitsItsTurn } from "../sending";
+import { boxOpensChoice, calledCommand, sideQuestionOf } from "../slash";
 import { useStore } from "../store";
 import { suggestionOf } from "../suggestion";
-import { bringBack } from "../takeBack";
 import { repositoryOf } from "../tree";
+import { handOver } from "./handOver";
 import { useHearsMidTurn, useSlashCommands } from "./options";
 import { focusSide } from "./SideChat";
 import { useTouch } from "./touch";
@@ -79,7 +71,6 @@ export function useMessageBox(
     const { text, files, images } = draft;
     const editDraft = useStore((state) => state.editDraft);
     const report = useStore((state) => state.report);
-    const askLatest = useStore((state) => state.askLatest);
     const revision = usePlanRevision(id, input);
     const recalling = useRecall(id, session.spawned, draft);
     const busy = waitsItsTurn(status);
@@ -97,43 +88,8 @@ export function useMessageBox(
         if (!canSend || leftToMac !== null) {
             return;
         }
-        let unsent: Draft = draft;
-        // Once it is handed over: a picture that could not be kept leaves the message unsent.
-        let sending: Sending | undefined;
-        editDraft(id, NO_DRAFT);
         recalling.forget();
-        // Sent at once or queued, the message and its reply are at the latest: the transcript
-        // goes there, wherever the user had scrolled. A queued one going in later does not.
-        askLatest(scrollKey(id));
-        // What was pasted large or quoted goes out in full, in place of the token for it.
-        // Messages wait their turn unless explicitly sent now or as feedback on a pending plan.
-        const typed = expandTokens(text.trim());
-        // The sessions, pull requests and issues its tokens name, as typed: not a token that is
-        // only words of a paste.
-        const sessions = mentionedIn(text);
-        const github = githubOf(text, repository);
-        const elements = elementsIn(text);
-        const atOnce = goesAtOnce(typed, { ...draft, sessions, github, elements }, commands);
-        if (atOnce) {
-            noteCommandSent(id);
-        }
-        const contexts = appContextsFor(id, typed);
-        const message = withAppContexts(typed, contexts);
-        // Pasted images are kept as the session's files first, and go as their paths.
-        filesWith(api, id, draft)
-            .then((attached) => {
-                // Kept now: a message that comes back has them as files, not to be kept twice.
-                unsent = { ...draft, files: attached, images: [] };
-                const going = { files: attached, sessions, github, elements };
-                sending = sendingOf(id, message, attached, !atOnce);
-                return sendOrQueue(id, message, going, atOnce, now, revision);
-            })
-            // Pastes and quotes are only forgotten once they are sent: a message that comes
-            // back still has their tokens in it.
-            .then(() => forgetTokens(unsent.text))
-            .catch((error: unknown) =>
-                comesBack(touch, id, { draft: unsent, contexts, sending }, error),
-            );
+        void handOver(id, draft, { touch, commands, repository, now, revision });
     };
     const send = useSendOrChoose(session, draft, commands, sendMessage);
     const stop = () => void api.sessionInterrupt(id).catch(report);
@@ -166,40 +122,6 @@ export function choiceTyped(draft: Draft, commands: SlashCommand[]): string | nu
     return boxOpensChoice(draft, commands)
         ? (calledCommand(draft.text, commands)?.name ?? null)
         : null;
-}
-
-/** A message that did not go, or that the Mac did not say whether it got. */
-interface Unsent {
-    draft: Draft;
-    contexts: AppContext[];
-    /** What was handed over, if it came to that. */
-    sending: Sending | undefined;
-}
-
-/** Said of a message whose pictures the Mac may have: without a word on them it never goes. */
-const PICTURES_LOST = "Not sent: the Mac did not say whether it got the pictures.";
-
-/** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
-function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
-    const { draft, contexts, sending } = unsent;
-    const lost = error instanceof AnswerLost;
-    if (touch && sending && lost) {
-        messageLost(api, id, sending, draft, contexts);
-        return;
-    }
-    const { report, putDraftBack, putAppContextsBack } = useStore.getState();
-    report(lost && sending === undefined ? new NotSent(PICTURES_LOST) : error);
-    // Into this session's box, even if another session is on screen by now.
-    (touch ? bringBack : putDraftBack)(id, draft);
-    putAppContextsBack(id, contexts);
-}
-
-/**
- * What apps left for session `id`'s agent, taken to go with a message: never with a command,
- * which would take it for words of its own.
- */
-function appContextsFor(id: number, typed: string): AppContext[] {
-    return typed.startsWith("/") ? [] : useStore.getState().takeAppContexts(id);
 }
 
 /** Gives an explicitly requested composer the keyboard, keeping the draft exactly as typed. */

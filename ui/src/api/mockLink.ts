@@ -27,6 +27,12 @@ const OPENED_FOR = 3000;
 const LOST_FOR = 10_000;
 const TRY = 1500;
 
+/**
+ * What changes something and is still not the next thing pressed: a session being read, which nobody
+ * pressed, and a new task being named, which is over before the start that was pressed goes out.
+ */
+const PASSED_OVER: ReadonlySet<string> = new Set(["session_mark_read", "task_name_for"]);
+
 /** What becomes of the next thing pressed. */
 type Loses = "answer" | "press";
 
@@ -91,8 +97,7 @@ export class MockLink {
         if (!this.now.up) {
             throw change ? new NotSent() : new LinkError();
         }
-        // Not lost with what nobody pressed.
-        const lost = change && command !== "session_mark_read" ? this.next : null;
+        const lost = change && !PASSED_OVER.has(command) ? this.next : null;
         if (lost === null) {
             return answer();
         }

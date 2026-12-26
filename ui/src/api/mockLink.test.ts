@@ -68,4 +68,15 @@ describe("the sample's link to its Mac", () => {
             expect(said).toHaveLength(done);
         },
     );
+
+    it("loses the start of a task, not the naming that comes before it", async () => {
+        const { api, stands } = sample("?remote");
+        await api.sessionSend(IDLE, "lose answer");
+        await vi.advanceTimersByTimeAsync(5000);
+        const named = api.taskNameFor("storefront", "Show the tax", null, "default");
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(named).resolves.not.toThrow();
+        expect(stands()).toEqual({ up: true });
+        await expect(api.sessionSend(IDLE, "Said once")).rejects.toThrow(AnswerLost);
+    });
 });

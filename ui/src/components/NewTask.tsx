@@ -1,19 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { accountNames, accountRunOn, accountSent, defaultFor } from "../accounts";
+import { accountSent } from "../accounts";
 import { api } from "../api";
 import type {
     AccountChoice,
     AgentInfo,
-    BranchChoices,
     Effort,
     EnvironmentChoice,
-    ModelInfo,
     Project,
     SessionSetup,
     Supervision,
-    TaskNaming,
     TaskSetup,
-    TrackerIssue,
 } from "../api/types";
 import {
     type Variant,
@@ -29,7 +25,6 @@ import {
     type BranchesRead,
     branchAsked,
     branchChoiceList,
-    branchesRead,
     branchShown,
     newTaskPlace,
     newTaskSays,
@@ -43,34 +38,32 @@ import {
 } from "../environments";
 import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
-import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
+import { type IssueLink, linkedIssue } from "../issues";
 import { linkedMind } from "../links";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { type PlaceKind, placeKind, withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { iconForAgent } from "../providerIcons";
-import { removedWhileSetUp } from "../removal";
 import { type PullLink, pullTaskBase } from "../reviewing";
 import { heldSaid, roleHolds } from "../roles";
 import { type NewTaskAsk, newTaskStarts } from "../schedules";
 import { type Draft, githubRead, NO_DRAFT } from "../sending";
 import { firstPlaceholder, sentOn } from "../slash";
 import { hookKey, useStore } from "../store";
-import { taskNameForPrompt, taskNameFrom, uniqueTaskName } from "../tree";
+import { uniqueTaskName } from "../tree";
 import { useWords } from "../useWords";
-import type { Words } from "../wording";
 import { capitalized, wordsFor } from "../wording";
 import { AccountPicker, type Accounts, useAccounts } from "./AccountPicker";
 import { AgentNotice } from "./AgentNotice";
 import { Autocomplete } from "./Autocomplete";
+import { BoxChip, IssueChip, PullChip } from "./BoxChips";
 import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { GameLauncher } from "./GameLauncher";
 import { ClockIcon, GroupIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
-import { IssuePaths } from "./IssueLabels";
 import { type LinkNoted, LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
@@ -90,10 +83,29 @@ import { Picker, PickerFace } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
 import { Skeleton } from "./Skeleton";
+import {
+    modelNames,
+    NAMING,
+    named,
+    numberOf,
+    reportStartFailed,
+    type Start,
+    startBranch,
+    startOf,
+    startTask,
+    taskBase,
+} from "./startTask";
+import {
+    type Environments,
+    mindOf,
+    NEW_BRANCH,
+    note,
+    setupFor,
+    useBranchChoices,
+    useCreating,
+    useEnvironments,
+} from "./useNewTask";
 import { VoiceNotice, voiceDropped } from "./VoiceInput";
-
-/** The value of the branch choice that means "create a new branch". */
-const NEW_BRANCH = "";
 
 /**
  * Starts a task from a prompt: pick the repository and branch, type, send. With no repository,
@@ -224,24 +236,17 @@ export function NewTask({ projects }: { projects: Project[] }) {
             const chosen = naming ? uniqueTaskName(naming.name, taken) : name;
             useStore.getState().forgetHookLine(hookKey(home, chosen));
             noteCreating(home, chosen);
-            const start = {
-                project: home,
-                name: chosen,
-                title: naming?.title ?? null,
-                branch: from,
-                environment: environmentChoice(environments.names, environment),
-                account,
-                setup: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
-                prompt: expandTokens(prompt.trim()),
-                files,
-                sessions: mentionedIn(prompt),
-                github: githubOf(prompt, repository?.name),
-                // Kept by the core as the session's own, once there is a session.
-                images: images.map((image) => image.data),
-                // GitHub's by its number, or a tracker's by its key.
-                ...linkedIssue(issue),
-                pull: numberOf(pull),
-            };
+            const start = startOf(
+                { home, repository: repository?.name, draft, issue, pull },
+                {
+                    name: chosen,
+                    title: naming?.title ?? null,
+                    branch: from,
+                    environment: environmentChoice(environments.names, environment),
+                    account,
+                    setup: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
+                },
+            );
             // The pull requests and issues it names are read first: the core lists them from that.
             await githubRead(api, home, start.github);
             await startTask(start, true);
@@ -388,70 +393,6 @@ export function NewTask({ projects }: { projects: Project[] }) {
     );
 }
 
-interface BoxChipProps {
-    /** What the chip names, in full, for the pointer. */
-    title: string;
-    /** What its × does, which is also the ×'s name. */
-    remove: string;
-    onRemove(): void;
-    /** Moss for what the task is for, such as an issue; outlined otherwise. */
-    tone?: "moss";
-    /** The icon before the words. */
-    icon: ReactNode;
-    children: ReactNode;
-}
-
-/**
- * A chip over the box for what a new task is for, or also runs on, with a × of its own that
- * takes it off: the issue, the pull request, another agent.
- */
-function BoxChip(props: BoxChipProps) {
-    return (
-        <span className="box-chip" data-tone={props.tone} title={props.title}>
-            {props.icon}
-            {props.children}
-            <button
-                type="button"
-                className="box-chip-remove"
-                aria-label={props.remove}
-                title={props.remove}
-                onClick={props.onRemove}
-            >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-                </svg>
-            </button>
-        </span>
-    );
-}
-
-/**
- * The issue a new task is for, by its number or its Linear or Jira key, with a way to start it
- * for none.
- */
-function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): void }) {
-    if (issue === null) {
-        return null;
-    }
-    const named = refSaid(linkRef(issue));
-    const where = trackerWords(issue.tracker_issue?.tracker ?? null);
-    return (
-        <BoxChip
-            tone="moss"
-            icon={
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <IssuePaths />
-                </svg>
-            }
-            title={`Started for ${where} issue ${named}: ${issue.title}`}
-            remove={`Not for issue ${named}`}
-            onRemove={onRemove}
-        >
-            For issue {named}
-        </BoxChip>
-    );
-}
-
 /**
  * Choosing a saved prompt from its chip under the box: it goes in as the `/` list puts it there,
  * its first place to fill in selected, with what was typed kept under it (`withChosenPrompt`).
@@ -593,22 +534,6 @@ function ChatPaths() {
 }
 
 /**
- * What a new task is named after: a pull request's branch, an existing branch, or the prompt;
- * a session the prompt mentions is named by its title's words, not by its token.
- */
-function taskBase(pull: PullLink | null, from: string | null, prompt: string): string {
-    if (pull) {
-        return taskNameFrom(pullTaskBase(pull));
-    }
-    return from === null ? taskNameForPrompt(mentionsAsWords(prompt)) : taskNameFrom(from);
-}
-
-/** The branch a new task starts from: none of its own for a pull request's. */
-function startBranch(pull: PullLink | null, asked: string | null): string | null {
-    return pull ? null : asked;
-}
-
-/**
  * The clock that starts the task later, at a time to choose, as ⌘⌥↩ does: off while nothing is
  * typed or a task is being made, and for a chat or a group's task, which are not scheduled,
  * saying so.
@@ -736,36 +661,9 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
     };
 }
 
-/**
- * The account a new task picked as `account` runs on (`accountRunOn`), whose models are
- * offered, the model chosen as it runs there (`mindOn`: its default where that account does
- * not offer it), and that model's entry, whose efforts are offered.
- */
-function mindOf(
-    chosen: { agents: AgentInfo[]; agentId: string; model: string },
-    accounts: Accounts,
-    home: string,
-    account: AccountChoice,
-): { runsOn: string | null; model: string; takes: ModelInfo | null } {
-    const names = accountNames(accounts.list ?? [], chosen.agentId);
-    const runsOn = accountRunOn(account, defaultFor(accounts.read, home, names));
-    const agent = chosen.agents.find((candidate) => candidate.id === chosen.agentId);
-    return { runsOn, ...mindOn(agent, runsOn, chosen.model) };
-}
-
-/** Whether a model names the new task: only one on a new branch of its own. */
-function modelNames(from: string | null, pull: PullLink | null): boolean {
-    return from === null && pull === null;
-}
-
 /** Whether more agents can be added: only where a new branch of its own is made. */
 function variantsOffered(branch: string, pull: PullLink | null): boolean {
     return branch === NEW_BRANCH && pull === null;
-}
-
-/** The number of the pull request a new task is for; `null` for none. */
-function numberOf(link: { number: number } | null): number | null {
-    return link === null ? null : link.number;
 }
 
 /** Said under the box for a fork's pull request: the task cannot push back to it. */
@@ -780,35 +678,6 @@ function ForkNote({ pull }: { pull: PullLink | null }) {
             {words.terms.branch} <code>{pullTaskBase(pull)}</code>, and cannot push back to the
             contributor's {words.terms.branch}.
         </p>
-    );
-}
-
-/** The pull request a new task works on, with a way to start it on none. */
-function PullChip({ pull, onRemove }: { pull: PullLink | null; onRemove(): void }) {
-    const words = useWords();
-    if (pull === null) {
-        return null;
-    }
-    const made = pull.fork
-        ? `a copy of the head of #${pull.number}`
-        : `the ${words.terms.branch} ${pull.head}`;
-    return (
-        <BoxChip
-            tone="moss"
-            icon={
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="4.5" cy="3.5" r="1.5" />
-                    <circle cx="4.5" cy="12.5" r="1.5" />
-                    <circle cx="11.5" cy="12.5" r="1.5" />
-                    <path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7" />
-                </svg>
-            }
-            title={`Made on ${made}: ${pull.title}`}
-            remove={`Not on ${words.terms.pullRequest} #${pull.number}`}
-            onRemove={onRemove}
-        >
-            On {words.terms.pullRequest} #{pull.number}
-        </BoxChip>
     );
 }
 
@@ -888,76 +757,6 @@ function RepositoryPickers(props: RepositoryPickersProps) {
 }
 
 /**
- * The task the new-task view of repository `home` is making, if any, and what making it said
- * last. Kept in the store, by repository: going elsewhere while a task is made and coming back
- * finds it still being made.
- */
-function useCreating(home: string): { creating: string | null; hookLine: string | null } {
-    const creating = useStore((state) => state.creating[home]);
-    const hookLine = useStore((state) =>
-        creating === undefined ? undefined : state.hookLines[hookKey(home, creating)],
-    );
-    return { creating: creating ?? null, hookLine: hookLine ?? null };
-}
-
-/** Stands for the task's name while it is still being thought of. */
-const NAMING = "";
-
-/**
- * The line under the box: what sending will do, `hint`, said from the start, before anything is
- * typed; or what is being done.
- */
-function note(creating: string | null, hookLine: string | null, hint: string, words: Words) {
-    if (creating === null) {
-        return hint;
-    }
-    return creating === NAMING
-        ? words.namingTask
-        : `${words.settingUp(creating)} ${hookLine ?? ""}`;
-}
-
-/**
- * What `agent`, which the task is to run on, calls it, on the account it is to run on, or
- * `null` to name it after the prompt. Never fails a send.
- */
-async function named(
-    project: string,
-    prompt: string,
-    agent: string | null,
-    account: AccountChoice,
-): Promise<TaskNaming | null> {
-    return api.taskNameFor(project, prompt, agent, account).catch(() => null);
-}
-
-interface Start {
-    project: string;
-    name: string;
-    /** The first session's title, if the task was named by a model. */
-    title: string | null;
-    branch: string | null;
-    /** The environment of the project to set the task up in. */
-    environment: EnvironmentChoice;
-    /** The account the task runs on; each variant's task too. */
-    account: AccountChoice;
-    setup: SessionSetup;
-    prompt: string;
-    /** The files the first message points the agent at. */
-    files: string[];
-    /** The sessions the first message mentions. */
-    sessions: number[];
-    /** The pull requests and issues the first message mentions, by number. */
-    github: number[];
-    /** Images pasted into the first message, in base64. */
-    images: string[];
-    /** The number of the repository's GitHub issue the task is for, if any. */
-    issue: number | null;
-    /** The Linear or Jira issue the task is for, by its key, if any. */
-    tracker_issue: TrackerIssue | null;
-    /** The number of the repository's pull request the task works on, if any. */
-    pull: number | null;
-}
-
-/**
  * Sends the same prompt to every other agent chosen, each from the same base in a task of
  * its own, or each in a chat of its own: each set up beside the others, and shown in the
  * sidebar as it is. One that cannot be started is reported; the others carry on. An existing
@@ -976,36 +775,6 @@ async function startVariants(start: Start, variants: Variant[], taken: string[],
     await Promise.all(started);
     if (also.length > 0) {
         await useStore.getState().refresh(api);
-    }
-}
-
-/**
- * Says why a task could not be started, unless it was removed while it was set up: the user
- * did that on purpose, and the prompt is still in the box.
- */
-function reportStartFailed(error: unknown) {
-    if (!removedWhileSetUp(error)) {
-        useStore.getState().report(error);
-    }
-}
-
-/**
- * Starts the task and its first session, which the core makes at once with the prompt waiting
- * for the task's setup, and opens it if asked to: the session shows the setup as it goes, and
- * the prompt goes once it is done. The core may have stepped past a name that is taken, to
- * `name-2` and so on.
- */
-async function startTask(start: Start, show: boolean) {
-    const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
-        start;
-    const { refresh, open } = useStore.getState();
-    const { environment, account, tracker_issue } = start;
-    const how = { branch: start.branch, environment, account, setup, title };
-    const begun = { ...how, prompt, files, sessions, github, images, issue, tracker_issue, pull };
-    const { session } = await api.taskStart(project, name, begun);
-    await refresh(api);
-    if (show) {
-        await open(api, session.id);
     }
 }
 
@@ -1089,28 +858,6 @@ export interface AgentPickersProps {
     onFast(fast: boolean): void;
 }
 
-/**
- * What the session is created with. An effort only goes to an agent that takes one, and only
- * if the model chosen takes it (`takes`, from `chosenModel`; `null` where that is not known).
- */
-export function setupFor(
-    agentId: string,
-    model: string,
-    supervision: Supervision,
-    effort: Effort | null,
-    fast = false,
-    takes: ModelInfo | null = null,
-): SessionSetup {
-    const claude = agentId === CLAUDE;
-    return {
-        agent: claude ? null : agentId,
-        model: model || null,
-        supervision,
-        effort: takesEffort(agentId) ? effortTaken(takes, effort) : null,
-        fast: fast && takesFast(agentId),
-    };
-}
-
 /** The agent menu, shown only when there is a choice, and the models of the chosen agent. */
 export function AgentPickers(props: AgentPickersProps) {
     return (
@@ -1171,14 +918,6 @@ function MindPickers(props: Omit<AgentPickersProps, "onAgent" | "fast" | "onFast
     );
 }
 
-/** A project's environments by name, and the one new tasks are set up in unless told otherwise. */
-interface Environments {
-    names: string[];
-    usual: string | null;
-}
-
-const NO_ENVIRONMENTS: Environments = { names: [], usual: null };
-
 /**
  * The menu of a project's environments, on its default until another is picked. A project
  * without any has no menu.
@@ -1203,61 +942,4 @@ function EnvironmentPicker(props: {
             icon={<PoolPaths />}
         />
     );
-}
-
-/** The project's environments and its default, read again whenever they may have been edited. */
-function useEnvironments(project: string | undefined): Environments {
-    const [environments, setEnvironments] = useState(NO_ENVIRONMENTS);
-    // The dialog that edits them closing is when they may have changed.
-    const editing = useStore((state) => state.environmentsOf);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: editing exists to trigger a re-read
-    useEffect(() => {
-        setEnvironments(NO_ENVIRONMENTS);
-        if (project === undefined) {
-            return;
-        }
-        let current = true;
-        Promise.all([api.environments(project), api.environmentDefault(project)])
-            .then(([read, usual]) => {
-                if (current) {
-                    setEnvironments({ names: Object.keys(read), usual });
-                }
-            })
-            // Without them the menu is left out, and the core still sets the task up in the
-            // project's default.
-            .catch(() => undefined);
-        return () => {
-            current = false;
-        };
-    }, [project, editing]);
-    return environments;
-}
-
-/**
- * The branches a task in `project` can start from (`branchesRead`). Ones that could not be read
- * are said, and leave only a new branch to start on.
- */
-function useBranchChoices(project: string | undefined): BranchesRead {
-    const [read, setRead] = useState<{ project: string; choices: BranchChoices | null } | null>(
-        null,
-    );
-    useEffect(() => {
-        setRead(null);
-        if (project === undefined) {
-            return;
-        }
-        let current = true;
-        api.branchChoices(project)
-            .then((choices) => current && setRead({ project, choices }))
-            .catch((error: unknown) => {
-                if (current) {
-                    setRead({ project, choices: null });
-                }
-                useStore.getState().report(error);
-            });
-        return () => {
-            current = false;
-        };
-    }, [project]);
-    return branchesRead(read, project);
 }

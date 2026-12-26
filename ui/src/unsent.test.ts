@@ -16,7 +16,9 @@ const NOTHING: UnsentState = {
     sideChats: {},
     halfAnswers: {},
     queueEdits: {},
+    titleDrafts: {},
     newTaskDrafts: {},
+    newSessionDrafts: {},
     commitDrafts: {},
     reviews: {},
     reviewDrafts: {},
@@ -73,6 +75,12 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { kind: "queued", sessionId: 4 },
     ],
     [
+        "a title being typed",
+        { titleDrafts: { 4: { typed: "Fix the login", was: "Fix it" } } },
+        { titleDrafts: { 4: { typed: " Fix it ", was: "Fix it" } } },
+        { kind: "title", sessionId: 4 },
+    ],
+    [
         "a commit message",
         { commitDrafts: { 9: "fix: it" } },
         { commitDrafts: { 9: "" } },
@@ -89,6 +97,12 @@ const KINDS: [string, Partial<UnsentState>, Partial<UnsentState>, UnsentPlace][]
         { newTaskDrafts: { shop: typed("Add VAT") } },
         { newTaskDrafts: { shop: NO_DRAFT } },
         { kind: "new-task", project: "shop" },
+    ],
+    [
+        "a session not started in a task",
+        { newSessionDrafts: { 9: typed("Look at it again") } },
+        { newSessionDrafts: { 9: NO_DRAFT } },
+        { kind: "new-session", taskId: 9 },
     ],
     [
         "a review of a pull request",

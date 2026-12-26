@@ -125,7 +125,9 @@ function About({ said }: { said: string }) {
 
 export interface SheetRowProps {
     /** The paths of a 16 by 16 drawing. */
-    icon: ReactNode;
+    icon?: ReactNode;
+    /** A whole drawing in the icon's place, for one that is no such paths. */
+    mark?: ReactNode;
     label: string;
     /** What it does, where its label does not say it all. */
     note?: string;
@@ -135,12 +137,14 @@ export interface SheetRowProps {
     command?: string;
     /** Whether something else in the sheet is under way, which says so itself. */
     busy?: boolean;
+    /** Whether it is the one chosen, of several of which one is; left out for any other row. */
+    chosen?: boolean;
     onPress(): void;
 }
 
 /** One choice of a sheet: its icon, what it is called and, in words, what it does or why it is off. */
 export function SheetRow(props: SheetRowProps) {
-    const { icon, label, note, off = null, command, busy = false, onPress } = props;
+    const { icon, mark, label, note, off = null, command, busy = false, chosen, onPress } = props;
     const elsewhere = command !== undefined && onMacOnly(command) ? ON_THE_MAC_TITLE : null;
     const why = elsewhere ?? off;
     const said = why ?? note;
@@ -148,16 +152,25 @@ export function SheetRow(props: SheetRowProps) {
         <button
             type="button"
             className="phone-sheet-row"
+            aria-pressed={chosen}
             disabled={busy || why !== null}
             onClick={onPress}
         >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-                {icon}
-            </svg>
+            {icon !== undefined && (
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    {icon}
+                </svg>
+            )}
+            {mark}
             <span className="phone-row-text">
                 <span>{label}</span>
                 {said !== undefined && <span className="phone-row-note">{said}</span>}
             </span>
+            {chosen === true && (
+                <svg className="phone-chosen" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M3 8.5 6.5 12 13 4.5" />
+                </svg>
+            )}
         </button>
     );
 }

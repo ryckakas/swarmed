@@ -50,7 +50,20 @@ describe("TabBar", () => {
         expect(others.join()).not.toContain("phone-tab-number");
     });
 
+    it("stands in SafePresses, as it comes back where a button was while the keyboard was open", () => {
+        expect(drawn([])).toMatch(/<nav[^>]*><div class="request-safe"><button/);
+    });
+
     it("has none where nothing needs them", () => {
         expect(drawn([])).not.toContain("phone-tab-number");
+    });
+
+    it("says on New that something is being started, whatever tab shows", () => {
+        expect(drawn([])).not.toContain("starting something");
+        initial.creating = { storefront: "" };
+        const tabs = drawn([]).split("<button").slice(1);
+        expect(tabs.map((tab) => tab.includes("starting something"))).toEqual(
+            TABS.map(({ id }) => id === "new"),
+        );
     });
 });

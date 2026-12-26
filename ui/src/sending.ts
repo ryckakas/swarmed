@@ -139,3 +139,19 @@ export function withDraft<K extends string | number>(
 export function putBack(now: Draft, unsent: Draft): Draft {
     return isEmpty(now) ? unsent : now;
 }
+
+/**
+ * What a box holds once `back` comes to it, back to the message box it was written in or along to
+ * another of New's places (`phoneNew.ts`): that first, then what stands there (`now`). Neither is
+ * ever lost for the other.
+ */
+export function joined(back: Draft, now: Draft): Draft {
+    const text = [back.text, now.text].filter((part) => part.trim() !== "").join("\n\n");
+    const others = now.files.filter((file) => !back.files.includes(file));
+    return {
+        text,
+        files: [...back.files, ...others],
+        images: [...back.images, ...now.images],
+        drawing: now.drawing ?? back.drawing,
+    };
+}

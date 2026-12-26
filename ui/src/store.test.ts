@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
-import type { Api } from "./api/client";
+import { AnswerLost, type Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
@@ -30,6 +30,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { NO_CHOICES } from "./phoneNew";
 import { typeOwn, unanswered } from "./questions";
 import { removalKey, removalShown } from "./removal";
 import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
@@ -56,6 +57,7 @@ import {
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
 import { findSession, findSessionHome, withSession } from "./tree";
+import { unsentPlaces } from "./unsent";
 import { sourceKey } from "./useChanges";
 import { wordsFor } from "./wording";
 
@@ -1697,6 +1699,195 @@ describe("split view", () => {
         expect(first?.sessionId).toBe(3);
         useStore.getState().askToRename(3);
         expect(useStore.getState().renameAsked?.count).toBeGreaterThan(first?.count ?? 0);
+    });
+});
+
+describe("a title being typed", () => {
+    const store = () => useStore.getState();
+    const typing = { typed: "Fix the login", was: "Fix it" };
+    /** The sample's API, whose rename is answered by `answer`. */
+    const renaming = (answer: () => Promise<Session>): Api => ({
+        ...createMockApi(),
+        sessionRename: answer,
+    });
+    beforeEach(async () => {
+        useStore.setState({ titleDrafts: {}, problem: null });
+        await store().refresh(createMockApi());
+    });
+
+    it("is kept until it is over, and goes with its session, however that goes", async () => {
+        store().editTitle(3, typing);
+        store().editTitle(4, typing);
+        expect(store().titleDrafts).toEqual({ 3: typing, 4: typing });
+        store().editTitle(3, null);
+        expect(store().titleDrafts).toEqual({ 4: typing });
+        // Read again, it stays; closed here, or gone from the tree meanwhile, it does not.
+        await store().refresh(createMockApi());
+        expect(store().titleDrafts).toEqual({ 4: typing });
+        await store().close(createMockApi(), 4, false);
+        expect(store().titleDrafts).toEqual({});
+        store().editTitle(3, typing);
+        await store().refresh({ ...createMockApi(), overview: async () => [] });
+        expect(store().titleDrafts).toEqual({});
+    });
+
+    it("comes back where it could not be saved, with what went wrong said", async () => {
+        const was = findSession(store().projects, 3)?.title;
+        const api = renaming(() => Promise.reject(new Error("no answer")));
+        await store().rename(api, 3, "Fix the login");
+        expect(store().titleDrafts).toEqual({ 3: { typed: "Fix the login", was, unsaved: true } });
+        expect(store().problem).toContain("no answer");
+        // Saved, nothing is left of it.
+        store().editTitle(3, null);
+        await store().rename(
+            renaming(async () => ({}) as Session),
+            3,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({});
+    });
+
+    describe("whose save lost its answer", () => {
+        const lost = renaming(() => Promise.reject(new AnswerLost()));
+        /** The Mac's tree, with session 3 called `title`. */
+        const called = (title: string): Api => ({
+            ...createMockApi(),
+            overview: async () =>
+                withSession(sampleProjects(), { ...(sessionOf(3) as Session), title }),
+        });
+        const sessionOf = (id: number) => findSession(sampleProjects(), id);
+        const waitsForTitle = () => unsentPlaces(store()).some(({ kind }) => kind === "title");
+
+        it("goes once the session is called that, by the tree or by an event", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts).toEqual({});
+            expect(waitsForTitle()).toBe(false);
+            await store().rename(lost, 3, "Fix the logout");
+            expect(waitsForTitle()).toBe(true);
+            store().apply(published(3, { type: "renamed", title: "Fix the logout" }));
+            expect(store().titleDrafts).toEqual({});
+        });
+
+        it("stays where it was not saved, or the session is called otherwise meanwhile", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            for (const title of [sessionOf(3)?.title ?? "", "Something else"]) {
+                await store().refresh(called(title));
+                expect(store().titleDrafts[3]?.typed).toBe("Fix the login");
+            }
+        });
+
+        it("is not taken from a field that has it, nor what is typed and happens to match", async () => {
+            await store().rename(lost, 3, "Fix the login");
+            store().askToTidy({ open: 3 });
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts[3]?.typed).toBe("Fix the login");
+            store().askToTidy(null);
+            store().editTitle(3, typing);
+            await store().refresh(called("Fix the login"));
+            expect(store().titleDrafts).toEqual({ 3: typing });
+        });
+    });
+
+    it("takes the place of nothing typed since, and never waits for a session that went", async () => {
+        const later = { typed: "Something else", was: "Fix it" };
+        await store().rename(
+            renaming(() => {
+                store().editTitle(3, later);
+                return Promise.reject(new Error("no answer"));
+            }),
+            3,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({ 3: later });
+        useStore.setState({ titleDrafts: {} });
+        await store().rename(
+            renaming(() => Promise.reject(new Error("no such session"))),
+            9999,
+            "Fix the login",
+        );
+        expect(store().titleDrafts).toEqual({});
+    });
+});
+
+describe("New on the phone screens", () => {
+    const store = () => useStore.getState();
+    const words = (text: string) => ({ ...NO_DRAFT, text });
+    /** A repository of the sample with a task that has a session, and another repository. */
+    const [home, other] = sampleProjects().filter(
+        ({ chats, group, tasks }) => !(chats || group) && tasks.some((task) => task.sessions[0]),
+    );
+    const task = home?.tasks.find(({ sessions }) => sessions.length > 0);
+    if (!(home && other && task)) {
+        throw new Error("the sample has no two repositories with a session");
+    }
+    const shop = { home: home.name };
+    const inTask = { home: home.name, task: task.id };
+    beforeEach(async () => {
+        const { projects: _none, ...empty } = useStore.getInitialState();
+        useStore.setState(empty);
+        await store().refresh(createMockApi());
+    });
+
+    it("comes up for a place in front of whatever was open", async () => {
+        await store().open(createMockApi(), task.sessions[0]?.id ?? 0);
+        store().showPhoneNew(inTask);
+        expect(store()).toMatchObject({
+            phoneTab: "new",
+            phoneNew: inTask,
+            panes: [],
+            selectedSessionId: null,
+        });
+        store().showPhoneNew({ home: "gone" });
+        expect(store().phoneNew).toEqual({ home: CHATS });
+    });
+
+    it("takes the words along from place to place, over what was typed there before", () => {
+        store().editNewTaskDraft(home.name, words("older"));
+        store().editNewWords({ home: CHATS }, words("just typed"));
+        store().showPhoneNew(shop);
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("just typed\n\nolder") });
+        store().showPhoneNew(inTask);
+        expect(store().newTaskDrafts).toEqual({});
+        expect(store().newSessionDrafts).toEqual({ [task.id]: words("just typed\n\nolder") });
+        store().showPhoneNew({ home: other.name });
+        expect(store().newSessionDrafts).toEqual({});
+        expect(store().newTaskDrafts).toEqual({ [other.name]: words("just typed\n\nolder") });
+    });
+
+    it("leaves the words of a start under way where they are", () => {
+        store().showPhoneNew(shop);
+        store().editNewWords(shop, words("being started"));
+        store().chooseNew(shop, { role: "reviewer" });
+        store().noteCreating(home.name, "");
+        store().showPhoneNew({ home: other.name });
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("being started") });
+        expect(store().newChoices).toEqual({ [home.name]: { ...NO_CHOICES, role: "reviewer" } });
+    });
+
+    it("keeps words and choices while another tab or a conversation shows", async () => {
+        store().showPhoneNew(shop);
+        store().editNewWords(shop, words("half"));
+        store().chooseNew(shop, { model: "opus" });
+        store().showPhoneTab("tasks");
+        await store().open(createMockApi(), task.sessions[0]?.id ?? 0);
+        await store().refresh(createMockApi());
+        expect(store().phoneNew).toEqual(shop);
+        expect(store().newTaskDrafts).toEqual({ [home.name]: words("half") });
+        expect(store().newChoices).toEqual({ [home.name]: { ...NO_CHOICES, model: "opus" } });
+    });
+
+    it("forgets what was typed and chosen for a session in a task that is gone", async () => {
+        store().showPhoneNew(inTask);
+        store().editNewWords(inTask, words("half"));
+        store().chooseNew(inTask, { model: "opus" });
+        const projects = sampleProjects().map((project) => ({
+            ...project,
+            tasks: project.tasks.filter(({ id }) => id !== task.id),
+        }));
+        await store().refresh({ ...createMockApi(), overview: async () => projects });
+        expect(store().newSessionDrafts).toEqual({});
+        expect(store().newChoices).toEqual({});
     });
 });
 

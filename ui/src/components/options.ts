@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type {
     AgentInfo,
+    AgentSetup,
     LimitWarnings,
     MathShown,
     NoticeKind,
@@ -17,8 +18,9 @@ import type {
 } from "../api/types";
 import { CLAUDE } from "../claude";
 import { knownAgent } from "../providerIcons";
-import { useStore } from "../store";
+import { reportUnasked, useStore } from "../store";
 import { usageShownOf } from "../usageShown";
+import { useLinkBack } from "../useLinkBack";
 
 // The choices a session is started with, and how they are named in the UI.
 
@@ -119,16 +121,51 @@ export function useSlashCommands(sessionId: number | null, refreshOn?: unknown):
     return commands;
 }
 
+/** The agents as they were read last, for what is drawn anew to start with. */
+let agentsRead: AgentInfo[] = [];
+
 /** The agents sessions can run on; empty until they are read. */
 export function useAgents(): AgentInfo[] {
-    const [agents, setAgents] = useState<AgentInfo[]>([]);
+    const [agents, setAgents] = useState(agentsRead);
     // Read again when an agent is set up or its models are changed in the settings.
     const version = useStore((state) => state.agentsVersion);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: version exists to trigger a re-read
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
-        api.agents().then(setAgents).catch(useStore.getState().report);
-    }, [version]);
+        api.agents()
+            .then((read) => {
+                agentsRead = read;
+                setAgents(read);
+            })
+            .catch(reportUnasked);
+    }, [version, linkBack]);
     return agents;
+}
+
+/**
+ * The agents whose program was not found on the Mac; none until that is known. Asked again as
+ * another agent is `chosen`, since one can be installed in a terminal meanwhile.
+ */
+export function useNotInstalled(chosen: string): AgentSetup[] {
+    const [missing, setMissing] = useState<AgentSetup[]>([]);
+    const version = useStore((state) => state.agentsVersion);
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: all three exist to trigger a re-read
+    useEffect(() => {
+        let current = true;
+        api.agentSetups()
+            .then((setups) => {
+                if (current) {
+                    setMissing(setups.filter(({ installed }) => installed === null));
+                }
+            })
+            // Not knowing is no reason to say anything.
+            .catch(() => undefined);
+        return () => {
+            current = false;
+        };
+    }, [chosen, version, linkBack]);
+    return missing;
 }
 
 /** The roles read once from the core, which keeps them for as long as it runs. */
@@ -137,14 +174,16 @@ let rolesRead: Promise<RoleInfo[]> | null = null;
 /** The roles a session can have, in the order they are offered; none until they are read. */
 export function useRoles(): RoleInfo[] {
     const [roles, setRoles] = useState<RoleInfo[]>([]);
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: linkBack exists to trigger a re-read of what failed
     useEffect(() => {
         rolesRead ??= api.roles();
         rolesRead.then(setRoles).catch((error: unknown) => {
             // Asked again next time, rather than failing for good.
             rolesRead = null;
-            useStore.getState().report(error);
+            reportUnasked(error);
         });
-    }, []);
+    }, [linkBack]);
     return roles;
 }
 

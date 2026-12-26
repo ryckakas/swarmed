@@ -4,7 +4,7 @@ import type { QueuedMessage } from "./api/types";
 import { typedAgain } from "./githubMentions";
 import { splitAppContexts } from "./mcpApps";
 import { tokensAgain } from "./pastes";
-import { type Draft, NO_DRAFT } from "./sending";
+import { type Draft, joined, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
 import { splitFiles } from "./transcript";
 import { findSession } from "./tree";
@@ -42,21 +42,6 @@ type QueueApi = Pick<Api, "sessionQueue" | "sessionQueueHold" | "sessionQueueEdi
 
 /** The messages of each session that are in its message box and have not left its queue yet. */
 export const useLeaving = create<Record<number, QueuedMessage[]>>(() => ({}));
-
-/**
- * What the message box holds once `back` comes back to it: that first, as it was written first,
- * then what the user has written there since (`now`). Neither is ever lost for the other.
- */
-export function joined(back: Draft, now: Draft): Draft {
-    const text = [back.text, now.text].filter((part) => part.trim() !== "").join("\n\n");
-    const others = now.files.filter((file) => !back.files.includes(file));
-    return {
-        text,
-        files: [...back.files, ...others],
-        images: [...back.images, ...now.images],
-        drawing: now.drawing ?? back.drawing,
-    };
-}
 
 /** Puts `back` into session `sessionId`'s message box, before what stands there. */
 export function bringBack(sessionId: number, back: Draft) {

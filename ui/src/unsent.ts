@@ -9,6 +9,7 @@ import type { ReviewComment } from "./review";
 import { draftEmpty, draftProject, type ReviewDraft } from "./reviewing";
 import { type Draft, NO_DRAFT } from "./sending";
 import type { SideChats } from "./side";
+import { type TitleDraft, titleUnchanged } from "./titles";
 import { findSession } from "./tree";
 
 // Where the user typed or chose something that has not been sent, which loading the page would
@@ -25,7 +26,9 @@ export interface UnsentState {
     sideChats: SideChats;
     halfAnswers: HalfAnswers;
     queueEdits: QueueEdits;
+    titleDrafts: Record<number, TitleDraft>;
     newTaskDrafts: Record<string, Draft>;
+    newSessionDrafts: Record<number, Draft>;
     commitDrafts: Record<number, string>;
     reviews: Record<number, ReviewComment[]>;
     reviewDrafts: Record<string, ReviewDraft>;
@@ -34,16 +37,16 @@ export interface UnsentState {
 /**
  * A place that holds something unsent. Of a session: its message box, what was typed there before
  * a sent message was brought back, its Compact now line, its side chat's box, an answer half
- * given, a waiting message whose edit changed something. Of a task: its commit message, the
- * comments on its lines. Of a repository, by its name: its New task box, a review of one of its
- * pull requests.
+ * given, a waiting message whose edit changed something, another title. Of a task: its commit
+ * message, the comments on its lines, the box for a new session in it. Of a repository, by its
+ * name: its New task box, a review of one of its pull requests.
  */
 export type UnsentPlace =
     | {
-          kind: "message" | "recalled" | "compact" | "side" | "answer" | "queued";
+          kind: "message" | "recalled" | "compact" | "side" | "answer" | "queued" | "title";
           sessionId: number;
       }
-    | { kind: "commit" | "comments"; taskId: number }
+    | { kind: "commit" | "comments" | "new-session"; taskId: number }
     | { kind: "new-task" | "review"; project: string };
 
 /** Whether a box holds more than white space: words, a file, an image, or a drawing on one. */
@@ -95,11 +98,16 @@ export function unsentPlaces(state: UnsentState): UnsentPlace[] {
         ),
         ...ofSession("answer", answered),
         ...ofSession("queued", queued),
+        ...ofSession(
+            "title",
+            holding(state.titleDrafts, (draft) => !titleUnchanged(draft)),
+        ),
         ...ofTask("commit", holding(state.commitDrafts, written)),
         ...ofTask(
             "comments",
             holding(state.reviews, (comments) => comments.length > 0),
         ),
+        ...ofTask("new-session", holding(state.newSessionDrafts, draftHolds)),
         ...holding(state.newTaskDrafts, draftHolds).map(
             (project): UnsentPlace => ({ kind: "new-task", project }),
         ),

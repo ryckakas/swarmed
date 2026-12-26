@@ -475,12 +475,15 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   place of the window: a card for each session that asks for something, where you allow, refuse or
   answer it without opening the conversation, then what stopped with an error and the replies you
   have not read. Nothing on that list moves by itself, so that no button comes under your thumb.
-  Beside it are your tasks and their sessions, with what each one does or waits for in words. A
+  Beside it are your tasks and their sessions, with what each one does or waits for in words.
+  **New** starts a task, a chat or a session, with the model, the permissions and all else that is
+  chosen in sight, and goes on while you look at something else. **Search** finds repositories,
+  tasks and sessions by name, and sessions by what was said in them, closed ones too. A
   conversation fills the screen, and leads straight to the next one that waits. What the agent asks
   stands above the message box, within a thumb's reach, and with the phone upright it stays in view
-  while you type; on its side, the keyboard leaves room for the field you type in alone. Back closes
-  what is on top, one at a time. The whole window is one choice away, under the three dots. See
-  [On a phone](configuration.md#on-a-phone).
+  while you type; on its side, the keyboard leaves room for the field you type in alone. Back
+  closes what is on top, one at a time. The whole window is one choice away, under the three dots.
+  See [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command
   line, turning it on as it starts, and does the rest of what the app does with no window:

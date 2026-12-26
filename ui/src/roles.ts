@@ -3,7 +3,7 @@
 // (the mode it starts in, plan or Auto as the role and Role defaults say, and a plan handed on
 // once approved, in the mode its role names). Pure, so it can be tested.
 
-import type { RoleDefault, RoleInfo, Supervision } from "./api/types";
+import type { Effort, ModelList, RoleDefault, RoleInfo, Supervision } from "./api/types";
 import { CLAUDE } from "./claude";
 import type { Words } from "./wording";
 
@@ -73,6 +73,25 @@ export function roleHolds(
     const chosen = defaults?.[name]?.supervision ?? null;
     const held = chosen !== null && STARTS_IN.includes(chosen) ? chosen : own;
     return held === "auto" && agent !== CLAUDE ? "plan" : held;
+}
+
+/**
+ * The model and the effort role `name` brings to a session where neither was chosen for it, by its
+ * entry in `defaults`, as the core starts one with it (`role_defaults` in `roles.rs`): a model that
+ * `offered`, what the session's agent offers on its account, does not hold by that very value is
+ * passed over, and the effort is brought all the same. `null` for what it does not bring.
+ */
+export function roleBrings(
+    name: string | null,
+    defaults: Record<string, RoleDefault> | undefined,
+    offered: ModelList,
+): { model: string | null; effort: Effort | null } {
+    const brought = name === null ? undefined : defaults?.[name];
+    const model = brought?.model ?? null;
+    return {
+        model: offered.models.some(({ value }) => value === model) ? model : null,
+        effort: brought?.effort ?? null,
+    };
 }
 
 /**

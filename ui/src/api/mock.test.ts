@@ -934,6 +934,52 @@ describe("the mock's built-in repolore", () => {
     });
 });
 
+describe("the mock's search", () => {
+    const ids = async (api: ReturnType<typeof createMockApi>, query: string) =>
+        (await api.sessionsSearch(query)).map((hit) => hit.session_id);
+
+    it("finds words said in a conversation that its title does not hold, and who said them", async () => {
+        const api = createMockApi();
+        const [hit, ...more] = await api.sessionsSearch("last OUTAGE");
+        expect(more).toEqual([]);
+        expect(hit).toMatchObject({
+            session_id: 1,
+            title: "Fix the redirect loop after login",
+            project: "storefront",
+            task: "fix-login-redirect",
+            closed: false,
+            by_user: true,
+            matches: 1,
+        });
+        expect(hit?.snippet).toMatch(/^….* my notes from the last outage are in /);
+        expect((await api.sessionsSearch("how the login redirect is built"))[0]?.by_user).toBe(
+            false,
+        );
+    });
+
+    it("has one hit for a session, with its newest place and how many there are", async () => {
+        const [hit] = await createMockApi().sessionsSearch("a realistic height");
+        expect(hit).toMatchObject({ session_id: 5, matches: 2000, by_user: false });
+    });
+
+    it("finds what was just said, and closed sessions too, saying so", async () => {
+        const api = createMockApi();
+        expect(await ids(api, "zebra crossing")).toEqual([]);
+        await api.sessionSend(3, "Draw a zebra crossing");
+        expect(await ids(api, "zebra crossing")).toEqual([3]);
+        await api.sessionClose(3, false);
+        expect(await api.sessionsSearch("zebra crossing")).toMatchObject([
+            { session_id: 3, closed: true },
+        ]);
+    });
+
+    it("finds nothing for no words, and nothing in what a tool said", async () => {
+        const api = createMockApi();
+        expect(await ids(api, "  ")).toEqual([]);
+        expect(await ids(api, "Applied 1 edit")).toEqual([]);
+    });
+});
+
 describe("the mock's tree", () => {
     it("says what the events said: a working session is still working when read again", async () => {
         const api = createMockApi();

@@ -289,8 +289,7 @@
 
 /* Lower than that, the keyboard is open: what is typed in has all the room there is. */
 @container phone-waiting (height < 220px) {
-    .phone-waiting > .phone-head,
-    .phone-waiting ~ .phone-tabs {
+    .phone-waiting > .phone-head {
         display: none;
     }
 }

@@ -159,13 +159,19 @@ function takenOut(id: number, lost: Lost) {
 }
 
 /**
- * `draft` without what came `back` into it (`joined` in `takeBack.ts`), or `null` where that was
- * written on: what is typed is never taken for what was sent.
+ * `draft` without what came `back` into it (`joined` in `sending.ts`), or `null` where that was
+ * written on: what is typed is never taken for what was sent. For New's box too, which keeps the
+ * words of a start until it is there.
  */
 export function draftWithout(draft: Draft, back: Draft): Draft | null {
-    const files = draft.files.filter((file) => !back.files.includes(file));
+    const rest: Draft = {
+        text: draft.text,
+        files: draft.files.filter((file) => !back.files.includes(file)),
+        images: draft.images.filter((image) => !back.images.includes(image)),
+        drawing: draft.drawing === back.drawing ? undefined : draft.drawing,
+    };
     if (back.text.trim() === "") {
-        return { ...draft, files };
+        return rest;
     }
     // Between the lines that stand between two parts of a box, or at its ends.
     const [box, part] = [`\n\n${draft.text}\n\n`, `\n\n${back.text}\n\n`];
@@ -174,7 +180,7 @@ export function draftWithout(draft: Draft, back: Draft): Draft | null {
         return null;
     }
     const others = [box.slice(2, at), box.slice(at + part.length, -2)];
-    return { ...draft, files, text: others.filter((other) => other !== "").join("\n\n") };
+    return { ...rest, text: others.filter((other) => other !== "").join("\n\n") };
 }
 
 function changed(id: number, change: (lost: Lost) => Lost) {
