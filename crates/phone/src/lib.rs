@@ -28,9 +28,9 @@
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
 //!   that asks after a press by itself ([`Kept`], `kept.rs`).
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
-//!   lookups of their names (`names.rs`), and packets to the host's own addresses. `endpoint.rs` turns off the rest of what iroh does by
-//!   itself. Nothing here logs, and iroh's own logging is compiled out. No error carries an address
-//!   or a key, and `Debug` shows neither.
+//!   lookups of their names (`names.rs`), and packets to the host's own addresses. `endpoint.rs`
+//!   turns off the rest of what iroh does by itself. Nothing here logs, and iroh's own logging is
+//!   compiled out. No error carries an address or a key, and `Debug` shows neither.
 //! - **Everything has a time limit** (`Limits`), since a host that is asleep answers nothing. Only a
 //!   call that has not begun to answer ends with its link alone, since making a task may take
 //!   minutes.

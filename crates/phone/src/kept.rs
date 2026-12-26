@@ -142,8 +142,9 @@ impl Kept {
     /// and names a press, this finds out what came of that, for up to a minute: the answer is then
     /// the press's own, [`AskError::NotDone`] or [`AskError::AnswerGone`], each of which is certain.
     pub async fn ask(&self, request: &Request) -> Result<Answer, AskError> {
+        let on = |link: Arc<Link>| async move { link.ask(request).await };
         if request.only_reads() {
-            return self.reads(async |link| link.ask(request).await).await;
+            return self.reads(on).await;
         }
         let link = self.keeping.state.borrow().link()?;
         match (link.ask(request).await, request.press()) {
@@ -166,7 +167,8 @@ impl Kept {
     /// Asks what came of `press`, as [`Link::came_of`] does, however long ago it was. Since that
     /// starts nothing, it waits for a link and is asked once more, as what only reads.
     pub async fn came_of(&self, press: &Press) -> Result<CameOf, AskError> {
-        self.reads(async |link| link.came_of(press).await).await
+        self.reads(|link| async move { link.came_of(press).await })
+            .await
     }
 
     /// Ends the link and keeps none up any more.
@@ -180,19 +182,22 @@ impl Kept {
     }
 
     /// What `ask` comes to, on the link after this one too if this one is lost under it.
-    async fn reads<T>(
-        &self,
-        ask: impl AsyncFn(&Link) -> Result<T, AskError>,
-    ) -> Result<T, AskError> {
+    ///
+    /// It gets the link itself, since of a borrow the compiler cannot tell that the whole stays
+    /// [`Send`], as a call of the app has to be.
+    async fn reads<T, F>(&self, ask: impl Fn(Arc<Link>) -> F) -> Result<T, AskError>
+    where
+        F: Future<Output = Result<T, AskError>>,
+    {
         let link = self.keeping.link(self.limits().link).await?;
-        let answer = ask(&link).await;
+        let answer = ask(Arc::clone(&link)).await;
         let unanswered = matches!(answer, Err(AskError::NotSent | AskError::NoAnswer));
         if !unanswered || link.has_ended().is_none() {
             return answer;
         }
         drop(link);
         let next = self.keeping.link(self.limits().link).await?;
-        ask(&next).await
+        ask(next).await
     }
 
     /// The answer `press` got, asked for on one link after the other until a host says.
