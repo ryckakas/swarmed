@@ -25,6 +25,9 @@
 //! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
 //!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
 //!   others while a code waits. `pairing.rs` has what the two say.
+//! - **A press is done once** ([`Press`]): it has a name, by which the app can ask what came of it.
+//!   Browsers name theirs the same way over HTTP, so `crates/serve` takes both by these types.
+//!   `press.rs` has the rules.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed.
 //! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is
@@ -40,6 +43,7 @@ mod first;
 pub mod frame;
 mod numbers;
 mod pairing;
+mod press;
 mod shown;
 
 pub use close::CloseCode;
@@ -47,6 +51,9 @@ pub use code::{BadCode, PairingCode};
 pub use first::{Answer, Hello, Numbers, Unreadable, Welcome};
 pub use numbers::{Older, SPOKEN, older, picked};
 pub use pairing::{Claim, PairingWord};
+pub use press::{
+    CameOf, NotStarted, PRESS_HEADER, PRESS_KEY_LENGTH, PRESS_PATH, Press, RUN_HEADER, Refused,
+};
 pub use shown::{NAME_LENGTH, shown_name};
 
 /// The name a phone asks a host's connection for, and the only one the host answers to.
