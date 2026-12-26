@@ -833,6 +833,9 @@ const MIGRATIONS: &[&str] = &[
         known_until   INTEGER NOT NULL
     );
 ",
+    // The architect's session that was asked, in the user's place, what a session waits for
+    // (`deciding.rs`). NULL where the user alone was.
+    "ALTER TABLE sessions ADD COLUMN waits_on INTEGER;",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

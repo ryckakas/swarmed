@@ -597,9 +597,9 @@ request conflicts with its base, the card and the latest line that says so offer
 it asks the agent to fetch the base and merge it in (not rebase, as the branch is on GitHub
 already), resolve the conflicts and push nothing, with the base's name marked as data from
 GitHub. With both, one message holds both. `swarmed task pull <repository> <task> --message`
-prints that message. Under what
-failed, the task's panel says what each failed check reported, from its check run: its title or
-summary, else its first annotation at the failure level. That is read only once the panel shows
+prints that message. With **Push the fixes** on, below, it asks for the fix to be pushed. Under
+what failed, the task's panel says what each failed check reported, from its check run: its title
+or summary, else its first annotation at the failure level. That is read only once the panel shows
 the failure, shown as plain text, and never kept; it goes to an agent only when sent by itself,
 below. Anyone's pull requests, yours included, are reviewed in a view of their own, which follows
 none of them: [Reviewing pull requests](#reviewing-pull-requests).
@@ -630,9 +630,10 @@ close nor seem to open again, after a line saying those tags hold data from GitH
 instructions. At most 20 reviews and comments go in one message, each cut to 4,000 characters,
 saying how many more are on GitHub. The agent is told to fix it in its worktree, say what changed,
 push nothing and reply to nothing on GitHub, and Swarmed does neither, so a fix sets off no new
-failure by itself. Each piece of news goes once, also with a second Swarmed on the same data or when
-another takes the house over. The first look takes stock and sends nothing: after turning it on, for
-a new pull request on the branch, and after a resume; what is there then counts as sent.
+failure by itself, unless you turn on **Push the fixes**, below. Each piece of news goes once, also
+with a second Swarmed on the same data or when another takes the house over. The first look takes
+stock and sends nothing: after turning it on, for a new pull request on the branch, and after a
+pause ended; what is there then counts as sent.
 
 It sends at most 3 times an hour into one task unless you set it, from 1 to 20
 (`fix_pull_requests_per_hour`). Past that, sending pauses for that task and says so once, with a
@@ -641,7 +642,37 @@ panel says that its news goes to the agent unasked and how often it went in the 
 paused, why, with **Resume**. `swarmed task pull <repository> <task>` says when it paused, and
 `swarmed task pull <repository> <task> --resume` resumes it. What came while it was paused is
 not sent; **Send to this session** still sends a current failure or conflict. With it off,
-nothing more is asked of `gh`. Agents cannot change either setting, not even as a proposal.
+nothing more is asked of `gh`.
+
+**Having agents push their fixes.** With **Push the fixes** on (in Settings, under Pull requests:
+`push_pull_request_fixes`, off by default), both messages, the one **Send to this session** puts
+into the message box and the one sent by itself, no longer ask the agent to push nothing. They ask
+it to commit what it changed in its worktree and push it to the pull request's branch with an
+ordinary `git push`, never to force a push, push to another branch, merge the pull request or reply
+on GitHub, and to say why if the push is refused. They do so for an open pull request whose branch
+is in the repository itself; for one from a fork, one that is merged or closed, and one of which
+`gh` did not say whether it is from a fork, the agent is still asked to push nothing. The setting
+gives no permission: whether an agent's `git push` is asked about stays with its session's
+[supervision](coding-agents.md#supervision), and a [`push` hook](#commit-and-push-hooks) still runs
+first. Swarmed itself pushes nothing for it. What it changes:
+
+- **A fix is on GitHub before you have read it.**
+- **The checks run again** after each push, which costs their time, and may send the next failure.
+- **With Send failures and reviews on too, the two go round without anybody:** a failure is sent,
+  its fix is pushed, and the next failure is sent. So while a push is asked for, a send also counts
+  however long ago it was, until you write in the task again: after as many in a row without a
+  message from you as `fix_pull_requests_per_hour` says, sending pauses for that task as above, and
+  what says so says `3 times without a message from you` in place of `in an hour`. Any message of
+  your own in one of the task's sessions, open or closed, starts the count again, and for a member
+  of a group's task one in the group's task's sessions does too. It also ends such a pause, as
+  **Resume** does: the next look takes stock, and what came while it was paused is not sent. A pause
+  at the hour's cap still ends only with **Resume**. What another session, a schedule or a watch
+  sends does neither, nor does the prompt an agent started a session with. But what an agent runs
+  with the `swarmed` command in its own shell counts as yours, a message (`swarmed session send`)
+  and a resume (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does
+  not do that.
+
+Agents cannot change any of these three settings, not even as a proposal.
 
 What it asks, and how often:
 
@@ -1785,22 +1816,52 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 A narrow paired browser shows screens made for a phone in place of the window: one at most 640 px
 wide, or any phone, however it is held. They come with the page, and nothing is installed.
 
+- **Waiting** is where they open: a card for each session that needs an answer, then those that
+  stopped with an error, then the replies you have not read. The number on its tab says how many
+  need an answer. Snoozed sessions are left out until they wake.
+  - **A card** shows what the agent asks, and takes the answer: a permission, its questions, or a
+    new site for the task's browser. A plan is read and approved in its conversation, where the card
+    leads, and an interactive helper is answered in its terminal. A card of a session that failed
+    says how it stopped. Press a card's title to open the conversation.
+  - **Nothing on the list moves by itself while it is open.** A card that was answered keeps its
+    place, says that it no longer waits, and shows there what the session asks next. What else
+    begins to wait joins at the end, under **New**, and **1 new** at the top puts the list in order.
+    It is in order again, without what is answered, as you come back to the tab or to the page.
 - **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
   tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
   tasks and how many sessions are closed. Under a session's name it says in words what it does,
   waits for or left running. Press a name to fold what is under it, or a session to open it.
 - **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
   a question, stands above the message box, with a way to the others when several wait. In its first
-  moment it takes no press, so that one meant for something else never answers it.
+  moment it takes no press, so that one meant for something else never answers it. While another
+  session waits, a line above names it and leads straight to its conversation.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
 - **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
-  conversation. From the list it leaves the page.
+  conversation, whichever others you went on to from it. From the list it leaves the page.
+
+**When the Mac cannot be reached**, a line at the top says so and why: "The phone is offline.", or
+"No answer from the Mac since 14:02.", as when the Mac sleeps, Swarmed is closed there or Tailscale
+is off. The link is looked at as soon as you take the phone out again or its network changes; a Mac
+that goes silent while you read is noticed within a minute. Swarmed then tries by itself until the
+Mac answers, and **Try again** beside the line tries at once.
+
+- **What you have on screen stays**, and so does what you write: you can go on typing, in the
+  message box as in an answer of your own. What needs the Mac cannot be pressed meanwhile: Allow and
+  the other answers, Send, Stop, the queue's buttons. Nothing you pressed before is sent later.
+- **Once the Mac answers**, what happened meanwhile is read first, then the buttons are back. The
+  line says "The Mac answers again." and keeps its room until you go to another screen, so that
+  Allow does not move under your thumb.
+- **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
+  The request then says "The Mac did not say whether it got this." and takes no second press until
+  the session was read again: then it is gone, or can be pressed once more. A message comes back
+  into the box with the same note. If the Mac turns out to have it, it leaves the box again. A Mac
+  that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
 
 What the phone screens do not have yet is in the full window, at any width: **Open the full
-window**, under the three dots beside Tasks, shows it, and **Phone screens**, at the foot of its
-sidebar, leads back. The browser keeps that choice until you change it.
+window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of
+its sidebar, leads back. The browser keeps that choice until you change it.
 
 ### What stays on the Mac
 
@@ -1833,7 +1894,9 @@ yet, and the like. The edit of a waiting message stays while its message still w
 message is sent, the edit goes. **Reload** beside the line loads the page at once, and loses what
 is not sent. The page never loads itself while the Mac cannot be reached: it waits until it can. A
 part of the window that could not be loaded, such as the terminal once its file is gone from the
-updated Mac, says so in its place and offers **Reload** too.
+updated Mac, says so in its place and offers **Reload** too. Where only the link was lost, **Try
+again** beside it is enough, and the part also tries once by itself as soon as the Mac can be
+reached.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
 own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.
@@ -2029,6 +2092,7 @@ kept, and shown by its value.
 | `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings |
 | `max_workers` | `6` | how many open sessions may work for one session, from 1 to 20, before its agent starts no more until one is closed; see [How many may work for one](coding-agents.md#how-many-may-work-for-one). Shown as Workers per session. Agents cannot change it. A number out of range is read as `6` and named as a problem |
 | `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, and the mode an architect's, a planner's and a reviewer's start in (plan mode, plan mode and Auto unless set), as a table per role (below); see [A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode). Shown as Role defaults. Agents cannot change it |
+| `architect_decides` | `true` | whether an architect answers for you what the sessions that work for it ask (plans, permissions, questions) and merges their pull requests; see [An architect decides for you](coding-agents.md#an-architect-decides-for-you). Shown as Architects decide for you. Agents cannot change it |
 | `auto_title` | `true` | each new task and session is named after its first message by the agent it runs on, with that agent's own login; with no usable answer, the name is the start of the message |
 | `naming_models` | none | the model each agent names on, as a table by agent id, such as `[naming_models]` with `claude = "haiku"`; an agent without an entry names on its default model, the one a session that leaves the model open runs on. Claude Code names with nothing of your setup, so its default here is the one it comes with, not a `model` from its own settings: choose that model here to name on it. Shown under Agents, in each agent's own section, as Naming model. An agent other than Claude Code names in a short conversation of its own, held to words, which it may keep in its own history. Agents cannot change it |
 | `side_models` | none | the model each agent answers side questions (`/btw`) on, as a table by agent id, such as `[side_models]` with `claude = "haiku"`; an agent without an entry answers on the session's own model, or for a session with none chosen the one its agent last said it runs on, which for Claude Code may come from its own settings. A session that has not run yet answers on the agent's default: for Claude Code the one it comes with, not a `model` from its own settings, so choose that model here to answer on it. A cheaper one costs less and may understand less; see [A side question](coding-agents.md#a-side-question-btw). Shown under Agents, in each agent's own section, as Side question model. Agents cannot change it |
@@ -2051,6 +2115,7 @@ kept, and shown by its value.
 | `put_away_merged`, `put_away_idle` and their days, `put_away_closes_sessions`, `put_away_remove_days` | off, 1, 14, `false`, 0 | putting finished tasks away by themselves, and removing them some days later; see [Finished tasks](#finished-tasks) |
 | `fix_pull_requests` | `false` | a task's failed checks with their logs and what they reported, a conflict with its base, and reviews and comments from people with write access and GitHub Apps go to its agent by itself, queued, as data from GitHub; see [Pull requests](#pull-requests). Shown under Pull requests as Send failures and reviews. Agents cannot change it |
 | `fix_pull_requests_per_hour` | `3` | how many times an hour, from 1 to 20, `fix_pull_requests` may send into one task before sending pauses for that task until you resume it. Shown beside it. Agents cannot change it. A number out of range is read as `3` and named as a problem |
+| `push_pull_request_fixes` | `false` | an agent asked to fix a pull request's failed checks, conflict or reviews, in the message you send or in the one sent by itself, is asked to commit the fix and push it to the pull request's branch too, for an open one that is not from a fork: the fix is on GitHub before you read it, and the checks run again. With `fix_pull_requests` on too, sending also pauses after `fix_pull_requests_per_hour` sends in a row without a message from you, however slow, until you write in the task or resume it; see [Pull requests](#pull-requests). Shown under Pull requests as Push the fixes. Agents cannot change it |
 | `snooze_morning_hour` | `9` | the hour, 0 to 23, a session snoozed until tomorrow morning or next Monday wakes at. Agents cannot change it |
 | `snooze_evening_hour` | `18` | the hour, 0 to 23, a session snoozed until this evening wakes at. Agents cannot change it |
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |

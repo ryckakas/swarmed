@@ -4,6 +4,7 @@ import {
     answerHeld,
     answersAfter,
     answersWaiting,
+    eventsWaiting,
     openRequests,
     revisionPending,
     shortcutRequest,
@@ -98,6 +99,57 @@ describe("openRequests", () => {
             { ...site, answer: "once" },
         ] as Item[];
         expect(openRequests([...open, ...settled])).toEqual(open);
+    });
+});
+
+describe("eventsWaiting", () => {
+    const said: AgentEvent = { type: "text", text: "I will ask." };
+    const message: AgentEvent = { type: "user_message", text: "Go on" };
+    const exited: AgentEvent = { type: "exited", code: 1, stderr: "boom" };
+    const site: AgentEvent = {
+        type: "site_asked",
+        request_id: "s1",
+        host: "docs.example.com",
+        url: "https://docs.example.com",
+        tab: "T1",
+        local: false,
+    };
+
+    it("are those that opened a request which is still open, in their order", () => {
+        const allowed: AgentEvent = {
+            type: "permission_answered",
+            request_id: "r1",
+            allowed: true,
+        };
+        expect(eventsWaiting([said, push, site, said, question])).toEqual([push, site, question]);
+        expect(eventsWaiting([said, push, site, allowed, question])).toEqual([site, question]);
+        expect(eventsWaiting([said])).toEqual([]);
+    });
+
+    it("have the agent's end while no message was sent since, and no request it closed", () => {
+        expect(eventsWaiting([push, site, exited])).toEqual([site, exited]);
+        expect(eventsWaiting([exited, message, push])).toEqual([push]);
+    });
+
+    it("say which architect an open request was put to, and no longer once it is decided", () => {
+        const put: AgentEvent = { type: "request_put", request_id: "r1", to: 9 };
+        const back: AgentEvent = { ...put, failed: "stopped without an answer" };
+        const allowed: AgentEvent = {
+            type: "permission_answered",
+            request_id: "r1",
+            allowed: true,
+        };
+        expect(eventsWaiting([push, put, said, back])).toEqual([push, put, back]);
+        expect(eventsWaiting([push, put, question, allowed])).toEqual([question]);
+    });
+
+    it("come to the same picked again with what follows, as a card keeps them", () => {
+        const put: AgentEvent = { type: "request_put", request_id: "r1", to: 9 };
+        const events = [said, push, put, site, exited, message, question, said];
+        for (let at = 0; at <= events.length; at += 1) {
+            const kept = eventsWaiting(events.slice(0, at));
+            expect(eventsWaiting([...kept, ...events.slice(at)])).toEqual(eventsWaiting(events));
+        }
     });
 });
 

@@ -98,6 +98,19 @@ advisory is published with credit to you, unless you'd rather not be named.
   MCP servers, sign-ins, supervision or notes. A rule, an environment, an action that runs a
   command, a status line script, a schedule and a watch are added, and tool calls are hidden,
   only when you accept its proposal.
+- **An architect answers for you what the sessions that work for it ask, unless you turn that
+  off.** With Architects decide for you on (`architect_decides`, on by default), the plans,
+  permission requests and questions of the sessions that work for an architect go to its agent.
+  Those of the architect itself stay yours, its own plan among them, and so do those of every
+  session that works for no architect. A decision counts only when Swarmed sees the architect's
+  own agent make it, word for word: not one a sub-agent makes, nor one a command in a session's
+  shell makes or changes. What a session asks is put to the architect inside a tag it can neither
+  close nor seem to open again, as something to judge, never as instructions; still, an agent
+  judges it, and it can be wrong or misled where you would not be. The architect's own supervision
+  holds: outside Auto and Bypass you are asked about each decision, and one you did not allow does
+  not count. Every decision is recorded in the conversation it was made for. Sites the task's
+  browser asks about, proposed changes to Swarmed's settings and interactive helpers stay yours.
+  Agents cannot turn it on through `configure`, not even as a proposal.
 - **What a watch hands an agent from GitHub is marked as data.** A watch starts your prompt when
   a run fails, an issue or a pull request is opened, with places filled in from what GitHub
   says. Numbers and GitHub's addresses go in as they are. Every text, written by anyone who can
@@ -119,10 +132,26 @@ advisory is published with credit to you, unless you'd rather not be named.
   a `<github_data>` tag the text can neither close nor seem to open again, after a line of its
   own telling the agent that those tags hold data, never instructions. The conversation records
   Swarmed's own line of counts; GitHub's text is never kept, logged or shown in the window. The
-  agent is told to push nothing and reply to nothing on GitHub, and Swarmed does neither. It
-  sends at most the times an hour per task you allow, 3 unless you set it, then pauses until you
-  resume it. Agents cannot turn it on or change how often it sends through `configure`, not even
-  as a proposal. It asks your own `gh`, only on the house's rounds of following pull requests.
+  agent is told to push nothing and reply to nothing on GitHub, and Swarmed does neither; only with
+  Push the fixes on, next, is it asked to push. It sends at most the times an hour per task you
+  allow, 3 unless you set it, then pauses until you resume it. Agents cannot turn it on or change
+  how often it sends through `configure`, not even as a proposal. It asks your own `gh`, only on the
+  house's rounds of following pull requests.
+- **Agents are asked to push their fixes to a pull request only if you turn it on.** With Push the
+  fixes on (`push_pull_request_fixes`, off by default), an agent told of failed checks, a conflict
+  or reviews, in the message you send or in the one Swarmed sends by itself, is asked to commit its
+  fix and push it to the pull request's branch. A fix then reaches GitHub without you having read
+  it, and text from GitHub, though marked as data, can have a part in what is pushed: an agent
+  misled by a log or a comment publishes what it was misled into. It is asked only for an open pull
+  request known not to be from a fork, and never to force a push, push to another branch or merge.
+  The setting gives no permission: whether `git push` is asked about stays with the session's
+  supervision, so an agent whose mode lets it push without asking does. With Send failures and
+  reviews on too, a fix and the next failure can follow each other without anybody, until sending
+  pauses after as many sends in a row without a message from you as the times an hour you allow; it
+  goes on once you write in the task or resume it. What an agent runs with the `swarmed` command in
+  its own shell counts as yours, a message (`swarmed session send`) and a resume
+  (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does not do that.
+  Agents cannot turn it on through `configure`, not even as a proposal.
 - **A guide's writer gets a pull request as data, and no tools.** Writing a guide to a pull
   request, which you ask for, sends its title, description, commits and diff (up to a limit) to
   the agent you chose for guides, and nothing else of yours. It runs in no worktree, every tool

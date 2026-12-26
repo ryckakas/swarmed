@@ -30,7 +30,8 @@
 //! sub-agent's thoughts are not followed.
 //!
 //! Permission requests can refer to details sent in earlier tool messages. Those details are
-//! kept by tool call id within each ACP session, and decisions use the JSON-RPC request id.
+//! kept by tool call id within each ACP session. A request goes by an id of Swarmed's own
+//! ([`asking_stem`]), which a decision names, and its answer carries the agent's JSON-RPC id.
 //!
 //! For taking in a conversation started outside Swarmed, the agent is asked for the
 //! conversations it keeps of some folders (`listed.rs`), and an earlier conversation can be
@@ -350,10 +351,22 @@ fn option_values(opened: &Value, id: &str) -> Vec<String> {
     values.map_or_else(Vec::new, |values| values.iter().filter_map(value).collect())
 }
 
+/// What the ids of a conversation's permission requests start with: this process and the time,
+/// so that no two starts of an agent, by this Swarmed or another, give the same id.
+///
+/// The agent's own ids would not do: they may count from the same number again each time it
+/// starts. An answer to a request of an earlier start, such as from a phone that was away,
+/// would then allow whatever has that number now, which nobody has seen.
+fn asking_stem() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let nanos = since.map_or(0, |since| since.as_nanos());
+    format!("ask-{}-{nanos}-", std::process::id())
+}
+
 /// A permission request the agent is waiting on.
 #[derive(Debug)]
 struct PendingPermission {
-    /// The JSON-RPC id the answer has to carry.
+    /// The agent's own JSON-RPC id, which the answer has to carry.
     id: Value,
     allow: Option<String>,
     reject: Option<String>,
@@ -428,7 +441,12 @@ struct Conversation {
     spend: Spend,
     /// Tokens used and the window's size, as last reported and not yet passed on.
     context: Option<(u64, u64)>,
+    /// The requests the agent waits on, by the id Swarmed gave each (`ask`).
     permissions: HashMap<String, PendingPermission>,
+    /// See [`asking_stem`].
+    asking_stem: String,
+    /// How many requests have been given an id.
+    asked: u64,
     /// The MCP servers given to the agent, by name, in ACP's shape.
     passed: Vec<(String, Value)>,
     /// While an old conversation is loaded the agent replays it; Swarmed has it stored already,
@@ -493,6 +511,8 @@ impl Conversation {
             spend,
             context: None,
             permissions: HashMap::new(),
+            asking_stem: asking_stem(),
+            asked: 0,
             passed: Vec::new(),
             replaying: false,
             recording: None,
@@ -1081,7 +1101,19 @@ impl Conversation {
         let (tool_name, input) = self.permission_details(tool, child);
         self.flush_text(None);
         self.flush_text(child);
-        let request_id = id.to_string();
+        self.ask(pending, tool_name, input, description);
+    }
+
+    /// Asks the user what the agent waits on in `pending`, under an id no other request has.
+    fn ask(
+        &mut self,
+        pending: PendingPermission,
+        tool_name: String,
+        input: Value,
+        description: Option<String>,
+    ) {
+        self.asked += 1;
+        let request_id = format!("{}{}", self.asking_stem, self.asked);
         self.emit(AgentEvent::PermissionRequest {
             request_id: request_id.clone(),
             tool_name,
@@ -1092,7 +1124,8 @@ impl Conversation {
     }
 
     /// A permission request is a partial update to the same tool call, including calls
-    /// already shown in the transcript. The JSON-RPC request id still routes the decision.
+    /// already shown in the transcript. Its call's id only finds that call: the decision goes
+    /// by the request's.
     fn permission_details(&mut self, tool: &Value, child: Option<&str>) -> (String, Value) {
         let mut known = tool;
         let id = str_of(tool, "toolCallId");
@@ -1130,14 +1163,7 @@ impl Conversation {
         let said = |key: &str| str_of(params, key).filter(|said| !said.trim().is_empty());
         let description = said("overview").or_else(|| said("name")).map(String::from);
         self.flush_text(None);
-        let request_id = id.to_string();
-        self.emit(AgentEvent::PermissionRequest {
-            request_id: request_id.clone(),
-            tool_name: PLAN_TOOL.to_string(),
-            input,
-            description,
-        });
-        self.permissions.insert(request_id, pending);
+        self.ask(pending, PLAN_TOOL.to_string(), input, description);
     }
 
     /// Shows Cursor's call `call` that made the plan `input` holds as the call front ends know
@@ -2656,11 +2682,11 @@ mod tests {
         handle.commands.send(command).expect("the agent listens");
     }
 
-    /// Presents the scripted agent's plan in plan mode, and the id of the request it waits on.
-    async fn plan_asked(handle: &mut AgentHandle, prompt: &str) -> String {
+    /// Sends the scripted agent `prompt`, and the id of the request it then waits on.
+    async fn asked(handle: &mut AgentHandle, prompt: &str) -> String {
         tell(handle, AgentCommand::UserMessage(prompt.to_string()));
-        let asked = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
-        let events = heard_until(handle, asked).await;
+        let request = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+        let events = heard_until(handle, request).await;
         match events.last() {
             Some(AgentEvent::PermissionRequest { request_id, .. }) => request_id.clone(),
             other => panic!("not asked: {other:?}"),
@@ -2687,7 +2713,7 @@ mod tests {
     async fn a_plan_whose_carrying_out_waits_is_never_carried_out_once_stopped() {
         let mute = ("FAKE_ACP_MUTE_OPTIONS", "model");
         let mut handle = talking(&[CURSOR, mute], Supervision::Plan, None, SHORT);
-        let request = plan_asked(&mut handle, "make a plan").await;
+        let request = asked(&mut handle, "make a plan").await;
         // A model it never answers holds what follows the plan's approval.
         tell(&handle, AgentCommand::SetModel(Some("gpt-5.5".into())));
         tell(
@@ -2721,7 +2747,7 @@ mod tests {
     #[tokio::test]
     async fn a_plan_approved_in_a_turn_that_ended_planning_is_carried_out_once_it_no_longer_does() {
         let mut handle = talking(&[CURSOR], Supervision::Plan, None, HOLD_LIMIT);
-        let request = plan_asked(&mut handle, "make a plan").await;
+        let request = asked(&mut handle, "make a plan").await;
         tell(
             &handle,
             AgentCommand::Allow {
@@ -2739,6 +2765,46 @@ mod tests {
             .tasks
             .iter()
             .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    #[tokio::test]
+    async fn an_answer_for_an_earlier_start_of_the_agent_reaches_no_request_of_a_later_one() {
+        // The scripted agent counts its requests from the same number each time it starts, and
+        // hears only an answer that carries the number it gave.
+        let mut first = talking(&[], Supervision::Ask, None, HOLD_LIMIT);
+        let earlier = asked(&mut first, "run: ls").await;
+        let mut second = talking(&[], Supervision::Ask, None, HOLD_LIMIT);
+        let later = asked(&mut second, "run: ls").await;
+        assert_ne!(earlier, later);
+
+        let allow = |request_id| AgentCommand::Allow { request_id };
+        tell(&second, allow(earlier));
+        let unheard = heard_within(&mut second, SHORT).await;
+        assert!(unheard.is_empty(), "{unheard:?}");
+        tell(&second, allow(later));
+        let events = heard_until(&mut second, turn_done).await;
+        assert_eq!(streamed(&events), "ran it", "{events:?}");
+        let tasks = first.tasks.iter().chain(&second.tasks);
+        tasks.for_each(tokio::task::AbortHandle::abort);
+    }
+
+    /// What the scripted agent says once the request it makes after `prompt` is stopped.
+    async fn said_once_stopped(prompt: &str) -> String {
+        let mut handle = talking(&[CURSOR], Supervision::Ask, None, HOLD_LIMIT);
+        asked(&mut handle, prompt).await;
+        tell(&handle, AgentCommand::Interrupt);
+        let events = heard_until(&mut handle, turn_done).await;
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+        streamed(&events)
+    }
+
+    #[tokio::test]
+    async fn a_stopped_request_is_cancelled_under_the_agent_s_own_id() {
+        assert_eq!(said_once_stopped("run: ls").await, "not allowed");
+        assert_eq!(said_once_stopped("make a plan").await, "plan: cancelled");
     }
 
     const LIST: (&str, &str) = ("FAKE_ACP_LIST", "1");
@@ -2926,7 +2992,7 @@ mod tests {
     #[tokio::test]
     async fn a_plan_approved_outside_a_turn_is_not_carried_out_by_swarmed() {
         let mut handle = talking(&[CURSOR], Supervision::Plan, None, HOLD_LIMIT);
-        let request = plan_asked(&mut handle, "plan after").await;
+        let request = asked(&mut handle, "plan after").await;
         tell(
             &handle,
             AgentCommand::Allow {

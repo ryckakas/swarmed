@@ -10,6 +10,7 @@ import type {
     ToolCalls,
     Watched,
 } from "./api/types";
+import type { Architect } from "./deciding";
 import type { ListedElement } from "./elements";
 import { type GitHubMentioned, splitMentioned } from "./githubMentions";
 import { htmlOf, isShowHtmlTool, shownHtml, viewIdOf } from "./htmlview";
@@ -95,9 +96,22 @@ export type Item =
           toolName: string;
           input: unknown;
           description: string | null;
+          /** The architect it was put to; `null` for none. */
+          architect: Architect | null;
       }
-    /** A request the user refused. An allowed one shows as the tool call it let through. */
-    | { kind: "denied"; key: number; toolName: string; input: unknown }
+    /**
+     * A request the user refused, or that an architect decided in their place (`by`, its
+     * session), so that what it allowed can be looked back on. One the user allowed shows only
+     * as the tool call it let through.
+     */
+    | {
+          kind: "decided";
+          key: number;
+          toolName: string;
+          input: unknown;
+          allowed: boolean;
+          by: number | null;
+      }
     /**
      * A change to Swarmed's configuration the agent proposed; `accepted` once it is answered.
      * `secret` names the variable whose value the user types, for a repository's secret.
@@ -899,9 +913,11 @@ function add(draft: Draft, event: AgentEvent, key: number) {
         case "permission_request":
             return addRequest(draft, event, key);
         case "permission_answered":
-            return settle(draft, event.request_id, key, event.allowed);
+            return settle(draft, event, key);
         case "permission_withdrawn":
-            return settle(draft, event.request_id, key, true);
+            return settle(draft, { request_id: event.request_id, allowed: true }, key);
+        case "request_put":
+            return putTo(draft.open.get(event.request_id), event);
         case "config_proposed":
             return addProposal(draft, event, key);
         case "config_answered":
@@ -1312,22 +1328,41 @@ function addRequest(
         toolName: event.tool_name,
         input: event.input,
         description: event.description,
+        architect: null,
     };
     draft.open.set(event.request_id, request);
     draft.items.push(request);
 }
 
-/** Takes a decided request out of the transcript; a refusal leaves a line where it happened. */
-function settle(draft: Draft, requestId: string, key: number, allowed: boolean) {
-    const request = draft.open.get(requestId);
+/** Notes on an open request the architect it was put to, or that it came back from it. */
+function putTo(
+    request: Permission | undefined,
+    event: Extract<AgentEvent, { type: "request_put" }>,
+) {
+    if (request) {
+        request.architect = { id: event.to, gaveUp: event.failed ?? null };
+    }
+}
+
+/**
+ * Takes a decided request out of the transcript. A refusal leaves a line where it happened, and
+ * so does whatever an architect decided.
+ */
+function settle(
+    draft: Draft,
+    decided: { request_id: string; allowed: boolean; by_session?: number },
+    key: number,
+) {
+    const request = draft.open.get(decided.request_id);
     if (!request) {
         return;
     }
-    draft.open.delete(requestId);
+    draft.open.delete(decided.request_id);
     draft.settled.add(request);
-    if (!allowed) {
+    const { allowed, by_session: by = null } = decided;
+    if (!allowed || by !== null) {
         const { toolName, input } = request;
-        draft.items.push({ kind: "denied", key, toolName, input });
+        draft.items.push({ kind: "decided", key, toolName, input, allowed, by });
     }
 }
 

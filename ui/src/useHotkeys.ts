@@ -15,6 +15,7 @@ import { inSidebarOrder } from "./chats";
 import { planToggled, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { focusSide } from "./components/SideChat";
+import { standing } from "./deciding";
 import { guideSteps } from "./guide";
 import { type HotkeyId, letsGoOf, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
 import {
@@ -94,7 +95,7 @@ function waitingIds(): number[] {
         .flatMap((project) => project.tasks)
         .flatMap((task) => task.sessions)
         .filter((session) => !snoozed(session, snoozeNow))
-        .filter((session) => session.status === "waiting" || session.unread)
+        .filter((session) => standing(session) === "waiting" || session.unread)
         .map((session) => session.id);
 }
 

@@ -201,6 +201,11 @@ function workEntries(words: Words): SettingEntry[] {
             label: "Send failures and reviews",
             hint: `${terms.pullRequest}, failed checks, conflicts, comments, fix by itself`,
         },
+        {
+            tab: "sessions",
+            label: "Push the fixes",
+            hint: `${terms.pullRequest}, push, commit, failed checks, conflicts, reviews, GitHub`,
+        },
         { tab: "sessions", label: "Browser", hint: "Chrome, program, pane, window" },
         {
             tab: "sessions",

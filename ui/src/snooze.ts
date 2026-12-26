@@ -29,6 +29,7 @@ import type {
     Settings,
     Task,
 } from "./api/types";
+import { standing } from "./deciding";
 import { addedUp, anyInBackground } from "./inBackground";
 import { clockTime, LONGEST_WAIT_MS } from "./rateLimit";
 import { isSettingUp } from "./setup";
@@ -67,14 +68,12 @@ export function snoozed(session: Pick<Session, "snoozed_until">, now: number): b
 
 /**
  * The status a session counts as for what asks for the user's attention (the inbox, a folded
- * task's or repository's mark): its own, unless it is snoozed, when it counts as idle. Working
- * still counts as working: running work is never hidden.
+ * task's or repository's mark): as it stands for them (`standing`), unless it is snoozed, when it
+ * counts as idle. Working still counts as working: running work is never hidden.
  */
 export function statusSeen(session: Session, now: number): SessionStatus {
-    if (!snoozed(session, now) || session.status === "working") {
-        return session.status;
-    }
-    return "idle";
+    const stands = standing(session);
+    return snoozed(session, now) && stands !== "working" ? "idle" : stands;
 }
 
 /** Whether a session counts as holding an answer nobody has looked at: never while snoozed. */
@@ -108,7 +107,7 @@ export function snoozedMark(
     sessions: Session[],
 ): { status: SessionStatus; background: BackgroundCount } | null {
     const background = addedUp(sessions.map((session) => session.background));
-    const status = SHOWN_ON_FOLD.find((one) => sessions.some((s) => s.status === one));
+    const status = SHOWN_ON_FOLD.find((one) => sessions.some((s) => standing(s) === one));
     if (status !== undefined) {
         return { status, background };
     }

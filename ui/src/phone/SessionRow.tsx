@@ -6,6 +6,7 @@ import { ProviderMark } from "../components/ProviderMark";
 import { RoleChip } from "../components/Role";
 import { StatusMark, useStatusParts } from "../components/StatusMark";
 import { DRAWN_DEPTH, hangsOff } from "../components/TreeParts";
+import { standing } from "../deciding";
 import { statusPartsSaid } from "../inBackground";
 import { agentName, iconForAgent } from "../providerIcons";
 import { clockTime } from "../rateLimit";
@@ -16,6 +17,8 @@ import { statusKind } from "../wording";
 
 interface Props {
     session: Session;
+    /** The repository and the task it is in, where the list does not stand under them. */
+    place?: string;
     /** How many steps it is set in, under the ones it works for. */
     depth?: number;
     /** The session it works for, where that one is not listed above it. */
@@ -28,18 +31,19 @@ interface Props {
  * A session in a list of the phone's: its mark, its title, and under it in words what the sidebar
  * leaves to a tooltip, which a finger never sees. All of the row is one button that opens it.
  */
-export function SessionRow({ session, depth = 0, elsewhere = null, asleep = false }: Props) {
+export function SessionRow(props: Props) {
+    const { session, place, depth = 0, elsewhere = null, asleep = false } = props;
     const words = useWords();
     const open = useStore((state) => state.open);
     // Asleep, it does not ask to be read, as the counts and the inbox have it.
     const unread = session.unread && !asleep;
-    const said = statusPartsSaid(useStatusParts(session.status, unread, session.background));
+    const said = statusPartsSaid(useStatusParts(standing(session), unread, session.background));
     const parent = depth > 0 ? session.parent : null;
     return (
         <button
             type="button"
             className="phone-row phone-session"
-            data-status={statusKind(session.status, unread)}
+            data-status={statusKind(standing(session), unread)}
             data-nested={depth > 0}
             data-highlight={session.highlight ?? undefined}
             style={{ "--depth": Math.min(depth, DRAWN_DEPTH) } as CSSProperties}
@@ -48,7 +52,7 @@ export function SessionRow({ session, depth = 0, elsewhere = null, asleep = fals
             {/* The words beside it say the same. */}
             <span className="phone-row-mark" aria-hidden="true">
                 <StatusMark
-                    status={session.status}
+                    status={standing(session)}
                     unread={unread}
                     background={session.background}
                     label={said}
@@ -61,6 +65,7 @@ export function SessionRow({ session, depth = 0, elsewhere = null, asleep = fals
                 </span>
                 <span className="phone-row-note">
                     <span className="phone-status">{said}</span>
+                    {place !== undefined && <span className="phone-row-place">{place}</span>}
                     {asleep && (
                         <span>until {wakeTime(session.snoozed_until ?? 0, new Date())}</span>
                     )}

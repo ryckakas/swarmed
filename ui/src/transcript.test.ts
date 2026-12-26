@@ -253,7 +253,7 @@ describe("toItems", () => {
             "tool",
         ]);
         const denied = toItems([...asked, answered("r1", false)]);
-        expect(denied[1]).toMatchObject({ kind: "denied", toolName: "Bash", key: 2 });
+        expect(denied[1]).toMatchObject({ kind: "decided", allowed: false, by: null, key: 2 });
     });
 
     it("treats a request as settled once the turn is over, as old histories need", () => {

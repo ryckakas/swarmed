@@ -34,7 +34,7 @@ use crate::store::{Store, Task};
 
 /// How far up a chain of parents is followed at most. No cycle can be made, but one written by
 /// hand into the database must not keep a check from ending: a chain this long is taken for one.
-const MAX_CHAIN: usize = 64;
+pub(crate) const MAX_CHAIN: usize = 64;
 
 /// The heading of what an agent is told at its start of who works with it.
 const HEADING: &str = "# Who you work with";
@@ -72,7 +72,7 @@ pub(crate) fn deepest_first(descendants: &[Descendant]) -> Vec<i64> {
 
 /// A session as an agent is told of it: its number, its title in quotes, and its role if it
 /// has one.
-fn named(session: &Session) -> String {
+pub(crate) fn named(session: &Session) -> String {
     let title = if session.title.is_empty() {
         "untitled"
     } else {
@@ -531,6 +531,7 @@ pub(crate) mod tests {
             status_since: None,
             account: None,
             compact_window: None,
+            waits_on: None,
         }
     }
 

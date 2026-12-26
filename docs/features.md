@@ -115,6 +115,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   to see the change work. Each role can have a model and effort of its own, and those three the
   mode they start in. See [Roles](coding-agents.md#roles) and
   [Role defaults](configuration.md#role-defaults).
+- **One session to talk to.** An architect approves the plans, allows the steps and answers the
+  questions of the sessions that work for it, and merges their pull requests, so you talk to the
+  architect alone. You can always answer first, or turn it off. See
+  [An architect decides for you](coding-agents.md#an-architect-decides-for-you).
 - **One prompt, several agents.** Send the same prompt to several agents or models at once, each
   in a task of its own, and compare what two tasks changed.
 - **Cloud and phone.** Hand work to a Codex cloud agent or a Claude Code cloud session, from a
@@ -247,8 +251,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Snooze a session until a time.** ⌘⇧D, the clock on a session's row or in its header: in an
   hour, this evening, tomorrow morning, next Monday or a time of your own. Until then it waits
   in its task's Snoozed fold, out of the list, the inbox and the Dock's count, and its agent is
-  not stopped. It comes back early when you write to it, it asks for something or it fails, and
-  on time by itself; `swarmed session snooze` and `wake` do the same from the command line.
+  not stopped. It comes back early when you write to it, it asks for something, even where an
+  architect answers it for you, or it fails, and on time by itself; `swarmed session snooze` and
+  `wake` do the same from the command line.
 - **Schedules: a prompt at a time, or again and again.** The clock beside New task lists them,
   each with where it goes, when it runs next and how its last run went, to pause, run now, edit
   or remove. One runs once at a date and time, every few hours, daily, or on chosen weekdays,
@@ -354,7 +359,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   as a line in the conversation and a notification, and a failure or a conflict with the base
   goes to the agent with one press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and
   reviews from people with write access go to the agent by itself, queued, as data from GitHub,
-  a few times an hour at most; nothing is pushed or replied to. See
+  a few times an hour at most; nothing is replied to, and nothing pushed unless you turn on Push
+  the fixes, which asks the agent to push what it fixes. See
   [Pull requests](configuration.md#pull-requests).
 - **Merge from the panel,** now, or once its checks pass with auto-merge.
 - **Review pull requests, other people's included.** A repository's pull requests awaiting your
@@ -456,12 +462,15 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
-- **Screens made for a phone.** On a narrow screen a paired browser shows a list of your tasks and
-  their sessions in place of the window, with what each one does or waits for in words, and a
-  conversation that fills the screen. What the agent asks stands above the message box, within a
-  thumb's reach, and with the phone upright it stays in view while you type; on its side, the
-  keyboard leaves room for the field you type in alone. Back closes what is on top, one at a time.
-  The whole window is one choice away, under the three dots. See
+- **Screens made for a phone.** On a narrow screen a paired browser opens on what waits for you, in
+  place of the window: a card for each session that asks for something, where you allow, refuse or
+  answer it without opening the conversation, then what stopped with an error and the replies you
+  have not read. Nothing on that list moves by itself, so that no button comes under your thumb.
+  Beside it are your tasks and their sessions, with what each one does or waits for in words. A
+  conversation fills the screen, and leads straight to the next one that waits. What the agent asks
+  stands above the message box, within a thumb's reach, and with the phone upright it stays in view
+  while you type; on its side, the keyboard leaves room for the field you type in alone. Back closes
+  what is on top, one at a time. The whole window is one choice away, under the three dots. See
   [On a phone](configuration.md#on-a-phone).
 - **Served by the app, or with no window.** The app serves it while it runs. On a machine where
   no app is open, such as a Mac mini or a server, `swarmed serve` serves it from the command

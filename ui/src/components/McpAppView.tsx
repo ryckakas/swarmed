@@ -26,6 +26,7 @@ import {
 } from "../mcpApps";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
+import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
@@ -336,7 +337,11 @@ function AppFrame(props: {
 
 /** What an app asks the user, with the yes and the no. */
 function AskedNote({ asked, settle }: { asked: Asked; settle: (yes: boolean) => void }) {
-    const yes = asked.kind === "link" ? "Open" : "Send";
+    const yes = (
+        <button type="button" className="changes-refresh" onClick={() => settle(true)}>
+            {asked.kind === "link" ? "Open" : "Send"}
+        </button>
+    );
     return (
         <div className="html-view-note mcp-app-asked">
             {asked.kind === "link" ? (
@@ -350,9 +355,8 @@ function AskedNote({ asked, settle }: { asked: Asked; settle: (yes: boolean) => 
                 </>
             )}
             <span className="mcp-app-choices">
-                <button type="button" className="changes-refresh" onClick={() => settle(true)}>
-                    {yes}
-                </button>
+                {/* A link is opened by this browser. */}
+                {asked.kind === "link" ? yes : <NeedsHost>{yes}</NeedsHost>}
                 <button type="button" className="changes-refresh" onClick={() => settle(false)}>
                     Dismiss
                 </button>

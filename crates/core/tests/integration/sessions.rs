@@ -296,6 +296,7 @@ async fn a_permission_request_waits_for_the_decision() {
     let allowed = AgentEvent::PermissionAnswered {
         request_id,
         allowed: true,
+        by_session: None,
     };
     assert_eq!(
         (answered.event, answered.status),

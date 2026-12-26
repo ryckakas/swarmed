@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ON_THE_MAC, type RemoteLink } from "./api/client";
+import { LINK_UP, ON_THE_MAC, type RemoteLink } from "./api/client";
 import type { PairedDevice, RemoteStatus } from "./api/types";
 import {
     countdown,
@@ -32,6 +32,9 @@ function linkServing(...served: string[]): RemoteLink {
         onOffersChanged: () => () => undefined,
         onUiChanged: () => () => undefined,
         settled: async () => undefined,
+        standing: () => LINK_UP,
+        onStanding: () => () => undefined,
+        retry: () => undefined,
     };
 }
 

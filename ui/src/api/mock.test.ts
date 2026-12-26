@@ -2132,6 +2132,50 @@ describe("the mock's sites in the tasks' browsers", () => {
     });
 });
 
+describe("the mock's agent that asks by itself", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("is read for only what waits, and for how one stopped, as the core has it", async () => {
+        const api = createMockApi();
+        const types = async (id: number) =>
+            (await api.sessionEvents(id, true)).events.map((event) => event.type);
+        expect(await types(1)).toEqual(["permission_request"]);
+        expect(await types(4)).toEqual(["exited"]);
+        expect(await types(3)).toEqual([]);
+        expect((await api.sessionEvents(1)).events.length).toBeGreaterThan(1);
+    });
+
+    it("ends its turn, asks twice, and waits until both are answered", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const statusNow = async () => (await sessionOf(api, 11))?.status;
+        const asked = async () =>
+            (await api.sessionEvents(11)).events.flatMap((event) =>
+                event.type === "permission_request" ? [event.request_id] : [],
+            );
+        await api.sessionSend(11, "ask later");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await statusNow()).toBe("idle");
+        expect(await asked()).toEqual([]);
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("waiting");
+        expect(await asked()).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(3000);
+        const [first = "", second = ""] = await asked();
+        await api.sessionAllow(11, second);
+        expect(await statusNow()).toBe("waiting");
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("waiting");
+        await api.sessionAllow(11, first);
+        expect(await statusNow()).toBe("working");
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await statusNow()).toBe("idle");
+    });
+});
+
 describe("the mock's switch to another account after a limit", () => {
     afterEach(() => vi.useRealTimers());
 
@@ -2837,6 +2881,52 @@ describe("the mock's pull request news sent by itself", () => {
         await expect(api.taskPullFailure("bonsai-lint", "rule-docs", null)).rejects.toThrow(
             "no check of #90 failed, and it does not conflict",
         );
+    });
+
+    /** The sample with agents asked to push what they fix. */
+    const pushing = async () => {
+        const api = createMockApi();
+        await api.setSettings({ ...(await api.settings()), push_pull_request_fixes: true });
+        return api;
+    };
+
+    it("asks for no push unless the setting is on, and only on an open pull request", async () => {
+        const off = createMockApi();
+        expect((await off.settings()).push_pull_request_fixes).toBe(false);
+        const today = await off.taskPullFailure("bonsai-lint", "issue-57", null);
+        expect(today).toMatch(/ Do not push\.$/);
+
+        const api = await pushing();
+        const asked = await api.taskPullFailure("bonsai-lint", "issue-57", null);
+        const push =
+            "Commit what you changed in this worktree, and push it to the pull request's branch with an ordinary `git push`. Never force a push, push to another branch or merge the pull request, and do not reply on GitHub. If the push is refused, say why.";
+        expect(asked).toBe(today.replace(/Do not push\.$/, push));
+
+        const head = (await api.taskPull("bonsai-lint", "issue-57"))?.head ?? "";
+        await api.taskPullMerge("bonsai-lint", "issue-57", "squash", "force", head);
+        const merged = await api.taskPullFailure("bonsai-lint", "issue-57", null);
+        expect(merged).toContain("These checks failed on pull request #96");
+        expect(merged).toMatch(/ Do not push\.$/);
+    });
+
+    it("has the agent answer that it pushed only when it was asked to", async () => {
+        vi.useFakeTimers();
+        for (const [api, said] of [
+            [createMockApi(), /I have not pushed or replied on GitHub\.$/],
+            [await pushing(), /pushed it to the pull request's branch, and have not replied/],
+        ] as const) {
+            // Its session waits on a permission: once that is answered, the news queued for it goes.
+            await vi.advanceTimersByTimeAsync(16_000);
+            await api.sessionAllow(1, "sample-request");
+            await vi.advanceTimersByTimeAsync(10_000);
+            const { events } = await api.sessionEvents(1);
+            const sent = events.findIndex(
+                (event) => event.type === "user_message" && event.pull_fix,
+            );
+            expect(sent).toBeGreaterThan(-1);
+            const answer = events.slice(sent).find((event) => event.type === "text");
+            expect(answer).toMatchObject({ text: expect.stringMatching(said) });
+        }
     });
 
     it("says nothing and sends nothing with the setting off", async () => {

@@ -20,6 +20,8 @@ repository's own commits and pull requests are written is in [AGENTS.md](../../A
   review, records nothing.
 - **Work leaves the worktree only when asked** (`publish.rs`): commit, push and pull request are
   each a step the user takes, by their own git and `gh`, as them. Nothing is added to either.
+  With `push_pull_request_fixes` on, the messages about a pull request's failed checks, conflict
+  and reviews ask the agent to push its fix; `pull_fixes::push_asked` alone decides when.
 - **Whatever commits or pushes in a task's worktree goes through its `commit` and `push` hooks**
   (`publish_hooks.rs`; an agent's own git through `git_hooks.rs`), a new way to do either too.
   Only the user goes past one.

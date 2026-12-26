@@ -127,7 +127,13 @@ fn of_a_session(id: i64) -> Events {
         (NoticeKind::MergedOrClosed, pull(id, PullChange::Closed)),
         (
             NoticeKind::Paused,
-            pull(id, PullChange::FixesPaused { per_hour: 3 }),
+            pull(
+                id,
+                PullChange::FixesPaused {
+                    per_hour: 3,
+                    without_you: false,
+                },
+            ),
         ),
         (NoticeKind::Paused, pull(id, PullChange::FixNotSent { why })),
     ]

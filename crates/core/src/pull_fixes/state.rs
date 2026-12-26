@@ -5,6 +5,10 @@
 //! the one it was decided from or nothing ([`Store::pull_fixes_swap`]), before anything is
 //! sent: whichever process wins sends, and each piece of news goes once. One this version cannot
 //! read counts as none, so the next look takes stock.
+//!
+//! A pause at the hour's cap lasts until the user resumes it. One that came of sending without
+//! the user ([`FixState::without_you`]) is over once they write too
+//! ([`FixState::waits_for_the_user`]), whatever is asked of the agent by then.
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -34,11 +38,26 @@ pub(crate) struct FixState {
     /// Up to when reviews and comments were taken in, as GitHub writes a time: only what came
     /// later can be sent.
     pub(crate) heard: String,
-    /// When each send of the last hour went, in seconds since 1970.
+    /// When each send the cap counts went, in seconds since 1970: those of the last hour, and
+    /// while the agent is asked to push its fixes every one since the user last wrote
+    /// ([`Found::counted_since`]).
     pub(crate) sent: Vec<i64>,
     /// When it paused at the cap, in seconds since 1970, if it did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) paused_at: Option<i64>,
+    /// Whether it paused for what it sent without the user, the last hour's sends alone being
+    /// fewer than the cap. Absent from what was kept before this.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) without_you: bool,
+}
+
+impl FixState {
+    /// Since when it is paused for want of a message of the user's, in seconds since 1970: a
+    /// message from then on ends that pause. None for a pause at the hour's cap, which a
+    /// message does not end, and while it is not paused.
+    pub(crate) fn waits_for_the_user(&self) -> Option<i64> {
+        self.paused_at.filter(|_| self.without_you)
+    }
 }
 
 /// A kept state; nothing for one this version cannot read, which the next look takes stock
@@ -74,7 +93,7 @@ pub(crate) fn failed_checks(pull: &Pull) -> Vec<&Check> {
 pub(crate) enum Before {
     /// Takes stock and sends nothing: nothing was kept, or it was of another pull request.
     Stock(FixState),
-    /// Paused at the cap: nothing, until the user resumes it.
+    /// Paused at the cap: nothing, until that is over.
     Paused,
     /// Looks on from what was kept, asking for reviews and comments first if `remarks`: the
     /// pull request changed since they were taken in.
@@ -98,6 +117,7 @@ pub(crate) fn before(old: Option<FixState>, pull: &Pull, head: &str, updated_at:
             heard: updated_at.to_string(),
             sent: Vec::new(),
             paused_at: None,
+            without_you: false,
         });
     };
     if old.paused_at.is_some() {
@@ -118,6 +138,11 @@ pub(crate) struct Found {
     pub(crate) now: i64,
     /// How many sends an hour the settings allow.
     pub(crate) per_hour: u32,
+    /// The moment since which a send counts however old, in seconds since 1970, while the agent
+    /// is asked to push its fixes: when the user last wrote, 0 if they never did. None while no
+    /// push is asked for, when only the last hour's sends count, and while there is no send to
+    /// count.
+    pub(crate) counted_since: Option<i64>,
     /// Whether the task has an open session to send into.
     pub(crate) session: bool,
 }
@@ -159,10 +184,16 @@ pub(crate) enum Next {
 /// Failed checks are due once none of the head's checks runs, those not sent on that head
 /// yet; a push starts them over. A conflict is due when it came, and again after it cleared.
 /// Due news goes as one send, which the cap counts once; past the cap, it pauses instead.
+///
+/// What the cap counts are the last hour's sends, and every one after
+/// [`Found::counted_since`]: a fix that is pushed runs the checks again, and one that fails each
+/// time takes longer than an hour to reach the cap by the hour alone, so the two would go round
+/// for good.
 pub(crate) fn next(old: &FixState, pull: &Pull, head: &str, found: &Found) -> Next {
     let mut state = old.clone();
     state.heard.clone_from(&found.heard);
-    state.sent.retain(|at| found.now - at < HOUR);
+    let unanswered = |at: i64| found.counted_since.is_some_and(|since| at > since);
+    (state.sent).retain(|at| in_last_hour(*at, found.now) || unanswered(*at));
     if state.head != head {
         state.head = head.to_string();
         state.failed.clear();
@@ -187,9 +218,11 @@ pub(crate) fn next(old: &FixState, pull: &Pull, head: &str, found: &Found) -> Ne
     }
     let cap = usize::try_from(found.per_hour).unwrap_or(usize::MAX);
     if state.sent.len() >= cap {
+        let (last_hour, _) = sends(&state, found.now);
         return Next::Pause(FixState {
             sent: state.sent,
             paused_at: Some(found.now),
+            without_you: last_hour < cap,
             ..old.clone()
         });
     }
@@ -197,9 +230,14 @@ pub(crate) fn next(old: &FixState, pull: &Pull, head: &str, found: &Found) -> Ne
     Next::Send(due, state)
 }
 
+/// Whether a send at `at` went in the hour before `now`.
+const fn in_last_hour(at: i64, now: i64) -> bool {
+    now - at < HOUR
+}
+
 /// How many of `state`'s sends went in the hour before `now`, and when the last one went.
 pub(crate) fn sends(state: &FixState, now: i64) -> (usize, Option<i64>) {
-    let last_hour = state.sent.iter().filter(|at| now - **at < HOUR).count();
+    let last_hour = (state.sent.iter().filter(|at| in_last_hour(**at, now))).count();
     (last_hour, state.sent.iter().copied().max())
 }
 
@@ -280,6 +318,7 @@ mod tests {
             remarks,
             now: NOW,
             per_hour: 3,
+            counted_since: None,
             session: true,
         }
     }
@@ -449,5 +488,110 @@ mod tests {
         };
         assert_eq!(sent.sent.len(), 4);
         assert_eq!(sends(&FixState::default(), NOW), (0, None));
+    }
+
+    /// Looks at a check that fails anew on a head of its own `rounds` times, `apart` seconds
+    /// between them, the first at [`NOW`], three sends an hour allowed; `counted_since` says at
+    /// a time what the cap counts from. How many sends each look counted with its own, and the
+    /// pause that ended them, if one did.
+    fn rounds(
+        rounds: i64,
+        apart: i64,
+        counted_since: impl Fn(i64) -> Option<i64>,
+    ) -> (Vec<usize>, Option<FixState>) {
+        let failing = pull(&[("Test", CheckOutcome::Failed)], false);
+        let mut state = stock(&pull(&[], false));
+        let mut counted = Vec::new();
+        for round in 0..rounds {
+            let now = NOW + round * apart;
+            let found = Found {
+                now,
+                counted_since: counted_since(now),
+                ..found(T0, 0)
+            };
+            state = match next(&state, &failing, &format!("head {round}"), &found) {
+                Next::Send(_, kept) => kept,
+                Next::Pause(paused) => return (counted, Some(paused)),
+                other => panic!("a new head that failed is sent or pauses: {other:?}"),
+            };
+            counted.push(state.sent.len());
+        }
+        (counted, None)
+    }
+
+    const MINUTES: i64 = 60;
+
+    #[test]
+    fn rounds_too_slow_for_the_hours_cap_go_on_while_no_push_is_asked_for() {
+        let (counted, paused) = rounds(12, 25 * MINUTES, |_| None);
+        assert_eq!(counted.len(), 12);
+        assert_eq!(paused, None);
+    }
+
+    #[test]
+    fn with_a_push_asked_for_slow_rounds_pause_at_the_cap_and_say_it_was_without_the_user() {
+        // The user never wrote, or did so before the first send.
+        for wrote in [0, NOW - 5] {
+            let (counted, paused) = rounds(12, 25 * MINUTES, |_| Some(wrote));
+            assert_eq!(counted, [1, 2, 3]);
+            let paused = paused.expect("the fourth pauses");
+            assert!(paused.without_you);
+            assert_eq!(paused.sent.len(), 3);
+            assert_eq!(paused.paused_at, Some(NOW + 75 * MINUTES));
+            let kept = serde_json::to_string(&paused).expect("writes");
+            assert_eq!(read(&kept), Some(paused));
+        }
+    }
+
+    #[test]
+    fn a_message_of_the_users_between_starts_the_count_again() {
+        // Written a minute after the third send, at 50 minutes.
+        let wrote = NOW + 51 * MINUTES;
+        let since = |now| Some(if now > wrote { wrote } else { 0 });
+        let (counted, paused) = rounds(12, 25 * MINUTES, since);
+        // At 75 and 100 minutes the last hour's two still count, and later only what came after
+        // the message: 75, 100 and 125 minutes, so 150 pauses.
+        assert_eq!(counted, [1, 2, 3, 3, 3, 3]);
+        assert!(paused.is_some_and(|paused| paused.without_you));
+    }
+
+    #[test]
+    fn a_send_in_the_very_second_the_user_wrote_is_not_counted() {
+        // The first send, once it is older than the hour.
+        let (counted, paused) = rounds(5, 25 * MINUTES, |_| Some(NOW));
+        assert_eq!(counted, [1, 2, 3, 3]);
+        assert!(paused.is_some_and(|paused| paused.without_you));
+    }
+
+    #[test]
+    fn reaching_the_cap_within_the_hour_pauses_as_ever_whether_or_not_a_push_is_asked_for() {
+        for since in [None, Some(0)] {
+            let (counted, paused) = rounds(12, 10 * MINUTES, |_| since);
+            assert_eq!(counted, [1, 2, 3]);
+            let paused = paused.expect("the fourth pauses");
+            assert!(!paused.without_you, "{since:?}");
+            let kept = serde_json::to_string(&paused).expect("writes");
+            assert!(!kept.contains("without_you"), "{kept}");
+        }
+    }
+
+    #[test]
+    fn only_a_pause_that_came_of_sending_without_the_user_waits_for_them() {
+        let paused = |paused_at, without_you| FixState {
+            paused_at,
+            without_you,
+            ..FixState::default()
+        };
+        assert_eq!(paused(Some(NOW), true).waits_for_the_user(), Some(NOW));
+        assert_eq!(paused(Some(NOW), false).waits_for_the_user(), None);
+        assert_eq!(paused(None, false).waits_for_the_user(), None);
+    }
+
+    #[test]
+    fn a_state_kept_before_it_said_why_it_paused_is_read_as_paused_within_the_hour() {
+        let kept = r#"{"number": 142, "head": "a", "failed": ["CI / Test"], "conflicts": false,
+            "heard": "2026-12-11T10:00:00Z", "sent": [1, 2, 3], "paused_at": 4}"#;
+        let state = read(kept).expect("an older state is read");
+        assert_eq!((state.paused_at, state.without_you), (Some(4), false));
     }
 }

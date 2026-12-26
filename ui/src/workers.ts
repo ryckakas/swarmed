@@ -4,6 +4,7 @@
 // which hears every event. Pure, so it can be tested.
 
 import type { BackgroundCount, Descendant, Project, Session, Task } from "./api/types";
+import { standing } from "./deciding";
 import { addedUp } from "./inBackground";
 import { findSession, findSessionHome } from "./tree";
 import { type StatusKind, statusKind, type Words } from "./wording";
@@ -185,7 +186,7 @@ const URGENCY: StatusKind[] = ["waiting", "errored", "working", "unread", "idle"
 export function workersSummary(workers: Workers, words: Words): WorkersSummary {
     const sessions = workers.open.map((line) => line.session);
     const counts = URGENCY.map((kind) => {
-        const doing = sessions.filter((one) => statusKind(one.status, one.unread) === kind);
+        const doing = sessions.filter((one) => statusKind(standing(one), one.unread) === kind);
         const background = addedUp(doing.map((one) => one.background));
         return {
             kind,

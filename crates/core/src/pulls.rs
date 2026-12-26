@@ -31,7 +31,8 @@ pub(crate) const GH_TIMEOUT: Duration = Duration::from_secs(20);
 /// What `gh pr view` and `gh pr list` are asked for: what is shown, and what tells a change.
 pub(crate) const FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,\
                                  statusCheckRollup,headRefName,headRefOid,updatedAt,mergeable,\
-                                 baseRefName,autoMergeRequest,mergeStateStatus,mergedAt";
+                                 baseRefName,autoMergeRequest,mergeStateStatus,mergedAt,\
+                                 isCrossRepository";
 
 /// What `gh pr checks --required` is asked for: what tells its checks from each other.
 const REQUIRED_FIELDS: &str = "name,workflow";
@@ -195,6 +196,8 @@ struct RawPull {
     merge_state_status: String,
     #[serde(default)]
     merged_at: Option<String>,
+    #[serde(default)]
+    is_cross_repository: Option<bool>,
 }
 
 /// A pull request's auto-merge as `gh` prints it. The commit message it would merge with is
@@ -352,6 +355,7 @@ fn reading(raw: RawPull) -> Reading {
         head: raw.head_ref_oid,
         updated_at: raw.updated_at,
         conflicts,
+        from_fork: raw.is_cross_repository,
     }
 }
 
@@ -634,6 +638,18 @@ mod tests {
         assert_eq!(pull.checks[0].workflow.as_deref(), Some("CI"));
         assert_eq!(pull.checks[5].workflow, None);
         assert_eq!(pull.checks[5].url.as_deref(), Some("https://cov.example/1"));
+    }
+
+    #[test]
+    fn whether_a_pull_request_is_from_a_fork_is_read_and_not_known_where_gh_does_not_say() {
+        let from_fork = |printed: &str| parse(printed).expect("parses").from_fork;
+        assert_eq!(from_fork(PRINTED), None);
+        for said in [true, false] {
+            let field = format!("{{\"isCrossRepository\": {said},");
+            assert_eq!(from_fork(&PRINTED.replacen('{', &field, 1)), Some(said));
+        }
+        let asked: Vec<&str> = FIELDS.split(',').collect();
+        assert!(asked.contains(&"isCrossRepository"), "{asked:?}");
     }
 
     /// The checks of [`PRINTED`] read on demand, with `gh pr checks --required` answering

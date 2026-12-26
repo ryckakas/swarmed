@@ -538,13 +538,30 @@ pub enum AgentEvent {
         /// The agent's own summary of the action, if it gave one.
         description: Option<String>,
     },
-    /// The user decided a [`AgentEvent::PermissionRequest`]. Recorded by the core, not produced by
-    /// a backend.
+    /// The user decided a [`AgentEvent::PermissionRequest`], or the architect the session works
+    /// for did in their place (`deciding.rs`). Recorded by the core, not produced by a backend.
     PermissionAnswered {
         /// The request that was decided.
         request_id: String,
         /// Whether it was allowed.
         allowed: bool,
+        /// The architect's session whose agent decided it. Absent where the user did, and from
+        /// what was recorded before architects could.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by_session: Option<i64>,
+    },
+    /// A [`AgentEvent::PermissionRequest`] was put to the architect the session works for, to
+    /// decide in the user's place, or given back to the user by it (`deciding.rs`). Recorded by
+    /// the core. The user can decide it all along: whoever does first counts.
+    RequestPut {
+        /// The request.
+        request_id: String,
+        /// The architect's session.
+        to: i64,
+        /// Why the request waits for the user after all, if it does, as what the architect did:
+        /// "stopped without an answer".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<String>,
     },
     /// The agent no longer needs a decision on a [`AgentEvent::PermissionRequest`].
     PermissionWithdrawn {
@@ -1291,6 +1308,29 @@ pub enum AgentEvent {
         /// The message as received.
         raw: Value,
     },
+}
+
+impl AgentEvent {
+    /// Whether it is a message of the user's own: typed in Swarmed or on claude.ai, or sent as
+    /// they chose to go on after an error. Not one another session left, nor one Swarmed sent by
+    /// itself: at a limit's reset, for a schedule or a watch, or with a pull request's news.
+    ///
+    /// The first message of a session another one's agent started is recorded as if typed, and
+    /// so are those a fork begins with: whoever has to tell those apart looks at the session
+    /// (`pull_fixes/user.rs`).
+    pub(crate) const fn is_the_users(&self) -> bool {
+        matches!(
+            self,
+            Self::UserMessage {
+                at_reset: false,
+                from_session: None,
+                scheduled: None,
+                watched: None,
+                pull_fix: None,
+                ..
+            }
+        )
+    }
 }
 
 /// What a front end can tell a running session.

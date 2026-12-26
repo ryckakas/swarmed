@@ -5667,7 +5667,41 @@ button.diff-author:focus-visible {
     overflow-wrap: anywhere;
 }
 
-/* In the room of a part whose code could not be loaded: what is missing, and Reload. */
+/* What tries once more what did not get through. Both its words keep their room in it: it is as
+   wide while it tries. */
+.try-again {
+    flex: none;
+    display: grid;
+    justify-items: center;
+    align-items: center;
+}
+
+.try-again > * {
+    grid-area: 1 / 1;
+}
+
+.try-again[data-trying="false"] > :last-child,
+.try-again[data-trying="true"] > :not(:last-child) {
+    visibility: hidden;
+}
+
+.try-again[data-trying="true"] > :last-child {
+    animation: trying-again 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes trying-again {
+    from {
+        opacity: 0.45;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .try-again[data-trying="true"] > :last-child {
+        animation: none;
+    }
+}
+
+/* In the room of a part whose code could not be loaded: what is missing, Try again and Reload. */
 .reload-offer {
     display: flex;
     flex-wrap: wrap;
@@ -11620,6 +11654,22 @@ button.context-meter:hover {
     display: flex;
     flex-direction: column;
     height: 100%;
+}
+
+/* Where the phone's screens could not be loaded, what suits the rest to a finger (touch.css) may be
+   just what is missing. */
+.screens-waiting .reload-offer {
+    padding: var(--space-4);
+    font-size: var(--text-md);
+}
+
+.screens-waiting p {
+    flex: 1 0 100%;
+}
+
+.screens-waiting button {
+    min-width: 48px;
+    min-height: 48px;
 }
 
 /* Shown while the projects are read, which is usually too short to notice. */

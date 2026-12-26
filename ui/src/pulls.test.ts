@@ -274,6 +274,10 @@ describe("pullChangeSaid", () => {
         expect(pullChangeSaid(12, { kind: "fixes_paused", per_hour: 1 }, wordsFor("colony"))).toBe(
             "Offering #12's news went to the species unasked once in an hour: paused until resumed on its card",
         );
+        const alone = { kind: "fixes_paused" as const, per_hour: 3, without_you: true };
+        expect(pullChangeSaid(12, alone)).toBe(
+            "Pull request #12's news went to the agent unasked 3 times without a message from you: paused until you write in the task or resume it on its card",
+        );
         expect(pullChangeSaid(12, { kind: "fixes_resumed" })).toBe(
             "Pull request #12's news goes to the agent unasked again",
         );

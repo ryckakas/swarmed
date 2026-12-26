@@ -17,20 +17,52 @@ notice adds its line under Unreleased.
 
 ### Added
 
-- **Screens made for a phone.** A paired browser on a narrow screen now opens on a list of your
-  tasks and their sessions, and shows a conversation over the whole screen: read it as it goes,
-  answer a permission request or a question right above the message box, send, queue and take back
-  messages. Everything is large enough for a thumb, and Back closes what is on top. The whole window
-  is still there, under the three dots, and leads back from the foot of its sidebar. See
+- **Answer your agents from one list on your phone.** The phone screens open on **Waiting**: a card
+  for each session that needs you, where you allow, refuse or answer without opening it, then the
+  sessions that stopped with an error and the replies you have not read. Nothing on it moves by
+  itself, so no button slips under your thumb: what is answered stays where it is, and what is new
+  joins at the end. In a conversation, a line leads straight to the next session that waits. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Screens made for a phone.** A paired browser on a narrow screen now shows a list of your tasks
+  and their sessions in place of the window, and a conversation over the whole screen: read it as it
+  goes, answer a permission request or a question right above the message box, send, queue and take
+  back messages. Everything is large enough for a thumb, and Back closes what is on top. The whole
+  window is still there, under the three dots, and leads back from the foot of its sidebar. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Your phone says when it cannot reach the Mac.** A line at the top tells whether the phone is
+  offline or the Mac has not answered, and since when, with **Try again** beside it; it goes by
+  itself once the Mac answers. Until then nothing that needs the Mac can be pressed, what you write
+  stays, and nothing you pressed before is sent later. If the link breaks just as you allow
+  something or send a message, Swarmed says that it does not know whether the Mac got it, and looks
+  it up as soon as it can: nothing is lost, and nothing is sent twice by itself. See
   [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's
   half-given answer now also stays when you open another session or the link to the Mac drops, and
   so does the edit of a waiting message, for as long as its message still waits. A part that
-  cannot be loaded, such as the terminal, offers **Reload** in its place instead of taking the
-  whole page down. See
+  cannot be loaded, such as the terminal, offers **Try again** and **Reload** in its place instead
+  of taking the whole page down, and loads by itself once the Mac can be reached again. See
   [After Swarmed is updated](docs/configuration.md#after-swarmed-is-updated).
+- **An architect decides for you, so you can talk to it alone.** What the sessions that work for
+  an architect would ask you now goes to the architect: a planner's plan to approve, a step to
+  allow such as a commit or a push, a question to answer. It also merges their pull requests once
+  the checks are green. You can still answer first, each decision is noted in the conversation it
+  was made for, and a request comes back to you, with a notification, if the architect stops
+  without answering it or no longer decides it. This is on: turn off **Architects decide for you**
+  in Settings, Sessions to be asked everything yourself, as before. See
+  [An architect decides for you](docs/coding-agents.md#an-architect-decides-for-you).
+- **Agents can push what they fix on a pull request, if you want them to.** Until now, the message
+  about failed checks or a conflict always ended by telling the agent not to push. Turn on **Push
+  the fixes** in Settings, under Pull requests, and it asks the agent to commit the fix and push it
+  to the pull request's branch instead, both in what **Send to this session** writes and in what
+  Swarmed sends by itself. It is off by default. With it on, a fix is on GitHub before you have
+  read it, and the checks run again, which costs time and may send the next failure. With **Send
+  failures and reviews** on too, the two go round without you, until as many failures as you allow
+  in an hour were sent in a row without a message from you: then sending pauses and says so, until
+  you write in the task or press **Resume**. Whether an agent may push without asking you stays
+  with its session's mode, and on a pull request from a fork it is still told not to push. See
+  [Pull requests](docs/configuration.md#pull-requests).
 
 ### Changed
 
@@ -45,9 +77,17 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **One failed read of your projects no longer takes the open conversation off the screen.** In the
+  app as in a paired browser, an error stood in its place until they could be read again. It is now
+  a line above what you have open, which stays.
 - **A task's Android emulator no longer moves to another port although its own was free.** It
   could happen when Swarmed started another program at the moment it looked at the port. The
   emulator then came up under another serial than the one it had.
+- **An answer to an old permission request no longer reaches a newer one.** An agent may
+  number its requests from the start again each time it is started. A window or a phone that still
+  showed a request from before could then allow whatever had that number now, a plan included,
+  without anyone having seen it. Swarmed now gives each of these requests an id of its own, and an
+  answer to one that is long settled does nothing.
 
 ## [0.4.40] - 2026-12-25
 

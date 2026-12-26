@@ -1,6 +1,7 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import type { Action, Changes, MarkColour, OutsideSession, Task } from "./api/types";
+import { AnswerLost } from "./api/client";
+import type { Action, Changes, MarkColour, OutsideSession, SiteChoice, Task } from "./api/types";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
 import type { RowInHand } from "./hotkeysNow";
 import {
@@ -82,28 +83,59 @@ export async function sendOrQueue(
 /**
  * An answer to a request a session waits on: allowed, denied with the refusal its agent is told,
  * the agent's questions answered each by its text, or a command's questions answered, `null`
- * putting them aside.
+ * putting them aside. Or one that starts no work to follow: a site opened in the task's browser or
+ * refused, a proposed change of configuration accepted or declined, and the value of a secret
+ * asked for.
  */
 export type RequestAnswer =
     | { kind: "allow" }
     | { kind: "deny"; refusal: string }
     | { kind: "answers"; answers: Record<string, string> }
-    | { kind: "command"; answers: Record<string, string> | null };
+    | { kind: "command"; answers: Record<string, string> | null }
+    | { kind: "site"; choice: SiteChoice }
+    | { kind: "proposal"; accepted: boolean }
+    | { kind: "secret"; value: string };
+
+/** The answers after which the transcript stays where it is. */
+const NOTHING_TO_FOLLOW: ReadonlySet<RequestAnswer["kind"]> = new Set([
+    "site",
+    "proposal",
+    "secret",
+]);
 
 /**
  * Answers request `requestId` of session `id`, and first asks its transcript for the latest
  * message. An answer starts what the user then watches, as a message sent does: approving a
  * plan starts the work, so the transcript goes to the bottom and follows it, wherever the user
  * had scrolled to read the request. Asked at the press, before the call, so what the agent does
- * next arrives in a view that follows. Every way to answer a request a session's agent waits on
- * (a tool's or a plan's permission, the agent's or a command's questions) goes through here, so
- * a new one gets the ask too (`actions.test.ts` holds the rest of the UI to it). A proposed
- * change of configuration (`ConfigProposal.tsx`) is not one: the agent's call returned as it
- * proposed, so accepting starts no work to follow. Rejects as the call does: each caller keeps
- * its own handling.
+ * next arrives in a view that follows. Not for a proposed change of configuration, whose call
+ * returned as the agent proposed it, nor for a site, which only a page of the browser waits on.
+ *
+ * Every way to answer a request goes through here (`actions.test.ts` holds the rest of the UI to
+ * it), so that each asks for the latest, and each that the Mac did not say whether it got is noted
+ * (`State.answerLost`): pressed again on what was read before, it would answer twice. Rejects as
+ * the call does: each caller keeps its own handling.
  */
-export function answerRequest(id: number, requestId: string, answer: RequestAnswer): Promise<void> {
-    useStore.getState().askLatest(scrollKey(id));
+export async function answerRequest(
+    id: number,
+    requestId: string,
+    answer: RequestAnswer,
+): Promise<void> {
+    const { askLatest, answerLost } = useStore.getState();
+    if (!NOTHING_TO_FOLLOW.has(answer.kind)) {
+        askLatest(scrollKey(id));
+    }
+    try {
+        await answered(id, requestId, answer);
+    } catch (error) {
+        if (error instanceof AnswerLost) {
+            answerLost(api, id, requestId);
+        }
+        throw error;
+    }
+}
+
+function answered(id: number, requestId: string, answer: RequestAnswer): Promise<void> {
     switch (answer.kind) {
         case "allow":
             return api.sessionAllow(id, requestId);
@@ -113,6 +145,12 @@ export function answerRequest(id: number, requestId: string, answer: RequestAnsw
             return api.sessionAnswer(id, requestId, answer.answers);
         case "command":
             return api.sessionCommandAnswer(id, requestId, answer.answers);
+        case "site":
+            return api.browserSiteAnswer(id, requestId, answer.choice);
+        case "proposal":
+            return api.configAnswer(requestId, answer.accepted);
+        case "secret":
+            return api.configAnswerSecret(requestId, answer.value);
     }
 }
 

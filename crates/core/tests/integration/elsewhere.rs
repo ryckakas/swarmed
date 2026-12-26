@@ -647,7 +647,7 @@ async fn a_history_read_says_how_far_it_went_by_the_ids_events_are_published_wit
     )
     .expect("sends");
     let mut published = published_turn(&mut bus, session.id).await;
-    let history = here.session_history(session.id).expect("reads");
+    let history = here.session_history(session.id, false).expect("reads");
     published.extend(
         heard(&mut bus)
             .into_iter()
@@ -708,8 +708,46 @@ async fn a_history_read_says_how_far_it_went_by_the_ids_events_are_published_wit
         .map(|event| event.event_id.expect("stored"))
         .collect();
     assert!(passed.iter().all(|id| *id > history.upto), "{passed:?}");
-    let read = here.session_history(other.id).expect("reads");
+    let read = here.session_history(other.id, false).expect("reads");
     assert_eq!(passed.last(), Some(&read.upto));
+}
+
+/// The next request for permission published.
+async fn request_published(bus: &mut Receiver<SessionEvent>) -> SessionEvent {
+    loop {
+        let event = next(bus).await;
+        if matches!(event.event, AgentEvent::PermissionRequest { .. }) {
+            return event;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_read_of_what_waits_passes_on_what_another_core_stored_before_it() {
+    let fx = fixture();
+    let (here, there) = two_cores(&fx).await;
+    let session = new_session(&here);
+    here.notice_others().expect("looks");
+    let mut bus = here.subscribe();
+    let mut theirs = there.subscribe();
+    there
+        .session_message(
+            session.id,
+            "run: ls",
+            &Attached::default(),
+            Auth::Subscription,
+        )
+        .expect("sends");
+    let asked = request_published(&mut theirs).await;
+
+    let waiting = here.session_waiting(session.id).expect("reads");
+    assert_eq!(waiting.events, [asked.event]);
+    assert!(Some(waiting.upto) >= asked.event_id, "{waiting:?}");
+    // What the read covered was published by the time it answered, so nothing up to there is
+    // still to come.
+    let passed: Vec<Option<i64>> = heard(&mut bus).iter().map(|event| event.event_id).collect();
+    assert!(passed.contains(&asked.event_id), "{passed:?}");
+    assert_eq!(passed.iter().flatten().max(), Some(&waiting.upto));
 }
 
 #[tokio::test]
