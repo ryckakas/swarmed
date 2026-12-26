@@ -62,7 +62,8 @@ all there is, at any width.
 - **A tab is an entry in `TABS`** (`phone/tabs.tsx`): the first is home, and the bar is there with a
   single one, so that nothing moves as others join. Its id is kept over a load of the page and never
   changes; a page that finds none of that name opens home. One with something that needs the user
-  counts it with `needYou`, a number laid over its icon.
+  counts it with `needYou`, a number laid over its icon; one that starts something which goes on
+  under another tab says `starts`.
 - **Nothing on the Waiting tab moves by itself** (`phone/waiting.ts`), so that no button comes under
   a finger on its way to another. An entry keeps its place and its height (`roomsFor`) whatever
   becomes of its session or of what is read of it, and what begins to wait joins at the end. What
@@ -74,6 +75,28 @@ all there is, at any width.
   that the sessions are as they were when the phone was put away, and nothing on it can be pressed.
   Not as a link lost while someone looks at the list is up again: what they read stays where it is,
   and what happened meanwhile joins under "New".
+- **What was awaited opens only where the user still is.** Reopening, bringing back and starting
+  take a while. Then a conversation opens by itself only if nothing else is on screen by now
+  (`phone/searchGoing.ts`, `useInFront` in `phone/startNew.ts`); else nothing comes up, and New
+  says that it started. What is under way is noted in the store before anything is awaited, so that
+  the second of two taps in one frame finds it.
+- **New keeps its words and choices by place** (`phoneNew.ts`): a repository's box is the window's
+  own New task (`newTaskDrafts`), so that what is typed in one is there in the other. The words
+  come first there and the place second, so both go along to another place, but for what is of one
+  repository. How a task is named and started is `components/startTask.ts`'s, for both.
+- **New says all that is chosen while its settings are closed** (`phone/newSettings.ts`), with what
+  a role brings where something is left open. A new setting is one more `Setting` there, so that
+  the line and the sheet both have it.
+- **A start whose link was lost since the press is not sent**, up again or not, and one whose answer
+  was lost is looked for in the tree (`lostStarts.ts`): it is started again only by hand, as it may
+  still come.
+- **What a search found stays until the names for newer words are there** (`searchedAfter` in
+  `searching.ts`), then all of it changes in one step. What was said joins under the names, never
+  over them, and every row has one height. A search that failed or waits for the link says so, and
+  never reads as nothing found (`searchStanding`).
+- **What a result does is worked out from the tree as it is now**, not from the answer, as the
+  results outlive what is done with them. A tap that comes to do something else counts as a move
+  for `SafePresses` (`movedParts`), and asking for the same again does not.
 - **A card's body is the conversation's `Dock`**, given only what is answered on a card
   (`cardShows`); what a card does not have, it names. A new kind of request is put on one side or
   the other there. Where a card's events come from is `useAsked`'s alone: they are the few that
@@ -202,6 +225,9 @@ all there is, at any width.
 
 ## State
 
+- **What is asked for as someone types goes through `useAnswerFor`** (`components/useAnswerFor.ts`):
+  it waits for a pause and drops an answer to older words. A failure is `null` there, for the part
+  that shows it to tell from nothing found.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.

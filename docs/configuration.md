@@ -1812,6 +1812,7 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
+- finding a repository, a task or a session by name, and a session by what was said in it;
 - reading what a task changed, in the Changes tab of its panel or, on a phone, beside its
   conversation: the whole task's changes or [one turn's](#what-a-turn-changed), a group's task's by
   repository, each file with its diff.
@@ -1861,9 +1862,34 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   tasks, and each task's sessions under the one they work for, with the snoozed ones, the closed
   ones and the finished tasks folded under them. Under a session's name it says in words what it
   does, waits for or left running. Press a name to fold what is under it, or a session to open it.
-- **To tidy a session**, press it long, in **Tasks** or on its card in **Waiting**, or press the
-  three dots at the top of its conversation. A sheet comes up from the bottom:
-  - **Pin**, **Snooze** and **Rename**, as in the window.
+  The plus at the end of an open task's row leads to **New**, for another session in it.
+- **New** starts a task, a chat or a session. Write what it is to do, choose where, and press the
+  button at the foot, which says what it starts.
+  - **Where** is no repository, for a chat, or a repository or a group, for a task. For a session in
+    a task that is there, come by the plus on its row in **Tasks**; the cross beside its name leads
+    out of it again. Which agent it runs on has a row of its own once you have more than one.
+  - **The line over the button** says all that is chosen besides, and what a role brings where you
+    left something open. Press it to choose the model, the effort, the permissions and the role,
+    and for a task in a repository its branch, environment and account.
+  - **What you typed stays** while you look at another tab, and goes along when you choose another
+    place. The list of places marks those that hold words.
+  - **You need not wait for it.** The conversation opens by itself only while New still shows that
+    place. Otherwise a small mark moves on the tab until it is there, and New then says what
+    started, with **Open** beside it.
+  - **In the full window alone** are fast mode, several agents at once, Send later, saved prompts,
+    and the lists that `/`, `@` and `#` bring up.
+- **Search** finds repositories, tasks and sessions by name, as ⌘K does in the window: by a title, a
+  branch, or the number of a pull request or an issue. Under those it lists the sessions in which
+  your words were said, just as you typed them, the latest first. Closed sessions are among both.
+  - **Press a result** to open it. A closed session says so, and is reopened first. A repository, or
+    a task with no session open, leads to **New** for it; a task that was put away is brought back
+    first.
+  - **What was found stays** while a conversation is open over it and while you look at another tab.
+    As you type on, the results change in one step, once the new ones are there.
+- **To tidy a session**, press it long, in **Tasks**, in **Search** or on its card in **Waiting**,
+  or press the three dots at the top of its conversation. A sheet comes up from the bottom:
+  - **Pin**, **Snooze** and **Rename**, as in the window. A name half typed is dropped as you close
+    the sheet; one that could not be saved is there again as you open it.
   - **Close session**, which always asks first and says what it stops. **Delete** is not there: that
     is [done on the Mac](#what-stays-on-the-mac).
   - **Put this task away**, which always asks first too, or **Bring this task back** once it is
@@ -1899,7 +1925,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
     leads there.
 - **Back**, the browser's or the phone's own, closes what is on top: a sheet or a dialog, then the
   comment you are writing, the file it is in, and the conversation, whichever others you went on to
-  from it. From the list it leaves the page.
+  from it. Going from one tab to another is not a step it takes back: from any tab it leaves the
+  page.
 
 **When the Mac cannot be reached**, a line at the top says so and why: "The phone is offline.", or
 "No answer from the Mac since 14:02.", as when the Mac sleeps, Swarmed is closed there or Tailscale
@@ -1908,9 +1935,9 @@ that goes silent while you read is noticed within a minute. Swarmed then tries b
 Mac answers, and **Try again** beside the line tries at once.
 
 - **What you have on screen stays**, and so does what you write: you can go on typing, in the
-  message box, in an answer of your own and in a comment on a line. What needs the Mac cannot be
-  pressed meanwhile: Allow and the other answers, Send, Stop, the queue's buttons. Nothing you
-  pressed before is sent later.
+  message box, in New, in an answer of your own and in a comment on a line. What needs the Mac
+  cannot be pressed meanwhile: Allow and the other answers, Send, Stop, the queue's buttons, the
+  button that starts something. Nothing you pressed before is sent later.
 - **Once the Mac answers**, what happened meanwhile is read first, then the buttons are back. The
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.
@@ -1919,6 +1946,12 @@ Mac answers, and **Try again** beside the line tries at once.
   the session was read again: then it is gone, or can be pressed once more. A message comes back
   into the box with the same note. If the Mac turns out to have it, it leaves the box again. A Mac
   that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
+- **So can the answer to a start.** New then says "The Mac did not say whether it started this.",
+  and looks once the Mac answers: "The Mac started it.", with **Open**, or "It is not in Tasks so
+  far, and may still come.", with **Start it again**. If the link goes while the Mac still thinks of
+  a name for the task, nothing is started, and your words stay.
+- **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
+  stays; a closed session among it can be reopened once the Mac is back.
 
 What the phone screens do not have yet is in the full window, at any width: **Open the full
 window**, under the three dots at the top of a list, shows it, and **Phone screens**, at the foot of
@@ -1958,13 +1991,13 @@ in any session, it waits and says where: "Swarmed was updated. This page loads a
 once what you typed in “Fix the login” and “Tidy the docs” is sent or cleared. Reloading now loses
 it." It names two sessions, tasks or repositories at most, and counts the others. What is not sent
 is a message, an answer half given, a waiting message you opened and changed, a comment on a line,
-if only its first letter, a task not started yet, and the like. The edit of a waiting message stays
-while its message still waits: once the message is sent, the edit goes. **Reload** beside the line
-loads the page at once, and loses what is not sent. The page never loads itself while the Mac cannot
-be reached: it waits until it can. A part of the window that could not be loaded, such as the
-terminal once its file is gone from the updated Mac, says so in its place and offers **Reload** too.
-Where only the link was lost, **Try again** beside it is enough, and the part also tries once by
-itself as soon as the Mac can be reached.
+if only its first letter, a task not started yet, a session's new title, and the like. The edit of
+a waiting message stays while its message still waits: once the message is sent, the edit goes.
+**Reload** beside the line loads the page at once, and loses what is not sent. The page never loads
+itself while the Mac cannot be reached: it waits until it can. A part of the window that could not
+be loaded, such as the terminal once its file is gone from the updated Mac, says so in its place
+and offers **Reload** too. Where only the link was lost, **Try again** beside it is enough, and the
+part also tries once by itself as soon as the Mac can be reached.
 
 To open the same sessions again, the page keeps their ids, and nothing else of them, in the tab's
 own storage while it loads, and with them which tab of the [phone screens](#on-a-phone) was open.

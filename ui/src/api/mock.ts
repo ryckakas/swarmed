@@ -583,6 +583,9 @@ import type {
 //   `412`, `shop-142` by its issue's `#142` or `you/shop-150`, the branch its worktree went on,
 //   `rule-engine` by `you/rule-engine-spike`, a branch it was on that is gone since
 //   (`SAMPLE_BRANCHES`), and "Draft the release notes", closed, after the open ones.
+// - Finding what was said (`mockSearch.ts`, ⌘⇧F and the phone screens' Search), by the core's rules
+//   too: `found the cause` in what an agent said, and `follows the system` in a task that was put
+//   away. A session with nothing said in it is found by its title, as by a first message.
 // - Voice input (`mockDictation.ts`), with no microphone: the microphone beside Attach files in
 //   a session's box or New task's, or ⌘⇧M held there, listens after a moment and hears `SAID`
 //   a word at a time (`PACE`), at the caret, ending in "then send", which stays text; then it
@@ -635,7 +638,8 @@ import type {
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
 //   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
 //   seconds, once its turn ended; after `lose answer` the next thing pressed reaches the Mac, its
-//   answer does not come, and the link is lost with it; after `lose press` it never gets there.
+//   answer does not come, and the link is lost with it; after `lose press` it never gets there. For
+//   a new task that is its start, not the naming before it.
 // - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
 //   screen as small as a phone's; look at them at 412 px. They open on Waiting: storefront's
 //   "Fix the redirect loop after login" waits with a permission request, on its card and in its
@@ -647,9 +651,11 @@ import type {
 //   runs" is idle with work in the background, bonsai-lint has sessions that work for each other, a
 //   failed one and a snoozed one, storefront a finished task, and fsum none. In any conversation
 //   there `stream` writes its answer as it goes, `run: <command>` asks permission, `ask` puts
-//   questions, and what is sent while `slow` works waits in the queue. The three dots lead to the
-//   full window, whose sidebar's foot leads back; the browser keeps the choice
-//   (`swarmed.full-window` in its storage).
+//   questions, and what is sent while `slow` works waits in the queue. New starts what New task
+//   does; the plus on `invoice-export`'s row leads there for a session in it. On Search, `release
+//   notes` finds a closed session both ways, `shop-142` a task with none open and `dark-mode` one
+//   that was put away. The three dots lead to the full window, whose sidebar's foot leads back; the
+//   browser keeps the choice (`swarmed.full-window` in its storage).
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;

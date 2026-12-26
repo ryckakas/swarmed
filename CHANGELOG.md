@@ -17,6 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Start work from your phone's own screens.** The new tab **New** starts a task in a repository or
+  a group, a chat, or another session in a task: write what it is to do and press one button. All
+  that is chosen besides, such as the model, the permissions, the role and the branch, stands on one
+  line above it, and is changed there. You can go on to something else while it starts, and what you
+  typed is kept. If the link to the Mac drops, New says whether the Mac started it. See
+  [On a phone](docs/configuration.md#on-a-phone).
+- **Search from your phone's own screens.** The new tab **Search** finds repositories, tasks and
+  sessions by name, and under those the sessions in which your words were said, closed ones too.
+  Press a result to open it, and go back to find the others where they were. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **Read what an agent changed on your phone's own screens, and comment on it.** Beside a
   conversation, **Changes** now lists the files the whole task or one turn changed. Press a file to
   read its diff over the whole screen, and a line to comment on it; your comments, in one file or
@@ -125,6 +135,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **A session's new title is no longer lost half typed.** Going to another session by a shortcut
+  while you typed it dropped it, and so did an error as it was saved. It is now there again as you
+  come back to the session, to be saved or, with Esc, dropped.
 - **⌘↩ and ⌘⌫ in a comment on a line no longer answer the agent.** While it waited for your
   permission, ⌘↩ in the box of a comment allowed what it asked, and ⌘⌫ refused it, instead of
   closing the box and deleting what you typed. They now stay with the box, in the Changes tab and in
