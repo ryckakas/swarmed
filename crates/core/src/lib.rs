@@ -62,6 +62,7 @@ mod highlights;
 pub mod hooks;
 mod inbox;
 mod issues;
+mod keep_awake;
 mod layouts;
 mod leftovers;
 mod lenient;
@@ -396,6 +397,8 @@ pub struct Core {
     /// Whether the remote access server listens, and why it could not, as it last said
     /// (`remote_access.rs`).
     remote_server: remote_access::RemoteServer,
+    /// What keeps this Mac awake for the phone app, while anything does (`keep_awake.rs`).
+    keep_awake: keep_awake::KeepAwake,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
     phone_pairing_times: PhonePairingTimes,
     /// The pairing of a phone app that a window has open (`phone_settings.rs`).
@@ -466,6 +469,7 @@ impl Core {
             dictation: dictation::Dictation::default(),
             trackers,
             remote_server: remote_access::RemoteServer::default(),
+            keep_awake: keep_awake::KeepAwake::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),
             phone_pairing_starts: std::sync::atomic::AtomicU64::new(0),

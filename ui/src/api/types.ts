@@ -2103,6 +2103,12 @@ export interface Settings {
      * off, as it is by default. Agents cannot change it, not even by proposing it.
      */
     remote_phone?: boolean;
+    /**
+     * Whether a Mac on its power adapter is kept from going to sleep by itself while a phone is
+     * paired, with remote access and the phone app on. Left out while it is off, as it is by
+     * default. Agents cannot change it, not even by proposing it.
+     */
+    remote_keep_awake?: boolean;
 }
 
 /**

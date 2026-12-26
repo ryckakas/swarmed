@@ -316,6 +316,11 @@ function remoteEntries(phoneApp: boolean): SettingEntry[] {
         { tab: "remote", label: PHONE_LABELS.app, hint: "relay, iroh, any network, turn on, off" },
         { tab: "remote", label: PHONE_LABELS.reach, hint: "relay, connection, offline, phone app" },
         { tab: "remote", label: PHONE_LABELS.pair, hint: "code, QR code, number" },
+        {
+            tab: "remote",
+            label: PHONE_LABELS.awake,
+            hint: "sleep, caffeinate, power adapter, battery, lid closed, energy",
+        },
     ];
     return phoneApp ? [...entries, ...phones] : entries;
 }

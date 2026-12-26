@@ -91,7 +91,8 @@
 //!   browser on another device can reach Swarmed (`remote_access`), the port it listens on
 //!   (`remote_port`), whether it reaches terminals, Claude Code's screens, the task's browser
 //!   and its emulator too (`remote_shell`), whether the phone app can reach it
-//!   (`remote_phone`), and the devices paired with it (`pairing.rs`, `phone_app.rs`,
+//!   (`remote_phone`), whether the Mac is kept awake for that (`remote_keep_awake`,
+//!   `keep_awake.rs`), and the devices paired with it (`pairing.rs`, `phone_app.rs`,
 //!   `remote_access.rs`). They widen what can reach the machine, and a paired device reads
 //!   every conversation and answers permission requests, and with `remote_shell` types into a
 //!   shell: an agent that read something hostile would ask for exactly that. The
@@ -1046,7 +1047,9 @@ impl Core {
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             "remote" | "remote_access" | "remote_port" | "remote_shell" | "remote_phone"
-            | "pairing" | "paired_devices" => Err(refused(REMOTE_OUT_OF_REACH)),
+            | "remote_keep_awake" | "pairing" | "paired_devices" => {
+                Err(refused(REMOTE_OUT_OF_REACH))
+            }
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, hooks, schedule, watch, secret, issues, notifications, \

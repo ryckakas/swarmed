@@ -1,7 +1,10 @@
 //! The two ways in do not wait for each other or end each other: browsers over HTTP, phones over
-//! iroh, both from `follow_remote`.
+//! iroh, both from `follow_remote`. Beside them it keeps the Mac awake for the phone app, here with
+//! a stand-in, since no test may keep the machine it runs on awake.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -157,4 +160,75 @@ async fn turning_shells_on_and_off_ends_a_browsers_events_and_never_a_phones() {
         heard(&mut events, happened).await;
     }
     assert_eq!(link.has_ended(), None);
+}
+
+/// Gives `host` a stand-in for the program that keeps a Mac awake, which lives only as long as the
+/// process named after `-w`: where it is. Put there by a child process, since one this process held
+/// open would be "Text file busy" to a test starting it on Linux.
+fn awake_by_a_stand_in(host: &mut World) -> PathBuf {
+    let program = host.paths.data_dir.join("stand-in");
+    let source = program.with_extension("source");
+    let script = "#!/bin/sh\nwhile kill -0 \"$3\" 2>/dev/null; do sleep 0.2; done\n";
+    std::fs::write(&source, script).expect("writes");
+    let installed = Command::new("install")
+        .args(["-m", "755"])
+        .args([&source, &program])
+        .status();
+    assert!(installed.expect("installs").success());
+    let core = Arc::get_mut(&mut host.core).expect("nobody else has it yet");
+    core.set_keep_awake_program(program.clone());
+    program
+}
+
+/// Waits until as many of `program` run as `wanted` says.
+async fn until_run(program: &std::path::Path, wanted: usize) {
+    let own = program.to_str().expect("a path in UTF-8");
+    until("the stand-in to run or to end", || {
+        let listed = Command::new("ps")
+            .args(["-A", "-ww", "-o", "args="])
+            .output();
+        let listed = String::from_utf8_lossy(&listed.expect("ps runs").stdout).into_owned();
+        let running = listed.lines().filter(|line| line.contains(own)).count();
+        (running == wanted).then_some(())
+    })
+    .await;
+}
+
+fn set_awake(host: &World, awake: bool) {
+    let mut settings = host.core.settings().expect("reads");
+    settings.remote_keep_awake = awake;
+    host.core.set_settings(&settings).expect("saves");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mac_is_kept_awake_until_the_setting_is_turned_off_or_the_last_phone_revoked() {
+    let mut host = world();
+    let program = awake_by_a_stand_in(&mut host);
+    let phone = host.pair(&PhoneKey::generate());
+    let relay = relay().await;
+    let _both = both(&host, ways(&relay.map));
+    set_awake(&host, true);
+    until_run(&program, 1).await;
+    set_awake(&host, false);
+    until_run(&program, 0).await;
+    set_awake(&host, true);
+    until_run(&program, 1).await;
+    host.core.pairing_revoke(phone).expect("revokes");
+    until_run(&program, 0).await;
+}
+
+/// As after a panic in one of them, while the core lives on.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_setting_still_lets_the_mac_sleep_once_the_ways_in_have_ended() {
+    let mut host = world();
+    let program = awake_by_a_stand_in(&mut host);
+    host.pair(&PhoneKey::generate());
+    let relay = relay().await;
+    let both = both(&host, ways(&relay.map));
+    set_awake(&host, true);
+    until_run(&program, 1).await;
+
+    drop(both);
+    set_awake(&host, false);
+    until_run(&program, 0).await;
 }

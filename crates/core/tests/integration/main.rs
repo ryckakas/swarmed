@@ -47,6 +47,7 @@ mod guides;
 mod helpers;
 mod inbox;
 mod issues;
+mod keep_awake;
 mod links;
 mod memories;
 mod mentions;
