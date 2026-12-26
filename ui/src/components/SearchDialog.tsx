@@ -1,36 +1,11 @@
-import { type KeyboardEvent, useEffect, useState } from "react";
+import type { KeyboardEvent } from "react";
 import { api } from "../api";
 import type { SearchHit } from "../api/types";
 import { placeName } from "../chats";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
-
-/** How long typing has to pause before the search is run, in milliseconds. */
-const PAUSE_MS = 180;
-
-/** What was found for the words typed so far; `null` while nothing has been asked. */
-function useSearch(query: string): SearchHit[] | null {
-    const [hits, setHits] = useState<SearchHit[] | null>(null);
-    useEffect(() => {
-        if (query.trim() === "") {
-            setHits(null);
-            return;
-        }
-        let current = true;
-        const timer = setTimeout(() => {
-            api.sessionsSearch(query).then(
-                (found) => current && setHits(found),
-                () => current && setHits([]),
-            );
-        }, PAUSE_MS);
-        return () => {
-            current = false;
-            clearTimeout(timer);
-        };
-    }, [query]);
-    return hits;
-}
+import { useAnswerFor } from "./useAnswerFor";
 
 /** Down from the box goes into the results, and up and down move between them. */
 function moveFocus(event: KeyboardEvent<HTMLElement>) {
@@ -63,7 +38,6 @@ export function SearchDialog() {
     // search with words of its own (`showSearch`).
     const query = useStore((state) => state.searchWords);
     const setQuery = useStore((state) => state.setSearchWords);
-    const hits = useSearch(open ? query : "");
 
     if (!open) {
         return null;
@@ -93,28 +67,43 @@ export function SearchDialog() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
             />
-            {hits?.length === 0 && <p>Nobody said that.</p>}
-            {hits?.map((hit) => (
-                <button
-                    key={hit.session_id}
-                    type="button"
-                    className="search-hit"
-                    onClick={() => go(hit)}
-                >
-                    <span className="search-hit-head">
-                        <span className="inbox-title">{hit.title || words.untitled}</span>
-                        <span className="inbox-place">
-                            {placeName(hit.project, words)} / {hit.task}
-                            {hit.closed && ", closed"}
-                            {hit.matches > 1 && `, ${hit.matches} places`}
-                        </span>
-                    </span>
-                    <span className="search-snippet">
-                        {hit.by_user ? "You: " : ""}
-                        {hit.snippet}
-                    </span>
-                </button>
-            ))}
+            {query.trim() !== "" && <Hits query={query} onGo={go} />}
         </Dialog>
     );
+}
+
+const askSaid = (query: string) => api.sessionsSearch(query);
+
+interface HitsProps {
+    query: string;
+    onGo(hit: SearchHit): void;
+}
+
+/** What was found for the words typed so far. It goes with them: words typed anew start empty. */
+function Hits({ query, onGo }: HitsProps) {
+    const words = useWords();
+    const answer = useAnswerFor(query, askSaid);
+    if (answer === null) {
+        return null;
+    }
+    const hits = answer.found ?? [];
+    if (hits.length === 0) {
+        return <p>Nobody said that.</p>;
+    }
+    return hits.map((hit) => (
+        <button key={hit.session_id} type="button" className="search-hit" onClick={() => onGo(hit)}>
+            <span className="search-hit-head">
+                <span className="inbox-title">{hit.title || words.untitled}</span>
+                <span className="inbox-place">
+                    {placeName(hit.project, words)} / {hit.task}
+                    {hit.closed && ", closed"}
+                    {hit.matches > 1 && `, ${hit.matches} places`}
+                </span>
+            </span>
+            <span className="search-snippet">
+                {hit.by_user ? "You: " : ""}
+                {hit.snippet}
+            </span>
+        </button>
+    ));
 }

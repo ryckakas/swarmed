@@ -45,9 +45,7 @@ import { onMacOnly } from "./OnTheMac";
 import { Pill } from "./Pill";
 import { goToSetting } from "./SettingsMenu";
 import { Skeleton } from "./Skeleton";
-
-/** How long typing has to pause before the core is asked, in milliseconds, as the search waits. */
-const PAUSE_MS = 180;
+import { useAnswerFor } from "./useAnswerFor";
 
 /** No actions: one list, for a palette with no session open. */
 const NO_ACTIONS: Action[] = [];
@@ -93,27 +91,11 @@ function opening(): Opened {
  * which `palette.ts` lists only while it is for the words typed; `null` before the first.
  */
 function useFind(text: string): FoundAnswer | null {
-    const [found, setFound] = useState<FoundAnswer | null>(null);
-    const asked = askedWords(text);
-    useEffect(() => {
-        if (asked === "") {
-            return;
-        }
-        // An answer for words the box no longer holds is dropped.
-        let current = true;
-        const timer = setTimeout(() => {
-            api.find(asked).then(
-                (hits) => current && setFound({ words: asked, hits }),
-                () => current && setFound({ words: asked, hits: [] }),
-            );
-        }, PAUSE_MS);
-        return () => {
-            current = false;
-            clearTimeout(timer);
-        };
-    }, [asked]);
-    return found;
+    const answer = useAnswerFor(askedWords(text), askFind);
+    return answer && { words: answer.words, hits: answer.found ?? [] };
 }
+
+const askFind = (words: string) => api.find(words);
 
 /**
  * The actions offered in repository `project`, from the store, where the action bar keeps
