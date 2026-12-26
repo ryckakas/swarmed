@@ -61,9 +61,10 @@ import { useAccounts } from "./AccountPicker";
 import { Dialog } from "./Dialog";
 import { FileChips } from "./FileChips";
 import { ModePicker } from "./ModePicker";
-import { AgentPickers, setupFor } from "./NewTask";
+import { AgentPickers } from "./NewTask";
 import { CLAUDE, SUPERVISION_LABELS, useAgents, useRoles } from "./options";
 import { Picker } from "./Picker";
+import { setupFor } from "./useNewTask";
 
 /** The form's id, so that Save, below what scrolls, can submit it. */
 const FORM_ID = "schedule-form";

@@ -17,8 +17,9 @@ import type {
 } from "../api/types";
 import { CLAUDE } from "../claude";
 import { knownAgent } from "../providerIcons";
-import { useStore } from "../store";
+import { reportUnasked, useStore } from "../store";
 import { usageShownOf } from "../usageShown";
+import { useLinkBack } from "../useLinkBack";
 
 // The choices a session is started with, and how they are named in the UI.
 
@@ -124,10 +125,11 @@ export function useAgents(): AgentInfo[] {
     const [agents, setAgents] = useState<AgentInfo[]>([]);
     // Read again when an agent is set up or its models are changed in the settings.
     const version = useStore((state) => state.agentsVersion);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: version exists to trigger a re-read
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
-        api.agents().then(setAgents).catch(useStore.getState().report);
-    }, [version]);
+        api.agents().then(setAgents).catch(reportUnasked);
+    }, [version, linkBack]);
     return agents;
 }
 
@@ -137,14 +139,16 @@ let rolesRead: Promise<RoleInfo[]> | null = null;
 /** The roles a session can have, in the order they are offered; none until they are read. */
 export function useRoles(): RoleInfo[] {
     const [roles, setRoles] = useState<RoleInfo[]>([]);
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: linkBack exists to trigger a re-read of what failed
     useEffect(() => {
         rolesRead ??= api.roles();
         rolesRead.then(setRoles).catch((error: unknown) => {
             // Asked again next time, rather than failing for good.
             rolesRead = null;
-            useStore.getState().report(error);
+            reportUnasked(error);
         });
-    }, []);
+    }, [linkBack]);
     return roles;
 }
 

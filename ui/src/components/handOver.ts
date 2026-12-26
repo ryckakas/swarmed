@@ -1,0 +1,118 @@
+import { sendOrQueue } from "../actions";
+import { api } from "../api";
+import { AnswerLost, NotSent } from "../api/client";
+import type { SlashCommand } from "../api/types";
+import { noteCommandSent } from "../commandSent";
+import { elementsIn } from "../elements";
+import { githubOf } from "../githubMentions";
+import { messageLost, type Sending, sendingOf } from "../lostMessages";
+import { type AppContext, withAppContexts } from "../mcpApps";
+import { mentionedIn } from "../mentions";
+import { expandTokens, forgetTokens } from "../pastes";
+import type { PlanRevision } from "../pending";
+import { scrollKey } from "../scrollSpot";
+import { type Draft, filesWith, NO_DRAFT } from "../sending";
+import { goesAtOnce } from "../slash";
+import { useStore } from "../store";
+import { bringBack } from "../takeBack";
+
+// How what stands in a session's message box is handed over, and how it comes back where that
+// fails: for the box itself (`useMessageBox.ts`), and for the phone screens' New, whose words go
+// through the box of the session they started (`phone/New.tsx`).
+
+/** What of a message box says how its message goes. */
+export interface Handing {
+    /** Whether the box is the phone screens', which brings back what fails beside what is typed. */
+    touch: boolean;
+    /** The commands and skills a message can start with. */
+    commands: SlashCommand[];
+    /** The repository whose pull requests and issues it can name; a chat has none. */
+    repository: string | undefined;
+    /** Goes ahead of what waits, and stops the turn under way. */
+    now?: boolean;
+    /** The plan that waits, which it is feedback on. */
+    revision?: PlanRevision | undefined;
+}
+
+/**
+ * Sends `draft`, which stood in session `id`'s message box, or queues it while the agent is busy,
+ * and empties the box. One that did not go comes back into it, and that is said. Settled once it
+ * is handed over or back; never rejects.
+ */
+export function handOver(id: number, draft: Draft, how: Handing): Promise<void> {
+    const { touch, commands, repository, now = false, revision } = how;
+    const { text } = draft;
+    const { editDraft, askLatest } = useStore.getState();
+    let unsent: Draft = draft;
+    // Once it is handed over: a picture that could not be kept leaves the message unsent.
+    let sending: Sending | undefined;
+    editDraft(id, NO_DRAFT);
+    // Sent at once or queued, the message and its reply are at the latest: the transcript
+    // goes there, wherever the user had scrolled. A queued one going in later does not.
+    askLatest(scrollKey(id));
+    // What was pasted large or quoted goes out in full, in place of the token for it.
+    // Messages wait their turn unless explicitly sent now or as feedback on a pending plan.
+    const typed = expandTokens(text.trim());
+    // The sessions, pull requests and issues its tokens name, as typed: not a token that is
+    // only words of a paste.
+    const sessions = mentionedIn(text);
+    const github = githubOf(text, repository);
+    const elements = elementsIn(text);
+    const atOnce = goesAtOnce(typed, { ...draft, sessions, github, elements }, commands);
+    if (atOnce) {
+        noteCommandSent(id);
+    }
+    const contexts = appContextsFor(id, typed);
+    const message = withAppContexts(typed, contexts);
+    // Pasted images are kept as the session's files first, and go as their paths.
+    return (
+        filesWith(api, id, draft)
+            .then((attached) => {
+                // Kept now: a message that comes back has them as files, not to be kept twice.
+                unsent = { ...draft, files: attached, images: [] };
+                const going = { files: attached, sessions, github, elements };
+                sending = sendingOf(id, message, attached, !atOnce);
+                return sendOrQueue(id, message, going, atOnce, now, revision);
+            })
+            // Pastes and quotes are only forgotten once they are sent: a message that comes
+            // back still has their tokens in it.
+            .then(() => forgetTokens(unsent.text))
+            .catch((error: unknown) =>
+                comesBack(touch, id, { draft: unsent, contexts, sending }, error),
+            )
+    );
+}
+
+/** A message that did not go, or that the Mac did not say whether it got. */
+interface Unsent {
+    draft: Draft;
+    contexts: AppContext[];
+    /** What was handed over, if it came to that. */
+    sending: Sending | undefined;
+}
+
+/** Said of a message whose pictures the Mac may have: without a word on them it never goes. */
+const PICTURES_LOST = "Not sent: the Mac did not say whether it got the pictures.";
+
+/** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
+function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
+    const { draft, contexts, sending } = unsent;
+    const lost = error instanceof AnswerLost;
+    if (touch && sending && lost) {
+        messageLost(api, id, sending, draft, contexts);
+        return;
+    }
+    const { report, putDraftBack, putAppContextsBack } = useStore.getState();
+    report(lost && sending === undefined ? new NotSent(PICTURES_LOST) : error);
+    // Into this session's box, even if another session is on screen by now.
+    (touch ? bringBack : putDraftBack)(id, draft);
+    putAppContextsBack(id, contexts);
+}
+
+/**
+ * What apps left for session `id`'s agent, taken to go with a message: never with a command,
+ * which would take it for words of its own.
+ */
+function appContextsFor(id: number, typed: string): AppContext[] {
+    return typed.startsWith("/") ? [] : useStore.getState().takeAppContexts(id);
+}
