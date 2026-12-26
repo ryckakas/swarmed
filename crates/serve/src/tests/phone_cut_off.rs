@@ -234,6 +234,43 @@ async fn a_command_that_has_begun_goes_on_when_the_host_stops_answering_phones()
     assert!(matches!(came, CameOf::Done { status: 200, .. }), "{came:?}");
 }
 
+/// As when the phone changes networks in the middle of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_whose_link_ended_is_asked_after_over_the_next_and_done_only_once() {
+    let paired = Paired::new(only_asked()).await;
+    let (app, link) = paired.link().await;
+    let press = press(&paired.desk, "pressed-as-the-link-ends");
+    let held = HeldUp::new(&paired.desk).await;
+    let pressing = view(&press);
+    let cut = async {
+        let begun = || (paired.desk.presses().devices() == 1).then_some(());
+        until("the press to begin", begun).await;
+        link.end();
+    };
+    let (asked, ()) = tokio::join!(link.ask(&pressing), cut);
+    assert_eq!(asked.err(), Some(AskError::NoAnswer));
+
+    let link = app.reach(&paired.host.host(&[&paired.relay.url])).await;
+    let link = link.expect("gets in again");
+    let goes_on = async {
+        // Whoever asks meanwhile waits for what comes of it.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(held);
+    };
+    let (came, ()) = tokio::join!(link.came_of(&press), goes_on);
+    let answer = match came {
+        Ok(CameOf::Done {
+            status: 200,
+            answer,
+        }) => answer,
+        other => panic!("{other:?}"),
+    };
+    // Every document gets an id of its own: done again, it would be another.
+    let again = link.ask(&pressing).await.expect("an answer");
+    let again: serde_json::Value = serde_json::from_slice(&again.body).expect("JSON");
+    assert_eq!(again, answer);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn once_the_core_is_gone_nothing_is_answered_and_the_phone_hears_that_the_host_goes() {
     let paired = Paired::new(only_asked()).await;
