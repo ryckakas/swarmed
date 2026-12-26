@@ -3,12 +3,11 @@
 # Installs the phone app's test build on one device and runs there the tests that need a real
 # Android: that the screen shows, and that the app reaches its Rust side.
 #
-#   phone/device-test.sh <serial>
+#   pnpm phone:device-test '<serial>'    # builds both APKs first
+#   phone/device-test.sh <serial>        # takes them as they were built last
 #
-# It takes both APKs as they were built last, and builds nothing itself, so that CI can test the
-# very ones it checked:
-#
-#   phone/gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest
+# The second is for CI, which tests the very APKs it checked. Anybody else could test an old build
+# with it and not notice.
 #
 # The device is always named. Gradle's own task for this, connectedAndroidTest, takes every one that
 # is connected, a phone that somebody uses among them. A test that fails is not run again.
@@ -27,7 +26,7 @@ fail() {
 }
 
 if [ $# -ne 1 ] || [[ "$1" == "" || "$1" == -* ]]; then
-    fail "usage: pnpm phone:device-test '<serial>'  (the serials: adb devices)"
+    fail "usage: pnpm phone:device-test '<serial>', which builds first, or phone/device-test.sh <serial>, which takes what was built last  (the serials: adb devices)"
 fi
 serial="$1"
 
@@ -39,7 +38,7 @@ adb="${sdk}/platform-tools/adb"
 
 for apk in "${apks[@]}"; do
     [ -f "${apk}" ] ||
-        fail "there is no ${apk}. Build it: phone/gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest"
+        fail "there is no ${apk}. This builds it first: pnpm phone:device-test '${serial}'"
 done
 state="$("${adb}" -s "${serial}" get-state 2>&1 || true)"
 [ "${state}" = device ] ||
