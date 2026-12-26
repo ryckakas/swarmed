@@ -1,0 +1,634 @@
+//! The phone app as Settings shows it (`phone_settings.rs`): how it stands, and a pairing that a
+//! window has open. The test plays the Swarmed that answers phones, the phone and the window.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use swarmed_core::agent::FakeBackend;
+use swarmed_core::{
+    Core, KEY_BYTES, PhoneConnection, PhoneHostKey, PhonePairing, PhonePairingSeen,
+    PhonePairingShown as Shown, PhonePairingSink, PhonePairingStage as Stage, PhonePairingTimes,
+};
+use swarmed_protocol::{PairingCode, PairingWord as Word};
+
+use crate::common::{Fixture, fixture};
+
+/// The key of a phone that is not paired, made up.
+const PHONE: [u8; KEY_BYTES] = [1; KEY_BYTES];
+
+/// Two windows.
+const MAIN: &str = "main";
+const OTHER: &str = "session-7";
+
+/// How long anything is waited for: the whole suite runs at once.
+const WAIT_LIMIT: Duration = Duration::from_secs(20);
+
+/// Longer than from one look to the next.
+const SOME_LOOKS: Duration = Duration::from_millis(2_500);
+
+/// A Swarmed that keeps house with remote access and the phone app on.
+struct Host {
+    fx: Fixture,
+    core: Arc<Core>,
+}
+
+/// A core on the data of `fx`: called twice, two Swarmeds on one data directory.
+fn core_on(fx: &Fixture) -> Core {
+    Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens")
+}
+
+fn host() -> Host {
+    host_with(PhonePairingTimes::default())
+}
+
+fn host_with(times: PhonePairingTimes) -> Host {
+    let fx = fixture();
+    let mut core = core_on(&fx);
+    core.set_phone_pairing_times(times);
+    core.arrive().expect("arrives");
+    set(&core, true, true);
+    let core = Arc::new(core);
+    Host { fx, core }
+}
+
+/// Turns the settings that decide on to `access` and `phone`.
+fn set(core: &Core, access: bool, phone: bool) {
+    let mut settings = core.settings().expect("reads");
+    settings.remote_access = access;
+    settings.remote_phone = phone;
+    core.set_settings(&settings).expect("saves");
+}
+
+fn relay() -> PhoneConnection {
+    PhoneConnection::Relay {
+        relay: "https://relay.example./".to_string(),
+    }
+}
+
+/// Now, in seconds since 1970.
+fn now() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    i64::try_from(since.expect("is after 1970").as_secs()).expect("fits")
+}
+
+/// What a window hears of its pairing.
+struct Heard {
+    to_come: Receiver<PhonePairingSeen>,
+    /// What came so far.
+    so_far: RefCell<Vec<PhonePairingSeen>>,
+}
+
+/// A sink, and what it hears.
+fn ear() -> (PhonePairingSink, Heard) {
+    let (says, heard) = channel();
+    let sink = move |seen| {
+        says.send(seen).ok();
+    };
+    (Box::new(sink), Heard::by(heard))
+}
+
+impl Heard {
+    const fn by(to_come: Receiver<PhonePairingSeen>) -> Self {
+        Self {
+            to_come,
+            so_far: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn next(&self) -> PhonePairingSeen {
+        let seen = self.to_come.recv_timeout(WAIT_LIMIT).expect("is told");
+        self.so_far.borrow_mut().push(seen.clone());
+        seen
+    }
+
+    /// Sees that nothing is told for `time`.
+    fn nothing_for(&self, time: Duration) {
+        assert_eq!(
+            self.to_come.recv_timeout(time),
+            Err(RecvTimeoutError::Timeout)
+        );
+    }
+
+    /// The last thing told, which is next, and nothing after it.
+    fn last(&self) -> PhonePairingSeen {
+        let last = self.next();
+        // The sink goes once there is nothing more to tell.
+        let after = self.to_come.recv_timeout(WAIT_LIMIT);
+        assert_eq!(after, Err(RecvTimeoutError::Disconnected), "{last:?}");
+        last
+    }
+
+    /// Why the pairing is over, which is the last thing told.
+    fn over(&self) -> String {
+        let last = self.last();
+        assert_eq!(last.stage, Shown::Over, "{last:?}");
+        last.said
+    }
+}
+
+impl Host {
+    /// Opens a pairing in the window `owner`.
+    fn open(&self, owner: &str) -> (PhonePairing, Heard) {
+        let (sink, heard) = ear();
+        let pairing = self.core.phone_pairing_open(owner, sink).expect("opens");
+        (pairing, heard)
+    }
+
+    /// Opens a pairing in the window `owner`, whose code waits for a phone.
+    fn waiting(&self, owner: &str) -> (PhonePairing, Heard) {
+        let (pairing, heard) = self.open(owner);
+        assert_eq!(heard.next().stage, Shown::Connecting);
+        self.relay_answers();
+        let seen = heard.next();
+        assert!(matches!(seen.stage, Shown::Waits { .. }), "{seen:?}");
+        (pairing, heard)
+    }
+
+    /// Opens a pairing in the window `owner`, in which a phone asks, and gives the phone's number.
+    fn asking(&self, owner: &str) -> (PhonePairing, Heard, String) {
+        let (pairing, heard) = self.waiting(owner);
+        assert_eq!(self.claim(&pairing), Word::CallAgain);
+        let number = self.number();
+        // The look may have come between the two calls of the phone.
+        let mut seen = heard.next();
+        if matches!(seen.stage, Shown::Scanned { .. }) {
+            seen = heard.next();
+        }
+        assert!(matches!(seen.stage, Shown::Asks { .. }), "{seen:?}");
+        (pairing, heard, number)
+    }
+
+    fn relay_answers(&self) {
+        self.core.phone_pairing_stands(&relay()).expect("says");
+    }
+
+    fn key(&self) -> PhoneHostKey {
+        let key = self.core.phone_host_key().expect("reads");
+        key.expect("is there")
+    }
+
+    /// What the phone hears that claims the code of `pairing`.
+    fn claim(&self, pairing: &PhonePairing) -> Word {
+        let secret = PairingCode::read(&pairing.code).expect("is a code").secret;
+        let code_key = ed25519_dalek::SigningKey::from_bytes(&secret).verifying_key();
+        let word =
+            self.core
+                .phone_pairing_claim(&self.key(), &code_key.to_bytes(), "Pixel 9", &PHONE);
+        word.expect("can be told")
+    }
+
+    /// The number the phone hears that calls with its own key.
+    fn number(&self) -> String {
+        match self.core.phone_pairing_called(&self.key(), &PHONE) {
+            Ok(Word::Number { number, .. }) => number,
+            other => panic!("no number: {other:?}"),
+        }
+    }
+
+    fn answer(&self, owner: &str, id: i64, yes: bool) -> Option<String> {
+        let said = self.core.phone_pairing_answer_from(owner, id, yes);
+        said.expect("answers")
+    }
+
+    fn close(&self, owner: &str, id: Option<i64>) {
+        self.core.phone_pairing_close(owner, id).expect("ends");
+    }
+
+    fn look(&self, pairing: &PhonePairing) -> Stage {
+        self.core.phone_pairing_look(pairing.id).expect("looks")
+    }
+
+    fn paired(&self) -> usize {
+        self.core.paired_devices().expect("lists").len()
+    }
+}
+
+#[test]
+fn each_stage_is_told_once_and_in_order_until_the_phone_is_paired() {
+    let host = host();
+    let (pairing, heard) = host.open(MAIN);
+    let first = heard.next();
+    assert_eq!((first.id, first.stage), (pairing.id, Shown::Connecting));
+    heard.nothing_for(SOME_LOOKS);
+
+    host.relay_answers();
+    let seen = heard.next();
+    assert!(matches!(seen.stage, Shown::Waits { .. }), "{seen:?}");
+    for part in [
+        "The code is for your own phone alone: show it to nobody.",
+        "paired with this Mac already only takes over its relays",
+    ] {
+        assert!(seen.said.contains(part), "{seen:?}");
+    }
+    heard.nothing_for(SOME_LOOKS);
+
+    assert_eq!(host.claim(&pairing), Word::CallAgain);
+    let seen = heard.next();
+    let named = |stage: &Shown| matches!(stage, Shown::Scanned { name, .. } if name == "Pixel 9");
+    assert!(named(&seen.stage), "{seen:?}");
+
+    let number = host.number();
+    let seen = heard.next();
+    let Shown::Asks {
+        name,
+        number: shown,
+        until,
+    } = seen.stage
+    else {
+        panic!("no question: {seen:?}");
+    };
+    assert_eq!((name.as_str(), &shown), ("Pixel 9", &number));
+    assert!(until > now());
+    heard.nothing_for(SOME_LOOKS);
+    assert_eq!(host.paired(), 0);
+
+    assert_eq!(host.answer(MAIN, pairing.id, true), None);
+    let name = "Pixel 9".to_string();
+    assert_eq!(heard.last().stage, Shown::Paired { name });
+    assert_eq!(host.paired(), 1);
+}
+
+#[test]
+fn no_relay_is_spoken_of_only_after_a_while_and_a_relay_that_comes_then_counts() {
+    assert_eq!(PhonePairingTimes::default().patience, 10);
+    let host = host_with(PhonePairingTimes {
+        patience: 3,
+        ..PhonePairingTimes::default()
+    });
+    let opened = Instant::now();
+    let (_pairing, heard) = host.open(MAIN);
+    assert_eq!(heard.next().stage, Shown::Connecting);
+    let connecting = PhoneConnection::Connecting;
+    host.core.phone_pairing_stands(&connecting).expect("says");
+    let seen = heard.next();
+    // Whole seconds are compared, so one of the three may have been a short one.
+    assert!(opened.elapsed() > Duration::from_secs(2), "{seen:?}");
+    assert_eq!(seen.stage, Shown::NoWayIn);
+    assert!(
+        seen.said.contains("It is tried again by itself"),
+        "{seen:?}"
+    );
+    host.relay_answers();
+    let seen = heard.next();
+    assert!(matches!(seen.stage, Shown::Waits { .. }), "{seen:?}");
+}
+
+#[test]
+fn a_relay_that_refuses_and_a_switch_that_is_off_are_said_at_once() {
+    let host = host();
+    set(&host.core, true, false);
+    let (_pairing, heard) = host.open(MAIN);
+    let seen = heard.next();
+    assert_eq!(seen.stage, Shown::NoWayIn);
+    assert!(seen.said.starts_with("The phone app was turned off"));
+    set(&host.core, false, true);
+    let seen = heard.next();
+    assert_eq!(seen.stage, Shown::NoWayIn);
+    assert!(seen.said.starts_with("Remote access is off"), "{seen:?}");
+    // Set right, it goes on by itself.
+    set(&host.core, true, true);
+    assert_eq!(heard.next().stage, Shown::Connecting);
+    let refuses = PhoneConnection::RelayRefuses {
+        since: now(),
+        relay: "https://relay.example./".to_string(),
+    };
+    host.core.phone_pairing_stands(&refuses).expect("says");
+    let seen = heard.next();
+    assert_eq!(seen.stage, Shown::NoWayIn);
+    assert!(seen.said.contains("update Swarmed"), "{seen:?}");
+}
+
+#[test]
+fn the_codes_five_minutes_begin_only_once_a_relay_answers() {
+    let host = host();
+    let (_pairing, heard) = host.open(MAIN);
+    assert_eq!(heard.next().stage, Shown::Connecting);
+    heard.nothing_for(SOME_LOOKS);
+    let answered = now();
+    host.relay_answers();
+    let seen = heard.next();
+    let Shown::Waits { until } = seen.stage else {
+        panic!("no code: {seen:?}");
+    };
+    assert!(until >= answered + 5 * 60, "{until} {answered}");
+}
+
+/// Its page's timers sleep while a window is hidden, and it may take long to hear something.
+#[test]
+fn a_pairing_stays_open_though_its_window_neither_asks_for_it_nor_hears() {
+    let host = host_with(PhonePairingTimes {
+        lease: 8,
+        ..PhonePairingTimes::default()
+    });
+    let (says, heard) = channel();
+    let (begins, begun) = channel();
+    let (goes_on, held_up) = channel::<()>();
+    let sink = move |seen| {
+        // The first thing told takes until the test says so.
+        begins.send(()).ok();
+        held_up.recv().ok();
+        says.send(seen).ok();
+    };
+    let opened = host.core.phone_pairing_open(MAIN, Box::new(sink));
+    let pairing = opened.expect("opens");
+    // Else the first look may find the relay there, and nothing is said of connecting.
+    begun.recv_timeout(WAIT_LIMIT).expect("is told");
+    host.relay_answers();
+    std::thread::sleep(Duration::from_secs(10));
+    let stage = host.look(&pairing);
+    assert!(matches!(stage, Stage::Waits { .. }), "{stage:?}");
+    assert_eq!(heard.try_recv().ok(), None);
+    // What it missed comes in order.
+    drop(goes_on);
+    let heard = Heard::by(heard);
+    assert_eq!(heard.next().stage, Shown::Connecting);
+    assert!(matches!(heard.next().stage, Shown::Waits { .. }));
+}
+
+#[test]
+fn an_open_pairing_goes_with_its_swarmed() {
+    let host = host();
+    let (_pairing, heard) = host.waiting(MAIN);
+    let core = host.core;
+    assert_eq!(Arc::strong_count(&core), 1);
+    drop(core);
+    let after = heard.to_come.recv_timeout(WAIT_LIMIT);
+    assert_eq!(after, Err(RecvTimeoutError::Disconnected));
+}
+
+#[tokio::test]
+async fn whatever_ends_it_voids_the_code_and_is_the_last_thing_told() {
+    let host = host();
+    let closed = "The pairing was ended before a new phone was paired. The code pairs nobody any \
+                  more.";
+    // By its id, and by none.
+    for by_id in [true, false] {
+        let (pairing, heard) = host.waiting(MAIN);
+        host.close(MAIN, by_id.then_some(pairing.id));
+        assert_eq!(heard.over(), closed);
+        assert_eq!(host.claim(&pairing), Word::Ended);
+        assert_eq!(host.look(&pairing), Stage::Ended);
+    }
+    // By another, in the same window or in another.
+    for owner in [MAIN, OTHER] {
+        let (pairing, heard) = host.waiting(MAIN);
+        let (newer, _newer_heard) = host.open(owner);
+        let why = heard.over();
+        assert!(why.contains("another pairing was started"), "{why}");
+        assert_eq!(host.claim(&pairing), Word::Ended);
+        assert_eq!(host.look(&newer), Stage::Unheard);
+        host.close(owner, None);
+    }
+    // While it asks, a no is what the phone hears of it, and nobody is paired.
+    let (pairing, heard, _) = host.asking(MAIN);
+    host.close(MAIN, None);
+    assert_eq!(heard.over(), closed);
+    assert_eq!(host.claim(&pairing), Word::Ended);
+    // As Swarmed quits.
+    let (pairing, heard) = host.waiting(OTHER);
+    host.core.leave().await;
+    assert_eq!(heard.over(), closed);
+    assert_eq!(host.claim(&pairing), Word::Ended);
+    assert_eq!(host.paired(), 0);
+}
+
+#[test]
+fn what_ends_by_itself_says_why() {
+    let host = host_with(PhonePairingTimes {
+        code: 1,
+        ..PhonePairingTimes::default()
+    });
+    let (_pairing, heard) = host.waiting(MAIN);
+    let why = heard.over();
+    assert!(why.contains("no phone used the code in time"), "{why}");
+
+    let host = host_with(PhonePairingTimes {
+        answer: 6,
+        ..PhonePairingTimes::default()
+    });
+    let (pairing, heard, _) = host.asking(MAIN);
+    let why = heard.over();
+    assert!(why.contains("nobody said yes in time"), "{why}");
+    // It is not open there any more, and a yes that comes now pairs nobody.
+    let late = host.answer(MAIN, pairing.id, true).expect("did not count");
+    assert!(late.contains("did not count"), "{late}");
+
+    let (pairing, heard, _) = host.asking(MAIN);
+    assert_eq!(host.answer(MAIN, pairing.id, false), None);
+    let why = heard.over();
+    assert!(why.contains("you said no"), "{why}");
+    assert_eq!(host.paired(), 0);
+}
+
+#[test]
+fn another_window_or_an_earlier_pairing_changes_nothing() {
+    let host = host();
+    let (earlier, _) = host.waiting(MAIN);
+    let (pairing, heard, _) = host.asking(MAIN);
+    for (owner, id) in [
+        (OTHER, pairing.id),
+        (MAIN, earlier.id),
+        (MAIN, pairing.id + 1),
+    ] {
+        for yes in [true, false] {
+            let said = host.answer(owner, id, yes).expect("did not count");
+            assert!(said.contains("not open here"), "{said}");
+        }
+        host.close(owner, Some(id));
+    }
+    host.close(OTHER, None);
+    heard.nothing_for(SOME_LOOKS);
+    let stage = host.look(&pairing);
+    assert!(matches!(stage, Stage::Asks { .. }), "{stage:?}");
+    assert_eq!(host.paired(), 0);
+    // The window that has it open goes on.
+    assert_eq!(host.answer(MAIN, pairing.id, true), None);
+    assert_eq!(host.paired(), 1);
+}
+
+#[test]
+fn a_yes_before_a_phone_shows_a_number_pairs_nobody_and_says_so() {
+    let host = host();
+    let (pairing, heard) = host.waiting(MAIN);
+    let early = host.answer(MAIN, pairing.id, true).expect("did not count");
+    assert!(early.contains("no phone shows a number"), "{early}");
+    heard.nothing_for(SOME_LOOKS);
+    assert_eq!(host.paired(), 0);
+}
+
+#[test]
+fn a_yes_while_phones_are_not_answered_is_told_why_and_has_to_be_given_again() {
+    let host = host();
+    let (pairing, heard, _) = host.asking(MAIN);
+    set(&host.core, true, false);
+    let off = host.answer(MAIN, pairing.id, true).expect("did not count");
+    assert!(off.starts_with("The phone app was turned off"), "{off}");
+    assert!(off.contains("Your yes did not count"), "{off}");
+    let seen = heard.next();
+    assert_eq!(seen.stage, Shown::NoWayIn);
+    assert!(seen.said.contains("asked again"), "{seen:?}");
+
+    set(&host.core, true, true);
+    let seen = heard.next();
+    assert!(matches!(seen.stage, Shown::Asks { .. }), "{seen:?}");
+    assert_eq!(host.paired(), 0, "the yes from before counts for nothing");
+    assert_eq!(host.answer(MAIN, pairing.id, true), None);
+    assert_eq!(host.paired(), 1);
+}
+
+#[test]
+fn a_window_closed_right_after_the_yes_hears_that_a_phone_was_paired() {
+    let host = host();
+    let (pairing, heard, _) = host.asking(MAIN);
+    assert_eq!(host.answer(MAIN, pairing.id, true), None);
+    host.close(MAIN, None);
+    let last = heard.last();
+    assert!(matches!(last.stage, Shown::Paired { .. }), "{last:?}");
+    assert_eq!(host.paired(), 1);
+}
+
+/// Everything a whole pairing tells a window and the rest of this Swarmed, and what is printed of
+/// it, with the pairing.
+fn all_that_is_told() -> (PhonePairing, Vec<String>) {
+    let host = host();
+    let mut bus = host.core.subscribe();
+    let (pairing, heard, _) = host.asking(MAIN);
+    assert_eq!(host.answer(MAIN, pairing.id, true), None);
+    heard.last();
+    let mut told = vec![
+        format!("{pairing:?}"),
+        format!("{:?}", host.core.phone_status()),
+    ];
+    for seen in heard.so_far.take() {
+        told.push(format!("{seen:?}"));
+        told.push(serde_json::to_string(&seen).expect("writes"));
+    }
+    told.extend(std::iter::from_fn(|| bus.try_recv().ok()).map(|event| format!("{event:?}")));
+    (pairing, told)
+}
+
+#[test]
+fn the_code_is_in_nothing_that_is_told_or_printed() {
+    let (pairing, told) = all_that_is_told();
+    let stages = ["connecting", "waits", "asks", "paired"];
+    for stage in stages.map(|stage| format!("\"stage\":\"{stage}\"")) {
+        assert!(told.iter().any(|said| said.contains(&stage)), "{stage}");
+    }
+    let secrets = [pairing.code.as_str(), "SWARMED1", pairing.qr[10].as_str()];
+    for said in told {
+        assert!(
+            !secrets.iter().any(|secret| said.contains(secret)),
+            "{said}"
+        );
+    }
+}
+
+/// The one place the window has it from, by the names it reads.
+#[test]
+fn the_reply_to_the_start_holds_the_code_and_nothing_else_but_its_qr_code_and_id() {
+    let host = host();
+    let (pairing, _heard) = host.open(MAIN);
+    let reply = serde_json::to_value(&pairing).expect("writes");
+    let whole = serde_json::json!({
+        "id": pairing.id, "code": pairing.code, "qr": pairing.qr,
+    });
+    assert_eq!(reply, whole);
+    assert!(pairing.code.starts_with("SWARMED1-"));
+}
+
+#[test]
+fn nothing_is_shown_by_default() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.arrive().expect("arrives");
+    let status = core.phone_status();
+    assert!(!status.shown);
+    assert_eq!(status.connection, PhoneConnection::Off);
+    let written = serde_json::to_value(&status).expect("writes");
+    assert_eq!(written["shown"], false);
+    assert_eq!(written["connection"], "off");
+    // Remote access alone, for browsers, shows nothing of it either.
+    set(&core, true, false);
+    assert!(!core.phone_status().shown);
+    assert_eq!(core.phone_host_key().expect("reads"), None);
+}
+
+#[test]
+fn how_the_phone_app_stands_is_said_for_every_way_it_can() {
+    let host = host();
+    let core = &host.core;
+    let said = |stands: PhoneConnection| {
+        core.phone_connection_set(stands.clone());
+        let status = core.phone_status();
+        assert!(status.shown);
+        assert_eq!(status.connection, stands);
+        status.said
+    };
+    let closed = said(PhoneConnection::Off);
+    assert!(
+        closed.contains("closed until a phone is paired"),
+        "{closed}"
+    );
+    let why = || "the reason".to_string();
+    let address = || "https://relay.example./".to_string();
+    let since = now();
+    for (stands, parts) in [
+        (PhoneConnection::Connecting, ["is being opened", "a relay"]),
+        (
+            relay(),
+            ["Phones reach this Mac", "https://relay.example./"],
+        ),
+        (
+            PhoneConnection::NoRelay { since, why: why() },
+            [
+                "No relay has answered since ",
+                "the reason. It is tried again by itself.",
+            ],
+        ),
+        (
+            PhoneConnection::RelayRefuses {
+                since,
+                relay: address(),
+            },
+            [
+                "has refused this version of Swarmed since ",
+                "update Swarmed",
+            ],
+        ),
+        (
+            PhoneConnection::HostKey(why()),
+            ["No phone can connect", "the reason"],
+        ),
+        (
+            PhoneConnection::CouldNotOpen(why()),
+            ["the reason", "It is tried again every few seconds."],
+        ),
+    ] {
+        let said = said(stands);
+        assert!(parts.iter().all(|part| said.contains(part)), "{said}");
+    }
+
+    // Wanted and not open yet, it is about to be.
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let soon = said(PhoneConnection::Off);
+    assert!(soon.contains("is being opened"), "{soon}");
+    // Off, it is still shown for the phone that is paired.
+    set(core, true, false);
+    let off = said(PhoneConnection::Off);
+    assert!(off.starts_with("The phone app is off"), "{off}");
+    set(core, false, true);
+    let off = said(PhoneConnection::Off);
+    assert!(off.starts_with("Remote access is off"), "{off}");
+    set(core, true, true);
+
+    // One that arrived second answers no phone, until the first has gone.
+    let second = core_on(&host.fx);
+    second.arrive().expect("arrives");
+    let elsewhere = second.phone_status().said;
+    assert!(elsewhere.starts_with("Another Swarmed"), "{elsewhere}");
+    drop(host.core);
+    let soon = second.phone_status().said;
+    assert!(soon.contains("within a few seconds"), "{soon}");
+}

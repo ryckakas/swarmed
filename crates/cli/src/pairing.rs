@@ -28,8 +28,8 @@ use anyhow::{Result, bail};
 use clap::Subcommand;
 use jiff::tz::TimeZone;
 use swarmed_core::{
-    CODE_LIFETIME, Core, DeviceKind, PairedDevice, PhoneWay, RemoteStatus, SESSION_ENV,
-    TailscaleState,
+    CODE_LIFETIME, Core, DeviceKind, PairedDevice, RemoteStatus, SESSION_ENV, TailscaleState,
+    phone_words,
 };
 
 use crate::limits::{ago, seconds_now};
@@ -202,8 +202,7 @@ fn in_the_way(status: &RemoteStatus) -> Vec<String> {
 /// One device's line: id, name, when paired, when last seen or how it is connected.
 fn line(device: &PairedDevice, now: i64) -> String {
     let seen = match (device.connected, device.last_seen_at) {
-        (Some(PhoneWay::Direct), _) => "Connected directly".to_string(),
-        (Some(PhoneWay::Relay), _) => "Connected through a relay".to_string(),
+        (Some(way), _) => phone_words::connected(way).to_string(),
         (None, Some(at)) => format!("seen {}", ago(at, now)),
         (None, None) => "never seen".to_string(),
     };
@@ -262,6 +261,7 @@ async fn run_by(core: &Core, command: &DeviceCommand, by_the_user: Result<()>) -
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+    use swarmed_core::PhoneWay;
     use tempfile::TempDir;
 
     use super::*;

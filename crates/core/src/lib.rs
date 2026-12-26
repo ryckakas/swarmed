@@ -94,6 +94,8 @@ mod paths;
 mod peers;
 mod phone_app;
 mod phone_pairing;
+mod phone_settings;
+pub mod phone_words;
 mod pinned;
 mod plain_text;
 mod prefix;
@@ -253,6 +255,7 @@ pub use phone_app::{
     CONNECTED_FOR, KEY_BYTES, PHONE_RELAYS, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay,
 };
 pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
+pub use phone_settings::{PhonePairingSeen, PhonePairingShown, PhonePairingSink, PhoneStatus};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};
@@ -395,6 +398,8 @@ pub struct Core {
     remote_server: remote_access::RemoteServer,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
     phone_pairing_times: PhonePairingTimes,
+    /// The pairing of a phone app that a window has open (`phone_settings.rs`).
+    phone_pairing_watched: Mutex<Option<phone_settings::Watched>>,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -460,6 +465,7 @@ impl Core {
             trackers,
             remote_server: remote_access::RemoteServer::default(),
             phone_pairing_times: PhonePairingTimes::default(),
+            phone_pairing_watched: Mutex::default(),
         })
     }
 

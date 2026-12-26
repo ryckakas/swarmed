@@ -5381,3 +5381,134 @@ fn the_ui_can_say_where_swarmed_is_reached_and_pair_list_and_revoke_a_device() {
         "{again}"
     );
 }
+
+/// What `window` hears of the pairings of a phone app, each as the JSON the window is sent.
+fn phone_pairing_heard(window: &WebviewWindow<MockRuntime>) -> std::sync::mpsc::Receiver<Value> {
+    let (sender, heard) = std::sync::mpsc::channel();
+    window.listen("phone-pairing", move |event| {
+        let payload = serde_json::from_str(event.payload()).unwrap_or(Value::Null);
+        sender.send(payload).ok();
+    });
+    heard
+}
+
+/// What comes next of a pairing, which has to be of `id` and at `stage`, in words.
+fn phone_pairing_at(heard: &std::sync::mpsc::Receiver<Value>, id: &Value, stage: &str) -> String {
+    let seen = heard.recv_timeout(WAIT_LIMIT).expect("is told");
+    assert_eq!((&seen["id"], &seen["stage"]), (id, &json!(stage)), "{seen}");
+    seen["said"].as_str().expect("says it").to_string()
+}
+
+/// A second window of `app`, as a session's own is.
+fn session_window(app: &App) -> WebviewWindow<MockRuntime> {
+    WebviewWindowBuilder::new(&app.window, "session-7", WebviewUrl::default())
+        .build()
+        .expect("window builds")
+}
+
+/// Whether pairing `id` is over, so that its code pairs nobody.
+fn phone_pairing_is_void(app: &App, id: &Value) -> bool {
+    let id = id.as_i64().expect("an id");
+    let stage = app.window.state::<Arc<Core>>().phone_pairing_look(id);
+    stage.expect("looks") == swarmed_core::PhonePairingStage::Ended
+}
+
+#[test]
+fn the_ui_can_say_how_the_phone_app_stands_and_shows_nothing_of_it_by_default() {
+    let app = app();
+    let status = app.ok("phone_status", json!({}));
+    assert_eq!(
+        (&status["shown"], &status["connection"]),
+        (&json!(false), &json!("off"))
+    );
+    let said = status["said"].as_str().expect("says it");
+    assert!(said.starts_with("Remote access is off"), "{said}");
+}
+
+#[test]
+fn a_phone_is_paired_in_the_window_that_asked_and_no_other_hears_or_ends_it() {
+    let app = app();
+    let other = session_window(&app);
+    let (heard, overheard) = (
+        phone_pairing_heard(&app.window),
+        phone_pairing_heard(&other),
+    );
+    let from_other = |command: &str, arguments: Value| {
+        let request = App::request(command, arguments, app.origin.clone(), INVOKE_KEY);
+        let body = get_ipc_response(&other, request).expect("answers");
+        body.deserialize::<Value>().expect("reads")
+    };
+    // As the page does when it loads: there is nothing to end.
+    let ended = app.ok("phone_pairing_end", json!({ "id": null }));
+    assert_eq!(ended, json!(null));
+
+    let started = app.ok("phone_pairing_start", json!({}));
+    let (id, code) = (&started["id"], started["code"].as_str().expect("a code"));
+    assert!(code.starts_with("SWARMED1-"), "{started}");
+    assert!(started["qr"][0].is_string(), "{started}");
+    // Everything is off in a new Swarmed, which is said and not decided.
+    let said = phone_pairing_at(&heard, id, "no_way_in");
+    assert!(said.starts_with("Remote access is off"), "{said}");
+
+    // Another window neither answers it nor ends it, and is told so.
+    let refused = from_other("phone_pairing_answer", json!({ "id": id, "yes": false }));
+    assert!(refused.is_string(), "{refused}");
+    from_other("phone_pairing_end", json!({ "id": id }));
+    from_other("phone_pairing_end", json!({ "id": null }));
+    assert!(!phone_pairing_is_void(&app, id));
+
+    // A yes before a phone asks pairs nobody, and says why.
+    let early = app.ok("phone_pairing_answer", json!({ "id": id, "yes": true }));
+    let early = early.as_str().expect("says why");
+    assert!(early.contains("Your yes did not count"), "{early}");
+    // A no counts always.
+    let no = app.ok("phone_pairing_answer", json!({ "id": id, "yes": false }));
+    assert_eq!(no, json!(null));
+    let said = phone_pairing_at(&heard, id, "over");
+    assert!(said.contains("you said no"), "{said}");
+
+    // One ended by its id, and an earlier one's id ends nothing.
+    let newer = app.ok("phone_pairing_start", json!({}))["id"].clone();
+    phone_pairing_at(&heard, &newer, "no_way_in");
+    app.ok("phone_pairing_end", json!({ "id": id }));
+    assert!(!phone_pairing_is_void(&app, &newer));
+    app.ok("phone_pairing_end", json!({ "id": newer }));
+    phone_pairing_at(&heard, &newer, "over");
+    assert!(phone_pairing_is_void(&app, &newer));
+
+    assert_eq!(app.ok("pairing_devices", json!({})), json!([]));
+    assert!(heard.try_recv().is_err(), "nothing comes after the end");
+    assert!(
+        overheard.try_recv().is_err(),
+        "another window hears nothing"
+    );
+}
+
+#[test]
+fn a_window_that_goes_or_is_put_away_voids_the_code_it_shows() {
+    let app = app();
+    let other = session_window(&app);
+    let start = App::request(
+        "phone_pairing_start",
+        json!({}),
+        app.origin.clone(),
+        INVOKE_KEY,
+    );
+    let started = get_ipc_response(&other, start).expect("starts");
+    let started = started.deserialize::<Value>().expect("reads");
+    // Putting the main window away ends nothing of another's.
+    crate::put_away(app.window.app_handle());
+    assert!(!phone_pairing_is_void(&app, &started["id"]));
+    // Tauri's mock runtime says no window event, so the app is told as the real one tells it.
+    crate::windows::window_event(&other.as_ref().window(), &tauri::WindowEvent::Destroyed);
+    assert!(phone_pairing_is_void(&app, &started["id"]));
+
+    let heard = phone_pairing_heard(&app.window);
+    let started = app.ok("phone_pairing_start", json!({}));
+    phone_pairing_at(&heard, &started["id"], "no_way_in");
+    crate::put_away(app.window.app_handle());
+    assert!(phone_pairing_is_void(&app, &started["id"]));
+    // The dialog is still there when the window comes back, so it hears of it.
+    let said = phone_pairing_at(&heard, &started["id"], "over");
+    assert!(said.contains("pairs nobody any more"), "{said}");
+}

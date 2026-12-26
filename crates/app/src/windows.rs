@@ -17,9 +17,10 @@
 //! it was asked again since. However a session window goes, the main window hears it
 //! (`SESSION_WINDOW_CLOSED`), with whether to open the session there, and takes back the draft.
 //! Nothing that runs ends with a window but the dictation it listens for, so that the microphone
-//! is not left on behind it: the session's agent and terminal go on. The main window gone, which
-//! happens where closing it quits rather than puts it away, every session window goes with it, so
-//! that Swarmed quits as it did with one window.
+//! is not left on behind it, and the pairing of a phone app it shows, so that its code is void with
+//! it: the session's agent and terminal go on. The main window gone, which happens where closing it
+//! quits rather than puts it away, every session window goes with it, so that Swarmed quits as it
+//! did with one window.
 //!
 //! A session window's title bar is drawn in the app's theme, light or dark, or the system's.
 
@@ -262,12 +263,16 @@ pub(crate) fn dock<R: Runtime>(
 
 /// Acts on what happens to Swarmed's windows: a session window asked to close is asked to dock
 /// first, and the main window hears of one gone; the main window gone takes every session window
-/// with it. Any window gone stops the dictation it was listening for.
+/// with it. Any window gone stops the dictation it was listening for, and ends the pairing of a
+/// phone app it was showing.
 pub(crate) fn window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
-    // The microphone goes off with the window it was listening for.
+    // The microphone goes off with the window it was listening for, and a pairing code is void with
+    // the one that showed it.
     if let (WindowEvent::Destroyed, Some(core)) = (event, app.try_state::<Arc<Core>>()) {
         core.dictate_stop_for(window.label());
+        // One that cannot be voided now is over within half a minute, since nobody looks at it.
+        core.phone_pairing_close(window.label(), None).ok();
     }
     if window.label() == MAIN_WINDOW {
         if matches!(event, WindowEvent::Destroyed) {

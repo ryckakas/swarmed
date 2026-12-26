@@ -872,7 +872,8 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "agent_models_refresh", "claude_models_refresh", "agent_default_model", "openrouter_models",
     "stylesheet_save", "stylesheet_accept", "stylesheet_left_out", "custom_layout_save",
     "terminal_config_save", "note", "set_note", "remote_status", "pairing_start",
-    "pairing_devices", "pairing_revoke",
+    "pairing_devices", "pairing_revoke", "phone_status", "phone_pairing_start",
+    "phone_pairing_answer", "phone_pairing_end",
     // Cannot be undone: a session's conversation, and a task's worktree and what is not committed
     // in it, are gone for good.
     "session_delete", "task_remove",
