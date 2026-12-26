@@ -26,7 +26,8 @@ import { Top } from "./Top";
 import { TabBar, tabShown } from "./tabs";
 import { useFocusBack } from "./useFocusBack";
 import { OnGlass, useFingers } from "./useHold";
-import { useVisibleRoom } from "./useVisibleRoom";
+import { FootAt, useVisibleRoom } from "./useVisibleRoom";
+import { footAt } from "./visible";
 
 /** Nothing lies over the screens, without a new array for it. */
 const NOTHING: readonly LiesOver[] = [];
@@ -77,7 +78,12 @@ export function PhoneScreens({ always }: Props) {
                         <Covering value={cover}>
                             <OnGlass value={fingers}>
                                 <FullWindowOffered value={!always}>
-                                    <div className="phone" data-touch="" style={room}>
+                                    <div
+                                        className="phone"
+                                        data-touch=""
+                                        data-keyboard={room.keyboard}
+                                        style={{ top: room.top, height: room.height }}
+                                    >
                                         <Covered value={over.length > 0}>
                                             {/* Never for a dialog: it is drawn in here, and keeps the rest out
                                         of reach by itself. */}
@@ -87,7 +93,11 @@ export function PhoneScreens({ always }: Props) {
                                             >
                                                 <Top line={line} />
                                                 {load === "loading" && <Splash />}
-                                                {load === "ready" && <Stage />}
+                                                {load === "ready" && (
+                                                    <FootAt value={footAt(room)}>
+                                                        <Stage />
+                                                    </FootAt>
+                                                )}
                                                 {typeof load === "object" && (
                                                     <LoadError message={load.error} />
                                                 )}

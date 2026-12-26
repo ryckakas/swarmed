@@ -8,6 +8,13 @@
     padding-left: var(--space-2);
 }
 
+/* On its side with the keyboard open there is room for the field alone. */
+@container phone-home (height < 160px) {
+    .phone[data-keyboard="true"] .phone-search-head {
+        min-height: 48px;
+    }
+}
+
 .phone-search-field {
     position: relative;
     flex: 1;

@@ -210,6 +210,22 @@
     }
 }
 
+/* With the keyboard open as well there is room for the words alone: the rest is back as it goes. */
+@container phone-new (height < 160px) {
+    .phone[data-keyboard="true"] :is(.phone-new-foot, .phone-new-body > :not(.phone-new-words)) {
+        display: none;
+    }
+
+    .phone[data-keyboard="true"] .phone-new-body {
+        padding-block: 0;
+    }
+
+    .phone[data-keyboard="true"] .phone-new-words {
+        flex: 1 1 0;
+        padding-block: clamp(0px, 100cqh - 60px, var(--space-2));
+    }
+}
+
 /* The sheets. */
 
 /* One that is searched keeps its height, or the field would move as one types. */
@@ -231,6 +247,21 @@
 /* The browser's own cross is too small for a thumb. */
 .phone-new-find > input::-webkit-search-cancel-button {
     display: none;
+}
+
+/* On its side with the keyboard open (phone.css): the field, and what is found where that fits. */
+@container phone-sheets (height < 160px) {
+    .phone[data-keyboard="true"] .phone-sheet:has(.phone-new-find) {
+        height: 100%;
+    }
+
+    .phone[data-keyboard="true"] .phone-new-find {
+        padding-block: 0;
+    }
+
+    .phone[data-keyboard="true"] .phone-sheet-row:has(+ .phone-new-find) {
+        display: none;
+    }
 }
 
 .phone-new-group {

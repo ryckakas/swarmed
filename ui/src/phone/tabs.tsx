@@ -1,7 +1,8 @@
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useContext } from "react";
 import type { Project } from "../api/types";
 import { PlusIcon, SearchIcon } from "../components/IconButton";
 import { Incubating } from "../components/Incubating";
+import { SafePresses } from "../components/SafePresses";
 import { NEW_TAB } from "../phoneNew";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -9,6 +10,7 @@ import { capitalized, type Words } from "../wording";
 import { New } from "./New";
 import { Search } from "./Search";
 import { TaskList } from "./TaskList";
+import { FootAt } from "./useVisibleRoom";
 import { WaitingList } from "./WaitingList";
 import { askCount } from "./waiting";
 
@@ -67,28 +69,35 @@ export function tabShown(id: string | null): Tab {
     return TABS.find((tab) => tab.id === id) ?? TABS[0];
 }
 
-/** The bar of tabs, there with a single one too, so that nothing moves as others join it. */
+/**
+ * The bar of tabs, there with a single one too, so that nothing moves as others join it. It gives
+ * its room to what is typed in while the on-screen keyboard is open (`phone.css`), and comes back
+ * where a button stood over that: in `SafePresses`, so that a finger on its way to the button
+ * changes no tab.
+ */
 export function TabBar({ shown }: { shown: Tab }) {
     const words = useWords();
     const showPhoneTab = useStore((state) => state.showPhoneTab);
     return (
         <nav className="phone-tabs" aria-label="Screens">
-            {TABS.map((tab) => (
-                <button
-                    key={tab.id}
-                    type="button"
-                    className="phone-tab"
-                    aria-current={tab === shown ? "page" : undefined}
-                    onClick={() => showPhoneTab(tab.id)}
-                >
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                        {tab.icon}
-                    </svg>
-                    <span>{tab.label(words)}</span>
-                    {tab.needYou && <NeedYou count={tab.needYou} />}
-                    {tab.starts && <Starting />}
-                </button>
-            ))}
+            <SafePresses moved={useContext(FootAt)}>
+                {TABS.map((tab) => (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        className="phone-tab"
+                        aria-current={tab === shown ? "page" : undefined}
+                        onClick={() => showPhoneTab(tab.id)}
+                    >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            {tab.icon}
+                        </svg>
+                        <span>{tab.label(words)}</span>
+                        {tab.needYou && <NeedYou count={tab.needYou} />}
+                        {tab.starts && <Starting />}
+                    </button>
+                ))}
+            </SafePresses>
         </nav>
     );
 }

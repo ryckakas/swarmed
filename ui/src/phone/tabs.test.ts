@@ -50,6 +50,10 @@ describe("TabBar", () => {
         expect(others.join()).not.toContain("phone-tab-number");
     });
 
+    it("stands in SafePresses, as it comes back where a button was while the keyboard was open", () => {
+        expect(drawn([])).toMatch(/<nav[^>]*><div class="request-safe"><button/);
+    });
+
     it("has none where nothing needs them", () => {
         expect(drawn([])).not.toContain("phone-tab-number");
     });

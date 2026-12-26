@@ -401,11 +401,14 @@ export function NewTitle({ session, busy, run, onDone }: AskedProps) {
     return (
         <form className="phone-sheet-asks phone-sheet-form" onSubmit={save}>
             <label className="snooze-own-label">
-                {wanted === null
-                    ? "A title needs a letter or more"
-                    : `Title of the ${words.session}`}
+                <span className="phone-field-label">
+                    {wanted === null
+                        ? "A title needs a letter or more"
+                        : `Title of the ${words.session}`}
+                </span>
                 <input
                     className="key-input"
+                    autoComplete="off"
                     value={typed}
                     maxLength={120}
                     enterKeyHint="done"

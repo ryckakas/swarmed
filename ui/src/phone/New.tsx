@@ -28,6 +28,7 @@ import { ScreenHead } from "./ScreenHead";
 import { pressStart, useInFront } from "./startNew";
 import { useMovedBy } from "./useHold";
 import { type New as Now, useNew } from "./useNew";
+import { FootAt } from "./useVisibleRoom";
 import "./new.css";
 
 /**
@@ -55,8 +56,10 @@ export function New() {
         sheet && { where: WhereSheet, agent: AgentSheet, settings: SettingsSheet }[sheet];
     const line = settingsLine(now.choices, now.read, words);
     // The foot grows upwards, with the note and as what the settings say was read: the rows over it
-    // move then, and what Start does can have changed.
-    const moved = [stands, start, line, now.read.notInstalled.join()].join("\n");
+    // move then, and what Start does can have changed. It moves with the keyboard as well, and on a
+    // low screen comes back as that goes (`new.css`).
+    const foot = useContext(FootAt);
+    const moved = [stands, start, line, now.read.notInstalled.join(), foot].join("\n");
     return (
         <main className="phone-screen phone-new-tab">
             <ScreenHead title="New">

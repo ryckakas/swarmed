@@ -145,18 +145,8 @@
     background: var(--dusk);
 }
 
-/*
- * Beside the on-screen keyboard on a low screen, the bar of tabs gives its room to what is typed in.
- * Not on the height alone: a phone on its side with no keyboard keeps its bar.
- */
 .phone-home {
     container: phone-home / size;
-}
-
-@container phone-home (height < 520px) {
-    .phone-home:has(:is(input, textarea):focus) > .phone-tabs {
-        display: none;
-    }
 }
 
 /* Out of sight, not out of the page: its list keeps its place. */
@@ -243,9 +233,20 @@
 
 .phone-tabs {
     flex: none;
-    display: flex;
     border-top: 1px solid var(--line);
     background: var(--panel);
+}
+
+.phone-tabs > .request-safe {
+    display: flex;
+}
+
+/*
+ * The bar of tabs gives its room to what is typed in while the on-screen keyboard is open
+ * (visible.ts), and by nothing else: a phone on its side has a low screen without one.
+ */
+.phone[data-keyboard="true"] .phone-tabs {
+    display: none;
 }
 
 .phone-tab {
@@ -555,6 +556,7 @@
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
+    container: phone-sheets / size;
 }
 
 .phone-scrim {
@@ -722,6 +724,44 @@
 
 .phone-sheet-asks .snooze-own-label {
     flex: 1 1 min(100%, 12rem);
+}
+
+/*
+ * On its side with the keyboard open: a browser leaves some 50 px, the phone app some 110. That is
+ * one field, so a sheet with one is no more than that and what is pressed beside it, or under it
+ * where there is room. The rest is back as the keyboard goes, and Back closes the sheet meanwhile.
+ */
+@container phone-sheets (height < 160px) {
+    .phone[data-keyboard="true"] .phone-sheet:has(input) {
+        max-height: 100%;
+        border-top: 0;
+        border-radius: 0;
+    }
+
+    .phone[data-keyboard="true"]
+        .phone-sheet:has(input)
+        > :is(.phone-sheet-head, .phone-sheet-about) {
+        display: none;
+    }
+
+    .phone[data-keyboard="true"] .phone-sheet:has(input) > .phone-sheet-body {
+        padding-block: 0;
+    }
+}
+
+/* No line fits beside the field. Its label is still read out. */
+@container phone-sheets (height < 100px) {
+    .phone[data-keyboard="true"] .phone-sheet:has(input) > .phone-sheet-problem {
+        display: none;
+    }
+
+    .phone[data-keyboard="true"] .phone-field-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
 }
 
 /*

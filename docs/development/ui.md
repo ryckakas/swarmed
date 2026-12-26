@@ -200,6 +200,11 @@ all there is, at any width.
   that is relied on, and nothing reaches the host but through `Api` and `RemoteLink`.
 - **They follow what can be seen of the page** (`phone/visible.ts`), so that the keyboard covers
   nothing: size by their own height, never by the window's (`vh`).
+- **Whether the on-screen keyboard is open is told there too** (`data-keyboard` on their root), by
+  the room it takes: never by the focus, which a field keeps as Back puts the keyboard away. What
+  gives way to it on a screen that can be as low without one, as the bar of tabs does, asks for
+  that. It gives way as a whole and comes back under a finger, so it stands in `SafePresses` that
+  has `FootAt` in its `moved`.
 
 ## How it looks and moves
 
@@ -268,5 +273,7 @@ it. The README's screenshot and GIF are of this sample data, never of anyone's r
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
-them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while. The
-on-screen keyboard and the phone's largest text need a phone or an emulator.
+them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while. What
+gives way to the on-screen keyboard shows as the page is made lower with a field focused: from 770
+to 477 px at 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and
+the phone's largest text need a phone or an emulator.
