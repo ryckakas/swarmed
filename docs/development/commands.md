@@ -87,8 +87,8 @@ All six go through `phone/gradle.sh`, which also runs any other Gradle task:
 `phone/gradle.sh <arguments>`. What a test build is, is in [The phone app](phone.md#words), and
 when to renew the checksums in [Lints, dependencies and CI](lints-and-ci.md#gradle).
 
-A test build has the Rust part as cargo's `dev` profile builds it. With `-PrustProfile=release`
-after the command it has it as the real app does.
+A test build has the Rust part as cargo's `dev` profile builds it. With
+`pnpm phone:build -PrustProfile=release` it has it as the real app does.
 
 To put the test build on a phone or an emulator, take its serial from the list and name it, since
 more than one can be connected (`adb` is in the SDK's `platform-tools`):
@@ -117,8 +117,15 @@ pnpm phone:device-test '<serial>'
 
 It passes only if at least one test ran and all of them passed; one that was left out counts as
 failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
-connected. CI runs the script behind the command, `phone/device-test.sh`, which builds nothing and
-takes the APKs that are there.
+connected.
+
+This command takes no flags for Gradle. To test the Rust part as the real app has it, run its two
+steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
+
+```sh
+phone/gradle.sh -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest
+phone/device-test.sh '<serial>'
+```
 
 **The native libraries in an APK** are checked by a script, since a build passes with a wrong one:
 
