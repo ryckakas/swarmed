@@ -49,6 +49,7 @@ describe("dialogs", () => {
     it("close on a click beside them only where they say so, and never while busy", () => {
         const beside = {
             pressedBeside: true,
+            tooSoon: false,
             endedBeside: true,
             closeOnBackdrop: true,
             busy: false,
@@ -59,5 +60,7 @@ describe("dialogs", () => {
         // Text selected from inside and let go beside it, and the other way round.
         expect(closesBeside({ ...beside, pressedBeside: false })).toBe(false);
         expect(closesBeside({ ...beside, endedBeside: false })).toBe(false);
+        // The second tap of a double tap on what opened it.
+        expect(closesBeside({ ...beside, tooSoon: true })).toBe(false);
     });
 });

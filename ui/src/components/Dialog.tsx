@@ -6,10 +6,12 @@ import {
     type SyntheticEvent,
     useEffect,
     useId,
+    useLayoutEffect,
     useRef,
 } from "react";
 import { useClosedByBack } from "../back";
 import { closesBeside, dialogStart } from "../dialogs";
+import { pressMeant } from "../safePress";
 import { CloseIcon, IconButton } from "./IconButton";
 import { SafePresses } from "./SafePresses";
 import { Covered, useCovering, useTouch } from "./touch";
@@ -55,6 +57,11 @@ interface Props {
     /** What went wrong, said just above the footer, where scrolling cannot hide it. */
     problem?: string | null;
     /**
+     * What it holds in words, where that can change by itself while it is open, which moves the
+     * footer: see `SafePresses`.
+     */
+    moved?: string;
+    /**
      * While an action runs: the footer's buttons other than the way out are disabled, and a
      * click beside the dialog does not close it. Closing it stops nothing that runs.
      */
@@ -92,6 +99,32 @@ function useModalDialog() {
     return dialog;
 }
 
+/** Closes the dialog on a click beside it, where that closes it (`closesBeside`). */
+function useClickBeside(allows: { closeOnBackdrop: boolean; busy: boolean; onClose(): void }) {
+    const { closeOnBackdrop, busy, onClose } = allows;
+    const touch = useTouch();
+    const since = useRef(0);
+    useLayoutEffect(() => {
+        since.current = performance.now();
+    }, []);
+    // A click that began inside, such as text selected past the edge, is no click beside it.
+    const press = useRef({ pressedBeside: false, tooSoon: false });
+    return {
+        onPointerDown: (event: PointerEvent<HTMLDialogElement>) => {
+            press.current = {
+                pressedBeside: event.target === event.currentTarget,
+                tooSoon: touch && !pressMeant(since.current, [], event.timeStamp),
+            };
+        },
+        onClick: (event: MouseEvent<HTMLDialogElement>) => {
+            const endedBeside = event.target === event.currentTarget;
+            if (closesBeside({ ...press.current, endedBeside, closeOnBackdrop, busy })) {
+                onClose();
+            }
+        },
+    };
+}
+
 /**
  * Every dialog in the app is this one: a head with its title and a × (and, where a dialog gives
  * them, an icon, a badge, a quieter line and buttons of its own), a body that alone scrolls,
@@ -100,8 +133,9 @@ function useModalDialog() {
  * result. A dialog opened from another is closed by Esc on its own, and the one under it stays.
  * On the phone screens Back closes it as Esc does (`back.ts`), and they are told that it lies over
  * them (`useCovering`): the second tap of a double tap beside it lands on what it covered. There
- * its footer's buttons, but for the way out, take no press in their first moment (`SafePresses`):
- * they can come up under the second tap of the double tap that opened it.
+ * its footer's buttons, but for the way out, take no press in their first moment (`SafePresses`),
+ * nor does one beside it close it then: they can come up under the second tap of the double tap
+ * that opened it.
  */
 export function Dialog(props: Props) {
     const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
@@ -110,27 +144,12 @@ export function Dialog(props: Props) {
     const titleId = useId();
     useClosedByBack(dismissDisabled ? null : onClose);
     useCovering("dialog");
-    // A click that began inside, such as text selected past the edge, is no click beside it.
-    const pressedBeside = useRef(false);
+    const beside = useClickBeside({ closeOnBackdrop, busy, onClose });
 
     const onDialogClose = (event: SyntheticEvent<HTMLDialogElement>) => {
         // A dialog opened from this one says it closed through this one too.
         if (event.target === event.currentTarget) {
             event.stopPropagation();
-            onClose();
-        }
-    };
-    const onPointerDown = (event: PointerEvent<HTMLDialogElement>) => {
-        pressedBeside.current = event.target === event.currentTarget;
-    };
-    const onClick = (event: MouseEvent<HTMLDialogElement>) => {
-        const click = {
-            pressedBeside: pressedBeside.current,
-            endedBeside: event.target === event.currentTarget,
-            closeOnBackdrop,
-            busy,
-        };
-        if (closesBeside(click)) {
             onClose();
         }
     };
@@ -150,8 +169,7 @@ export function Dialog(props: Props) {
             }}
             onClose={onDialogClose}
             onKeyDown={props.onKeyDown}
-            onPointerDown={onPointerDown}
-            onClick={onClick}
+            {...beside}
         >
             <Head
                 titleId={titleId}
@@ -176,7 +194,7 @@ export function Dialog(props: Props) {
                 dismiss={props.dismiss === undefined ? "Close" : props.dismiss}
                 actions={props.actions}
                 aside={props.aside}
-                problem={props.problem ?? null}
+                moved={`${props.moved} ${props.problem}`}
                 busy={busy}
                 dismissDisabled={dismissDisabled}
                 onClose={onClose}
@@ -233,8 +251,8 @@ interface FootProps {
     dismiss: string | null;
     actions: ReactNode;
     aside: ReactNode;
-    /** What is said above it, which moves it as it comes. */
-    problem: string | null;
+    /** What stands above it, which moves it as it comes. */
+    moved: string;
     busy: boolean;
     dismissDisabled: boolean;
     onClose(): void;
@@ -242,12 +260,12 @@ interface FootProps {
 
 /** The footer: what stands apart at its start, then the way out, then the actions. */
 function Foot(props: FootProps) {
-    const { dismiss, actions, aside, problem, busy, dismissDisabled, onClose } = props;
+    const { dismiss, actions, aside, moved, busy, dismissDisabled, onClose } = props;
     return (
         <footer className="dialog-foot">
             {/* A disabled fieldset disables every control inside it, whoever wrote them. */}
             {aside && (
-                <Settling moved={problem}>
+                <Settling moved={moved}>
                     <fieldset className="dialog-aside" disabled={busy}>
                         {aside}
                     </fieldset>
@@ -264,7 +282,7 @@ function Foot(props: FootProps) {
                 </button>
             )}
             {actions && (
-                <Settling moved={problem}>
+                <Settling moved={moved}>
                     <fieldset className="dialog-actions" disabled={busy}>
                         {actions}
                     </fieldset>
@@ -275,7 +293,7 @@ function Foot(props: FootProps) {
 }
 
 /** `SafePresses` round what it holds under a finger; with a pointer, nothing. */
-function Settling({ moved, children }: { moved: string | null; children: ReactNode }) {
+function Settling({ moved, children }: { moved: string; children: ReactNode }) {
     // The dialog lies over the screens, and nothing over its buttons.
     return useTouch() ? (
         <Covered value={false}>
