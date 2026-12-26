@@ -120,6 +120,7 @@ import {
     schedulesApi,
 } from "./mockSchedules";
 import { MOCK_SCREENSHOT, mockCheck } from "./mockScreenshot";
+import { sampleSearch } from "./mockSearch";
 import {
     MockSecrets,
     SECRET_ASKED,
@@ -196,7 +197,6 @@ import type {
     QueuedMessage,
     RemoteState,
     Scheduled,
-    SearchHit,
     Session,
     SessionEvent,
     SessionHistory,
@@ -5806,28 +5806,6 @@ function mockTurnEnd(stopped: boolean): AgentEvent {
     };
 }
 
-/** Closing sessions, listing the closed ones of a task, and reopening one. */
-/** The sample sessions whose title holds the words: the sample conversations are not kept. */
-function sampleSearch(projects: Project[], query: string): SearchHit[] {
-    const wanted = query.trim().toLowerCase();
-    return projects.flatMap((project) =>
-        project.tasks.flatMap((task) =>
-            task.sessions
-                .filter((session) => wanted !== "" && session.title.toLowerCase().includes(wanted))
-                .map((session) => ({
-                    session_id: session.id,
-                    title: session.title,
-                    project: project.name,
-                    task: task.name,
-                    closed: false,
-                    snippet: `…${session.title}…`,
-                    by_user: true,
-                    matches: 1,
-                })),
-        ),
-    );
-}
-
 /** Where message number `number` stands among `events`; their end, if there is no such message. */
 function eventOfMessage(events: AgentEvent[], number: number): number {
     const places = events.flatMap((event, at) => (event.type === "user_message" ? [at] : []));
@@ -6180,6 +6158,7 @@ const SAMPLE_COSTS: Costs = {
 /** The sample session whose agent another Swarmed runs, which nothing closes here. */
 const RUN_ELSEWHERE = 6;
 
+/** Closing sessions, listing the closed ones of a task, and reopening one. */
 function closingApi(
     agent: MockAgent,
 ): Pick<
@@ -6833,7 +6812,12 @@ export function createMockApi(search = ""): Api {
         roles: async () => MOCK_ROLES,
         sessionSetRole: async (id, role) => agent.setRole(id, role, settings.role_defaults),
         sessionMark: async (id, colour, label) => agent.mark(id, colour, label),
-        sessionsSearch: async (query) => sampleSearch(agent.projects, query),
+        sessionsSearch: async (query) =>
+            sampleSearch(query, {
+                projects: agent.projects,
+                closed: (taskId) => agent.closed(taskId),
+                events: (id) => agent.history(id),
+            }),
         find: async (words) =>
             sampleFind(words, {
                 projects: agent.projects,
