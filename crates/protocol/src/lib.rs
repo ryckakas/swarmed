@@ -19,26 +19,38 @@
 //!   With none in common, each side can say which of the two is older ([`older`]).
 //! - **What a side cannot read costs only itself.** An unknown field is skipped. A hello the app
 //!   does not know counts as [`Hello::TryAgain`], never as [`Hello::NotPaired`], which makes the
-//!   app forget all it holds of that host.
+//!   app forget all it holds of that host. A request for what the host does not know is refused
+//!   alone, and an event of a kind the app does not know is skipped.
 //! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
 //!   stranger gets no connection at all, and so learns nothing of the host.
 //! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
 //!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
 //!   others while a code waits. `pairing.rs` has what the two say.
+//! - **Each request has a two-way stream of its own,** which the phone opens once it was welcomed and
+//!   the two agreed on a number. The phone writes a head and then the body ([`RequestHead`]), and the
+//!   host answers with the same on that stream ([`AnswerHead`]). So one that is slow, refused or cut
+//!   off leaves the others as they are.
+//! - **The host tells what happens on one such stream too:** the answer to a phone that listens has
+//!   no end of its own, and a line for each event ([`EventLine`]).
 //! - **A press is done once** ([`Press`]): it has a name, by which the app can ask what came of it.
 //!   Browsers name theirs the same way over HTTP, so `crates/serve` takes both by these types.
 //!   `press.rs` has the rules.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed.
 //! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is
-//!   refused before anything is allocated for it.
+//!   refused before anything is allocated for it. Only what follows the head of a request or an
+//!   answer is none: bytes, as many as the head says, or the events' lines.
 //! - **Recorded examples** of what crosses are in `recorded/<number>/`, one plain JSON file per
 //!   message, for the tests here, the UI's and the app's in Kotlin alike. They are read as they
 //!   are, and again with unknown fields and kinds added. **A recorded example is never edited:** it
 //!   is what a phone or a host out there says. It goes when its number does.
 
+mod address;
+mod answer;
+mod asking;
 mod close;
 mod code;
+mod events;
 mod first;
 pub mod frame;
 mod numbers;
@@ -46,8 +58,12 @@ mod pairing;
 mod press;
 mod shown;
 
+pub use address::{PAGE_ADDRESS, VIEWS_ADDRESS};
+pub use answer::{AnswerHead, Coding};
+pub use asking::{Door, Method, RequestHead};
 pub use close::CloseCode;
 pub use code::{BadCode, PairingCode};
+pub use events::{EventLine, HookLine};
 pub use first::{Answer, Hello, Numbers, Unreadable, Welcome};
 pub use numbers::{Older, SPOKEN, older, picked};
 pub use pairing::{Claim, PairingWord};
