@@ -145,6 +145,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **A view in a conversation stays as you left it when the connection comes back.** On the phone
+  screens, an agent's view or an app loaded again once the link to the Mac was back, and what you had
+  typed in it was gone. It no longer does, and the place you read at stays too.
 - **What you open just as the link to the Mac returns is no longer refused.** In a paired browser it
   could say "The Mac did not answer." though the Mac was back and about to answer.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
