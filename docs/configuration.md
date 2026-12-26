@@ -1813,8 +1813,9 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - stopping a turn;
 - starting a task, a session or a chat;
 - tidying that can be undone: snoozing, pinning, renaming, closing and reopening a session, and
-  [putting a task away](#finished-tasks), from its panel, and bringing it back. Closing and putting
-  away ask first where they would stop an agent at work, or what one left running in the background.
+  [putting a task away](#finished-tasks) and bringing it back, from the task's panel or, on a phone,
+  from the sheet of one of its sessions. Closing and putting away ask first where they would stop an
+  agent at work, or what one left running in the background, and on a phone always.
   Deleting a session, removing a task, and pinning a task or a repository are
   [done on the Mac](#what-stays-on-the-mac);
 - agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
@@ -1845,15 +1846,26 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
     begins to wait joins at the end, under **New**, and **1 new** at the top puts the list in order.
     It is in order again, without what is answered, as you come back to the tab or to the page.
 - **Tasks** lists what the sidebar does, in the same order: chats, repositories and groups, their
-  tasks, and each task's sessions under the one they work for, with the snoozed ones, the finished
-  tasks and how many sessions are closed. Under a session's name it says in words what it does,
-  waits for or left running. Press a name to fold what is under it, or a session to open it.
+  tasks, and each task's sessions under the one they work for, with the snoozed ones, the closed
+  ones and the finished tasks folded under them. Under a session's name it says in words what it
+  does, waits for or left running. Press a name to fold what is under it, or a session to open it.
+- **To tidy a session**, press it long, in **Tasks** or on its card in **Waiting**, or press the
+  three dots at the top of its conversation. A sheet comes up from the bottom:
+  - **Pin**, **Snooze** and **Rename**, as in the window.
+  - **Close session**, which always asks first and says what it stops. **Delete** is not there: that
+    is [done on the Mac](#what-stays-on-the-mac).
+  - **Put this task away**, which always asks first too, or **Bring this task back** once it is
+    [finished](#finished-tasks). A chat has neither.
+
+  What cannot be done just then is off, and says why: a pinned session is not closed, for one.
+- **To bring back what you put aside**, unfold it under its task or repository: press a closed
+  session for **Reopen**, or **Bring back** at the end of a finished task's row.
 - **A conversation** fills the screen and follows as it goes. What the agent asks, a permission or
   a question, stands above the message box, with a way to the others when several wait. In its first
   moment it takes no press, so that one meant for something else never answers it. While another
   session waits, a line above names it and leads straight to its conversation. Where the
   conversation says that the task's pull request merged, it offers to put the task away, and asks
-  first; it is brought back in the full window.
+  first.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.

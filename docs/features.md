@@ -462,9 +462,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
-- **Tidy up from there too.** In the full window, snooze, pin, rename, close and reopen a session,
-  and put a finished task away or bring it back. Deleting a session and removing a task, which
-  cannot be undone, stay on the Mac. See
+- **Tidy up from there too.** Snooze, pin, rename, close and reopen a session, and put a finished
+  task away or bring it back: in the full window, or on a phone by a long press on the session.
+  Deleting a session and removing a task, which cannot be undone, stay on the Mac. See
   [What a paired device can do](configuration.md#what-a-paired-device-can-do).
 - **Screens made for a phone.** On a narrow screen a paired browser opens on what waits for you, in
   place of the window: a card for each session that asks for something, where you allow, refuse or

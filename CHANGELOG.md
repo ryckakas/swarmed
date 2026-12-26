@@ -17,6 +17,11 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Tidy up from your phone's own screens.** Press a session long, in Tasks or on its card in
+  Waiting, or press the three dots of its conversation, and a sheet lets you pin, snooze, rename or
+  close it, and put its task away or bring it back. Closing and putting away always ask first there.
+  The closed sessions of a task now unfold under it, to be reopened, and a finished task has **Bring
+  back** at the end of its row. See [On a phone](docs/configuration.md#on-a-phone).
 - **Tidy up from a paired browser.** In the full window you can now snooze, pin, rename, close and
   reopen a session, and put a task away or bring it back. Closing a session or putting a task away
   asks first where it would stop an agent at work. Deleting a session and removing a task, which
