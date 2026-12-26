@@ -318,7 +318,7 @@ function AuthorDot({ mark }: { mark: AuthorMark }) {
 }
 
 /** That it changed is not known: an agent of the task finished something, or Refresh was pressed. */
-const NEWER = "Changed since? Read again after Done.";
+export const NEWER = "Changed since? Read again after Done.";
 
 interface CommentBoxProps {
     /** What the comment says by now; empty while there is none. */

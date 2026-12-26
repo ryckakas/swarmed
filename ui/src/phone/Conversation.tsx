@@ -1,24 +1,34 @@
-import { useContext, useMemo, useState } from "react";
-import type { AgentEvent, Session, Task } from "../api/types";
+import { type ReactNode, useContext, useMemo, useState } from "react";
+import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { placeName } from "../chats";
 import { HelperView } from "../components/HelperView";
 import { MoreIcon } from "../components/IconButton";
 import { HostAway } from "../components/NeedsHost";
+import { OnTheMac, onMacOnly } from "../components/OnTheMac";
 import { useSendsToBackground } from "../components/options";
 import { Facts } from "../components/SessionPane";
 import { SetupPanel } from "../components/SetupPanel";
 import { StatusMark } from "../components/StatusMark";
 import { Transcript } from "../components/Transcript";
+import { Covered, useCovered } from "../components/touch";
 import { standing } from "../deciding";
+import { hasChanges } from "../groups";
 import { isOpenRequest, openRequests } from "../pending";
 import { scrollKey } from "../scrollSpot";
-import { useStore } from "../store";
-import { toItems } from "../transcript";
+import { CONVERSATION_SHOWN, type PhoneShows, useStore } from "../store";
+import { type Item, toItems } from "../transcript";
 import { findSessionHome } from "../tree";
 import { useWords } from "../useWords";
+import { Changes, Commented } from "./Changes";
 import { Dock } from "./Dock";
+import { FilePage } from "./FilePage";
+import { countOf } from "./lots";
 import { MessageBox } from "./MessageBox";
 import { NextStrip } from "./NextStrip";
+import { ReviewFoot } from "./ReviewFoot";
+import { useMovedBy } from "./useHold";
+import { useListed } from "./useListed";
+import { useLots } from "./useLots";
 import "./conversation.css";
 
 /** Stands in for a transcript that has not been read, without a new array on every render. */
@@ -34,33 +44,67 @@ interface Props {
  * A session's conversation, filling the phone's screen: whose it is, what was said, what the
  * agent asks, and the message box, which stay in this order at every height the on-screen
  * keyboard leaves. A helper that runs in a terminal has only a note of where that is.
+ *
+ * Where its task has changes, a second tab beside the conversation lists them, and a file of theirs
+ * opens over all of it. What lies under the file stays drawn, out of sight and out of reach, so that
+ * the list is where it was left, and what the agent asks keeps what was typed in answer to it. As
+ * the file comes and goes, and as the tab changes, the second tap of a double tap is nobody's: the
+ * way back, and Send, lie where others lie under them.
  */
 export function Conversation({ session, onBack }: Props) {
     const projects = useStore((state) => state.projects);
     const events = useLastRead(useStore((state) => state.events[session.id]));
+    const shows = useStore((state) => state.phoneShows[session.id]) ?? CONVERSATION_SHOWN;
     const words = useWords();
     const home = findSessionHome(projects, session);
     if (!home) {
         return null;
     }
     const { project, task } = home;
+    const tabs = hasChanges(project) && !session.interactive;
+    const { tab, file } = tabs ? shows : CONVERSATION_SHOWN;
     return (
         <article className="phone-conversation">
-            <Head
-                session={session}
-                where={`${placeName(project.name, words)} / ${task.name}`}
-                onBack={onBack}
-            />
-            <SetupPanel project={project.name} task={task} />
-            {session.interactive ? (
-                <>
-                    <HelperView session={session} events={events ?? NO_EVENTS} />
-                    <NextStrip sessionId={session.id} />
-                </>
-            ) : (
-                <Talk session={session} task={task} events={events} />
-            )}
+            <Under file={file !== null} tab={tab}>
+                <Head
+                    session={session}
+                    where={`${placeName(project.name, words)} / ${task.name}`}
+                    onBack={onBack}
+                >
+                    {tabs && <Tabs sessionId={session.id} shown={tab} />}
+                </Head>
+                <SetupPanel project={project.name} task={task} />
+                {session.interactive ? (
+                    <>
+                        <HelperView session={session} events={events ?? NO_EVENTS} />
+                        <NextStrip sessionId={session.id} />
+                    </>
+                ) : (
+                    <Talk
+                        session={session}
+                        home={home}
+                        events={events}
+                        tab={tab}
+                        hidden={file !== null}
+                    />
+                )}
+            </Under>
+            {file && <FilePage session={session} file={file} />}
         </article>
+    );
+}
+
+/** All of a conversation but the `file` open over it, which puts it out of reach. */
+function Under(props: { file: boolean; tab: PhoneShows["tab"]; children: ReactNode }) {
+    const { file, tab, children } = props;
+    const underAnother = useCovered();
+    useMovedBy(`${tab} ${file}`);
+    return (
+        <Covered value={underAnother || file}>
+            <div className="phone-conversation-under" data-covered={file} inert={file}>
+                {children}
+            </div>
+        </Covered>
     );
 }
 
@@ -77,16 +121,21 @@ export function useLastRead(events: AgentEvent[] | undefined): AgentEvent[] | un
     return events ?? last;
 }
 
-/** Whose conversation it is, the way back, and three dots for what can be done with it (`Tidy`). */
+/**
+ * Whose conversation it is, the way back, and three dots for what can be done with it (`Tidy`). Its
+ * tabs are on a line under that, or beside it on a screen that is wide and low.
+ */
 function Head({
     session,
     where,
     onBack,
+    children,
 }: {
     session: Session;
     /** The repository and the task it is in. */
     where: string;
     onBack: () => void;
+    children: ReactNode;
 }) {
     const words = useWords();
     const askToTidy = useStore((state) => state.askToTidy);
@@ -122,29 +171,110 @@ function Head({
                     <MoreIcon />
                 </svg>
             </button>
+            {children}
         </header>
     );
 }
 
 /**
- * What was said, and under it what the agent asks and the message box. What it asks is docked
- * there, where a thumb reaches it and the keyboard never covers it, and so is left out of the
- * transcript until it is answered.
+ * The conversation, or what the task changed. The second says how many comments on that are not sent
+ * yet, a number laid over it, so that they are not forgotten from the first. How many files there
+ * are it does not say: they would be read over the phone's network after every tool call for it.
  */
-function Talk({
-    session,
-    task,
-    events,
-}: {
+function Tabs({ sessionId, shown }: { sessionId: number; shown: PhoneShows["tab"] }) {
+    const words = useWords();
+    const showOnPhone = useStore((state) => state.showOnPhone);
+    const comments = countOf(useLots(sessionId));
+    const tabs: [PhoneShows["tab"], ReactNode][] = [
+        ["talk", "Conversation"],
+        [
+            "changes",
+            <>
+                {words.changes}
+                <Commented key="count" count={comments} />
+            </>,
+        ],
+    ];
+    return (
+        <div
+            className="phone-shows"
+            role="tablist"
+            aria-label={`What to show of this ${words.session}`}
+        >
+            {tabs.map(([tab, label]) => (
+                <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    className="phone-shows-tab"
+                    aria-selected={tab === shown}
+                    onClick={() => showOnPhone(sessionId, { tab })}
+                >
+                    <span>{label}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+interface TalkProps {
+    session: Session;
+    home: { project: Project; task: Task };
+    events: AgentEvent[] | undefined;
+    tab: PhoneShows["tab"];
+    /** Whether a file open over it hides it all. */
+    hidden: boolean;
+}
+
+/**
+ * What the chosen tab shows, and under it what the agent asks, then the message box or what sends
+ * the comments on the changes. What it asks is docked there, where a thumb reaches it and the
+ * keyboard never covers it, and so is left out of the transcript until it is answered. It is there
+ * in both tabs and stays drawn as they change, with an answer half typed in it.
+ */
+function Talk({ session, home, events, tab, hidden }: TalkProps) {
+    const words = useWords();
+    const items = useMemo(() => toItems(events ?? NO_EVENTS, words), [events, words]);
+    const asked = openRequests(items);
+    const served = !onMacOnly("task_changes");
+    const changes = tab === "changes";
+    const listed = useListed(session, home, { on: changes && served, held: hidden });
+    return (
+        <>
+            {!changes && <Said session={session} task={home.task} events={events} items={items} />}
+            {changes && served && <Changes session={session} listed={listed} asked={asked} />}
+            {changes && !served && (
+                <OnTheMac
+                    said="What this task changed is in Swarmed on the Mac."
+                    className="phone-changes-on-the-mac"
+                />
+            )}
+            <NextStrip sessionId={session.id} />
+            <Dock requests={asked} sessionId={session.id} />
+            {!changes && <MessageBox session={session} asked={asked.length > 0} />}
+            {changes && served && (
+                <ReviewFoot
+                    sessionId={session.id}
+                    taskId={listed.task.id}
+                    source={listed.source}
+                    asked={asked.length > 0}
+                />
+            )}
+        </>
+    );
+}
+
+interface SaidProps {
     session: Session;
     task: Task;
     events: AgentEvent[] | undefined;
-}) {
-    const words = useWords();
+    items: Item[];
+}
+
+/** What was said, without what the agent still asks. */
+function Said({ session, task, events, items }: SaidProps) {
     const sendsToBackground = useSendsToBackground(session.agent);
-    const items = useMemo(() => toItems(events ?? NO_EVENTS, words), [events, words]);
     const said = useMemo(() => items.filter((item) => !isOpenRequest(item)), [items]);
-    const asked = openRequests(items);
     return (
         <>
             {events === undefined && <Unread />}
@@ -159,9 +289,6 @@ function Talk({
                     sendsToBackground={sendsToBackground}
                 />
             )}
-            <NextStrip sessionId={session.id} />
-            <Dock requests={asked} sessionId={session.id} />
-            <MessageBox session={session} asked={asked.length > 0} />
         </>
     );
 }
