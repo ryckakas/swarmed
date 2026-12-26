@@ -16,9 +16,12 @@
 //!   on the runtime, each in a task of its own: a client gone does not cut one short.
 //! - **Served** ([`SERVED`]) is what reads and answers a conversation from a browser: the
 //!   sidebar, transcripts, sending and the queue, permission requests and questions, stopping a
-//!   turn, and starting a task or a session; and agents' views, MCP apps and their tool calls,
-//!   and images, shown and pasted. A task's hook lines go to every event stream (`events.rs`),
-//!   as the app emits them to every window.
+//!   turn, and starting a task or a session; tidying that can be undone: a session snoozed,
+//!   pinned, renamed, closed and reopened, a task put away and brought back; and agents' views,
+//!   MCP apps and their tool calls, and images, shown and pasted. A task's hook lines go to every
+//!   event stream (`events.rs`), as the app emits them to every window.
+//! - **What cannot be undone is never served**, whichever way `remote_shell` is: deleting a
+//!   session with its conversation, and removing a task with its worktree.
 //! - **Served behind `remote_shell`** ([`SHELL`]), off by default and the user's alone: the
 //!   session's terminal, Claude Code opened in one, an interactive helper's, the task's browser
 //!   and its Android emulator. A paired device then types into a shell as the user. While it is
@@ -402,6 +405,42 @@ struct Configure {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Snooze {
+    id: i64,
+    until: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pinned {
+    id: i64,
+    pinned: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Rename {
+    id: i64,
+    title: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Close {
+    id: i64,
+    with_workers: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FinishTask {
+    project: String,
+    name: String,
+    close_workers: bool,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct NewSession {
     project: String,
     task: String,
@@ -623,6 +662,19 @@ async fn task_start(core: Arc<Core>, hooks: Hooks, asked: StartTask) -> Answer {
     given(starting.await.map(|(started, _going)| started))
 }
 
+/// Puts a task away as the app's `task_done` does: answers what went wrong on the way, to be
+/// said, and the window reads the tree again for the sessions it closed.
+async fn task_done(core: Arc<Core>, hooks: Hooks, asked: FinishTask) -> Answer {
+    let FinishTask {
+        project,
+        name,
+        close_workers,
+    } = asked;
+    let sink = hook_sink(hooks, project.clone(), name.clone());
+    let done = core.task_done(&project, &name, close_workers, &sink).await;
+    given(done.map(|done| done.notes))
+}
+
 /// Every command served, by the name the UI calls it.
 #[rustfmt::skip]
 pub(crate) static SERVED: &[Command] = &[
@@ -684,6 +736,16 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "task_setup", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup(&a.project, &a.name, Some(Auth::default()), &hooks::discard).await })) },
     Command { name: "task_setup_stop", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_setup_stop(&a.project, &a.name).await })) },
     Command { name: "task_start_anyway", run: Run::Awaited(|core, _, a| awaited(a, move |a: OfTask| async move { core.task_start_anyway(&a.project, &a.name, &Auth::default()) })) },
+    // Tidying that can be undone: a session's title, pin and snooze, closing and reopening it, and
+    // putting a task away and bringing it back.
+    Command { name: "session_rename", run: Run::Ordered(|core, a| answer(a, |a: Rename| core.session_rename(a.id, &a.title))) },
+    Command { name: "session_pin", run: Run::Ordered(|core, a| answer(a, |a: Pinned| core.session_pin(a.id, a.pinned))) },
+    Command { name: "session_snooze", run: Run::Ordered(|core, a| answer(a, |a: Snooze| core.session_snooze(a.id, a.until).map(|_| ()))) },
+    Command { name: "session_close", run: Run::Ordered(|core, a| answer(a, |a: Close| core.session_close(a.id, a.with_workers))) },
+    Command { name: "session_reopen", run: Run::Ordered(|core, a| answer(a, |a: OfSession| core.session_reopen(a.id))) },
+    Command { name: "task_descendants_elsewhere", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_descendants_elsewhere(&a.project, &a.name))) },
+    Command { name: "task_done", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_done(core, hooks, taken(a)?).await })) },
+    Command { name: "task_undone", run: Run::Ordered(|core, a| answer(a, |a: OfTask| core.task_undone(&a.project, &a.name))) },
     // Agents' views and MCP apps, each handed out under an id of the server's (`views.rs`),
     // an app's tool calls, decided by the agent as its own, and images, shown and pasted.
     Command { name: "view_put", run: Run::Shown(Kind::View, |core, a| answer(a, |a: ViewPut| Ok(core.view_put(a.document)))) },
@@ -773,7 +835,10 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "stylesheet_save", "stylesheet_accept", "stylesheet_left_out", "custom_layout_save",
     "terminal_config_save", "note", "set_note", "remote_status", "pairing_start",
     "pairing_devices", "pairing_revoke",
-    // Not offered yet: repositories, tasks and sessions beyond reading and answering, a
+    // Cannot be undone: a session's conversation, and a task's worktree and what is not committed
+    // in it, are gone for good.
+    "session_delete", "task_remove",
+    // Not offered yet: repositories, tasks and sessions beyond reading, answering and tidying, a
     // worktree's files and images, git and pull requests, reviews, issues, schedules and
     // watches, actions, the cloud, and the rest.
     "usage", "cleanup", "cleanup_clean", "cleanup_run", "costs", "analytics", "snapshots",
@@ -782,9 +847,8 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "template_remove", "schedules", "schedule_add", "schedule_edit", "schedule_pause",
     "schedule_remove", "schedule_run_now", "watches", "watch_add", "watch_edit", "watch_pause",
     "watch_remove", "project_add", "group_add", "project_remove", "project_move", "task_move",
-    "session_move", "cloud_task_move", "project_pin", "project_mute", "task_pin", "session_pin",
-    "task_highlight", "session_highlight", "session_snooze", "task_remove", "task_done",
-    "task_descendants_elsewhere", "task_undone", "cloud_delegate", "cloud_delegate_conversation",
+    "session_move", "cloud_task_move", "project_pin", "project_mute", "task_pin",
+    "task_highlight", "session_highlight", "cloud_delegate", "cloud_delegate_conversation",
     "cloud_tasks", "cloud_task_forget", "cloud_task_diff", "cloud_task_apply", "stack_start",
     "stack_stop", "stack_log", "skills", "skill_body", "skill_save", "skill_remove",
     "skill_share", "environment_save", "environment_remove", "environment_set_default",
@@ -808,6 +872,6 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "project_github_read", "session_export", "task_background", "session_stop_background",
     "session_send_to_background", "session_background_output", "session_set_agent",
     "session_usage_refresh", "session_remote_control", "session_continue_at_reset",
-    "session_continue_cancel", "session_go_on", "session_rename", "session_set_parent",
-    "session_set_role", "session_mark", "session_close", "session_delete", "session_reopen",
+    "session_continue_cancel", "session_go_on", "session_set_parent", "session_set_role",
+    "session_mark",
 ];

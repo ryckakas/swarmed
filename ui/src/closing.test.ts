@@ -1,13 +1,27 @@
 import { describe, expect, it } from "vitest";
-import type { Descendant, Project, Session, SessionStatus, Task } from "./api/types";
+import type {
+    BackgroundCount,
+    Descendant,
+    Project,
+    Session,
+    SessionStatus,
+    Task,
+} from "./api/types";
 import {
     alsoCloseElsewhereSaid,
     alsoCloseSaid,
     atWorkSaid,
+    closeStopsSaid,
     deepestFirst,
     descendantsElsewhere,
     descendantsOf,
+    endsWork,
+    helpersClosedSaid,
     type KeptSession,
+    putAwayAsks,
+    runningHeading,
+    runningRows,
+    runningStoppedSaid,
     workerRows,
 } from "./closing";
 import { wordsFor } from "./wording";
@@ -126,6 +140,118 @@ describe("workerRows", () => {
             { session: session(99, 20, 1), depth: 1, closed: false },
         ];
         expect(workerRows(gone, projects, 10)).toEqual([]);
+    });
+});
+
+describe("what goes on in a task put away", () => {
+    const NOTHING: BackgroundCount = { agents: 0, commands: 0 };
+    const doing = (id: number, status: SessionStatus, background = NOTHING): Session => ({
+        ...session(id, 10, null, status),
+        background,
+    });
+    const task = (id: number, sessions: Session[], groupTask: number | null = null): Task =>
+        ({ id, name: `t${id}`, group_task: groupTask, archived: false, sessions }) as Task;
+    const project = (name: string, tasks: Task[], members: string[] = []): Project =>
+        ({ name, tasks, members, group: members.length > 0, chats: false }) as unknown as Project;
+    const only = (...sessions: Session[]) => [project("storefront", [task(10, sessions)])];
+    const listedIn = (projects: Project[], taskId: number) =>
+        runningRows(projects, taskId).map((row) => [row.session.id, row.repository]);
+
+    it("is each session in a turn, and each idle one that left something running", () => {
+        const projects = only(
+            doing(1, "working"),
+            doing(2, "waiting"),
+            doing(3, "idle"),
+            doing(4, "errored"),
+            doing(5, "idle", { agents: 1, commands: 0 }),
+            doing(6, "idle", { agents: 0, commands: 1 }),
+        );
+        expect(listedIn(projects, 10)).toEqual([
+            [1, null],
+            [2, null],
+            [5, null],
+            [6, null],
+        ]);
+        expect(listedIn(projects, 11)).toEqual([]);
+    });
+
+    it("counts a group's members, each with its repository, and no member's siblings", () => {
+        const projects = [
+            project("fsum", [task(21, [doing(4, "waiting")], 10), task(22, [doing(5, "working")])]),
+            project("storefront", [task(20, [doing(2, "working"), doing(3, "idle")], 10)]),
+            project("shop", [task(10, [doing(1, "working")])], ["storefront", "fsum"]),
+        ];
+        expect(listedIn(projects, 10)).toEqual([
+            [1, null],
+            [2, "storefront"],
+            [4, "fsum"],
+        ]);
+        expect(putAwayAsks(projects, 10, [])).toBe(true);
+        expect(listedIn(projects, 21)).toEqual([[4, null]]);
+    });
+
+    it("has it ask first, as sessions elsewhere that work for its own do, and nothing else", () => {
+        const elsewhere: Descendant[] = [{ session: session(9, 20, 3), depth: 1, closed: false }];
+        const quiet = only(doing(3, "idle"), doing(4, "errored"));
+        expect(putAwayAsks(quiet, 10, [])).toBe(false);
+        expect(putAwayAsks(quiet, 10, elsewhere)).toBe(true);
+        expect(putAwayAsks(only(doing(1, "working")), 10, [])).toBe(true);
+        const stack = quiet.map((one) => ({
+            ...one,
+            tasks: one.tasks.map((of) => ({ ...of, stack: "running" as const })),
+        }));
+        expect(putAwayAsks(stack, 10, [])).toBe(false);
+    });
+
+    const plain = wordsFor("plain");
+    const rowsOf = (...sessions: Session[]) => runningRows(only(...sessions), 10);
+    const helper = (id: number, status: SessionStatus = "idle"): Session => ({
+        ...doing(id, status),
+        interactive: true,
+    });
+
+    it("is said to be stopped, in the words of the style", () => {
+        const [one, two] = [rowsOf(doing(1, "working")), rowsOf(doing(1, "working"), helper(2))];
+        expect(runningHeading(one, plain)).toBe("Work goes on in this task:");
+        expect(runningStoppedSaid(one, plain)).toBe(
+            "Its agent is stopped as the task is put away.",
+        );
+        expect(runningStoppedSaid(two, plain)).toBe(
+            "Their agents are stopped as the task is put away.",
+        );
+    });
+
+    it("counts an interactive helper whatever its status says, and says that it is gone for good", () => {
+        expect(endsWork(helper(1))).toBe(true);
+        expect(putAwayAsks(only(helper(1)), 10, [])).toBe(true);
+        // It may be at work without a status that says so.
+        expect(runningHeading(rowsOf(helper(1)), plain)).toBe("Work may go on in this task:");
+        expect(runningHeading(rowsOf(helper(1, "working")), plain)).toBe(
+            "Work goes on in this task:",
+        );
+        expect(helpersClosedSaid(rowsOf(doing(1, "working")), plain)).toBeNull();
+        expect(helpersClosedSaid(rowsOf(doing(1, "working"), helper(2)), plain)).toBe(
+            "“s2” is an interactive helper: it is closed with the task and cannot be reopened.",
+        );
+        expect(helpersClosedSaid(rowsOf(helper(1), helper(2), helper(3)), plain)).toBe(
+            "“s1”, “s2” and “s3” are interactive helpers: they are closed with the task and cannot be reopened.",
+        );
+    });
+
+    it("is said of one session closed by the same rule", () => {
+        const stopped = "The agent is still working and will be stopped.";
+        expect(closeStopsSaid(doing(1, "working"))).toBe(stopped);
+        expect(closeStopsSaid(doing(1, "waiting", { agents: 1, commands: 0 }))).toBe(stopped);
+        for (const background of [
+            { agents: 1, commands: 0 },
+            { agents: 0, commands: 2 },
+        ]) {
+            expect(closeStopsSaid(doing(1, "idle", background))).toBe(
+                "What the agent left running in the background is stopped with it.",
+            );
+        }
+        expect(closeStopsSaid(doing(1, "idle"))).toBeNull();
+        expect(closeStopsSaid(doing(1, "errored"))).toBeNull();
     });
 });
 

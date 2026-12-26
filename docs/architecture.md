@@ -173,10 +173,11 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   the commands it always serves; `SHELL` those served only while `remote_shell` is on too, a
   shell or a screen of the Mac (the session's terminal, Claude Code opened in one, interactive
   helpers' terminals, the task's browser and its devices); `NOT_SERVED` those it never serves,
-  each group with its reason: what opens something on the Mac's screen (installing a browser,
-  bringing its window forward) and what is the user's alone or widens what agents may do (keys,
-  secrets, sign-ins, MCP servers, settings, the sites agents may open and the devices tasks are
-  given, notes, pairing itself). A test reads every command `tauri.ts` invokes and fails unless
+  each group with its reason: what cannot be undone (deleting a session, removing a task), what
+  opens something on the Mac's screen (installing a browser, bringing its window forward) and what
+  is the user's alone or widens what agents may do (keys, secrets, sign-ins, MCP servers,
+  settings, the sites agents may open and the devices tasks are given, notes, pairing itself). A
+  test reads every command `tauri.ts` invokes and fails unless
   each is in exactly one of the three. Another (`tests/alike.rs`) reads the app's `commands.rs`
   and `generate_handler!`, and fails unless each served command takes arguments of the same
   names and types, makes the same calls of the core and runs the same way as the app's command

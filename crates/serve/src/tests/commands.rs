@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::client::Answer;
-use super::{Served, served};
+use super::{Served, polled, served};
 use crate::table::{SERVED, SHELL};
 
 #[test]
@@ -24,6 +24,7 @@ fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
     queued(&served, &token, &id);
     questions(&served, &token, &id);
     started(&served, &token);
+    tidied(&served, &token);
     shown(&served, &token);
 
     let called = served.called.lock().expect("the list of calls").clone();
@@ -457,6 +458,93 @@ fn started(served: &Served, token: &str) {
     assert_eq!(said, "nothing of `login`'s sessions waits for its setup");
 }
 
+/// Task `name` of `demo` with its sessions, as the sidebar reads it.
+fn task_named(served: &Served, token: &str, name: &str) -> Value {
+    let overview = served.ok(token, "overview", json!({}));
+    let tasks = overview[0]["tasks"].as_array().expect("a list of tasks");
+    let found = tasks.iter().find(|task| task["name"] == name);
+    found
+        .unwrap_or_else(|| panic!("no task `{name}`: {overview}"))
+        .clone()
+}
+
+/// Tidying that can be undone: a session renamed, pinned, snoozed, closed while at work and
+/// reopened, and its task put away, with the session of another task that works for it, and brought
+/// back.
+fn tidied(served: &Served, token: &str) {
+    let id = served.session_in(token, "tidy");
+    let session = || task_named(served, token, "tidy")["sessions"][0].clone();
+    let rename = json!({ "id": id, "title": "Tidy up" });
+    assert_eq!(
+        served.ok(token, "session_rename", rename)["title"],
+        "Tidy up"
+    );
+    assert_eq!(session()["title"], "Tidy up");
+    for pinned in [true, false] {
+        let pin = json!({ "id": id, "pinned": pinned });
+        assert_eq!(served.ok(token, "session_pin", pin), json!(null));
+        assert_eq!(session()["pinned"], pinned);
+    }
+    // Some day in 2100, and then awake again.
+    for until in [json!(4_102_444_800_i64), json!(null)] {
+        let snooze = json!({ "id": id, "until": until });
+        assert_eq!(served.ok(token, "session_snooze", snooze), json!(null));
+        assert_eq!(session()["snoozed_until"], until);
+    }
+    closed_at_work(served, token, &id);
+    put_away(served, token, &id);
+}
+
+/// Session `id` of task `tidy` closed in the middle of a turn, which stops its agent, and
+/// reopened.
+fn closed_at_work(served: &Served, token: &str, id: &Value) {
+    let running = |ids: Value| {
+        let runs = || task_named(served, token, "tidy")["running"] == ids;
+        assert!(polled(|| runs().then_some(())).is_some(), "never {ids}");
+    };
+    served.ok(token, "session_send", json!({ "id": id, "text": "slow" }));
+    running(json!([id]));
+    let close = json!({ "id": id, "withWorkers": false });
+    assert_eq!(served.ok(token, "session_close", close), json!([id]));
+    assert_eq!(
+        task_named(served, token, "tidy")["sessions"],
+        json!([]),
+        "closed, it is in no list"
+    );
+    let closed = json!({ "project": "demo", "task": "tidy" });
+    assert_eq!(served.ok(token, "sessions_closed", closed)[0]["id"], *id);
+    let reopened = served.ok(token, "session_reopen", json!({ "id": id }));
+    assert_eq!(reopened["id"], *id);
+    assert_eq!(task_named(served, token, "tidy")["sessions"][0]["id"], *id);
+    running(json!([]));
+}
+
+/// Task `tidy` put away with the session of another task that works for its session `id`, and
+/// brought back.
+fn put_away(served: &Served, token: &str, id: &Value) {
+    let worker = served.session_in(token, "tidy-worker");
+    let ids = (worker.as_i64().expect("an id"), id.as_i64());
+    served
+        .core
+        .session_set_parent(ids.0, ids.1)
+        .expect("works for it");
+    let tidy = json!({ "project": "demo", "name": "tidy" });
+    let elsewhere = served.ok(token, "task_descendants_elsewhere", tidy.clone());
+    assert_eq!(elsewhere[0]["session"]["id"], worker);
+    assert_eq!(elsewhere.as_array().map(Vec::len), Some(1));
+
+    let done = json!({ "project": "demo", "name": "tidy", "closeWorkers": true });
+    assert_eq!(served.ok(token, "task_done", done), json!([]));
+    let task = task_named(served, token, "tidy");
+    assert!(task["done_at"].is_i64(), "{task}");
+    assert_eq!(
+        task_named(served, token, "tidy-worker")["sessions"],
+        json!([])
+    );
+    assert_eq!(served.ok(token, "task_undone", tidy), json!(null));
+    assert_eq!(task_named(served, token, "tidy")["done_at"], json!(null));
+}
+
 /// The bytes a PNG begins with, in base64: an image as far as the core looks.
 const PNG: &str = "iVBORw0KGgo=";
 
@@ -510,4 +598,29 @@ fn a_name_the_server_does_not_take_is_said_and_runs_nothing() {
     assert!(answer.error().contains("missing field `id`"), "{answer:?}");
     let answer = served.call(&token, "overview", &json!([1, 2]));
     assert_eq!(answer.status, 400, "{answer:?}");
+}
+
+#[test]
+fn what_cannot_be_undone_is_never_served() {
+    let served = served();
+    let token = served.paired();
+    let id = served.session_in(&token, "one");
+    let task = json!({ "project": "demo", "name": "one", "force": true, "deleteBranch": true });
+    for shell in [false, true] {
+        served.shells(shell);
+        for (command, arguments) in [
+            ("session_delete", json!({ "id": id })),
+            ("task_remove", task.clone()),
+        ] {
+            let refused = served.call(&token, command, &arguments);
+            assert_eq!(refused.status, 404, "`{command}`: {refused:?}");
+            assert!(
+                refused.error().contains("done only on the Mac itself"),
+                "`{command}`: {refused:?}"
+            );
+        }
+        let kept = task_named(&served, &token, "one");
+        assert_eq!(kept["archived"], false, "{kept}");
+        assert_eq!(kept["sessions"][0]["id"], id, "{kept}");
+    }
 }
