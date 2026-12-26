@@ -2,7 +2,7 @@
 //! repository, and what one turn changed read back from them.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
@@ -12,7 +12,7 @@ use swarmed_core::{
 };
 use tokio::sync::broadcast::Receiver;
 
-use crate::common::{core_with_project, fixture, git, next, turn};
+use crate::common::{Fixture, core_with_project, fixture, git, next, turn};
 
 async fn task(core: &Core) -> Task {
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
@@ -439,6 +439,66 @@ async fn a_diff_holds_the_one_file_named_for_the_whole_task_and_for_a_turn() {
         let authors = core.task_line_authors("demo", "one", file).await;
         let by = by_turns(&[(session.id, 0)]);
         assert_eq!(authors.expect("reads").runs, [run(1, 1, by)], "{file}");
+    }
+}
+
+/// A program beside the repository that leaves the file `ran` there when it runs, and prints what
+/// is no diff.
+fn diff_program(fx: &Fixture) -> (String, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let ran = fx.repo.with_file_name("ran");
+    let program = fx.repo.with_file_name("program");
+    let script = format!("#!/bin/sh\ntouch '{}'\necho converted\n", ran.display());
+    std::fs::write(&program, script).expect("test setup");
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&program, runs).expect("test setup");
+    (program.display().to_string(), ran)
+}
+
+#[tokio::test]
+async fn a_diff_is_gits_own_and_runs_no_diff_program_git_is_set_up_with() {
+    let fx = fixture();
+    std::fs::write(fx.repo.join("notes.txt"), "one\n\ntwo\n").expect("test setup");
+    std::fs::write(fx.repo.join(".gitattributes"), "*.txt diff=up\n").expect("test setup");
+    git(&fx.repo, &["add", "."]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "notes"]);
+    let core = core_with_project(&fx).await;
+    let worktree = task(&core).await.worktree_path;
+    let mut bus = core.subscribe();
+    let session = started(&core, "demo", "one");
+    let (program, ran) = diff_program(&fx);
+    for (key, value) in [
+        ("diff.up.textconv", program.as_str()),
+        ("diff.external", &program),
+        ("diff.noprefix", "true"),
+        ("color.ui", "always"),
+    ] {
+        git(&fx.repo, &["config", key, value]);
+    }
+    say(&core, &mut bus, session.id, "write: notes.txt = one\n\n2").await;
+
+    let whole = core.task_diff("demo", "one", "notes.txt").await;
+    let of_turn = core.session_turn_diff(session.id, 0, "notes.txt").await;
+    let own = "--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n one\n \n-two\n+2";
+    for diff in [whole, of_turn] {
+        let text = diff.expect("reads").text;
+        assert!(text.trim_end().ends_with(own), "{text}");
+    }
+    let changed = [change("notes.txt", ChangeKind::Modified, 1, 1)];
+    let files = core.task_changes("demo", "one").await.expect("reads");
+    assert_eq!(files, changed);
+    let turn = core.session_turn_changes(session.id, 0).await;
+    assert_eq!(turn.expect("reads").files, changed);
+    let authors = core.task_line_authors("demo", "one", "notes.txt").await;
+    let by = by_turns(&[(session.id, 0)]);
+    assert_eq!(authors.expect("reads").runs, [run(3, 3, by)]);
+    assert!(!ran.exists(), "a diff program ran");
+
+    // Both would have: the external one, and without it the conversion.
+    for args in [&["diff"][..], &["diff", "--no-ext-diff"]] {
+        git(&worktree, args);
+        assert!(std::fs::remove_file(&ran).is_ok(), "{args:?} ran nothing");
     }
 }
 

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::changes::{self, FileChange, nul_separated};
 use crate::error::{Error, Result};
+use crate::git::OWN_DIFF;
 use crate::versions::{self, TreeEntry};
 
 /// Files git does not track that are larger than this, in bytes, are left out of a checkpoint:
@@ -475,9 +476,9 @@ pub(crate) fn diff(
         "diff.suppressBlankEmpty=false",
         "diff",
         "--no-renames",
-        "--no-ext-diff",
-        "--no-color",
     ];
+    args.extend(OWN_DIFF);
+    // After git's own `a/` and `b/`: of two, git takes the later one.
     args.extend(prefixes.iter().flatten().map(String::as_str));
     args.extend([from, to, "--"]);
     args.extend(file.iter().map(String::as_str));
@@ -605,16 +606,8 @@ impl<'a> Reading<'a> {
     /// with no lines around each change, and none of them joined: only the lines that differ
     /// are in a hunk. The user's external diff, colours and text conversions are not used.
     pub(crate) fn file_diff(&self, from: &str, to: &str) -> Result<String> {
-        self.0.text(&[
-            "diff",
-            "-U0",
-            "--inter-hunk-context=0",
-            "--no-ext-diff",
-            "--no-color",
-            "--no-textconv",
-            from,
-            to,
-        ])
+        let bare = ["diff", "-U0", "--inter-hunk-context=0"];
+        self.0.text(&[&bare[..], &OWN_DIFF, &[from, to]].concat())
     }
 }
 

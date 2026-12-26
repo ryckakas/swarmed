@@ -269,8 +269,12 @@ each one's diff, of every task, and of every turn of its sessions whose changes 
 diff of a new file holds all of its lines. A path that leaves the task's worktree is refused, and a
 link is shown by where it points, never by what is there. A file git has ignored all along, such as
 a `.env`, is in none of it. **But a diff can show a file git ignores today,** if it was not ignored
-yet when the turn ran, or if it was tracked where the task's branch started. All of this is only
-read: nothing in the worktree is changed, committed or pushed by it.
+yet when the turn ran, or if it was tracked where the task's branch started. A diff is git's own: no
+diff program or text conversion your git is set up with is run for it, whatever a branch's
+`.gitattributes` name. All of this is only read: nothing in the worktree is changed, committed or
+pushed by it. To read a turn with no recorded end, such as one still under way, Swarmed takes a
+snapshot of the worktree as it is now, into its own data folder, outside the worktree and the
+repository, where those from before and after each turn are.
 
 It can also tidy: snooze, pin, rename, close and reopen a session, and put a task away and bring it
 back. Closing a session stops its agent, and drops the messages still waiting in its queue; putting

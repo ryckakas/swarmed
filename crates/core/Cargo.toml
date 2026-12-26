@@ -30,6 +30,7 @@ pulldown-cmark = { workspace = true }
 qrcode = { workspace = true }
 rmcp = { workspace = true }
 rusqlite = { workspace = true }
+rustix = { workspace = true }
 serde = { workspace = true }
 serde_ignored = { workspace = true }
 serde_json = { workspace = true }
@@ -50,10 +51,9 @@ toml = { workspace = true }
 toml_edit = { workspace = true }
 url = { workspace = true }
 
-# The Keychain, where API keys are kept, cloning a whole folder in one call for snapshots,
-# moving the built-in repolore's old setup to the Trash, and asking which macOS this is, which
-# dictation's recogniser needs to be recent enough for (`dictation.rs`).
+# The Keychain, where API keys are kept, moving the built-in repolore's old setup to the Trash, and
+# asking which macOS this is, which dictation's recogniser needs to be recent enough for
+# (`dictation.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { workspace = true }
-rustix = { workspace = true }
 security-framework = { workspace = true }

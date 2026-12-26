@@ -7,16 +7,20 @@
 //! on a line of an ignored file in the Files tab does (`files.rs`).
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
+use rustix::fs::{Mode, OFlags};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
-use crate::{Core, git};
+use crate::{Core, files, git};
 
 /// Diffs longer than this are cut off; nobody reads more, and the UI stays quick.
 pub(crate) const MAX_DIFF_BYTES: usize = 400_000;
-/// New files larger than this are listed without counting their lines.
+/// New files larger than this are listed without counting their lines, and no more than this is
+/// read of one for its diff.
 const MAX_COUNTED_BYTES: u64 = 1_000_000;
 
 /// How a file differs from the task's starting point.
@@ -108,19 +112,20 @@ impl Core {
             return Err(Error::PathOutsideWorktree(path.to_string()));
         }
         let text = if untracked(worktree).await?.iter().any(|p| p == path) {
-            new_file_diff(path, &worktree.join(path))
+            new_file_diff(worktree, path)
         } else {
             let base = starting_point(worktree, &task.base_ref).await;
             // A blank line of context keeps its space, whatever the user's git says: front ends
             // count a diff's lines by their first character.
-            let args = [
+            let diff = [
                 "-c",
                 "diff.suppressBlankEmpty=false",
                 "diff",
                 "--no-renames",
             ];
             let [file, but] = only(path);
-            git::git(worktree, &[&args[..], &[&base, "--", &file, &but]].concat()).await?
+            let args = [&diff[..], &git::OWN_DIFF, &[&base, "--", &file, &but]].concat();
+            git::git(worktree, &args).await?
         };
         Ok(FileDiff::of(worktree, path, text).await)
     }
@@ -216,21 +221,62 @@ fn line_count(file: &Path) -> Option<u32> {
     u32::try_from(text.lines().count()).ok()
 }
 
+/// Where `path` of `worktree` lies on disk, links on the way to it followed but not one at its
+/// end; nothing if that is outside the worktree, or its folder is not there.
+fn lies_at(worktree: &Path, path: &str) -> Option<PathBuf> {
+    let path = Path::new(path);
+    let folder = files::inside(worktree, path.parent()?.to_str()?).ok()?;
+    Some(folder.join(path.file_name()?))
+}
+
+/// The text of the file at `file`, no more of it than [`MAX_COUNTED_BYTES`]; nothing if it is a
+/// link, no regular file, or no text.
+///
+/// It is opened once and then asked itself what it is, so that nothing put in its place in
+/// between is read. The opening does not wait, as that of a FIFO would, for someone to write.
+fn text_at(file: &Path) -> Option<String> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let opened = File::from(rustix::fs::open(file, flags, Mode::empty()).ok()?);
+    let found = opened.metadata().ok()?;
+    if !found.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let mut most = opened.take(MAX_COUNTED_BYTES);
+    most.read_to_end(&mut bytes).ok()?;
+    let error = match String::from_utf8(bytes) {
+        Ok(text) => return Some(text),
+        Err(error) => error,
+    };
+    // The limit may fall within a character, whose beginning is then left out.
+    let why = error.utf8_error();
+    let halved = found.len() > MAX_COUNTED_BYTES && why.error_len().is_none();
+    let mut bytes = error.into_bytes();
+    bytes.truncate(why.valid_up_to());
+    halved.then(|| String::from_utf8(bytes).ok()).flatten()
+}
+
 /// A diff for a file git does not track yet, in the shape git gives an added file. A link is
 /// shown as git shows one, by where it points, and never by what is there.
-fn new_file_diff(path: &str, file: &Path) -> String {
+///
+/// Nor is anything read through a link above the file that leads out of the worktree
+/// ([`lies_at`]). What is left is a folder replaced by such a link in the instant between that
+/// look and the opening, which takes something writing in the worktree at that very moment.
+///
+/// The `@@` line has the number of lines the list of changes gives, wherever it gives one: both
+/// go up to [`MAX_COUNTED_BYTES`]. A longer file is not read to its end, and its diff is still
+/// said to be truncated, as [`cut`] leaves far less than that of it.
+fn new_file_diff(worktree: &Path, path: &str) -> String {
     let header = format!("diff --git a/{path} b/{path}\nnew file\n--- /dev/null\n+++ b/{path}\n");
-    let kind = std::fs::symlink_metadata(file).map(|found| found.file_type());
-    if kind.as_ref().is_ok_and(std::fs::FileType::is_symlink) {
-        let target = std::fs::read_link(file).unwrap_or_default();
+    let file = lies_at(worktree, path);
+    let link = file.as_ref().and_then(|file| std::fs::read_link(file).ok());
+    if let Some(target) = link {
         return format!(
             "{header}@@ -0,0 +1 @@\n+{}\n\\ No newline at end of file\n",
             target.display()
         );
     }
-    let regular = kind.is_ok_and(|kind| kind.is_file());
-    let text = regular.then(|| std::fs::read(file).ok()).flatten();
-    let Some(text) = text.and_then(|bytes| String::from_utf8(bytes).ok()) else {
+    let Some(text) = file.and_then(|file| text_at(&file)) else {
         return format!("{header}Binary file {path} is new\n");
     };
     let lines: Vec<&str> = text.lines().collect();
@@ -306,14 +352,84 @@ mod tests {
         std::os::unix::fs::symlink(&secret, &link).expect("links");
 
         assert_eq!(line_count(&link), None);
-        let diff = new_file_diff("creds", &link);
+        let diff = new_file_diff(worktree.path(), "creds");
         assert!(!diff.contains("hunter2"), "{diff}");
         assert!(diff.contains(&format!("+{}\n", secret.display())), "{diff}");
         // A file of the worktree's own is shown as before.
         std::fs::write(worktree.path().join("own.txt"), "a\nb\n").expect("writes");
         assert_eq!(line_count(&worktree.path().join("own.txt")), Some(2));
-        let own = new_file_diff("own.txt", &worktree.path().join("own.txt"));
+        let own = new_file_diff(worktree.path(), "own.txt");
         assert!(own.ends_with("@@ -0,0 +1,2 @@\n+a\n+b\n"), "{own}");
+    }
+
+    #[test]
+    fn a_new_file_below_a_link_out_gives_nothing_of_what_is_outside() {
+        let outside = tempfile::tempdir().expect("temp dir");
+        std::fs::write(outside.path().join("credentials"), "key = hunter2\n").expect("writes");
+        let link = std::os::unix::fs::symlink::<&str, PathBuf>;
+        link("/nowhere/hunter2", outside.path().join("pointer")).expect("links");
+        let worktree = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir(worktree.path().join("src")).expect("mkdir");
+        let out = outside.path().to_str().expect("a path");
+        link(out, worktree.path().join("elsewhere")).expect("links");
+        link(out, worktree.path().join("src/deeper")).expect("links");
+
+        // Neither a file's text nor where a link there points.
+        for path in [
+            "elsewhere/credentials",
+            "elsewhere/pointer",
+            "src/deeper/credentials",
+        ] {
+            let diff = new_file_diff(worktree.path(), path);
+            assert!(!diff.contains("hunter2"), "{diff}");
+            let nothing = format!("+++ b/{path}\nBinary file {path} is new\n");
+            assert!(diff.ends_with(&nothing), "{diff}");
+        }
+    }
+
+    #[test]
+    fn a_long_new_file_is_read_up_to_the_limit_and_is_still_text() {
+        let worktree = tempfile::tempdir().expect("temp dir");
+        let limit = usize::try_from(MAX_COUNTED_BYTES).expect("fits");
+        // Three bytes a line: the limit falls within the two of an `é`.
+        let line = "é\n";
+        assert_eq!(limit % line.len(), 1);
+        let long = line.repeat(3 * limit / line.len());
+        std::fs::write(worktree.path().join("long.txt"), long).expect("writes");
+        let diff = new_file_diff(worktree.path(), "long.txt");
+        let lines = limit / line.len();
+        assert!(diff.contains(&format!("\n@@ -0,0 +1,{lines} @@\n+é\n")));
+        assert_eq!(diff.matches("\n+é").count(), lines);
+        let (text, truncated) = cut(diff);
+        assert!(truncated && text.ends_with("\n+é\n"));
+
+        // As long as the list still counts, it is read whole, and the two agree.
+        let counted = worktree.path().join("counted.txt");
+        std::fs::write(&counted, "a\n".repeat(limit / 2)).expect("writes");
+        let lines = line_count(&counted).expect("counts");
+        let diff = new_file_diff(worktree.path(), "counted.txt");
+        assert!(diff.contains(&format!("\n@@ -0,0 +1,{lines} @@\n")));
+        // Half a character where the file itself ends is no text.
+        std::fs::write(worktree.path().join("half.bin"), b"a\xc3").expect("writes");
+        let diff = new_file_diff(worktree.path(), "half.bin");
+        assert!(diff.ends_with("Binary file half.bin is new\n"), "{diff}");
+    }
+
+    #[test]
+    fn a_new_fifo_is_said_at_once_and_never_waited_on() {
+        let worktree = tempfile::tempdir().expect("temp dir");
+        let made = std::process::Command::new("mkfifo")
+            .arg(worktree.path().join("pipe"))
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success());
+        // On a thread of its own: one that waits for a writer would never come back.
+        let (told, answer) = std::sync::mpsc::channel();
+        let folder = worktree.path().to_path_buf();
+        std::thread::spawn(move || told.send(new_file_diff(&folder, "pipe")));
+        let diff = answer.recv_timeout(std::time::Duration::from_secs(10));
+        let diff = diff.expect("answers at once");
+        assert!(diff.ends_with("Binary file pipe is new\n"), "{diff}");
     }
 
     #[test]

@@ -237,28 +237,27 @@ fn quietly(said: Result<String>) -> Result<Option<String>> {
 /// stops what else may write when it can, such as an untracked cache.
 const READ_ONLY: [&str; 3] = ["--no-optional-locks", "-c", "diff.autoRefreshIndex=false"];
 
+/// What has `git diff` print a unified diff of its own, whatever the user's git is set up with: a
+/// file's own lines, in no colours, its paths after `a/` and `b/`.
+///
+/// A branch's `.gitattributes` can name any diff driver the user has, and `diff.external` takes
+/// every file. Without these, looking at a branch's changes would run that program, and what it
+/// printed would be no diff whose lines can be counted.
+pub(crate) const OWN_DIFF: [&str; 5] = [
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
 /// The changes of the worktree at `top` since `commit`, staged or not, as a patch that
-/// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name. Fixed
-/// prefixes and three lines of context, so that a user's `diff.noprefix`,
-/// `diff.mnemonicPrefix` or `diff.context` does not change it, and no external diff or text
-/// conversion. The worktree is only read ([`READ_ONLY`]).
+/// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name, git's
+/// own ([`OWN_DIFF`]) with three lines of context, whatever a user's `diff.context` says. The
+/// worktree is only read ([`READ_ONLY`]).
 pub(crate) async fn diff_binary(top: &Path, commit: &str) -> Result<Vec<u8>> {
-    let args = [
-        READ_ONLY[0],
-        READ_ONLY[1],
-        READ_ONLY[2],
-        "diff",
-        "--binary",
-        "-U3",
-        "--full-index",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        commit,
-        "--",
-    ];
+    let patch = ["diff", "--binary", "-U3", "--full-index"];
+    let args = [&READ_ONLY[..], &patch, &OWN_DIFF, &[commit, "--"]].concat();
     git_bytes(top, &args, None).await
 }
 
