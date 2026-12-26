@@ -11,7 +11,8 @@ use crate::events::LINES_KEPT;
 /// One stream of events, and the one that takes its place.
 const EVENT_STREAMS: usize = 2;
 
-const MB: usize = 1024 * 1024;
+const KB: usize = 1024;
+const MB: usize = 1024 * KB;
 
 /// What one request, one phone and all phones together may take.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +26,9 @@ pub(crate) struct RequestLimits {
     pub(crate) in_all: usize,
     /// How many bytes a connection may have on their way to the host at once, read or not.
     pub(crate) window: u32,
+    /// The same for one stream, so that a body that waits for room, unread, leaves the others some
+    /// of the connection's.
+    pub(crate) stream_window: u32,
     /// How many bytes to a phone may be on their way at once, over all streams of a connection.
     pub(crate) send_window: u32,
     /// How long a request's head has to come whole.
@@ -38,6 +42,9 @@ pub(crate) struct RequestLimits {
     pub(crate) bodies_of_phone: usize,
     /// The same for all phones together.
     pub(crate) bodies_in_all: usize,
+    /// The longest body that needs no room: it is let past those that wait. There are never more of
+    /// them than requests.
+    pub(crate) small_body: usize,
     /// How long a body waits for room.
     pub(crate) room: Duration,
     /// How long nothing of an answer may be taken.
@@ -59,12 +66,14 @@ impl Default for RequestLimits {
             of_phone: 16,
             in_all: 48,
             window: 1024 * 1024,
+            stream_window: 256 * 1024,
             send_window: 1024 * 1024,
             head: Duration::from_secs(10),
             body_silence: Duration::from_secs(10),
             body: Duration::from_mins(2),
             bodies_of_phone: 16 * MB,
             bodies_in_all: 32 * MB,
+            small_body: 64 * KB,
             room: Duration::from_secs(10),
             answer_silence: Duration::from_secs(30),
             answer: Duration::from_mins(10),

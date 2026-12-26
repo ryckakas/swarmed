@@ -7,6 +7,10 @@
 //!   came by ends. Its place and its body's room go with the command, so that a phone cannot get
 //!   more done at once by calling again and again.
 //! - **A body's room is taken by the length its head names,** before any of it is read.
+//! - **A small body needs none** (`RequestLimits::small_body`). tokio's semaphores are fair: who
+//!   waits takes all that is free, and whoever comes later waits behind it, however little it
+//!   needs. A press would so wait behind large bodies, also behind another phone's. There are only
+//!   as many small ones as there are places.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,6 +53,8 @@ pub(super) struct Rooms {
     of_connection: Arc<Semaphore>,
     of_phone: Share,
     in_all: Share,
+    /// The longest body that needs no room.
+    small: usize,
 }
 
 /// A request's place, given back once everybody who holds it has let go.
@@ -75,6 +81,7 @@ impl Room {
             of_connection: Arc::new(Semaphore::new(self.limits.of_connection)),
             of_phone: phones.entry(device).or_insert_with(own).clone(),
             in_all: self.in_all.clone(),
+            small: self.limits.small_body,
         }
     }
 }
@@ -90,6 +97,8 @@ impl Rooms {
 
     /// Waits for room for a body of `length` bytes.
     pub(super) async fn for_body(&self, length: usize) -> Option<BodyRoom> {
+        // None at all is given at once, whoever waits.
+        let length = if length <= self.small { 0 } else { length };
         let length = u32::try_from(length).ok()?;
         let of_phone = taken(&self.of_phone.bodies, length).await?;
         let in_all = taken(&self.in_all.bodies, length).await?;
@@ -124,6 +133,7 @@ mod tests {
             in_all: 4,
             bodies_of_phone: 10,
             bodies_in_all: 15,
+            small_body: 0,
             ..RequestLimits::default()
         })
     }
@@ -159,6 +169,25 @@ mod tests {
         assert!(now(first.for_body(1)).is_none());
         drop(held);
         assert!(now(first.for_body(8)).is_some());
+    }
+
+    #[test]
+    fn a_small_body_is_let_past_large_ones_that_wait() {
+        let room = Room::new(&RequestLimits {
+            small_body: 2,
+            ..room().limits
+        });
+        let (first, second, third) = (room.of(1), room.of(2), room.of(3));
+        let _large = now(first.for_body(8)).expect("fits");
+        let mut of_phone = pin!(first.for_body(8));
+        let mut in_all = pin!(second.for_body(8));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(of_phone.as_mut().poll(&mut context).is_pending());
+        assert!(in_all.as_mut().poll(&mut context).is_pending());
+        assert!(now(third.for_body(3)).is_none(), "it waits behind them");
+        for rooms in [&first, &second, &third] {
+            assert!(now(rooms.for_body(2)).is_some());
+        }
     }
 
     #[test]

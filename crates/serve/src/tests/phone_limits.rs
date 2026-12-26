@@ -10,7 +10,7 @@ use swarmed_phone::PhoneKey;
 use swarmed_protocol::frame;
 use tokio::time::{sleep, timeout};
 
-use super::phone_raw::{Exchange, HeldUp, RawPhone, call, framed, get};
+use super::phone_raw::{Exchange, HeldUp, RawPhone, call, framed, get, press, pressed};
 use super::phone_world::{Relay, Running, Ui, Valve, World, asking, behind, relay, through, world};
 use super::views::DOCUMENT;
 use crate::Assets;
@@ -32,6 +32,9 @@ impl Assets for Pictures {
         }
     }
 }
+
+/// How long a large body is here: longer than a stream may bring unread.
+const LARGE: usize = 1024 * 1024;
 
 /// Short enough to be waited for.
 const SHORT: Duration = Duration::from_millis(400);
@@ -77,19 +80,30 @@ fn view() -> String {
     json!({ "document": DOCUMENT }).to_string()
 }
 
-/// Has `phone` make such a call.
-async fn views(phone: &RawPhone) -> Exchange {
+/// The same, as long as a large body.
+fn large_view() -> String {
     let view = view();
+    let rest = " ".repeat(LARGE - view.len());
+    view + &rest
+}
+
+/// Has `phone` make such a call.
+async fn views(phone: &RawPhone, view: &str) -> Exchange {
     let mut exchange = phone.begins(&call("view_put", view.len())).await;
     exchange.says(view.as_bytes()).await;
     exchange
 }
 
 /// The same, once it has its place and its room.
-async fn runs(phone: &RawPhone) -> Exchange {
-    let mut exchange = views(phone).await;
+async fn runs(phone: &RawPhone, view: &str) -> Exchange {
+    let mut exchange = views(phone, view).await;
     exchange.is_taken().await;
     exchange
+}
+
+/// The same from its head to the end of its answer, which has to be a good one.
+async fn handed(phone: &RawPhone, view: &str) {
+    answered_with(views(phone, view).await, 200).await;
 }
 
 async fn answered_with(exchange: Exchange, status: u16) {
@@ -111,7 +125,7 @@ async fn a_connection_has_so_many_requests_at_once_and_more_wait_unread() {
     let limited = Limited::new(two).await;
     let phone = limited.phone().await;
     let held = HeldUp::new(&limited.desk).await;
-    let running = [runs(&phone).await, runs(&phone).await];
+    let running = [runs(&phone, &view()).await, runs(&phone, &view()).await];
     // Two streams more, one of which may be for the events. Neither is read, not even to refuse it.
     let mut waiting = [
         phone.begins(&get("file", "/")).await,
@@ -147,7 +161,7 @@ async fn what_a_phone_asked_for_counts_until_it_is_done_whatever_becomes_of_its_
     let at = through(&limited.relay, limited.host.id());
     let first = RawPhone::with(behind(&valve, &limited.relay, key).await, at).await;
     let held = HeldUp::new(&limited.desk).await;
-    let running = runs(&first).await;
+    let running = runs(&first, &view()).await;
 
     let second = first.again().await;
     let mut waits = second.begins(&get("file", "/")).await;
@@ -250,21 +264,22 @@ async fn a_body_with_no_room_waits_a_while_and_is_refused() {
     let length = view().len();
     let little = RequestLimits {
         bodies_of_phone: length + 10,
+        small_body: 0,
         room: SHORT,
         ..RequestLimits::default()
     };
     let limited = Limited::new(little).await;
     let phone = limited.phone().await;
     let held = HeldUp::new(&limited.desk).await;
-    let running = runs(&phone).await;
+    let running = runs(&phone, &view()).await;
     let begun = Instant::now();
-    let refused = views(&phone).await.answer().await;
+    let refused = views(&phone, &view()).await.answer().await;
     assert_eq!(refused.head.status, 503);
     assert_ne!(refused.error(), "");
     assert!(begun.elapsed() >= SHORT, "it did not wait");
     // Another phone has room of its own, and one that needs little finds it.
     let another = limited.phone().await;
-    let other = runs(&another).await;
+    let other = runs(&another, &view()).await;
     let small = phone.asks_with(&call("overview", 2), b"{}").await;
     assert_eq!(small.head.status, 200);
     drop(held);
@@ -277,18 +292,75 @@ async fn a_body_with_no_room_waits_a_while_and_is_refused() {
 async fn a_body_that_finds_room_in_time_is_taken() {
     let little = RequestLimits {
         bodies_of_phone: view().len(),
+        small_body: 0,
         ..RequestLimits::default()
     };
     let limited = Limited::new(little).await;
     let phone = limited.phone().await;
     let held = HeldUp::new(&limited.desk).await;
-    let running = runs(&phone).await;
-    let mut waits = views(&phone).await;
+    let running = runs(&phone, &view()).await;
+    let mut waits = views(&phone, &view()).await;
     assert!(waits.is_silent().await);
     drop(held);
     for exchange in [running, waits] {
         answered_with(exchange, 200).await;
     }
+}
+
+/// Limits under which one large body takes all the room there is.
+fn room_for_one() -> RequestLimits {
+    RequestLimits {
+        bodies_of_phone: LARGE,
+        bodies_in_all: LARGE,
+        ..RequestLimits::default()
+    }
+}
+
+/// What the user taps must not wait for pictures that are on their way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_is_answered_while_large_bodies_of_the_same_connection_wait_for_room() {
+    let limited = Limited::new(room_for_one()).await;
+    let phone = limited.phone().await;
+    let held = HeldUp::new(&limited.desk).await;
+    let large = large_view();
+    let running = runs(&phone, &large).await;
+    let presses = async {
+        sleep(SHORT).await;
+        let press = press(&limited.desk, "beside-large-ones");
+        let begun = Instant::now();
+        let press = pressed("overview", 2, &press);
+        assert_eq!(phone.asks_with(&press, b"{}").await.head.status, 200);
+        assert_soon(begun);
+        drop(held);
+    };
+    tokio::join!(handed(&phone, &large), handed(&phone, &large), presses);
+    answered_with(running, 200).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_small_call_is_answered_while_a_large_body_of_another_phone_waits_for_room() {
+    let limited = Limited::new(room_for_one()).await;
+    let (phone, waits) = (limited.phone().await, limited.phone().await);
+    let another = limited.phone().await;
+    let held = HeldUp::new(&limited.desk).await;
+    let large = large_view();
+    let running = runs(&phone, &large).await;
+    let calls = async {
+        sleep(SHORT).await;
+        let begun = Instant::now();
+        let small = another.asks_with(&call("overview", 2), b"{}").await;
+        assert_eq!(small.head.status, 200);
+        assert_soon(begun);
+        drop(held);
+    };
+    tokio::join!(handed(&waits, &large), calls);
+    answered_with(running, 200).await;
+}
+
+/// Sees that what `begun` then did not wait for room.
+fn assert_soon(begun: Instant) {
+    let took = begun.elapsed();
+    assert!(took < RequestLimits::default().room / 2, "{took:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

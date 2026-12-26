@@ -19,7 +19,8 @@
 //! A caller has proven nothing until its handshake is through, so a connection starts with what
 //! anybody may have: no stream and no datagram of its own, and a window that holds the answer to a
 //! welcome twice. Only a phone that is in gets more (`requests/`). How much may be on its way to
-//! the other side is the same for all, since iroh takes that here and nowhere later.
+//! the other side, and on one stream, is the same for all, since iroh takes that here and nowhere
+//! later.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -163,14 +164,15 @@ fn relay_map(addresses: &[String]) -> Result<RelayMap, String> {
     relays.collect()
 }
 
-/// What a connection may do before the host knows whose it is, and how much may be on its way to
-/// the other side at any time.
+/// What a connection may do before the host knows whose it is, and how much may be on its way at
+/// any time: to the other side, and to the host on one stream.
 fn for_anybody(later: &RequestLimits) -> QuicTransportConfig {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(0))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .datagram_receive_buffer_size(None)
         .receive_window(VarInt::from_u32(WINDOW))
+        .stream_receive_window(VarInt::from_u32(later.stream_window))
         .send_window(later.send_window.into())
         .build()
 }
