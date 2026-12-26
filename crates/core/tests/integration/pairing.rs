@@ -487,7 +487,8 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         .flat_map(|kind| ["save", "list", "remove"].map(|op| (kind, op)))
     {
         let asked = serde_json::json!({ "kind": kind, "op": op, "remote_access": true,
-            "remote_shell": true, "remote_phone": true, "remote_keep_awake": true, "on": true, "port": 80, "id": 1 });
+            "remote_shell": true, "remote_phone": true, "remote_keep_awake": true,
+            "on": true, "port": 80, "id": 1 });
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(

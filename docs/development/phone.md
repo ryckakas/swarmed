@@ -62,6 +62,8 @@ How the crates fit together with the core and the server is in
   page's headers, and the host refuses a request that brings an origin, a cookie or a token.
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
+- **No test keeps the machine it runs on awake.** A core gets a stand-in with
+  `Core::set_keep_awake_program` before a test turns `remote_keep_awake` on.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
   misread; a new field, message or request is none. Each side speaks the newest number and the one
   before, so a break never cuts an app off at once. A security hole is the one reason to drop the

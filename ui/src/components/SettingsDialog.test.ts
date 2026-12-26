@@ -265,7 +265,7 @@ describe("once the phone app is on or a phone is paired", () => {
     it("says when the Mac still sleeps, with the lid closed among it", () => {
         const [, row = ""] = opened("remote").split('settings-label">Keep this Mac awake');
         const said = drawnWords(row);
-        expect(said).toContain("while the phone app is on, a phone is paired");
+        expect(said).toContain("while remote access and the phone app are on, a phone is paired");
         expect(said).toContain("On battery it sleeps as ever.");
         expect(said).toMatch(/With the lid closed it /);
         expect(said).toContain("Agents cannot turn it on.");

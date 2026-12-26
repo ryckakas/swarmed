@@ -102,7 +102,7 @@ export function KeepAwakeSwitch({ settings }: { settings: Settings }) {
     return (
         <ChangesRow
             label={PHONE_LABELS.awake}
-            said="No phone reaches a Mac that sleeps, and its agents stop. This keeps it from going to sleep by itself while the phone app is on, a phone is paired and the Mac is on its power adapter."
+            said="No phone reaches a Mac that sleeps, and its agents stop. This keeps it from going to sleep by itself while remote access and the phone app are on, a phone is paired and the Mac is on its power adapter."
             changes={[
                 "The Mac stays on day and night then, and uses power. Its display still goes to sleep.",
                 "On battery it sleeps as ever.",

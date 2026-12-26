@@ -2169,7 +2169,8 @@ and the tasks' browsers and devices stay on this Mac, whichever way it is, and s
 **A Mac that sleeps is reached by no phone,** and its agents stop until it wakes. Left alone, most
 Macs go to sleep by themselves after a while. To keep yours awake while you are out, without
 changing the system's settings, turn on **Keep this Mac awake for the phone app** in
-Settings → Remote access. It is off by default.
+Settings → Remote access. It is off by default. It works on a Mac alone: on another system, where
+only `swarmed serve` runs, the setting does nothing.
 
 This Mac then does not go to sleep by itself while all of these are so:
 
