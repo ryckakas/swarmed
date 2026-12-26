@@ -2058,17 +2058,35 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released and not supported, and **the app itself cannot pair yet, so there is nothing to do with it
 so far**: only a test program in Swarmed's source can. What is here already is the Mac's side: its
-way in, off and shown nowhere until it is turned on by hand, and the command that pairs a phone.
-What the way in connects to and listens on, what others can see, and what a paired phone can do, is
-in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+way in, off and shown nowhere until it is turned on by hand, and pairing a phone, in Settings or
+with a command. What the way in connects to and listens on, what others can see, and what a paired
+phone can do, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
-`remote_phone = true` in `settings.toml`, which
-[the command that pairs a phone](#pairing-a-phone-app) also sets. It is off by default, and Swarmed
-does not write it into the file while it is off. It counts only while
-[remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be read, it
-counts as off.
+It is off by default, and Settings shows nothing of it: a switch for an app that is not out would
+lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
+
+- Write `remote_phone = true` into `settings.toml`, in the [data directory](#where-things-are),
+  above the first line that begins with a square bracket. A Swarmed that is open notices it within a
+  few seconds.
+- Or run [the command that pairs a phone](#pairing-a-phone-app), which sets it too.
+
+**From then on it is in Settings → Remote access,** for as long as it is on or a phone is paired:
+
+| Row | What it is for |
+| --- | --- |
+| Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
+| How phones reach this Mac | the relay they reach it by, or since when none can and why |
+| Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
+| Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
+
+The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
+Once the phone app is off and no phone is paired, all of this is gone again when you close Settings.
+
+The setting is `remote_phone`. Swarmed does not write it into the file while it is off. It counts
+only while [remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be
+read, it counts as off.
 
 On is not yet open: Swarmed opens the way in only while a phone is paired too, or is being paired
 and for two minutes after that, and only in the Swarmed that keeps house, the app or
@@ -2092,6 +2110,30 @@ way is blocked, and everything goes through the relay, at home too. Swarmed is s
 macOS may ask again after an update.
 
 ### Pairing a phone app
+
+In Settings, or with a command, as where no window is open. Both show a code for the phone to scan,
+then ask you to compare a number, and pair the phone only on your yes.
+
+**In Settings:** press **Pair the phone app** in Settings → Remote access. It is there once the
+phone app is [turned on](#turning-it-on).
+
+1. **It shows the code** once a relay answers, as a QR code and as text, with how long it is still
+   good for. The code can be used once, within five minutes and only while the dialog is open. It is
+   for your own phone alone: show it to nobody.
+2. **It asks you to compare a number** once a phone has used the code. Within five minutes, look at
+   your phone, and press **Pair** only if the same number is on it right now. If your phone shows
+   another number, or none, somebody else has used the code: press **Refuse**. Both buttons are
+   there only while a number is shown, and take no press in their first moment, which may have been
+   meant for something else.
+3. **It says that the phone is paired.** From then on the phone is under Paired devices.
+
+While no phone can reach this Mac, the dialog says why, and goes on by itself once one can. A
+pairing that ended without a phone says why too, and **New code** starts another.
+
+Closing the dialog ends the pairing, and so do closing the window, quitting Swarmed and starting
+another pairing: the code pairs nobody any more.
+
+**With the command:**
 
 ```sh
 swarmed device pair --app
@@ -2130,16 +2172,16 @@ other end pairs nobody and says why, with exit code 1:
 | You said no | the code is used up: run the command again for a new one |
 | No phone used the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
 | This Mac slept, or the command was paused, for about half a minute or longer | run it again: the code pairs nobody any more |
-| Another pairing was started, in another terminal for example | go on there: only the newest code counts |
+| Another pairing was started, in Settings or in another terminal | go on there: only the newest code counts |
 | Ctrl-C, or closing the terminal | nothing: the code pairs nobody any more |
 
-A phone that is paired already only takes over the relays the code names. Nothing is asked then, and
-the command goes on waiting: press Ctrl-C.
+**A phone that is paired already** only takes over the relays the code names. Nothing is asked then,
+and the code goes on waiting: close the dialog, or press Ctrl-C.
 
-**A phone you lost,** or one you no longer use: `swarmed device revoke ID`, or **Revoke** in
-Settings → Remote access. Once a phone app is paired, `swarmed device list` ends each line with what
-the device is, `browser` or `phone app`. For a phone app that is connected it says how, "Connected
-directly" or "Connected through a relay", in place of when it was last seen.
+**A phone you lost,** or one you no longer use: **Revoke** in Settings → Remote access, or
+`swarmed device revoke ID`. Once a phone app is paired, Settings and `swarmed device list` say of
+each device whether it is a browser or a phone app. For a phone app that is connected they say how,
+"Connected directly" or "Connected through a relay", in place of when it was last seen.
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).

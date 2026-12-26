@@ -34,26 +34,23 @@ use std::pin::pin;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use jiff::tz::TimeZone;
 use rustix::termios::{QueueSelector, tcflush, tcgetwinsize};
+use swarmed_core::phone_words::{
+    self as words, BY_THE_NUMBER, CODE_COMES, CONNECTING, FOR_YOU_ALONE, KNOWN_ALREADY, PATIENCE,
+    SCANNED, STOPPED, TIME_GOES_ON, UNHEARD, YES_ASKED_AGAIN, YES_WAITS,
+};
 use swarmed_core::{
-    Core, PairedDevice, PhoneConnection, PhonePairing, PhonePairingStage as Stage, PhoneUnserved,
-    Settings,
+    Core, PairedDevice, PhonePairing, PhonePairingStage as Stage, PhoneUnserved, Settings,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::MissedTickBehavior;
 
 use crate::limits::seconds_now;
 use crate::pairing::{QUIET_ZONE, qr_lines};
-use crate::times::local;
 use crate::{printable, say, serve};
 
 /// How often the pairing is looked at.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
-
-/// For how many seconds no relay, or no word from the Swarmed that answers phones, is nothing to
-/// speak of.
-const PATIENCE: i64 = 10;
 
 /// Said when there is nobody to ask.
 const NO_TERMINAL: &str = "pairing the phone app asks you to compare a number, and standard input \
@@ -69,53 +66,14 @@ const SWITCHED_ON: &str = "The phone app was off: it is on now. While a phone is
                            listens for phones on every network it is on. Turn it off with \
                            remote_phone = false in settings.toml.";
 
-/// Said once the pairing has begun.
-const BEGUN: &str = "The code appears here once a relay answers. Ctrl-C ends this.";
+/// Said after the words for a phone that is paired already.
+const NOTHING_IS_ASKED: &str = "Nothing is asked here then: press Ctrl-C.";
 
-const REMOTE_ACCESS_OFF: &str = "Remote access is off, so no phone can reach this Mac: turn it on \
-                                 in Settings → Remote access, or run swarmed serve in another \
-                                 terminal, which turns it on.";
-
-const PHONE_APP_OFF: &str = "The phone app was turned off, so no phone can reach this Mac: put \
-                             remote_phone = true into settings.toml to go on.";
-
-const NO_HOUSE: &str = "No Swarmed is open to answer the phone: open the app, or run swarmed serve \
-                        in another terminal.";
-
-const UNHEARD: &str = "The Swarmed that is open has not noticed this pairing. It is probably an \
-                       older version, which cannot pair phones: update it, or quit it and open it \
-                       again if it was updated while it ran.";
-
-const CONNECTING: &str = "No relay has answered yet, so no phone can connect: this Mac may be \
-                          offline, or its network may block relays. It is tried again by itself.";
-
-/// Said after what stands in the way, once the code is on the screen.
-const TIME_GOES_ON: &str = "The code's time goes on meanwhile.";
-
-/// Said in place of that while a question was open.
+/// Said after what stands in the way while a question was open.
 const QUESTION_GONE: &str = "The question above does not count any more.";
-
-/// Said in place of that when the question had a yes already.
-const YES_WAITS: &str = "Your yes did not count: you are asked again once phones can reach this \
-                         Mac.";
-
-/// Said before the question that comes again, when what stood in the way was gone by then.
-const YES_ASKED_AGAIN: &str = "Your yes did not count, because phones could not reach this Mac at \
-                               that moment. So you are asked again.";
-
-const FOR_YOU_ALONE: &str = "The code is for your own phone alone: show it to nobody.";
-
-const KNOWN_ALREADY: &str = "A phone that is paired with this Mac already only takes over its \
-                             relays by the code. Nothing is asked here then: press Ctrl-C.";
 
 /// How to try again.
 const ANEW: &str = "Run swarmed device pair --app for a new code.";
-
-const REPLACED: &str =
-    "another pairing was started, which ended this one: only the newest code counts";
-
-/// Why the command ended when it was told to.
-const STOPPED: &str = "ended before a new phone was paired. The code pairs nobody any more";
 
 /// The terminal the pairing is shown and answered in.
 struct Terminal {
@@ -169,7 +127,7 @@ async fn pair(
     switched_on(core, &tell)?;
     let pairing = core.phone_pairing_start()?;
     let id = pairing.id;
-    tell(BEGUN);
+    tell(&begun());
     match conducted(core, pairing, terminal, stop, &tell).await {
         Ok(device) => {
             tell(&paired(&device));
@@ -185,6 +143,11 @@ async fn pair(
             Err(why)
         }
     }
+}
+
+/// Said once the pairing has begun.
+fn begun() -> String {
+    format!("{CODE_COMES} Ctrl-C ends this.")
 }
 
 /// Turns the phone app on if it is off, and says so.
@@ -404,7 +367,7 @@ impl Dialogue {
                 (self.blocked(&stage, why, PATIENCE, now), Next::Look)
             }
             Stage::NoRelay(ref stands) => {
-                let why = no_way_in(stands).unwrap_or_else(|| CONNECTING.to_string());
+                let why = words::no_way_in(stands).unwrap_or_else(|| CONNECTING.to_string());
                 (self.blocked(&stage, why, PATIENCE, now), Next::Look)
             }
             Stage::Waits { until } => (self.waits(until - now), Next::Look),
@@ -422,8 +385,7 @@ impl Dialogue {
 
     /// What is new now that how the pairing stands cannot be read. A question that is open stays.
     fn unread(&mut self, error: &swarmed_core::Error) -> Said {
-        let why = format!("How the pairing stands cannot be read, which is tried again: {error}");
-        let lines = self.once(why).into_iter().collect();
+        let lines = self.once(words::unread(error)).into_iter().collect();
         Said {
             lines,
             next: Next::Look,
@@ -490,7 +452,7 @@ impl Dialogue {
             "{FOR_YOU_ALONE} It can be used once, within {}.",
             lasting(left)
         ));
-        lines.push(KNOWN_ALREADY.to_string());
+        lines.push(format!("{KNOWN_ALREADY} {NOTHING_IS_ASKED}"));
         lines
     }
 
@@ -521,8 +483,7 @@ impl Dialogue {
             return Vec::new();
         }
         vec![format!(
-            "A phone has scanned the code. A number to compare appears here in a moment. The phone \
-             calls itself: {}",
+            "{SCANNED} The phone calls itself: {}",
             printable(name)
         )]
     }
@@ -538,14 +499,10 @@ impl Dialogue {
         let again = (before == Question::SaidYes).then(|| YES_ASKED_AGAIN.to_string());
         let question = [
             String::new(),
-            format!("A phone asks to be paired. Its number is {number}."),
+            words::asks(number),
             format!("It calls itself: {}", printable(name)),
-            "Anyone can choose that name, so go by the number alone. It has to be on your own phone \
-             right now."
-                .to_string(),
-            "If your phone shows another number, or none, answer no: then somebody else has used \
-             the code."
-                .to_string(),
+            BY_THE_NUMBER.to_string(),
+            words::another_number("answer no"),
             format!(
                 "Is {number} on your phone? Type yes and press Enter within {}. Enter alone, or \
                  anything else, is a no. [y/N]",
@@ -557,22 +514,14 @@ impl Dialogue {
 
     /// Why no phone was paired, now that the pairing has ended as `ended`.
     fn why_none(&self, ended: &Stage) -> String {
+        let why = words::why_none(ended, "this command");
         let why = match ended {
-            Stage::Refused => {
-                format!("you said no, so the phone was refused. The code is used up. {ANEW}")
+            // The one that ended it has the code to use.
+            Stage::Replaced => why,
+            Stage::Unanswered { name } => {
+                format!("{why}. {ANEW} The phone called itself: {}", printable(name))
             }
-            Stage::Expired => format!("no phone used the code in time. {ANEW}"),
-            Stage::Unanswered { name } => format!(
-                "a phone scanned the code, and nobody said yes in time. {ANEW} The phone called \
-                 itself: {}",
-                printable(name)
-            ),
-            Stage::Replaced => REPLACED.to_string(),
-            _ => format!(
-                "the pairing is over. This Mac probably slept, or this command was paused, for \
-                 about half a minute or longer. It can also be that this Mac's host key is gone. \
-                 {ANEW}"
-            ),
+            _ => format!("{why}. {ANEW}"),
         };
         let late = if self.question == Question::SaidYes {
             "your yes came too late: "
@@ -585,35 +534,15 @@ impl Dialogue {
 
 /// Why nobody answers phones, and what to do about it.
 fn unserved(why: PhoneUnserved) -> String {
-    match why {
-        PhoneUnserved::RemoteAccessOff => REMOTE_ACCESS_OFF,
-        PhoneUnserved::PhoneAppOff => PHONE_APP_OFF,
-        PhoneUnserved::NoHouse => NO_HOUSE,
-    }
-    .to_string()
-}
-
-/// Why no phone can connect while the way in stands like this, or none if one can or if it is only
-/// not known yet.
-pub(crate) fn no_way_in(stands: &PhoneConnection) -> Option<String> {
-    let when = |since: &i64| local(*since, TimeZone::system());
-    match stands {
-        PhoneConnection::Off | PhoneConnection::Connecting | PhoneConnection::Relay { .. } => None,
-        PhoneConnection::NoRelay { since, why } => Some(format!(
-            "No relay has answered since {}, so no phone can connect: {why}. It is tried again by \
-             itself.",
-            when(since)
-        )),
-        PhoneConnection::RelayRefuses { since, relay } => Some(format!(
-            "The relay {relay} has refused this version of Swarmed since {}, so no phone can \
-             connect: update Swarmed. It is tried again by itself.",
-            when(since)
-        )),
-        PhoneConnection::HostKey(why) => Some(format!("No phone can connect: {why}.")),
-        PhoneConnection::CouldNotOpen(why) => Some(format!(
-            "No phone can connect: {why}. It is tried again every few seconds."
-        )),
-    }
+    let next = match why {
+        PhoneUnserved::RemoteAccessOff => {
+            "turn it on in Settings → Remote access, or run swarmed serve in another terminal, \
+             which turns it on"
+        }
+        PhoneUnserved::PhoneAppOff => "put remote_phone = true into settings.toml to go on",
+        PhoneUnserved::NoHouse => "open the app, or run swarmed serve in another terminal",
+    };
+    format!("{}: {next}.", words::unserved(why))
 }
 
 /// How long `seconds` are, as a person reads it: in minutes, and the last one in seconds.

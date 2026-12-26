@@ -92,7 +92,7 @@ describe("usageTabs", () => {
 });
 
 describe("findSettings", () => {
-    const entries = settingsIndex(colony, "colony");
+    const entries = settingsIndex(colony, "colony", false);
 
     it("finds nothing for nothing typed", () => {
         expect(findSettings(entries, "  ", colony)).toEqual([]);
@@ -134,7 +134,7 @@ describe("findSettings", () => {
     it("finds sending pull request news by itself where it is, under Finished tasks", () => {
         const [found] = findSettings(entries, "failed checks", colony);
         expect(found).toMatchObject({ tab: "sessions", label: "Send failures and reviews" });
-        const plainEntries = settingsIndex(plain, "plain");
+        const plainEntries = settingsIndex(plain, "plain", false);
         const labels = plainEntries.map((entry) => entry.label);
         expect(labels.indexOf("Send failures and reviews")).toBe(
             labels.indexOf("Finished tasks") + 1,
@@ -144,7 +144,7 @@ describe("findSettings", () => {
     });
 
     it("finds having agents push their fixes, right under sending the failures", () => {
-        const plainEntries = settingsIndex(plain, "plain");
+        const plainEntries = settingsIndex(plain, "plain", false);
         const labels = plainEntries.map((entry) => entry.label);
         expect(labels.indexOf("Push the fixes")).toBe(
             labels.indexOf("Send failures and reviews") + 1,
@@ -195,8 +195,31 @@ describe("findSettings", () => {
     });
 
     it("leaves out the dictionary where its tab is not shown", () => {
-        const plainEntries = settingsIndex(plain, "plain");
+        const plainEntries = settingsIndex(plain, "plain", false);
         expect(findSettings(plainEntries, "dictionary", plain)).toEqual([]);
         expect(findSettings(entries, "dictionary", colony)).toHaveLength(1);
+    });
+});
+
+describe("the phone app's settings", () => {
+    const NAMED = ["Phone app", "How phones reach this Mac", "Pair the phone app"];
+    const remote = (phoneApp: boolean) =>
+        settingsIndex(plain, "plain", phoneApp).filter((entry) => entry.tab === "remote");
+
+    it("are not among those to be found by default, not even in what one is for", () => {
+        const labels = remote(false).map((entry) => entry.label);
+        expect(labels).toContain("Pair a device");
+        for (const entry of settingsIndex(plain, "plain", false)) {
+            expect(NAMED).not.toContain(entry.label);
+            expect(`${entry.label} ${entry.hint}`).not.toMatch(/phone app|relay|iroh/i);
+        }
+    });
+
+    it("are found by the names of their rows once they are shown", () => {
+        const labels = remote(true).map((entry) => entry.label);
+        expect(labels).toEqual(expect.arrayContaining([...NAMED, "Pair a browser"]));
+        expect(labels).not.toContain("Pair a device");
+        const found = findSettings(settingsIndex(plain, "plain", true), "relay", plain);
+        expect(found.map((entry) => entry.label)).toEqual(NAMED.slice(0, 2));
     });
 });

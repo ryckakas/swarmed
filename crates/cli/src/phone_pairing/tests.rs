@@ -9,15 +9,53 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use jiff::tz::TimeZone;
 use rustix::fs::OFlags;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use swarmed_core::{DeviceKind, KEY_BYTES, PhonePairingTimes};
+use swarmed_core::phone_words::no_way_in;
+use swarmed_core::{DeviceKind, KEY_BYTES, PhoneConnection, PhonePairingTimes};
 use swarmed_protocol::{PairingCode, PairingWord};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 
 use super::*;
 use crate::testing::core_on;
+use crate::times::local;
+
+// What the command prints of the words it shares with Settings, written out: a change of one there
+// that would change it here has to be made here too.
+
+const BEGUN: &str = "The code appears here once a relay answers. Ctrl-C ends this.";
+
+const REMOTE_ACCESS_OFF: &str = "Remote access is off, so no phone can reach this Mac: turn it on \
+                                 in Settings → Remote access, or run swarmed serve in another \
+                                 terminal, which turns it on.";
+
+const PHONE_APP_OFF: &str = "The phone app was turned off, so no phone can reach this Mac: put \
+                             remote_phone = true into settings.toml to go on.";
+
+const NO_HOUSE: &str = "No Swarmed is open to answer the phone: open the app, or run swarmed serve \
+                        in another terminal.";
+
+const UNHEARD: &str = "The Swarmed that is open has not noticed this pairing. It is probably an \
+                       older version, which cannot pair phones: update it, or quit it and open it \
+                       again if it was updated while it ran.";
+
+const CONNECTING: &str = "No relay has answered yet, so no phone can connect: this Mac may be \
+                          offline, or its network may block relays. It is tried again by itself.";
+
+const TIME_GOES_ON: &str = "The code's time goes on meanwhile.";
+
+const YES_WAITS: &str = "Your yes did not count: you are asked again once phones can reach this \
+                         Mac.";
+
+const YES_ASKED_AGAIN: &str = "Your yes did not count, because phones could not reach this Mac at \
+                               that moment. So you are asked again.";
+
+const KNOWN_ALREADY: &str = "A phone that is paired with this Mac already only takes over its \
+                             relays by the code. Nothing is asked here then: press Ctrl-C.";
+
+const STOPPED: &str = "ended before a new phone was paired. The code pairs nobody any more";
 
 /// How long anything is waited for: the whole suite runs at once.
 const WAIT_LIMIT: Duration = Duration::from_secs(20);

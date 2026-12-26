@@ -57,9 +57,11 @@
 
 use std::fmt;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use serde::Serialize;
 use swarmed_protocol::{PairingCode, PairingWord, shown_name};
 
 use crate::account_usage::seconds_now;
@@ -68,6 +70,7 @@ use crate::pairing::{CODE_LIFETIME, PairedDevice, hashed, hex, qr_rows, random_b
 use crate::phone_app::{
     KEY_BYTES, PhoneConnection, PhoneHostKey, phone_app_by_key_on, phone_app_put_on,
 };
+use crate::phone_words::PATIENCE;
 use crate::store::Store;
 use crate::{Core, Settings};
 
@@ -79,8 +82,9 @@ const HOST: &str = "Swarmed";
 
 /// A pairing just started, with the code a phone reads.
 ///
-/// Whoever has the code can claim it, so its `Debug` shows neither the code nor its QR code.
-#[derive(Clone, PartialEq, Eq)]
+/// Whoever has the code can claim it, so its `Debug` shows neither the code nor its QR code. It is
+/// serialised for one reply alone, to the window that asked for the code.
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct PhonePairing {
     /// Its id, for looking at it, answering and ending it.
     pub id: i64,
@@ -162,8 +166,8 @@ pub enum PhoneUnserved {
     NoHouse,
 }
 
-/// How long the parts of a pairing last, in seconds, as only a test changes it: the default is what
-/// Swarmed does.
+/// How long the parts of a pairing last, in seconds, and how often one is looked at, as only a test
+/// changes it: the default is what Swarmed does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhonePairingTimes {
     /// How long it stays open at most after a look, and half of that at least.
@@ -174,6 +178,10 @@ pub struct PhonePairingTimes {
     pub answer: i64,
     /// How long it is known after its end, for the phone to hear why.
     pub known: i64,
+    /// For how long no relay is nothing to speak of in Settings (`phone_settings.rs`).
+    pub patience: i64,
+    /// How often Settings looks at the one a window has open (`phone_settings.rs`).
+    pub look_every: Duration,
 }
 
 impl Default for PhonePairingTimes {
@@ -183,6 +191,8 @@ impl Default for PhonePairingTimes {
             code: CODE_LIFETIME,
             answer: CODE_LIFETIME,
             known: 2 * 60,
+            patience: PATIENCE,
+            look_every: Duration::from_secs(1),
         }
     }
 }

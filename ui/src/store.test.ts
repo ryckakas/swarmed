@@ -15,6 +15,7 @@ import type {
     Guide,
     HookRun,
     LinkOpened,
+    PhoneStatus,
     Project,
     PullFixes,
     Session,
@@ -857,6 +858,113 @@ describe("connect", () => {
         // The answer and the tool's result, each delivered once.
         expect(useStore.getState().events[1]).toHaveLength(before + 2);
         disconnectSecond();
+    });
+});
+
+describe("how the phone app stands", () => {
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const stands = (said: string): PhoneStatus => ({ shown: true, connection: "off", said });
+    const told = (kind: string) => published(0, { type: "config_changed", kind } as AgentEvent);
+
+    /** The sample, whose phone app stands as `status` answers, and what its events are told to. */
+    const sample = (status: () => Promise<PhoneStatus>) => {
+        const listeners = new Set<(event: SessionEvent) => void>();
+        const api = {
+            ...createMockApi(),
+            phoneStatus: vi.fn(status),
+            phonePairingEnd: vi.fn(async () => undefined),
+            onSessionEvent: async (listener: (event: SessionEvent) => void) => {
+                listeners.add(listener);
+                return () => void listeners.delete(listener);
+            },
+        } satisfies Api;
+        const tell = (event: SessionEvent) => {
+            for (const listener of listeners) {
+                listener(event);
+            }
+        };
+        return { api, tell };
+    };
+    beforeEach(() => useStore.setState({ phone: null, windowOf: null, problem: null }));
+    afterEach(() => useStore.setState({ phone: null, windowOf: null }));
+
+    it("is read as the main window opens, and again at each change that can touch it", async () => {
+        let said = "first";
+        const { api, tell } = sample(async () => stands(said));
+        const disconnect = connect(api);
+        await settled();
+        expect(useStore.getState().phone).toEqual(stands("first"));
+        for (const kind of ["remote_access", "paired_devices", "settings"]) {
+            said = kind;
+            tell(told(kind));
+            await settled();
+            expect(useStore.getState().phone, kind).toEqual(stands(kind));
+        }
+        said = "schedule";
+        tell(told("schedule"));
+        await settled();
+        expect(useStore.getState().phone).toEqual(stands("settings"));
+        disconnect();
+    });
+
+    it("is read again once a setting was changed here, which tells of no change", async () => {
+        const { api } = sample(async () => stands("changed"));
+        await useStore.getState().changeSettings(api, { remote_phone: true });
+        await settled();
+        expect(api.phoneStatus).toHaveBeenCalledTimes(1);
+        expect(useStore.getState().phone).toEqual(stands("changed"));
+    });
+
+    it("goes by the last read alone when an earlier one answers later", async () => {
+        const answers: ((status: PhoneStatus) => void)[] = [];
+        const { api, tell } = sample(() => new Promise((done) => answers.push(done)));
+        const disconnect = connect(api);
+        await settled();
+        tell(told("remote_access"));
+        const [first, second] = answers;
+        second?.(stands("second"));
+        first?.(stands("first"));
+        await settled();
+        expect(useStore.getState().phone).toEqual(stands("second"));
+        disconnect();
+    });
+
+    it("says nothing of a read that failed, and keeps what was read", async () => {
+        const { api, tell } = sample(async () => stands("first"));
+        const disconnect = connect(api);
+        await settled();
+        api.phoneStatus.mockRejectedValueOnce("no answer");
+        tell(told("remote_access"));
+        await settled();
+        expect(useStore.getState()).toMatchObject({ phone: stands("first"), problem: null });
+        disconnect();
+    });
+
+    it("is never asked for in a window elsewhere, nor in a session's own window", async () => {
+        const elsewhere = { ...createMockApi("?remote"), phoneStatus: vi.fn() } satisfies Api;
+        const ends = vi.spyOn(elsewhere, "phonePairingEnd");
+        const disconnect = connect(elsewhere);
+        await settled();
+        disconnect();
+        expect(elsewhere.phoneStatus).not.toHaveBeenCalled();
+        expect(ends).not.toHaveBeenCalled();
+        expect(useStore.getState().phone).toBeNull();
+
+        const { api, tell } = sample(async () => stands("shown"));
+        const stop = connectWindow(api, 4);
+        await settled();
+        tell(told("remote_access"));
+        await settled();
+        stop();
+        expect(api.phoneStatus).not.toHaveBeenCalled();
+    });
+
+    it("leaves no pairing open as the page loads: its dialog is gone", async () => {
+        const { api } = sample(async () => stands("shown"));
+        const disconnect = connect(api);
+        await settled();
+        disconnect();
+        expect(api.phonePairingEnd.mock.calls).toEqual([[null]]);
     });
 });
 
