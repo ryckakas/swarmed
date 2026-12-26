@@ -80,13 +80,15 @@ impl Kept {
     /// Has the phone look at its link now. The app calls it when the network changed and when it
     /// comes back to the front: a link that is down is tried at once, and one that is up has to
     /// answer.
-    pub fn try_now(&self) {
-        self.0.tells(swarmed_phone::Kept::try_now);
+    ///
+    /// That it broke is for the app's log.
+    pub fn try_now(&self) -> Result<(), Broken> {
+        self.0.tells(swarmed_phone::Kept::try_now)
     }
 
-    /// Ends the link and keeps none up any more.
-    pub fn end(&self) {
-        self.0.tells(swarmed_phone::Kept::end);
+    /// Ends the link and keeps none up any more. That it broke is for the app's log.
+    pub fn end(&self) -> Result<(), Broken> {
+        self.0.tells(swarmed_phone::Kept::end)
     }
 }
 

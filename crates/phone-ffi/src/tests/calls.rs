@@ -125,9 +125,16 @@ fn what_kotlin_lets_go_of_ends_within_the_runtime() {
 }
 
 #[test]
-fn what_has_no_answer_breaks_without_a_word() {
+fn what_has_no_answer_says_where_it_broke_and_no_more() {
     let held = Held::new(engine().runs().clone(), Arc::new(()));
-    held.tells(|()| panic!("nobody hears of it"));
+    assert_eq!(held.tells(|()| ()), Ok(()));
+
+    let broken = held.tells(|()| panic!("this text must not come out"));
+    let error = broken.expect_err("it panics");
+    let told = format!("{error:?} {error}");
+    assert!(!told.contains("text"), "{told}");
+    let place = format!("calls.rs:{}", line!() - 4);
+    assert_eq!(error, Broken::Broke { place });
 }
 
 /// Kotlin's threads and iroh's all go through the one runtime, however often the app starts it.

@@ -296,9 +296,9 @@ impl<T: Send + Sync + 'static> Held<T> {
         self.runs.call(work(Arc::clone(&self.it)))
     }
 
-    /// Does something that has no answer, not even that it broke.
-    pub(crate) fn tells(&self, work: impl FnOnce(&T)) {
-        let _nobody_to_tell = caught(|| self.runs.within(|| work(&self.it)));
+    /// Does something that has no answer but where it broke.
+    pub(crate) fn tells(&self, work: impl FnOnce(&T)) -> Result<(), Broken> {
+        Ok(caught(|| self.runs.within(|| work(&self.it)))?)
     }
 }
 

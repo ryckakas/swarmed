@@ -223,8 +223,8 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
 
     let sent = soon(kept.ask(call(), None)).await;
     assert_eq!(sent, Err(AskError::NotSent));
-    kept.try_now();
-    kept.end();
+    assert_eq!(kept.try_now(), Ok(()));
+    assert_eq!(kept.end(), Ok(()));
     let last = stands(&standings, |standing| *standing == Standing::Stopped).await;
     assert_eq!(last, Standing::Stopped);
     assert_eq!(soon(standings.next()).await, None);
@@ -237,7 +237,7 @@ async fn a_phone_that_was_shut_has_ended_its_link_and_keeps_one_again() {
     let phone = phone(&engine());
     let before = phone.keep(&small.found());
     let connection = soon(small.welcomes()).await;
-    soon(phone.shut()).await;
+    assert_eq!(soon(phone.shut()).await, Ok(()));
     soon(connection.closed()).await;
     is_stopped(&before).await;
 
@@ -247,7 +247,7 @@ async fn a_phone_that_was_shut_has_ended_its_link_and_keeps_one_again() {
     stands(&again.standings(), is_up).await;
     is_stopped(&before).await;
 
-    soon(phone.shut()).await;
+    assert_eq!(soon(phone.shut()).await, Ok(()));
     is_stopped(&again).await;
     let (pairing, _met) = asks_its_user(&phone, &small).await;
     assert_eq!(pairing.number(), "4821");
@@ -301,7 +301,7 @@ async fn a_pairing_shows_its_number_and_hears_the_yes_however_often_it_is_asked(
     assert!(hasty.is_err(), "nobody has said yes: {hasty:?}");
     met.word(&PairingWord::Paired).await;
     assert_eq!(soon(pairing.answered()).await, Ok(()));
-    pairing.end();
+    assert_eq!(pairing.end(), Ok(()));
     assert_eq!(soon(pairing.answered()).await, Ok(()));
 }
 
@@ -310,6 +310,6 @@ async fn a_pairing_that_the_app_ends_is_stopped() {
     let small = SmallHost::new().await;
     let phone = phone(&engine());
     let (pairing, _met) = asks_its_user(&phone, &small).await;
-    pairing.end();
+    assert_eq!(pairing.end(), Ok(()));
     assert_eq!(soon(pairing.answered()).await, Err(PairError::Stopped));
 }

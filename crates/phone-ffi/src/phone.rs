@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::calls::{Held, Runs};
+use crate::calls::{Broken, Held, Runs};
 use crate::kept::Kept;
 use crate::lookup::{ByKotlin, Lookup};
 use crate::places::{Code, Host, PhoneKey};
@@ -74,11 +74,11 @@ impl Phone {
     /// moment is over. A link that was kept stands as stopped then. [`Phone::pair`] and
     /// [`Phone::keep`] open a new one.
     ///
-    /// Not `close`, since every object in Kotlin has a `close` that only lets go of it.
-    pub async fn shut(&self) {
+    /// That it broke is for the app's log: there is nothing to do about a connection the app is done
+    /// with. Not `close`, since every object in Kotlin has a `close` that only lets go of it.
+    pub async fn shut(&self) -> Result<(), Broken> {
         let closed = self.0.call(async |phone| phone.close().await);
-        // Whatever broke, there is nothing the app could do about a connection it is done with.
-        let _nothing_to_tell = closed.await;
+        Ok(closed.await?)
     }
 }
 
@@ -117,8 +117,9 @@ impl Pairing {
     }
 
     /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
-    pub fn end(&self) {
-        self.0.tells(swarmed_phone::Pairing::end);
+    /// That it broke is for the app's log.
+    pub fn end(&self) -> Result<(), Broken> {
+        self.0.tells(swarmed_phone::Pairing::end)
     }
 }
 
