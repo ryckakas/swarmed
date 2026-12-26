@@ -348,7 +348,15 @@
     color: inherit;
 }
 
-.phone-task > .phone-fold {
+.phone-task-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.phone-task-head > .phone-fold {
+    flex: 1;
+    min-width: 0;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     font-weight: 600;
@@ -468,6 +476,37 @@
 
 .phone-done .phone-name {
     color: var(--muted);
+}
+
+/* A task's closed sessions. Why there are none yet is said over the room they will take. */
+.phone-closed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.phone-closed > .phone-sessions,
+.phone-closed-said {
+    grid-area: 1 / 1;
+}
+
+.phone-closed > .phone-sessions[data-said="true"] {
+    visibility: hidden;
+}
+
+.phone-closed-said {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: start;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-1) var(--space-2) var(--space-1) 44px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* Under those read before, which stay. */
+.phone-sessions[data-said="false"] + .phone-closed-said {
+    grid-row: 2;
 }
 
 .phone-nothing {
@@ -632,8 +671,13 @@
  */
 @media (width < 300px) {
     .phone-fold .phone-row,
-    .phone-session {
+    .phone-session,
+    .phone-task-head {
         flex-wrap: wrap;
+    }
+
+    .phone-task-head > .phone-fold {
+        flex-basis: 100%;
     }
 
     .phone-name {

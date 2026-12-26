@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
-import type { MarkColour, Project, Session, Task } from "../api/types";
+import type { Project, Session, Task } from "../api/types";
 import { inSidebarOrder, placeName } from "../chats";
 import { HighlightWords } from "../components/Highlight";
 import { RunningDeviceIcon, TurningGlobeIcon } from "../components/IconButton";
+import { NeedsHost } from "../components/NeedsHost";
+import { BringBackButton } from "../components/PutAway";
 import { StatusMark } from "../components/StatusMark";
 import {
     ChatIcon,
-    FoldChevron,
     GroupRowIcon,
     HookBadge,
     RepositoryIcon,
@@ -30,14 +31,17 @@ import {
 } from "../tree";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
+import { ClosedSessions } from "./ClosedSessions";
+import { Fold, QuietFold } from "./Folds";
 import { Menu } from "./Menu";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
+import { useMovedBy } from "./useHold";
 
 /**
  * Every repository, group and chat with its tasks and their sessions, as the sidebar lists them:
  * the same order, the same folds (the store's) and the same words. What the sidebar offers under
- * the pointer, and what only says something there, is left out.
+ * the pointer is in the sheet a long press on a session opens (`Tidy`), or left out.
  */
 export function TaskList() {
     const words = useWords();
@@ -86,32 +90,6 @@ function Nothing() {
     );
 }
 
-interface FoldProps {
-    heading: "h2" | "h3";
-    folded: boolean;
-    highlight?: MarkColour | null;
-    onToggle(): void;
-    children: ReactNode;
-}
-
-/** A name that folds away what is under it and brings it back; all of its row is the button. */
-function Fold({ heading: Heading, folded, highlight = null, onToggle, children }: FoldProps) {
-    return (
-        <Heading className="phone-fold">
-            <button
-                type="button"
-                className="phone-row"
-                data-highlight={highlight ?? undefined}
-                aria-expanded={!folded}
-                onClick={onToggle}
-            >
-                <FoldChevron />
-                {children}
-            </button>
-        </Heading>
-    );
-}
-
 const PLACE_ICONS = {
     chat: <ChatIcon />,
     group: <GroupRowIcon />,
@@ -126,6 +104,8 @@ function Place({ place }: { place: Project }) {
     const kind = kindOf(place);
     const tasks = listed(place);
     const done = place.chats ? [] : doneTasks(place);
+    // One brought back goes up among the others, and its sessions come where its button was.
+    useMovedBy(done.map((task) => task.id).join(" "));
     // Folded, it still shows whether one of its sessions needs something.
     const status = folded ? projectStatus(place, now) : null;
     return (
@@ -145,77 +125,87 @@ function Place({ place }: { place: Project }) {
             {!folded && tasks.length === 0 && done.length === 0 && (
                 <p className="phone-line">{words.noTasks}</p>
             )}
-            {!folded && tasks.map((task) => <TaskRows key={task.id} task={task} kind={kind} />)}
-            {!folded && done.length > 0 && <Done place={place.id} tasks={done} kind={kind} />}
+            {!folded &&
+                tasks.map((task) => (
+                    <TaskRows key={task.id} project={place.name} task={task} kind={kind} />
+                ))}
+            {!folded && done.length > 0 && <Done place={place} tasks={done} kind={kind} />}
         </section>
     );
 }
 
-/** The tasks put away, folded under the others until the user unfolds them. */
-function Done({ place, tasks, kind }: { place: number; tasks: Task[]; kind: RowKind }) {
+/**
+ * The tasks put away, folded under the others until the user unfolds them, each with the way back
+ * at the end of its row.
+ */
+function Done({ place, tasks, kind }: { place: Project; tasks: Task[]; kind: RowKind }) {
     const words = useWords();
-    const shown = useStore((state) => state.doneShown.includes(place));
+    const shown = useStore((state) => state.doneShown.includes(place.id));
     const toggleDoneShown = useStore((state) => state.toggleDoneShown);
     return (
         <div className="phone-done">
-            <QuietFold shown={shown} onToggle={() => toggleDoneShown(place)}>
+            <QuietFold shown={shown} onToggle={() => toggleDoneShown(place.id)}>
                 {words.done(tasks.length)}
             </QuietFold>
-            {shown && tasks.map((task) => <TaskRows key={task.id} task={task} kind={kind} />)}
+            {shown &&
+                tasks.map((task) => (
+                    <TaskRows
+                        key={task.id}
+                        project={place.name}
+                        task={task}
+                        kind={kind}
+                        wayBack={
+                            <NeedsHost>
+                                <BringBackButton project={place.name} task={task} />
+                            </NeedsHost>
+                        }
+                    />
+                ))}
         </div>
     );
 }
 
-interface QuietFoldProps {
-    shown: boolean;
-    onToggle(): void;
-    children: ReactNode;
-}
-
-/** A quiet line that unfolds into what is put aside: snoozed sessions, finished tasks. */
-function QuietFold({ shown, onToggle, children }: QuietFoldProps) {
-    return (
-        <button
-            type="button"
-            className="phone-row phone-quiet"
-            aria-expanded={shown}
-            onClick={onToggle}
-        >
-            <FoldChevron />
-            {children}
-        </button>
-    );
+interface TaskProps {
+    /** The name of the place it is listed under. */
+    project: string;
+    task: Task;
+    kind: RowKind;
+    /** What stands at the end of its row, beside the fold. */
+    wayBack?: ReactNode;
 }
 
 /** A task and, unless it is folded, its sessions. */
-function TaskRows({ task, kind }: { task: Task; kind: RowKind }) {
+function TaskRows({ project, task, kind, wayBack }: TaskProps) {
     const folded = useStore((state) => state.foldedTasks.includes(task.id));
     const toggleTaskFolded = useStore((state) => state.toggleTaskFolded);
     const now = useStore((state) => state.snoozeNow);
     const summary = folded ? foldedSummary(task, now) : null;
     return (
         <div className="phone-task">
-            <Fold
-                heading="h3"
-                folded={folded}
-                highlight={task.highlight}
-                onToggle={() => toggleTaskFolded(task.id)}
-            >
-                <TaskIcon kind={kind} />
-                <span className="phone-name">{task.name}</span>
-                <HighlightWords colour={task.highlight} />
-                <SetupFlag task={task} />
-                <Running task={task} />
-                {summary?.status && (
-                    <StatusMark
-                        status={summary.status}
-                        unread={summary.unread}
-                        background={summary.background}
-                    />
-                )}
-                {summary && <span className="phone-count">{summary.count}</span>}
-            </Fold>
-            {!folded && <TaskSessions task={task} />}
+            <div className="phone-task-head">
+                <Fold
+                    heading="h3"
+                    folded={folded}
+                    highlight={task.highlight}
+                    onToggle={() => toggleTaskFolded(task.id)}
+                >
+                    <TaskIcon kind={kind} />
+                    <span className="phone-name">{task.name}</span>
+                    <HighlightWords colour={task.highlight} />
+                    <SetupFlag task={task} />
+                    <Running task={task} />
+                    {summary?.status && (
+                        <StatusMark
+                            status={summary.status}
+                            unread={summary.unread}
+                            background={summary.background}
+                        />
+                    )}
+                    {summary && <span className="phone-count">{summary.count}</span>}
+                </Fold>
+                {wayBack}
+            </div>
+            {!folded && <TaskSessions project={project} task={task} />}
         </div>
     );
 }
@@ -261,10 +251,10 @@ function Running({ task }: { task: Task }) {
 }
 
 /**
- * A task's sessions that are awake, each under the one it works for, then the line to its snoozed
- * ones, and how many are closed.
+ * A task's sessions that are awake, each under the one it works for, then the lines to its snoozed
+ * and its closed ones.
  */
-function TaskSessions({ task }: { task: Task }) {
+function TaskSessions({ project, task }: { project: string; task: Task }) {
     const words = useWords();
     const now = useStore((state) => state.snoozeNow);
     const awake = awakeSessions(task.sessions, now);
@@ -287,7 +277,9 @@ function TaskSessions({ task }: { task: Task }) {
                 ))}
             </ul>
             {asleep.length > 0 && <Snoozed task={task.id} sessions={asleep} />}
-            {task.closed > 0 && <p className="phone-line">{words.closed(task.closed)}</p>}
+            {task.closed > 0 && (
+                <ClosedSessions project={project} task={task.name} count={task.closed} />
+            )}
         </>
     );
 }

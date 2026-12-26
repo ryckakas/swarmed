@@ -5,6 +5,7 @@ import { sampleProjects } from "../api/mock";
 import type { Project } from "../api/types";
 import { inSidebarOrder } from "../chats";
 import { useStore } from "../store";
+import { wordsFor } from "../wording";
 import { FullWindowOffered } from "./Menu";
 import { TaskList } from "./TaskList";
 
@@ -73,6 +74,43 @@ describe("TaskList", () => {
         expect(heading).toContain('aria-expanded="false"');
         expect(heading).toMatch(/role="img" aria-label="[^"]+"/);
         expect(heading).toContain(`phone-count">${task?.sessions.length}<`);
+    });
+
+    it("folds a task's closed sessions away, unread, under a line that says how many", () => {
+        const projects = sampleProjects();
+        const task = projects.flatMap((project) => project.tasks)[0];
+        if (task === undefined) {
+            throw new Error("the sample has no task");
+        }
+        task.closed = 3;
+        const html = drawn(projects);
+        const line = html
+            .split("<button")
+            .find((one) => one.includes(wordsFor(undefined).closed(3)));
+        expect(line).toContain('aria-expanded="false"');
+        expect(html).not.toContain("phone-closed");
+    });
+
+    it("has a way back for a finished task beside its row, and for no other", () => {
+        const projects = sampleProjects();
+        const [place] = projects.filter((one) => !one.chats && one.tasks.length > 1);
+        const done = place?.tasks[0];
+        if (place === undefined || done === undefined) {
+            throw new Error("the sample has no such place");
+        }
+        for (const task of projects.flatMap((project) => project.tasks)) {
+            task.done_at = null;
+        }
+        done.done_at = 1_800_000_000;
+        initial.doneShown = [place.id];
+        const html = drawn(projects);
+        expect(html.split("Bring back")).toHaveLength(2);
+        const head = html
+            .split('class="phone-task-head"')
+            .find((one) => one.includes("Bring back"));
+        expect(head).toContain(`phone-name">${done.name}<`);
+        // Beside the fold, not in it: one button cannot hold another.
+        expect(head).toMatch(/<\/h3>.*Bring back/);
     });
 
     it("leaves out the chats' home once its last chat is gone", () => {
