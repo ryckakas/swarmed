@@ -7,6 +7,7 @@ import { sampleProjects } from "../api/mock";
 import { commandOf } from "../api/mockPairing";
 import type { Project } from "../api/types";
 import { parseDiff } from "../diff";
+import { drawnWords } from "../drawnWords";
 import { memberFolder } from "../groups";
 import { ON_THE_MAC_TITLE } from "../remoteAccess";
 import { diffComment, type ReviewComment, reviewMessage } from "../review";
@@ -100,7 +101,7 @@ function control(html: string, said: string) {
         /<button\b([^>]*)>(.*?)<\/button>/g,
     )) {
         const label = /\baria-label="([^"]*)"/.exec(attributes)?.[1];
-        if (said === (label ?? inside.replace(/<[^>]*>/g, ""))) {
+        if (said === (label ?? drawnWords(inside))) {
             const title = /\btitle="([^"]*)"/.exec(attributes)?.[1];
             return { off: /\bdisabled=""/.test(attributes), title };
         }
@@ -285,7 +286,7 @@ describe("comments sent from a paired window", () => {
             throw new Error("nothing was drawn");
         }
         const html = drawn(createElement(ReviewBar, { taskId }));
-        return { review, bar: html.replace(/<[^>]*>/g, " ") };
+        return { review, bar: drawnWords(html, " ") };
     }
     /** What was sent last, and to which session. */
     const lastSent = () => vi.mocked(api.sessionSend).mock.lastCall?.slice(0, 2);

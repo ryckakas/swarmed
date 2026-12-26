@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { sampleProjects } from "../api/mock";
 import type { FileDiff, LineAuthors, Task, TaskFile } from "../api/types";
+import { drawnWords } from "../drawnWords";
 import { useStore } from "../store";
 import { Changes } from "./Changes";
 import { FileView } from "./FileView";
@@ -95,9 +96,6 @@ async function settled(view: ReactElement): Promise<string> {
     }
     return html;
 }
-
-/** What `html` says, whichever way its code is coloured. */
-const words = (html: string) => html.replace(/<[^>]*>/g, "");
 
 /** Does what the part drawn that `is` the one meant does `on` something. */
 function act(is: (part: { tag: unknown; does: Does }) => boolean, on: string, event: unknown) {
@@ -204,13 +202,13 @@ describe.each(PLACES)("a box open on a line of %s", (place) => {
         type("Why 2?");
         edited("const b = 3;");
         const later = await settled(view);
-        expect(words(later)).toContain("const b = 2;");
+        expect(drawnWords(later)).toContain("const b = 2;");
         expect(later).toContain(NEWER);
         expect(read).toHaveBeenCalledTimes(1);
         done();
         const after = await settled(view);
         expect(after).not.toContain(BOX);
-        expect(words(after)).toContain("const b = 3;");
+        expect(drawnWords(after)).toContain("const b = 3;");
         expect(read).toHaveBeenCalledTimes(2);
     });
 
@@ -228,7 +226,7 @@ describe.each(PLACES)("a box open on a line of %s", (place) => {
         goes();
         const after = await settled(view);
         expect(after).not.toContain(BOX);
-        expect(words(after)).toContain("const b = 3;");
+        expect(drawnWords(after)).toContain("const b = 3;");
         expect(read).toHaveBeenCalledTimes(2);
     });
 
@@ -239,7 +237,7 @@ describe.each(PLACES)("a box open on a line of %s", (place) => {
         draw(view);
         press("Comment on line 2");
         const open = await settled(view);
-        expect(words(open)).toContain("const b = 2;");
+        expect(drawnWords(open)).toContain("const b = 2;");
         expect(open).toContain(NEWER);
     });
 });
