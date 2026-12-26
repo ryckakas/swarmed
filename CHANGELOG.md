@@ -17,6 +17,13 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Read what an agent changed on your phone's own screens, and comment on it.** Beside a
+  conversation, **Changes** now lists the files the whole task or one turn changed. Press a file to
+  read its diff over the whole screen, and a line to comment on it; your comments, in one file or
+  several, go to the agent as one message. What the agent asks meanwhile stays within reach, and a
+  file that changes while you read it stays as it is until you ask for the newer one. In a group's
+  task you choose the repository, and are told of comments that wait in another. See
+  [On a phone](docs/configuration.md#on-a-phone).
 - **Read what an agent changed from a paired browser, and comment on it.** In the full window, the
   task panel now shows the whole task's changes or one turn's, for a group's task too, each file
   with its diff. Press a line's number to comment on it; your comments, in one file or several, go

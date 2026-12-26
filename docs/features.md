@@ -462,9 +462,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   images in a conversation show there as in the window, and you can paste images into a
   message, about 6 MB of them a message (8 MB as sent, in base64). See
   [Remote access](configuration.md#remote-access).
-- **Read what changed, and say so.** In the full window, the task panel shows what the whole task or
-  one turn changed, file by file, and takes comments on the lines: in several files, sent to the
-  agent as one message. Committing, pushing and the pull request stay on the Mac. See
+- **Read what changed, and say so.** See what the whole task or one turn changed, file by file, and
+  comment on the lines: in several files, sent to the agent as one message. On a phone it is a tab
+  beside the conversation, where a tap picks the line; in the full window it is in the task panel.
+  Committing, pushing and the pull request stay on the Mac. See
   [What a paired device can do](configuration.md#what-a-paired-device-can-do).
 - **Tidy up from there too.** Snooze, pin, rename, close and reopen a session, and put a finished
   task away or bring it back: in the full window, or on a phone by a long press on the session.

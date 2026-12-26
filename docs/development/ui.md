@@ -44,7 +44,9 @@ all there is, at any width.
   said or offered only under the pointer, no key named, no focus taken as it appears, since that
   opens the keyboard. Large text, icons and rows come from the tokens the root sets (`phone.css`);
   what no token reaches goes into `styles/touch.css`, under `[data-touch]`; `useTouch`
-  (`components/touch.ts`) is for what no stylesheet can settle.
+  (`components/touch.ts`) is for what no stylesheet can settle. A line of a diff is the one
+  exception, lower so that a change can be read, since a press beside the right one does no harm
+  there: `touch.css` says why.
 - **A request is drawn by `Request`** (`components/Request.tsx`) wherever it stands, a list of them
   too, never by its prompt directly: under a finger it takes no press that began in its first
   moment (`safePress.ts`), as it can come up under a finger already on its way. `openRequests`
@@ -137,8 +139,32 @@ all there is, at any width.
   moment, but for the way out, nor one beside it. What moves the footer by itself is handed to it as
   `moved`. It can lie over `Top`, so what went wrong with a press in it is its `problem`
   (`useSaidInDialog`).
-- **A conversation keeps room for what it does not have yet**: the line under its head for a second
-  tab beside the conversation, the start of the message box for a plus.
+- **What a session shows is in the store** (`phoneShows`): its conversation or its changes, the file
+  open over them, the line picked in it, where each file was left and a group's repository, so that
+  it is there again after another session. `showOnPhone` alone changes it. The strip that leads to
+  the next session and the `Dock` are above the choice of tab and never mounted anew by it, so that
+  what the agent asks is there on both.
+- **An open file lies over all of its conversation** (`phone/FilePage.tsx`), and what is under it is
+  `inert` and `Covered` in the same commit. It is one layer for Back whichever file it shows, and
+  the comment being written is another over it. Only the user closes it: a file that leaves the list
+  meanwhile stays and says so.
+- **A list without a limit has rows of one height, each memoised**, as that of the changed files
+  (`phone/Changes.tsx`): one that is read again moves only by whole rows, and says so with
+  `useMovedBy`.
+- **A diff never changes under a finger** (`phone/useShownDiff.ts`): what is shown stays until the
+  reader takes the newer one, and nothing is read while a line is picked, but once for a file opened
+  at a line. One that reads the same is taken without a word.
+- **Comments are never left behind without a word** (`phone/lots.ts`). They are sent as in the
+  window, as one message for each repository of a group's task and one for those made on a turn of
+  its session. So the tab counts all of them, the foot (`phone/ReviewFoot.tsx`) names those it does
+  not send, and its sheet lists every lot, each cleared by itself.
+- **A tap that stops a gliding box presses nothing in it**, where the box asked for that with
+  `useStopsOnly` (`phone/useHold.ts`). Only for one that a finger alone moves: in one that moves by
+  itself, as a conversation does, it would swallow presses that are meant.
+- **What lies under a sheet is one layer of its own** (`isolation` on `.phone-under`): no `z-index`
+  in a screen lifts anything over a sheet.
+- **A conversation keeps room for what it does not have yet**: the start of the message box for a
+  plus.
 - **One session is on screen at a time** (`onePane` in `store.ts`): a pane nobody sees would count
   its session as read.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
