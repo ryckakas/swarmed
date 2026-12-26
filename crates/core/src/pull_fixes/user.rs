@@ -12,8 +12,13 @@
 //!   begins with up to its [`AgentEvent::Forked`] or [`AgentEvent::TakenIn`] is a copy, stored
 //!   at the time it was copied: a switch to another account forks a session by itself
 //!   (`switching.rs`). Were either counted, agents would start the count over without anybody.
-//! - **A known limit:** an agent that runs `swarmed session send` in its own shell is taken for
-//!   the user, as it is everywhere else.
+//! - **Known limits.** What an agent runs with the `swarmed` command in its own shell is taken for
+//!   the user's, as it is everywhere else: a message (`swarmed session send`), going on after an
+//!   error (`swarmed session go-on`), and a resume (`swarmed task pull --resume`), which ends the
+//!   pause without a message. And with Remote Control on, whatever Claude Code says back that
+//!   Swarmed did not send is recorded as typed on claude.ai (`heard_as` in `sessions.rs`), so it
+//!   counts. Whether Claude Code's own notices, such as of a background command that ended or of
+//!   another local session's message, come that way without a mark is not known.
 
 use rusqlite::params;
 

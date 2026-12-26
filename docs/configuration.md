@@ -667,7 +667,10 @@ first. Swarmed itself pushes nothing for it. What it changes:
   of a group's task one in the group's task's sessions does too. It also ends such a pause, as
   **Resume** does: the next look takes stock, and what came while it was paused is not sent. A pause
   at the hour's cap still ends only with **Resume**. What another session, a schedule or a watch
-  sends does neither, nor does the prompt an agent started a session with.
+  sends does neither, nor does the prompt an agent started a session with. But what an agent runs
+  with the `swarmed` command in its own shell counts as yours, a message (`swarmed session send`)
+  and a resume (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does
+  not do that.
 
 Agents cannot change any of these three settings, not even as a proposal.
 

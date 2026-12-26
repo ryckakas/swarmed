@@ -42,7 +42,9 @@
 //!   next look does what a resume does, and says so once ([`PullChange::FixesResumed`]). The
 //!   pause's own reason decides that, whatever the setting says by then; one at the hour's cap
 //!   lasts until a resume. When the user wrote is read from what was said in the task, so it is
-//!   read only for such a pause, or with a send to count.
+//!   read only for such a pause, or with a send to count. A known limit: this holds only while
+//!   this version or a later one keeps house. An older one drops the sends older than an hour,
+//!   and does not end such a pause on a message.
 //! - **Through the queue, never into a turn,** into the session news goes to
 //!   (`session_for_news`; for a member of a group's task, a session of its group's task's may
 //!   be it, and is told which repository's worktree to fix it in: `groups/pulls.rs`), as a

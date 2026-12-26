@@ -135,8 +135,10 @@ advisory is published with credit to you, unless you'd rather not be named.
   supervision, so an agent whose mode lets it push without asking does. With Send failures and
   reviews on too, a fix and the next failure can follow each other without anybody, until sending
   pauses after as many sends in a row without a message from you as the times an hour you allow; it
-  goes on once you write in the task or resume it. Agents cannot turn it on through `configure`,
-  not even as a proposal.
+  goes on once you write in the task or resume it. What an agent runs with the `swarmed` command in
+  its own shell counts as yours, a message (`swarmed session send`) and a resume
+  (`swarmed task pull ... --resume`) both, so the pause holds only while an agent does not do that.
+  Agents cannot turn it on through `configure`, not even as a proposal.
 - **A guide's writer gets a pull request as data, and no tools.** Writing a guide to a pull
   request, which you ask for, sends its title, description, commits and diff (up to a limit) to
   the agent you chose for guides, and nothing else of yours. It runs in no worktree, every tool
