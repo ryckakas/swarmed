@@ -80,7 +80,13 @@ export function Conversation({ session, onBack }: Props) {
                         <NextStrip sessionId={session.id} />
                     </>
                 ) : (
-                    <Talk session={session} home={home} events={events} tab={tab} />
+                    <Talk
+                        session={session}
+                        home={home}
+                        events={events}
+                        tab={tab}
+                        hidden={file !== null}
+                    />
                 )}
             </Under>
             {file && <FilePage session={session} file={file} />}
@@ -216,6 +222,8 @@ interface TalkProps {
     home: { project: Project; task: Task };
     events: AgentEvent[] | undefined;
     tab: PhoneShows["tab"];
+    /** Whether a file open over it hides it all. */
+    hidden: boolean;
 }
 
 /**
@@ -224,17 +232,17 @@ interface TalkProps {
  * keyboard never covers it, and so is left out of the transcript until it is answered. It is there
  * in both tabs and stays drawn as they change, with an answer half typed in it.
  */
-function Talk({ session, home, events, tab }: TalkProps) {
+function Talk({ session, home, events, tab, hidden }: TalkProps) {
     const words = useWords();
     const items = useMemo(() => toItems(events ?? NO_EVENTS, words), [events, words]);
     const asked = openRequests(items);
     const served = !onMacOnly("task_changes");
     const changes = tab === "changes";
-    const listed = useListed(session, home, changes && served);
+    const listed = useListed(session, home, { on: changes && served, held: hidden });
     return (
         <>
             {!changes && <Said session={session} task={home.task} events={events} items={items} />}
-            {changes && served && <Changes session={session} listed={listed} />}
+            {changes && served && <Changes session={session} listed={listed} asked={asked} />}
             {changes && !served && (
                 <OnTheMac
                     said="What this task changed is in Swarmed on the Mac."

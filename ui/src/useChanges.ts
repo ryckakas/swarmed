@@ -45,11 +45,15 @@ const NO_TURNS: Turn[] = [];
 /**
  * The turns of session `sessionId` whose checkpoints are kept, `null` while they are first read;
  * none for no session, or where they could not be read: the tab still shows the whole task then.
+ * While `held` they stay as they are.
  */
-export function useTurns(sessionId: number | null, version: number): Turn[] | null {
+export function useTurns(sessionId: number | null, version: number, held = false): Turn[] | null {
     const key = sessionId === null ? null : `${sessionId}`;
-    const read = useKeptRead(key, version, () =>
-        sessionId === null ? Promise.resolve(NO_TURNS) : api.sessionTurns(sessionId),
+    const read = useKeptRead(
+        key,
+        version,
+        () => (sessionId === null ? Promise.resolve(NO_TURNS) : api.sessionTurns(sessionId)),
+        held,
     );
     return key === null || typeof read === "string" ? NO_TURNS : read;
 }
@@ -102,11 +106,18 @@ export interface ChangesRead {
 /**
  * The files `source` changed: `null` while first reading, or while there is no source yet, and a
  * message if that failed. What was read of another source is not shown in its place: under a turn's
- * heading the whole task's files would look like that turn's.
+ * heading the whole task's files would look like that turn's. While `held` they stay as they are.
  */
-export function useChanges(source: Source | null, version: number): ChangesRead | string | null {
-    return useKeptRead(source && sourceKey(source), version, () =>
-        source === null ? Promise.resolve(NOTHING_CHANGED) : readChanges(source),
+export function useChanges(
+    source: Source | null,
+    version: number,
+    held = false,
+): ChangesRead | string | null {
+    return useKeptRead(
+        source && sourceKey(source),
+        version,
+        () => (source === null ? Promise.resolve(NOTHING_CHANGED) : readChanges(source)),
+        held,
     );
 }
 

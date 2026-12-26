@@ -8,7 +8,7 @@ import {
     useRef,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { FileChange, Session } from "../api/types";
+import type { FileChange, Session, Turn } from "../api/types";
 import { Counts, KIND_MARK, TurnNotes, TurnPicker } from "../components/Changes";
 import { HostAway } from "../components/NeedsHost";
 import { OnTheMac } from "../components/OnTheMac";
@@ -16,19 +16,25 @@ import { Segmented } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
 import { splitPath } from "../diff";
 import { filesByRepository, type MemberTask } from "../groups";
+import type { RequestItem } from "../pending";
 import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
-import { turnOptions } from "../turnChanges";
-import { type ChangesRead, sourceKey } from "../useChanges";
+import { turnNotes, turnOptions } from "../turnChanges";
+import { type ChangesRead, type Shown, sourceKey } from "../useChanges";
 import { useWords } from "../useWords";
 import { commentsSaid } from "./lots";
 import { useMovedBy } from "./useHold";
 import type { Listed } from "./useListed";
 import "./changes.css";
 
-interface Props {
+interface FilesProps {
     session: Session;
     listed: Listed;
+}
+
+interface Props extends FilesProps {
+    /** What the agent asks, docked under the list, whose last rows it covers. */
+    asked: RequestItem[];
 }
 
 /**
@@ -40,10 +46,10 @@ interface Props {
  * drawn again only where they changed, and the second tap of a double tap opens no other file than
  * the first one was meant for.
  */
-export function Changes({ session, listed }: Props) {
+export function Changes({ session, listed, asked }: Props) {
     const words = useWords();
     const { members, turns, shown } = listed;
-    useMovedBy(useHeld(listed));
+    useMovedBy(useHeld(listed, asked));
     return (
         <section className="phone-scroll phone-changes" aria-label={words.changes}>
             {/* There for a session with no turns too, or the list would move once that is known. */}
@@ -66,14 +72,27 @@ export function Changes({ session, listed }: Props) {
     );
 }
 
-/** What the list holds, in words, which are others whenever something in it can have moved. */
-function useHeld({ source, turns, read }: Listed): string {
-    const files = useMemo(
-        () => (read !== null && typeof read === "object" ? read.files : []).map(({ path }) => path),
-        [read],
-    );
+/**
+ * What the list holds, in words, which are others whenever something else can have come under a
+ * finger on it: what stands over the rows, the rows, and what is `asked`, as that covers some.
+ */
+function useHeld({ source, turns, shown, read }: Listed, asked: RequestItem[]): string {
+    const turn = turnOf(shown);
+    const said = useMemo(() => {
+        if (read === null || typeof read === "string") {
+            return read;
+        }
+        const notes = turn ? turnNotes(turn, read.skipped, read.ended) : [];
+        return [...notes, ...read.files.map(({ path }) => path)].join("\n");
+    }, [read, turn]);
     const from = source === null ? "" : sourceKey(source);
-    return [from, turns === null, read === null, ...files].join("\n");
+    const over = asked.map(({ requestId }) => requestId).join(" ");
+    return [from, turns === null, read === null, said, over].join("\n");
+}
+
+/** The turn whose changes are shown, if it is one's and known. */
+function turnOf(shown: Shown): Turn | null {
+    return shown === null || shown === "reading" ? null : shown.turn;
 }
 
 /** Whose changes are shown, of a group's repositories: each with how many comments wait there. */
@@ -118,7 +137,7 @@ export function Commented({ count }: { count: number }) {
 }
 
 /** The files, after what is said of a turn; why there are none, or their room while first read. */
-function Files({ session, listed }: Props) {
+function Files({ session, listed }: FilesProps) {
     const { task, members, shown, read } = listed;
     const words = useWords();
     const away = useContext(HostAway);
@@ -134,7 +153,7 @@ function Files({ session, listed }: Props) {
             </p>
         );
     }
-    const turn = shown === null || shown === "reading" ? null : shown.turn;
+    const turn = turnOf(shown);
     return (
         <>
             {turn && <TurnNotes turn={turn} skipped={read.skipped} ended={read.ended} />}
@@ -182,7 +201,7 @@ function ReadingFiles() {
     );
 }
 
-interface RowsProps extends Props {
+interface RowsProps extends FilesProps {
     files: ChangesRead["files"];
     /** A group's repositories, whose names stand over their files; `null` for one list. */
     members: MemberTask[] | null;

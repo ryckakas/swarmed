@@ -33,12 +33,13 @@ export interface Listed {
  * What the Changes tab of `session` lists, as the window's own does: the whole of what its task
  * changed or one of its turns, and for a group's task the whole of one repository at a time. It is
  * read over the phone's network only while the tab is `on`, and what was read stays while it is
- * not, for as long as the conversation is open.
+ * not, for as long as the conversation is open. While it is `held`, as a file open over it hides
+ * it, it stays drawn as it is, and is read again once as that ends.
  */
 export function useListed(
     session: Session,
     { project, task }: { project: Project; task: Task },
-    on: boolean,
+    { on, held }: { on: boolean; held: boolean },
 ): Listed {
     const projects = useStore((state) => state.projects);
     const chosen = useStore(
@@ -50,12 +51,12 @@ export function useListed(
     );
     const sessionId = on ? session.id : null;
     const own = useFilesVersion(task);
-    const turns = useTurns(sessionId, own.version);
+    const turns = useTurns(sessionId, own.version, held);
     const shown = useTurnShown(sessionId, turns);
     const member = members?.find(({ repository }) => repository.name === chosen) ?? members?.[0];
     const of = shown === null && member ? member : { repository: project, task };
     const theirs = useFilesVersion(of.task);
     const source = sourceOf(of.repository.name, of.task.name, shown);
-    const read = useChanges(on ? source : null, theirs.version);
+    const read = useChanges(on ? source : null, theirs.version, held);
     return { task: of.task, members, repository: of.repository.name, turns, shown, source, read };
 }
