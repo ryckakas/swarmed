@@ -82,7 +82,18 @@ describe("tidying in a paired window", () => {
     it("deletes no closed session either", () => {
         initial.deleting = { id: 2, title: "Tidy the docs" };
         const buttons = buttonsIn(drawn(createElement(CloseSessionDialog)));
-        expect(buttons[words.deleteSession]?.off).toBe(true);
+        expect(buttons[words.deleteSession]).toEqual({ off: true, title: ON_THE_MAC_TITLE });
+    });
+
+    it("says of a pinned one too that it is deleted on the Mac, not that it is pinned", () => {
+        const [pinned] = sampleProjects()
+            .flatMap((project) => project.tasks)
+            .flatMap((task) => task.sessions)
+            .filter((session) => session.pinned);
+        initial.closing = pinned?.id ?? null;
+        const buttons = buttonsIn(drawn(createElement(CloseSessionDialog)));
+        expect(buttons[words.archiveSession]?.title).toContain("Pinned");
+        expect(buttons[words.deleteSession]).toEqual({ off: true, title: ON_THE_MAC_TITLE });
     });
 
     it("puts a task away from its panel, whose other parts stay on the Mac", () => {
