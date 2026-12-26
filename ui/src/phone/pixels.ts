@@ -18,8 +18,19 @@ import type { Size } from "../drawing";
 import { type OtherFormat, otherFormatOf, toBase64 } from "../images";
 import { type Drawn, type Step, sizeAt } from "./photos";
 
-/** What came of a photo: it drawn anew, or the format the browser could not open, where known. */
-export type Made = Drawn | { unopened: OtherFormat | null };
+/**
+ * What came of a photo: it drawn anew, or the format the browser could not open, where known, or that
+ * its file was not read in time.
+ */
+export type Made = Drawn | { unopened: OtherFormat | null } | { late: true };
+
+/**
+ * How long a file may take to be read. One that is kept online is fetched first, which can take
+ * minutes or never end, while the photos of every other message wait for it.
+ */
+const READ_LIMIT = 2 * 60_000;
+
+class ReadLate extends Error {}
 
 /**
  * Draws `photo`, a file or the `data:` address of one drawn before, anew at `step`. Never rejects.
@@ -36,9 +47,14 @@ export const makeSmaller: MakeSmaller = async (photo, step, signal) => {
         const size = sizeAt({ width: image.naturalWidth, height: image.naturalHeight }, step);
         draw(canvas, image, size);
         return { data: toBase64(await encoded(canvas, step.quality)), size };
-    } catch {
+    } catch (error) {
         // For whatever reason: it is never sent as it was picked instead.
-        return { unopened: typeof photo === "string" ? null : await formatOf(photo) };
+        if (error instanceof ReadLate) {
+            return { late: true };
+        }
+        // Of one given up nobody asks for the format, and its first bytes may never come either.
+        const unknown = signal.aborted || typeof photo === "string";
+        return { unopened: unknown ? null : await formatOf(photo) };
     } finally {
         image.removeAttribute("src");
         canvas.width = 0;
@@ -68,9 +84,13 @@ function addressOf(photo: Blob | string, signal: AbortSignal): Promise<string> |
         ? photo
         : photo.slice(0, photo.size, "image/jpeg");
     const reader = new FileReader();
-    // A photo that is still in the cloud can take minutes to be read, or never be.
     signal.addEventListener("abort", () => reader.abort(), { once: true });
     return untilAborted(signal, (done, failed) => {
+        const limit = setTimeout(() => {
+            failed(new ReadLate());
+            reader.abort();
+        }, READ_LIMIT);
+        reader.addEventListener("loadend", () => clearTimeout(limit), { once: true });
         reader.addEventListener("load", () => done(String(reader.result)), { once: true });
         reader.addEventListener("error", () => failed(reader.error), { once: true });
         reader.readAsDataURL(typed);

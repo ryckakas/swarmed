@@ -7,6 +7,7 @@
 //
 // An image that was pasted, or a photo drawn on since, only takes room here and is never changed. At
 // the last step a photo can just about be read: what does not fit then is not added, and that is said.
+// Some come out much larger than estimated even there, so what they came to has the last word.
 // Everything here is pure. `makePhotos.ts` does it, and `pixels.ts` draws.
 
 import type { Size } from "../drawing";
@@ -143,6 +144,24 @@ export function hasRoom(draft: Draft, drawn: Drawn, step: number, maxBody: numbe
     return step < LAST_STEP || photos + taken(drawn) <= roomFor(draft, maxBody);
 }
 
+/**
+ * The images of `draft` once nothing is left to be made for it. Where they are too much for the call,
+ * the last of the photos `added` just now are left out until the others fit. One that was there before
+ * stays, as does whatever else is there, even if it is still too much then.
+ */
+export function fitting(draft: Draft, added: ReadonlySet<number>, maxBody: number): PastedImage[] {
+    const { images } = draft;
+    let over = sum(images.filter(isPhoto).map(taken)) - roomFor(draft, maxBody);
+    const kept = images.toReversed().filter((image) => {
+        if (over <= 0 || !isPhoto(image) || !added.has(image.photo.id)) {
+            return true;
+        }
+        over -= taken(image);
+        return false;
+    });
+    return kept.length === images.length ? images : kept.toReversed();
+}
+
 /** Those of `making` that are none of `ids`. */
 function without(making: PhotoInMaking[] | undefined, ids: number[]): Pick<Draft, "making"> {
     const left = (making ?? []).filter(({ id }) => !ids.includes(id));
@@ -249,6 +268,22 @@ export function unopenedSaid(formats: (OtherFormat | null)[]): string {
             : "them"
         : `${known.join(" and ")} photos`;
     return `${notAdded(formats.length)}: this browser cannot open ${what}.`;
+}
+
+/** Said of `count` photos whose files took too long to be read, which the browser may well open. */
+export function lateSaid(count: number): string {
+    return count === 1
+        ? `${notAdded(count)}: it could not be read in time. If it is kept online, download it to the phone first.`
+        : `${notAdded(count)}: they could not be read in time. If they are kept online, download them to the phone first.`;
+}
+
+/** Said of the `count` photos that were still to be added as `error` ended the work on them. */
+export function brokenSaid(count: number, error: unknown): string {
+    const what =
+        count > 0
+            ? `${notAdded(count)}, as something went wrong`
+            : "The photos could not be made smaller";
+    return `${what}: ${String(error)}`;
 }
 
 /** Said of `count` photos that would not fit even at the last step. */

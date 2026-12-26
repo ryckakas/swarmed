@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleProjects } from "../api/mock";
 import type { PastedImage } from "../images";
-import { type Draft, NO_DRAFT } from "../sending";
+import { type Draft, isMaking, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { choosePhotos } from "./AddPhotos";
@@ -270,6 +270,109 @@ describe("photos too large for one message together", () => {
     });
 });
 
+describe("photos that cannot be made small enough", () => {
+    /** What the images of a message may take of the call, in characters. */
+    const ROOM = USUAL_MAX_BODY - 64 * 1024;
+    const taken = (id: number) =>
+        box(id).images.reduce((sum, { data }) => sum + data.length + 3, 0);
+    /** Photos that come out at so many megabytes at each step. */
+    const at = (...sizes: number[]) =>
+        new Drawing((step) => (sizes[STEPS.indexOf(step)] ?? 0) * MB);
+    const noRoom = (count: number) =>
+        expect.stringMatching(
+            `^${count} photos? (was|were) not added: this message has no room for (it|them)[.]`,
+        );
+
+    /** Whether the message ever looked done, so that it could be sent, while it was too large. */
+    let everOver = false;
+    let unwatch: () => void = () => undefined;
+    beforeEach(() => {
+        everOver = false;
+        unwatch = useStore.subscribe(() => {
+            everOver ||= !isMaking(box(ONE)) && taken(ONE) > ROOM;
+        });
+    });
+    afterEach(() => unwatch());
+
+    it("lose the last of those picked at once, until the others fit", async () => {
+        const drawing = at(2.2, 2.0, 1.9, 1.7);
+        makerOf(drawing).add(sessionPlace(ONE), files(4));
+        await drawing.finishAll();
+        expect([photos(ONE), box(ONE).making]).toEqual([[1, 2, 3], undefined]);
+        expect(taken(ONE)).toBeLessThanOrEqual(ROOM);
+        expect(said).toHaveBeenCalledExactlyOnceWith(noRoom(1));
+        expect(everOver).toBe(false);
+    });
+
+    it.each([
+        { sizes: [3.0, 2.8, 2.7, 2.5], picked: 3, kept: [1, 2] },
+        { sizes: [1.5, 1.42, 1.38, 1.3], picked: 6, kept: [1, 2, 3, 4] },
+        // A long screenshot, as wide as its words need at every step.
+        { sizes: [2.5, 2.5, 2.5, 2.5], picked: 4, kept: [1, 2] },
+    ])("lose the one just added where they came one by one: $sizes", async (one) => {
+        const drawing = at(...one.sizes);
+        const maker = makerOf(drawing);
+        for (const file of files(one.picked)) {
+            maker.add(sessionPlace(ONE), [file]);
+            await drawing.finishAll();
+        }
+        expect([photos(ONE), box(ONE).making]).toEqual([one.kept, undefined]);
+        expect(taken(ONE)).toBeLessThanOrEqual(ROOM);
+        expect(said.mock.calls).toEqual(
+            Array.from({ length: one.picked - one.kept.length }, () => [noRoom(1)]),
+        );
+        expect(everOver).toBe(false);
+    });
+
+    it("never lose one that was in the message before, nor one drawn on", async () => {
+        const drawing = at(1.9, 1.9, 1.9, 1.9);
+        const maker = makerOf(drawing);
+        maker.add(sessionPlace(ONE), files(2));
+        await drawing.finishAll();
+        const byHand: PastedImage = { key: 1, format: "png", data: base64(3 * MB) };
+        edit(ONE, { images: box(ONE).images.with(0, byHand) });
+        maker.add(sessionPlace(ONE), files(2));
+        await drawing.finishAll();
+        expect(photos(ONE)).toEqual([undefined, 2]);
+        expect(box(ONE).images[0]).toBe(byHand);
+        expect(said).toHaveBeenCalledExactlyOnceWith(noRoom(2));
+        expect(everOver).toBe(false);
+    });
+
+    it("stay where a pasted image alone is too much, which stays as well", async () => {
+        const drawing = at(1.5, 1.4, 1.3, 1.2);
+        const maker = makerOf(drawing);
+        maker.add(sessionPlace(ONE), files(2));
+        await drawing.finishAll();
+        const image: PastedImage = { key: 9, format: "png", data: base64(5 * MB) };
+        edit(ONE, { images: [...box(ONE).images, image] });
+        maker.refit(sessionPlace(ONE));
+        await drawing.finishAll();
+        expect([photos(ONE), steps(ONE)]).toEqual([
+            [1, 2, undefined],
+            [LAST_STEP, LAST_STEP, undefined],
+        ]);
+        expect(box(ONE).images[2]).toBe(image);
+        expect(box(ONE).making).toBeUndefined();
+        expect(said).not.toHaveBeenCalled();
+    });
+
+    it("give way to an image pasted while they were made", async () => {
+        const drawing = at(1.5, 1.4, 1.3, 1.2);
+        const maker = makerOf(drawing);
+        maker.add(sessionPlace(ONE), files(2));
+        await drawing.finish();
+        const image: PastedImage = { key: 9, format: "png", data: base64(4.5 * MB) };
+        edit(ONE, { images: [...box(ONE).images, image] });
+        await drawing.finishAll();
+        expect(photos(ONE)).toEqual([1, undefined]);
+        expect(box(ONE).images[1]).toBe(image);
+        expect(taken(ONE)).toBeLessThanOrEqual(ROOM);
+        expect(said).toHaveBeenCalledExactlyOnceWith(noRoom(1));
+        expect(everOver).toBe(false);
+    });
+});
+
 describe("photos the browser cannot open", () => {
     it("are left out and said once, and the others are added", async () => {
         const drawing = new Drawing();
@@ -290,6 +393,106 @@ describe("photos the browser cannot open", () => {
         makerOf(drawing).add(sessionPlace(ONE), files(1));
         await drawing.finish({ unopened: null });
         expect(useStore.getState().drafts).toEqual({});
+    });
+});
+
+describe("photos that are not read in time", () => {
+    it("are left out and said in words of their own, and the others are added", async () => {
+        const drawing = new Drawing();
+        makerOf(drawing).add(sessionPlace(ONE), files(4));
+        await drawing.finish({ late: true });
+        await drawing.finish();
+        await drawing.finish({ late: true });
+        await drawing.finish({ unopened: "HEIC" });
+        expect([photos(ONE), box(ONE).making]).toEqual([[2], undefined]);
+        expect(said).toHaveBeenCalledExactlyOnceWith(
+            [
+                "1 photo was not added: this browser cannot open HEIC photos.",
+                "2 photos were not added: they could not be read in time. If they are kept online, download them to the phone first.",
+            ].join("\n"),
+        );
+    });
+});
+
+describe("whatever goes wrong at one message", () => {
+    const BROKEN = new TypeError("no such thing");
+
+    it("is said, and leaves nothing to wait for there, nor holds up the photos of another", async () => {
+        const drawing = new Drawing();
+        const broken = vi.fn(drawing.make);
+        const maker = new PhotoMaker(broken, () => USUAL_MAX_BODY, said);
+        maker.add(sessionPlace(ONE), files(3));
+        maker.add(sessionPlace(OTHER), files(1));
+        broken.mockRejectedValueOnce(BROKEN);
+        await drawing.finish();
+        await drawing.finishAll();
+        expect([photos(ONE), box(ONE).making]).toEqual([[1], undefined]);
+        expect([photos(OTHER), box(OTHER).making]).toEqual([[4], undefined]);
+        expect(said).toHaveBeenCalledExactlyOnceWith(
+            "2 photos were not added, as something went wrong: TypeError: no such thing",
+        );
+        // And the next ones are made there as ever.
+        maker.add(sessionPlace(ONE), files(1));
+        await drawing.finishAll();
+        expect([photos(ONE), box(ONE).making]).toEqual([[1, 5], undefined]);
+    });
+
+    it("is said where only photos that are there were to be made smaller, which stay", async () => {
+        const drawing = new Drawing();
+        const broken = vi.fn(drawing.make);
+        const maker = new PhotoMaker(broken, () => USUAL_MAX_BODY, said);
+        maker.add(sessionPlace(ONE), files(2));
+        await drawing.finishAll();
+        const image: PastedImage = { key: 9, format: "png", data: base64(4.5 * MB) };
+        edit(ONE, { images: [...box(ONE).images, image] });
+        broken.mockRejectedValueOnce(BROKEN);
+        maker.refit(sessionPlace(ONE));
+        await settled();
+        expect([photos(ONE), box(ONE).making]).toEqual([[1, 2, undefined], undefined]);
+        expect(said).toHaveBeenCalledExactlyOnceWith(
+            "The photos could not be made smaller: TypeError: no such thing",
+        );
+    });
+
+    it("may be the draft itself, which refuses what was drawn", async () => {
+        let words: Draft = NO_DRAFT;
+        const change = vi.fn((some: Partial<Draft>) => {
+            words = { ...words, ...some };
+        });
+        const place: DraftPlace = {
+            key: "new",
+            read: () => words,
+            change,
+            onChange: () => () => undefined,
+        };
+        const drawing = new Drawing();
+        const maker = makerOf(drawing);
+        maker.add(place, files(2));
+        maker.add(sessionPlace(OTHER), files(1));
+        change.mockImplementationOnce(() => {
+            throw BROKEN;
+        });
+        await drawing.finishAll();
+        expect(words).toEqual(NO_DRAFT);
+        expect(photos(OTHER)).toEqual([3]);
+        expect(said).toHaveBeenCalledExactlyOnceWith(
+            "2 photos were not added, as something went wrong: TypeError: no such thing",
+        );
+    });
+
+    it("brings back no draft whose session went meanwhile", async () => {
+        const maker = new PhotoMaker(
+            () => {
+                useStore.setState({ projects: [], drafts: {} });
+                return Promise.reject(BROKEN);
+            },
+            () => USUAL_MAX_BODY,
+            said,
+        );
+        maker.add(sessionPlace(ONE), files(1));
+        await settled();
+        expect(useStore.getState().drafts).toEqual({});
+        expect(said).toHaveBeenCalledOnce();
     });
 });
 

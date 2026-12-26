@@ -12,7 +12,10 @@ import { type Draft, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import {
+    brokenSaid,
+    fitting,
     hasRoom,
+    lateSaid,
     noLongerMade,
     noRoomSaid,
     sessionGoneSaid,
@@ -22,7 +25,7 @@ import {
     unopenedSaid,
     withDrawn,
 } from "./photos";
-import { type MakeSmaller, makeSmaller } from "./pixels";
+import { type Made, type MakeSmaller, makeSmaller } from "./pixels";
 
 /** Where a draft is kept, which photos are added to. */
 export interface DraftPlace {
@@ -60,10 +63,15 @@ interface Job {
     photo: Blob | string;
 }
 
-/** The photos that were not added. */
-interface Refused {
+/** What came of one go at a place, from its first photo until nothing is left to draw there. */
+interface Round {
+    /** The photos put into the draft, the only ones it may leave out again. */
+    added: Set<number>;
     unopened: (OtherFormat | null)[];
+    late: number;
     noRoom: number;
+    /** What went wrong, and how many photos were still to be added then. */
+    broken: { error: unknown; count: number } | null;
 }
 
 function sameOnes(ones: PhotoInMaking[], others: PhotoInMaking[]): boolean {
@@ -124,35 +132,59 @@ export class PhotoMaker {
         }
         this.places.push(place);
         if (this.places.length === 1) {
-            void this.work();
+            void this.work(place);
         }
     }
 
-    private async work() {
-        for (let [place] = this.places; place; [place] = this.places) {
-            const refused: Refused = { unopened: [], noRoom: 0 };
-            for (let job = this.next(place); job; job = this.next(place)) {
-                await this.done(place, job, refused);
+    /**
+     * Makes all that waits at `place`, the first of the places, then goes on with the next. Whatever
+     * goes wrong ends the work at this place alone: no other would ever get its photos otherwise, and
+     * Send would stay off.
+     */
+    private async work(place: DraftPlace) {
+        const round: Round = { added: new Set(), unopened: [], late: 0, noRoom: 0, broken: null };
+        try {
+            let job = this.next(place, (draft) => draft, round);
+            while (job) {
+                const drawn = job;
+                const made = await this.drawn(place, drawn);
+                job = this.next(place, (draft) => this.withMade(draft, drawn, made, round), round);
+                this.files.delete(drawn.id);
             }
+        } catch (error) {
+            this.giveUp(place, error, round);
+        } finally {
             // With nothing awaited since, so that whatever is added from now on starts it anew.
             this.places.shift();
             this.forget(place);
-            this.saidOf(refused);
+            const [following] = this.places;
+            if (following) {
+                void this.work(following);
+            }
+            this.saidOf(round);
         }
     }
 
-    /** What to draw next for `place`, whose draft then says all that is left to make; or `null`. */
-    private next(place: DraftPlace): Job | null {
-        const draft = place.read();
-        if (draft === null) {
+    /**
+     * Changes the draft at `place` as `after` says, and returns what to draw next for it, or `null`.
+     * All that is left to make is said in the same change, and what is too much left out in it: the
+     * message can be sent from the moment nothing is left.
+     */
+    private next(place: DraftPlace, after: (draft: Draft) => Draft, round: Round): Job | null {
+        const before = place.read();
+        if (before === null) {
             return null;
         }
+        const draft = after(before);
         const { step, again, fresh } = toMake(draft, this.maxBody());
         // One without a file was to be made smaller again, and was drawn on by hand meanwhile.
         const picked = fresh.filter(({ id }) => this.files.has(id));
         const making = [...again.map(({ photo }) => ({ id: photo.id })), ...picked];
-        if (!sameOnes(making, draft.making ?? [])) {
-            place.change({ making: making.length > 0 ? making : undefined });
+        const images =
+            making.length > 0 ? draft.images : fitting(draft, round.added, this.maxBody());
+        round.noRoom += draft.images.length - images.length;
+        if (images !== before.images || !sameOnes(making, before.making ?? [])) {
+            place.change({ images, making: making.length > 0 ? making : undefined });
         }
         const [image] = again;
         if (image) {
@@ -163,37 +195,57 @@ export class PhotoMaker {
         return file ? { id: one.id, step, photo: file } : null;
     }
 
-    /** Draws the photo of `job` and puts it into the draft at `place`, if it still waits for it. */
-    private async done(place: DraftPlace, job: Job, refused: Refused) {
-        const { id, step, photo } = job;
+    /** Draws the photo of `job`, given up as soon as the draft at `place` no longer waits for it. */
+    private async drawn(place: DraftPlace, job: Job): Promise<Made> {
         const givenUp = new AbortController();
         const unwatch = place.onChange(() => {
             if (!isWanted(place.read(), job)) {
                 givenUp.abort();
             }
         });
-        const made = await this.make(photo, stepAt(step), givenUp.signal);
-        unwatch();
-        this.files.delete(id);
-        const draft = place.read();
+        try {
+            return await this.make(job.photo, stepAt(job.step), givenUp.signal);
+        } finally {
+            unwatch();
+        }
+    }
+
+    /** `draft` with what was `made` of the photo of `job`, if it still waits for it. */
+    private withMade(draft: Draft, job: Job, made: Made, round: Round): Draft {
+        const { id, step, photo } = job;
         if (!isWanted(draft, job)) {
-            return;
+            return draft;
         }
-        if ("unopened" in made) {
-            if (typeof photo !== "string") {
-                refused.unopened.push(made.unopened);
+        const fresh = typeof photo !== "string";
+        if (!("data" in made)) {
+            if (fresh && "late" in made) {
+                round.late += 1;
+            } else if (fresh && "unopened" in made) {
+                round.unopened.push(made.unopened);
             }
-            place.change(withDrawn(draft, id, null, step));
-            return;
+            return { ...draft, ...withDrawn(draft, id, null, step) };
         }
-        if (typeof photo !== "string" && !hasRoom(draft, made, step, this.maxBody())) {
+        if (fresh && !hasRoom(draft, made, step, this.maxBody())) {
             // Nor for those after it, which came last.
             const rest = toMake(draft, this.maxBody()).fresh.map((one) => one.id);
-            refused.noRoom += rest.length;
-            place.change(noLongerMade(draft, rest));
-            return;
+            round.noRoom += rest.length;
+            return { ...draft, ...noLongerMade(draft, rest) };
         }
-        place.change(withDrawn(draft, id, made, step));
+        if (fresh) {
+            round.added.add(id);
+        }
+        return { ...draft, ...withDrawn(draft, id, made, step) };
+    }
+
+    /** Has the draft at `place` wait for nothing more, after `error`. What it has by then stays. */
+    private giveUp(place: DraftPlace, error: unknown, round: Round) {
+        round.broken = { error, count: 0 };
+        const draft = place.read();
+        if (draft !== null) {
+            const left = (draft.making ?? []).filter(({ id }) => this.files.has(id));
+            round.broken.count = left.length;
+            place.change({ making: undefined });
+        }
     }
 
     /** Lets go of the files of `place` that were taken off before their turn came. */
@@ -205,10 +257,12 @@ export class PhotoMaker {
         }
     }
 
-    private saidOf({ unopened, noRoom }: Refused) {
+    private saidOf({ unopened, late, noRoom, broken }: Round) {
         const said = [
             unopened.length > 0 ? unopenedSaid(unopened) : null,
+            late > 0 ? lateSaid(late) : null,
             noRoom > 0 ? noRoomSaid(noRoom) : null,
+            broken && brokenSaid(broken.count, broken.error),
         ].filter((words) => words !== null);
         if (said.length > 0) {
             this.say(said.join("\n"));
