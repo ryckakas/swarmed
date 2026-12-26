@@ -108,7 +108,8 @@ notice adds its line under Unreleased.
   answer to one that is long settled does nothing.
 - **The question whether to close a session no longer comes back by itself.** If the session was
   closed elsewhere while you were asked, the question came up again as soon as you reopened it. The
-  dialog now also says **Closing…** until the session is closed.
+  dialog now also says **Closing…** until the session is closed. If the Mac's answer gets lost, the
+  dialog goes, and the list shows whether the session was closed.
 - **A snooze that fails after you closed its dialog is no longer lost in silence.** The window says
   what went wrong, as it does for everything else.
 

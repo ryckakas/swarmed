@@ -1315,7 +1315,7 @@ interface State {
 
     /**
      * Stops a session and takes it out of the tree; with `withWorkers`, the open sessions that
-     * work for it too, however far down.
+     * work for it too, however far down. Throws what went wrong, for `confirmClose` to tell apart.
      */
     close(api: Api, sessionId: number, withWorkers: boolean): Promise<void>;
     report(problem: unknown): void;
@@ -3759,13 +3759,12 @@ export const useStore = create<State>((set, get) => ({
             const session = await api.sessionConfigure(sessionId, settings);
             set((state) => ({ projects: withSession(state.projects, session) }));
         }),
-    close: (api, sessionId, withWorkers) =>
-        reporting(async () => {
-            const gone = await api.sessionClose(sessionId, withWorkers);
-            set((state) => closedAll(state, gone));
-            // The task now counts one more closed session.
-            await get().refresh(api);
-        }),
+    close: async (api, sessionId, withWorkers) => {
+        const gone = await api.sessionClose(sessionId, withWorkers);
+        set((state) => closedAll(state, gone));
+        // The task now counts one more closed session.
+        await get().refresh(api);
+    },
     deleteSession: (api, sessionId) =>
         reporting(async () => {
             await api.sessionDelete(sessionId);

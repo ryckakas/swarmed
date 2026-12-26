@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmClose } from "../actions";
 import { api } from "../api";
 import type { Session } from "../api/types";
 import { alsoCloseSaid, closeStopsSaid, workerRows } from "../closing";
@@ -87,7 +88,6 @@ function CloseAsk({ session }: { session: Session }) {
     const words = useWords();
     const touch = useTouch();
     const withdraw = useWithdraw();
-    const close = useStore((state) => state.close);
     const projects = useStore((state) => state.projects);
     const again = useWorkersKey((all) => findSessionHome(all, session)?.project);
     const under = useAsked(String(session.id), again, () =>
@@ -119,7 +119,7 @@ function CloseAsk({ session }: { session: Session }) {
                             className="button button-primary"
                             disabled={kept !== null}
                             title={kept ?? undefined}
-                            onClick={() => void after(close(api, session.id, withWorkers))}
+                            onClick={() => void after(confirmClose(session.id, withWorkers))}
                         >
                             {busy ? "Closing…" : words.archiveSession}
                         </button>

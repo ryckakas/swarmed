@@ -1,29 +1,18 @@
 import { createElement, isValidElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
+import { AnswerLost } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import { useStore } from "../store";
+import { drawnAgain, forgotten } from "../testHooks";
 import { wordsFor } from "../wording";
 import { CloseSessionDialog } from "./CloseSessionDialog";
 import { Touch } from "./touch";
 
-// Drawn to text, nothing is kept from one drawing to the next. What a press changes is what this is
-// about, so the state is kept here, by the order in which it is asked for.
-const kept = vi.hoisted(() => ({ states: [] as unknown[], next: 0 }));
+// What a press changes in the dialog is what this is about.
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
-    useState: (first: unknown) => {
-        const at = kept.next;
-        kept.next += 1;
-        if (!(at in kept.states)) {
-            kept.states[at] = typeof first === "function" ? first() : first;
-        }
-        const keep = (now: unknown) => {
-            kept.states[at] = now;
-        };
-        return [kept.states[at], keep];
-    },
+    useState: (await import("../testHooks")).hooks.useState,
 }));
 
 vi.mock("../api", async () => {
@@ -46,9 +35,7 @@ const initial = useStore.getInitialState();
 const before = { ...initial };
 
 function drawn(touch: boolean): string {
-    kept.next = 0;
-    const dialog = createElement(CloseSessionDialog);
-    return renderToStaticMarkup(createElement(Touch, { value: touch }, dialog));
+    return drawnAgain(createElement(Touch, { value: touch }, createElement(CloseSessionDialog)));
 }
 
 /** The words of the footer's buttons of `html` that can be pressed, and of those that cannot. */
@@ -75,7 +62,7 @@ describe("the question whether to close a session, while the Mac is asked", () =
     let answer: { yes(gone: number[]): void; no(why: Error): void };
 
     beforeEach(() => {
-        kept.states = [];
+        forgotten();
         initial.projects = sampleProjects();
         initial.closing = 3;
         useStore.setState({ projects: initial.projects, closing: 3, problem: null });
@@ -113,19 +100,32 @@ describe("the question whether to close a session, while the Mac is asked", () =
         await settled();
         const html = drawn(true);
         expect(buttons(html).on).toEqual(["Keep it", words.archiveSession]);
-        expect(html).toContain('role="alert">Error: it runs elsewhere<');
+        expect(html).toContain('role="alert">Not closed: it runs elsewhere<');
         expect(drawn(false)).not.toContain('role="alert"');
     });
 
-    it("does not come up again if it was closed meanwhile, whatever the answer", async () => {
+    it("goes with a lost answer, as the session may be closed: no second press for it", async () => {
+        drawn(true);
+        press();
+        answer.no(new AnswerLost());
+        await settled();
+        const { closing, problem } = useStore.getState();
+        expect(closing).toBeNull();
+        expect(problem).toBe(String(new AnswerLost()));
+    });
+
+    it.each([
+        ["a refusal", new Error("it runs elsewhere"), "Not closed: it runs elsewhere"],
+        ["a lost answer", new AnswerLost(), String(new AnswerLost())],
+    ])("does not come up again after %s if it was left meanwhile", async (_what, why, said) => {
         drawn(true);
         press();
         useStore.getState().askToClose(null);
-        answer.no(new Error("it runs elsewhere"));
+        answer.no(why);
         await settled();
         const { closing, tidying, problem } = useStore.getState();
         expect({ closing, tidying }).toEqual({ closing: null, tidying: null });
         // Said at the top then, as nothing else is left to say it.
-        expect(problem).toBe("Error: it runs elsewhere");
+        expect(problem).toBe(said);
     });
 });

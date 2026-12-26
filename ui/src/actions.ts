@@ -220,8 +220,9 @@ export interface TaskPlace {
 }
 
 /**
- * What came of asking the Mac to put a task away or to bring one back: it did, it refused or was
- * never asked, or it did not say (`AnswerLost`). The user was told of the last two.
+ * What came of asking the Mac to put a task away, to bring one back or to close a session: it did,
+ * it refused or was never asked, or it did not say (`AnswerLost`). The user was told of the last
+ * two.
  */
 export type Came = "done" | "refused" | "lost";
 
@@ -290,6 +291,23 @@ export function pressBringBack({ project, task }: TaskPlace): Promise<Came> {
         await useStore.getState().bringBack(api, project, task.name);
         return "done";
     }, "Not brought back");
+}
+
+/**
+ * Closes session `id` once the user was asked, with those that work for it if `withWorkers`. A
+ * refusal leaves the question to be answered again. A lost answer withdraws it: the session may be
+ * closed, and the tree read again shows whether it is. Asked about another since, that one stays.
+ */
+export async function confirmClose(id: number, withWorkers: boolean): Promise<Came> {
+    const came = await pressedFor<Came>(async () => {
+        await useStore.getState().close(api, id, withWorkers);
+        return "done";
+    }, "Not closed");
+    const { closing, askToClose } = useStore.getState();
+    if (came === "lost" && closing === id) {
+        askToClose(null);
+    }
+    return came;
 }
 
 /**
