@@ -91,12 +91,17 @@ in the comments there. The rules:
   Neither side has a branch for "anything else", so a case added in Rust fails the build until
   Kotlin has it too, and a screen that forgets one does not compile. Only two things are thrown:
   Kotlin's own cancellation, and a bug in one of the three calls below.
-- **A bug in Rust is a value too,** `Broke`, and the app lives on. It says where, by the file and
-  the line or by the call, and never what the panic said, which could hold an address. A call that
-  gives nothing back goes on as if it had been done, and does not say that it broke: only a bug at
-  the border itself is logged, by the name of the call. Three have no case for it, since nothing in
-  them is known to panic: `Rust.phone`, `Phone.keep` and `PhoneKey.bytes`. Should one break all the
-  same, it throws, and names the call and never what Rust said.
+- **A bug in Rust is a value too,** `Broke`, and the app lives on. It says where: by the file and
+  the line, by the file alone for what goes on by itself (a kept link, and the wait for a pairing's
+  yes), or by the call for a bug at the border. It never says what the panic said, which could hold
+  an address. After it the app may keep or pair again. `Stopped` means only that the app itself
+  ended it.
+  - **Four calls give nothing back,** and go on as if they had been done: `Phone.close`,
+    `Kept.tryNow`, `Kept.end` and `Pairing.end`. One that broke leaves one line in the app's log,
+    with the place and nothing else.
+  - **Three calls have no case for it,** since nothing in them is known to panic: `Rust.phone`,
+    `Phone.keep` and `PhoneKey.bytes`. Should one break all the same, it throws, and names the call
+    and never what Rust said.
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
