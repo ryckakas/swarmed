@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Settings } from "../api/types";
-import { PHONE_LABELS, phonePairLocked, phoneSwitchLocked } from "../remoteAccess";
+import { keepAwakeLocked, PHONE_LABELS, phonePairLocked, phoneSwitchLocked } from "../remoteAccess";
 import { useStore } from "../store";
 import { PhonePairingDialog } from "./PhonePairingDialog";
 import { ChangesRow, Row } from "./SettingsRow";
@@ -86,5 +86,38 @@ export function PhonePairRow({ settings }: { settings: Settings }) {
             </Row>
             {open && <PhonePairingDialog onClose={() => setOpen(false)} />}
         </>
+    );
+}
+
+/** What a Mac kept awake does as its lid is closed. `docs/configuration.md` says the same. */
+const LID_CLOSED = "With the lid closed it goes to sleep all the same.";
+
+/**
+ * The switch that keeps this Mac awake for the phone app (`remote_keep_awake`). Like the phone app's
+ * own it is turned on only where it counts, but off at any time (`keepAwakeLocked`).
+ */
+export function KeepAwakeSwitch({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    const locked = keepAwakeLocked(settings);
+    return (
+        <ChangesRow
+            label={PHONE_LABELS.awake}
+            said="No phone reaches a Mac that sleeps, and its agents stop. This keeps it from going to sleep by itself while the phone app is on, a phone is paired and the Mac is on its power adapter."
+            changes={[
+                "The Mac stays on day and night then, and uses power. Its display still goes to sleep.",
+                "On battery it sleeps as ever.",
+                LID_CLOSED,
+                "It ends when Swarmed quits, and your energy settings stay as they are.",
+            ]}
+            after="Agents cannot turn it on."
+        >
+            <Switch
+                label={PHONE_LABELS.awake}
+                checked={settings.remote_keep_awake === true}
+                disabled={locked !== null}
+                title={locked ?? undefined}
+                onChange={(remote_keep_awake) => void change(api, { remote_keep_awake })}
+            />
+        </ChangesRow>
     );
 }

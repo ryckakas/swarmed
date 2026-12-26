@@ -34,7 +34,7 @@ const initial = useStore.getInitialState();
 const before = { ...initial };
 
 /** Whatever could tell of the phone app: its name, its rows, what reaches it and how it is paired. */
-const OF_THE_PHONE_APP = /phone app|phones? reach|pair a browser|relay|iroh|n0\b/i;
+const OF_THE_PHONE_APP = /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake/i;
 
 const SHOWN: PhoneStatus = { shown: true, connection: "off", said: "How it stands." };
 
@@ -156,6 +156,7 @@ describe("once the phone app is on or a phone is paired", () => {
             "How phones reach this Mac",
             "Pair a browser",
             "Pair the phone app",
+            "Keep this Mac awake for the phone app",
             "Paired devices",
         ]);
     });
@@ -229,5 +230,44 @@ describe("once the phone app is on or a phone is paired", () => {
         expect(stands(false, true)).toEqual({ locked: free, pair: remoteFirst });
         expect(stands(true, false)).toEqual({ locked: free, pair: phoneFirst });
         expect(stands(true, true)).toEqual({ locked: free, pair: free });
+    });
+
+    it("has the Mac kept awake only with both on, and lets that be turned off at any time", () => {
+        const change = vi.fn(async () => undefined);
+        initial.changeSettings = change;
+        const awake = (stands: Partial<Settings>) => {
+            initial.settings = { ...settings, ...stands };
+            opened("remote");
+            const { checked, disabled, title, onChange } =
+                parts.drawn.find(
+                    ({ does }) =>
+                        does.label === "Keep this Mac awake for the phone app" && "checked" in does,
+                )?.does ?? {};
+            return { stands: [checked, disabled, title], onChange };
+        };
+        const both = { remote_access: true, remote_phone: true };
+        const remoteFirst = [false, true, "Turn remote access on first"];
+        expect(awake({ ...both, remote_access: false }).stands).toEqual(remoteFirst);
+        const phoneFirst = [false, true, "Turn the phone app on first"];
+        expect(awake({ ...both, remote_phone: false }).stands).toEqual(phoneFirst);
+        expect(awake(both).stands).toEqual([false, false, undefined]);
+        const left = { remote_access: false, remote_phone: false, remote_keep_awake: true };
+        expect(awake(left).stands).toEqual([true, false, undefined]);
+
+        const { onChange } = awake(both);
+        if (typeof onChange !== "function") {
+            throw new Error("the switch takes no press");
+        }
+        onChange(true);
+        expect(change).toHaveBeenCalledWith(expect.anything(), { remote_keep_awake: true });
+    });
+
+    it("says when the Mac still sleeps, with the lid closed among it", () => {
+        const [, row = ""] = opened("remote").split('settings-label">Keep this Mac awake');
+        const said = drawnWords(row);
+        expect(said).toContain("while the phone app is on, a phone is paired");
+        expect(said).toContain("On battery it sleeps as ever.");
+        expect(said).toMatch(/With the lid closed it /);
+        expect(said).toContain("Agents cannot turn it on.");
     });
 });
