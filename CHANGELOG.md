@@ -20,9 +20,11 @@ notice adds its line under Unreleased.
 - **Read what an agent changed from a paired browser, and comment on it.** In the full window, the
   task panel now shows the whole task's changes or one turn's, for a group's task too, each file
   with its diff. Press a line's number to comment on it; your comments, in one file or several, go
-  to the agent as one message, or wait in the queue while it works. When the link to the Mac drops,
-  what you were reading stays, and so do the comments. A diff longer than about 400 KB is cut, and
-  the tab says so. Committing, pushing, the pull request, and comparing pictures stay on the Mac. See
+  to the agent as one message, or wait in the queue while it works. For a group's whole task, those
+  in one repository go as one message. When the link to the Mac drops, what you were reading stays,
+  and so do the comments; where the Mac may have got them before it dropped, the line that counts
+  them says "maybe sent already". A diff longer than about 400 KB is cut, and the tab says so.
+  Committing, pushing, the pull request, and comparing pictures stay on the Mac. See
   [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
 - **Tidy up from a paired browser.** In the full window you can now snooze, pin, rename, close and
   reopen a session, and put a task away or bring it back. Closing a session or putting a task away
@@ -81,7 +83,8 @@ notice adds its line under Unreleased.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
   box, and emptying it takes the comment away. What is still half written counts among the comments
   and is sent with them. This holds for a task's changes, a file read in the panel and the review of
-  a pull request. The diff of a file stays as it is while you write on one of its lines.
+  a pull request. A task's file or its diff stays as it is while you write on one of its lines, and
+  the box says when it may have changed since; it is read again once you are done.
 - **The line that sends your comments stands at the foot,** under the changes and under a file read
   in the panel, so that the code you comment on stays where it is as the line appears. In a low
   window, the cards above now leave the changes enough room for it and the box you write in.
@@ -110,6 +113,16 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **⌘↩ and ⌘⌫ in a comment on a line no longer answer the agent.** While it waited for your
+  permission, ⌘↩ in the box of a comment allowed what it asked, and ⌘⌫ refused it, instead of
+  closing the box and deleting what you typed. They now stay with the box, in the Changes tab and in
+  a file read in the panel. From the message box they answer as before.
+- **Comments on a group's whole task name the repository.** The agent works in the folder that holds
+  all of them, where a path such as `README.md` did not say whose file was meant. Each path now
+  begins with the repository's folder.
+- **The Changes tab always shows a file's own lines,** also where git is set up with a diff program
+  of its own. Until now the lines could be that program's, and a comment could land on the wrong
+  one.
 - **One failed read of your projects no longer takes the open conversation off the screen.** In the
   app as in a paired browser, an error stood in its place until they could be read again. It is now
   a line above what you have open, which stays.

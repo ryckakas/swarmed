@@ -42,6 +42,11 @@ interface DiffLinesProps {
     /** The line whose comment is being written, by its key (`commentKey`); `null` for none. */
     writing: string | null;
     onWriting: Dispatch<SetStateAction<string | null>>;
+    /**
+     * Whether what is shown may have changed since, for the box to say (`CommentBox`). Left out
+     * where what is shown is not held for it.
+     */
+    newer?: boolean;
     /** Whether git ignores the file: a comment on it goes without its line's text. */
     ignored?: boolean;
     /** What is drawn under a line, by its key (`commentKey`), such as the threads on it. */
@@ -69,6 +74,7 @@ export const DiffLines = memo(function DiffLines({
     onComment,
     writing,
     onWriting,
+    newer,
     ignored = false,
     under = NOTHING_UNDER,
     authors,
@@ -111,6 +117,7 @@ export const DiffLines = memo(function DiffLines({
                                         : made.get(at)?.find((one) => madeOn(one, line.text))
                                 }
                                 writing={at !== null && at === writing}
+                                newer={at !== null && at === writing ? newer : undefined}
                                 onWrite={onWrite}
                                 onSay={onSay}
                                 onDone={onDone}
@@ -198,6 +205,8 @@ interface DiffRowProps {
     at: string | null;
     comment: ReviewComment | undefined;
     writing: boolean;
+    /** As `CommentBox` takes it, on the line written on alone: no other is drawn again for it. */
+    newer: boolean | undefined;
     /** Opens the box for the comment at a place, or closes it there. */
     onWrite(at: string): void;
     onSay(line: DiffLine, said: string): void;
@@ -212,7 +221,8 @@ interface DiffRowProps {
  * comment changed, is drawn again as someone types: a long diff stays quick.
  */
 const DiffRow = memo(function DiffRow(props: DiffRowProps) {
-    const { line, at, comment, writing, onWrite, onSay, onDone, under, author, onGoToTurn } = props;
+    const { line, at, comment, writing, newer, onWrite, onSay, onDone } = props;
+    const { under, author, onGoToTurn } = props;
     if (at === null || line.kind === "hunk" || line.kind === "note") {
         return <div className={`diff-line diff-${line.kind}`}>{line.text || "⋯"}</div>;
     }
@@ -237,6 +247,7 @@ const DiffRow = memo(function DiffRow(props: DiffRowProps) {
             {writing && (
                 <CommentBox
                     said={comment?.text ?? ""}
+                    newer={newer}
                     onSay={(said) => onSay(line, said)}
                     onDone={onDone}
                 />
@@ -306,9 +317,17 @@ function AuthorDot({ mark }: { mark: AuthorMark }) {
     );
 }
 
+/** That it changed is not known: an agent of the task finished something, or Refresh was pressed. */
+const NEWER = "Changed since? Read again after Done.";
+
 interface CommentBoxProps {
     /** What the comment says by now; empty while there is none. */
     said: string;
+    /**
+     * Whether the file may have changed since what is shown was read, which is held while the box
+     * is open: said in a line whose room is always there. Left out, there is no such line.
+     */
+    newer?: boolean | undefined;
     /** Has the comment say what was typed, with every letter: emptied, it is no comment. */
     onSay(text: string): void;
     /** Closes the box. The comment is kept already. */
@@ -317,9 +336,10 @@ interface CommentBoxProps {
 
 /**
  * Where a comment is written. It holds the comment itself, so there is nothing to save, and what is
- * typed outlasts the box; once the comment was sent or discarded, the box closes.
+ * typed outlasts the box; once the comment was sent or discarded, the box closes. ⌘↩ and ⌘⌫ are its
+ * own while it has the keyboard, never an answer to the agent (`useHotkeys.ts`).
  */
-export function CommentBox({ said, onSay, onDone }: CommentBoxProps) {
+export function CommentBox({ said, newer, onSay, onDone }: CommentBoxProps) {
     const [typed, setTyped] = useState(said);
     const { text, gone } = boxHolds(said, typed);
     useEffect(() => {
@@ -339,29 +359,41 @@ export function CommentBox({ said, onSay, onDone }: CommentBoxProps) {
         <form
             ref={box}
             className="diff-comment-box"
+            data-keeps-answer-keys={true}
             onSubmit={(event) => {
                 event.preventDefault();
                 onDone();
             }}
         >
-            <textarea
-                // biome-ignore lint/a11y/noAutofocus: opened by a click on the line it belongs to
-                autoFocus
-                aria-label="Comment"
-                placeholder="What should change here? ⌘↩ when done."
-                rows={2}
-                value={text}
-                onChange={(event) => {
-                    setTyped(event.target.value);
-                    onSay(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                    if (event.key === "Enter" && event.metaKey) {
-                        event.preventDefault();
-                        onDone();
-                    }
-                }}
-            />
+            <div className="diff-comment-write">
+                <textarea
+                    // biome-ignore lint/a11y/noAutofocus: opened by a click on the line it belongs to
+                    autoFocus
+                    aria-label="Comment"
+                    placeholder="What should change here? ⌘↩ when done."
+                    rows={2}
+                    value={text}
+                    onChange={(event) => {
+                        setTyped(event.target.value);
+                        onSay(event.target.value);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter" && event.metaKey) {
+                            event.preventDefault();
+                            onDone();
+                        }
+                    }}
+                />
+                {newer !== undefined && (
+                    <p
+                        className="diff-comment-newer"
+                        role="status"
+                        title={newer ? NEWER : undefined}
+                    >
+                        {newer && NEWER}
+                    </p>
+                )}
+            </div>
             <button type="submit" className="button">
                 Done
             </button>

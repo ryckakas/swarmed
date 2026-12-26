@@ -63,6 +63,11 @@ export function TaskPanel({ width, onResize }: Props) {
     );
 }
 
+/** What a window elsewhere says of a task whose changes it is not served, and of a chat's. */
+const ALL_ON_THE_MAC =
+    "Its files, changes, pull request and what runs in the background are in Swarmed on the Mac.";
+const CHAT_ON_THE_MAC = "Its files and what runs in the background are in Swarmed on the Mac.";
+
 /**
  * What stands under the panel's head: the tabs, and in a window elsewhere, before them, what is
  * done with the changes on the Mac alone. One that is not served what its first tab shows has a
@@ -72,7 +77,7 @@ function PanelBody({ project, task }: { project: Project; task: Task }) {
     if (onMacOnly(TAB_COMMANDS[firstTab(project)])) {
         return (
             <OnTheMac
-                said="Its files, changes, pull request and what runs in the background are in Swarmed on the Mac."
+                said={hasChanges(project) ? ALL_ON_THE_MAC : CHAT_ON_THE_MAC}
                 className="panel-on-the-mac"
             />
         );

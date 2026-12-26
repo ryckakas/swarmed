@@ -1,4 +1,6 @@
 import { sendOrQueue } from "../actions";
+import { AnswerLost } from "../api/client";
+import { folderSeenFrom } from "../groups";
 import { type ReviewComment, reviewMessage } from "../review";
 import { useStore } from "../store";
 
@@ -9,6 +11,8 @@ export interface Review {
      * no longer in the diff at all. They are what is counted, and what `send` sends.
      */
     comments: ReviewComment[];
+    /** Whether the agent may have some of them already: the answer to an earlier `send` was lost. */
+    maybeSent: boolean;
     /** Sends them to the session on screen as one message, or queues it while its agent is busy. */
     send(): void;
     /** Drops them. */
@@ -21,14 +25,15 @@ const NO_COMMENTS: ReviewComment[] = [];
 /**
  * The review of task `taskId`, apart from how it is drawn. What is still being written goes with it.
  * The comments leave the store as they are sent, so a second press sends nothing, and come back if
- * that failed, before what was written since. One whose answer was lost may have arrived: it comes
- * back too, and is reported in those words, as a message in the window's own box is.
+ * that failed, before what was written since. Those whose answer was lost may have arrived: they
+ * come back too, marked so (`maybeSent`), and it is reported, as for a message in the window's own
+ * box. A group's task's session is told a member's paths with the member's folder before them.
  */
 export function useReview(taskId: number): Review {
     const comments = useStore((state) => state.reviews[taskId]) ?? NO_COMMENTS;
     const sessionId = useStore((state) => state.selectedSessionId);
     const send = () => {
-        const { takeReview, putReviewBack, report } = useStore.getState();
+        const { takeReview, putReviewBack, report, projects } = useStore.getState();
         if (sessionId === null) {
             return;
         }
@@ -36,10 +41,17 @@ export function useReview(taskId: number): Review {
         if (going.length === 0) {
             return;
         }
-        sendOrQueue(sessionId, reviewMessage(going)).catch((error: unknown) => {
+        const message = reviewMessage(going, folderSeenFrom(projects, sessionId, taskId));
+        sendOrQueue(sessionId, message).catch((error: unknown) => {
             report(error);
-            putReviewBack(taskId, going);
+            const lost = error instanceof AnswerLost;
+            putReviewBack(taskId, lost ? going.map((one) => ({ ...one, maybeSent: true })) : going);
         });
     };
-    return { comments, send, discard: () => useStore.getState().clearReview(taskId) };
+    return {
+        comments,
+        maybeSent: comments.some((comment) => comment.maybeSent),
+        send,
+        discard: () => useStore.getState().clearReview(taskId),
+    };
 }

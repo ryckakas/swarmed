@@ -22,6 +22,11 @@ export interface ReviewComment {
      * to place the comment, and never sent.
      */
     unquoted?: boolean;
+    /**
+     * It went in a message whose answer was lost, so the agent may have it already. It keeps this
+     * however its words change, until it is sent, discarded or emptied.
+     */
+    maybeSent?: boolean;
 }
 
 /**
@@ -49,11 +54,16 @@ function onOneLine(one: ReviewComment, other: ReviewComment): boolean {
 
 /**
  * The comments with `comment` put in: in place of the one on the same line if there is one,
- * and with nothing in its place if its text is empty.
+ * and with nothing in its place if its text is empty. One the agent may have already stays marked
+ * so as it is changed.
  */
 export function withComment(comments: ReviewComment[], comment: ReviewComment): ReviewComment[] {
     const others = comments.filter((other) => !onOneLine(other, comment));
-    return comment.text.trim() === "" ? others : [...others, comment];
+    if (comment.text.trim() === "") {
+        return others;
+    }
+    const was = comments.find((other) => onOneLine(other, comment));
+    return [...others, was?.maybeSent ? { ...comment, maybeSent: true } : comment];
 }
 
 /**
@@ -120,21 +130,24 @@ function ordered(comments: ReviewComment[]): ReviewComment[] {
     return [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
 }
 
-/** The message that hands the comments to an agent. Nothing if there are none. */
-export function reviewMessage(comments: ReviewComment[]): string {
+/**
+ * The message that hands the comments to an agent. Nothing if there are none. `folder` stands
+ * before each path: where the files are, seen from where the agent works, such as `api/`.
+ */
+export function reviewMessage(comments: ReviewComment[], folder = ""): string {
     if (comments.length === 0) {
         return "";
     }
     return [
         "My comments on this worktree's code, each under the line it is about:",
-        ...ordered(comments).map(commentBlock),
+        ...ordered(comments).map((comment) => commentBlock(comment, folder)),
         "Address each one, then tell me what you changed.",
     ].join("\n\n");
 }
 
 /** One comment as the message says it: where, the line itself unless it is left out, then it. */
-function commentBlock(comment: ReviewComment): string {
-    const where = `${comment.path}:${comment.line}${comment.side === "old" ? " (a line you removed)" : ""}`;
+function commentBlock(comment: ReviewComment, folder: string): string {
+    const where = `${folder}${comment.path}:${comment.line}${comment.side === "old" ? " (a line you removed)" : ""}`;
     if (comment.unquoted) {
         return `${where} (its text left out: git ignores this file)\n${comment.text.trim()}`;
     }

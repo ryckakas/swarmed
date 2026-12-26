@@ -72,6 +72,34 @@ describe("withComment", () => {
     });
 });
 
+describe("a comment the agent may have already", () => {
+    const lost = comment("a.ts", 3, "why?", { maybeSent: true });
+
+    it("stays marked so as its words change, and is no more once they are emptied", () => {
+        const changed = withComment([lost], comment("a.ts", 3, "why not?"));
+        expect(changed).toEqual([{ ...lost, text: "why not?" }]);
+        expect(withComment(changed, comment("a.ts", 3, ""))).toEqual([]);
+        // Written anew on the line after that, it is another, which nobody has.
+        expect(withComment([], comment("a.ts", 3, "why?"))[0]?.maybeSent).toBeUndefined();
+    });
+
+    it("marks no other, on other code at its place neither", () => {
+        const other = comment("a.ts", 3, "h", { code: "changed since" });
+        expect(withComment([lost], other)).toEqual([lost, other]);
+    });
+
+    it("stays marked as it is joined with what was written on its line since, or comes back twice", () => {
+        const since = comment("a.ts", 3, "tell me");
+        const joined = [{ ...lost, text: "why?\n\ntell me" }];
+        expect(withCommentsBack([since], [lost])).toEqual(joined);
+        expect(withCommentsBack([], joined)).toEqual(joined);
+    });
+
+    it("is told to the agent as any other", () => {
+        expect(reviewMessage([lost])).toBe(reviewMessage([comment("a.ts", 3, "why?")]));
+    });
+});
+
 describe("withCommentsBack", () => {
     it("brings every comment back that could not be sent, beside those written meanwhile", () => {
         const sent = [comment("a.ts", 3, "why?"), comment("b.ts", 1, "rename")];

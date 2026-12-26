@@ -163,8 +163,9 @@ all there is, at any width.
   (`components/useReview.ts`) counts, sends and drops a task's: what is counted is what is sent,
   wherever the line is by now. Two are the same comment only on the same line with the same code
   (`withComment`): what looks one up by its place alone (`commentKey`) asks `madeOn` too. Comments
-  leave the store as they are sent and come back if that failed. What stands under someone's typing
-  is not read anew until the box closes.
+  leave the store as they are sent and come back if that failed, marked (`maybeSent`) where the
+  answer was lost, which the bar then says. What stands under someone's typing is not read anew
+  until the box closes, and the box says when something newer waits.
 - **What the task panel reads goes through `useKeptRead`** (`useKeptRead.ts`, and `useChanges.ts` for
   the changes): what was read stays while it is read again and while the link to the Mac is lost, and
   is read again as that is back. What a paired window is not served is greyed out by

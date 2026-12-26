@@ -7,6 +7,7 @@ import { sampleProjects } from "../api/mock";
 import { commandOf } from "../api/mockPairing";
 import type { Project } from "../api/types";
 import { parseDiff } from "../diff";
+import { memberFolder } from "../groups";
 import { ON_THE_MAC_TITLE } from "../remoteAccess";
 import { diffComment, type ReviewComment, reviewMessage } from "../review";
 import { useStore } from "../store";
@@ -78,6 +79,7 @@ const drawn = (node: ReactNode) => renderToStaticMarkup(node);
 const FIX = { task: 1, session: 1 };
 const COMMITTING = "Committing, pushing and the pull request are in Swarmed on the Mac.";
 const NOTE = "Its files, changes, pull request and what runs in the background are in Swarmed";
+const CHAT_NOTE = "Its files and what runs in the background are in Swarmed on the Mac.";
 
 /** The task panel with session `id` open, once all it asks for was read, and all that asks for. */
 async function panelOf(id: number): Promise<string> {
@@ -106,9 +108,9 @@ function control(html: string, said: string) {
     return undefined;
 }
 
-/** Draws nothing, and tells what the review of the sample's first task is. */
-function Probe({ tell }: { tell: (review: Review) => void }) {
-    tell(useReview(FIX.task));
+/** Draws nothing, and tells what the review of a task is. */
+function Probe({ taskId, tell }: { taskId: number; tell: (review: Review) => void }) {
+    tell(useReview(taskId));
     return null;
 }
 
@@ -174,9 +176,10 @@ describe("the task panel of a paired window", () => {
         expect(refused()).toEqual([]);
     });
 
-    it("leaves a chat's note as it was: it has no changes", async () => {
+    it("has a note for a chat that speaks of no changes, which it has not", async () => {
         const html = await panelOf(6);
-        expect(html).toContain(NOTE);
+        expect(html).toContain(CHAT_NOTE);
+        expect(html).not.toContain(NOTE);
         expect(html).not.toContain('role="tablist"');
         expect(html).not.toContain(COMMITTING);
     });
@@ -270,30 +273,37 @@ describe("comments sent from a paired window", () => {
         text: "Shorten th",
     };
 
-    /** The review as it is now, and what its bar says. */
-    function reviewed(): { review: Review; bar: string } {
+    const MAYBE = "maybe sent already";
+
+    /** The review as it is now, and what its bar says, with a session of the task on screen. */
+    function reviewed({ task: taskId, session } = FIX): { review: Review; bar: string } {
         initial.reviews = store().reviews;
-        initial.selectedSessionId = FIX.session;
+        initial.selectedSessionId = session;
         let review: Review | undefined;
-        drawn(createElement(Probe, { tell: (one) => (review = one) }));
+        drawn(createElement(Probe, { taskId, tell: (one) => (review = one) }));
         if (!review) {
             throw new Error("nothing was drawn");
         }
-        const html = drawn(createElement(ReviewBar, { taskId: FIX.task }));
+        const html = drawn(createElement(ReviewBar, { taskId }));
         return { review, bar: html.replace(/<[^>]*>/g, " ") };
     }
+    /** What was sent last, and to which session. */
+    const lastSent = () => vi.mocked(api.sessionSend).mock.lastCall?.slice(0, 2);
     const settled = () => new Promise((done) => setTimeout(done, 0));
 
-    beforeEach(() => {
-        const projects = sampleProjects().map((project) => ({
+    /** `projects` with no agent at work, so that what is sent waits in no queue. */
+    const idle = (projects: Project[]) =>
+        projects.map((project) => ({
             ...project,
             tasks: project.tasks.map((task) => ({
                 ...task,
                 sessions: task.sessions.map((one) => ({ ...one, status: "idle" as const })),
             })),
         }));
+
+    beforeEach(() => {
         useStore.setState({
-            projects,
+            projects: idle(sampleProjects()),
             reviews: {},
             events: { [FIX.session]: [] },
             selectedSessionId: FIX.session,
@@ -366,10 +376,96 @@ describe("comments sent from a paired window", () => {
         expect(api.sessionSend).toHaveBeenCalledTimes(1);
     });
 
+    it("name a member's files by its folder to its group's session, and by their path to its own", async () => {
+        const projects = idle(grouped());
+        const tasks = projects.flatMap((one) => one.tasks);
+        const group = projects.find((one) => one.group)?.tasks[0];
+        const other = tasks.find((one) => one.group_task === group?.id);
+        const fix = tasks.find((one) => one.id === FIX.task);
+        if (!(group && other && fix)) {
+            throw new Error("the sample has no such tasks");
+        }
+        fix.group_task = group.id;
+        useStore.setState({ projects });
+        const said = { ...onReadme, code: "# Read me" };
+        for (const [member, text] of [
+            [fix, "In the first."],
+            [other, "In the second."],
+        ] as const) {
+            store().comment(member.id, { ...said, text });
+            reviewed({ task: member.id, session: 6 }).review.send();
+            await settled();
+            const path = `${memberFolder(member)}/README.md:900`;
+            expect(lastSent()).toEqual([6, expect.stringContaining(`\n\n${path}\n> # Read me\n`)]);
+            expect(lastSent()?.[1]).toContain(text);
+        }
+        expect(memberFolder(fix)).not.toBe(memberFolder(other));
+
+        store().comment(FIX.task, said);
+        reviewed().review.send();
+        await settled();
+        expect(lastSent()).toEqual([
+            FIX.session,
+            expect.stringContaining("\n\nREADME.md:900\n> # Read me\n"),
+        ]);
+    });
+
+    it("come back by their own paths where they were named by the member's folder", async () => {
+        vi.mocked(api.sessionSend).mockRejectedValue(new NotSent());
+        const projects = idle(grouped());
+        const member = projects.flatMap((one) => one.tasks).find((one) => one.group_task);
+        if (!member) {
+            throw new Error("the sample has no such tasks");
+        }
+        useStore.setState({ projects });
+        store().comment(member.id, onReadme);
+        reviewed({ task: member.id, session: 6 }).review.send();
+        await settled();
+        expect(store().reviews[member.id]).toEqual([onReadme]);
+    });
+
+    it("say beside their number that the agent may have them, until they are sent or gone", async () => {
+        const send = vi.mocked(api.sessionSend).mockRejectedValue(new AnswerLost());
+        const sendOnce = async () => {
+            reviewed().review.send();
+            await settled();
+        };
+        store().comment(FIX.task, onLogin);
+        store().comment(FIX.task, onReadme);
+        expect(reviewed().bar).not.toContain(MAYBE);
+        await sendOnce();
+        expect(reviewed().bar).toMatch(new RegExp(`2 comments\\s+${MAYBE}`));
+
+        // Changed, and refused for another reason since, they may still be there.
+        store().comment(FIX.task, { ...onLogin, text: "Say why here, please." });
+        send.mockRejectedValue(new NotSent());
+        await sendOnce();
+        expect(reviewed().bar).toContain(MAYBE);
+        store().comment(FIX.task, { ...onReadme, text: "" });
+        expect(reviewed().bar).toContain(MAYBE);
+        store().comment(FIX.task, { ...onLogin, text: "" });
+        store().comment(FIX.task, { ...onLogin, line: 15, code: "}", text: "New." });
+        expect(reviewed().bar).not.toContain(MAYBE);
+
+        // The next ones go through at the second try, and leave nothing behind.
+        send.mockRejectedValueOnce(new AnswerLost()).mockResolvedValue();
+        await sendOnce();
+        expect(reviewed().bar).toContain(MAYBE);
+        await sendOnce();
+        expect(reviewed().bar).toBe("");
+        store().comment(FIX.task, onLogin);
+        expect(reviewed().bar).not.toContain(MAYBE);
+    });
+
     it.each([
-        ["not sent", new NotSent(), "Not sent: the Mac cannot be reached right now."],
-        ["sent, its answer lost", new AnswerLost(), "The Mac did not say whether it got this."],
-    ])("come back when the message was %s, which is said", async (_, error, said) => {
+        ["not sent", new NotSent(), "Not sent: the Mac cannot be reached right now.", {}],
+        [
+            "sent, its answer lost",
+            new AnswerLost(),
+            "The Mac did not say whether it got this.",
+            { maybeSent: true },
+        ],
+    ])("come back when the message was %s, which is said", async (_, error, said, marked) => {
         vi.mocked(api.sessionSend).mockRejectedValue(error);
         store().comment(FIX.task, onLogin);
         store().comment(FIX.task, onReadme);
@@ -381,9 +477,12 @@ describe("comments sent from a paired window", () => {
         expect(store().problem).toBe(said);
         const back = store().reviews[FIX.task] ?? [];
         expect(back).toHaveLength(3);
-        expect(back).toContainEqual(onReadme);
-        expect(back).toContainEqual({ ...onLogin, text: "Say why here.\n\nAnd test it." });
+        expect(back).toContainEqual({ ...onReadme, ...marked });
+        const joined = "Say why here.\n\nAnd test it.";
+        expect(back).toContainEqual({ ...onLogin, ...marked, text: joined });
+        expect(back).toContainEqual({ ...onLogin, line: 15, code: "}", text: "New." });
         expect(reviewed().bar).toContain("3 comments");
+        expect(reviewed().bar.includes(MAYBE)).toBe("maybeSent" in marked);
     });
 
     it("do not come back to a task that is gone", async () => {

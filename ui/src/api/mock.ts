@@ -628,9 +628,9 @@ import type {
 //   browser served: the session's terminal, Claude Code's screens, a helper's terminal (`helper`)
 //   and the browser and device panes are live there, while installing a browser and raising
 //   its window stay inert; Settings and all of the task panel but its changes stay on the Mac.
-//   `?remote=pair` starts it unpaired, on the pairing screen, which takes `K7PQ3MWX` (`#pair=K7PQ3MWX` fills it in)
-//   and refuses any other code in the Mac's words. `update ui` in any of them updates the
-//   Mac under the open page.
+//   `?remote=pair` starts it unpaired, on the pairing screen, which takes `K7PQ3MWX`
+//   (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words. `update ui` in
+//   any of them updates the Mac under the open page.
 // - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
 //   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten

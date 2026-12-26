@@ -23,8 +23,17 @@ const LINE = { path: "a.ts", line: 2, side: "new" } as const;
 const onComment = vi.fn<(comment: ReviewComment) => void>();
 const onWriting = vi.fn();
 
+interface Shown {
+    writing?: boolean;
+    ignored?: boolean;
+    newer?: boolean;
+}
+
 /** The diff with the box open on its second line, or not, holding `comments`. */
-function diffWith(comments: ReviewComment[], { writing = true, ignored = false } = {}): string {
+function diffWith(
+    comments: ReviewComment[],
+    { writing = true, ignored = false, newer }: Shown = {},
+): string {
     parts.length = 0;
     return renderToStaticMarkup(
         createElement(DiffLines, {
@@ -35,6 +44,7 @@ function diffWith(comments: ReviewComment[], { writing = true, ignored = false }
             writing: writing ? commentKey(LINE) : null,
             onWriting,
             ignored,
+            ...(newer !== undefined && { newer }),
         }),
     );
 }
@@ -74,6 +84,39 @@ describe("the box a comment is written in", () => {
         does("form", "onSubmit", { preventDefault: () => undefined });
         expect(onWriting).toHaveBeenCalledExactlyOnceWith(null);
         expect(onComment).not.toHaveBeenCalled();
+    });
+
+    it("closes with ⌘↩, and leaves ⌘⌫ to the text", () => {
+        diffWith([]);
+        const preventDefault = vi.fn();
+        does("textarea", "onKeyDown", { key: "Backspace", metaKey: true, preventDefault });
+        expect(onWriting).not.toHaveBeenCalled();
+        expect(preventDefault).not.toHaveBeenCalled();
+        does("textarea", "onKeyDown", { key: "Enter", metaKey: true, preventDefault });
+        expect(onWriting).toHaveBeenCalledExactlyOnceWith(null);
+        expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
+
+    it("says that its lines may have changed since in a line of its own, there from the start", () => {
+        const line = "diff-comment-newer";
+        expect(diffWith([], { newer: false })).toContain(`<p class="${line}" role="status"></p>`);
+        expect(diffWith([], { newer: true })).toMatch(new RegExp(`${line}[^>]*>Changed since`));
+        // A pull request's review holds nothing, and has no such line.
+        expect(diffWith([])).not.toContain(line);
+        expect(diffWith([], { writing: false, newer: true })).not.toContain(line);
+    });
+
+    it("draws no other line again to say so", () => {
+        /** What each line is drawn by, but for what it does, which this drawing makes anew. */
+        const rows = (newer: boolean) => {
+            diffWith([], { newer });
+            return parts
+                .filter(({ does: given }) => given.line !== undefined)
+                .map(({ does: given }) => JSON.stringify(given));
+        };
+        const [was, is] = [rows(false), rows(true)];
+        expect(is).toHaveLength(4);
+        expect(is.filter((row, at) => row !== was[at])).toHaveLength(1);
     });
 
     it("is not there for a comment made on other code at the same place", () => {

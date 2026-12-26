@@ -11,6 +11,7 @@ import {
 } from "./chats";
 import {
     filesByRepository,
+    folderSeenFrom,
     groupAddProblem,
     groupSaid,
     groupsOf,
@@ -312,6 +313,23 @@ describe("a group session's turn", () => {
         expect(memberFolder({ worktree_path: "/Users/you/swarmed/shop/checkout/api/" })).toBe(
             "api",
         );
+    });
+
+    it("is told a member's files by that folder too, and the member's own sessions are not", () => {
+        const { projects, task } = withGroup();
+        const [fsum, storefront] = twoMembers(projects, task);
+        const own = projects[0]?.tasks[0]?.sessions[0];
+        if (!own) {
+            throw new Error("the sample has a session");
+        }
+        task.sessions = [{ ...own, id: 77, task_id: task.id }];
+        fsum.task.sessions = [{ ...own, id: 78, task_id: fsum.task.id }];
+        expect(folderSeenFrom(projects, 77, fsum.task.id)).toBe("fsum/");
+        expect(folderSeenFrom(projects, 77, storefront.task.id)).toBe("storefront/");
+        expect(folderSeenFrom(projects, 78, fsum.task.id)).toBe("");
+        // The group's task names its files by its members' folders already, and another task has none.
+        expect(folderSeenFrom(projects, 77, task.id)).toBe("");
+        expect(folderSeenFrom(projects, own.id, own.task_id)).toBe("");
     });
 
     it("lists its files by repository, in the group's order, each without its folder", () => {

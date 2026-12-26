@@ -46,7 +46,7 @@ interface Props {
  * on without its text going along. An image is drawn, and anything else said in words, a file
  * gone from the worktree too. Read again when one of the task's agents changes files and on
  * Refresh, what is shown staying until the new read comes; not while a comment is written on one of
- * its lines, which would move away from under it.
+ * its lines, which would move away from under it, and whose box says so (`CommentBox`).
  */
 export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
     // Goes up when one of the task's agents finishes a tool call, which is when files change.
@@ -54,15 +54,17 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
     const [manual, setManual] = useState(0);
     // The line whose comment is being written, by its number.
     const [writing, setWriting] = useState<number | null>(null);
+    const version = edits + manual;
     const read = useKeptRead(
         `${project.name}/${task.name}:${path}`,
-        edits + manual,
-        () => api.taskFile(project.name, task.name, path),
+        version,
+        async () => ({ at: version, file: await api.taskFile(project.name, task.name, path) }),
         writing !== null,
     );
     const { folder, name } = splitPath(path);
     // A file gone from the worktree has nothing to open; its button keeps its room.
-    const gone = typeof read === "object" && read !== null && read.version.kind === "absent";
+    const kept = typeof read === "string" ? null : read;
+    const gone = kept?.file.version.kind === "absent";
     return (
         <section className="changes" aria-label={path}>
             <div className="changes-head file-view-head">
@@ -91,9 +93,10 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
             <div className="changes-scroll changes-diffs">
                 <div className="changes-wide">
                     <FileBody
-                        read={read}
+                        read={typeof read === "string" ? read : (kept?.file ?? null)}
                         path={path}
                         taskId={task.id}
+                        newer={kept !== null && kept.at !== version}
                         writing={writing}
                         onWriting={setWriting}
                     />
@@ -108,6 +111,8 @@ export function FileView({ project, task, path, onBack, onOpenFile }: Props) {
 interface Commenting {
     path: string;
     taskId: number;
+    /** Whether the file may have changed since what is shown was read. */
+    newer: boolean;
     /** The number of the line whose comment is being written; `null` for none. */
     writing: number | null;
     onWriting: Dispatch<SetStateAction<number | null>>;
@@ -167,7 +172,7 @@ interface TextProps extends Commenting {
  * comment is written, or whose comment changed, is drawn again: a long file stays quick.
  */
 function TextFile(props: TextProps) {
-    const { path, text, truncated, ignored, taskId, writing, onWriting } = props;
+    const { path, text, truncated, ignored, taskId, newer, writing, onWriting } = props;
     const lines = useMemo(() => codeLines(text, languageOf(path)), [text, path]);
     const all = useStore((state) => state.reviews[taskId]) ?? NO_COMMENTS;
     const placed = useMemo(() => commentsByLine(all, path, lines), [all, path, lines]);
@@ -201,6 +206,7 @@ function TextFile(props: TextProps) {
                             line={line}
                             comment={placed.get(at + 1)}
                             writing={writing === at + 1}
+                            newer={writing === at + 1 ? newer : undefined}
                             onWrite={onWrite}
                             onSay={onSay}
                             onDone={onDone}
@@ -220,6 +226,8 @@ interface RowProps {
     line: CodeLine;
     comment: ReviewComment | undefined;
     writing: boolean;
+    /** As `CommentBox` takes it, on the line written on alone: no other is drawn again for it. */
+    newer: boolean | undefined;
     onWrite(number: number): void;
     onSay(number: number, said: string): void;
     onDone(): void;
@@ -227,7 +235,7 @@ interface RowProps {
 
 /** One line of a file: its number, which comments on it, its code, and its comment under it. */
 const CodeRow = memo(function CodeRow(props: RowProps) {
-    const { number, line, comment, writing, onWrite, onSay, onDone } = props;
+    const { number, line, comment, writing, newer, onWrite, onSay, onDone } = props;
     return (
         <>
             <div className="diff-line" data-commented={comment !== undefined}>
@@ -245,6 +253,7 @@ const CodeRow = memo(function CodeRow(props: RowProps) {
             {writing && (
                 <CommentBox
                     said={comment?.text ?? ""}
+                    newer={newer}
                     onSay={(said) => onSay(number, said)}
                     onDone={onDone}
                 />

@@ -125,6 +125,8 @@ export type AuthorsRead = LineAuthors | { failed: string };
 
 /** A file's diff, and who wrote its added lines: left out until read, and while not asked for. */
 export interface DiffRead {
+    /** The version of the files it was read at (`useFilesVersion`): held, it stays behind. */
+    version: number;
     diff: FileDiff;
     authors?: AuthorsRead;
 }
@@ -156,10 +158,10 @@ export function useDiff(
             const [reading, by] = [readDiff(source, path), readAuthors(source, path, authors)];
             const diff = await reading;
             if (by === null) {
-                return { diff };
+                return { version, diff };
             }
-            early({ diff });
-            return { diff, authors: await by };
+            early({ version, diff });
+            return { version, diff, authors: await by };
         },
         held,
     );

@@ -290,7 +290,7 @@ code {
    written in. What a box needs is there before one opens: nothing moves with the first letter. */
 .panel-tabs-card {
     flex: 1 1 0;
-    min-height: 17rem;
+    min-height: 19rem;
     display: flex;
     flex-direction: column;
     margin: var(--space-3) var(--space-4) var(--space-4);
@@ -302,7 +302,7 @@ code {
 
 /* As much again under the row that picks the group's repository. */
 .panel-tabs-card:has(> .group-changes) {
-    min-height: 20rem;
+    min-height: 22rem;
 }
 
 /* Folded to its tabs, it leaves the panel to the cards above. */
@@ -2774,9 +2774,25 @@ button.diff-author:focus-visible {
     gap: var(--space-2);
 }
 
-.diff-comment-box textarea {
+.diff-comment-write {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+}
+
+/* What the box says of the lines it holds: as high with nothing to say. */
+.diff-comment-newer {
+    height: 1.45em;
+    padding-left: var(--space-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diff-comment-box textarea {
     padding: 4px var(--space-2);
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -2791,8 +2807,10 @@ button.diff-author:focus-visible {
 .review-bar {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    justify-content: flex-end;
+    gap: 2px var(--space-2);
     padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4);
     border-top: 1px solid var(--line);
     color: var(--sky);
@@ -2800,8 +2818,24 @@ button.diff-author:focus-visible {
     font-weight: 600;
 }
 
-.review-bar span {
-    margin-right: auto;
+/*
+ * The count and what is said of it, side by side, or one under the other in the bar's own height.
+ * In a panel too narrow for that beside the buttons, they have a line above them.
+ */
+.review-bar-said {
+    flex: 1 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-2);
+    width: min-content;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.review-bar-maybe {
+    color: var(--pollen);
+    font-size: var(--text-xs);
 }
 
 .diff-sign {

@@ -658,7 +658,7 @@ function authorsIn(read: DiffRead | string | null, asked: boolean) {
     return (read !== null && typeof read === "object" && read.authors) || "reading";
 }
 
-/** No marks: who wrote the lines could not be read. The gutter still holds its room. */
+/** No marks: who wrote the lines could not be read, or is not yet. The gutter holds its room. */
 const NO_MARKS: AuthorMarks = new Map();
 
 /** What the gutter of a diff shows: nothing asked, still reading, or the marks of what was read. */
@@ -684,7 +684,11 @@ function linesOf(change: FileChange): number {
     return (change.added ?? 0) + (change.removed ?? 0) + 1;
 }
 
-/** One file's diff, its comments under their lines. It stays as it is while one is written. */
+/**
+ * One file's diff, its comments under their lines. It stays as it is while one is written, whose box
+ * says so once the files may have changed since. Marks not read by then come after it: the gutter
+ * is empty meanwhile, as nothing is being read.
+ */
 function Diff({ change, target }: { change: FileChange; target: Target }) {
     const { path } = change;
     const { source, taskId, version, authors, onGoToTurn } = target;
@@ -696,7 +700,8 @@ function Diff({ change, target }: { change: FileChange; target: Target }) {
         [comment, taskId],
     );
     const [writing, setWriting] = useState<string | null>(null);
-    const read = useDiff(source, path, { version, authors, held: writing !== null });
+    const held = writing !== null;
+    const read = useDiff(source, path, { version, authors, held });
     const by = authorsIn(read, authors);
     const marks = useMarks(by);
     const words = useWords();
@@ -716,8 +721,9 @@ function Diff({ change, target }: { change: FileChange; target: Target }) {
                 onComment={onComment}
                 writing={writing}
                 onWriting={setWriting}
+                newer={read.version !== version}
                 ignored={read.diff.ignored}
-                authors={marks}
+                authors={held && marks === "reading" ? NO_MARKS : marks}
                 onGoToTurn={onGoToTurn}
             />
             {read.diff.truncated && (
