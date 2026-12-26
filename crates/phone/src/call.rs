@@ -22,7 +22,7 @@ use crate::key::PhoneKey;
 use crate::link::{self, Link};
 use crate::phone::{ReachError, Side, Unreached};
 
-/// How long each step may take.
+/// How long each step may take, and how much an answer may hold.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Limits {
     /// Opening the endpoint and connecting. A phone may first have to wake its radio, and a host
@@ -35,8 +35,25 @@ pub(crate) struct Limits {
     /// The yes of the host's user, connections made again included. The host gives them five
     /// minutes and says when those are over, so this is longer.
     pub(crate) yes: Duration,
-    /// Before a connection lost while waiting for the yes is made again.
+    /// Before a connection that was lost is made again, while the phone waits for the yes or keeps
+    /// a link up. For the latter it doubles with each try, up to `longest_pause`.
     pub(crate) pause: Duration,
+    pub(crate) longest_pause: Duration,
+    /// Without a byte of an answer that has begun, or of one that only has to be read. The events
+    /// have a ping every 15 seconds, so two of those have to be missing.
+    pub(crate) silence: Duration,
+    /// For a link, by what only reads, while there is none.
+    pub(crate) link: Duration,
+    /// For any answer on a link that may be dead, as long as the page in a browser waits for one.
+    pub(crate) doubt: Duration,
+    /// Finding out by itself what came of a press.
+    pub(crate) found_out: Duration,
+    /// How many bytes an answer's body may have, unpacked: many times the longest conversation,
+    /// and what a phone still has room for.
+    pub(crate) body: usize,
+    /// How many bytes a line of the events may have: twice the longest message a device may send,
+    /// which comes back as an event and is longer in JSON.
+    pub(crate) line: usize,
 }
 
 impl Default for Limits {
@@ -47,6 +64,13 @@ impl Default for Limits {
             farewell: Duration::from_secs(2),
             yes: Duration::from_secs(5 * 60 + 30),
             pause: Duration::from_secs(1),
+            longest_pause: Duration::from_secs(30),
+            silence: Duration::from_secs(30),
+            link: Duration::from_secs(30),
+            doubt: Duration::from_secs(5),
+            found_out: Duration::from_secs(60),
+            body: 64 * 1024 * 1024,
+            line: 16 * 1024 * 1024,
         }
     }
 }
@@ -55,7 +79,8 @@ impl Default for Limits {
 pub(crate) struct Caller {
     key: PhoneKey,
     version: String,
-    pub(crate) limits: Limits,
+    /// Shared with each [`Link`], which has limits of its own to keep to.
+    pub(crate) limits: Arc<Limits>,
     opened: Mutex<Option<Opened>>,
     /// What the last call opened. Locked for as long as a call lasts, so that there is one at a
     /// time; [`Caller::close`] does not take it, and so waits for no call.
@@ -78,7 +103,7 @@ pub(crate) struct Call {
 }
 
 impl Caller {
-    pub(crate) fn new(key: PhoneKey, version: String, limits: Limits) -> Self {
+    pub(crate) fn new(key: PhoneKey, version: String, limits: Arc<Limits>) -> Self {
         Self {
             key,
             version,
@@ -91,7 +116,7 @@ impl Caller {
 
     /// Another caller of the same app, with an endpoint of its own.
     pub(crate) fn with_key(&self, key: PhoneKey) -> Self {
-        Self::new(key, self.version.clone(), self.limits)
+        Self::new(key, self.version.clone(), Arc::clone(&self.limits))
     }
 
     pub(crate) const fn key(&self) -> &PhoneKey {
@@ -111,6 +136,36 @@ impl Caller {
 
     pub(crate) fn turn(&self) -> u64 {
         self.turn.load(Ordering::Relaxed)
+    }
+
+    /// Calls `host`, and is through once it said welcome and the two agreed on a number.
+    pub(crate) async fn reach(
+        &self,
+        earlier: &mut Option<Earlier>,
+        host: &Host,
+    ) -> Result<Link, ReachError> {
+        let (call, hello) = self.call(earlier, host).await?;
+        match hello {
+            Hello::Welcome(welcome) => self.welcomed(call, welcome).await,
+            Hello::NotPaired => Err(ReachError::NotPaired),
+            // A phone whose pairing still waits for the user's yes is not in yet.
+            Hello::Pair(_) | Hello::TryAgain => Err(ReachError::TryAgain),
+        }
+    }
+
+    /// Has iroh look at the network again, which on Android it cannot see change by itself. It does
+    /// no harm when nothing has changed.
+    ///
+    /// This never waits for a call under way: one that is only opening the endpoint finds the
+    /// network as it is now.
+    pub(crate) async fn network_changed(&self) {
+        let endpoint = self.opened.try_lock().ok().and_then(|opened| {
+            let opened = opened.as_ref();
+            opened.map(|opened| opened.endpoint.clone())
+        });
+        if let Some(endpoint) = endpoint {
+            endpoint.network_change().await;
+        }
     }
 
     /// Calls `host` and hears its first word. What the call before opened ends first.
@@ -253,7 +308,12 @@ impl Caller {
         };
         let number = self.agree(&mut call, numbers).await?;
         call.all_said();
-        Ok(Link::new(call.connection, welcome, number))
+        Ok(Link::new(
+            call.connection,
+            welcome,
+            number,
+            Arc::clone(&self.limits),
+        ))
     }
 }
 

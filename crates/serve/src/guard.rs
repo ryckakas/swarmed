@@ -34,7 +34,7 @@
 use std::net::SocketAddr;
 
 use hyper::Uri;
-use hyper::header::{HOST, HeaderMap, HeaderName, ORIGIN};
+use hyper::header::{AsHeaderName, HOST, HeaderMap, HeaderName, ORIGIN};
 
 use crate::server;
 
@@ -131,7 +131,7 @@ pub(crate) fn origin_at(host: &str, port: u16) -> String {
 }
 
 /// The value of `name` if `headers` hold it once, as text.
-fn only<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
+pub(crate) fn only(headers: &HeaderMap, name: impl AsHeaderName) -> Option<&str> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     if values.next().is_some() {

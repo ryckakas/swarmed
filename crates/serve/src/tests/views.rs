@@ -11,13 +11,15 @@ use swarmed_core::{AppCsp, VIEW_POLICY};
 
 use super::client::{Answer, Asked};
 use super::{Files, Served, served};
+use crate::desk::Desk;
 use crate::server::{Listening, MAX_BODY_BYTES};
 
 /// What an agent's view is, in the tests.
-const DOCUMENT: &str = "<!doctype html><h3>Chart</h3><script>document.title = 'drawn';</script>";
+pub(super) const DOCUMENT: &str =
+    "<!doctype html><h3>Chart</h3><script>document.title = 'drawn';</script>";
 
 /// A request for `path` on the views port, as the UI's page asks for it in a frame.
-fn framed(path: &str) -> Asked<'_> {
+pub(super) fn framed(path: &str) -> Asked<'_> {
     Asked::new("GET", path)
         .header("Sec-Fetch-Dest", "iframe")
         .header("Sec-Fetch-Site", "same-site")
@@ -25,12 +27,12 @@ fn framed(path: &str) -> Asked<'_> {
 
 impl Served {
     /// Sends `asked` to the views port.
-    fn view(&self, asked: &Asked<'_>) -> Answer {
+    pub(super) fn view(&self, asked: &Asked<'_>) -> Answer {
         asked.send(self.views)
     }
 
     /// The id the device with `token` is handed for a view of `document`.
-    fn view_put(&self, token: &str, document: &str) -> String {
+    pub(super) fn view_put(&self, token: &str, document: &str) -> String {
         let id = self.ok(token, "view_put", json!({ "document": document }));
         let id = id.as_str().expect("an id").to_owned();
         assert!(is_id(&id), "{id}");
@@ -293,11 +295,12 @@ fn the_ui_frames_the_views_port_at_the_name_it_was_reached_by_and_says_which_por
 #[test]
 fn a_views_port_another_program_holds_keeps_the_ui_port_from_being_listened_on_too() {
     let served = served();
-    let core = Arc::downgrade(&served.core);
+    let desk = Desk::new(Arc::downgrade(&served.core), Arc::new(Files));
+    let desk = Arc::new(desk);
     let start = |ui: SocketAddr| {
         served
             .runtime
-            .block_on(async { Listening::start(&core, &[ui], false, Arc::new(Files)) })
+            .block_on(async { Listening::start(&desk, &[ui], false) })
     };
     // A loopback pair whose second port another program holds; tried again should the first
     // be taken too, which is said otherwise.

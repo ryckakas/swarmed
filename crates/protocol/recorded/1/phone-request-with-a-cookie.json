@@ -1,0 +1,9 @@
+{
+  "door": "call",
+  "method": "GET",
+  "path": "/api",
+  "length": 0,
+  "headers": {
+    "cookie": "theme=dark"
+  }
+}

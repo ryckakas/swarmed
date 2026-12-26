@@ -40,4 +40,4 @@ iroh = { workspace = true, features = ["test-utils"] }
 # Makes the store unreadable, as a damaged one is, while the server runs on it.
 rusqlite = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }

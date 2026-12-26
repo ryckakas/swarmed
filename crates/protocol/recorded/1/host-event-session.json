@@ -1,0 +1,15 @@
+{
+  "session": {
+    "session_id": 12,
+    "event_id": 3481,
+    "status": null,
+    "unread": null,
+    "background": null,
+    "active_at": 1798279200,
+    "status_since": null,
+    "event": {
+      "type": "text",
+      "text": "All 27 tests pass."
+    }
+  }
+}

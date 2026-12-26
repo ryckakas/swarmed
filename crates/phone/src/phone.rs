@@ -3,8 +3,6 @@
 use std::fmt;
 use std::sync::Arc;
 
-use swarmed_protocol::Hello;
-
 use crate::call::{Caller, Limits};
 use crate::host::Host;
 use crate::key::PhoneKey;
@@ -77,7 +75,7 @@ impl Phone {
     /// [`Phone::reach`] or [`Phone::pair`].
     #[must_use]
     pub fn new(key: PhoneKey, app_version: impl Into<String>) -> Self {
-        let caller = Caller::new(key, app_version.into(), Limits::default());
+        let caller = Caller::new(key, app_version.into(), Arc::new(Limits::default()));
         Self {
             caller: Arc::new(caller),
         }
@@ -88,7 +86,7 @@ impl Phone {
     pub(crate) fn with_limits(self, limits: Limits) -> Self {
         let (key, version) = (self.caller.key().clone(), self.caller.version().into());
         Self {
-            caller: Arc::new(Caller::new(key, version, limits)),
+            caller: Arc::new(Caller::new(key, version, Arc::new(limits))),
         }
     }
 
@@ -106,13 +104,7 @@ impl Phone {
     pub async fn reach(&self, host: &Host) -> Result<Link, ReachError> {
         self.caller.next_turn();
         let mut earlier = self.caller.earlier.lock().await;
-        let (call, hello) = self.caller.call(&mut earlier, host).await?;
-        match hello {
-            Hello::Welcome(welcome) => self.caller.welcomed(call, welcome).await,
-            Hello::NotPaired => Err(ReachError::NotPaired),
-            // A phone whose pairing still waits for the user's yes is not in yet.
-            Hello::Pair(_) | Hello::TryAgain => Err(ReachError::TryAgain),
-        }
+        self.caller.reach(&mut earlier, host).await
     }
 
     /// Ends the connection and closes the endpoint. Reaching a host opens a new one, and so does a

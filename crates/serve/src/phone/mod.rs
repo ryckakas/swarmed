@@ -1,7 +1,7 @@
 //! The way in for the phone app (#857): one iroh endpoint, which a paired phone reaches from any
 //! network, through a relay or directly. What it is for, whether it is open and who gets in is
-//! the core's to say (`swarmed-core`'s `phone_app.rs`); this opens it, meets who calls, and keeps
-//! the phones that got in.
+//! the core's to say (`swarmed-core`'s `phone_app.rs`); this opens it, meets who calls, and
+//! answers the phones that got in.
 //!
 //! - **Beside the server for browsers, never in its way.** `follow_remote` runs both loops, with
 //!   the same looks ([`next_look`]) and each with a problem of its own: a port another program
@@ -31,9 +31,15 @@
 //!   together, each for a few seconds, no stream, no datagram and a window of
 //!   [`endpoint::WINDOW`] bytes. Paired phones have places of their own, so nobody can keep them
 //!   out.
+//! - **A phone that is in asks for what a paired browser may ask for too** (`requests/`), and is
+//!   answered from the same desk (`desk.rs`): the UI's files, agents' documents, commands and
+//!   events. Nothing of terminals or of the tasks' browsers and emulators is among it, whatever
+//!   `remote_shell` says. Each request has a stream of its own, and who asks is looked up for each.
 //! - **A revoked phone is cut off** (`phones.rs`, `serving.rs`): every phone that is in is looked
 //!   up again as soon as the paired devices change here, and at every check for a revoke by
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
+//! - **How a phone is connected** (`way.rs`), directly or through a relay, is noted for the list of
+//!   devices.
 //! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:
 //!   what iroh says of a failure can hold addresses. It also goes to the pairing that is open, by
 //!   `Core::phone_pairing_stands`: the command that shows its code is another process, and waits
@@ -48,10 +54,12 @@ mod pairing;
 mod phones;
 mod places;
 mod relay;
+mod requests;
 mod serving;
 mod talk;
+mod way;
 
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use swarmed_core::{Core, Error, PhoneConnection, PhoneHostKey, SessionEvent};
 use tokio::sync::broadcast::Receiver;
@@ -62,8 +70,11 @@ pub(crate) use self::endpoint::Ways;
 pub(crate) use self::endpoint::{Limits, Nameservers, open};
 #[cfg(test)]
 pub(crate) use self::meeting::proven;
-use self::serving::Serving;
-use crate::{Assets, LOOK_EVERY, next_look};
+#[cfg(test)]
+pub(crate) use self::requests::RequestLimits;
+pub(crate) use self::serving::Serving;
+use crate::desk::Desk;
+use crate::{LOOK_EVERY, may_change_serving, next_look};
 
 /// What the endpoint opens with: another of either is another endpoint.
 #[derive(Clone, PartialEq, Eq)]
@@ -106,15 +117,14 @@ fn wanted(core: &Core) -> Result<Option<Wanted>, Error> {
 }
 
 /// Keeps the way in for phones open while the core wants it, for as long as the core is there.
-pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
-    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+pub(crate) async fn follow(desk: Arc<Desk>, ways: Ways) {
+    let Some(mut heard) = desk.core().upgrade().map(|core| core.subscribe()) else {
         return;
     };
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut way_in = WayIn {
-        core,
-        assets,
+        desk,
         ways,
         serving: None,
         problem: None,
@@ -127,8 +137,8 @@ pub(crate) async fn follow(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways
 
 /// The way in, open or not.
 struct WayIn {
-    core: Weak<Core>,
-    assets: Arc<dyn Assets>,
+    /// What this way in shares with the server for browsers.
+    desk: Arc<Desk>,
     ways: Ways,
     serving: Option<Serving>,
     /// What the last look found wrong, which is said before how the relay stands.
@@ -140,13 +150,13 @@ impl WayIn {
     /// once the core has gone.
     async fn turn(&mut self, looks: &mut Interval, heard: &mut Receiver<SessionEvent>) -> bool {
         tokio::select! {
-            goes_on = next_look(looks, heard) => goes_on && self.look().await,
+            goes_on = next_look(looks, heard, may_change_serving) => goes_on && self.look().await,
             () = stands_anew(self.serving.as_mut()) => true,
         }
     }
 
     async fn look(&mut self) -> bool {
-        let Some(core) = self.core.upgrade() else {
+        let Some(core) = self.desk.core().upgrade() else {
             return false;
         };
         let found = tokio::task::spawn_blocking(move || look(&core))
@@ -172,7 +182,7 @@ impl WayIn {
             return;
         }
         self.close().await;
-        match Serving::start(wanted, &self.core, &self.assets, &self.ways).await {
+        match Serving::start(wanted, &self.desk, &self.ways).await {
             Ok(serving) => self.serving = Some(serving),
             Err(why) => self.problem = Some(PhoneConnection::CouldNotOpen(why)),
         }
@@ -189,7 +199,7 @@ impl WayIn {
     async fn say(&self) {
         let relay = || self.serving.as_ref().map(Serving::stands);
         let stands = self.problem.clone().or_else(relay).unwrap_or_default();
-        let Some(core) = self.core.upgrade() else {
+        let Some(core) = self.desk.core().upgrade() else {
             return;
         };
         core.phone_connection_set(stands.clone());

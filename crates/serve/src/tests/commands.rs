@@ -15,8 +15,18 @@ use crate::table::{SERVED, SHELL};
 
 #[test]
 fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
+    every_served_command_answers("HTTP", Served::paired);
+}
+
+#[test]
+fn every_served_command_answers_over_iroh_with_the_arguments_tauri_ts_sends() {
+    every_served_command_answers("iroh", Served::phone);
+}
+
+/// Has the device that `comes_in` lets in, by its token, call every one of them `over` its way in.
+fn every_served_command_answers(over: &str, comes_in: impl Fn(&Served) -> String) {
     let served = served();
-    let token = served.paired();
+    let token = comes_in(&served);
     reads(&served, &token);
     reads_of_a_project(&served, &token);
     let id = served.session_in(&token, "one");
@@ -35,7 +45,7 @@ fn every_served_command_answers_over_http_with_the_arguments_tauri_ts_sends() {
         .map(|command| command.name.to_owned())
         .collect();
     let missed: Vec<_> = every.difference(&called).collect();
-    assert!(missed.is_empty(), "never called over HTTP: {missed:?}");
+    assert!(missed.is_empty(), "never called over {over}: {missed:?}");
 }
 
 #[test]

@@ -23,12 +23,14 @@ loopback = ["iroh/test-utils"]
 
 [dependencies]
 swarmed-protocol = { workspace = true }
+# Unpacks what a host sends in gzip: the UI's files and the answers to calls.
+flate2 = { workspace = true }
 iroh = { workspace = true }
 log = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-stream = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }

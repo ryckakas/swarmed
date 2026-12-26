@@ -122,7 +122,7 @@ fn whatever_is_read_of_a_history_leaves_through_what_blanks_its_screens() {
 }
 
 /// `screen` says which screen was shown, and nothing that was on it.
-fn assert_blank(screen: &Value) {
+pub(super) fn assert_blank(screen: &Value) {
     assert_eq!(
         (&screen["command"], &screen["title"]),
         (&json!("usage"), &json!("Usage"))

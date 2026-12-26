@@ -836,6 +836,15 @@ const MIGRATIONS: &[&str] = &[
     // The architect's session that was asked, in the user's place, what a session waits for
     // (`deciding.rs`). NULL where the user alone was.
     "ALTER TABLE sessions ADD COLUMN waits_on INTEGER;",
+    // Which way a phone app is connected, `direct` or `relay`, and until when that counts, in
+    // seconds since 1970 (`phone_app.rs`). Here and not in memory, since the command line lists the
+    // devices in a process of its own. Until when, since a host that crashes cannot take it back.
+    // Both NULL while the phone is not connected. A word this Swarmed does not know, or a time that
+    // has passed or is too far ahead, reads as not connected. An older Swarmed reads past both.
+    "
+    ALTER TABLE phone_apps ADD COLUMN connected_way TEXT;
+    ALTER TABLE phone_apps ADD COLUMN connected_until INTEGER;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -1658,6 +1667,35 @@ Build it.
         assert_eq!(muted(&store), [false, true]);
         store.project_set_muted(2, false).expect("unmutes");
         assert_eq!(muted(&store), [false, false]);
+    }
+
+    #[test]
+    fn a_store_made_before_keeps_its_phones_and_has_none_of_them_connected() {
+        let mut conn = Connection::open_in_memory().expect("opens");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("sets");
+        // Every step before the one that adds the columns.
+        let adds = |sql: &&str| sql.contains("ADD COLUMN connected_way");
+        let before = MIGRATIONS.iter().position(adds).expect("there");
+        let plain = MIGRATIONS[..before]
+            .iter()
+            .filter(|sql| **sql != AUTOINCREMENT_IDS);
+        for sql in plain {
+            conn.execute_batch(sql).expect("migrates");
+        }
+        let version = i64::try_from(before).expect("a few migrations");
+        conn.pragma_update(None, "user_version", version)
+            .expect("sets");
+        // As a Swarmed of the version before pairs one, which it can do after the step too.
+        let pairs = "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at, \
+                     last_seen_at) VALUES (?1, 'Pixel', ?1, 'host', 5, 6)";
+        conn.execute(pairs, [3]).expect("pairs");
+
+        migrate(&mut conn).expect("migrates");
+        conn.execute(pairs, [4]).expect("pairs");
+        let kept = "SELECT COUNT(*) FROM phone_apps WHERE name = 'Pixel' AND paired_at = 5 \
+                    AND last_seen_at = 6 AND connected_way IS NULL AND connected_until IS NULL";
+        assert_eq!(count(&conn, kept), 2);
     }
 
     fn store() -> Store {
