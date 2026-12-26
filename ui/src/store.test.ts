@@ -1915,14 +1915,15 @@ describe("unsent messages", () => {
         showOnPhone(4, {
             left: { [`${sourceKey(file.source)}:${file.path}`]: { top: 320, left: 48 } },
         });
-        showOnPhone(5, { left: {} });
+        showOnPhone(5, { repository: "storefront" });
         expect(useStore.getState().phoneShows).toEqual({
             4: {
                 tab: "changes",
                 file: { ...file, at },
+                repository: null,
                 left: { [`${sourceKey(file.source)}:${file.path}`]: { top: 320, left: 48 } },
             },
-            5: CONVERSATION_SHOWN,
+            5: { ...CONVERSATION_SHOWN, repository: "storefront" },
         });
         // Back closes the file alone: the tab under it, and where each file was, stay.
         showOnPhone(4, { file: null });
@@ -1934,7 +1935,7 @@ describe("unsent messages", () => {
         await useStore.getState().close(api, 5, false);
         expect(useStore.getState().phoneShows).toEqual({});
         // Nothing of any session got into what one without an entry shows.
-        expect(CONVERSATION_SHOWN).toEqual({ tab: "talk", file: null, left: {} });
+        expect(CONVERSATION_SHOWN).toEqual({ tab: "talk", file: null, left: {}, repository: null });
     });
 
     it("keep where each transcript was left, and go with the session, sub-agents' too", async () => {

@@ -254,6 +254,8 @@ export interface PhoneShows {
     file: FileShown | null;
     /** Where each file was left, by its source and path. */
     left: Record<string, { top: number; left: number }>;
+    /** Whose changes a group's task shows, one repository at a time; `null` for the first. */
+    repository: string | null;
 }
 
 /** A changed file open on the phone screens, and the line of it picked for a comment. */
@@ -267,7 +269,12 @@ export interface FileShown {
 }
 
 /** What is shown of a session nobody chose anything for: one object, so that a read makes none. */
-export const CONVERSATION_SHOWN: PhoneShows = { tab: "talk", file: null, left: {} };
+export const CONVERSATION_SHOWN: PhoneShows = {
+    tab: "talk",
+    file: null,
+    left: {},
+    repository: null,
+};
 
 interface State {
     projects: Project[];
