@@ -194,6 +194,7 @@ import {
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
+import { type Tidying, tidyingListed, tidyingWithout } from "./tidying";
 import {
     applySessionEvent,
     findSession,
@@ -862,6 +863,10 @@ interface State {
     snoozing: number | null;
     /** Opens the snooze dialog for a session; `null` puts it away. */
     askToSnooze(sessionId: number | null): void;
+    /** What the phone screens' sheet of what can be done with a session is open for, if anything. */
+    tidying: Tidying | null;
+    /** Opens that sheet; `null` puts it away. */
+    askToTidy(tidying: Tidying | null): void;
     /**
      * Puts a task away and reads the tree again. What went wrong on the way, a `stop` that
      * failed say, is said; a refusal is thrown, for whoever asked to say.
@@ -1320,7 +1325,7 @@ interface State {
 
     /**
      * Stops a session and takes it out of the tree; with `withWorkers`, the open sessions that
-     * work for it too, however far down.
+     * work for it too, however far down. Throws what went wrong, for `confirmClose` to tell apart.
      */
     close(api: Api, sessionId: number, withWorkers: boolean): Promise<void>;
     report(problem: unknown): void;
@@ -1943,6 +1948,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
         snoozing:
             state.snoozing !== null && sessionIds.includes(state.snoozing) ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, sessionIds, taskIds),
         browserOpen: withoutIds(state.browserOpen, taskIds),
         devicePaneOpen: withoutIds(state.devicePaneOpen, taskIds),
         devicesStarting: without(state.devicesStarting, taskIds),
@@ -2015,6 +2021,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         closing: state.closing === sessionId ? null : state.closing,
         rewinding: state.rewinding?.sessionId === sessionId ? null : state.rewinding,
         snoozing: state.snoozing === sessionId ? null : state.snoozing,
+        tidying: tidyingWithout(state.tidying, [sessionId], []),
         renameAsked: state.renameAsked?.sessionId === sessionId ? null : state.renameAsked,
         projects,
         // A task left with snoozed sessions alone folds as one left with none does.
@@ -2113,6 +2120,9 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         panelFolds: foldsListed(state.panelFolds, projects),
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
+        tidying: tidyingListed(state.tidying, projects),
+        // Closed meanwhile, it would be asked about again as soon as it is opened again.
+        closing: findSession(projects, state.closing) ? state.closing : null,
         browserOpen: stillListed(state.browserOpen, projects),
         devicePaneOpen: stillListed(state.devicePaneOpen, projects),
         devicesStarting: deviceStartsUnseen(state.devicesStarting, projects),
@@ -3416,6 +3426,8 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ snoozedShown: toggledId(state.snoozedShown, taskId) })),
     snoozing: null,
     askToSnooze: (sessionId) => set({ snoozing: sessionId }),
+    tidying: null,
+    askToTidy: (tidying) => set({ tidying }),
     // A member task goes with its group's task, which takes every member (`groups.ts`).
     putAway: (api, project, task, closeWorkers) =>
         putTaskAway(
@@ -3686,7 +3698,9 @@ export const useStore = create<State>((set, get) => ({
     rewinding: null,
     askToRewind: (rewinding) => set({ rewinding }),
     closing: null,
-    askToClose: (sessionId) => set({ closing: sessionId }),
+    // Asked for in the sheet for a session, the question takes its place in one step: Back would
+    // close whatever were drawn between the two.
+    askToClose: (sessionId) => set({ closing: sessionId, tidying: null }),
     deleting: null,
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
@@ -3770,13 +3784,12 @@ export const useStore = create<State>((set, get) => ({
             const session = await api.sessionConfigure(sessionId, settings);
             set((state) => ({ projects: withSession(state.projects, session) }));
         }),
-    close: (api, sessionId, withWorkers) =>
-        reporting(async () => {
-            const gone = await api.sessionClose(sessionId, withWorkers);
-            set((state) => closedAll(state, gone));
-            // The task now counts one more closed session.
-            await get().refresh(api);
-        }),
+    close: async (api, sessionId, withWorkers) => {
+        const gone = await api.sessionClose(sessionId, withWorkers);
+        set((state) => closedAll(state, gone));
+        // The task now counts one more closed session.
+        await get().refresh(api);
+    },
     deleteSession: (api, sessionId) =>
         reporting(async () => {
             await api.sessionDelete(sessionId);

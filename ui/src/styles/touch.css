@@ -169,6 +169,36 @@
     height: 36px;
 }
 
+/* What a finger last touched keeps the look of being pointed at, as if it were the one chosen. */
+[data-touch] .snooze-choice {
+    align-items: center;
+}
+
+[data-touch] .snooze-choice:hover:not(:focus-visible, :active) {
+    border-color: var(--line);
+    background: none;
+}
+
+/* A dialog's own buttons take no press in its first moment (`Settling`): laid out as without that. */
+
+[data-touch] .dialog-foot > .request-safe:has(> .dialog-aside) {
+    margin-right: auto;
+}
+
+/* What still runs, asked about: its status under its title, which so has the width of the line. */
+[data-touch] .close-workers-list .worker-row {
+    flex-wrap: wrap;
+    row-gap: 0;
+}
+
+[data-touch] .close-workers-list .worker-title {
+    flex-basis: 60%;
+}
+
+[data-touch] .close-workers-list .close-workers-status {
+    flex: 1 0 100%;
+}
+
 /* A waiting message, and under it what can be done with it, named (`TouchRow`). */
 
 [data-touch] .queue-row-touch {

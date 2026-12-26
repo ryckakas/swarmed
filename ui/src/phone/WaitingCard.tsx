@@ -18,6 +18,7 @@ import { useWords } from "../useWords";
 import { statusKind, type Words } from "../wording";
 import { Dock } from "./Dock";
 import { useAsked } from "./useAsked";
+import { useHold } from "./useHold";
 import { type CardShows, cardShows, type Entry, readsWhen, settledSaid } from "./waiting";
 // The dock's own look, which the card's is written over.
 import "./conversation.css";
@@ -80,11 +81,16 @@ export function placeSaid({ project, task }: Entry, words: Words): string {
     return `${placeName(project, words)} / ${task}`;
 }
 
-/** Whose card it is, on lines that are never more than they are: a new title moves nothing. */
+/**
+ * Whose card it is, on lines that are never more than they are: a new title moves nothing. Pressed
+ * long, it opens the sheet of what can be done with the session, as its row in the list does.
+ */
 function CardHead({ entry, said, also }: HeadProps) {
     const { session, there } = entry;
     const words = useWords();
     const open = useStore((state) => state.open);
+    const askToTidy = useStore((state) => state.askToTidy);
+    const hold = useHold(there === "gone" ? null : () => askToTidy({ open: session.id }));
     const now = useNow(true, AGES_EVERY);
     const stands = there === "here" && ["waiting", "errored"].includes(standing(session));
     return (
@@ -95,6 +101,7 @@ function CardHead({ entry, said, also }: HeadProps) {
                 data-highlight={session.highlight ?? undefined}
                 disabled={there === "gone"}
                 onClick={() => void open(api, session.id)}
+                {...hold}
             >
                 <span className="phone-row-mark" aria-hidden="true">
                     <StatusMark

@@ -14,13 +14,18 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 // way, one that Back asked to close and that stays, as a dialog may while it works, gets its
 // entry again, and an entry reached by Forward, with nothing behind it any more, is left again.
 //
-// Chrome's Back button passes over an entry that was added with nobody having touched the page
-// since it was loaded, or since the last Back. Two things follow, and nothing may be built on
-// their being otherwise. A conversation open again after the page loaded itself keeps the entry it
-// had, as the history outlives the page; opened without a touch where there was none, Back can
-// leave the page instead of closing it. And a layer that stayed open when Back asked is asked only
+// Chrome's Back button passes over all entries of a page that added one with nobody having touched
+// it since it was loaded, or since the last Back. The next touch heals that, for all of them at
+// once. A finger touches the page as it is lifted, and not at all where the browser took it for
+// scrolling. Three things follow, and nothing may be built on their being otherwise.
+//
+// A conversation open again after the page loaded itself keeps the entry it had, as the history
+// outlives the page; opened without a touch where there was none, Back can leave the page instead
+// of closing it, until the page is touched. A layer that stayed open when Back asked is asked only
 // once: pressed again before any touch, Back can go past it. A layer therefore stays only while it
-// must, and never to ask whether the user is sure.
+// must, and never to ask whether the user is sure. And the sheet of a long press adds its entry
+// while the finger is still down, whose lift heals it: only one that scrolls on from there, with no
+// touch after it, leaves a sheet that Back goes past.
 //
 // Nor has the page a say in a Back pressed in the few milliseconds in which it is on its way back
 // by itself, after a tap on a conversation's arrow: that is a second step, and leaves the page.

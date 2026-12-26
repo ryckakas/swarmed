@@ -40,11 +40,13 @@ export const Covering = createContext<((by: LiesOver) => () => void) | null>(nul
 
 /**
  * Says that what calls this lies over the phone screens for as long as it is drawn: in the very
- * commit that takes it away, so before a press can land on what it bares. Does nothing anywhere else.
+ * commit that takes it away, so before a press can land on what it bares. Says so anew each time
+ * `view` changes, when it shows something else in its place. Does nothing anywhere else.
  */
-export function useCovering(by: LiesOver): void {
+export function useCovering(by: LiesOver, view = ""): void {
     const cover = useContext(Covering);
-    useLayoutEffect(() => cover?.(by), [cover, by]);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: anew whenever `view` changes
+    useLayoutEffect(() => cover?.(by), [cover, by, view]);
 }
 
 /** What lies over the phone screens once one more of `by` does. */

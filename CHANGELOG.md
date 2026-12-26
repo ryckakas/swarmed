@@ -26,6 +26,11 @@ notice adds its line under Unreleased.
   them says "maybe sent already". A diff longer than about 400 KB is cut, and the tab says so.
   Committing, pushing, the pull request, and comparing pictures stay on the Mac. See
   [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
+- **Tidy up from your phone's own screens.** Press a session long, in Tasks or on its card in
+  Waiting, or press the three dots of its conversation, and a sheet lets you pin, snooze, rename or
+  close it, and put its task away or bring it back. Closing and putting away always ask first there.
+  The closed sessions of a task now unfold under it, to be reopened, and a finished task has **Bring
+  back** at the end of its row. See [On a phone](docs/configuration.md#on-a-phone).
 - **Tidy up from a paired browser.** In the full window you can now snooze, pin, rename, close and
   reopen a session, and put a task away or bring it back. Closing a session or putting a task away
   asks first where it would stop an agent at work. Deleting a session and removing a task, which
@@ -134,6 +139,12 @@ notice adds its line under Unreleased.
   showed a request from before could then allow whatever had that number now, a plan included,
   without anyone having seen it. Swarmed now gives each of these requests an id of its own, and an
   answer to one that is long settled does nothing.
+- **The question whether to close a session no longer comes back by itself.** If the session was
+  closed elsewhere while you were asked, the question came up again as soon as you reopened it. The
+  dialog now also says **Closing…** until the session is closed. If the Mac's answer gets lost, the
+  dialog goes, and the list shows whether the session was closed.
+- **A snooze that fails after you closed its dialog is no longer lost in silence.** The window says
+  what went wrong, as it does for everything else.
 
 ## [0.4.40] - 2026-12-25
 

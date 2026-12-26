@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     answerRequest,
+    confirmClose,
     confirmPutAway,
     pressAction,
     pressBringBack,
@@ -220,7 +221,7 @@ describe("pressing an action", () => {
     });
 });
 
-describe("putting a task away and bringing it back", () => {
+describe("putting a task away, bringing it back and closing a session", () => {
     /** The sample's task `name`, as its button hands it over. */
     const place = (name: string) => {
         for (const { name: project, tasks } of useStore.getState().projects) {
@@ -240,6 +241,7 @@ describe("putting a task away and bringing it back", () => {
         vi.spyOn(api, "taskDescendantsElsewhere").mockResolvedValue([]);
         vi.spyOn(api, "taskDone").mockResolvedValue([]);
         vi.spyOn(api, "taskUndone").mockResolvedValue();
+        vi.spyOn(api, "sessionClose").mockResolvedValue([3]);
         vi.spyOn(api, "overview").mockResolvedValue(sampleProjects());
     });
     afterEach(() => useStore.setState({ problem: null, link: LINK_UP }));
@@ -302,6 +304,12 @@ describe("putting a task away and bringing it back", () => {
             asks: "taskUndone",
             refused: "Not brought back",
         },
+        {
+            what: "Close in the question",
+            press: () => confirmClose(3, false),
+            asks: "sessionClose",
+            refused: "Not closed",
+        },
     ] as const;
 
     it.each(presses)("$what sends nothing while the link is down", async ({ press, refused }) => {
@@ -310,6 +318,7 @@ describe("putting a task away and bringing it back", () => {
         expect(api.taskDescendantsElsewhere).not.toHaveBeenCalled();
         expect(api.taskDone).not.toHaveBeenCalled();
         expect(api.taskUndone).not.toHaveBeenCalled();
+        expect(api.sessionClose).not.toHaveBeenCalled();
         expect(useStore.getState().problem).toBe(`${refused}: ${new NotSent()}`);
     });
 
@@ -341,6 +350,37 @@ describe("putting a task away and bringing it back", () => {
         vi.mocked(api[pressed.asks]).mockRejectedValueOnce("the task is pinned");
         expect(await pressed.press()).toBe("refused");
         expect(useStore.getState().problem).toBe(`${pressed.refused}: the task is pinned`);
+    });
+
+    /** What is asked about closing once the answer to closing session 3 is there, `asking` till then. */
+    const askedAfter = async (asking: number | null) => {
+        useStore.setState({ closing: 3 });
+        const came = confirmClose(3, true);
+        useStore.setState({ closing: asking });
+        return { came: await came, closing: useStore.getState().closing };
+    };
+
+    it("asks no more whether to close a session that was closed, or may have been", async () => {
+        expect(await askedAfter(3)).toEqual({ came: "done", closing: null });
+        expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith(3, true);
+        useStore.setState({ projects: sampleProjects() });
+        vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
+        expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
+    });
+
+    it("goes on asking where the Mac refused, or was never asked", async () => {
+        vi.mocked(api.sessionClose).mockRejectedValueOnce("it is pinned");
+        expect(await askedAfter(3)).toEqual({ came: "refused", closing: 3 });
+        useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
+        expect(await askedAfter(3)).toEqual({ came: "refused", closing: 3 });
+    });
+
+    it("leaves the question about another session, asked while the answer was out", async () => {
+        vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
+        expect(await askedAfter(8)).toEqual({ came: "lost", closing: 8 });
+        vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
+        expect(await askedAfter(null)).toEqual({ came: "lost", closing: null });
+        useStore.setState({ closing: null });
     });
 });
 

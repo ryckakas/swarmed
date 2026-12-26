@@ -44,7 +44,7 @@ export function pressTold(fingers: Finger[]): Finger[] {
 }
 
 /** Those of `fingers` a press at `now` can be of: on the glass, or lifted a moment ago. */
-function pressing(fingers: Finger[], now: number): Finger[] {
+export function pressing(fingers: Finger[], now: number): Finger[] {
     return fingers.filter(({ up }) => up === null || now - up < PRESS_FOLLOWS_MS);
 }
 

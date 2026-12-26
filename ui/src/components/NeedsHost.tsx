@@ -47,6 +47,9 @@ export function NeedsHost({ children }: { children: ReactNode }) {
     );
 }
 
+/** Why what needs the Mac is off, where nothing says more exactly what that is. */
+export const WHEN_REACHED = "You can do this when the Mac can be reached.";
+
 /** Says, while the Mac cannot be reached, why what stands under it is off. */
 export function WhyOff({ className, children }: { className: string; children: ReactNode }) {
     return useContext(HostAway) ? <p className={className}>{children}</p> : null;

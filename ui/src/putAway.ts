@@ -83,6 +83,12 @@ export function doneSaid(task: Task, now: number): string | null {
     }
 }
 
+/** What a button that puts a task away says while the Mac is asked. */
+export const PUTTING_AWAY = "Putting away…";
+
+/** What bringing a task back does. */
+export const BRINGS_BACK = "Not done: lists it with the others again. Nothing is started.";
+
 /** A number of days as a sentence says it: "1 day", "30 days". */
 function dayCount(days: number): string {
     return days === 1 ? "1 day" : `${days} days`;
