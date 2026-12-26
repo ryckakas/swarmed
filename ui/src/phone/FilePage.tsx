@@ -9,7 +9,7 @@ import { standing } from "../deciding";
 import { parseDiff, splitPath } from "../diff";
 import { commentsOn, type ReviewComment } from "../review";
 import { type FileShown, useStore } from "../store";
-import { sourceKey, useFilesVersion } from "../useChanges";
+import { type Source, sourceKey, useFilesVersion } from "../useChanges";
 import { useWords } from "../useWords";
 import { CommentPanel } from "./CommentPanel";
 import { FileLines, type Place } from "./FileLines";
@@ -172,7 +172,7 @@ function Opened({ session, task, file }: { session: Session; task: Task; file: F
                     onLeft={shows.keep}
                     // The panel says it while a comment is written, and offers it once that is done.
                     onTake={onTake && at === null ? take : null}
-                    after={<Under diff={read.diff} lines={rows.lines.length} />}
+                    after={<Under diff={read.diff} lines={rows.lines.length} of={source.kind} />}
                 >
                     {read.diff.ignored && <IgnoredNote />}
                 </FileLines>
@@ -272,8 +272,16 @@ function Unread({ said }: { said: string | null }) {
     return <p className="phone-file-aside changes-error">{said}</p>;
 }
 
+/** That a file has no change at all, by whose changes are shown. */
+const UNCHANGED: Record<Source["kind"], string> = {
+    task: "Nothing is changed in this file any more.",
+    // It may never have: a comment made on one turn opens the latest.
+    turn: "This turn changed nothing in this file.",
+};
+
 /** What is said under a file's lines, or in their place where it has none. */
-function Under({ diff, lines }: { diff: FileDiff; lines: number }): ReactNode {
+function Under(props: { diff: FileDiff; lines: number; of: Source["kind"] }): ReactNode {
+    const { diff, lines, of } = props;
     if (diff.truncated) {
         return <p className="changes-note">The diff is longer; the rest is not shown.</p>;
     }
@@ -282,9 +290,7 @@ function Under({ diff, lines }: { diff: FileDiff; lines: number }): ReactNode {
     }
     return (
         <p className="changes-note">
-            {diff.text === ""
-                ? "Nothing is changed in this file any more."
-                : "This change has no lines to show."}
+            {diff.text === "" ? UNCHANGED[of] : "This change has no lines to show."}
         </p>
     );
 }

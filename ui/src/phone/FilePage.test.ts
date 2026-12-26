@@ -9,17 +9,20 @@ import { Touch } from "../components/touch";
 import { drawnWords } from "../drawnWords";
 import type { ReviewComment } from "../review";
 import { CONVERSATION_SHOWN, type FileShown, useStore } from "../store";
-import type { DiffRead } from "../useChanges";
+import type { DiffRead, Source } from "../useChanges";
 import { FilePage } from "./FilePage";
 import type { Picked } from "./picked";
 
 vi.mock("./useFocusBack", () => ({ useFocusBack: () => undefined }));
 
-// What is read of the file is there as it is drawn.
-const reads = vi.hoisted(() => ({ said: null as object | string | null }));
+// What is read of the file is there as it is drawn, `first` before it for the diff read at first.
+const reads = vi.hoisted(() => ({
+    first: [] as object[],
+    said: null as object | string | null,
+}));
 vi.mock("../useKeptRead", async (original) => ({
     ...(await original<typeof import("../useKeptRead")>()),
-    useKeptRead: () => reads.said,
+    useKeptRead: () => reads.first.shift() ?? reads.said,
 }));
 
 // No page is there to press or type in, so what the parts hand to React is noted as they are drawn.
@@ -43,6 +46,7 @@ const before = { ...initial };
 const TASK = 1;
 const SESSION = 1;
 const PATH = "src/auth/login.ts";
+const WHOLE: Source = { kind: "task", project: "storefront", task: "fix-login-redirect" };
 const TEXT = [
     "@@ -1,2 +1,2 @@ login()",
     " const a = 1;",
@@ -74,16 +78,13 @@ interface Drawn {
     of?: Session;
     /** Whether the Mac cannot be reached. */
     away?: boolean;
+    source?: Source;
 }
 
 /** The file open over the session's conversation, with the line `at` picked. */
-function page({ at = null, comments = [], of = session(), away = false }: Drawn = {}): string {
-    const file: FileShown = {
-        taskId: TASK,
-        source: { kind: "task", project: "storefront", task: "fix-login-redirect" },
-        path: PATH,
-        at,
-    };
+function page(drawing: Drawn = {}): string {
+    const { at = null, comments = [], of = session(), away = false, source = WHOLE } = drawing;
+    const file: FileShown = { taskId: TASK, source, path: PATH, at };
     const shown = {
         phoneShows: { [SESSION]: { ...CONVERSATION_SHOWN, file } },
         reviews: { [TASK]: comments },
@@ -171,6 +172,31 @@ describe("a file open over the conversation", () => {
         expect(said(read({ text: mode }))).toContain("This change has no lines to show.");
         expect(said(read())).not.toContain("Git ignores this file");
         expect(said(read({ ignored: true }))).toContain("Git ignores this file");
+    });
+
+    it("says of a turn that it changed nothing in the file, which it may never have", () => {
+        reads.said = read({ text: "" });
+        const html = page({ source: { kind: "turn", session: SESSION, message: 4 } });
+        expect(html).toContain("This turn changed nothing in this file.");
+        expect(html).not.toContain("any more");
+        expect(page()).not.toContain("This turn");
+    });
+
+    it("offers a newer diff, out of reach at first, and only while no line is picked", () => {
+        const drawn = (at: Picked | null) => {
+            reads.first = [read()];
+            reads.said = { ...read({ text: `${TEXT}\n+more` }), version: 1 };
+            return page({ at });
+        };
+        const OFFER = "Changed since. Show it now";
+        const html = drawn(null);
+        expect(html).toMatch(
+            new RegExp(`role="status"><div class="request-safe"><button[^>]*>${OFFER}<`),
+        );
+        // What is shown stays meanwhile.
+        expect(lines(html)).toHaveLength(3);
+        expect(drawn(ADDED)).not.toContain(OFFER);
+        expect(page()).not.toContain(OFFER);
     });
 
     it("says so where its task is gone, and stays until it is closed", () => {
