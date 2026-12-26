@@ -3,6 +3,8 @@
 //! The length is four bytes, the highest first. Reading and writing the stream is the caller's: it
 //! reads [`PREFIX`] bytes, asks [`body_length`] what follows, and only then makes room for it.
 
+use serde::Serialize;
+
 /// How many bytes stand before a message's body and say its length.
 pub const PREFIX: usize = 4;
 
@@ -11,6 +13,12 @@ pub const PREFIX: usize = 4;
 /// It comes before the other side is known to be anyone's phone or host, and holds a version, a
 /// few numbers and a fingerprint.
 pub const FIRST_MESSAGE: usize = 4096;
+
+/// The longest body a phone's claim on a pairing code may have, in bytes.
+///
+/// It is the only thing a caller that is not paired gets to say beside its answer, and holds a name
+/// and a key.
+pub const CLAIM: usize = 1024;
 
 /// A message longer than its limit, refused by its length alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -34,6 +42,13 @@ pub fn framed(body: &[u8], limit: usize) -> Result<Vec<u8>, TooLong> {
     let length = within(body.len(), limit)?;
     let prefix = u32::try_from(length).map_err(|_| TooLong { length, limit })?;
     Ok([&prefix.to_be_bytes(), body].concat())
+}
+
+/// `message` as JSON in a frame.
+pub(crate) fn message(message: &impl Serialize, limit: usize) -> Result<Vec<u8>, TooLong> {
+    // Text, numbers and lists of them always have a form in JSON.
+    let body = serde_json::to_vec(message).unwrap_or_default();
+    framed(&body, limit)
 }
 
 fn within(length: usize, limit: usize) -> Result<usize, TooLong> {

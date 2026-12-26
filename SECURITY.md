@@ -158,18 +158,19 @@ advisory is published with credit to you, unless you'd rather not be named.
   declared. When one of those programs reaches a device on your local network, macOS may ask you to
   allow it in Swarmed's name. One more part connects out, and listens beyond this Mac and your
   tailnet: the way in for the phone app, which stays closed unless you turned it on and paired a
-  phone. Swarmed listens on no address another machine can reach unless you turn on remote access.
+  phone, or are pairing one. Swarmed listens on no address another machine can reach unless you turn
+  on remote access.
 - **Remote access is off unless you turn it on, and lets in only devices you paired.** You
   turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed serves browsers on
   this Mac and on its Tailscale address, never on the local network or any other interface, and
   serves nothing of yours without a paired device's token. Terminals and the task's browser reach a
   paired device only if you turn on a second switch of their own. What it exposes, and what a
   stolen token can do, is in [Remote access](#remote-access) below.
-- **The code for a phone app is in every release, off.** The app itself is not released, so
-  nothing in Swarmed shows it until you turn it on by hand in `settings.toml` or a phone is
-  paired. Unless it is turned on and a phone is paired too, Swarmed opens no connection for it,
-  listens on no port and asks no server. This version cannot pair a phone yet. What it does once
-  one is paired is in [The phone app](#the-phone-app-not-released) below.
+- **The code for a phone app is in every release, off.** The app itself is not released, so nothing
+  in Swarmed shows it until you turn it on by hand or a phone is paired. Unless it is turned on, and
+  a phone is paired or being paired, Swarmed opens no connection for it, listens on no port and asks
+  no server. What it does then, and how a phone is paired, is in
+  [The phone app](#the-phone-app-not-released) below.
 - **An update is installed only if it is signed with the release key,** whose public half is
   built into the app, and only for the version it was signed as: neither a changed archive nor
   an older release presented as newer goes in. It is installed as Swarmed quits, never while it
@@ -309,29 +310,36 @@ paired again.
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`) or the phone app
 (`remote_phone`), or pair a device, not even as a proposal, and `swarmed device pair`, `revoke` and
-`swarmed serve` refuse to run in an agent's shell. A device an agent paired would answer that
+`swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is typed into
+that same command, and no tool of Swarmed's gives it. A device an agent paired would answer that
 agent's own permission requests. These are rails, not walls: Swarmed does not sandbox agents, and a
 program running as you, an agent included, can do with Swarmed's files what you can. It can find a
-waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access`, `remote_shell`
-and `remote_phone` on in `settings.toml`, add a device of its own to `swarmed.db` and call the
-server on `127.0.0.1`. This is the trust Swarmed places in agents everywhere else: what runs as you
-can already act as you on this Mac, without remote access.
+browser's waiting code from its hash in `swarmed.db` and pair with it, or turn `remote_access`,
+`remote_shell` and `remote_phone` on in `settings.toml`, add a device of its own to `swarmed.db` and
+call the server on `127.0.0.1`. This is the trust Swarmed places in agents everywhere else: what
+runs as you can already act as you on this Mac, without remote access.
 
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
-for whoever never turns it on and for whoever does.
+for whoever never turns it on and for whoever does. The app itself cannot pair yet: so far only a
+test program in Swarmed's source can.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. Hiding it spares people a switch that leads
 nowhere; it is not a protection. The protection is that Swarmed opens its way in for phones only
-while all of these are so: remote access is on, `remote_phone` is on, a phone app is paired, and
-this Swarmed keeps house on the data directory. Settings that cannot be read count as off. Until
-then it opens no connection for phones, listens on no port for them and asks no relay: tests hold
-this with each of the four missing in turn. It asks no name server for them either, since the only
-names it looks up are the relays'. This version has no way to pair a phone, so turned on it still
-opens nothing.
+while all of these are so:
+
+- remote access is on;
+- `remote_phone` is on;
+- a phone app is paired, or one is being paired: a pairing code waits, a phone that used one waits
+  for your yes, or a pairing ended less than two minutes ago;
+- this Swarmed keeps house on the data directory.
+
+Settings that cannot be read count as off. Until then it opens no connection for phones, listens on
+no port for them and asks no relay: tests hold this with each of the four missing in turn. It asks
+no name server for them either, since the only names it looks up are the relays'.
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -342,7 +350,7 @@ server that passes on what it cannot read, where it does not.
 | HTTPS and a WebSocket, TCP port 443 | four public relays run by n0, who make iroh | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
 | Name lookups | the name servers your system uses | the relays' addresses |
-| UDP | the addresses named by a phone that you paired, also on the local network | the direct way |
+| UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
 
 **What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
 every network interface, the local network's among them: a direct connection needs them. Whoever
@@ -362,26 +370,28 @@ alone.
   recorded it could send again. Nor does Swarmed say a word to such a caller before its key is
   proven.
 
-**What a relay sees.** The keys the Mac and the phone are known by, their IP addresses, when they
-are connected, how much passes and which of them talk to each other. It never sees what they say:
-that is encrypted between the phone and the Mac, whichever way it goes. n0 itself [advises
-against](https://docs.iroh.computer/iroh-services/relays/public) using its public relays for
-sensitive or confidential data, offers them for development and hobby use only, and promises no
+**What a relay sees.** The public keys the Mac and the phone are known by, and a pairing code's
+while a phone uses it, their IP addresses, when they are connected, how much passes and which of
+them talk to each other. It never sees what they say: that is encrypted between the phone and the
+Mac, whichever way it goes. n0 itself
+[advises against](https://docs.iroh.computer/iroh-services/relays/public) using its public relays
+for sensitive or confidential data, offers them for development and hobby use only, and promises no
 uptime. While no relay answers, no phone gets in, not even one on the same network; one already
 connected directly stays connected. Where a direct connection works, the phone and the Mac see each
 other's IP addresses.
 
 **What a relay is trusted with.** It names the key of whoever calls before this Mac can check it,
 and by that alone Swarmed decides whether to take the call. It does for the phones that are paired
-and for revoked ones, and refuses any other before there is a connection. Who gets in is decided
+and for revoked ones, and until two minutes after a pairing has ended for its code's key and for the
+phone that used the code. It refuses any other before there is a connection. Who gets in is decided
 after that, by the key the phone itself proves. That has to be the one the relay named, or the
 connection is closed without a word.
 
 **The host ID** is the public half of the key phones know this Mac by. It lets nobody in, and
-Swarmed neither logs nor publishes it: only the relays and the phones you paired know it. It is
-worth keeping private all the same. A stranger who has it can call this Mac through a relay, and is
-refused before there is a connection. The refusal tells them that this Mac is there, and nothing
-else: not which version runs, and not its network addresses.
+Swarmed neither logs nor publishes it: only the relays, the phones you paired and whoever saw a
+pairing code know it. It is worth keeping private all the same. A stranger who has it can call this
+Mac through a relay, and is refused before there is a connection. The refusal tells them that this
+Mac is there, and nothing else: not which version runs, and not its network addresses.
 
 **The host key** is the secret half, in `phone-host.key` in the data directory, readable by you
 alone. A file that others can read, such as one put back from a backup, is set back to you alone as
@@ -392,6 +402,48 @@ your phones nothing, so they keep what they hold: to have them delete that, revo
 they are connected. How, and what else deleting the key does, is in
 [Projects and configuration](docs/configuration.md#the-host-key). A backup of the data directory
 holds the key.
+
+**How a phone is paired.** With a one-time code, a number and your yes:
+
+1. You run `swarmed device pair --app` in a terminal of your own. It turns `remote_phone` on if it
+   is off, and says so. It leaves remote access as it is.
+2. Once a relay answers, the terminal shows the code, as a QR code and as text. In it are this Mac's
+   host ID, the addresses of the relays, and 32 random bytes that make a key for this one pairing.
+   It can be used once, within five minutes.
+3. The phone reads the code, calls this Mac and proves that it has the code's key. It says what it
+   is called, and which key is its own. That uses the code up.
+4. The phone calls again and proves its own key. Only then does Swarmed make a number, four random
+   digits, and tell it to that phone.
+5. The phone shows the number and so does the terminal, which asks whether the two are the same. You
+   have five minutes to answer. Your yes is the one thing that puts the phone on the list of paired
+   devices. A no, Enter alone, no answer in time and ending the command all pair nobody.
+
+The code and the question last only while the command runs. Once it is killed or paused, or this Mac
+sleeps, both are good for 30 seconds at most. After that only a new code pairs a phone.
+
+A phone that is paired already gets in by its own key as ever: it only takes over the relays the
+code names, you are not asked, and the code stays unused.
+
+**The number is what protects you.** Whoever sees the code before your phone has used it can use it
+first. The terminal then shows the number of *their* phone, while yours says that the code was used
+and shows none. So say yes only if the number is on your own phone at that moment. If your phone
+shows another number, or none, no is the right answer. The name beside the number proves nothing: a
+phone calls itself what it likes. Nobody gets in without your yes.
+
+**Show the code to nobody,** not on a shared screen or in a recording either. Whoever has it can
+connect to this Mac for as long as Swarmed knows the code, which is until two minutes after the
+pairing has ended, however it ended. They reach nothing of yours, but learn this Mac's network
+addresses, those on the local network among them, and the version of Swarmed. Who uses the code
+first also learns this computer's name. After that time the code is good for nothing but the host ID
+in it, which stays the same.
+
+**What is kept of a pairing.** In `swarmed.db`: the public half of the code's key, a hash of the
+host key, this computer's name, what the phone calls itself and the public half of its key, the
+number, how the way in stood, and when and how the pairing ended. The code itself is never stored,
+so a copy of the database pairs nobody. All of it is deleted two minutes after the pairing has
+ended. If the phone app is off by then, or no Swarmed runs, that waits until one runs with it on, or
+until the next pairing. A phone you said yes to stays on the list of paired devices, with its name
+and the public half of its key.
 
 **How a phone is known.** By a key of its own, which it proves on every connection, and by nothing
 else: there is no token, and a browser's does not work there. A phone has another key for each host
@@ -406,9 +458,11 @@ in and ends the connections there are. The phones keep their pairing. One that i
 revoked here, as after an older copy of the data directory was put back, hears "try again" if it is
 connected, and is refused like a stranger after that. Nothing tells it to delete anything.
 
-Strangers and revoked phones share a few places, for a few seconds each at most, apart from the room
-kept for paired phones. While all of these are taken, whoever else calls without room of their own
-is refused without a look.
+Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
+apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
+While all of these are taken, whoever else calls without room of their own is refused without a
+look. So whoever has the host ID can keep these places taken, and by that keep a new phone from
+pairing, but never a paired phone from getting in.
 
 **What a paired phone can do.** In this version it is welcomed, and learns the version of Swarmed, a
 fingerprint of the page it serves and which numbers of the phone app's protocol it speaks. It also
@@ -416,12 +470,14 @@ learns this Mac's network addresses, those on the local network among them, as t
 made: that is how the two find the direct way. No request of it is answered, and it is sent nothing
 of yours.
 
-**Revoking.** A revoked phone gets into nothing here from then on. One that is connected, even the
-only one, is cut off and hears "not paired": at once when the Swarmed that serves it revoked it, and
-within 15 seconds when another one on the same data did. One that is away hears it when it next
-reaches this Mac, which it can do only while another phone is paired, since the way in closes with
-the last one. Until it hears it, it keeps what it holds of this Mac. Putting back an older copy of
-the data directory can pair a revoked phone again, [as it can a browser](#remote-access).
+**Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access, or with
+`swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone gets
+into nothing here from then on. One that is connected, even the only one, is cut off and hears "not
+paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
+on the same data did. One that is away hears it when it next reaches this Mac, which it can do only
+while another phone is paired or being paired, since the way in is closed otherwise. Until it hears
+it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a
+revoked phone again, [as it can a browser](#remote-access).
 
 To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
 nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
@@ -429,9 +485,10 @@ Swarmed keeps the public key of each revoked phone, without its name or a time, 
 paired again or there is a new host key. The key lets nobody in.
 
 Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
-and revokes none.
+also while a code waits or a phone waits for your yes, and revokes none. While one of them is off, or
+no Swarmed is open to answer phones, a yes pairs nobody.
 
-**Nothing is logged:** no key, no address and nothing of what passes.
+**Nothing is logged:** no key, no pairing code, no number, no address and nothing of what passes.
 
 ## What counts
 
@@ -446,10 +503,10 @@ Anything that breaks one of the promises above is in scope, for example:
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude
   Code's screens and the task's browser and devices among it while `remote_shell` is off), or
   the server for browsers listening beyond this Mac and its Tailscale address.
-- The phone app's way in opening, listening or asking a relay while it is off or no phone is
-  paired, letting in a phone that is not paired or was revoked, telling a stranger more than that
-  this Mac is there, doing any of what is left out on purpose, or the host key or the host ID
-  reaching a log.
+- The phone app's way in opening, listening or asking a relay while it is off, or while no phone is
+  paired or being paired; letting in a phone that is not paired or was revoked; pairing one without
+  your yes; telling a stranger more than that this Mac is there; doing any of what is left out on
+  purpose; or the host key, the host ID or a pairing code reaching a log.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

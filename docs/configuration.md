@@ -1922,20 +1922,25 @@ codes waiting. The server logs nothing of what passes through it, and no token.
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
-released and not supported, and **no phone can be paired with this version yet**. What is here
-already is its way in on the Mac: off, and shown nowhere until it is turned on by hand. What it
-connects to and listens on, and what others can see, is in
+released and not supported, and **the app itself cannot pair yet, so there is nothing to do with it
+so far**: only a test program in Swarmed's source can. What is here already is the Mac's side: its
+way in, off and shown nowhere until it is turned on by hand, and the command that pairs a phone.
+What the way in connects to and listens on, and what others can see, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
-`remote_phone = true` in `settings.toml`. It is off by default, and Swarmed does not write it into
-the file while it is off. It counts only while [remote access](#remote-access) is on
-(`remote_access`). While `settings.toml` cannot be read, it counts as off.
+`remote_phone = true` in `settings.toml`, which
+[the command that pairs a phone](#pairing-a-phone-app) also sets. It is off by default, and Swarmed
+does not write it into the file while it is off. It counts only while
+[remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be read, it
+counts as off.
 
-On is not yet open: Swarmed opens the way in only once a phone is paired too, and only in the
-Swarmed that keeps house, the app or `swarmed serve`. So with this version turning it on changes
-nothing yet. Turned off again, every phone is cut off within a few seconds, and stays paired.
+On is not yet open: Swarmed opens the way in only while a phone is paired too, or is being paired
+and for two minutes after that, and only in the Swarmed that keeps house, the app or
+`swarmed serve`. Turned off again, everything closes within a few seconds: every phone is cut off,
+and stays paired. While it is on, `swarmed serve` also says how phones reach this Mac, or why none
+can.
 
 Agents cannot turn it on: `configure` refuses it, and does not propose it either.
 
@@ -1952,24 +1957,77 @@ the app responsible for it. `swarmed serve` run from a terminal is not asked. Re
 way is blocked, and everything goes through the relay, at home too. Swarmed is signed ad hoc, so
 macOS may ask again after an update.
 
+### Pairing a phone app
+
+```sh
+swarmed device pair --app
+```
+
+Run it in a terminal of your own, on the Mac. It is refused in an agent's shell, and where there is
+no terminal to ask you in. While the app is not released, no help text names `--app`; without it,
+the command [pairs a browser](#pairing-a-device).
+
+1. **It turns `remote_phone` on** if it is off, says so, and leaves it on. It does not turn remote
+   access on.
+2. **It says what stands in the way** and waits, so there is no need to start it again: remote
+   access is off, no Swarmed is open to answer the phone, or no relay answers.
+3. **It shows the code** once a relay answers, as a QR code and as text. In a window too narrow for
+   the QR code it shows the text alone. The code can be used once, within five minutes and only
+   while the command runs. It is for your own phone alone: show it to nobody.
+4. **It asks you to compare a number** once a phone has used the code. Within five minutes, look at
+   your phone, and type yes only if the same number is on it right now. If your phone shows another
+   number, or none, somebody else has used the code: answer no. Enter alone is a no. If phones are
+   not answered any more at that moment, as with remote access turned off, a yes does not count: the
+   command says what stands in the way, and asks again once that is cleared.
+
+```text
+A phone asks to be paired. Its number is 0482.
+It calls itself: Pixel 9
+Anyone can choose that name, so go by the number alone. It has to be on your own phone right now.
+If your phone shows another number, or none, answer no: then somebody else has used the code.
+Is 0482 on your phone? Type yes and press Enter within 5 minutes. Enter alone, or anything else, is a no. [y/N]
+```
+
+After a yes it prints the phone's number on the list of paired devices, and how to revoke it. Every
+other end pairs nobody and says why, with exit code 1:
+
+| What ended it | What to do |
+| --- | --- |
+| You said no | the code is used up: run the command again for a new one |
+| No phone used the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
+| This Mac slept, or the command was paused, for about half a minute or longer | run it again: the code pairs nobody any more |
+| Another pairing was started, in another terminal for example | go on there: only the newest code counts |
+| Ctrl-C, or closing the terminal | nothing: the code pairs nobody any more |
+
+A phone that is paired already only takes over the relays the code names. Nothing is asked then, and
+the command goes on waiting: press Ctrl-C.
+
+**A phone you lost,** or one you no longer use: `swarmed device revoke ID`, or **Revoke** in
+Settings → Remote access. Once a phone app is paired, `swarmed device list` ends each line with what
+the device is, `browser` or `phone app`.
+
+What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
 ### The host key
 
 Phones know a Mac by a key of its own, not by an address. It is in `phone-host.key` in the
 [data directory](#where-things-are), readable by you alone, and the same for the app and
-`swarmed serve`. Swarmed makes it when it first pairs a phone, and takes from others the right to
-read it if they have it, as after you put it back from a backup.
+`swarmed serve`. Swarmed makes it with the first pairing code for a phone, and takes from others the
+right to read it if they have it, as after you put it back from a backup.
 
 - **Deleting the file** makes this a new Mac to every phone. All phone apps are off the list of
-  paired devices at once, since none can reach it any more; paired browsers stay. The next pairing
-  makes a new key. Swarmed may stay open while you delete it.
+  paired devices at once, since none can reach it any more; paired browsers stay. A pairing code
+  that waits pairs nobody any more. The next one makes a new key. Swarmed may stay open while you
+  delete it.
 - **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
   may be gone for a moment only, so a phone that is connected is just asked to try again. To have
   your phones delete what they hold, revoke them while they are connected, and delete the key after
   that. A phone that is away hears that it was revoked only when it next reaches this Mac, which it
-  can do only while another phone is paired. [Revoking](../SECURITY.md#the-phone-app-not-released)
-  says more.
-- **Put back before you pair a phone again,** the file brings its phones back: they are on the list
-  again and get in.
+  can do only while another phone is paired or being paired.
+  [Revoking](../SECURITY.md#the-phone-app-not-released) says more.
+- **Put back before you make another pairing code,** the file brings its phones back: they are on
+  the list again and get in.
 - **A file that is damaged or cannot be read** lets no phone in and is never replaced by itself,
   since that would unpair every phone. Put it back from a backup, or delete it.
 - **Moving the data directory to another machine** takes the key along, and so the pairings.

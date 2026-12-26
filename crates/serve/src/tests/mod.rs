@@ -14,6 +14,7 @@ mod phone_beside;
 mod phone_direct;
 mod phone_met;
 mod phone_off;
+mod phone_pairing;
 mod phone_quiet;
 mod phone_relays;
 mod phone_strangers;

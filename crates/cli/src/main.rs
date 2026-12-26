@@ -16,6 +16,7 @@ mod link;
 mod merge;
 mod notify;
 mod pairing;
+mod phone_pairing;
 mod pr;
 mod prompt;
 mod publish;
@@ -30,6 +31,8 @@ mod side;
 mod sites;
 mod snooze;
 mod terminal;
+#[cfg(test)]
+mod testing;
 mod times;
 mod watch;
 
@@ -823,6 +826,8 @@ async fn main() -> Result<ExitCode> {
         // Apart from the rest: `action run` waits for what it started to end.
         Command::Action(command) => action::run(&core, command).await,
         Command::Session(command) => sessions(&core, command).await,
+        // Pairing the phone app waits for the phone and for an answer.
+        Command::Device(command) => pairing::run(&core, &command).await,
         // Apart from the rest too: it keeps the core for the followers it spawns, and leaves
         // as the app does.
         Command::Serve => serve::run(Arc::clone(&core)).await,
@@ -857,8 +862,13 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Pr(command) => pr::run(core, command).await,
         // Answered in `main`: the tool server before anything was opened, an action apart,
         // since `action run` waits for what it started to end, a session with the tools for
-        // reaching other sessions, and serving, which leaves as the app does.
-        Command::ToolServer | Command::Action(_) | Command::Session(_) | Command::Serve => Ok(()),
+        // reaching other sessions, a device, since pairing one may wait, and serving, which leaves
+        // as the app does.
+        Command::ToolServer
+        | Command::Action(_)
+        | Command::Session(_)
+        | Command::Device(_)
+        | Command::Serve => Ok(()),
         Command::Agent(command) => agent(core, command).await,
         Command::Account(command) => account::run(core, command),
         Command::Mcp(args) => mcp_command(core, args).await,
@@ -898,7 +908,6 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Search { query } => search(core, &query),
         Command::Find { words } => find(core, &words.join(" ")),
         Command::Link(args) => link::run(core, args),
-        Command::Device(command) => pairing::run(core, &command),
         Command::Events => events::run(core).await,
         Command::Inbox => inbox::run(core),
         Command::Notify(args) => notify::run(core, args),
@@ -2182,7 +2191,7 @@ mod tests {
         };
         assert!(matches!(
             device(&["device", "pair"]),
-            Some(DeviceCommand::Pair)
+            Some(DeviceCommand::Pair { app: false })
         ));
         assert!(matches!(
             device(&["device", "list"]),

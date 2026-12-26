@@ -14,9 +14,9 @@ use swarmed_protocol::{ALPN, CloseCode};
 use tokio::time::{sleep, timeout};
 
 use super::phone_world::{
-    Heard, PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, core_on, limited,
-    no_checks, opened, phone, raw, reached_soon, relay, run, through, until, until_told, welcomed,
-    world,
+    Heard, PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, core_on,
+    ending_of, limited, no_checks, opened, phone, raw, reached_soon, relay, run, through, until,
+    until_told, welcomed, world,
 };
 use crate::phone::{Limits, proven};
 
@@ -70,10 +70,9 @@ async fn counted(key: SecretKey, relay: &Relay) -> (Endpoint, Heard) {
     (opened(caller).await, heard)
 }
 
-/// A paired phone is reached directly at such an address, so the count sees a packet when there is
-/// one.
+/// The paired phone shows that the count works.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_stranger_never_becomes_a_connection_and_no_packet_goes_to_its_address() {
+async fn a_stranger_is_refused_before_there_is_a_connection() {
     let key = PhoneKey::generate();
     let (host, relay, _) = paired(&key).await;
     let _up = host.up(limited(&relay.map, no_checks())).await;
@@ -131,7 +130,8 @@ async fn who_proves_another_key_than_the_relay_named_is_closed_without_a_word() 
     let (met, connection) = tokio::join!(taken(&host, other), call());
     assert!(met.is_none(), "it was taken for the other");
     let connection = connection.expect("the host proves itself first");
-    assert_eq!(closed_with(&connection).await, CloseCode::NotUnderstood);
+    let ending = ending_of(&connection);
+    assert_eq!(closed_with(ending).await, CloseCode::NotUnderstood);
     assert!(connection.accept_bi().await.is_err(), "a word came");
 }
 
@@ -239,12 +239,13 @@ async fn a_revoked_phone_may_open_no_stream_and_is_closed_when_it_does_not_go() 
     let (host, relay, _) = paired(&PhoneKey::generate()).await;
     let _up = host.up(limited(&relay.map, no_checks())).await;
     let (_caller, connection) = connected(&host, &relay, secret(&host.revoked())).await;
+    let ending = ending_of(&connection);
     let since = Instant::now();
     let streams = async { tokio::join!(connection.open_bi(), connection.open_uni()) };
     let (both_ways, one_way) = timeout(PATIENCE, streams).await.expect("ends");
     assert!(both_ways.is_err() && one_way.is_err(), "a stream opened");
     assert_eq!(connection.max_datagram_size(), None);
-    assert_eq!(closed_with(&connection).await, CloseCode::NotPaired);
+    assert_eq!(closed_with(ending).await, CloseCode::NotPaired);
     assert!(since.elapsed() < Duration::from_secs(3), "{since:?}");
 }
 
@@ -258,7 +259,8 @@ async fn a_paired_phone_that_never_answers_is_closed_after_its_time() {
     };
     let _up = host.up(limited(&relay.map, limits)).await;
     let (_caller, connection) = connected(&host, &relay, secret(&key)).await;
-    assert_eq!(closed_with(&connection).await, CloseCode::NotUnderstood);
+    let ending = ending_of(&connection);
+    assert_eq!(closed_with(ending).await, CloseCode::NotUnderstood);
 }
 
 /// Early data can be recorded and sent again by anyone, and comes before the caller has proven
@@ -274,7 +276,7 @@ async fn a_caller_with_early_data_is_nobody_until_its_handshake_is_through() {
 
     // Once here while it was revoked, which leaves it what early data needs.
     let first = caller.connect(at.clone(), ALPN).await.expect("connects");
-    assert_eq!(closed_with(&first).await, CloseCode::NotPaired);
+    assert_eq!(closed_with(ending_of(&first)).await, CloseCode::NotPaired);
     let id = host.pair(&key);
 
     valve.turn(false);

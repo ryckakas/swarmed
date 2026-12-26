@@ -42,6 +42,18 @@ impl Host {
         Ok(Self { id, relays })
     }
 
+    /// The host's ID, for the app to keep and to know the host by. It is shown and logged nowhere.
+    #[must_use]
+    pub fn id(&self) -> [u8; 32] {
+        *self.id.as_bytes()
+    }
+
+    /// The addresses of the relays, for the app to keep.
+    #[must_use]
+    pub fn relay_addresses(&self) -> Vec<String> {
+        self.relays.iter().map(ToString::to_string).collect()
+    }
+
     pub(crate) fn relays(&self) -> &[RelayUrl] {
         &self.relays
     }
