@@ -132,8 +132,13 @@ function LotOf({ lot, onGoTo, onCleared }: LotProps) {
                     onCleared();
                 }}
             >
-                {on === "task" ? `Clear all ${count}` : `Clear ${count} ${where}`}
+                {on === "task" ? clearSaid(count) : `Clear ${count} ${where}`}
             </button>
         </section>
     );
+}
+
+/** What drops all of a task's comments, of which there may be one. */
+function clearSaid(count: number): string {
+    return count === 1 ? "Clear it" : `Clear all ${count}`;
 }

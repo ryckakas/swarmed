@@ -399,6 +399,11 @@ describe("the sheet of all comments", () => {
         expect(html).not.toContain("NAME=");
     });
 
+    it("does not say all of a single one", () => {
+        initial.reviews = { [FIX.task]: [onLogin] };
+        expect(buttons(sheetOf(FIX.session))).toContain("Clear it");
+    });
+
     it("puts a group's under what they are sent with, each lot dropped by itself", () => {
         initial.projects = grouped();
         const { group, second } = groupIds();
