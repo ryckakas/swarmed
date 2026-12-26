@@ -4,6 +4,7 @@ import { ordered, type ReviewComment } from "../review";
 import { useStore } from "../store";
 import { type Source, useTurns } from "../useChanges";
 import { commentsSaid, countOf, type Lot, openedFrom, showingComment } from "./lots";
+import { pickedKey } from "./picked";
 import { Sheet } from "./Sheet";
 import { useLots } from "./useLots";
 
@@ -29,9 +30,11 @@ export function CommentsSheet({ sessionId, source, onClose }: Props) {
     const goTo = (lot: Lot, from: Source, comment: ReviewComment) => {
         const { showOnPhone, showTurn } = useStore.getState();
         onClose();
-        // So that Back from the file leads to the list it is in.
-        if (lot.on !== "task") {
-            showTurn(sessionId, from.kind === "turn" ? from.message : null);
+        // So that Back from the file leads to the list it is in, where that is known.
+        if (lot.on === "repository") {
+            showTurn(sessionId, null);
+        } else if (lot.on === "turns" && from.kind === "turn") {
+            showTurn(sessionId, from.message);
         }
         showOnPhone(sessionId, showingComment(lot, from, comment));
     };
@@ -64,15 +67,19 @@ export function CommentsSheet({ sessionId, source, onClose }: Props) {
 
 /**
  * The latest turn of session `sessionId`, read only where a comment on a turn could not be gone to
- * without it; `null` until then. One that cannot be read has the file say so, over the comment.
+ * without it; `null` until then. Where no turn is known, as none is kept or they cannot be read, it
+ * is the whole of the lot: that has no diff to show, which the file says over the comment. The
+ * first turn in its place would show what the comment was not made on.
  */
 function useLatestTurn(sessionId: number, lots: Lot[], source: Source | null): Source | null {
-    const wanted = source?.kind !== "turn" && lots.some(({ on }) => on === "turns");
+    const onTurns = lots.find(({ on }) => on === "turns");
+    const wanted = source?.kind !== "turn" && onTurns !== undefined;
     const turns = useTurns(wanted ? sessionId : null, 0);
     if (!wanted || turns === null) {
         return null;
     }
-    return { kind: "turn", session: sessionId, message: turns.at(-1)?.message ?? 0 };
+    const latest = turns.at(-1);
+    return latest ? { kind: "turn", session: sessionId, message: latest.message } : onTurns.whole;
 }
 
 interface LotProps {
@@ -105,7 +112,7 @@ function LotOf({ lot, onGoTo, onCleared }: LotProps) {
             {maybeSent && <p className="phone-lot-maybe">{MAYBE_SENT_HINT}</p>}
             <ul>
                 {ordered(comments).map((comment) => (
-                    <li key={`${comment.path}:${comment.side}:${comment.line}:${comment.code}`}>
+                    <li key={pickedKey(comment.path, comment)}>
                         <button
                             type="button"
                             className="phone-sheet-row phone-lot-row"

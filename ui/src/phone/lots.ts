@@ -91,8 +91,8 @@ export function unsentSaid(lots: Lot[], taskId: number): string | null {
 /**
  * Whose changes a file commented on opens from, where `shown` are on screen: those, unless its lot
  * is of others. For a comment on a turn of a group's session that is the turn shown, or else the
- * `latest`: which turn it was made on is kept nowhere, and where its line is not in there, what was
- * said of it still is.
+ * `latest`, or what stands for it where no turn is known: which one it was made on is kept nowhere,
+ * and where its line is not in there, what was said of it still is.
  */
 export function openedFrom(lot: Lot, shown: Source | null, latest: Source | null): Source | null {
     switch (lot.on) {
