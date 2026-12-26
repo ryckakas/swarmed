@@ -63,6 +63,9 @@
 //! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
 //!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both, and
 //!   makes what they share once for both (`desk.rs`).
+//! - **A Mac is kept awake for the phone app from here** (#862), since this looks at the settings,
+//!   the house and the paired devices anyway: a third loop, with the same looks. What it does, and
+//!   whether, is the core's to say (`Core::keep_awake_look`).
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
@@ -153,21 +156,41 @@ enum Serving {
 ///
 /// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
 /// settings, the house and the Tailscale address change. Beside the server for browsers it keeps
-/// the way in for the phone app, while the user has that on too (`phone/`).
+/// the way in for the phone app, while the user has that on too (`phone/`), and the Mac awake for it
+/// where they asked for that.
 pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }
 
-/// The two ways in, side by side: neither waits for the other or ends it. What they share is made
-/// here, once, and what it remembers is looked after for as long.
+/// The two ways in and what keeps the Mac awake, side by side: none waits for another or ends it.
+/// What the ways in share is made here, once, and what it remembers is looked after for as long.
 async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
     let desk = Arc::new(Desk::new(core, assets));
     let phones = phone::follow(Arc::clone(&desk), ways);
     tokio::join!(
         follow_browsers(Arc::clone(&desk)),
         phones,
-        desk::forget(&desk)
+        desk::forget(&desk),
+        keep_awake(desk.core())
     );
+}
+
+/// Has the core look, as often as the ways in are looked at, at whether the Mac is to be kept
+/// awake.
+async fn keep_awake(core: &Weak<Core>) {
+    let Some(mut heard) = core.upgrade().map(|core| core.subscribe()) else {
+        return;
+    };
+    let mut looks = tokio::time::interval(LOOK_EVERY);
+    looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    while next_look(&mut looks, &mut heard, may_change_serving).await {
+        let Some(core) = core.upgrade() else {
+            break;
+        };
+        // One that failed is made up for by the next.
+        let looked = tokio::task::spawn_blocking(move || core.keep_awake_look());
+        looked.await.ok();
+    }
 }
 
 /// The server for browsers, while it is wanted.
