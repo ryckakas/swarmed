@@ -144,7 +144,7 @@ describe("a file open over the conversation", () => {
         ]);
         expect(html).toContain(">login()</p>");
         expect(html).toContain(">No newline at end of file</p>");
-        expect(html).toContain("Tap a line to comment on it.");
+        expect(html).toContain("Tap a line in a file to comment on it.");
     });
 
     it("has the way back close it alone", () => {
@@ -190,7 +190,7 @@ describe("a line picked", () => {
         expect(lines(html).map(({ picked }) => picked)).toEqual([false, false, true]);
         expect(html).toContain("<strong>Line 2, added</strong> <code>const b = 3;</code>");
         expect(html).not.toMatch(/autofocus/i);
-        expect(html).not.toContain("Tap a line to comment on it.");
+        expect(html).not.toContain("Tap a line in a file to comment on it.");
     });
 
     it("gives way to the line beside it until there are words, which never change their line", () => {
