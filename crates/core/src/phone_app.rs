@@ -63,7 +63,9 @@
 //!   either, so that a clock that was set back leaves nobody connected for hours.
 //! - **Only a beginning, a change of the way and an end are told**
 //!   ([`DEVICES_CHANGED`](crate::DEVICES_CHANGED)). The host looks up every phone that is in when
-//!   that is told, and front ends read the list again, which nobody needs once a minute.
+//!   that is told, and front ends read the list again, which nobody needs once a minute. A phone on a
+//!   network that drops all the time has it told all the time, since only a change of the way is held
+//!   for a moment first. That is known, and let be: all it costs is a few short reads of the store.
 //! - **Being connected is being seen,** so a note also says when the phone was last seen, and
 //!   [`Core::phone_app`] leaves that alone meanwhile: one write a minute for a phone, not two.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
