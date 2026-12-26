@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 
 use swarmed_core::PhoneConnection;
-use swarmed_phone::PhoneKey;
+use swarmed_phone::{PhoneKey, Request};
 
 use super::client::Asked;
 use super::phone_world::{
@@ -85,6 +85,8 @@ async fn phones_get_in_while_the_server_for_browsers_cannot_listen() {
     host.connected().await;
     let app = phone(&key);
     let link = app.reach(&host.host(&[&relay.url])).await.expect("gets in");
+    let answer = link.ask(&Request::call("overview", "{}")).await;
+    assert_eq!(answer.expect("an answer").status, 200);
 
     // And stay in while the server begins to listen.
     drop(taken);

@@ -443,7 +443,7 @@ impl Server {
         if asked.method != Method::GET {
             return only_allowed(&Method::GET);
         }
-        let Some(file) = self.desk.file(asked.uri.path()) else {
+        let Some(file) = self.desk.files().file(asked.uri.path()) else {
             return refusal(StatusCode::NOT_FOUND, "Nothing is here.");
         };
         // The guard let the request through: its `Host` is one of the server's own names.
@@ -461,7 +461,7 @@ impl Server {
         if file.mime.starts_with("text/html") {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         }
-        let pack = |bytes| self.desk.packed(&file.path, bytes);
+        let pack = |bytes| self.desk.files().packed(&file.path, bytes);
         compressed(response, &asked.headers, pack).await
     }
 
@@ -704,7 +704,7 @@ async fn read(unread: &mut Unread, limit: usize) -> Result<Bytes, TooLarge> {
 }
 
 /// `413`: the body is more than `limit` bytes.
-fn too_large(limit: usize) -> Refusal {
+pub(crate) fn too_large(limit: usize) -> Refusal {
     let size = if limit >= 1024 * 1024 {
         format!("{} MB", limit / (1024 * 1024))
     } else {

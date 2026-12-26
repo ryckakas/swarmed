@@ -16,10 +16,6 @@ pub(crate) enum Caller {
         shell: bool,
     },
     /// A phone app, over iroh.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a phone's requests are not taken yet (#859)")
-    )]
     Phone {
         /// Its id in the list of paired devices.
         device: i64,

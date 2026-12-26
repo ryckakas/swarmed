@@ -75,7 +75,7 @@ pub(crate) const PING_EVERY: Duration = Duration::from_secs(15);
 
 /// How many lines wait for a slow browser before the stream waits for it, and the core's
 /// events for the stream: then they lag, and the browser is told so.
-const LINES_KEPT: usize = 64;
+pub(crate) const LINES_KEPT: usize = 64;
 
 /// One line a task's hook printed, with the task it belongs to, as the app's `HookOutput`.
 #[derive(Debug, Clone, Serialize)]
@@ -171,7 +171,7 @@ pub(crate) fn sent(line: &Line, lines: &mut Sender<Bytes>) -> bool {
 }
 
 /// `line` as it is sent: its JSON and a line feed.
-fn encoded(line: &Line) -> Bytes {
+pub(crate) fn encoded(line: &Line) -> Bytes {
     // A line of strings and numbers is always written; were it not, an empty line is sent.
     let mut bytes = serde_json::to_vec(line).unwrap_or_default();
     bytes.push(b'\n');

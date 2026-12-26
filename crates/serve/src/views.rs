@@ -139,8 +139,39 @@ impl Documents {
         found.map(|(device, document)| Found { device, document })
     }
 
+    /// The same documents, for `device` to read those that were handed to it.
+    pub(crate) const fn of(&self, device: i64, core: Arc<Core>) -> Own<'_> {
+        Own {
+            documents: self,
+            device,
+            core,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Shown> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The documents that were handed to one device, to be read and for nothing else.
+///
+/// The phone app's door to them is given this in place of a core (`phone/requests/view.rs`), so no
+/// path at it can lead to a command.
+pub(crate) struct Own<'a> {
+    documents: &'a Documents,
+    device: i64,
+    core: Arc<Core>,
+}
+
+impl Own<'_> {
+    /// The document handed to the device under `id`, and the policy it is shown under in a frame
+    /// of the page at `ancestor`. None for one that was handed to another device, as for one that
+    /// is gone.
+    pub(crate) async fn read(self, id: &str, ancestor: &str) -> Option<(String, String)> {
+        let found = self.documents.found(id)?;
+        let device = self.device;
+        let own = move |owner: &PairedDevice| owner.id == device;
+        found.read(self.core, own, ancestor).await
     }
 }
 

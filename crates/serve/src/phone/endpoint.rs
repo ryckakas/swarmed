@@ -18,7 +18,8 @@
 //!
 //! A caller has proven nothing until its handshake is through, so a connection starts with what
 //! anybody may have: no stream and no datagram of its own, and a window that holds the answer to a
-//! welcome twice.
+//! welcome twice. Only a phone that is in gets more (`requests/`). How much may be on its way to
+//! the other side is the same for all, since iroh takes that here and nowhere later.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -30,6 +31,7 @@ use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::ALPN;
 
 use super::Wanted;
+use super::requests::RequestLimits;
 
 /// A build in which either of the two could still log does not compile. A dependency that brings a
 /// logger then has nothing of iroh's to print.
@@ -59,6 +61,8 @@ pub(crate) struct Ways {
     /// The proxy HTTP goes through, in place of none.
     pub(crate) proxy: Option<RelayUrl>,
     pub(crate) limits: Limits,
+    /// What a phone may ask for once it is in.
+    pub(crate) requests: RequestLimits,
 }
 
 /// Nameservers for a test.
@@ -98,6 +102,12 @@ pub(crate) struct Limits {
     pub(crate) check_every: Duration,
     /// How long the endpoint may take to tell everyone that it closes.
     pub(crate) closing: Duration,
+    /// How long another way of a phone, directly or through a relay, has to hold before it is
+    /// noted.
+    pub(crate) way_holds: Duration,
+    /// How often it is noted again that a phone is connected. A note counts for
+    /// `swarmed_core::CONNECTED_FOR`.
+    pub(crate) noted_every: Duration,
 }
 
 impl Default for Limits {
@@ -114,6 +124,8 @@ impl Default for Limits {
             in_all: 32,
             check_every: crate::events::PING_EVERY,
             closing: Duration::from_secs(3),
+            way_holds: Duration::from_secs(2),
+            noted_every: Duration::from_mins(1),
         }
     }
 }
@@ -130,7 +142,7 @@ pub(crate) async fn open(wanted: &Wanted, ways: &Ways) -> Result<Endpoint, Strin
         .secret_key(SecretKey::from_bytes(wanted.key.bytes()))
         .alpns(vec![ALPN.to_vec()])
         .relay_mode(RelayMode::Custom(relays))
-        .transport_config(for_anybody())
+        .transport_config(for_anybody(&ways.requests))
         .dns_resolver(names(ways.nameservers.as_ref()))
         .portmapper_config(PortmapperConfig::Disabled)
         .net_report_config(report);
@@ -151,15 +163,15 @@ fn relay_map(addresses: &[String]) -> Result<RelayMap, String> {
     relays.collect()
 }
 
-/// What a connection may do before the host knows whose it is.
-// #859: a phone that got in needs streams and a wider window, which `Connection` can still be
-// given then (`set_max_concurrent_bi_streams`, `set_receive_window`).
-fn for_anybody() -> QuicTransportConfig {
+/// What a connection may do before the host knows whose it is, and how much may be on its way to
+/// the other side at any time.
+fn for_anybody(later: &RequestLimits) -> QuicTransportConfig {
     QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(0))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .datagram_receive_buffer_size(None)
         .receive_window(VarInt::from_u32(WINDOW))
+        .send_window(later.send_window.into())
         .build()
 }
 

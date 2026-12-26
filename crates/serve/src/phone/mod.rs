@@ -1,7 +1,7 @@
 //! The way in for the phone app (#857): one iroh endpoint, which a paired phone reaches from any
 //! network, through a relay or directly. What it is for, whether it is open and who gets in is
-//! the core's to say (`swarmed-core`'s `phone_app.rs`); this opens it, meets who calls, and keeps
-//! the phones that got in.
+//! the core's to say (`swarmed-core`'s `phone_app.rs`); this opens it, meets who calls, and
+//! answers the phones that got in.
 //!
 //! - **Beside the server for browsers, never in its way.** `follow_remote` runs both loops, with
 //!   the same looks ([`next_look`]) and each with a problem of its own: a port another program
@@ -31,9 +31,15 @@
 //!   together, each for a few seconds, no stream, no datagram and a window of
 //!   [`endpoint::WINDOW`] bytes. Paired phones have places of their own, so nobody can keep them
 //!   out.
+//! - **A phone that is in asks for what a paired browser may ask for too** (`requests/`), and is
+//!   answered from the same desk (`desk.rs`): the UI's files, agents' documents, commands and
+//!   events. Nothing of terminals or of the tasks' browsers and emulators is among it, whatever
+//!   `remote_shell` says. Each request has a stream of its own, and who asks is looked up for each.
 //! - **A revoked phone is cut off** (`phones.rs`, `serving.rs`): every phone that is in is looked
 //!   up again as soon as the paired devices change here, and at every check for a revoke by
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
+//! - **How a phone is connected** (`way.rs`), directly or through a relay, is noted for the list of
+//!   devices.
 //! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:
 //!   what iroh says of a failure can hold addresses. It also goes to the pairing that is open, by
 //!   `Core::phone_pairing_stands`: the command that shows its code is another process, and waits
@@ -48,8 +54,10 @@ mod pairing;
 mod phones;
 mod places;
 mod relay;
+mod requests;
 mod serving;
 mod talk;
+mod way;
 
 use std::sync::Arc;
 
@@ -62,6 +70,8 @@ pub(crate) use self::endpoint::Ways;
 pub(crate) use self::endpoint::{Limits, Nameservers, open};
 #[cfg(test)]
 pub(crate) use self::meeting::proven;
+#[cfg(test)]
+pub(crate) use self::requests::RequestLimits;
 use self::serving::Serving;
 use crate::desk::Desk;
 use crate::{LOOK_EVERY, may_change_serving, next_look};

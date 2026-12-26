@@ -70,6 +70,7 @@ mod caller;
 mod compress;
 mod desk;
 mod events;
+mod files;
 mod guard;
 mod kept;
 mod ordered;

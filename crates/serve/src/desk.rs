@@ -10,23 +10,21 @@
 //!   between a browser and a phone too. It starts with the first server that listens, not before:
 //!   while nobody is let in, nothing runs.
 //! - **A hook's lines go to every event stream,** whichever way in it is of (`events.rs`).
-//! - **The UI's files and their fingerprint** ([`Assets::fingerprint`]), which is read once: the
-//!   files are part of the program, so they stay the same for as long as it runs. Their compressed
-//!   copies are made once for both (`compress.rs`).
+//! - **The UI's files** (`files.rs`), with their fingerprint and their compressed copies, which are
+//!   made once for both.
 //! - **Agents' documents** that were handed out for a frame (`views.rs`).
 //! - **What each device pressed** (`presses.rs`), so that nothing pressed is done twice.
 
 use std::sync::{Arc, OnceLock, Weak};
 
-use bytes::Bytes;
 use serde_json::{Value, json};
 use swarmed_core::Core;
 use tokio::sync::broadcast;
 
 use crate::Assets;
 use crate::caller::Caller;
-use crate::compress::Copies;
 use crate::events::HookLine;
+use crate::files::Files;
 use crate::ordered::Ordered;
 use crate::presses::{self, Presses};
 use crate::server::{Hooks, MAX_BODY_BYTES};
@@ -39,23 +37,11 @@ const HOOK_LINES_KEPT: usize = 256;
 /// What both ways in share.
 pub(crate) struct Desk {
     core: Weak<Core>,
-    assets: Arc<dyn Assets>,
-    /// The fingerprint of `assets`.
-    ui: Option<String>,
-    /// The files of `assets` compressed, each once.
-    copies: Copies,
+    files: Files,
     documents: Documents,
     ordered: OnceLock<Ordered>,
     hooks: Hooks,
     presses: Arc<Presses>,
-}
-
-/// One of the UI's files, as it was just read.
-pub(crate) struct UiFile {
-    /// Its path among the files, without a leading slash.
-    pub(crate) path: String,
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) mime: String,
 }
 
 impl Desk {
@@ -71,9 +57,7 @@ impl Desk {
     ) -> Self {
         Self {
             core,
-            ui: assets.fingerprint(),
-            assets,
-            copies: Copies::default(),
+            files: Files::new(assets),
             documents: Documents::default(),
             ordered: OnceLock::new(),
             hooks: broadcast::channel(HOOK_LINES_KEPT).0,
@@ -85,9 +69,9 @@ impl Desk {
         &self.core
     }
 
-    /// The fingerprint of the UI's files, or none when they came without one.
-    pub(crate) fn ui(&self) -> Option<&str> {
-        self.ui.as_deref()
+    /// The files of the UI.
+    pub(crate) const fn files(&self) -> &Files {
+        &self.files
     }
 
     /// The documents handed out for a frame.
@@ -103,24 +87,6 @@ impl Desk {
     /// Hears every line a task's hook prints from now on.
     pub(crate) fn hook_lines(&self) -> broadcast::Receiver<HookLine> {
         self.hooks.subscribe()
-    }
-
-    /// The UI's file at `path`, as a page asks for it: with a leading slash, which alone is the
-    /// root page. None for a path that has no file, or that no file could have.
-    pub(crate) fn file(&self, path: &str) -> Option<UiFile> {
-        let path = path.trim_start_matches('/');
-        let path = if path.is_empty() { "index.html" } else { path };
-        let (bytes, mime) = asset_path(path).then(|| self.assets.get(path)).flatten()?;
-        Some(UiFile {
-            path: path.to_owned(),
-            bytes,
-            mime,
-        })
-    }
-
-    /// `bytes`, the UI's file at `path` as it was just read, in gzip; none if that failed.
-    pub(crate) async fn packed(&self, path: &str, bytes: Bytes) -> Option<Bytes> {
-        self.copies.gzipped(path, bytes).await
     }
 
     /// What `GET /api` says to `caller`: the version, each command served to it with whether it
@@ -139,7 +105,7 @@ impl Desk {
             "version": env!("CARGO_PKG_VERSION"),
             "commands": commands,
             "max_body_bytes": MAX_BODY_BYTES,
-            "ui": self.ui(),
+            "ui": self.files.fingerprint(),
             "run": self.presses.run(),
         })
     }
@@ -219,42 +185,4 @@ pub(crate) fn arguments(body: &[u8]) -> Result<Value, Refusal> {
         status: hyper::StatusCode::BAD_REQUEST,
         message: format!("The arguments are not JSON: {error}"),
     })
-}
-
-/// Whether `path` can name one of the UI's files: only letters, digits, `.`, `_` and `-`
-/// between single slashes, and no `.` or `..` alone. The app's assets are read from the disk in a
-/// development build.
-fn asset_path(path: &str) -> bool {
-    path.split('/').all(|part| {
-        !part.is_empty()
-            && part != "."
-            && part != ".."
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_path_of_the_ui_never_leaves_its_folder() {
-        for allowed in ["index.html", "assets/index-Bc1_x.js", "fonts/a.woff2"] {
-            assert!(asset_path(allowed), "{allowed}");
-        }
-        for refused in [
-            "../secret",
-            "assets/../../x",
-            "./index.html",
-            "a//b",
-            "a/",
-            "%2e%2e/x",
-            "a\\b",
-            "a b",
-        ] {
-            assert!(!asset_path(refused), "{refused}");
-        }
-    }
 }

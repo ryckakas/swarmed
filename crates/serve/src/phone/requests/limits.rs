@@ -1,0 +1,82 @@
+//! How much a phone that is in may ask for at once, and how long all of it may take.
+//!
+//! It is paired, so it may do what a paired browser may. The limits are for one that fell silent
+//! halfway, for one whose app went wrong, and for one that somebody else holds now: none of them
+//! can have this Mac keep more than this, or keep it longer.
+
+use std::time::Duration;
+
+use crate::events::LINES_KEPT;
+
+/// One stream of events, and the one that takes its place.
+const EVENT_STREAMS: usize = 2;
+
+const MB: usize = 1024 * 1024;
+
+/// What one request, one phone and all phones together may take.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RequestLimits {
+    /// Requests of one connection at once, streams of events aside. One more waits, before anything
+    /// of it is read.
+    pub(crate) of_connection: usize,
+    /// The same of one phone, over all its connections and what still runs from ended ones.
+    pub(crate) of_phone: usize,
+    /// The same of all phones together.
+    pub(crate) in_all: usize,
+    /// How many bytes a connection may have on their way to the host at once, read or not.
+    pub(crate) window: u32,
+    /// How many bytes to a phone may be on their way at once, over all streams of a connection.
+    pub(crate) send_window: u32,
+    /// How long a request's head has to come whole.
+    pub(crate) head: Duration,
+    /// How long a body may bring nothing.
+    pub(crate) body_silence: Duration,
+    /// How long a body has to come whole.
+    pub(crate) body: Duration,
+    /// Bytes of bodies that are held at once for one phone, by the lengths their heads name, until
+    /// what was asked for is done.
+    pub(crate) bodies_of_phone: usize,
+    /// The same for all phones together.
+    pub(crate) bodies_in_all: usize,
+    /// How long a body waits for room.
+    pub(crate) room: Duration,
+    /// How long nothing of an answer may be taken.
+    pub(crate) answer_silence: Duration,
+    /// How long an answer may take in all: the host holds it meanwhile, however steadily a little
+    /// of it is taken.
+    pub(crate) answer: Duration,
+    /// Lines of events that wait for a slow phone, before the core's events wait for the stream.
+    /// Then they lag, and the phone is told so.
+    pub(crate) lines: usize,
+    /// How long nothing of the events may be taken: three pings.
+    pub(crate) events_silence: Duration,
+}
+
+impl Default for RequestLimits {
+    fn default() -> Self {
+        Self {
+            of_connection: 16,
+            of_phone: 16,
+            in_all: 48,
+            window: 1024 * 1024,
+            send_window: 1024 * 1024,
+            head: Duration::from_secs(10),
+            body_silence: Duration::from_secs(10),
+            body: Duration::from_mins(2),
+            bodies_of_phone: 16 * MB,
+            bodies_in_all: 32 * MB,
+            room: Duration::from_secs(10),
+            answer_silence: Duration::from_secs(30),
+            answer: Duration::from_mins(10),
+            lines: LINES_KEPT,
+            events_silence: Duration::from_secs(45),
+        }
+    }
+}
+
+impl RequestLimits {
+    /// How many streams a connection may have open.
+    pub(super) fn streams(&self) -> u32 {
+        u32::try_from(self.of_connection + EVENT_STREAMS).unwrap_or(u32::MAX)
+    }
+}

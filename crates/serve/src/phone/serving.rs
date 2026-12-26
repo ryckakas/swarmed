@@ -19,6 +19,8 @@
 //!   the next one.
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
+//!   Then every connection is closed before what is at work on it is ended, so that no phone takes
+//!   a request that is given up for one that failed.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
@@ -39,6 +41,8 @@ use super::meeting::Call;
 use super::pairing::Waiting;
 use super::phones::{Phone, Phones, close};
 use super::places::Places;
+use super::requests::{RequestLimits, Room};
+use super::way::Noted;
 use super::{Wanted, Ways, endpoint, meeting, relay};
 use crate::desk::Desk;
 use crate::events::devices_changed;
@@ -48,13 +52,19 @@ pub(super) struct Host {
     /// Told when something came in that asks for a check before the next one is due.
     pub(super) check_wanted: Arc<Notify>,
     pub(super) core: Weak<Core>,
+    /// What a phone that is in is served from, as browsers are.
+    pub(super) desk: Arc<Desk>,
     /// The key callers know it by, and phones have to be paired under.
     pub(super) key: PhoneHostKey,
     pub(super) welcome: Welcome,
     pub(super) places: Places,
     pub(super) phones: Phones,
     pub(super) waiting: Waiting,
+    /// What phones may ask for at once.
+    pub(super) room: Room,
+    pub(super) noted: Noted,
     pub(super) limits: Limits,
+    pub(super) requests: RequestLimits,
 }
 
 /// The open endpoint, as the loop in `mod.rs` holds it.
@@ -68,7 +78,11 @@ pub(super) struct Serving {
 
 impl Serving {
     /// Opens the endpoint, or says why it cannot, in words for the user.
-    pub(super) async fn start(wanted: Wanted, desk: &Desk, ways: &Ways) -> Result<Self, String> {
+    pub(super) async fn start(
+        wanted: Wanted,
+        desk: &Arc<Desk>,
+        ways: &Ways,
+    ) -> Result<Self, String> {
         let core = desk.core();
         let there = core.upgrade().ok_or("Swarmed is quitting")?;
         let events = there.subscribe();
@@ -78,11 +92,18 @@ impl Serving {
         let host = Arc::new(Host {
             check_wanted: Arc::new(Notify::new()),
             core: Weak::clone(core),
+            desk: Arc::clone(desk),
             key: wanted.key.clone(),
-            welcome: Welcome::new(env!("CARGO_PKG_VERSION"), desk.ui().map(str::to_owned)),
+            welcome: Welcome::new(
+                env!("CARGO_PKG_VERSION"),
+                desk.files().fingerprint().map(str::to_owned),
+            ),
             places: Places::new(&ways.limits, &keys),
             phones: Phones::new(&ways.limits),
             waiting: Waiting::default(),
+            room: Room::new(&ways.requests),
+            requests: ways.requests,
+            noted: Noted::default(),
             limits: ways.limits,
         });
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
@@ -214,6 +235,9 @@ impl Open {
         self.host.phones.end_all(CloseCode::Going);
         self.host.waiting.end(CloseCode::Going);
         self.at_work.shutdown().await;
+        // One that came in meanwhile.
+        self.host.phones.end_all(CloseCode::Going);
+        self.host.notes_the_end().await;
         let _told = timeout(self.host.limits.closing, self.endpoint.close()).await;
     }
 }

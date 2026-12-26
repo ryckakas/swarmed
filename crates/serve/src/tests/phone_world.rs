@@ -34,7 +34,7 @@ use tokio::time::timeout;
 
 use super::{Files, paths_in};
 use crate::desk::Desk;
-use crate::phone::{Limits, Nameservers, Ways};
+use crate::phone::{Limits, Nameservers, RequestLimits, Ways};
 use crate::{Assets, FINGERPRINT};
 
 /// Longer than anything here takes, so that a test that hangs fails.
@@ -196,8 +196,19 @@ impl World {
 
     /// Runs the loop for phones, the one `follow_remote` runs.
     pub(super) fn follow(&self, ways: Ways) -> Running {
-        let desk = Desk::new(Arc::downgrade(&self.core), Arc::new(Ui));
-        run(crate::phone::follow(Arc::new(desk), ways))
+        run(crate::phone::follow(self.desk(Ui), ways))
+    }
+
+    /// What both ways in share, with `assets` for the UI's files.
+    pub(super) fn desk(&self, assets: impl Assets + 'static) -> Arc<Desk> {
+        Arc::new(Desk::new(Arc::downgrade(&self.core), Arc::new(assets)))
+    }
+
+    /// Runs the loop for phones over `desk`, and waits until the host is connected to its relay.
+    pub(super) async fn up_with(&self, desk: &Arc<Desk>, ways: Ways) -> Running {
+        let running = run(crate::phone::follow(Arc::clone(desk), ways));
+        self.connected().await;
+        running
     }
 
     /// Waits until how the way in stands is as `wanted` says, and gives it.
@@ -307,6 +318,15 @@ pub(super) fn ways(relays: &RelayMap) -> Ways {
         }),
         proxy: None,
         limits: Limits::default(),
+        requests: RequestLimits::default(),
+    }
+}
+
+/// The same, with these limits on what a phone may ask for.
+pub(super) fn asking(relays: &RelayMap, requests: RequestLimits) -> Ways {
+    Ways {
+        requests,
+        ..ways(relays)
     }
 }
 
