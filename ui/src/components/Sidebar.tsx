@@ -80,6 +80,7 @@ import {
     FolderPlusIcon,
     GroupIcon,
     PhoneIcon,
+    PinIcon,
     PlusIcon,
     PlusMinusIcon,
     RunningDeviceIcon,
@@ -1276,19 +1277,6 @@ function PinButton({ target, pinned, name }: { target: PinTarget; pinned: boolea
                 <PinIcon />
             </ButtonIcon>
         </button>
-    );
-}
-
-/** A pin, pushed in at a slant: its head, the bar it is held by, and its point. */
-function PinIcon() {
-    return (
-        <>
-            <path
-                className="pin-head"
-                d="M9.2 2.2 13.8 6.8 11.6 7.6 8.9 10.3 8.4 13 3 7.6 5.7 7.1 8.4 4.4z"
-            />
-            <path d="M5.7 10.3 2.4 13.6" />
-        </>
     );
 }
 
