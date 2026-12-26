@@ -19,8 +19,20 @@ class UniffiLibrary : RustLibrary {
         } catch (error: LinkageError) {
             Loaded.Failed(error)
         } catch (error: StartException) {
-            Loaded.Failed(error)
+            Loaded.Failed(error.told())
         } catch (error: IllegalStateException) {
             Loaded.Failed(error)
         }
 }
+
+/**
+ * Why Rust cannot run, for the app's log. Written out case by case, so that nothing gets there
+ * unseen that is added in Rust.
+ */
+internal fun StartException.told() =
+    IllegalStateException(
+        when (this) {
+            is StartException.Refused -> "Rust did not start: $why"
+            is StartException.Broke -> "Rust broke at $place"
+        },
+    )
