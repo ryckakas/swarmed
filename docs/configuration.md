@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), by a hash of their tokens alone (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -1971,8 +1971,8 @@ longer served, and an open browser goes back to asking for a code. Its open conn
 once when you revoke it in Settings, and within 15 seconds with `swarmed device revoke`. Turning
 remote access off stops the server; paired devices stay paired, and reach it again once it is on.
 
-The devices are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are the
-codes waiting. The server logs nothing of what passes through it, and no token.
+Paired browsers are kept in `swarmed.db` by a hash of their tokens alone, never a token, and so are
+the codes waiting. The server logs nothing of what passes through it, and no token.
 [SECURITY.md](../SECURITY.md) says what is exposed and to whom.
 
 ## The phone app (not released)
@@ -1981,8 +1981,8 @@ A phone app that reaches Swarmed from any network, without Tailscale, is being b
 released and not supported, and **the app itself cannot pair yet, so there is nothing to do with it
 so far**: only a test program in Swarmed's source can. What is here already is the Mac's side: its
 way in, off and shown nowhere until it is turned on by hand, and the command that pairs a phone.
-What the way in connects to and listens on, and what others can see, is in
-[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+What the way in connects to and listens on, what others can see, and what a paired phone can do, is
+in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
@@ -2065,6 +2065,18 @@ directly" or "Connected through a relay", in place of when it was last seen.
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+### What a paired phone app can do
+
+What [a paired browser](#what-a-paired-device-can-do) can do while
+[Terminals and the task's browser](#terminals-and-the-tasks-browser) is off: read every
+conversation, send messages, start tasks and sessions, answer what agents ask and allow what they
+want to run, and change how much a session may do without asking. So whoever holds the phone
+unlocked can have an agent run commands on this Mac.
+
+**That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
+and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
+[what stays on the Mac](#what-stays-on-the-mac).
 
 ### The host key
 
@@ -2166,7 +2178,7 @@ kept, and shown by its value.
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 | `remote_access` | `false` | whether a browser you paired on another device, on your tailnet, or on this Mac, can read and answer your sessions; see [Remote access](#remote-access). `swarmed serve` turns it on as it starts, and it stays on after. Shown as Remote access. Agents cannot change it, not even as a proposal |
 | `remote_port` | `24287` | the port remote access listens on, on this Mac and on its Tailscale address; agents' views and MCP servers' apps are served at the next one, so `65535`, which has none after it, is named as a problem and not listened on. The next port must be one a browser opens too, or views and apps stay blank with no problem shown: not `80` (a browser leaves `:80` out of the address it asks for, which the server does not take as its own), nor one browsers block as unsafe, such as `6000`, `6665` to `6669`, `6697` or `10080`; so not `79`, `5999`, `6664` to `6668`, `6696` or `10079`. 0 is read as `24287` and named as a problem. Agents cannot change it |
-| `remote_shell` | `false` | whether a paired browser also reaches terminals, Claude Code opened in a terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its Android emulator in the Device pane, while `remote_access` is on; see [Terminals and the task's browser](#terminals-and-the-tasks-browser). A paired device then types into a shell as you. `swarmed serve` has no flag for it. Shown as Terminals and the task's browser, under Remote access. Agents cannot change it, not even as a proposal |
+| `remote_shell` | `false` | whether a paired browser also reaches terminals, Claude Code opened in a terminal, Claude Code's screens, interactive helpers' terminals, the task's browser and its Android emulator in the Device pane, while `remote_access` is on; see [Terminals and the task's browser](#terminals-and-the-tasks-browser). A paired device then types into a shell as you. `swarmed serve` has no flag for it. It changes nothing for a phone app, which reaches none of these. Shown as Terminals and the task's browser, under Remote access. Agents cannot change it, not even as a proposal |
 
 Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
 not in `settings.toml`.

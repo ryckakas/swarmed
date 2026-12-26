@@ -41,6 +41,17 @@ How the crates fit together with the core and the server is in
 - **A phone gets in by the user's yes alone.** `Core::phone_pairing_answer` is the one place that
   adds one. A front end calls it with a yes only after it showed the user the number and got their
   answer to it. What is typed or pressed before the number shows is no answer.
+- **What is a shell or a screen of the Mac is never served to a phone,** whatever `remote_shell`
+  says: terminals, Claude Code's screens, and the tasks' browsers and devices. `Caller::shells` in
+  `crates/serve/src/caller.rs` is the one place that says so, and nothing else asks the setting for
+  a phone.
+- **A paired phone may be in somebody else's hands.** So who asks is looked up again for each
+  request, right before anything is done or given, and a new kind of request does the same
+  (`crates/serve/src/phone/requests/mod.rs`).
+- **The doors to files and to documents can run nothing.** They are given what they look a path up
+  in, and never the desk or a command.
+- **By iroh a phone is its key, and nothing else says who asks.** `crates/phone` sends none of the
+  page's headers, and the host refuses a request that brings an origin, a cookie or a token.
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
@@ -93,6 +104,13 @@ Use these in code, pages and messages, and no others for the same thing.
   `phone-host.key` in the data directory.
 - **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in
   and is [kept private all the same](../../SECURITY.md#the-phone-app-not-released).
+- **Request**: one thing a phone asks of the host, on a stream of its own, and the answer to it.
+- **Door**: the part of the host that a request is for: the page's files, agents' documents, or what
+  Swarmed does and tells. Each has code of its own.
+- **Press**: what the user pressed on a device elsewhere, with a name by which it is done only once
+  and can be asked after. A paired browser may name its own the same way.
+- **Run**: one Swarmed from its start until it quits. It remembers presses for that long, so a press
+  names the run it is meant for.
 - **Protocol number**: which version of their common language a host and the app speak. They agree
   on one as they connect. It is not Swarmed's own version.
 - **Break**: a change that moves the protocol number. What counts as one is in [the rules](#rules).
