@@ -704,6 +704,11 @@ folder, where no other app can read them, and backups leave them out. An older v
 newer one has taken its place, and the files of a host that the app does not know any more go when
 it next starts.
 
+**Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
+WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
+itself keeps is told above, numbers and no names. But Android keeps a picture of the last screen of
+each app, for its list of recent apps, and so of this one too. The app does not prevent that.
+
 **What the app keeps on the phone beside them.** For each host one small file, in the app's own
 folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In
 it are the host ID, the relays, the host's name and colour, and the phone's key for that host. The
