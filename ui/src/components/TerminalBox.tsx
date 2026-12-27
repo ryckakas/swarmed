@@ -7,12 +7,12 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { AnswerGone, LinkError, type Unsubscribe } from "../api/client";
+import type { Unsubscribe } from "../api/client";
 import type { TerminalConfig, TerminalOpened, TerminalOutput } from "../api/types";
-import { andLate } from "../foundLate";
 import { helperOpened } from "../interactive";
 import { useStore } from "../store";
 import { schemeOf, terminalExtras, terminalOptions, terminalTheme } from "../terminalLook";
+import { openedInTime, typedOnceOpen } from "../terminalOpening";
 import { endedEarly, heard, redrawn } from "../terminalOutput";
 
 /**
@@ -126,14 +126,10 @@ function drawOnGpu(terminal: Terminal) {
     }
 }
 
-/** Said of a command that was to run in a shell the Mac only opened late. */
-const NOT_TYPED = "The command was not run: the terminal did not open in time.";
-
 /**
  * Types a command an action asked for, as if the user had, once the shell is up. The command is
  * taken from the store, not read from this render: an effect may run more than once for one
- * render, and each run would type it again. Not where the link was lost as the shell opened: it
- * would run long after the press.
+ * render, and each run would type it again.
  */
 function useTypedCommand(sessionId: number, opened: RefObject<Promise<boolean>>, shell: boolean) {
     const waiting = useStore((state) => state.terminalCommand);
@@ -147,9 +143,7 @@ function useTypedCommand(sessionId: number, opened: RefObject<Promise<boolean>>,
         if (text === null) {
             return;
         }
-        const typed = (inTime: boolean) =>
-            inTime ? api.terminalWrite(sessionId, `${text}\n`) : report(NOT_TYPED);
-        void opened.current.then(typed).catch(report);
+        void typedOnceOpen(api, sessionId, text, opened.current).catch(report);
     }, [waiting, sessionId, opened, shell]);
 }
 
@@ -215,11 +209,6 @@ function isFind(event: KeyboardEvent): boolean {
     return event.type === "keydown" && event.metaKey && !event.shiftKey && event.key === "f";
 }
 
-/** Whether `error` is the link's, or came late over a new one, and not the terminal's own. */
-function isLost(error: unknown): boolean {
-    return error instanceof LinkError || error instanceof AnswerGone;
-}
-
 /**
  * Ties a terminal to its line: what runs there prints is drawn, what is typed goes to it, and it
  * is told the terminal's size, as it changes and again whenever the terminal takes the keyboard:
@@ -260,25 +249,24 @@ function tied(
     });
     // Asked for only once this is listening: what is printed in between would be in neither
     // the replay nor anything heard.
-    opened.current = listening
-        .then(() => andLate(api, line.open(terminal.cols, terminal.rows)))
-        .then(({ answer: opened, late }) => {
-            terminal.write(redrawn(opened, early));
-            shown = opened;
+    opened.current = openedInTime(api, listening, {
+        open: () => line.open(terminal.cols, terminal.rows),
+        opened: (as) => {
+            terminal.write(redrawn(as, early));
+            shown = as;
             // In the focused pane only: one shown beside it by itself never takes the keyboard.
             if (useStore.getState().selectedSessionId === line.sessionId) {
                 terminal.focus();
             }
-            if (endedEarly(opened, early)) {
+            if (endedEarly(as, early)) {
                 line.gone();
             }
-            return !late;
-        })
-        .catch((error: unknown) => {
+        },
+        failed: (error) => {
             report(error);
             line.gone();
-            return !isLost(error);
-        });
+        },
+    });
 
     const typing = terminal.onData((data) => {
         line.write(data).catch(report);
