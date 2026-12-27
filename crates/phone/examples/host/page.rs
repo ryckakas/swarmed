@@ -8,7 +8,9 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::future::pending;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -28,7 +30,7 @@ use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
 use crate::ui::Ui;
-use crate::{Key, VERSION, Went};
+use crate::{Key, VERSION, Went, say};
 
 const USAGE: &str = "it takes no argument, or --ui FOLDER --calls FOLDER, and then --next-ui FOLDER \
                      too";
@@ -87,6 +89,8 @@ pub(crate) struct Page {
     life: Life,
     presses: Presses,
     links: watch::Sender<Links>,
+    /// Whether every link ends as soon as a phone asks for the overview.
+    drops_early: AtomicBool,
 }
 
 /// What every link follows, and ends with as soon as it is another.
@@ -157,6 +161,7 @@ impl Page {
             life,
             presses: Presses::new(),
             links: watch::Sender::default(),
+            drops_early: AtomicBool::new(false),
         })
     }
 
@@ -166,6 +171,9 @@ impl Page {
             "ask" => Some(self.asks()),
             "update" => Some(self.updates()),
             "drop" => Some(self.drops()),
+            "early" => Some(self.drops_early()),
+            "large" => Some(self.has_a_past()),
+            "many" => Some(self.says_much()),
             _ => None,
         }
     }
@@ -193,6 +201,29 @@ impl Page {
         // It is taken for another state, though it is the same.
         self.links.send_modify(|_| {});
         "Every link is ended. The phones come again by themselves."
+    }
+
+    fn drops_early(&self) -> &'static str {
+        self.drops_early.store(true, Ordering::Relaxed);
+        "Every link ends as a phone next asks for the overview, which is among the first it reads."
+    }
+
+    fn has_a_past(&self) -> &'static str {
+        if self.life.has_a_past() {
+            // Whoever has read the conversation reads it anew.
+            self.drops();
+            "The first conversation has a long past, and every link is ended, so that it is read anew."
+        } else {
+            "There is no conversation."
+        }
+    }
+
+    fn says_much(&self) -> &'static str {
+        if self.life.says_much() {
+            "The first session has said a great deal at once."
+        } else {
+            "There is no session."
+        }
     }
 
     /// Has the made-up conversation go on, for as long as this is polled.
@@ -356,12 +387,21 @@ impl Visit {
         }
         let body = body(length, talk).await?;
         let asked = arguments(&body)?;
+        if command == "overview" && self.page.drops_early.swap(false, Ordering::Relaxed) {
+            self.page.drops();
+            // It is never answered: this goes with the link.
+            return pending().await;
+        }
         let does = || self.page.does(command, &asked);
         let Some(press) = press else {
             return Ok(does());
         };
         let what = (command, body.as_slice());
-        Ok(self.page.presses.once(self.phone, &press, what, does))
+        let pressed = self.page.presses.once(self.phone, &press, what, does);
+        if let Some(done) = pressed.done {
+            say(&done.said(command));
+        }
+        Ok(pressed.reply)
     }
 
     /// Tells the phone what happens, until it is gone or asks for the events anew.

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::life::Life;
+use crate::life::{Life, WAITING};
 use crate::made_up::{MadeUp, by_argument};
 use crate::page::ORDERED;
 
@@ -63,6 +63,14 @@ fn the_same_commands_are_ordered_as_at_the_real_host() {
     assert_eq!(ordered, BTreeSet::from(ORDERED));
 }
 
+/// So that a phone misses events only where it would at a real host.
+#[test]
+fn as_many_events_wait_as_at_the_real_host() {
+    let sessions = source("core/src/sessions.rs");
+    let line = format!("pub const EVENT_BUFFER: usize = {WAITING};");
+    assert!(sessions.contains(&line), "{line}");
+}
+
 #[test]
 fn only_what_a_real_host_serves_is_made_up() {
     let served = served();
@@ -99,12 +107,14 @@ fn ids_of(sessions: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// Every path in them is one below `/sample`, or within a repository.
+/// Every path in them is one below `/sample`, or within a repository. A link leads to
+/// `example.org`, which is nobody's: it is reserved for examples.
 #[test]
 fn what_is_made_up_names_no_real_place() {
     for file in fs::read_dir(made_up()).expect("the folder") {
         let path = file.expect("a file").path();
         let text = fs::read_to_string(&path).expect("text");
+        let text = text.replace("https://example.org/", "");
         for real in ["/Users/", "/home/", "/private/", "://"] {
             assert!(!text.contains(real), "{real} is in {}", path.display());
         }

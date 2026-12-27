@@ -22,7 +22,10 @@
 //! - **It reads those folders once, as it starts, into memory** (`folder.rs`), and follows no link
 //!   in them. No request leads to the disk: a phone asks by names, which are looked up in what was
 //!   read. So give it only what any phone paired with it may see.
-//! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`).
+//! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`). So is what
+//!   makes a conversation large (`lots.rs`).
+//! - **It says which commands were pressed,** and which came again and were not done twice
+//!   (`presses.rs`), but nothing of what they were called with.
 //! - **Its key is made as it starts and is written nowhere.** Once it has ended nobody can answer in
 //!   its place, and a phone that is paired with it looks for it in vain.
 //! - **It is not careful, as a real host is** (`crates/serve/src/phone`): a code is good until it is
@@ -32,6 +35,7 @@
 mod folder;
 mod known;
 mod life;
+mod lots;
 mod made_up;
 mod page;
 mod presses;
@@ -80,8 +84,11 @@ const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every p
 
 /// What can be typed too where there is a page.
 const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for permission, update \
-                               to go over to the other UI, or drop to end every link, so that the \
-                               phones come again.";
+                               to go over to the other UI, drop to end every link, so that the \
+                               phones come again, or early to do so as a phone next asks for the \
+                               overview. Type large to give the first conversation a past of \
+                               several megabytes, or many to have a thousand texts come to it at \
+                               once.";
 
 /// How long a relay may take to answer as this starts.
 const RELAY_ANSWERS: Duration = Duration::from_secs(30);

@@ -18,6 +18,7 @@ use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
 use tokio::time::timeout;
 
 use crate::alike::{made_up, ui};
+use crate::lots::{AT_ONCE, past};
 use crate::made_up::MadeUp;
 use crate::page::Page;
 use crate::ui::Ui;
@@ -25,6 +26,9 @@ use crate::{StandIn, bound, endpoint_on, takes_calls};
 
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The first of the made-up sessions, whose conversation can be made large.
+const FIRST: i64 = 1;
 
 /// The session of the made-up ones that waits with a permission request, and the one at work.
 const WAITS: i64 = 2;
@@ -316,6 +320,34 @@ async fn a_conversation_goes_on_in_small_pieces() {
     assert_eq!(last, Some(&whole));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thousand_events_at_once_all_come() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let mut events = within(link.events()).await.expect("events");
+    // So that the phone listens before anything is said.
+    within(events.next()).await.expect("a line");
+    paired.stand_in.hears("many");
+    for number in 1..=AT_ONCE {
+        let said = next_of(&mut events, FIRST).await;
+        assert_eq!(
+            said["event"]["text"],
+            format!("Number {number} of {AT_ONCE}.")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_of_several_megabytes_comes_whole() {
+    let paired = Paired::with(Some(page())).await;
+    paired.stand_in.hears("large");
+    let link = paired.link().await;
+    let (status, history) = calls(&link, "session_events", json!({ "id": FIRST })).await;
+    let events = history["events"].as_array().expect("events");
+    assert_eq!((status, &events[0]), (200, &past()[0]));
+    assert!(events.len() > past().len());
+}
+
 /// Waits until `kept` has a link to a host with this UI.
 async fn up_with(kept: &Kept, digit: &str) {
     let mut standing = kept.standing();
@@ -346,6 +378,19 @@ async fn a_link_that_is_dropped_comes_again() {
     let page = within(kept.ask(&Request::file("/"))).await.expect("a page");
     assert_eq!(page.body, b"<!doctype html><title>a</title>");
     assert!(within(kept.events()).await.is_ok(), "the phone is back");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_ends_early_once_as_the_overview_is_asked_for() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    paired.stand_in.hears("early");
+    assert_eq!(asks(&link, Request::listing()).await.status, 200);
+    let overview = Request::call("overview", "{}");
+    assert!(within(link.ask(&overview)).await.is_err());
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    assert_eq!(asks(&link, overview).await.status, 200);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -14,13 +14,15 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use tokio::time::sleep;
 
+use crate::lots;
 use crate::made_up::by_argument;
 
-/// How many events wait for a phone that is slow, before it is told that it missed some.
-const WAITING: usize = 256;
+/// How many events wait for a phone that is slow, before it is told that it missed some: as many as
+/// at a real host.
+pub(crate) const WAITING: usize = 4096;
 
 /// How many events a conversation keeps, of which the oldest go first: one goes on by itself.
-const MOST_KEPT: usize = 400;
+const MOST_KEPT: usize = 5000;
 
 /// How long a message may be, in bytes.
 const LONGEST: usize = 64 * 1024;
@@ -110,11 +112,7 @@ impl Life {
             "type": "permission_answered", "request_id": request, "allowed": allowed,
         });
         self.keeps(&mut now, id, "working", &answered);
-        let done = json!({
-            "type": "turn_done", "is_error": false, "result": null, "cost_usd": null,
-            "duration_ms": null,
-        });
-        self.keeps(&mut now, id, "idle", &done);
+        self.keeps(&mut now, id, "idle", &lots::ended());
         Ok(())
     }
 
@@ -148,6 +146,31 @@ impl Life {
             "description": "Run all tests",
         });
         self.keeps(&mut now, id, "waiting", &request);
+        true
+    }
+
+    /// Puts a long past before the first conversation, as if it had always been there, so nobody is
+    /// told. False if there is no conversation.
+    pub(crate) fn has_a_past(&self) -> bool {
+        let mut now = self.lock();
+        let first = now.sessions().next().and_then(id_of);
+        let Some(history) = first.and_then(|id| now.histories.get_mut(&id)) else {
+            return false;
+        };
+        history.splice(..0, lots::past());
+        true
+    }
+
+    /// Has the first session say a great deal at once. False if there is none.
+    pub(crate) fn says_much(&self) -> bool {
+        let mut now = self.lock();
+        let Some(id) = now.sessions().next().and_then(id_of) else {
+            return false;
+        };
+        for event in lots::burst() {
+            self.keeps(&mut now, id, "working", &event);
+        }
+        self.keeps(&mut now, id, "idle", &lots::ended());
         true
     }
 
@@ -313,6 +336,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{Life, MOST_KEPT};
+    use crate::lots::{AT_ONCE, past};
 
     /// Session 1 is idle, 2 waits with a request, 3 is at work and 4 has failed.
     fn life() -> Life {
@@ -398,6 +422,40 @@ mod tests {
         assert_eq!(status(&life, 0, 0), "waiting");
         assert_eq!(waits(&life, 1)[0]["tool_name"], "Bash");
         assert!(!life.asks());
+    }
+
+    #[test]
+    fn a_long_past_is_several_megabytes_and_waits_for_nothing() {
+        let life = life();
+        life.hears(1, "The last one.").expect("a session");
+        let mut heard = life.listens();
+        assert!(life.has_a_past());
+        assert!(heard.try_recv().is_err());
+        let history = life.history(1, false).expect("a session");
+        let events = history["events"].as_array().expect("events");
+        assert_eq!(events.len(), past().len() + 1);
+        assert_eq!(events.last().expect("one")["text"], "The last one.");
+        let length = history.to_string().len();
+        assert!((3_000_000..8_000_000).contains(&length), "{length}");
+        assert_eq!(waits(&life, 1), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn a_great_deal_at_once_is_all_told_and_kept() {
+        let life = life();
+        assert!(life.has_a_past());
+        let mut heard = life.listens();
+        assert!(life.says_much());
+        for number in 1..=AT_ONCE {
+            let text = format!("Number {number} of {AT_ONCE}.");
+            assert_eq!(heard.try_recv().expect("an event")["event"]["text"], text);
+        }
+        assert_eq!(heard.try_recv().expect("the turn's end")["status"], "idle");
+        assert!(heard.try_recv().is_err());
+        let history = life.history(1, false).expect("a session");
+        let events = history["events"].as_array().expect("events");
+        assert_eq!(events.len(), past().len() + AT_ONCE + 1);
+        assert_eq!(status(&life, 0, 0), "idle");
     }
 
     #[test]

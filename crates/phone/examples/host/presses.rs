@@ -26,6 +26,20 @@ struct Run {
     keys: HashMap<(Key, String), Came>,
 }
 
+/// What a press is answered.
+pub(crate) struct Pressed {
+    pub(crate) reply: Reply,
+    /// When it was done, or none if it was not and is not.
+    pub(crate) done: Option<Done>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Done {
+    Now,
+    /// It came once more, and only its answer is given again.
+    Before,
+}
+
 enum Came {
     /// The phone was told that it was not done.
     Void,
@@ -58,20 +72,20 @@ impl Presses {
         press: &Press,
         what: (&str, &[u8]),
         work: impl FnOnce() -> Reply,
-    ) -> Reply {
+    ) -> Pressed {
         let what = hashed(what);
         let mut run = self.lock();
         if run.name != press.run {
-            return not_started(NotStarted::AnotherRun);
+            return not_started(NotStarted::AnotherRun).into();
         }
         let key = (phone, press.key.clone());
         match run.keys.get(&key) {
-            Some(Came::Void) => return not_started(NotStarted::Void),
+            Some(Came::Void) => return not_started(NotStarted::Void).into(),
             Some(Came::Done { what: done, .. }) if *done != what => {
-                return not_started(NotStarted::NotThis);
+                return not_started(NotStarted::NotThis).into();
             }
-            Some(Came::Done { reply, .. }) => return reply.clone(),
-            None if run.keys.len() >= MOST => return full(),
+            Some(Came::Done { reply, .. }) => return Done::Before.with(reply.clone()),
+            None if run.keys.len() >= MOST => return full().into(),
             None => {}
         }
         let reply = work();
@@ -80,7 +94,7 @@ impl Presses {
             reply: reply.clone(),
         };
         run.keys.insert(key, done);
-        reply
+        Done::Now.with(reply)
     }
 
     /// What came of `press`. If it was not done, it never will be.
@@ -107,6 +121,31 @@ impl Presses {
 
     fn lock(&self) -> MutexGuard<'_, Run> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Of a press that is not done.
+impl From<Reply> for Pressed {
+    fn from(reply: Reply) -> Self {
+        Self { reply, done: None }
+    }
+}
+
+impl Done {
+    const fn with(self, reply: Reply) -> Pressed {
+        Pressed {
+            reply,
+            done: Some(self),
+        }
+    }
+
+    /// The line for who tries the app out, who sees by it that each press was done once: only the
+    /// command, and never what it was called with.
+    pub(crate) fn said(self, command: &str) -> String {
+        match self {
+            Self::Now => format!("Pressed: {command}"),
+            Self::Before => format!("Pressed: {command}, again"),
+        }
     }
 }
 
@@ -167,7 +206,7 @@ mod tests {
     use serde_json::json;
     use swarmed_protocol::{CameOf, Press};
 
-    use super::Presses;
+    use super::{Done, Presses};
     use crate::reply::Reply;
 
     const PHONE: [u8; 32] = [1; 32];
@@ -191,13 +230,15 @@ mod tests {
     fn a_press_is_done_once_and_answered_the_same_again() {
         let presses = Presses::new();
         let press = press(&presses, "one");
+        let first = presses.once(PHONE, &press, ("send", b"{}"), done);
         assert_eq!(
-            presses.once(PHONE, &press, ("send", b"{}"), done).said(),
-            "done"
+            (first.reply.said(), first.done),
+            (json!("done"), Some(Done::Now))
         );
+        let again = presses.once(PHONE, &press, ("send", b"{}"), never);
         assert_eq!(
-            presses.once(PHONE, &press, ("send", b"{}"), never).said(),
-            "done"
+            (again.reply.said(), again.done),
+            (json!("done"), Some(Done::Before))
         );
         let came = CameOf::Done {
             status: 200,
@@ -206,8 +247,18 @@ mod tests {
         assert_eq!(presses.came_of(PHONE, &press), came);
         let other = presses.once(PHONE, &press, ("send", b"[]"), never);
         assert_eq!(
-            (other.status(), &other.said()["press"]),
+            (other.reply.status(), &other.reply.said()["press"]),
             (409, &json!("not_this"))
+        );
+        assert_eq!(other.done, None);
+    }
+
+    #[test]
+    fn of_a_press_only_the_command_is_said() {
+        assert_eq!(Done::Now.said("session_send"), "Pressed: session_send");
+        assert_eq!(
+            Done::Before.said("session_send"),
+            "Pressed: session_send, again"
         );
     }
 
@@ -218,11 +269,12 @@ mod tests {
         assert_eq!(presses.came_of(PHONE, &press), CameOf::NotDone);
         let late = presses.once(PHONE, &press, ("send", b"{}"), never);
         assert_eq!(
-            (late.status(), &late.said()["press"]),
+            (late.reply.status(), &late.reply.said()["press"]),
             (409, &json!("void"))
         );
+        assert_eq!(late.done, None);
         let of_another = presses.once([2; 32], &press, ("send", b"{}"), done);
-        assert_eq!(of_another.said(), "done");
+        assert_eq!(of_another.reply.said(), "done");
     }
 
     #[test]
@@ -233,6 +285,6 @@ mod tests {
         presses.begins_anew();
         assert_eq!(presses.came_of(PHONE, &press), CameOf::AnotherRun);
         let again = presses.once(PHONE, &press, ("send", b"{}"), never);
-        assert_eq!(again.said()["press"], "another_run");
+        assert_eq!(again.reply.said()["press"], "another_run");
     }
 }
