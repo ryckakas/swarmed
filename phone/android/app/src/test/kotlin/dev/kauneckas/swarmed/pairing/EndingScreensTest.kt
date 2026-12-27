@@ -93,18 +93,20 @@ class EndingScreensTest {
         assertSays(
             PairFailed.Stopped,
             "You stopped the pairing",
-            "say no there",
+            "say no on the host, which may still ask",
             afterNumber = true,
         )
     }
 
     @Test
-    fun `stopping at the number says when a new code is needed, and when the same one works`() {
+    fun `stopping at the number says what to do without pairing, by a new code and by the same`() {
         draw(Ending.NotPaired(PairFailed.Stopped, afterNumber = true))
+        // A no uses the code up, so it is only for who does not want to pair.
+        assertSaid("If you do not want to pair, say no on the host, which may still ask.")
         assertSaid(
             "If your host showed no number, this code was not its own: make a new one there.",
         )
-        assertSaid("Otherwise the same code still works, if its time is not over.")
+        assertSaid("To pair after all, try the same code again, if its time is not over.")
     }
 
     @Test

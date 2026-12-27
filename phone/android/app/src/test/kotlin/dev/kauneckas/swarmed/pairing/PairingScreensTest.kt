@@ -235,7 +235,7 @@ class PairingScreensTest {
             asked()
             leave()
             compose.assertOn("You stopped the pairing")
-            compose.onNodeWithText("say no there", substring = true).assertExists()
+            compose.onNodeWithText("say no on the host", substring = true).assertExists()
             assertEquals(listOf("end") + ENDED, hosts.log.takeLast(3))
             compose.back()
             compose.assertOn("Pair with a host")
