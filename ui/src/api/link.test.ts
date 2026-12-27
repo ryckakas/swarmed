@@ -1064,12 +1064,14 @@ describe("a press whose answer was lost", () => {
 
 describe("a press whose browser is no longer the device it was", () => {
     /** A page whose Mac refuses its token once `revoked`, and pairs it anew. */
-    async function revocable() {
-        const mac = { revoked: false };
+    async function revocable(limits: Partial<LinkLimits> = {}) {
+        /** Whether it refuses the token, and whether a question gets no answer. */
+        const mac = { revoked: false, silent: false };
         const questions: string[] = [];
         const one = await linked(
             { run: "run-1" },
             {
+                limits: { ...SHORT, ...limits },
                 fetch: async (url, init) => {
                     if (url === "/api/pair") {
                         mac.revoked = false;
@@ -1077,6 +1079,11 @@ describe("a press whose browser is no longer the device it was", () => {
                     }
                     if (url === "/api/press") {
                         questions.push(new Headers(init?.headers).get("Authorization") ?? "");
+                        if (mac.silent) {
+                            return new Promise((_, failed) =>
+                                init?.signal?.addEventListener("abort", () => failed(new Error())),
+                            );
+                        }
                     }
                     if (mac.revoked) {
                         return new Response("{}", { status: 401 });
@@ -1085,7 +1092,13 @@ describe("a press whose browser is no longer the device it was", () => {
                 },
             },
         );
-        return { one, mac, questions };
+        /** The Mac's user takes the device's pairing away, which is found out, and pairs it again. */
+        const pairedAnew = async () => {
+            mac.revoked = true;
+            await expect(one.api.overview()).rejects.toThrow();
+            await one.api.remote?.pair("K7PQ3MWX", "Phone");
+        };
+        return { one, mac, questions, pairedAnew };
     }
 
     it("loses its pairing by the question as by anything else, and asks no more", async () => {
@@ -1103,21 +1116,41 @@ describe("a press whose browser is no longer the device it was", () => {
     });
 
     it("is not asked after as another device, whose presses the Mac knows none of", async () => {
-        const { one, mac, questions } = await revocable();
+        const { one, questions, pairedAnew } = await revocable();
         one.mac.cuts.add("task_start");
         one.mac.unsaid.push(...Array.from({ length: 100 }, () => 503));
         const call = pressed(start(one));
         const lost = (await call.catch((why: unknown) => why)) as AnswerLost;
         expect(lost.ask).toBeDefined();
-        mac.revoked = true;
-        await expect(one.api.overview()).rejects.toThrow();
-        await one.api.remote?.pair("K7PQ3MWX", "Phone");
+        await pairedAnew();
         const before = questions.length;
         const again: unknown = await lost.ask?.().catch((why: unknown) => why);
         // The Mac would say "not done" of a press that was.
         expect(again).toBeInstanceOf(AnswerLost);
         expect((again as AnswerLost).ask).toBeUndefined();
         expect(questions).toHaveLength(before);
+    });
+
+    it.each([
+        ["while the question is open", true],
+        ["between two questions", false],
+    ])("is given up where it is paired anew %s", async (_, silent) => {
+        // The question outlasts the pairing, and the next one is far enough off.
+        const { one, mac, questions, pairedAnew } = await revocable({ askAgain: 200 });
+        mac.silent = silent;
+        one.mac.cuts.add("task_start");
+        one.mac.unsaid.push(503);
+        const call = start(one).catch((why: unknown) => why);
+        await vi.waitFor(() => expect(questions).toHaveLength(1));
+        await later();
+        mac.silent = false;
+        await pairedAnew();
+        const lost = await call;
+        // By its new name the Mac would say "not done" of a press that was.
+        expect(lost).toBeInstanceOf(AnswerLost);
+        expect((lost as AnswerLost).ask).toBeUndefined();
+        await new Promise((done) => setTimeout(done, 300));
+        expect(questions).toEqual(["Bearer t0k"]);
     });
 });
 
