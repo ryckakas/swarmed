@@ -1,0 +1,159 @@
+package dev.kauneckas.swarmed.page
+
+import dev.kauneckas.swarmed.hosts.Shown
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * One page and the app around it: what the page asks of the host, and what the app and the page say to
+ * each other. [Bridge.page] makes one for each page.
+ *
+ * - **Every call here returns at once and is for any thread.** What it leads to happens on a thread
+ *   of the app's, one thing after the other.
+ * - **Nothing that a page says breaks the app,** or is ever in its log. What cannot be read is passed
+ *   over, and what is too much is refused.
+ * - **A page that says hello again is a new one:** all that the one before had goes, but for its
+ *   presses, which go on to their end.
+ */
+class PageCalls internal constructor(
+    private val appVersion: String,
+    private val page: ItsUi,
+    private val host: StateFlow<Shown.OnHost>,
+    private val room: Room,
+    /** One thing at a time, and it outlives every page. */
+    private val app: CoroutineScope,
+    private val post: (String) -> Unit,
+) : AutoCloseable {
+    private val far = MutableStateFlow<Talks>(Talks.NotYet)
+    private val open = MutableStateFlow(0)
+    private val adds = MutableStateFlow(emptyList<String>())
+    private val unread = Channel<String>(Channel.UNLIMITED)
+    private val waiting = AtomicLong()
+    private var life: Life? = null
+
+    /** Whether the page and the app understand each other. If not, a screen has to say so. */
+    val talks: StateFlow<Talks> = far.asStateFlow()
+
+    /** How many layers the page has open. As long as there is one, Back is the page's. */
+    val layers: StateFlow<Int> = open.asStateFlow()
+
+    /**
+     * What a newer app would add, in the page's words: a few short lines to be shown as they are, and
+     * none if the page misses nothing.
+     */
+    val newer: StateFlow<List<String>> = adds.asStateFlow()
+
+    // The last of all, since it uses the others at once.
+    init {
+        app.launch {
+            for (text in unread) {
+                waiting.addAndGet(-weight(text))
+                readPage(text)?.let(::takes)
+            }
+            end()
+        }
+    }
+
+    /** The page says [text]. It is only taken here, and read later. */
+    fun hears(text: String) {
+        val weight = weight(text)
+        val fits = waiting.addAndGet(weight) <= MOST_WAITING
+        if (fits) unread.trySend(text) else waiting.addAndGet(-weight)
+    }
+
+    /** Has the page close its top layer. */
+    fun back() {
+        app.launch { if (life != null) post(AppSays.BACK) }
+    }
+
+    /**
+     * The page is gone, or its renderer is. What it said before is still read, since a press may be
+     * among it. So for a moment there may still come something to post.
+     */
+    override fun close() {
+        unread.close()
+    }
+
+    private fun takes(says: PageSays) {
+        val now = life
+        when {
+            says is PageSays.Hello -> begins(says)
+
+            // A page says nothing else until it was answered, nor without a common number.
+            now == null -> Unit
+
+            says is PageSays.Layers -> open.value = says.open
+
+            says is PageSays.Newer -> adds.value = plainLines(says.text)
+
+            says is PageSays.OfAnAsk -> now.asks.takes(says)
+        }
+    }
+
+    /** Answers at once: neither the link nor the disk is asked for anything. */
+    private fun begins(hello: PageSays.Hello) {
+        end()
+        val picked = picked(hello.speaks)
+        post(AppSays.hello(picked, appVersion, page.fingerprint, host.value.host))
+        if (picked != null) life = Life()
+        far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
+    }
+
+    private fun end() {
+        life?.end()
+        life = null
+        open.value = 0
+        adds.value = emptyList()
+    }
+
+    /** From one hello to the next, or to the end of the page. */
+    private inner class Life {
+        private val scope =
+            CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
+        private val standing = TellsStanding(host, post)
+        val asks = Asks({ host.value.asks }, room, scope, app, standing, post)
+
+        init {
+            // Undispatched, so that how the link stands follows the hello before anything else does.
+            scope.launch(start = UNDISPATCHED) { standing.tells() }
+            scope.launch(start = UNDISPATCHED) {
+                page.newer.filterNotNull().collect { post(AppSays.ui(it)) }
+            }
+        }
+
+        fun end() {
+            asks.end()
+            scope.cancel()
+        }
+    }
+
+    /** What a page is told of the files that it was loaded from: [OpenPage.ui] and [OpenPage.newer]. */
+    internal class ItsUi(
+        val fingerprint: String,
+        val newer: StateFlow<String?>,
+    )
+
+    internal companion object {
+        /**
+         * How much of what a page said may wait to be read, in UTF-16 units. The largest body a page
+         * can send is half of that at most, as it is written. A page that is this far ahead is broken,
+         * and what it says beyond is passed over.
+         */
+        const val MOST_WAITING = 32L * 1024 * 1024
+
+        /** What even the shortest message takes. */
+        private const val BESIDE_ITS_LETTERS = 64L
+
+        private fun weight(text: String): Long = text.length + BESIDE_ITS_LETTERS
+    }
+}
