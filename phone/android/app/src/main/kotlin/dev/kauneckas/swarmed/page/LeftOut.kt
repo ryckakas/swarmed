@@ -7,7 +7,7 @@ import androidx.webkit.WebViewFeature
 /**
  * Has a script of the app's run in the page, and in each frame that it loads, before their own. It
  * takes away what none of them has a use for, beside [OWN_LIST]: the page reaches no address but its
- * own, whatever way a script tries. [AndroidWeb.fits] is false for a WebView without this.
+ * own, whatever way a script tries. [AndroidWeb.misfit] says so of a WebView without this.
  */
 internal fun WebView.leavesOut() {
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {

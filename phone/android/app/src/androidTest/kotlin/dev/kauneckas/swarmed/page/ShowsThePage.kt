@@ -7,7 +7,9 @@ import android.webkit.WebView
 import androidx.activity.compose.setContent
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.Profile
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.HostPageScreen
 import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.SwarmedApp
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.junit.After
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import java.io.File
 import java.util.Collections
@@ -78,14 +81,8 @@ open class ShowsThePage(
 
     protected val host = AnswersAll()
     protected val link = MutableStateFlow<Standing?>(TestPage.up)
-    private val id = HostId(ByteArray(32))
-    private val page =
-        HostPage(
-            Shown.OnHost(KnownHost(id, "Studio", HostColour.Blue, Stands.Paired), link, host),
-            PageFiles(folder, beside).of(id),
-            Bridge("0.1.0"),
-        )
-    private val onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
+    private val files = PageFiles(folder, beside)
+    private lateinit var onScreen: PageOnScreen
 
     protected val loads: PageLoads get() = checkNotNull(onScreen.inView.value).loads
 
@@ -102,15 +99,30 @@ open class ShowsThePage(
         folder.deleteRecursively()
     }
 
-    /** Shows the page, and returns once it is there to be seen. */
-    protected fun showPage() {
+    /**
+     * Shows the page of the host with this [id], in place of what is there, and returns once it is
+     * there to be seen.
+     */
+    protected fun showPage(id: HostId = HostId(ByteArray(32))) {
+        val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired)
+        val page = HostPage(Shown.OnHost(known, link, host), files.of(id), Bridge("0.1.0"))
+        onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, TestPage) }
         rule.scenario.onActivity {
             it.setContent { SwarmedTheme { HostPageScreen(onScreen, isSeen = true) } }
         }
         untilSeen()
+        assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())
     }
+
+    /** The name of the profile that the page is in now. */
+    protected fun profile(): String =
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            onMain { WebViewCompat.getProfile(web).name }
+        } else {
+            error("this WebView has no profiles")
+        }
 
     /**
      * A bare WebView on the screen, with nothing left of what the app sets for all of them. A page

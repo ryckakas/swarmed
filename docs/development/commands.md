@@ -119,7 +119,9 @@ none needs a host:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
   renderer ended, and nothing that it showed is on the disk or in the log;
-- a page does not get what it has no use for.
+- a page does not get what it has no use for;
+- what a page keeps on the phone is there for its own host's next page and for no other host's, and
+  it can keep no cookie and no service worker.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
