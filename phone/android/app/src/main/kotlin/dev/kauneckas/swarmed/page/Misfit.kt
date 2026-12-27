@@ -5,10 +5,13 @@ sealed interface Misfit {
     /** The phone has none, or its user turned it off. */
     data object None : Misfit
 
-    /** It does not say how new it is in a way that can be read: some makers count in their own. */
+    /** What it has for a version does not look like one of WebView's, so nobody knows how old it is. */
     data object Unreadable : Misfit
 
-    /** It is too old. [version] is the first number of its version. */
+    /**
+     * It is too old by the first number of its version, which is [version]. A maker's own count that
+     * looks like WebView's is taken for one, since nothing tells the two apart.
+     */
     data class Old(
         val version: Int,
     ) : Misfit

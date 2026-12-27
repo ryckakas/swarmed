@@ -39,6 +39,10 @@ class MisfitTest {
     }
 
     @Test
+    fun `a maker's own count that looks like WebView's is taken for one`() =
+        assertEquals(Misfit.Old(14), misfit("14.0.0.331"))
+
+    @Test
     fun `without all that the app needs of it no version fits`() =
         assertEquals(Misfit.Lacks(1000), misfit("1000.0.7827.0", hasAll = false))
 
