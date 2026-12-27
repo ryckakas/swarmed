@@ -1,6 +1,6 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import { AnswerLost, NotSent } from "./api/client";
+import { AnswerGone, AnswerLost, NotSent } from "./api/client";
 import type {
     Action,
     Changes,
@@ -248,7 +248,7 @@ export type Came = "done" | "refused" | "lost";
  * went wrong is said, a refusal after `refused`. An answer that was lost is no refusal, as it may
  * be done: that is said as it is, and the tree read again, which shows it. With the link lost too
  * it is read once that is back (`LinkShown`); a read that fails meanwhile would be said in its
- * place.
+ * place. One that is done with its answer gone (`AnswerGone`) is said and shown the same way.
  */
 async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T | Came> {
     const { link, report, refresh } = useStore.getState();
@@ -258,7 +258,8 @@ async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T 
         }
         return await did();
     } catch (error) {
-        if (!(error instanceof AnswerLost)) {
+        const done = error instanceof AnswerGone;
+        if (!(done || error instanceof AnswerLost)) {
             report(`${refused}: ${String(error).replace(/^Error: /, "")}`);
             return "refused";
         }
@@ -266,7 +267,7 @@ async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T 
         if (useStore.getState().link.up) {
             void refresh(api);
         }
-        return "lost";
+        return done ? "done" : "lost";
     }
 }
 
@@ -311,8 +312,9 @@ export function pressBringBack({ project, task }: TaskPlace): Promise<Came> {
 
 /**
  * Closes session `id` once the user was asked, with those that work for it if `withWorkers`. A
- * refusal leaves the question to be answered again. A lost answer withdraws it: the session may be
- * closed, and the tree read again shows whether it is. Asked about another since, that one stays.
+ * refusal leaves the question to be answered again. An answer that is lost or gone withdraws it: the
+ * session may be closed, and the tree read again shows whether it is. Asked about another since,
+ * that one stays.
  */
 export async function confirmClose(id: number, withWorkers: boolean): Promise<Came> {
     const came = await pressedFor<Came>(async () => {
@@ -320,7 +322,7 @@ export async function confirmClose(id: number, withWorkers: boolean): Promise<Ca
         return "done";
     }, "Not closed");
     const { closing, askToClose } = useStore.getState();
-    if (came === "lost" && closing === id) {
+    if (came !== "refused" && closing === id) {
         askToClose(null);
     }
     return came;

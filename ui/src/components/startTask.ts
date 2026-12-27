@@ -1,12 +1,14 @@
 import { api } from "../api";
+import { AnswerGone } from "../api/client";
 import type {
     AccountChoice,
     EnvironmentChoice,
-    Session,
     SessionSetup,
     TaskNaming,
+    TaskStarted,
     TrackerIssue,
 } from "../api/types";
+import { andLate } from "../foundLate";
 import { githubOf } from "../githubMentions";
 import { type IssueLink, linkedIssue } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
@@ -135,24 +137,38 @@ export function reportStartFailed(error: unknown) {
 /**
  * Starts the task and its first session, which the core makes at once with the prompt waiting
  * for the task's setup: the session shows the setup as it goes, and the prompt goes once it is
- * done. The core may have stepped past a name that is taken, to `name-2` and so on.
+ * done. The core may have stepped past a name that is taken, to `name-2` and so on. The very
+ * promise `api` returned, by which it is told that its answer was lost (`foundLate.ts`).
  */
-export async function taskStarted(start: Start): Promise<Session> {
+export function taskStarted(start: Start): Promise<TaskStarted> {
     const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
         start;
     const { environment, account, tracker_issue } = start;
     const how = { branch: start.branch, environment, account, setup, title };
     const begun = { ...how, prompt, files, sessions, github, images, issue, tracker_issue, pull };
-    const { session } = await api.taskStart(project, name, begun);
-    return session;
+    return api.taskStart(project, name, begun);
 }
 
-/** Starts the task (`taskStarted`), and opens its session if asked to. */
-export async function startTask(start: Start, show: boolean) {
-    const { refresh, open } = useStore.getState();
-    const session = await taskStarted(start);
-    await refresh(api);
-    if (show) {
-        await open(api, session.id);
+/**
+ * Starts the task (`taskStarted`), and opens its session if asked to. Resolves to whether that was
+ * found out late, its answer lost, so that nothing more is to be started after it. One the Mac
+ * started and knows no more of is started all the same: that is said, and the tree shows it.
+ */
+export async function startTask(start: Start, show: boolean): Promise<boolean> {
+    const { refresh, open, report } = useStore.getState();
+    try {
+        const { answer, late } = await andLate(api, taskStarted(start));
+        await refresh(api);
+        if (show) {
+            await open(api, answer.session.id);
+        }
+        return late;
+    } catch (error) {
+        if (!(error instanceof AnswerGone)) {
+            throw error;
+        }
+        report(error);
+        await refresh(api);
+        return true;
     }
 }

@@ -1,6 +1,14 @@
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnswerLost, LINK_UP, LinkError, type LinkStanding } from "../api/client";
+import {
+    AnswerGone,
+    AnswerLost,
+    LINK_UP,
+    LinkError,
+    type LinkStanding,
+    NotSent,
+    type RemoteLink,
+} from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { Session, SessionSetup } from "../api/types";
 import { Covered } from "../components/touch";
@@ -10,6 +18,7 @@ import { type NewPlace, placeKey } from "../phoneNew";
 import { NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
+import { type Going, losing } from "../testLost";
 import { useInFront } from "./inFront";
 import { type NewSetup, pressStart } from "./startNew";
 
@@ -23,6 +32,7 @@ const api = vi.hoisted(() => ({
     taskNameFor: vi.fn(),
     taskStart: vi.fn(),
     sessionNew: vi.fn(),
+    remote: undefined as RemoteLink | undefined,
 }));
 vi.mock("../api", () => ({ api }));
 const handOver = vi.hoisted(() =>
@@ -226,6 +236,80 @@ describe("a press on New's Start", () => {
         pressStart(HOME, HOW);
         await settled();
         expect(api.taskStart).toHaveBeenCalledTimes(2);
+    });
+
+    describe("whose answer is lost while the Mac can say what came of it", () => {
+        const { remote, call } = losing();
+        const known = (place: NewPlace) => store().newStarted[placeKey(place)]?.known;
+        let going: Going<unknown>;
+        beforeEach(() => {
+            api.remote = remote;
+            going = call();
+            show(IN_TASK);
+        });
+        afterEach(() => {
+            api.remote = undefined;
+        });
+
+        it.each([
+            [HOME, api.taskStart],
+            [IN_TASK, api.sessionNew],
+        ])("is held and said at once, and not started twice, at %o", async (place, start) => {
+            start.mockReturnValueOnce(going.answer);
+            pressStart(place, HOW);
+            await settled();
+            expect(store().creating[placeKey(place)]).toBeDefined();
+            going.lose();
+            await settled();
+            expect(store().creating).toEqual({});
+            expect(known(place)).toBe("sought");
+            pressStart(place, HOW);
+            await settled();
+            expect(start).toHaveBeenCalledOnce();
+            going.refuse(new NotSent());
+            await settled();
+            expect(known(place)).toBe("not_done");
+            // By hand, and with all that a press does.
+            pressStart(place, HOW);
+            await settled();
+            expect(start).toHaveBeenCalledTimes(2);
+        });
+
+        it("sends no words late to a session that was found, and opens nothing", async () => {
+            api.sessionNew.mockReturnValueOnce(going.answer);
+            pressStart(IN_TASK, HOW);
+            await settled();
+            going.lose();
+            await settled();
+            going.give(MADE);
+            await settled();
+            expect(handOver).not.toHaveBeenCalled();
+            expect(open).not.toHaveBeenCalled();
+            expect(store().drafts[MADE.id]?.text).toBe("Test it");
+            expect(known(IN_TASK)).toBe("there");
+        });
+
+        it("says why the Mac had refused it", async () => {
+            api.taskStart.mockReturnValueOnce(going.answer);
+            pressStart(HOME, HOW);
+            await settled();
+            going.lose();
+            going.refuse(new Error("No room on the disk"));
+            await settled();
+            expect(known(HOME)).toBeUndefined();
+            expect(boxOf(HOME)).toBe("Fix it");
+            expect(store().problem).toContain("No room on the disk");
+        });
+
+        it("is not offered again where the Mac says right away that it got it before", async () => {
+            api.taskStart.mockRejectedValueOnce(new AnswerGone());
+            pressStart(HOME, HOW);
+            await settled();
+            expect(known(HOME)).toBe("gone");
+            pressStart(HOME, HOW);
+            await settled();
+            expect(api.taskStart).toHaveBeenCalledOnce();
+        });
     });
 
     it("keeps what was pasted where the box was written on during the start", async () => {

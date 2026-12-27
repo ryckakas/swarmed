@@ -87,9 +87,10 @@ all there is, at any width.
 - **New says all that is chosen while its settings are closed** (`phone/newSettings.ts`), with what
   a role brings where something is left open. A new setting is one more `Setting` there, so that
   the line and the sheet both have it.
-- **A start whose link was lost since the press is not sent**, up again or not, and one whose answer
-  was lost is looked for in the tree (`lostStarts.ts`): it is started again only by hand, as it may
-  still come.
+- **A start whose link was lost since the press is not sent**, up again or not. One whose answer was
+  lost is `lostStarts.ts`'s from that moment on: the Mac is asked what came of it until it says, or
+  the words leave the box, and only where it cannot say is the tree looked at. It is started again
+  only by hand, and only where it did not come.
 - **What a search found stays until the names for newer words are there** (`searchedAfter` in
   `searching.ts`), then all of it changes in one step. What was said joins under the names, never
   over them, and every row has one height. A search that failed or waits for the link says so, and
@@ -130,9 +131,9 @@ all there is, at any width.
   after all, or be known not to be. A new command is a press unless `UNNAMED` there says why not.
 - **A press is never sent again, and what follows it never goes out late.** A call that was found
   done answers up to a minute after it was pressed. So whatever makes a second change after a first
-  has `RemoteLink.whenSought` say that the first is being looked for, with the very promise `api`
-  returned, and does not go on then. `AnswerGone` says that it was done and only its answer is
-  gone: nothing is offered again after it.
+  hands the first to `orLost` or `andLate` (`foundLate.ts`), the very promise `api` returned, and
+  does not go on where its answer was lost. `AnswerGone` says that the Mac got it and only its answer
+  is gone: nothing is offered again after it.
 - **A message whose answer was lost is in its box again at once** (`lostMessages.ts`), which says
   that it is being found out, and Send waits for that. The conversation and the queue are searched
   for it only where the Mac cannot say: before that they would call one missing that is on its way.

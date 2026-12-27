@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LinkError } from "../api/client";
+import { AnswerGone, LinkError, type RemoteLink } from "../api/client";
 import type { Session, SessionSetup } from "../api/types";
 import { githubToken } from "../githubMentions";
 import { NO_DRAFT } from "../sending";
 import { useStore } from "../store";
+import { losing } from "../testLost";
 import { modelNames, named, startBranch, startOf, startTask, taskBase } from "./startTask";
 
-const api = vi.hoisted(() => ({ taskNameFor: vi.fn(), taskStart: vi.fn() }));
+const api = vi.hoisted(() => ({
+    taskNameFor: vi.fn(),
+    taskStart: vi.fn(),
+    remote: undefined as RemoteLink | undefined,
+}));
 vi.mock("../api", () => ({ api }));
 
 const PULL = { number: 12, title: "Tax", head: "ada/tax", fork: false, prompt: "" };
@@ -72,5 +77,28 @@ describe("starting a task", () => {
         await startTask(startOf({ ...typed, draft: NO_DRAFT }, HOW), false);
         expect(refresh).toHaveBeenCalledOnce();
         expect(open).not.toHaveBeenCalled();
+    });
+
+    it("says whether it was found out late, after which nothing more is to be started", async () => {
+        const { remote, call } = losing();
+        api.remote = remote;
+        const start = startOf({ ...typed, draft: NO_DRAFT }, HOW);
+        expect(await startTask(start, true)).toBe(false);
+        const going = call();
+        api.taskStart.mockReturnValueOnce(going.answer);
+        const started = startTask(start, true);
+        going.lose();
+        going.give({ session: { id: 8 } });
+        expect(await started).toBe(true);
+        expect(open).toHaveBeenLastCalledWith(api, 8);
+        api.remote = undefined;
+    });
+
+    it("counts as started where the Mac got it and knows no more, and that is said", async () => {
+        api.taskStart.mockRejectedValueOnce(new AnswerGone());
+        expect(await startTask(startOf({ ...typed, draft: NO_DRAFT }, HOW), true)).toBe(true);
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(open).not.toHaveBeenCalled();
+        expect(useStore.getState().problem).toBe(String(new AnswerGone()));
     });
 });

@@ -1,5 +1,5 @@
 import { api } from "../api";
-import { AnswerLost, LinkError, NotSent } from "../api/client";
+import { AnswerGone, AnswerLost, LinkError, NotSent } from "../api/client";
 import type {
     AccountChoice,
     EnvironmentChoice,
@@ -18,6 +18,7 @@ import {
     taskBase,
     taskStarted,
 } from "../components/startTask";
+import { orLost } from "../foundLate";
 import { type Asked, type Press, startLost, startsAnew, wordsLeave } from "../lostStarts";
 import { mentionsAsWords } from "../mentions";
 import { expandTokens, forgetTokens, tokensAgain } from "../pastes";
@@ -34,7 +35,9 @@ import { isInFront } from "./inFront";
 // Nothing goes out late. The Mac first thinks of a name, which can take half a minute, and a phone
 // can lose the link in that time. So a start whose link was lost since the press is not sent, up
 // again or not, and the words are there to press again. The window's New task goes on without a
-// name instead: its link is never lost.
+// name instead: its link is never lost. And one whose answer was lost is `lostStarts.ts`'s from that
+// moment on (`orLost`), which sends nothing: found out a minute later, the words for a session in a
+// task would go to its agent long after the press.
 
 /** All that is chosen for a start, as New shows it when Start is pressed. */
 export interface NewSetup {
@@ -65,7 +68,7 @@ export function pressStart(place: NewPlace, how: NewSetup) {
 }
 
 async function started(press: Press, how: NewSetup) {
-    const { noteCreating, refresh } = useStore.getState();
+    const { noteCreating } = useStore.getState();
     /** The task or the chat, once the Mac was asked for it. */
     let task: Asked | null = null;
     let session: Session;
@@ -76,16 +79,21 @@ async function started(press: Press, how: NewSetup) {
               })
             : sessionFor(press, how));
     } catch (error) {
-        if (error instanceof AnswerLost) {
-            startLost(api, press, task);
+        if (error instanceof AnswerLost || error instanceof AnswerGone) {
+            void startLost(api, press, task, error).catch(refused);
         } else {
-            reportStartFailed(error);
-            await refresh(api);
+            await refused(error);
         }
         noteCreating(placeKey(press.place), null);
         return;
     }
     await isThere(press, session).catch(useStore.getState().report);
+}
+
+/** Says why nothing was started, and reads the tree again. */
+async function refused(error: unknown) {
+    reportStartFailed(error);
+    await useStore.getState().refresh(api);
 }
 
 /** Starts a task or a chat with the words of `press`, and says by `asked` as what and when. */
@@ -114,7 +122,8 @@ async function taskFor(
     const start = startOf(typed, { name, title, branch, environment, account, setup });
     await sinceThePress(() => githubRead(api, home, start.github));
     asked({ name, at: Date.now() });
-    return taskStarted(start);
+    const { session } = await orLost(api, taskStarted(start));
+    return session;
 }
 
 /** What the agent calls a task with these words, or `null` where it gives it no name. */
@@ -159,7 +168,7 @@ async function sessionFor({ place }: Press, how: NewSetup): Promise<Session> {
     if (task === undefined) {
         throw new Error("The task is not there any more.");
     }
-    return api.sessionNew(place.home, task.name, how.setup);
+    return orLost(api, api.sessionNew(place.home, task.name, how.setup));
 }
 
 /**

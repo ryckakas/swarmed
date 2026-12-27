@@ -76,6 +76,7 @@ import {
 } from "./dictation";
 import { withElementToken } from "./elements";
 import { focusIsIdle } from "./focus";
+import { andLate } from "./foundLate";
 import { membersOf, removalTarget, throughGroupTask } from "./groups";
 import {
     type GuideHeld,
@@ -965,8 +966,11 @@ interface State {
      * failed say, is said; a refusal is thrown, for whoever asked to say.
      */
     putAway(api: Api, project: string, task: string, closeWorkers: boolean): Promise<void>;
-    /** Brings a task that was put away back to the others, and reads the tree again. */
-    bringBack(api: Api, project: string, task: string): Promise<void>;
+    /**
+     * Brings a task that was put away back to the others, and reads the tree again. Resolves to
+     * whether that was found out late, its answer lost: nothing is to be started in it then.
+     */
+    bringBack(api: Api, project: string, task: string): Promise<boolean>;
     /** Whether the status line under the message box is shown, or folded away, with one pane. */
     statusOpen: boolean;
     /**
@@ -3604,8 +3608,9 @@ export const useStore = create<State>((set, get) => ({
         ),
     bringBack: async (api, project, task) => {
         const place = throughGroupTask(get().projects, project, task);
-        await api.taskUndone(place.project, place.task);
+        const { late } = await andLate(api, api.taskUndone(place.project, place.task));
         await get().refresh(api);
+        return late;
     },
     statusOpen: readFlag(STATUS_OPEN, true),
     statusInSplit: readFlag(STATUS_IN_SPLIT, false),

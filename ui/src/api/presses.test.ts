@@ -227,7 +227,7 @@ describe("what a call settles as", () => {
         expect(error).toBeInstanceOf(AnswerGone);
         // Its words are shown however the link stands.
         expect(error).not.toBeInstanceOf(LinkError);
-        expect(String(error)).toBe("This was done, but the Mac no longer knows what came of it.");
+        expect(String(error)).toBe("The Mac got this, but no longer knows what came of it.");
     });
 
     it("stays unknown otherwise, with a way to ask later where there is one", () => {

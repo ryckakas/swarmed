@@ -82,11 +82,15 @@ describe("the words in New's box", () => {
             ...NOTHING,
             newStarted: { [placeKey(home)]: started },
         });
-        const asked = known({ known: "asked", words: NO_DRAFT });
-        const missing = known({ known: "missing", words: NO_DRAFT });
-        expect([startHeld(asked, home), goesAlong(asked, home, chat)]).toEqual([true, false]);
-        expect([startHeld(missing, home), goesAlong(missing, home, chat)]).toEqual([false, true]);
-        expect(startHeld(asked, chat)).toBe(false);
+        for (const held of ["sought", "gone", "asked"] as const) {
+            const state = known({ known: held, words: NO_DRAFT });
+            expect([startHeld(state, home), goesAlong(state, home, chat)]).toEqual([true, false]);
+            expect(startHeld(state, chat)).toBe(false);
+        }
+        for (const free of ["not_done", "missing"] as const) {
+            const state = known({ known: free, words: NO_DRAFT });
+            expect([startHeld(state, home), goesAlong(state, home, chat)]).toEqual([false, true]);
+        }
     });
 
     it("stay with the repository whose issue or pull request they were written for", () => {

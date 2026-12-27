@@ -52,10 +52,12 @@ export const NO_CHOICES: NewChoices = {
 /** What New still has to say of the last start at a place, once that is no longer under way. */
 export type NewStarted =
     /**
-     * Its answer was lost, sent with `words`: the Mac was not asked again so far, or did not have
-     * it when it was, which it may all the same come to (`lostStarts.ts`).
+     * Its answer was lost, sent with `words` (`lostStarts.ts`). The Mac is asked what came of it
+     * (`sought`), and says that it got nothing (`not_done`), or that it got it and no longer
+     * knows more (`gone`). Or it cannot say, and the tree tells: not read again so far (`asked`), or without
+     * it as it was, which it may all the same come to (`missing`).
      */
-    | { known: "asked" | "missing"; words: Draft }
+    | { known: "sought" | "not_done" | "gone" | "asked" | "missing"; words: Draft }
     /** It is there: its first session, whether the answer was `lost`, and if so the words `unsent`. */
     | { known: "there"; session: number | null; lost: boolean; unsent: boolean };
 
@@ -95,9 +97,12 @@ export function wordsAt(
     return words ?? NO_DRAFT;
 }
 
+/** What may be started, or is, so that the same words are not to start it a second time. */
+const HELD: readonly NewStarted["known"][] = ["sought", "gone", "asked"];
+
 /**
  * Whether nothing can be started at `place` for now: something is, or the Mac did not say so far
- * whether it was. Read from the store as Start is pressed, never from what is drawn: of two taps in
+ * whether it was, or as what. Read from the store as Start is pressed, never from what is drawn: of two taps in
  * one frame, the second finds what the first set.
  */
 export function startHeld(
@@ -105,7 +110,8 @@ export function startHeld(
     place: NewPlace,
 ): boolean {
     const key = placeKey(place);
-    return creating[key] !== undefined || newStarted[key]?.known === "asked";
+    const known = newStarted[key]?.known;
+    return creating[key] !== undefined || (known !== undefined && HELD.includes(known));
 }
 
 /**

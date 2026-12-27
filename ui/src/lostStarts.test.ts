@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Api, LINK_UP, type LinkStanding } from "./api/client";
+import {
+    AnswerGone,
+    AnswerLost,
+    type Api,
+    LINK_UP,
+    type LinkStanding,
+    NotSent,
+} from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Project, Session, Task } from "./api/types";
 import { CHATS } from "./chats";
@@ -61,6 +68,8 @@ const boxOf = (place: NewPlace) =>
         ? store().newTaskDrafts[place.home]
         : store().newSessionDrafts[place.task];
 const later = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+/** Of a Mac that cannot say what came of a press. */
+const LOST = new AnswerLost();
 
 describe("a start whose answer was lost", () => {
     beforeEach(() => {
@@ -85,14 +94,14 @@ describe("a start whose answer was lost", () => {
 
     /** Loses the answer to a start at `place`, and has the link come back. */
     async function lose(place: NewPlace, name: string | null, ago?: number) {
-        startLost(api, pressed(place), name === null ? null : task(name, ago));
+        void startLost(api, pressed(place), name === null ? null : task(name, ago), LOST);
         expect(said(place)).toEqual({ known: "asked", words: words("Fix it") });
         useStore.setState({ link: LINK_UP });
         await later();
     }
 
     it("is not known to have come to anything while the Mac cannot be reached", async () => {
-        startLost(api, pressed(HOME), task("fix-it"));
+        void startLost(api, pressed(HOME), task("fix-it"), LOST);
         await later(60_000);
         expect(said(HOME)?.known).toBe("asked");
         expect(api.overview).not.toHaveBeenCalled();
@@ -117,7 +126,7 @@ describe("a start whose answer was lost", () => {
 
     it("keeps words that were written on since", async () => {
         tree = withTask("fix-it");
-        startLost(api, pressed(HOME), task("fix-it"));
+        void startLost(api, pressed(HOME), task("fix-it"), LOST);
         store().editNewWords(HOME, words("Fix it all"));
         useStore.setState({ link: LINK_UP });
         await later();
@@ -150,7 +159,7 @@ describe("a start whose answer was lost", () => {
     });
 
     it("costs no more waiting where the link was away for longer than that", async () => {
-        startLost(api, pressed(HOME), task("fix-it", 0));
+        void startLost(api, pressed(HOME), task("fix-it", 0), LOST);
         await later(WRITTEN_WITHIN);
         expect(said(HOME)?.known).toBe("asked");
         useStore.setState({ link: LINK_UP });
@@ -215,6 +224,136 @@ describe("a start whose answer was lost", () => {
         await lose(IN_TASK, null);
         expect(said(IN_TASK)?.known).toBe("missing");
         expect(store().drafts[950]).toBeUndefined();
+    });
+});
+
+describe("a start the Mac is asked about", () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        tree = sampleProjects();
+        useStore.setState({ ...useStore.getInitialState(), projects: sampleProjects() });
+    });
+    afterEach(() => {
+        for (const place of [HOME, IN_TASK]) {
+            startsAnew(place);
+        }
+        vi.useRealTimers();
+        vi.clearAllMocks();
+    });
+
+    const FIX_IT = { name: "fix-it", at: 0 };
+
+    /** Loses the answer to a start at `place`; the Mac says each of `says` in turn. */
+    function asked(place: NewPlace, ...says: (() => unknown)[]) {
+        const ask = vi.fn(async (): Promise<unknown> => says[ask.mock.calls.length - 1]?.());
+        const task = place.task === undefined ? FIX_IT : null;
+        const refused = vi.fn();
+        startLost(api, pressed(place), task, new AnswerLost(ask)).catch(refused);
+        return { ask, refused };
+    }
+    const throwing = (error: unknown) => () => {
+        throw error;
+    };
+
+    it("is there as the Mac says, whatever its task is called, and leaves the box", async () => {
+        tree = withTask("quite-another");
+        useStore.setState({ projects: tree });
+        asked(HOME, () => ({ session: session(901) }));
+        expect(said(HOME)).toEqual({ known: "sought", words: words("Fix it") });
+        await later();
+        expect(said(HOME)).toEqual({ known: "there", session: 901, lost: true, unsent: false });
+        expect(boxOf(HOME)).toBeUndefined();
+    });
+
+    it("puts the words of a session in a task into its message box, unsent", async () => {
+        tree = withSession(session(950));
+        useStore.setState({ projects: tree });
+        asked(IN_TASK, () => session(950));
+        await later();
+        expect(said(IN_TASK)).toEqual({ known: "there", session: 950, lost: true, unsent: true });
+        expect(boxOf(IN_TASK)).toBeUndefined();
+        expect(store().drafts[950]?.text).toBe("Fix it");
+    });
+
+    it("is offered again at once where the Mac did not get it, and looked for no more", async () => {
+        asked(HOME, throwing(new NotSent()));
+        await later();
+        expect(said(HOME)).toEqual({ known: "not_done", words: words("Fix it") });
+        expect(boxOf(HOME)?.text).toBe("Fix it");
+        // Another task of that name is not this one.
+        useStore.setState({ projects: withTask("fix-it") });
+        await later(60_000);
+        expect(said(HOME)?.known).toBe("not_done");
+        expect(api.overview).not.toHaveBeenCalled();
+        store().editNewWords(HOME, NO_DRAFT);
+        expect(said(HOME)).toBeUndefined();
+    });
+
+    it("is asked about for as long as it takes, and never offered meanwhile", async () => {
+        const { ask } = asked(HOME, ...Array<() => never>(5).fill(throwing(again())), () => ({
+            session: session(901),
+        }));
+        function again() {
+            // Each says by itself what asks once more.
+            return new AnswerLost(() => ask());
+        }
+        await later(9999);
+        expect(said(HOME)?.known).toBe("sought");
+        expect(ask).toHaveBeenCalledTimes(5);
+        await later(1);
+        expect(said(HOME)?.known).toBe("there");
+        // The Mac's word was enough: the tree was never searched for it.
+        expect(store().newStarted[placeKey(HOME)]).toMatchObject({ session: 901 });
+    });
+
+    it("waits for the link before it asks again", async () => {
+        const { ask } = asked(HOME, throwing(new AnswerLost(() => ask())), throwing(new NotSent()));
+        useStore.setState({ link: DOWN });
+        await later(300_000);
+        expect(ask).toHaveBeenCalledOnce();
+        expect(said(HOME)?.known).toBe("sought");
+        useStore.setState({ link: LINK_UP });
+        await later();
+        expect(said(HOME)?.known).toBe("not_done");
+    });
+
+    it("is given up at once as its words leave the box", async () => {
+        let say: (answer: unknown) => void = () => undefined;
+        const slow = new Promise((done) => {
+            say = done;
+        });
+        asked(HOME, () => slow);
+        store().editNewWords(HOME, NO_DRAFT);
+        expect(said(HOME)).toBeUndefined();
+        store().editNewWords(HOME, words("Another"));
+        say({ session: session(901) });
+        await later();
+        expect(said(HOME)).toBeUndefined();
+        expect(boxOf(HOME)?.text).toBe("Another");
+    });
+
+    it("is looked for in the tree once the Mac can say no more", async () => {
+        tree = withTask("fix-it");
+        asked(HOME, throwing(new AnswerLost()));
+        await later();
+        expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
+    });
+
+    it("is never offered again where the Mac got it and knows no more of it", async () => {
+        asked(HOME, throwing(new AnswerGone()));
+        await later(WRITTEN_WITHIN * 3);
+        expect(said(HOME)).toEqual({ known: "gone", words: words("Fix it") });
+        useStore.setState({ projects: withTask("fix-it") });
+        await later();
+        expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
+    });
+
+    it("says why the Mac had refused it, with its words still there", async () => {
+        const { refused } = asked(HOME, throwing("No room on the disk"));
+        await later();
+        expect(refused).toHaveBeenCalledExactlyOnceWith("No room on the disk");
+        expect(said(HOME)).toBeUndefined();
+        expect(boxOf(HOME)?.text).toBe("Fix it");
     });
 });
 

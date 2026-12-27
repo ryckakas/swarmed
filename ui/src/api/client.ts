@@ -208,7 +208,7 @@ export class AnswerLost extends LinkError {
  */
 export class AnswerGone extends Error {
     constructor() {
-        super("This was done, but the Mac no longer knows what came of it.");
+        super("The Mac got this, but no longer knows what came of it.");
     }
 
     override toString(): string {

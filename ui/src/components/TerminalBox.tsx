@@ -7,8 +7,9 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { Unsubscribe } from "../api/client";
+import { AnswerGone, LinkError, type Unsubscribe } from "../api/client";
 import type { TerminalConfig, TerminalOpened, TerminalOutput } from "../api/types";
+import { andLate } from "../foundLate";
 import { helperOpened } from "../interactive";
 import { useStore } from "../store";
 import { schemeOf, terminalExtras, terminalOptions, terminalTheme } from "../terminalLook";
@@ -125,12 +126,16 @@ function drawOnGpu(terminal: Terminal) {
     }
 }
 
+/** Said of a command that was to run in a shell the Mac only opened late. */
+const NOT_TYPED = "The command was not run: the terminal did not open in time.";
+
 /**
  * Types a command an action asked for, as if the user had, once the shell is up. The command is
  * taken from the store, not read from this render: an effect may run more than once for one
- * render, and each run would type it again.
+ * render, and each run would type it again. Not where the link was lost as the shell opened: it
+ * would run long after the press.
  */
-function useTypedCommand(sessionId: number, opened: RefObject<Promise<unknown>>, shell: boolean) {
+function useTypedCommand(sessionId: number, opened: RefObject<Promise<boolean>>, shell: boolean) {
     const waiting = useStore((state) => state.terminalCommand);
     useEffect(() => {
         // An action's command is the shell's to run, never a Claude Code's that is shown.
@@ -142,7 +147,9 @@ function useTypedCommand(sessionId: number, opened: RefObject<Promise<unknown>>,
         if (text === null) {
             return;
         }
-        void opened.current.then(() => api.terminalWrite(sessionId, `${text}\n`)).catch(report);
+        const typed = (inTime: boolean) =>
+            inTime ? api.terminalWrite(sessionId, `${text}\n`) : report(NOT_TYPED);
+        void opened.current.then(typed).catch(report);
     }, [waiting, sessionId, opened, shell]);
 }
 
@@ -208,19 +215,24 @@ function isFind(event: KeyboardEvent): boolean {
     return event.type === "keydown" && event.metaKey && !event.shiftKey && event.key === "f";
 }
 
+/** Whether `error` is the link's, or came late over a new one, and not the terminal's own. */
+function isLost(error: unknown): boolean {
+    return error instanceof LinkError || error instanceof AnswerGone;
+}
+
 /**
  * Ties a terminal to its line: what runs there prints is drawn, what is typed goes to it, and it
  * is told the terminal's size, as it changes and again whenever the terminal takes the keyboard:
  * a window on another device may have sized the one terminal both show since, and what runs
  * there draws at that size until told this one's. Returns what unties them and takes the
- * terminal down.
+ * terminal down. `opened` tells whether something may still be typed by itself once it is open.
  */
 function tied(
     terminal: Terminal,
     fit: FitAddon,
     element: HTMLElement,
     line: Line,
-    opened: RefObject<Promise<unknown>>,
+    opened: RefObject<Promise<boolean>>,
 ): () => void {
     const { report } = useStore.getState();
     let closed = false;
@@ -249,8 +261,8 @@ function tied(
     // Asked for only once this is listening: what is printed in between would be in neither
     // the replay nor anything heard.
     opened.current = listening
-        .then(() => line.open(terminal.cols, terminal.rows))
-        .then((opened) => {
+        .then(() => andLate(api, line.open(terminal.cols, terminal.rows)))
+        .then(({ answer: opened, late }) => {
             terminal.write(redrawn(opened, early));
             shown = opened;
             // In the focused pane only: one shown beside it by itself never takes the keyboard.
@@ -260,10 +272,12 @@ function tied(
             if (endedEarly(opened, early)) {
                 line.gone();
             }
+            return !late;
         })
         .catch((error: unknown) => {
             report(error);
             line.gone();
+            return !isLost(error);
         });
 
     const typing = terminal.onData((data) => {
@@ -357,7 +371,7 @@ export function TerminalBox({
     const config = useStore((state) => state.terminalConfig);
     const scheme = schemeOf(settings?.theme, useSystemDark());
     // Settles once the shell is there to be typed into.
-    const opened = useRef<Promise<unknown>>(Promise.resolve());
+    const opened = useRef<Promise<boolean>>(Promise.resolve(true));
     const [found, setFound] = useState<{
         search: SearchAddon;
         focus(): void;

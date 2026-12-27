@@ -99,13 +99,19 @@ export function New() {
 type Stands =
     /** Something is being started here. */
     | "making"
-    /** The answer to the last start was lost, and the Mac was not asked again so far. */
+    /** The answer to the last start was lost, and the Mac is asked what came of it. */
+    | "sought"
+    /** That was lost, the Mac cannot say it, and the tree was not read again so far. */
     | "asked"
+    /** The Mac got the last start, and no longer knows what came of it. */
+    | "gone"
     /** What was started last is there. */
     | "there"
     /** The Mac cannot be reached. */
     | "away"
-    /** The last start was lost, and the Mac did not have it when it was asked. */
+    /** The Mac did not get the last start. */
+    | "not_done"
+    /** The last start was lost, and was not in the tree as that was read again. */
     | "missing"
     /** Nothing but what Start does. */
     | "hint";
@@ -116,10 +122,11 @@ function useStands({ creating, started }: Now): Stands {
         return "making";
     }
     const known = started?.known;
-    if (known === "asked" || known === "there") {
-        return known;
+    if (known === undefined || known === "not_done" || known === "missing") {
+        // What can be done now goes first: nothing, while the Mac is away.
+        return away ? "away" : (known ?? "hint");
     }
-    return away ? "away" : (known ?? "hint");
+    return known;
 }
 
 /**
@@ -291,7 +298,7 @@ function Note({ now, stands, hint }: { now: Now; stands: Stands; hint: string })
     return (
         <div className="phone-new-note" data-says={stands} role="status">
             <p>
-                {stands === "making" && <Incubating />}
+                {(stands === "making" || stands === "sought") && <Incubating />}
                 {stands === "hint" ? hint : noteSaid(now, stands, session, words)}
             </p>
             {stands === "there" && session && (
@@ -314,12 +321,18 @@ function noteSaid(
             return task === null
                 ? note(creating, hookLine, "", words)
                 : `Starting the ${words.session}…`;
+        case "sought":
+            return "Finding out whether the Mac started this…";
         case "asked":
             return "The Mac did not say whether it started this.";
+        case "gone":
+            return `The Mac got this, but no longer knows what came of it. Look for it in ${capitalized(words.terms.tasks)}.`;
         case "there":
             return thereSaid(started, session, words);
         case "away":
             return "You can start this when the Mac can be reached. What you write stays here.";
+        case "not_done":
+            return "The Mac did not get this, so nothing was started.";
         case "missing":
             return `It is not in ${capitalized(words.terms.tasks)} so far, and may still come.`;
     }
@@ -338,9 +351,10 @@ function thereSaid(
         : "The Mac started it.";
 }
 
-/** Whether what stands in the box is what a start was asked for that the Mac does not have so far. */
+/** Whether what stands in the box is what a start was asked for that the Mac does not have. */
 function isAgain({ started, words }: Now): boolean {
-    return started?.known === "missing" && draftWithout(words, started.words) !== null;
+    const again = started?.known === "not_done" || started?.known === "missing";
+    return again && draftWithout(words, started.words) !== null;
 }
 
 /** Starts it. Off while a start is under way here, or is not known to have come to anything. */

@@ -10,7 +10,7 @@ import {
     sendOrQueue,
 } from "./actions";
 import { api } from "./api";
-import { AnswerLost, LINK_UP, LinkError, NotSent, type RemoteLink } from "./api/client";
+import { AnswerGone, AnswerLost, LINK_UP, LinkError, NotSent, type RemoteLink } from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Action, AgentEvent } from "./api/types";
 import { scrollKey } from "./scrollSpot";
@@ -333,6 +333,16 @@ describe("putting a task away, bringing it back and closing a session", () => {
         expect(api.overview).toHaveBeenCalledTimes(1);
     });
 
+    it.each(presses)(
+        "$what is done where only the answer is gone, and that is said",
+        async (pressed) => {
+            vi.mocked(api[pressed.asks]).mockRejectedValueOnce(new AnswerGone());
+            expect(await pressed.press()).toBe("done");
+            expect(useStore.getState().problem).toBe(String(new AnswerGone()));
+            expect(api.overview).toHaveBeenCalledTimes(1);
+        },
+    );
+
     it("leaves the tree to be read once the link is back where that was lost too", async () => {
         vi.mocked(api.taskDone).mockImplementationOnce(async () => {
             useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
@@ -364,6 +374,8 @@ describe("putting a task away, bringing it back and closing a session", () => {
         useStore.setState({ projects: sampleProjects() });
         vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
         expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
+        vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerGone());
+        expect(await askedAfter(3)).toEqual({ came: "done", closing: null });
     });
 
     it("goes on asking where the Mac refused, or was never asked", async () => {

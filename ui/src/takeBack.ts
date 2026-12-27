@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Api } from "./api/client";
 import type { QueuedMessage } from "./api/types";
+import { orLost } from "./foundLate";
 import { typedAgain } from "./githubMentions";
 import { splitAppContexts } from "./mcpApps";
 import { tokensAgain } from "./pastes";
@@ -38,7 +39,7 @@ export const STILL_WAITS =
 export const NO_LONGER_WAITS =
     "A message you took back no longer waits. If the conversation shows it, it was sent, though its words may still be in the message box.";
 
-type QueueApi = Pick<Api, "sessionQueue" | "sessionQueueHold" | "sessionQueueEdit">;
+type QueueApi = Pick<Api, "sessionQueue" | "sessionQueueHold" | "sessionQueueEdit" | "remote">;
 
 /** The messages of each session that are in its message box and have not left its queue yet. */
 export const useLeaving = create<Record<number, QueuedMessage[]>>(() => ({}));
@@ -125,11 +126,16 @@ async function held(
     return held(api, sessionId, waiting.slice(1));
 }
 
-/** Takes `waiting`, whose first is held, out of the queue: that one last. */
+/**
+ * Takes `waiting`, whose first is held, out of the queue: that one last. Ends as soon as an answer
+ * was lost: the hold lapses long before that can be found out, so the queue is read and held anew
+ * before the next of them is taken out.
+ */
 async function takeOut(api: QueueApi, sessionId: number, waiting: QueuedMessage[]) {
     for (const message of waiting.toReversed()) {
         const { queueAnswer } = useStore.getState();
-        await queueAnswer(sessionId, api.sessionQueueEdit(sessionId, message.id, "", []));
+        const gone = orLost(api, api.sessionQueueEdit(sessionId, message.id, "", []));
+        await queueAnswer(sessionId, gone);
         left(sessionId, [message]);
     }
 }
