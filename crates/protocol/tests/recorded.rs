@@ -317,6 +317,8 @@ fn recorded() -> BTreeMap<String, Value> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("recorded/1");
     std::fs::read_dir(folder)
         .expect("the examples are in the crate")
+        // Said within the phone app alone: the tests of the UI and of the app read those.
+        .filter(|entry| !matches!(entry, Ok(entry) if entry.file_name() == "bridge"))
         .map(|entry| {
             let path = entry.expect("a file of the folder").path();
             let name = path.file_name().expect("a file has a name");

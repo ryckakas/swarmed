@@ -1,0 +1,207 @@
+import type { AppHost, HostColour, LinkCause } from "./client";
+
+// What the page and the phone app around it say to each other, as JSON text, each with a `type`:
+// what the page says is written here, and what the app says is read. When each is said, and why, is
+// `bridge.ts`'s. The rules both sides keep to are in `crates/protocol/recorded/README.md`, and each
+// message is recorded beside it, where the app's own tests read the same files.
+//
+// - The app is updated apart from the host, whose files this page is one of, so either can be the
+//   newer one. What is not known here is passed over: a type, a field, a colour.
+// - One exception: what belongs to an ask and cannot be read counts as `failed`. Passed over, it
+//   would leave that ask waiting for good.
+
+/**
+ * The protocol numbers this page speaks, the newest first: those of the host whose UI it is
+ * (`SPOKEN` in `crates/protocol/src/numbers.rs`).
+ */
+export const SPOKEN: readonly number[] = [1];
+
+/**
+ * The most a piece of a body holds, in UTF-16 units. The app takes messages up to 1 MB. A body is
+ * JSON, whose control characters are escaped already, so that written into a message a unit takes
+ * three bytes at most.
+ */
+export const PIECE = 256 * 1024;
+
+/** A piece of a body, of an ask's or of an answer's. */
+interface Piece {
+    type: "piece";
+    id: number;
+    text: string;
+    last: boolean;
+}
+
+/** What the page says to the app. */
+export type PageSays =
+    | { type: "hello"; speaks: readonly number[] }
+    /** Asks the host for `path`; the body follows in as many `pieces`, none without one. */
+    | {
+          type: "ask";
+          id: number;
+          method: string;
+          path: string;
+          headers: Record<string, string>;
+          pieces: number;
+      }
+    | Piece
+    /** Its reader took so many pieces of the answer, and as many more may come. */
+    | { type: "took"; id: number; pieces: number }
+    | { type: "stop"; id: number }
+    /** How many layers lie open, each of which a Back closes. */
+    | { type: "layers"; open: number }
+    /** What a newer app would add, a line each. */
+    | { type: "newer"; text: string };
+
+/** What the app says to the page. */
+export type AppSays =
+    | {
+          type: "hello";
+          /** The protocol number to go by; `null` where the app speaks none of the page's. */
+          picked: number | null;
+          version: string;
+          /** The fingerprint of the UI's files this page was loaded from. */
+          ui: string | null;
+          offers: string[];
+          host: AppHost | null;
+      }
+    /** The head of an answer, whose body follows in pieces. */
+    | { type: "answer"; id: number; status: number; headers: Record<string, string> }
+    | Piece
+    /** No answer comes, or no more of it. */
+    | { type: "failed"; id: number }
+    | { type: "standing"; up: true }
+    | { type: "standing"; up: false; cause: LinkCause }
+    | { type: "back" }
+    /** A newer UI of the host's is there, which the page gets once it is loaded again. */
+    | { type: "ui"; fingerprint: string };
+
+/** `says` as it goes to the app. */
+export function written(says: PageSays): string {
+    return JSON.stringify(says);
+}
+
+/** `text` in pieces of at most `most` UTF-16 units, 2 or more, none of which ends inside a character. */
+export function cut(text: string, most = PIECE): string[] {
+    const pieces: string[] = [];
+    let from = 0;
+    while (from < text.length) {
+        const to = betweenCharacters(text, from + most);
+        pieces.push(text.slice(from, to));
+        from = to;
+    }
+    return pieces;
+}
+
+/** `at`, or the place before it where `at` is between the two halves of a character. */
+function betweenCharacters(text: string, at: number): number {
+    const before = text.charCodeAt(at - 1);
+    const after = text.charCodeAt(at);
+    const halves = before >= 0xd800 && before < 0xdc00 && after >= 0xdc00 && after < 0xe000;
+    return halves ? at - 1 : at;
+}
+
+type Fields = Record<string, unknown>;
+
+/** What the app says of one ask, by its type; `null` where the rest of it is broken. */
+const OF_AN_ASK: ReadonlyMap<unknown, (id: number, said: Fields) => AppSays | null> = new Map([
+    ["answer", readAnswer],
+    ["piece", readPiece],
+    ["failed", failed],
+]);
+
+/** What else the app says, by its type; `null` for what is passed over. */
+const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new Map([
+    ["hello", readHello],
+    ["standing", readStanding],
+    ["back", (): AppSays => ({ type: "back" })],
+    ["ui", readUi],
+]);
+
+/** What the app says with `text`, a message's data; `null` for what is to be passed over. */
+export function readApp(text: unknown): AppSays | null {
+    const said = fieldsOf(parsed(text));
+    const ofAnAsk = OF_AN_ASK.get(said.type);
+    if (ofAnAsk === undefined) {
+        return OF_THE_PAGE.get(said.type)?.(said) ?? null;
+    }
+    const { id } = said;
+    return isId(id) ? (ofAnAsk(id, said) ?? failed(id)) : null;
+}
+
+function failed(id: number): AppSays {
+    return { type: "failed", id };
+}
+
+function readAnswer(id: number, { status, headers }: Fields): AppSays | null {
+    const read = headersOf(headers);
+    return Number.isInteger(status) && read !== null
+        ? { type: "answer", id, status: Number(status), headers: read }
+        : null;
+}
+
+function readPiece(id: number, { text, last }: Fields): AppSays | null {
+    return typeof text === "string" && typeof last === "boolean"
+        ? { type: "piece", id, text, last }
+        : null;
+}
+
+/** Whatever else is broken in it, the app has answered: without that the page would wait for good. */
+function readHello({ picked, version, ui, offers, host }: Fields): AppSays {
+    return {
+        type: "hello",
+        picked: typeof picked === "number" ? picked : null,
+        version: typeof version === "string" ? version : "",
+        ui: typeof ui === "string" ? ui : null,
+        offers: Array.isArray(offers) ? offers.filter((offer) => typeof offer === "string") : [],
+        host: readHost(fieldsOf(host)),
+    };
+}
+
+const COLOURS: readonly HostColour[] = ["blue", "green", "violet", "berry", "grey"];
+
+/** With a colour that only a newer app has, the host is grey, as in the app itself. */
+function readHost({ name, colour }: Fields): AppHost | null {
+    const known = COLOURS.find((one) => one === colour) ?? "grey";
+    return typeof name === "string" ? { name, colour: known } : null;
+}
+
+/** A cause that a newer app names reads as the host not answering, which is true of each. */
+function readStanding({ up, cause }: Fields): AppSays | null {
+    if (typeof up !== "boolean") {
+        return null;
+    }
+    return up
+        ? { type: "standing", up }
+        : { type: "standing", up, cause: cause === "offline" ? cause : "silent" };
+}
+
+function readUi({ fingerprint }: Fields): AppSays | null {
+    return typeof fingerprint === "string" ? { type: "ui", fingerprint } : null;
+}
+
+/** The page counts its asks from 1. */
+function isId(id: unknown): id is number {
+    return Number.isSafeInteger(id) && Number(id) > 0;
+}
+
+/** An answer's headers, if each is text. */
+function headersOf(headers: unknown): Record<string, string> | null {
+    if (typeof headers !== "object" || headers === null || Array.isArray(headers)) {
+        return null;
+    }
+    const all = Object.entries(headers);
+    return all.every(([, value]) => typeof value === "string") ? Object.fromEntries(all) : null;
+}
+
+function parsed(text: unknown): unknown {
+    try {
+        return typeof text === "string" ? JSON.parse(text) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The fields of `value`; none for what is no object. */
+function fieldsOf(value: unknown): Fields {
+    return typeof value === "object" && value !== null ? (value as Fields) : {};
+}

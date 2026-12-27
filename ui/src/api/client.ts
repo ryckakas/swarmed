@@ -278,6 +278,50 @@ export interface RemoteLink {
      * after. `call` is the very promise a method of `Api` returned, not one made of it.
      */
     whenSought(call: Promise<unknown>, told: () => void): void;
+    /**
+     * The phone app this page is shown in, which reaches the host for it (`bridge.ts`); absent in a
+     * browser. Such a page is paired by itself: the app holds the pairing, and nothing here asks for
+     * one.
+     */
+    app?: PhoneApp;
+}
+
+/**
+ * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
+ * One more has its words for `newer` too (`bridge.ts`).
+ */
+export type AppOffer = "views" | "photos";
+
+/** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
+export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
+
+/** The host a page in the phone app is of, by the name and the colour the user gave it there. */
+export interface AppHost {
+    name: string;
+    colour: HostColour;
+}
+
+/** The phone app around a page, past what it carries to and from the host. */
+export interface PhoneApp {
+    /** Whether this version of the app brings `offer`; none before the app's first word. */
+    offers(offer: AppOffer): boolean;
+    /**
+     * The host this page is of, the same object each time; `null` before the app's first word, and
+     * where that named none.
+     */
+    host(): AppHost | null;
+    /**
+     * Calls `listener` once the app has said its first word, by which `offers` and `host` answer.
+     * Never where it has already: look at them after this.
+     */
+    onSaid(listener: () => void): Unsubscribe;
+    /**
+     * Tells the app how many layers lie open. With none, a Back of the system's is the app's own;
+     * else it is handed to `onBack`. Before the app's first word the last number is kept for it.
+     */
+    layers(open: number): void;
+    /** Calls `listener` for each Back the app hands over, which closes the layer on top. */
+    onBack(listener: () => void): Unsubscribe;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */
