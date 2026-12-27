@@ -456,10 +456,12 @@ describe("what the app is beside the link", () => {
         const said = vi.fn(() => phone?.host()?.name);
         phone?.onSaid(said);
         phone?.onSaid(vi.fn())();
+        expect(phone?.said()).toBe(false);
         expect(phone?.host()).toBeNull();
         expect(phone?.offers("photos")).toBe(false);
         app.says({ ...HELLO, offers: ["photos"] });
         expect(said).toHaveReturnedWith("Studio");
+        expect(phone?.said()).toBe(true);
         expect(phone?.offers("photos")).toBe(true);
         expect(phone?.offers("views")).toBe(false);
         expect(phone?.host()).toBe(phone?.host());

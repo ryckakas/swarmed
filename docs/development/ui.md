@@ -258,6 +258,10 @@ any width.
   `AppOffer`), as the app and the host are updated apart from each other. What it does not offer is
   left out, and its place says where it is to be had; a control that is only one of several ways
   goes without a word, as the plus for photos does.
+- **Nothing is drawn, nor read of the host, before the app's first word** (`InApp` in
+  `components/PairScreen.tsx`). That says what the screens are drawn with, and what is drawn before
+  it would change under the user's eyes. It is a message within the phone, so the page is empty for
+  moments only.
 - **Inside the app they stand before there is a listing** (`phone/Opening.tsx`), as the link can
   take a while: the head of the tab and the bar of tabs in their places, and rows still to come
   between them. So what a tab has under its head goes into `OnceRead`, with the hooks that read the

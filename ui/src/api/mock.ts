@@ -676,7 +676,8 @@ import type {
 //   browser keeps the choice (`swarmed.full-window` in its storage).
 // - The phone screens inside the phone app (`mockApp.ts`): `?remote&app`, at any width, in an app that
 //   brings no photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
-//   at the screens without it. `pressBack()` in the console is the phone's Back.
+//   at the screens without it, after one with nothing drawn, until the app has said its first word.
+//   `pressBack()` in the console is the phone's Back.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;

@@ -277,6 +277,7 @@ class Bridge implements Carrier {
     }
 
     readonly app: PhoneApp = {
+        said: () => this.hello !== null,
         offers: (offer) => this.hello?.offers.includes(offer) ?? false,
         host: () => this.hello?.host ?? null,
         onSaid: (listener) => added(this.saidListeners, listener),

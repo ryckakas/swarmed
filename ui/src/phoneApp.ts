@@ -14,6 +14,11 @@ export function inPhoneApp(): boolean {
     return api.remote?.app !== undefined;
 }
 
+/** Whether the app around this page has said its first word; in a browser there is none to wait for. */
+export function useAppSaid(): boolean {
+    return useOfApp(() => api.remote?.app?.said() ?? true);
+}
+
 /**
  * Whether what goes by the name `offer` can be had in this window: in a browser and on the Mac
  * always, inside the phone app where that version of it brings it.
@@ -22,7 +27,7 @@ export function useOffered(offer: AppOffer): boolean {
     return useOfApp(() => api.remote?.app?.offers(offer) ?? true);
 }
 
-/** The host this page is of, as the user named it in the phone app; `null` until that is known. */
+/** The host this page is of, as the user named it in the phone app; `null` where that named none. */
 export function useAppHost(): AppHost | null {
     return useOfApp(() => api.remote?.app?.host() ?? null);
 }

@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { LINK_UP, type LinkStanding, type RemoteLink } from "../api/client";
+import { LINK_UP, type LinkStanding, type PhoneApp, type RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { AgentEvent, Session } from "../api/types";
 import { HtmlView } from "../components/HtmlView";
@@ -41,6 +41,14 @@ const SESSION = 1;
 const screens = () => renderToStaticMarkup(createElement(PhoneScreens, { always: true }));
 const touched = (children: ReactNode) =>
     renderToStaticMarkup(createElement(Touch, { value: true }, children));
+
+/** Has the page be in the sample's app, but for `part` of it. */
+function inAppWith(part: Partial<PhoneApp>) {
+    if (remote?.app === undefined) {
+        throw new Error("the sample is in no app");
+    }
+    api.remote = { ...remote, app: { ...remote.app, ...part } };
+}
 
 /** Says where what the host does serve is shown. */
 const Where = () => useElsewhere("overview");
@@ -103,11 +111,8 @@ describe("the screens before their first listing", () => {
         expect(listed).not.toContain("Studio");
     });
 
-    it("have a line for the name before the app has said it", () => {
-        if (remote?.app === undefined) {
-            throw new Error("the sample is in no app");
-        }
-        api.remote = { ...remote, app: { ...remote.app, host: () => null } };
+    it("have a line without a name where the app named no host", () => {
+        inAppWith({ host: () => null });
         expect(screens()).toContain('<p class="phone-opening" role="status">Connecting…</p>');
     });
 
@@ -139,9 +144,24 @@ describe("the screens before their first listing", () => {
 });
 
 describe("the page inside the phone app", () => {
-    const drawn = () => renderToStaticMarkup(createElement(RemoteGate, null, "the screens"));
+    const drawn = (children: ReactNode = "the screens") =>
+        renderToStaticMarkup(createElement(RemoteGate, null, children));
+    const theScreens = createElement(PhoneScreens, { always: true });
 
-    it("draws its screens at once, and never asks to be paired", () => {
+    it("is empty before the app's first word", () => {
+        inAppWith({ said: () => false, host: () => null });
+        expect(drawn(theScreens)).toBe('<div class="screens-waiting"></div>');
+    });
+
+    it("has the screens in their places with that word, which can name no host", () => {
+        expect(drawn(theScreens)).toBe(screens());
+        expect(drawn(theScreens)).toContain("Connecting to Studio…</p>");
+        inAppWith({ host: () => null });
+        expect(drawn(theScreens)).toContain("Connecting…</p>");
+        expect(drawn(theScreens)).toContain("phone-tabs");
+    });
+
+    it("draws its screens without the Mac, and never asks to be paired", () => {
         expect(drawn()).toBe("the screens");
         api.remote = { ...(remote as RemoteLink), paired: () => false };
         expect(drawn()).toBe("the screens");

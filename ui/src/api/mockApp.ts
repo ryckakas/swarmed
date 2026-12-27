@@ -4,8 +4,9 @@ import type { Api, AppHost, PhoneApp } from "./client";
 // one that brings nothing beyond the link to its host, which it calls "Studio": no photos, no views.
 //
 // - `?remote&app`: the listing is there at once.
-// - `?remote&app=slow`: it takes a few seconds, and the app's first word one, to look at the screens
-//   without either. With `&link=offline` the link is gone before the listing came.
+// - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
+//   listing a few more, to look at the screens without it. With `&link=offline` the link is gone
+//   before the listing came.
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close.
@@ -18,21 +19,23 @@ const LISTED = 6000;
 
 /** The app around the sample's page, which says its first word after `saidIn` milliseconds. */
 export class MockApp implements PhoneApp {
-    private said: boolean;
+    private greeted: boolean;
     private open = 0;
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
 
     constructor(saidIn = 0) {
-        this.said = saidIn === 0;
-        if (!this.said) {
+        this.greeted = saidIn === 0;
+        if (!this.greeted) {
             setTimeout(() => this.sayFirst(), saidIn);
         }
     }
 
     offers = () => false;
 
-    host = () => (this.said ? HOST : null);
+    said = () => this.greeted;
+
+    host = () => (this.greeted ? HOST : null);
 
     onSaid = (listener: () => void) => {
         this.saidTo.add(listener);
@@ -61,7 +64,7 @@ export class MockApp implements PhoneApp {
     };
 
     private sayFirst() {
-        this.said = true;
+        this.greeted = true;
         for (const listener of this.saidTo) {
             listener();
         }
