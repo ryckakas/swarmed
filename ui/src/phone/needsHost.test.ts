@@ -10,7 +10,7 @@ import { HostAway } from "../components/NeedsHost";
 import { LOST_SAID, Request } from "../components/Request";
 import { Touch } from "../components/touch";
 import { type Known, useLostMessages } from "../lostMessages";
-import { openRequests } from "../pending";
+import { type AnswerGoing, openRequests } from "../pending";
 import { useStore } from "../store";
 import { toItems } from "../transcript";
 import { wordsFor } from "../wording";
@@ -432,12 +432,10 @@ describe("the phone screens while the Mac cannot be reached", () => {
         const RULE: AgentEvent[] = [
             { type: "config_proposed", request_id: "rule-1", title: "Keep a rule?", detail: "" },
         ];
-        /** What the button that was pressed says, of the words it has the room of. */
-        const says = (html: string) =>
-            [...html.matchAll(/data-on="(true|false)">([^<]*…)</g)].map(([, on, words]) => [
-                words,
-                on === "true",
-            ]);
+        /** What the buttons have the room of, and what of it they say of a press. */
+        const room = (html: string) => [...html.matchAll(/data-said="\w+">([^<]*)</g)].map(at);
+        const says = (html: string) => [...html.matchAll(/data-said="true">([^<]*…)</g)].map(at);
+        const at = ([, words]: string[]) => words;
 
         it.each([
             [ASKS, "r", "allow", "Allowing…"],
@@ -455,23 +453,30 @@ describe("the phone screens while the Mac cannot be reached", () => {
                 initial.asked = { [SESSION]: { events: [...asks], upto: 1 } };
                 for (const onCard of [false, true]) {
                     const request = requestOf([...asks], onCard);
-                    const drawnAs = (is: "sent" | "sought" | "done", link = LINK_UP) => {
+                    const drawnAs = (is: AnswerGoing["is"], link = LINK_UP) => {
                         initial.answersGoing = { [SESSION]: { [id]: { pressed, is } } };
                         return drawn(request, link);
                     };
-                    expect(says(drawnAs("sent"))).toEqual([
-                        [going, true],
-                        ["Finding out…", false],
-                    ]);
-                    expect(says(drawnAs("sought"))).toEqual([
-                        [going, false],
-                        ["Finding out…", true],
-                    ]);
+                    expect(says(drawnAs("sent"))).toEqual([going]);
+                    expect(says(drawnAs("sought"))).toEqual(["Finding out…"]);
+                    // Nothing beside it moves, from before the press to after its answer.
+                    initial.answersGoing = {};
+                    const before = room(drawn(request, LINK_UP));
+                    expect(before).toContain("Finding out…");
+                    for (const is of ["sent", "sought", "done", "not_done"] as const) {
+                        expect(room(drawnAs(is))).toEqual(before);
+                    }
                     expect(pressable(drawnAs("sent"))).toEqual([]);
                     expect(pressable(drawnAs("sought"))).toEqual([]);
                     expect(pressable(drawnAs("done"))).toEqual([]);
                     // It was answered: when it can be is not what is to be said of it.
                     expect(drawnAs("sought", DOWN)).not.toContain("You can answer");
+                    // Known not to be done, it says so itself, and can be answered again.
+                    const undone = drawnAs("not_done");
+                    expect(undone).toMatch(/role="alert">Not sent: the Mac did not get this\.</);
+                    expect(says(undone)).toEqual([]);
+                    expect(pressable(undone).length).toBeGreaterThan(0);
+                    expect(drawnAs("not_done", DOWN)).toContain("You can answer");
                     initial.answersGoing = {};
                     expect(drawn(request, DOWN)).toContain("You can answer");
                     expect(pressable(drawn(request, LINK_UP)).length).toBeGreaterThan(0);

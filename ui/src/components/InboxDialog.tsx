@@ -16,6 +16,7 @@ import {
     waitedSaid,
     waitingOn,
 } from "../inbox";
+import { holdsRequest } from "../pending";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { useWords } from "../useWords";
@@ -321,14 +322,15 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
                     <button
                         type="button"
                         className="button button-primary inbox-allow"
-                        disabled={allowing || going !== undefined}
+                        disabled={allowing || holdsRequest(going)}
                         onClick={allow}
                     >
-                        {allowing || going?.pressed === "allow" ? (
-                            <PressSaid going="Allowing…" sought={going?.is === "sought"} />
-                        ) : (
-                            "Allow"
-                        )}
+                        <PressSaid
+                            label="Allow"
+                            going="Allowing…"
+                            pressed={allowing || (holdsRequest(going) && going.pressed === "allow")}
+                            sought={going?.is === "sought"}
+                        />
                     </button>
                 )}
                 <OpenButton item={item} />

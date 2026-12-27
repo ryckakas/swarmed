@@ -24,7 +24,7 @@ import {
 } from "./ordering";
 import { takenInto } from "./outside";
 import { firstOpen } from "./palette";
-import { type AnswerGoing, type PlanRevision, revisionPending } from "./pending";
+import { type AnswerGoing, holdsRequest, type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
@@ -136,7 +136,7 @@ export async function answerRequest(
     pressed: AnswerGoing["pressed"],
 ): Promise<void> {
     const { answersGoing, askLatest, answerGoes, answerStands, answerLost } = useStore.getState();
-    if (answersGoing[id]?.[requestId] !== undefined) {
+    if (holdsRequest(answersGoing[id]?.[requestId])) {
         return;
     }
     if (!NOTHING_TO_FOLLOW.has(answer.kind)) {
@@ -145,13 +145,17 @@ export async function answerRequest(
     if (api.remote) {
         answerGoes(id, requestId, pressed);
     }
+    let sought = false;
     try {
         const call = answered(id, requestId, answer);
-        api.remote?.whenSought(call, () => answerStands(id, requestId, "sought"));
+        api.remote?.whenSought(call, () => {
+            sought = true;
+            answerStands(id, requestId, "sought");
+        });
         await call;
         answerStands(id, requestId, "done");
     } catch (error) {
-        answerStands(id, requestId, null);
+        answerStands(id, requestId, sought && error instanceof NotSent ? "not_done" : null);
         if (error instanceof AnswerLost) {
             answerLost(api, id, requestId);
         }

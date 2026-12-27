@@ -579,16 +579,29 @@ describe("answering a request", () => {
         });
 
         it("can be pressed again once it is known not to be done", async () => {
-            for (const error of [new NotSent(), "no such request", new AnswerLost()]) {
+            for (const [error, is] of [
+                [new NotSent(), "not_done"],
+                ["no such request", null],
+                [new AnswerLost(), null],
+            ] as const) {
                 const { settle } = held();
                 const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+                expect(going()).toEqual({ 3: { r1: { pressed: "allow", is: "sent" } } });
                 lose();
                 settle().failed(error);
                 await expect(allowed).rejects.toBe(error);
-                expect(going()).toEqual({});
+                expect(going()).toEqual(is === null ? {} : { 3: { r1: { pressed: "allow", is } } });
             }
             // Only of the last it is not known, and what the session asks is read again for it.
             expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1"] });
+        });
+
+        it("notes nothing of one that never left, which was not asked after", async () => {
+            const { settle } = held();
+            const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+            settle().failed(new NotSent());
+            await expect(allowed).rejects.toBeInstanceOf(NotSent);
+            expect(going()).toEqual({});
         });
 
         it("never has what was typed put into the store with it", async () => {

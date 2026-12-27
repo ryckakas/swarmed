@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { AnswerLost } from "../api/client";
+import { NOT_DONE_SAID } from "../api/presses";
 import { knownOf, useLostMessages } from "../lostMessages";
-import { askedRead, isOpenRequest, type RequestItem } from "../pending";
+import { askedRead, holdsRequest, isOpenRequest, type RequestItem } from "../pending";
 import { questionsOf } from "../questions";
 import { useStore } from "../store";
 import { ConfigProposal } from "./ConfigProposal";
@@ -63,8 +64,9 @@ function hasField(item: RequestItem): boolean {
  * then it is what was asked before the last one was lost, and may have been answered elsewhere
  * since. A conversation goes by its own events, whatever a card of the same session has read by
  * then. Or it was answered here, where the Mac did not say whether it got that: this it says at
- * once, and whatever the height, as nothing else does. While that is still being found out, its
- * button says so and nothing is said here of when it can be answered: it was.
+ * once, and whatever the height, as nothing else does. So it does once the Mac said that it did not
+ * get it, until it is pressed again. While that is still being found out, its button says so and
+ * nothing is said here of when it can be answered: it was.
  */
 function Guarded({
     item: { requestId },
@@ -75,26 +77,45 @@ function Guarded({
     const lost = useStore(({ lostAnswers }) => lostAnswers[sessionId]?.includes(requestId));
     const going = useStore(({ answersGoing }) => answersGoing[sessionId]?.[requestId]);
     const up = useStore((state) => state.link.up);
+    const undone = up && going?.is === "not_done" ? NOT_DONE_SAID : null;
+    const came = lost ? LOST_SAID : undone;
     const unread = useStore(
         (state) => (onCard ? askedRead(state, sessionId) : state.events[sessionId]) === undefined,
     );
     // The message box under it grows and shrinks with what it says of a message that came back.
     const note = useLostMessages((all) => knownOf(all[sessionId]));
     return (
-        <SafePresses off={unread || !up} moved={note}>
-            {lost ? (
-                <p className="request-off" data-lost={true} role="alert">
-                    {LOST_SAID}
-                </p>
-            ) : (
-                going === undefined && (
-                    <WhyOff className="request-off">
-                        You can answer when the Mac can be reached.
-                    </WhyOff>
-                )
+        <SafePresses off={unread || !up} moved={`${note} ${came}`}>
+            <Came said={came} />
+            {came === null && !holdsRequest(going) && (
+                <WhyOff className="request-off">You can answer when the Mac can be reached.</WhyOff>
             )}
             <HostUnread value={unread}>{children}</HostUnread>
         </SafePresses>
+    );
+}
+
+/**
+ * What came of an answer, over the request it was for. It comes long after the press, just as the
+ * request can be answered again, and would push what is chosen from down under the finger. So the
+ * request is scrolled by as much where it scrolls, and there nothing is seen to move.
+ */
+function Came({ said }: { said: string | null }) {
+    const line = useRef<HTMLParagraphElement>(null);
+    const before = useRef(said);
+    useLayoutEffect(() => {
+        if (before.current === null && line.current !== null) {
+            const { current: came } = line;
+            came.closest(".phone-dock-body")?.scrollBy(0, came.offsetHeight);
+        }
+        before.current = said;
+    }, [said]);
+    return (
+        said !== null && (
+            <p ref={line} className="request-off" data-lost={true} role="alert">
+                {said}
+            </p>
+        )
     );
 }
 

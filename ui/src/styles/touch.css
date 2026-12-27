@@ -286,6 +286,15 @@
     font-size: var(--text-sm);
 }
 
+/* What came of an answer is read wherever the request is scrolled to, as its buttons are held. */
+[data-touch] .request-off[data-lost] {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-bottom: var(--space-2);
+    background: var(--panel);
+}
+
 [data-touch] .question-change {
     padding-inline: var(--space-2);
 }

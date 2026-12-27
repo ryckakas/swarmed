@@ -125,11 +125,17 @@ export type HalfAnswers = Record<number, Record<string, Asking>>;
 /**
  * An answer sent from a window elsewhere: which of its request's buttons was pressed, as that names
  * it, and never what was typed. It is on its way, or its answer was lost and the Mac is being asked
- * what came of it, or it is done and its request about to go.
+ * what came of it, or it is done and its request about to go. Or the Mac said that it did not get
+ * it (`not_done`), which the request says until it is answered again.
  */
 export interface AnswerGoing {
     pressed: string | boolean;
-    is: "sent" | "sought" | "done";
+    is: "sent" | "sought" | "done" | "not_done";
+}
+
+/** Whether `going` has its request take no other press. */
+export function holdsRequest(going: AnswerGoing | undefined): going is AnswerGoing {
+    return going !== undefined && going.is !== "not_done";
 }
 
 /** The answers on their way from each session, by its id and then by the request they answer. */

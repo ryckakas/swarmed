@@ -8,6 +8,7 @@ import {
     eventsWaiting,
     goingAfterRead,
     goingStands,
+    holdsRequest,
     openRequests,
     revisionPending,
     shortcutRequest,
@@ -274,6 +275,14 @@ describe("answers on their way", () => {
         expect(goingAfterRead(done, 4, [push, site, rule])[4]).not.toHaveProperty("r1");
         // What was read before knows no better.
         expect(answersAfter(done, [push, site, rule], said(question))).toBe(done);
+        // That one was not done is said until it is answered again, or gone.
+        const undone = goingStands(going, 4, "r1", "not_done");
+        expect(goingAfterRead(undone, 4, [push, site, rule])).toBe(undone);
+        expect([undone, done, going].map((all) => holdsRequest(all[4]?.r1))).toEqual([
+            false,
+            true,
+            true,
+        ]);
     });
 
     it("stay gone once they went, whatever comes of them", () => {
