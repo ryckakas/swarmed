@@ -6,7 +6,7 @@
 //! ```
 //!
 //! It shows a code to paste into the app and asks whether the number is on the phone. From then on it
-//! keeps the link and says which way it goes. [`WORDS`] has what it takes on standard input, whose
+//! keeps the link and says which way it goes. `WORDS` has what it takes on standard input, whose
 //! end, or Ctrl-C, ends it.
 //!
 //! - **It is no Swarmed, and has nothing of one.** It knows no data directory, no setting and no
