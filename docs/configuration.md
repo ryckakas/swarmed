@@ -2352,7 +2352,8 @@ only takes over the relays, and you are not asked again.
 
 **To spare yourself that,** open the app on every phone before you change the list, and leave it
 open until Settings → Remote access marks a relay of the new list as in use. Phones that are
-connected are told the new ones.
+connected are told the new ones. A phone that is paired with several Macs hears it only from the one
+it shows.
 
 #### A relay of your own
 
