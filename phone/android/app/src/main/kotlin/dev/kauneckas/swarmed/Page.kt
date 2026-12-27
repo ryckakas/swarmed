@@ -1,6 +1,5 @@
 package dev.kauneckas.swarmed
 
-import android.content.res.Configuration
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -43,13 +41,13 @@ private const val LINE_WITH_ROOM = 1.25f
 /**
  * What every screen of the app's own is drawn on, so that nothing moves as one follows another.
  *
- * - **The picture has the same room on all of them,** also where there is none: a ring that turns
- *   gives way to the number, and the words below stay where they are.
+ * - **The picture has the same room on all of them:** a ring that turns gives way to the number, and
+ *   the words below stay where they are. Only a [decoration] has none in a short window.
  * - **The words begin at the top, and what can be pressed stands at the bottom,** in sight. The words
  *   scroll when large text leaves too little room. With the phone on its side the buttons are beside
  *   them.
  * - **Buttons that would take more than half of the page follow the words instead,** and all of it
- *   scrolls: on a small phone with the largest text they would leave a line of the words.
+ *   scrolls. With large text and the keyboard open they would leave no line of the words.
  * - **TalkBack says the [heading]** when one of these takes the place of another.
  *
  * With [staysOn] the screen does not go dark by itself while this is shown.
@@ -57,20 +55,17 @@ private const val LINE_WITH_ROOM = 1.25f
 @Composable
 internal fun Page(
     heading: String,
-    picture: @Composable () -> Unit,
+    picture: (@Composable () -> Unit)?,
     staysOn: Boolean = false,
     actions: @Composable ColumnScope.() -> Unit = {},
     words: @Composable ColumnScope.() -> Unit = {},
 ) {
-    // Not by the height, which the keyboard changes while somebody types.
-    val onItsSide =
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val page =
         Modifier
             .fillMaxSize()
             .semantics { paneTitle = heading }
             .then(if (staysOn) Modifier.keepScreenOn() else Modifier)
-    if (onItsSide) {
+    if (isOnItsSide()) {
         Row(page.padding(horizontal = PAGE_SIDE), Arrangement.spacedBy(PAGE_SIDE)) {
             Words(Modifier.weight(1f), heading, picture, words)
             val scroll = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
@@ -127,6 +122,11 @@ private fun GoesOn(scroll: ScrollState) {
     HorizontalDivider(color = if (scroll.canScrollForward) more else Color.Transparent)
 }
 
+/** A [picture] that says no more than the words do: in a short window it leaves its room to them. */
+@Composable
+internal fun decoration(picture: @Composable () -> Unit): (@Composable () -> Unit)? =
+    picture.takeIf { LocalEndOfWords.current == null }
+
 /** Text under a heading. */
 @Composable
 internal fun Body(text: String) {
@@ -141,7 +141,7 @@ internal fun Body(text: String) {
 private fun Words(
     modifier: Modifier,
     heading: String,
-    picture: @Composable () -> Unit,
+    picture: (@Composable () -> Unit)?,
     words: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -155,16 +155,19 @@ private fun Words(
                     .padding(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(pictureHeight()),
-                contentAlignment = Alignment.CenterStart,
-            ) { picture() }
+            if (picture != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(pictureHeight()),
+                    contentAlignment = Alignment.CenterStart,
+                ) { picture() }
+            }
             Text(
                 text = heading,
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
             )
             words()
+            LocalEndOfWords.current?.invoke()
         }
         GoesOn(scroll)
     }

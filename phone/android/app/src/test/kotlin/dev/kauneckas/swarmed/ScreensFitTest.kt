@@ -1,9 +1,7 @@
 package dev.kauneckas.swarmed
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -15,7 +13,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
@@ -58,7 +55,7 @@ class ScreensFitTest {
     @Config(qualifiers = "w320dp-h568dp-port")
     fun `on a small phone`() = assertFits(NORMAL, LARGE)
 
-    /** What a small phone leaves of its 568 dp to a page between its bars and over the versions. */
+    /** Lower than the page of a small phone, as where everything on the screen is made larger. */
     @Test
     @Config(qualifiers = "w320dp-h428dp-port")
     fun `buttons that would take half of the page follow the words, which begin in sight`() {
@@ -77,7 +74,7 @@ class ScreensFitTest {
         }
     }
 
-    /** As above, and here the versions are there. */
+    /** A small phone of 568 dp, less what the system's bars take. */
     @Test
     @Config(qualifiers = "w320dp-h496dp-port")
     fun `buttons that leave the words enough room stay in sight, however long the words are`() {
@@ -132,12 +129,6 @@ class ScreensFitTest {
             }
             compose.app.hosts.shown.value = Shown.Nobody
         }
-    }
-
-    /** Whether nothing of it is out of sight. */
-    private fun SemanticsNodeInteraction.isWhole(): Boolean {
-        val node = fetchSemanticsNode()
-        return node.boundsInRoot == Rect(node.positionInRoot, node.size.toSize())
     }
 
     private fun textAt(scale: Float) {

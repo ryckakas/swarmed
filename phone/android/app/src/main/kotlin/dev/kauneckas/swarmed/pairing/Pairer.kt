@@ -142,7 +142,7 @@ class Pairer internal constructor(
 
     /**
      * Gives the host the name and the colour that were chosen, and is done. If the phone cannot keep
-     * them it says so and stays, unless the user [leaves].
+     * them it says so and stays, unless the user [leaves] all the same.
      */
     fun nameHost(leaves: Boolean = false) {
         val naming = stands.value as? Step.Naming ?: return
@@ -156,8 +156,9 @@ class Pairer internal constructor(
     fun back() {
         // While the host asks its user, the pairing ends by itself, and says what to answer there.
         if (asking?.end() == true) return
-        // Back does not mean to drop what was typed: nothing says so, and it is lost for good.
-        if (stands.value is Step.Naming) return nameHost(leaves = true)
+        // Back does not mean to drop what was typed. If that cannot be kept, it leaves once the user
+        // has been told.
+        (stands.value as? Step.Naming)?.let { return nameHost(leaves = it.notKept) }
         work?.cancel()
         opens.value = false
         none.value = false

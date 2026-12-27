@@ -239,22 +239,25 @@ class PairingScreensTest {
     }
 
     @Test
-    fun `Back while naming leaves also when nothing can be kept`() {
+    fun `Back while naming says that nothing can be kept, and leaves the second time`() {
         named()
         hosts.keeps = false
+        compose.back()
+        compose.assertOn("This phone is paired")
+        compose.onNodeWithText("It was not kept. Try again.").assertExists()
         compose.back()
         compose.assertOn("Pair with a host")
     }
 
     @Test
-    fun `the screen stays on while the number shows or the scanner is awaited, and only then`() {
+    fun `the screen stays on while something is awaited that ends by itself, and only then`() {
         assertFalse(staysOn())
         waitForScanner()
-        assertTrue("the camera opens by itself", staysOn())
+        assertTrue("the scanner", staysOn())
         compose.paste(A_CODE)
-        assertFalse("calling", staysOn())
+        assertTrue("the host", staysOn())
         val pairing = asked()
-        assertTrue("the number", staysOn())
+        assertTrue("the answer to the number", staysOn())
         pairing.answer.complete(Paired.Yes)
         compose.waitForIdle()
         assertFalse("naming", staysOn())

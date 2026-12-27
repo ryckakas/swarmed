@@ -1,20 +1,10 @@
 package dev.kauneckas.swarmed
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.pairing.Pairer
@@ -22,27 +12,17 @@ import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.Step
 import dev.kauneckas.swarmed.rust.Loaded
 
-/** Whatever there is to see now, over the versions, which stay in their place through all of it. */
+/** Whatever there is to see now. */
 @Composable
 internal fun Screens(app: SwarmedApp) {
     val rust by app.rust.collectAsState()
     val running by app.running.collectAsState()
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(modifier = Modifier.safeDrawingPadding()) {
-            Box(modifier = Modifier.weight(1f)) {
-                val ready = running
-                when {
-                    ready != null -> RunningScreen(ready.hosts, ready.pairer)
-                    rust is Loaded.Failed -> FailedScreen()
-                    else -> OpeningScreen()
-                }
-            }
-            Versions(
-                appVersion = app.version,
-                rust = rust,
-                modifier =
-                    Modifier.fillMaxWidth().padding(horizontal = PAGE_SIDE, vertical = 8.dp),
-            )
+    Frame(app.version, rust) {
+        val ready = running
+        when {
+            ready != null -> RunningScreen(ready.hosts, ready.pairer)
+            rust is Loaded.Failed -> FailedScreen()
+            else -> OpeningScreen()
         }
     }
 }
@@ -84,7 +64,10 @@ private fun OpeningScreen() {
 
 @Composable
 private fun FailedScreen() {
-    Page(heading = stringResource(R.string.failed_heading), picture = { EndedPicture() }) {
+    Page(
+        heading = stringResource(R.string.failed_heading),
+        picture = decoration { EndedPicture() },
+    ) {
         Body(stringResource(R.string.failed_body))
     }
 }

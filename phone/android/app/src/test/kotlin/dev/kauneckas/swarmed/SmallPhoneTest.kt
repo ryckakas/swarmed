@@ -1,0 +1,185 @@
+package dev.kauneckas.swarmed
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.pairing.Ending
+import dev.kauneckas.swarmed.pairing.PairingScreen
+import dev.kauneckas.swarmed.pairing.ScriptedHosts
+import dev.kauneckas.swarmed.pairing.Step
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.rust.Way
+import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ErrorCollector
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * That every screen says what it is about before anybody scrolls, on a phone of 320 by 568 dp with
+ * the text at twice its size: the whole heading and the first line under it are in sight, and so is
+ * everything that can be pressed. The system's bars take 72 of its height.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ScriptedApp::class, qualifiers = "w320dp-h496dp-port")
+class SmallPhoneTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    /** So that one run says of every screen that has too little room. */
+    @get:Rule
+    val failed = ErrorCollector()
+
+    @Before
+    fun twiceTheSize() {
+        RuntimeEnvironment.setFontScale(2f)
+        compose.activityRule.scenario.recreate()
+    }
+
+    @Test
+    fun `every step of a pairing`() {
+        val paired = Step.Naming(ScriptedHosts.host("Studio"))
+        val number = Step.Number("4815", "Studio")
+        for (step in listOf(Step.Start, Step.WaitingForScanner, Step.Calling, number, paired)) {
+            assertBegins("$step") { PairingScreen(step, compose.app.pairer) }
+        }
+    }
+
+    @Test
+    fun `every ending of a pairing`() {
+        val again = suspend {}
+        for ((ending, triesAgain) in endings) {
+            val step = Step.Over(ending, again.takeIf { triesAgain })
+            assertBegins("$ending") { PairingScreen(step, compose.app.pairer) }
+        }
+    }
+
+    @Test
+    fun `every state of a host`() {
+        val host = ScriptedHosts.host("Studio")
+        for (standing in standings) {
+            val shown = Shown.OnHost(host, MutableStateFlow(standing))
+            assertBegins("$standing") { HostScreen(shown, onPair = {}) }
+        }
+        val shown = Shown.KeyUnreadable(host)
+        assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }
+    }
+
+    @Test
+    fun `the versions are the end of the words`() {
+        compose.draw { PairingScreen(Step.Start, compose.app.pairer) }
+        val version = compose.onNodeWithText("App 0.4.40+0123abcd")
+        version.assertIsNotDisplayed().performScrollTo().assertIsDisplayed()
+        val last = compose.onNodeWithText("The host shows it when it asks", substring = true)
+        val under = version.fetchSemanticsNode().positionInRoot.y
+        assertTrue(under > last.fetchSemanticsNode().positionInRoot.y)
+    }
+
+    private fun assertBegins(
+        screen: String,
+        page: @Composable () -> Unit,
+    ) {
+        compose.draw(page)
+        val heading = compose.onNode(isHeading(), useUnmergedTree = true).fetchSemanticsNode()
+        val under = texts().first { it.positionInRoot.y > heading.positionInRoot.y }
+        val whole = heading.linesInSight() == heading.lines().lineCount
+        val outOfSight =
+            listOfNotNull(
+                "the whole heading".takeUnless { whole },
+                "a line under it".takeUnless { under.linesInSight() > 0 },
+            ) + compose.buttons().filterNot { it.isWhole() }.map { it.text() }
+        val name = "$screen, ${heading.text()}: out of sight"
+        failed.checkSucceeds { assertEquals(name, emptyList<String>(), outOfSight) }
+    }
+
+    /** What there is to read, from the top to the bottom. */
+    private fun texts(): List<SemanticsNode> =
+        compose
+            .onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes()
+            .filter { it.text().isNotEmpty() }
+            .sortedBy { it.positionInRoot.y }
+
+    private fun SemanticsNode.text(): String =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString { it.text }
+
+    private fun SemanticsNode.lines(): TextLayoutResult {
+        val laid = mutableListOf<TextLayoutResult>()
+        config[SemanticsActions.GetTextLayoutResult].action?.invoke(laid)
+        return laid.single()
+    }
+
+    /** How many whole lines of it can be seen from its top on. */
+    private fun SemanticsNode.linesInSight(): Int {
+        val seen = boundsInRoot
+        if (seen.top > positionInRoot.y) return 0
+        val lines = lines()
+        return (0 until lines.lineCount).count { lines.getLineBottom(it) <= seen.height }
+    }
+
+    /** With whether the same code may be tried again. */
+    private val endings: List<Pair<Ending, Boolean>> =
+        failures.flatMap { why ->
+            listOf(false, true)
+                .map { Ending.NotPaired(why, afterNumber = it) }
+                .map { it to it.leavesTheCode }
+        } +
+            listOf(Ending.KeyNotKept to true, Ending.YesNotKept to true) +
+            Ending.BadCode.entries.map { it to false } +
+            Ending.NothingPasted.entries.map { it to false } +
+            listOf(
+                Ending.NoScan.DidNotCome,
+                Ending.NoScan.NoPlayServices,
+                Ending.NoScan.NoCamera,
+                Ending.NoScan.Failed(8),
+            ).map { it to false }
+
+    private companion object {
+        val failures: List<PairFailed> =
+            listOf(
+                PairFailed.Used,
+                PairFailed.Expired,
+                PairFailed.Unanswered,
+                PairFailed.Refused,
+                PairFailed.Ended,
+                PairFailed.NotKnown,
+                PairFailed.TryAgain,
+                PairFailed.Stopped,
+                Broke("pair.rs:12"),
+            ) +
+                Side.entries.map { PairFailed.VersionsDoNotFit(it, "0.9.1") } +
+                Unreached.entries.map { PairFailed.NotReached(it) }
+
+        val standings: List<Standing?> =
+            listOf(null, Standing.Reaching(null), Standing.Stopped, Broke("link.rs:12")) +
+                Way.entries.map { Standing.Up(Welcome("0.9.1", ui = null), it) } +
+                Unreached.entries.map { Standing.Reaching(ReachFailed.NotReached(it)) } +
+                Side.entries.map { Standing.Over(ReachFailed.VersionsDoNotFit(it, "0.9.1")) } +
+                listOf(ReachFailed.NotPaired, ReachFailed.TryAgain).map { Standing.Over(it) }
+    }
+}

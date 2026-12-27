@@ -30,7 +30,7 @@
 
     <!-- While a pairing goes on. -->
     <string name="scanner_heading">Waiting for Google\'s scanner</string>
-    <string name="scanner_body">The scanner is part of Google Play services and is not on this phone yet. Google Play services downloads it once this phone is online, and then the camera opens by itself. That can take a few minutes. Pasting the code\'s text works without it.</string>
+    <string name="scanner_body">The scanner is part of Google Play services and is not on this phone yet. The phone downloads it once it has a connection, and then the camera opens by itself. That can take a few minutes. Pasting the code\'s text works without it.</string>
     <string name="calling_heading">Calling the host</string>
     <string name="calling_body">A number to compare appears here in a moment.</string>
     <string name="number_heading">Compare the number</string>

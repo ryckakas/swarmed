@@ -333,18 +333,27 @@ class PairerTest {
     }
 
     @Test
-    fun `Back after the yes keeps the choice, and leaves also when it cannot`() {
-        for (keeps in listOf(true, false)) {
-            hosts.hears = CompletableDeferred()
-            hosts.keeps = true
-            paste()
-            hosts.asks().answer.complete(Paired.Yes)
-            (pairer.step.value as Step.Naming).name = "Attic, $keeps"
-            hosts.keeps = keeps
-            pairer.back()
-            assertNull(pairer.step.value)
-            assertEquals("the last that was kept", "Attic, true", hosts.described?.name)
-        }
+    fun `Back after the yes keeps the choice`() {
+        paste()
+        hosts.hears.complete(Pair.Known)
+        (pairer.step.value as Step.Naming).name = "Attic"
+        pairer.back()
+        assertNull(pairer.step.value)
+        assertEquals("Attic", hosts.described?.name)
+    }
+
+    @Test
+    fun `Back says once that the choice cannot be kept, and then leaves`() {
+        paste()
+        hosts.hears.complete(Pair.Known)
+        val naming = pairer.step.value as Step.Naming
+        hosts.keeps = false
+        pairer.back()
+        assertSame(naming, pairer.step.value)
+        assertTrue(naming.notKept)
+        pairer.back()
+        assertNull(pairer.step.value)
+        assertEquals("tried again", 2, hosts.log.count { it == "describe" })
     }
 
     @Test
