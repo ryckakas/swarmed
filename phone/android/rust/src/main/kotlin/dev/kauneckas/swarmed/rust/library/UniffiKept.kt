@@ -7,6 +7,7 @@ import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Kept
 import dev.kauneckas.swarmed.rust.Press
+import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.generated.AskException
@@ -35,10 +36,14 @@ internal class UniffiKept(
             kept.standings().use { standings ->
                 while (true) emit(standings.next()?.told() ?: break)
             }
-        }.catch { error ->
-            if (error !is InternalException) throw error
-            emit(Broke("Kept.standing"))
-        }
+        }.orBroke("Kept.standing") { it }
+
+    override val relays: Flow<RelaysTold> =
+        flow {
+            kept.relays().use { relays ->
+                while (true) emit(relays.next()?.told() ?: break)
+            }
+        }.orBroke("Kept.relays") { it }
 
     override suspend fun ask(request: Request): Asked =
         withContext(copies) {

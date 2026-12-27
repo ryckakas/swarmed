@@ -6,10 +6,7 @@ import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
-import dev.kauneckas.swarmed.rust.Way
-import dev.kauneckas.swarmed.rust.Welcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -20,9 +17,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
@@ -32,65 +27,7 @@ import kotlin.time.Duration.Companion.minutes
 /** What becomes of a host, its key and its link as the phone pairs, fails to, and starts anew. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-class KeptHostsTest {
-    @get:Rule
-    val temporary = TemporaryFolder()
-
-    private val folder get() = File(temporary.root, "hosts")
-    private val safe = MadeUpSafe()
-    private var now = 1_000.days.inWholeMilliseconds
-    private val studio = MadeUpCode(1)
-    private val mac = MadeUpCode(2)
-    private val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
-    private val revoked = Standing.Over(ReachFailed.NotPaired)
-
-    /** The app from one start to the next, with a Rust side of its own. */
-    private inner class Started(
-        private val test: TestScope,
-    ) {
-        val rust = MadeUpRust()
-        val hosts =
-            KeptHosts(folder, safe, rust, appVersion = "1", { now }, test.backgroundScope)
-
-        init {
-            test.runCurrent()
-        }
-
-        val shown: Shown
-            get() {
-                test.runCurrent()
-                return hosts.shown.value
-            }
-
-        val onHost get() = shown as Shown.OnHost
-
-        suspend fun tries(code: MadeUpCode): Attempt {
-            val ready = hosts.ready(code)
-            return (ready as Ready.Go).attempt
-        }
-
-        /** Pairs with the host as [name], from the code to the yes. */
-        suspend fun pairs(
-            code: MadeUpCode,
-            name: String = "Studio",
-        ): KnownHost {
-            val attempt = tries(code)
-            attempt.phone.pair(code, "a phone")
-            attempt.numberCame(name)
-            return (attempt.paired() as Saved.Yes).host
-        }
-    }
-
-    private fun started(does: suspend TestScope.(Started) -> Unit) = runTest { does(Started(this)) }
-
-    private fun entries(): List<Entry> = HostFiles(folder).read()
-
-    private fun MadeUpCode.kept(): Entry? = entries().find { it.id == HostId(host.id) }
-
-    private fun Attempt.key(): ByteArray = (phone as MadeUpPhone).key
-
-    private fun Entry.opens(sealed: ByteArray?): ByteArray? = safe.open(checkNotNull(sealed), id)
-
+class KeptHostsTest : StartsHosts() {
     @Test
     fun `shows nobody until a host said yes, and then that host and its link`() =
         started { app ->
@@ -611,10 +548,5 @@ class KeptHostsTest {
             for (part in listOf("Studio", "relay", "example")) assertFalse(part in texts)
         }
 
-    private fun MadeUpCode.forget() = HostFiles(folder).delete(HostId(host.id))
-
     private fun Entry.with(relays: List<String>): Entry = paired(checkNotNull(key), relays, shown)
-
-    private fun File.fileOf(code: MadeUpCode): String =
-        listFiles().orEmpty().single { Entry.read(it.readText()).id == HostId(code.host.id) }.name
 }

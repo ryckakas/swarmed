@@ -10,6 +10,7 @@ import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Press
+import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
@@ -21,6 +22,7 @@ import dev.kauneckas.swarmed.rust.generated.LookupException
 import dev.kauneckas.swarmed.rust.generated.Trial
 import dev.kauneckas.swarmed.rust.loadRust
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -28,11 +30,14 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Calls the library as it was built for this computer. */
@@ -114,6 +119,7 @@ class UniffiLibraryTest {
             kept.end()
             kept.tryNow()
             assertEquals(listOf(Standing.Stopped), kept.standing.toList())
+            assertEquals(emptyList<RelaysTold>(), kept.relays.toList())
             assertEquals(AskFailed.NotSent, kept.ask(call))
             assertEquals(AskFailed.NotSent, kept.ask(Request.listing()))
             assertEquals(listOf(AskFailed.NotSent), kept.events.toList())
@@ -135,6 +141,16 @@ class UniffiLibraryTest {
             listens.join()
             assertEquals(Standing.Reaching(null), heard.first())
             assertEquals(Standing.Stopped, heard.last())
+        }
+
+    @Test
+    fun `whoever waits for other relays goes on until the link ends`() =
+        soon {
+            val kept = phone().keep(nobody())
+            val told = async { kept.relays.toList() }
+            assertNull("the host said nothing", withTimeoutOrNull(200.milliseconds) { told.join() })
+            kept.end()
+            assertEquals(emptyList<RelaysTold>(), told.await())
         }
 
     @Test

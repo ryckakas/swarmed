@@ -116,4 +116,5 @@ data class Broke(
     PairFailed,
     AskFailed,
     CameOf,
-    Standing
+    Standing,
+    RelaysTold

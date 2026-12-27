@@ -1,22 +1,30 @@
 //! The two ways in do not wait for each other or end each other: browsers over HTTP, phones over
 //! iroh, both from `follow_remote`. Beside them it keeps the Mac awake for the phone app, here with
-//! a stand-in, since no test may keep the machine it runs on awake.
+//! a stand-in, since no test may keep the machine it runs on awake. And a Swarmed that quits says so
+//! to its phones, which then find another one on the same data. Until then that one leaves the first
+//! one's pairings alone.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
-use swarmed_core::PhoneConnection;
-use swarmed_phone::{PhoneKey, Request};
+use swarmed_core::{PhoneConnection, PhonePairingStage};
+use swarmed_phone::{PhoneKey, Request, Standing};
+use swarmed_protocol::CloseCode;
 
 use super::client::{Asked, Lines, Next};
 use super::phone_listens::{happened, heard};
+use super::phone_raw::RawPhone;
 use super::phone_world::{
-    Running, Ui, World, free_port, held_port, phone, relay, run, until, ways, world,
+    Ending, Relay, Running, Ui, World, beside, closed_with, core_on, ending_of, free_port,
+    held_port, name_relays, phone, relay, run, until, ways, world,
 };
 use super::shell::ended;
+use crate::LOOK_EVERY;
+use crate::desk::Desk;
 use crate::phone::Ways;
 
 /// Runs both ways in, as `follow_remote` does.
@@ -231,4 +239,148 @@ async fn the_setting_still_lets_the_mac_sleep_once_the_ways_in_have_ended() {
     drop(both);
     set_awake(&host, false);
     until_run(&program, 0).await;
+}
+
+/// The most quitting waits for the phones is a second (`swarmed-core`). This has room for a busy
+/// machine, and is less than anything takes that quitting should not wait for: a store that is
+/// locked (5 seconds), or an endpoint that closes while its relay is gone (3).
+const SOON: Duration = Duration::from_millis(2500);
+
+/// Has `host` quit, and sees that this takes no longer than it may.
+async fn quits(host: &World, within: Duration) {
+    let begun = Instant::now();
+    host.core.leave().await;
+    let took = begun.elapsed();
+    assert!(took < within, "it took {took:?}");
+}
+
+/// What a phone is told whose connection ends so, and how long that takes from now on.
+async fn told(ending: Ending) -> (CloseCode, Duration) {
+    let begun = Instant::now();
+    (closed_with(ending).await, begun.elapsed())
+}
+
+/// A host at a relay, and a phone that is in.
+async fn with_a_phone_in() -> (World, Relay, Running, RawPhone) {
+    let host = world();
+    let key = PhoneKey::generate();
+    host.pair(&key);
+    let relay = relay().await;
+    let up = host.up(ways(&relay.map)).await;
+    let in_it = RawPhone::new(&host, &relay, &key).await;
+    (host, relay, up, in_it)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_whose_swarmed_quits_hears_it_and_gets_in_at_the_next_one_by_itself() {
+    let (host, relay, up, in_it) = with_a_phone_in().await;
+    let next = Arc::new(core_on(&host.paths));
+    next.arrive().expect("arrives");
+    assert!(!next.house_here());
+    let desk = Arc::new(Desk::new(Arc::downgrade(&next), Arc::new(Ui)));
+    let _next_up = run(crate::phone::follow(desk, ways(&relay.map)));
+    let key = PhoneKey::generate();
+    host.pair(&key);
+    let app = phone(&key);
+    let kept = app.keep(&host.host(&[&relay.url]));
+    let is_up = |up: bool| {
+        let now = kept.standing();
+        (matches!(now, Standing::Up { .. }) == up).then_some(())
+    };
+    until("a link", || is_up(true)).await;
+
+    let ending = ending_of(&in_it.connection);
+    let first = kept.events().await.expect("listens");
+    quits(&host, SOON).await;
+    assert_eq!(closed_with(ending).await, CloseCode::Going);
+    until("its loop to end", || up.has_ended().then_some(())).await;
+    super::phone_cut_off::all_heard(first).await;
+    // Its events end a moment before the link is seen to go. Nobody takes the phone until the next one
+    // keeps house.
+    until("the link to go", || is_up(false)).await;
+    // The house is let go of as its process ends.
+    let World { core, .. } = host;
+    assert_eq!(Arc::strong_count(&core), 1);
+    drop(core);
+    next.arrive().expect("arrives");
+    assert!(next.house_here());
+    until("a link to the next one", || is_up(true)).await;
+    let answer = kept.ask(&Request::call("overview", "{}")).await;
+    assert_eq!(answer.expect("an answer").status, 200);
+}
+
+/// As another program does that writes to it for long. A look, or a check, then waits for it with
+/// the core's own connection held.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_a_locked_store_quitting_takes_no_longer_and_the_phone_still_hears_it() {
+    for after in [Duration::ZERO, LOOK_EVERY] {
+        let (host, _relay, _up, in_it) = with_a_phone_in().await;
+        let store = rusqlite::Connection::open(host.paths.db_file()).expect("opens");
+        store.execute_batch("BEGIN IMMEDIATE").expect("locks it");
+        tokio::time::sleep(after).await;
+        let told = told(ending_of(&in_it.connection));
+        let ((code, took), ()) = tokio::join!(told, quits(&host, SOON));
+        assert_eq!(code, CloseCode::Going);
+        assert!(took < Duration::from_secs(1), "it took {took:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_its_relay_gone_quitting_takes_no_longer() {
+    let (host, relay, _up, _in_it) = with_a_phone_in().await;
+    relay.stop().await;
+    host.stands(|now| matches!(now, PhoneConnection::NoRelay { .. }))
+        .await;
+    quits(&host, SOON).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_waits_for_no_phones_where_nothing_is_open_for_them() {
+    let (host, relay, up, _in_it) = with_a_phone_in().await;
+    host.set(true, false);
+    host.stands(|now| *now == PhoneConnection::Off).await;
+    quits(&host, Duration::from_millis(500)).await;
+    until("its loop to end", || up.has_ended().then_some(())).await;
+
+    // Nor does anything open for them any more.
+    host.set(true, true);
+    let _again = host.follow(ways(&relay.map));
+    tokio::time::sleep(LOOK_EVERY).await;
+    assert_eq!(host.core.phone_connection(), PhoneConnection::Off);
+}
+
+/// Every Swarmed on the data looks at the list. One the system slows down may find a change long after
+/// it was made, with a code open by then that names the new relays.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_swarmed_that_keeps_house_ends_a_pairing_as_the_relays_change() {
+    let a_look = LOOK_EVERY + Duration::from_millis(500);
+    let (old, new) = (relay().await, relay().await);
+    let host = world();
+    let other = Arc::new(core_on(&host.paths));
+    other.arrive().expect("arrives");
+    assert!(!other.house_here());
+    let desk = Arc::new(Desk::new(Arc::downgrade(&other), Arc::new(Ui)));
+    let _up = run(crate::phone::follow(desk, beside(&old.map, &[&new.map])));
+    tokio::time::sleep(a_look).await;
+    host.name_relays(&[new.url.as_str()]);
+    let shown = host.core.phone_pairing_start().expect("starts").id;
+    let stage = || other.phone_pairing_look(shown).expect("looks");
+    tokio::time::sleep(a_look).await;
+    assert_eq!(stage(), PhonePairingStage::Unheard);
+
+    // It keeps house from now on, and goes by the list it noted.
+    let World { core, .. } = host;
+    drop(core);
+    other.arrive().expect("arrives");
+    assert!(other.house_here());
+    let waits = |now: &PhonePairingStage| matches!(now, PhonePairingStage::Waits { .. });
+    until("the code to wait", || waits(&stage()).then_some(())).await;
+    tokio::time::sleep(a_look).await;
+    assert!(waits(&stage()), "{:?}", stage());
+
+    name_relays(&other, &[]);
+    until("the code to be over", || {
+        (stage() == PhonePairingStage::RelaysChanged).then_some(())
+    })
+    .await;
 }

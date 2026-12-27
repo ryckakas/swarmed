@@ -863,7 +863,14 @@ describe("connect", () => {
 
 describe("how the phone app stands", () => {
     const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
-    const stands = (said: string): PhoneStatus => ({ shown: true, connection: "off", said });
+    const stands = (said: string): PhoneStatus => ({
+        shown: true,
+        connection: "off",
+        said,
+        relays: [],
+        relays_named: false,
+        settings_file: "/data/settings.toml",
+    });
     const told = (kind: string) => published(0, { type: "config_changed", kind } as AgentEvent);
 
     /** The sample, whose phone app stands as `status` answers, and what its events are told to. */

@@ -347,6 +347,7 @@ async fn how_the_phone_apps_way_in_stands_is_said_only_while_the_phone_app_is_on
     let tell = |line: &str| told.lock().expect("told").push(line.to_string());
     let checking = async {
         // Off, not a word of it, however it stands.
+        set(|settings| settings.remote_relays = vec!["https://relay.example./".to_string()]);
         stands(relay.clone());
         told_at(&told, OFF).await;
         set(|settings| settings.remote_phone = true);

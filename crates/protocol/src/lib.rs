@@ -26,6 +26,8 @@
 //! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
 //!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
 //!   others while a code waits. `pairing.rs` has what the two say.
+//! - **The host says more on the stream of the first messages** ([`HostWord`]), for as long as the
+//!   phone is connected: which relays it is found at from now on. `word.rs` has why it is there.
 //! - **Each request has a two-way stream of its own,** which the phone opens once it was welcomed and
 //!   the two agreed on a number. The phone writes a head and then the body ([`RequestHead`]), and the
 //!   host answers with the same on that stream ([`AnswerHead`]). So one that is slow, refused or cut
@@ -36,7 +38,8 @@
 //!   Browsers name theirs the same way over HTTP, so `crates/serve` takes both by these types.
 //!   `press.rs` has the rules.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
-//!   closes behind it, and a host may cut off a phone it welcomed.
+//!   closes behind it, and a host may cut off a phone it welcomed. A host that quits says so by
+//!   this alone.
 //! - **Every message is a frame** ([`frame`]): its length, then JSON. A length over the limit is
 //!   refused before anything is allocated for it. Only what follows the head of a request or an
 //!   answer is none: bytes, as many as the head says, or the events' lines.
@@ -57,6 +60,7 @@ mod numbers;
 mod pairing;
 mod press;
 mod shown;
+mod word;
 
 pub use address::{PAGE_ADDRESS, VIEWS_ADDRESS};
 pub use answer::{AnswerHead, Coding};
@@ -71,6 +75,7 @@ pub use press::{
     CameOf, NotStarted, PRESS_HEADER, PRESS_KEY_LENGTH, PRESS_PATH, Press, RUN_HEADER, Refused,
 };
 pub use shown::{NAME_LENGTH, shown_name};
+pub use word::{HostWord, MOST_RELAYS, RELAY_LENGTH};
 
 /// The name a phone asks a host's connection for, and the only one the host answers to.
 ///

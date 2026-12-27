@@ -4,6 +4,8 @@ import android.util.Log
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.InternalException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 
 /**
  * Does [work], or has [broke] say that it broke, with the name of the [call] as the place.
@@ -21,6 +23,16 @@ internal inline fun <T> orBroke(
         work()
     } catch (_: InternalException) {
         broke(Broke(call))
+    }
+
+/** The same for what goes on telling: that it broke is the last it tells. */
+internal fun <T> Flow<T>.orBroke(
+    call: String,
+    broke: (Broke) -> T,
+): Flow<T> =
+    catch { error ->
+        if (error !is InternalException) throw error
+        emit(broke(Broke(call)))
     }
 
 /** For a call that gives what the app cannot go on without, and has no case for having broken. */

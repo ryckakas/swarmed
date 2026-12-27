@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use iroh::Watcher;
 use iroh::endpoint::RelayStatus;
 use swarmed_core::PhoneConnection;
+use swarmed_core::phone_words::NOTHING_HEARD;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -97,7 +98,7 @@ fn after(before: &PhoneConnection, heard: Heard, waited: bool, now: i64) -> Phon
         Heard::Nothing if since.is_some() => before.clone(),
         Heard::Nothing if waited => PhoneConnection::NoRelay {
             since: now,
-            why: "no relay has answered: this machine may be offline".to_string(),
+            why: NOTHING_HEARD.to_string(),
         },
         Heard::Nothing => PhoneConnection::Connecting,
     }
@@ -114,7 +115,7 @@ fn seconds_now() -> i64 {
 mod tests {
     use swarmed_core::PhoneConnection;
 
-    use super::{Heard, after};
+    use super::{Heard, NOTHING_HEARD, after};
 
     const RELAY: &str = "https://relay.example/";
 
@@ -153,9 +154,7 @@ mod tests {
         let first = after(&PhoneConnection::Connecting, Heard::Nothing, false, 10);
         assert_eq!(first, PhoneConnection::Connecting);
         let later = after(&first, Heard::Nothing, true, 30);
-        assert!(
-            matches!(&later, PhoneConnection::NoRelay { since: 30, why } if why.contains("offline"))
-        );
+        assert_eq!(later, no_relay(30, NOTHING_HEARD));
     }
 
     #[test]

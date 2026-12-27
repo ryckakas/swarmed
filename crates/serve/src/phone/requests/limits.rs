@@ -10,6 +10,10 @@ use crate::events::LINES_KEPT;
 
 /// Streams beyond those that can have a place: for the events, the look at the link, asking after
 /// presses, and what waits for a place (`room.rs`).
+///
+/// A phone may know of up to an eighth of all its streams fewer, which is three of 24: iroh tells it of
+/// those that are free again only once there are more than that. They add up to no more, since the next
+/// one brings them all.
 const STREAMS_WITHOUT_A_PLACE: usize = 8;
 
 const KB: usize = 1024;

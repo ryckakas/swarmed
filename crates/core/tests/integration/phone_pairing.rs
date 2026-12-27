@@ -917,6 +917,80 @@ fn a_new_pairing_ends_the_one_before_whichever_process_started_it() {
     assert_eq!(host.look(&second), Stage::Ended);
 }
 
+/// Names `relays` in the settings, as the user does in the file.
+fn name_relays(core: &Core, relays: &[&str]) {
+    let mut settings = core.settings().expect("reads");
+    settings.remote_relays = relays.iter().map(ToString::to_string).collect();
+    core.set_settings(&settings).expect("saves");
+}
+
+#[test]
+fn other_relays_end_the_pairing_wherever_it_stands_and_the_next_code_names_them() {
+    // Nobody has used the code, a phone has, and it asks.
+    let stands: [fn(&Host) -> PhonePairing; 3] = [
+        Host::waiting,
+        |host| {
+            let pairing = host.waiting();
+            assert_eq!(host.claim(&pairing, &PHONE), Word::CallAgain);
+            pairing
+        },
+        |host| host.asking(&PHONE),
+    ];
+    for open in stands {
+        let host = host();
+        let pairing = open(&host);
+        name_relays(&host.core, &["https://relay.example"]);
+        assert_eq!(read(&pairing).relays, swarmed_core::PHONE_RELAYS);
+        host.core.phone_pairing_relays_changed().expect("ends");
+        assert_eq!(host.look(&pairing), Stage::RelaysChanged);
+        // The phone hears that it is over, and no yes counts any more.
+        assert_eq!(host.claim(&pairing, &PHONE), Word::Ended);
+        assert_eq!(host.call(&PHONE), Word::Ended);
+        assert!(!host.yes(&pairing));
+        host.nobody_is_in("after other relays", &[PHONE]);
+        assert_eq!(host.look(&pairing), Stage::RelaysChanged);
+
+        let next = host.waiting();
+        assert_eq!(read(&next).relays, ["https://relay.example/"]);
+        assert_eq!(host.claim(&next, &PHONE), Word::CallAgain);
+    }
+}
+
+/// The likeliest case: the list is changed because no relay answers.
+#[test]
+fn a_front_end_hears_of_other_relays_also_where_none_was_up_for_its_code() {
+    let host = host();
+    let pairing = host.core.phone_pairing_start().expect("starts");
+    host.core.phone_pairing_relays_changed().expect("ends");
+    // The endpoint looks in between, and forgets what nobody has to hear of.
+    host.wanted();
+    assert_eq!(host.look(&pairing), Stage::RelaysChanged);
+    // One that has ended stays as it ended, and none that is open is no error.
+    let next = host.waiting();
+    host.no(&next);
+    host.core
+        .phone_pairing_relays_changed()
+        .expect("does nothing");
+    assert_eq!(host.look(&next), Stage::Refused);
+}
+
+#[test]
+fn no_pairing_starts_while_no_relay_can_be_used_and_nothing_is_written() {
+    let host = host();
+    name_relays(&host.core, &["http://relay.example"]);
+    let refused = host.core.phone_pairing_start().expect_err("is refused");
+    let said = refused.to_string();
+    assert!(said.contains("remote_relays") && said.contains("settings.toml"));
+    assert_eq!(host.core.phone_host_key().expect("reads"), None);
+    assert_eq!(host.pairings(), 0);
+    // One that is open is not ended by such a start.
+    name_relays(&host.core, &[]);
+    let open = host.waiting();
+    name_relays(&host.core, &["http://relay.example"]);
+    host.core.phone_pairing_start().expect_err("is refused");
+    assert!(matches!(host.look(&open), Stage::Waits { .. }));
+}
+
 /// The phone that lost one pairing asks in another: it hears of the later.
 #[test]
 fn a_phone_in_two_pairings_hears_of_the_later_one() {

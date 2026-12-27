@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    Core, KEY_BYTES, PhoneConnection, PhoneHostKey, PhonePairing, PhonePairingSeen,
+    Core, KEY_BYTES, PHONE_RELAYS, PhoneConnection, PhoneHostKey, PhonePairing, PhonePairingSeen,
     PhonePairingShown as Shown, PhonePairingSink, PhonePairingStage as Stage, PhonePairingTimes,
 };
 use swarmed_protocol::{PairingCode, PairingWord as Word};
@@ -80,10 +80,20 @@ fn set(core: &Core, access: bool, phone: bool) {
     core.set_settings(&settings).expect("saves");
 }
 
+/// The relay the way in stands at.
+const RELAY: &str = "https://relay.example./";
+
 fn relay() -> PhoneConnection {
     PhoneConnection::Relay {
-        relay: "https://relay.example./".to_string(),
+        relay: RELAY.to_string(),
     }
+}
+
+/// Names `relays` in the settings, as the user does in the file.
+fn name_relays(core: &Core, relays: &[&str]) {
+    let mut settings = core.settings().expect("reads");
+    settings.remote_relays = relays.iter().map(ToString::to_string).collect();
+    core.set_settings(&settings).expect("saves");
 }
 
 /// Now, in seconds since 1970.
@@ -704,6 +714,7 @@ fn nothing_is_shown_by_default() {
 fn how_the_phone_app_stands_is_said_for_every_way_it_can() {
     let host = host();
     let core = &host.core;
+    name_relays(core, &[RELAY]);
     let said = |stands: PhoneConnection| {
         core.phone_connection_set(stands.clone());
         let status = core.phone_status();
@@ -776,4 +787,90 @@ fn how_the_phone_app_stands_is_said_for_every_way_it_can() {
     drop(host.core);
     let soon = second.phone_status().said;
     assert!(soon.contains("within a few seconds"), "{soon}");
+}
+
+#[test]
+fn the_relays_are_listed_with_a_mark_at_the_one_in_use() {
+    let host = host();
+    let core = &host.core;
+    let listed = || {
+        let status = core.phone_status();
+        let relays = status.relays.into_iter();
+        let relays: Vec<_> = relays.map(|relay| (relay.address, relay.in_use)).collect();
+        (relays, status.relays_named)
+    };
+    let default = |used: Option<&str>| {
+        let relay = |relay: &str| (relay.to_string(), used == Some(relay));
+        (PHONE_RELAYS.map(relay).to_vec(), false)
+    };
+    assert_eq!(listed(), default(None));
+    core.phone_connection_set(PhoneConnection::Relay {
+        relay: PHONE_RELAYS[2].to_string(),
+    });
+    assert_eq!(listed(), default(Some(PHONE_RELAYS[2])));
+
+    name_relays(core, &["https://home.example", RELAY, "http://no.example"]);
+    let own = |used: bool| {
+        let relays = [("https://home.example/", false), (RELAY, used)];
+        (
+            relays
+                .map(|(relay, used)| (relay.to_string(), used))
+                .to_vec(),
+            true,
+        )
+    };
+    assert_eq!(listed(), own(false));
+    core.phone_connection_set(relay());
+    assert_eq!(listed(), own(true));
+    // Settings may say an address, and what is printed of the status does not.
+    let status = core.phone_status();
+    assert!(!format!("{:?}", status.relays).contains("example"));
+    assert!(status.settings_file.ends_with("settings.toml"));
+}
+
+#[test]
+fn a_relay_that_is_not_in_the_list_and_a_list_of_no_use_are_said() {
+    let host = host();
+    let core = &host.core;
+    core.phone_connection_set(relay());
+    let said = |named: &[&str]| {
+        name_relays(core, named);
+        core.phone_status().said
+    };
+    for list in [&["https://home.example"][..], &[]] {
+        let still = said(list);
+        assert!(
+            still.contains(RELAY) && still.contains("keep Swarmed running and the phone app on"),
+            "{still}"
+        );
+    }
+    let before = said(&["http://no.example"]);
+    assert!(
+        before.contains(RELAY) && before.contains("as before"),
+        "{before}"
+    );
+    for stands in [PhoneConnection::Off, PhoneConnection::Connecting] {
+        core.phone_connection_set(stands);
+        let none = said(&["http://no.example"]);
+        assert!(
+            none.starts_with("No phone can connect: none of the addresses in remote_relays"),
+            "{none}"
+        );
+        assert_eq!(core.phone_status().relays, []);
+        assert!(core.phone_status().relays_named);
+    }
+}
+
+#[test]
+fn a_window_hears_that_the_relays_changed_under_its_code() {
+    let host = host();
+    let (_pairing, heard) = host.open(MAIN);
+    host.core.phone_pairing_relays_changed().expect("ends");
+    let end = heard.in_the_end();
+    assert_eq!(end.stage, Shown::Over);
+    assert!(
+        end.said.contains("the list of relays was changed") && end.said.contains("Start again"),
+        "{}",
+        end.said
+    );
 }

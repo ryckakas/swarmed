@@ -19,8 +19,9 @@
 //! - **"Not paired" is for a phone the user revoked,** and for no other ([`device`]): it forgets
 //!   all it holds of this host. Whoever is not paired and was not revoked, as when the store is an
 //!   older copy put back, hears "try again".
-//! - **Once a phone is in, it asks** (`requests/`), and this stays with it until its connection has
-//!   ended.
+//! - **Once a phone is in, it asks** (`requests/`), and hears where the host is found (`telling.rs`), on
+//!   the stream of these messages, which is not finished for it. This stays with it until its
+//!   connection has ended.
 //! - **A refusal has to arrive.** Closing at once could lose the words, so the connection stays
 //!   until the phone has closed it or a short time is over. The code it is closed with says the
 //!   same, for when the words were lost all the same.
@@ -29,7 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::EndpointId;
-use iroh::endpoint::{Accepting, Connection, Incoming};
+use iroh::endpoint::{Accepting, Connection, Incoming, SendStream};
 use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey};
 use swarmed_protocol::{CloseCode, Hello};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
@@ -39,6 +40,7 @@ use super::phones::{Phone, close};
 use super::places::Place;
 use super::serving::Host;
 use super::talk::Talk;
+use super::telling::tells;
 
 /// A call that came by a relay, and for which there is a place.
 pub(super) struct Call {
@@ -62,8 +64,8 @@ enum Who {
 
 /// Who a caller turned out to be that stays.
 enum Met {
-    /// A paired phone, which is in.
-    In(Phone),
+    /// A paired phone, which is in, with the stream to say more to it on.
+    In(Phone, SendStream),
     /// A phone that waits for the user's yes, and is not.
     Waits(Asking),
 }
@@ -87,7 +89,7 @@ pub(super) async fn meet(host: Arc<Host>, call: Call) {
     let met = timeout_at(until, host.met(&connection)).await;
     drop(call.place);
     match met.unwrap_or(Err(CloseCode::NotUnderstood)) {
-        Ok(Met::In(phone)) => host.stays_with(phone).await,
+        Ok(Met::In(phone, to_app)) => host.stays_with(phone, to_app).await,
         Ok(Met::Waits(asking)) => {
             let code = host.waits(&connection, asking).await;
             close(&connection, code);
@@ -171,15 +173,23 @@ impl Host {
         if let Err(code) = self.kept(phone.clone()).await {
             return Err(self.refused(connection, code).await);
         }
-        self.welcomed(connection).await?;
-        Ok(Met::In(phone))
+        let talk = self.welcomed(connection).await?;
+        Ok(Met::In(phone, talk.into_more()))
     }
 
-    /// Answers what a phone that is in asks for, until its connection has ended, and notes that
-    /// end.
-    async fn stays_with(self: &Arc<Self>, phone: Phone) {
+    /// Answers what a phone that is in asks for, and tells it what there is to tell, until its
+    /// connection has ended. Notes that end.
+    async fn stays_with(self: &Arc<Self>, phone: Phone, to_app: SendStream) {
         let (connection, key) = (phone.connection.clone(), phone.key);
-        self.serves(phone).await;
+        let told = async {
+            tells(self.holds.clone(), to_app).await;
+            // A phone that takes no words is served all the same.
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            () = self.serves(phone) => {}
+            () = told => {}
+        }
         self.phones.forget(&connection);
         self.notes(key).await;
     }
@@ -220,13 +230,13 @@ impl Host {
     }
 
     /// Welcomes a paired phone, and hears whether its protocol fits.
-    async fn welcomed(&self, connection: &Connection) -> Result<(), CloseCode> {
+    async fn welcomed(&self, connection: &Connection) -> Result<Talk, CloseCode> {
         let hello = Hello::Welcome(self.welcome.clone());
-        let talk = Talk::of_one_word(connection, &hello).await;
+        let talk = Talk::begun(connection, &hello).await;
         let mut talk = talk.ok_or(CloseCode::NotUnderstood)?;
         let answer = talk.answer().await.ok_or(CloseCode::NotUnderstood)?;
         // There is only one number yet. Once there is another, requests have to go by it.
-        let agreed = answer.agreed().map(|_number| ());
+        let agreed = answer.agreed().map(|_number| talk);
         agreed.ok_or(CloseCode::VersionsDoNotFit)
     }
 }

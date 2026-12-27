@@ -17,27 +17,41 @@
 //! - **One check at a time** ([`one_at_a_time`]). Of two side by side, the one that read the store
 //!   first could be the last to act on it, and a phone paired in between would have no places until
 //!   the next one.
+//! - **Other relays change nothing for who is connected.** The endpoint stays open and goes over to
+//!   them (`moving.rs`).
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
 //!   Then every connection is closed before what is at work on it is ended, so that no phone takes
 //!   a request that is given up for one that failed.
+//! - **A Swarmed that quits waits for no store.** The core gives it a second in all, and a phone that
+//!   hears nothing takes half a minute to notice. So from then on what reads or writes the store has
+//!   `Limits::leaving` ([`Host::unless_leaving`]), and the phones are told whatever came of it. One
+//!   that was revoked at just that moment may so hear that the host goes. It tries again, and hears
+//!   there that it is not paired.
+//! - **Whoever is still in hears that the host goes,** also when the phone app was turned off, or the
+//!   host key is another one now. A phone tries again at once then, for a Swarmed that takes over.
+//!   Where none does, that is one try more, and no harm.
+//! - **A phone that is connected directly can miss why it was closed** while the relay it began at no
+//!   longer runs. iroh says it over one way of the connection alone, and that may be the one through
+//!   the relay. The phone then notices that the host is gone after half a minute.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use iroh::Endpoint;
 use iroh::endpoint::{Connection, Incoming, IncomingAddr};
+use iroh::{Endpoint, RelayMap};
 use swarmed_core::{Core, KEY_BYTES, PhoneConnection, PhoneHostKey, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
-use tokio::time::{MissedTickBehavior, timeout};
+use tokio::time::{MissedTickBehavior, sleep, timeout};
 
 use super::endpoint::Limits;
 use super::meeting::Call;
+use super::moving::Moving;
 use super::pairing::Waiting;
 use super::phones::{Phone, Phones, close};
 use super::places::Places;
@@ -63,16 +77,23 @@ pub(super) struct Host {
     /// What phones may ask for at once.
     pub(super) room: Room,
     pub(super) noted: Noted,
+    /// The relays phones find this host at, for them to be told.
+    pub(super) holds: watch::Receiver<RelayMap>,
     pub(super) limits: Limits,
     pub(super) requests: RequestLimits,
 }
 
 /// The open endpoint, as the loop in `mod.rs` holds it.
 pub(crate) struct Serving {
-    wanted: Wanted,
+    /// The key it is open with.
+    key: PhoneHostKey,
+    /// The list it is to go by.
+    newest: watch::Sender<RelayMap>,
+    /// The last list that was proven, or the one it was opened with.
+    holds: watch::Receiver<RelayMap>,
     stands: watch::Receiver<PhoneConnection>,
     /// Dropped, it tells the task to close everything: also when the loop itself is dropped.
-    stop: oneshot::Sender<()>,
+    stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
 }
 
@@ -86,9 +107,12 @@ impl Serving {
         let core = desk.core();
         let there = core.upgrade().ok_or("Swarmed is quitting")?;
         let events = there.subscribe();
+        let relays = endpoint::relay_map(&wanted.relays, ways)?;
         // Before the first call, so that no paired phone is ever taken for a stranger.
         let keys = keys(there, wanted.key.clone()).await?;
-        let endpoint = endpoint::open(&wanted, ways).await?;
+        let endpoint = endpoint::open(&wanted.key, &relays, ways).await?;
+        let (newest, follows) = watch::channel(relays.clone());
+        let (proven, holds) = watch::channel(relays);
         let host = Arc::new(Host {
             check_wanted: Arc::new(Notify::new()),
             core: Weak::clone(core),
@@ -104,41 +128,75 @@ impl Serving {
             room: Room::new(&ways.requests),
             requests: ways.requests,
             noted: Noted::default(),
+            holds: holds.clone(),
             limits: ways.limits,
         });
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
         let mut at_work = JoinSet::new();
         at_work.spawn(relay::follow(endpoint.home_relay_status(), says));
+        let moving = Moving::new(endpoint.clone(), ways.clone(), follows, proven);
         let checked = Arc::clone(&host);
-        let checks = at_work.spawn(one_at_a_time(
-            ways.limits.check_every,
-            Arc::clone(&host.check_wanted),
-            move || check(Arc::clone(&checked)),
-        ));
+        let by_themselves = [
+            at_work.spawn(moving.follow()),
+            at_work.spawn(one_at_a_time(
+                ways.limits.check_every,
+                Arc::clone(&host.check_wanted),
+                move || check(Arc::clone(&checked)),
+            )),
+        ];
         let open = Open {
             endpoint,
             host,
             events,
-            checks,
+            by_themselves,
             at_work,
         };
         let (stop, stopped) = oneshot::channel();
         Ok(Self {
-            wanted,
+            key: wanted.key,
+            newest,
+            holds,
             stands,
-            stop,
+            stop: Some(stop),
             task: tokio::spawn(open.run(stopped)),
         })
     }
 
-    /// Whether it is open, with just this.
-    pub(super) fn with(&self, wanted: &Wanted) -> bool {
-        self.wanted == *wanted && !self.task.is_finished()
+    /// Whether it is open, and callers know it by this key.
+    pub(super) fn is_open_with(&self, key: &PhoneHostKey) -> bool {
+        self.key == *key && !self.task.is_finished()
+    }
+
+    /// Has it go over to `relays`, unless it goes by them already.
+    pub(crate) fn goes_by(&self, relays: RelayMap) {
+        self.newest.send_if_modified(|newest| {
+            let news = *newest != relays;
+            *newest = relays;
+            news
+        });
     }
 
     /// How the way to the relay stands.
     pub(crate) fn stands(&self) -> PhoneConnection {
         self.stands.borrow().clone()
+    }
+
+    /// How it stands for whoever has a code that names the newest list: a relay of an earlier one
+    /// takes them nowhere, whether it answers or not.
+    pub(super) fn stands_for_a_code(&self) -> PhoneConnection {
+        let newest = self.newest.borrow();
+        let stands = self.stands();
+        let is_of_another = match &stands {
+            PhoneConnection::Relay { relay } => {
+                !relay.parse().is_ok_and(|relay| newest.contains(&relay))
+            }
+            _ => *newest != *self.holds.borrow(),
+        };
+        if is_of_another {
+            PhoneConnection::Connecting
+        } else {
+            stands
+        }
     }
 
     /// Waits until that has changed.
@@ -149,10 +207,13 @@ impl Serving {
         }
     }
 
-    /// Closes it, and waits until its port is free again.
-    pub(crate) async fn stop(self) {
-        drop(self.stop);
-        let _ended = self.task.await;
+    /// Closes it, and waits until its port is free again. Given up halfway, it goes on closing, and
+    /// can be waited for again.
+    pub(crate) async fn stop(&mut self) {
+        drop(self.stop.take());
+        if !self.task.is_finished() {
+            let _ended = (&mut self.task).await;
+        }
     }
 }
 
@@ -161,8 +222,9 @@ struct Open {
     endpoint: Endpoint,
     host: Arc<Host>,
     events: Receiver<SessionEvent>,
-    checks: AbortHandle,
-    /// The callers being met, the phones that are in, the checks, and the watch on the relay.
+    /// What goes over to other relays, and the checks.
+    by_themselves: [AbortHandle; 2],
+    /// The callers being met, the phones that are in, those two, and the watch on the relay.
     at_work: JoinSet<()>,
 }
 
@@ -229,16 +291,42 @@ impl Open {
 
     /// Tells every phone why, and gives the port back.
     async fn close(mut self) {
-        // What one that still runs has read is older than what the last one will.
-        self.checks.abort();
-        check(Arc::clone(&self.host)).await;
+        // Phones hear of no other relay any more. And what a check that still runs has read is older
+        // than what the last one will.
+        for task in &self.by_themselves {
+            task.abort();
+        }
+        self.host
+            .unless_leaving(check(Arc::clone(&self.host)))
+            .await;
         self.host.phones.end_all(CloseCode::Going);
         self.host.waiting.end(CloseCode::Going);
         self.at_work.shutdown().await;
         // One that came in meanwhile.
         self.host.phones.end_all(CloseCode::Going);
-        self.host.notes_the_end().await;
-        let _told = timeout(self.host.limits.closing, self.endpoint.close()).await;
+        let told = timeout(self.host.limits.closing, self.endpoint.close());
+        // Beside it: what waits for the store would keep the words above from going out.
+        let _told = tokio::join!(told, self.host.unless_leaving(self.host.notes_the_end()));
+    }
+}
+
+impl Host {
+    /// Does `work`, which waits for the store. Once Swarmed quits it is waited for no longer than a
+    /// moment: what it does then goes on without anybody.
+    async fn unless_leaving(&self, work: impl Future<Output = ()>) {
+        let leaving = self.core.upgrade().map(|core| core.phones_leaving());
+        let given_up = async {
+            match leaving {
+                Some(leaving) => leaving.await,
+                // Without a core nothing is read or written.
+                None => std::future::pending().await,
+            }
+            sleep(self.limits.leaving).await;
+        };
+        tokio::select! {
+            () = work => {}
+            () = given_up => {}
+        }
     }
 }
 
