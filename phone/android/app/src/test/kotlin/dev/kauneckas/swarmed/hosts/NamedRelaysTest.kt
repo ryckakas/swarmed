@@ -119,6 +119,22 @@ class NamedRelaysTest : StartsHosts() {
         }
     }
 
+    /** Only a yes makes a code the newer word on where the host is. */
+    @Test
+    fun `relays named over a link that a failed try ended are kept, not those of its code`() =
+        started { app ->
+            app.pairs(studio)
+            val code = MadeUpCode(1, "https://newest.example")
+            val attempt = app.tries(code)
+            app.rust.links
+                .single()
+                .namesElsewhere()
+            attempt.phone.pair(code, "a phone")
+            attempt.failed(PairFailed.NotKnown)
+            runCurrent()
+            assertEquals(elsewhere, studio.kept()?.relays)
+        }
+
     @Test
     fun `relays named under a try with the same host leave the key of a try`() =
         started { first ->
