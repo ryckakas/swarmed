@@ -427,7 +427,10 @@ the list, it finds out first whether one of the new relays answers. For that it 
 short connection to them, with a key made for that alone. Until one answers it stays at the old
 relay and tells your phones nothing. That holds while Swarmed runs and the phone app stays on: when
 it opens the way in anew, it goes to the new list at once. Once a new relay has answered, it tells
-the new list to the phones that are connected, and leaves the old relays ten seconds later.
+the new list to the phones that are connected, and gives up the old relays ten seconds later. A
+connection to one that is still open ends once nothing was sent over it for about a minute. An old
+relay that takes connections but never answers may be tried again now and then. To end that, turn
+the phone app off and on again, or quit Swarmed, but only once a new relay has answered.
 [Projects and configuration](docs/configuration.md#the-relays) says how to name them, and how to run
 one of your own.
 
