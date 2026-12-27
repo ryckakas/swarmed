@@ -65,6 +65,8 @@ Both sides keep to these rules:
 - **The page sends the pieces of a body at once,** and gets no `took` for them. An ask past a limit
   of the app's is answered as not done if it names a press (409, `void`), else with `failed`.
 - **At most 8 pieces of one answer are under way.** The page says `took` as its reader takes one.
+- **A piece of the app's has at most 65,536 UTF-16 units.** Lines of the events that wait for the
+  page go together in one piece, and a line that comes while none is under way goes at once.
 - **An ask that is over holds nothing up.** The page says `took` at once for a piece of one, also
   after it counted a broken piece as failed, so that the app never holds the rest for good. It also
   says `stop` for an ask whose answer it could not read, unless that is a press: the app cannot know
