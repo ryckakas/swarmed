@@ -58,7 +58,8 @@ done
 
 # am ends with 0 also when tests fail or the app crashes, so only what it prints counts. -r has it
 # print each test's result as a number: 1 as it starts, 0 when it passed, anything else when it did
-# not, one that was left out included. A run that came to its end says INSTRUMENTATION_CODE: -1.
+# not, one that was left out included. A 2 is no result, but something that a test has printed here.
+# A run that came to its end says INSTRUMENTATION_CODE: -1.
 began="$("${adb}" -s "${serial}" shell "date '+%m-%d %H:%M:%S.000'" </dev/null | tr -d '\r')"
 "${adb}" -s "${serial}" shell am instrument -w -r "${runner}" </dev/null 2>&1 |
     tr -d '\r' >"${work}/said" || true
@@ -68,9 +69,11 @@ awk '
     /^INSTRUMENTATION_STATUS: class=/ { class = substr($0, 31) }
     /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
     /^INSTRUMENTATION_STATUS: numtests=/ { expected = substr($0, 34) + 0 }
+    /^INSTRUMENTATION_STATUS: said=/ { print "          " substr($0, 30) }
     /^INSTRUMENTATION_STATUS: stack=/ { stack = "\n" substr($0, 31); in_stack = 1; next }
     /^INSTRUMENTATION_/ { in_stack = 0 }
     in_stack { stack = stack "\n" $0 }
+    /^INSTRUMENTATION_STATUS_CODE: 2$/ { next }
     /^INSTRUMENTATION_STATUS_CODE: 1$/ { running = class "#" test; next }
     /^INSTRUMENTATION_STATUS_CODE: / && class != "" {
         result = "FAILED  "
