@@ -12,8 +12,18 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Swarmed">
 
+        <!-- What WebView would tell Google by itself: the addresses it opens, and how it is used. -->
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+
+        <!-- The activity stays as it is through all of these: MainActivity says why. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

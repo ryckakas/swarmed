@@ -53,6 +53,17 @@ internal fun Frame(
     }
 }
 
+/**
+ * What a host's page stands in: all of the window but for what the system needs and the keyboard
+ * takes. The page says itself what it has to say, so the app's versions are not beside it.
+ */
+@Composable
+internal fun PageFrame(page: @Composable () -> Unit) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(modifier = Modifier.safeDrawingPadding()) { page() }
+    }
+}
+
 /** Not by the height that is left, which the keyboard changes while somebody types. */
 @Composable
 internal fun isOnItsSide(): Boolean =

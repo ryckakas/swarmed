@@ -16,6 +16,9 @@ interface Hosts {
     /** What the app shows while it pairs with nobody. */
     val shown: StateFlow<Shown>
 
+    /** Every host that the phone is paired with or was, once what is kept has been read. */
+    suspend fun all(): List<HostId>
+
     /** Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go]. */
     suspend fun ready(code: Code): Ready
 

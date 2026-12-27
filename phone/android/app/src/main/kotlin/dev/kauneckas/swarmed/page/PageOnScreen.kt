@@ -1,0 +1,245 @@
+package dev.kauneckas.swarmed.page
+
+import android.content.Context
+import dev.kauneckas.swarmed.rust.Side
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/**
+ * A host's page on one screen: the WebView that it is in, the next one when that is of no use any
+ * more, and how it stands. All of it is for Android's main thread.
+ *
+ * - **There is a WebView only once the page may be loaded,** and once there is something to load.
+ * - **The app's own screen stays over it until the page has drawn something,** and says why if it does
+ *   not. So nobody ever looks at an empty page, and the page comes once.
+ * - **A new WebView has a new page in it,** without what was typed into the last one. So there is one
+ *   only when the last can show nothing more.
+ */
+internal class PageOnScreen(
+    private val page: HostPage,
+    private val web: Web,
+    /** Whether the user has the app before them. */
+    private val inFront: Flow<Boolean>,
+    time: TimeSource = TimeSource.Monotonic,
+) {
+    /** A WebView, and what the app knows of the page in it. */
+    class InView(
+        val loads: PageLoads,
+        val view: HostView,
+    )
+
+    private val how = MutableStateFlow<PageStands>(PageStands.Comes)
+    private val views = MutableStateFlow<InView?>(null)
+    private val again = Channel<Unit>(Channel.CONFLATED)
+    private val ends = Ends(time)
+
+    val stands: StateFlow<PageStands> = how.asStateFlow()
+
+    /** The WebView to be shown, or null while there is none. */
+    val inView: StateFlow<InView?> = views.asStateFlow()
+
+    /** Has it try once more, where [stands] says that the page does not come. */
+    fun tryAgain() {
+        page.ui.tryAgain()
+        again.trySend(Unit)
+    }
+
+    /** Shows the page on [screen], an activity, until this is cancelled. */
+    suspend fun run(screen: Context) {
+        while (true) {
+            how.value = PageStands.Comes
+            val why = whyNot() ?: show(screen)
+            if (why != null) {
+                how.value = why
+                pressed()
+                ends.forget()
+            }
+        }
+    }
+
+    /** Waits for [tryAgain]. What was pressed before is no answer to what [stands] says now. */
+    private suspend fun pressed() {
+        again.tryReceive()
+        again.receive()
+    }
+
+    private suspend fun whyNot(): PageStands.Not? =
+        when {
+            !web.fits() -> PageStands.Not.OldWebView
+            !web.shutOff() -> PageStands.Not.NotShutOff
+            else -> null
+        }
+
+    /** Returns when the WebView is of no use any more: why there is to be no other, or null. */
+    private suspend fun show(screen: Context): PageStands.Not? {
+        combine(page.ui.opens, page.ui.latest, ::Pair).first { (opens, latest) ->
+            if (!opens) how.value = latest.whyNot() ?: PageStands.Comes
+            opens
+        }
+        // In the background Android may end each renderer as soon as it is there.
+        inFront.first { it }
+        val loads = page.loads()
+        val now = InView(loads, web.open(screen, loads))
+        views.value = now
+        try {
+            return last(now)
+        } finally {
+            views.value = null
+            loads.close()
+            now.view.close()
+        }
+    }
+
+    private suspend fun last(now: InView): PageStands.Not? =
+        coroutineScope {
+            val end = CompletableDeferred<PageStands.Not?>()
+            val watching = launch { Watching(now, end).run(this) }
+            end.await().also { watching.cancel() }
+        }
+
+    /** What happens to one WebView, up to its [end]. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private inner class Watching(
+        private val now: InView,
+        private val end: CompletableDeferred<PageStands.Not?>,
+    ) {
+        private val tooOld = MutableStateFlow<PageStands.Not?>(null)
+        private val late = MutableStateFlow(false)
+
+        fun run(scope: CoroutineScope) {
+            scope.launch { draws() }
+            scope.launch { isLate() }
+            scope.launch { understands() }
+            scope.launch {
+                now.view.gone.first { it }
+                endsWith(PageStands.Not.KeepsEnding)
+            }
+            scope.launch {
+                now.loads.missed.first { it }
+                endsWith(PageStands.Not.DrawsNothing)
+            }
+            scope.launch {
+                now.loads.page
+                    .filterNotNull()
+                    .flatMapLatest { it.cutOff }
+                    .first { it }
+                end.complete(null)
+            }
+            scope.launch {
+                pressed()
+                end.complete(null)
+            }
+        }
+
+        /** Another WebView comes, unless this happened a few times in a row: then it is [often]. */
+        private fun endsWith(often: PageStands.Not) {
+            end.complete(often.takeIf { ends.another() })
+        }
+
+        private suspend fun draws() =
+            combine(tooOld, late, now.view.drew) { tooOld, late, drew ->
+                when {
+                    tooOld != null -> tooOld
+                    late -> PageStands.Not.DrawsNothing
+                    drew > 0 -> PageStands.Seen
+                    else -> PageStands.Comes
+                }
+            }.collect { how.value = it }
+
+        /**
+         * A page that has all that it needs has a while to draw something. While its files are still
+         * on their way it has as long as they take: the app's own screen says that they come.
+         */
+        private suspend fun isLate() =
+            combine(
+                now.loads.begun,
+                now.view.drew,
+                page.ui.opens,
+                page.ui.latest,
+                inFront,
+            ) { begun, drew, opens, latest, inFront ->
+                val waits = drew == 0 || begun > drew
+                begun.takeIf { waits && opens && latest != Latest.Coming && inFront }
+            }.distinctUntilChanged().collectLatest { load ->
+                late.value = false
+                if (load != null) {
+                    delay(LONGEST)
+                    late.value = true
+                }
+            }
+
+        /** With no number in common only another page helps, which the app has to load by itself. */
+        private suspend fun understands() =
+            now.loads.speaking
+                .filterNotNull()
+                .flatMapLatest { it.talks }
+                .collectLatest { talks ->
+                    tooOld.value = (talks as? Talks.Apart)?.whyNot()
+                    if (talks is Talks.Apart) {
+                        now.loads.page
+                            .filterNotNull()
+                            .flatMapLatest { it.newer }
+                            .first { it != null }
+                        end.complete(null)
+                    }
+                }
+    }
+
+    companion object {
+        /** How long a page may take to draw something once all of it is on the phone. */
+        val LONGEST = 15.seconds
+    }
+}
+
+/** The ends that came too soon, so that the app does not begin anew for ever. */
+private class Ends(
+    private val time: TimeSource,
+) {
+    private val each = ArrayDeque<kotlin.time.TimeMark>()
+
+    /** Notes one more, and says whether that was the last one to begin anew after. */
+    fun another(): Boolean {
+        each.removeAll { it.elapsedNow() > WITHIN }
+        each += time.markNow()
+        return each.size >= MOST
+    }
+
+    fun forget() = each.clear()
+
+    private companion object {
+        const val MOST = 3
+        val WITHIN = 1.minutes
+    }
+}
+
+private fun Latest.whyNot(): PageStands.Not? =
+    when (this) {
+        Latest.Unknown, Latest.Coming, Latest.Whole -> null
+        Latest.CannotShow -> PageStands.Not.NoPage
+        Latest.Unsettled -> PageStands.Not.Unsettled
+        Latest.NotKept -> PageStands.Not.NotKept
+    }
+
+private fun Talks.Apart.whyNot(): PageStands.Not =
+    when (older) {
+        Side.App -> PageStands.Not.AppTooOld
+        Side.Host -> PageStands.Not.HostTooOld
+    }

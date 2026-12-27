@@ -18,19 +18,28 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.page.PageStands
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** The host that the phone is paired with, and how the link to it stands. */
+/**
+ * The host that the phone is paired with, and how the link to it stands. Once a [page] of the host's
+ * comes this stays over it until it has drawn something, and says why if it does not come.
+ * [onTryPage] tries that once more.
+ */
 @Composable
 internal fun HostScreen(
     shown: Shown.OnHost,
     onTry: suspend () -> Unit,
     onPair: () -> Unit,
+    page: PageStands? = null,
+    onTryPage: () -> Unit = {},
 ) {
     val standing by shown.link.collectAsState()
-    val link = standing.words()
+    val ofPage = page.words(standing)
+    val link = ofPage ?: standing.words()
     val tries = rememberTries(onTry)
+    val tryAgain = if (ofPage != null) onTryPage else tries::start
     Page(
         heading = shownHostName(shown.host.name),
         picture = { HostPicture(shown.host.colour, works = link.works || tries.goOn) },
@@ -42,7 +51,7 @@ internal fun HostScreen(
                 }
 
                 Helps.Trying -> {
-                    MainButton(stringResource(R.string.try_again), tries::start)
+                    MainButton(stringResource(R.string.try_again), tryAgain)
                     QuietButton(stringResource(R.string.another_code), onPair)
                 }
 

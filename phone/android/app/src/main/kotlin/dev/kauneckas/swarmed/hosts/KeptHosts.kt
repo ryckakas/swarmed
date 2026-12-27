@@ -71,6 +71,8 @@ class KeptHosts(
             }
         }
 
+    override suspend fun all(): List<HostId> = alone { entries.known() }
+
     override suspend fun ready(code: Code): Ready =
         alone {
             val id = HostId(code.host.id)
