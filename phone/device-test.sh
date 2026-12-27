@@ -45,13 +45,36 @@ state="$("${adb}" -s "${serial}" get-state 2>&1 || true)"
     fail "${serial} is not connected, or not ready: ${state}"
 
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+flags=/data/local/tmp/webview-command-line
+flagged=
+
+cleanup() {
+    if [ -n "${flagged}" ]; then
+        "${adb}" -s "${serial}" shell rm -f "${flags}" </dev/null || true
+    fi
+    rm -rf "${work}"
+}
+trap cleanup EXIT
 
 for apk in "${apks[@]}"; do
     echo "Installing ${apk##*/}, built at $(date -r "${apk}" '+%Y-%m-%d %H:%M:%S')"
     said="$("${adb}" -s "${serial}" install -r "${apk}" 2>&1)" ||
         fail "adb could not install it on ${serial}. Its own words: ${said}"
 done
+
+# With these the WebView of a test image goes by every header that the app sends. It reads them as the
+# app starts, and the first word counts as its own name. Flags that somebody else has set there stay,
+# and a phone that is no test image reads none.
+debuggable="$("${adb}" -s "${serial}" shell getprop ro.debuggable </dev/null | tr -d '\r')"
+if [ "${debuggable}" = 1 ]; then
+    if "${adb}" -s "${serial}" shell "[ -e ${flags} ]" </dev/null; then
+        echo "The WebView keeps the flags that are set on ${serial} already"
+    else
+        flagged=yes
+        "${adb}" -s "${serial}" shell \
+            "echo '_ --enable-features=ConnectionAllowlists,OverrideConnectionAllowlistOriginTrial' >${flags}" </dev/null
+    fi
+fi
 
 # Behind a dark or locked screen Android stops the app's own, and a test of it would wait for ever.
 "${adb}" -s "${serial}" shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard" </dev/null

@@ -112,11 +112,17 @@ none needs a host:
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
-  renderer ended, and nothing that it showed is on the disk or in the log.
+  renderer ended, and nothing that it showed is on the disk or in the log;
+- a page does not get what it has no use for.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
 own listener on the device: a test that sends nothing at all would pass otherwise.
+
+On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
+are) the command sets flags for the WebView, with which it goes by every header that the app sends,
+and takes them away at the end. Where the WebView does not know a header all the same, the test of it
+says so in what is printed.
 
 The command builds the test build and its tests, installs both on the device that you name, an
 emulator or a phone, and runs them there:

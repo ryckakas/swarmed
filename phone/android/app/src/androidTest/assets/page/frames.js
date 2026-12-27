@@ -3,9 +3,12 @@
 
 /** What the frames told: for each its name, and whether it has the app's object. */
 const spoke = {};
+/** And for each what it has of `unusedOf`. */
+const unusedOfFrames = {};
 addEventListener("message", ({ data }) => {
     if (typeof data?.has === "boolean") {
         spoke[data.name] = data.has;
+        unusedOfFrames[data.name] = data.unused;
     }
 });
 
@@ -19,7 +22,8 @@ function addFrame(sandbox, fields) {
 }
 
 async function addFrames() {
-    const script = await (await fetch("/frame.js")).text();
+    const texts = ["/unused.js", "/frame.js"].map(async (file) => (await fetch(file)).text());
+    const script = (await Promise.all(texts)).join("\n");
     const text = (name, id) => `<script>${script}\nspeak("${name}", ${id});</` + "script>";
     const html = (name, id) => new Blob([text(name, id)], { type: "text/html" });
     addFrame(null, { src: "/frame.html?name=same_address&id=901" });

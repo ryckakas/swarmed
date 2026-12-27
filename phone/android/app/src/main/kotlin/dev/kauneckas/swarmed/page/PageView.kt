@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
  * - **Whatever it asks for, the app answers** ([PageClient]), from the page's own files or not at all.
  * - **It says something to the app in one way,** `swarmedApp`, which only the page itself has and none
  *   of the frames in it.
+ * - **It does not get what it has no use for** ([leavesOut], and the headers of [given]).
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
  *
@@ -60,7 +61,7 @@ internal class PageView(
         profile().refuses()
         web.shutIn()
         web.hearsNoInsets()
-        // The place for scripts of the app's that run in each document before its own.
+        web.leavesOut()
         listens()
         web.webViewClient = PageClient(loads, LinksOut(screen)) { over.value = true }
         web.webChromeClient = RefusesAll()

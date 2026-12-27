@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,9 +55,20 @@ class GivenTest {
         val name = "Content-Security-Policy"
         val both = "$POLICY, connect-src 'self'"
         assertEquals(both, ofRoot(sent)[name])
-        assertEquals(sent - name, ofRoot(sent) - name)
-        assertEquals(both, ofRoot(mapOf("content-security-policy" to POLICY)).values.single())
-        assertEquals(mapOf(name to "connect-src 'self'"), ofRoot(emptyMap()))
+        assertEquals(sent - name, ofRoot(sent) - name - LIST)
+        val small = ofRoot(mapOf("content-security-policy" to POLICY))
+        assertEquals(both, (small - LIST).values.single())
+        assertEquals(mapOf(name to "connect-src 'self'"), ofRoot(emptyMap()) - LIST)
+    }
+
+    @Test
+    fun `the page itself has the app's list of what it may connect to, and no file has one`() {
+        // Word for word: a list that WebView cannot read has it show nothing.
+        val list = """(response-origin "https://views.swarmed.invalid/*")"""
+        assertEquals(list, ofRoot(sent)[LIST])
+        val hosts = mapOf("connection-allowlist" to """("https://a.example/*")""")
+        assertEquals(mapOf(LIST to list), ofRoot(hosts) - "Content-Security-Policy")
+        assertFalse(LIST in given(file(sent), isRoot = false).responseHeaders)
     }
 
     @Test
@@ -74,5 +86,6 @@ class GivenTest {
 
     private companion object {
         val BODY = "a body".toByteArray()
+        const val LIST = "Connection-Allowlist"
     }
 }

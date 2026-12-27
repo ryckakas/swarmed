@@ -38,18 +38,28 @@ internal fun refused(): WebResourceResponse =
     )
 
 /**
- * The headers of the page itself: the host's, and here the app adds its own. The app's policy stands
- * beside the host's, parted by a comma, and WebView goes by both: it can only make it stricter.
+ * The headers of the page itself: the host's, and here the app adds its own.
+ *
+ * - **The app's policy stands beside the host's,** parted by a comma, and WebView goes by both: it can
+ *   only make it stricter.
+ * - **The list of what the page may connect to is the app's alone.** WebView shows nothing of a page
+ *   whose list it cannot read, so that has to be tried on a device after every change.
  */
 private fun ofRootPage(headers: Map<String, String>): Map<String, String> {
-    val name = headers.keys.find { it.equals(POLICY_HEADER, ignoreCase = true) } ?: POLICY_HEADER
-    return headers + (name to listOfNotNull(headers[name], OWN_POLICY).joinToString(", "))
+    val hosts = headers.filterKeys { !it.equals(LIST_HEADER, ignoreCase = true) }
+    val name = hosts.keys.find { it.equals(POLICY_HEADER, ignoreCase = true) } ?: POLICY_HEADER
+    val policy = listOfNotNull(hosts[name], OWN_POLICY).joinToString(", ")
+    return hosts + mapOf(name to policy, LIST_HEADER to OWN_LIST)
 }
 
 /** The page speaks to nobody but the app, whatever the host's policy leaves open. */
 internal const val OWN_POLICY = "connect-src 'self'"
 
+/** The page's own address and the views': a page does not get what it has no use for. */
+internal const val OWN_LIST = """(response-origin "$VIEWS_ADDRESS/*")"""
+
 private const val POLICY_HEADER = "Content-Security-Policy"
+private const val LIST_HEADER = "Connection-Allowlist"
 private const val TYPE = "Content-Type"
 private const val OK = 200
 private const val FORBIDDEN = 403

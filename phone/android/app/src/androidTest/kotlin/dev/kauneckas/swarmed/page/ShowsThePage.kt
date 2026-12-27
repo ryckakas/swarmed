@@ -112,12 +112,15 @@ open class ShowsThePage(
         untilSeen()
     }
 
-    /** A bare WebView on the screen, with nothing left of what the app sets for all of them. */
-    protected fun showBare(): WebView {
+    /**
+     * A bare WebView on the screen, with nothing left of what the app sets for all of them. A page
+     * that is loaded in it comes with [headers].
+     */
+    protected fun showBare(headers: Map<String, String> = emptyMap()): WebView {
         openNetwork()
         lateinit var web: WebView
         rule.scenario.onActivity {
-            web = bareWebView(it)
+            web = bareWebView(it, headers)
             it.setContentView(web)
         }
         return web

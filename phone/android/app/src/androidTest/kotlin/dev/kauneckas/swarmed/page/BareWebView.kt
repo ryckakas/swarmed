@@ -17,10 +17,13 @@ import java.util.concurrent.TimeUnit
 /**
  * A WebView that shows the page of these tests and has nothing else of what the app does. A test
  * tries here first whatever it says is shut in the app: a try that reaches nobody here either would
- * show nothing there.
+ * show nothing there. The page itself comes with [headers].
  */
 @SuppressLint("SetJavaScriptEnabled")
-fun bareWebView(context: Context): WebView {
+fun bareWebView(
+    context: Context,
+    headers: Map<String, String> = emptyMap(),
+): WebView {
     val workers = ServiceWorkerController.getInstance()
     // The app shuts them for the whole process, which the tests before this one ran in too.
     workers.serviceWorkerWebSettings.blockNetworkLoads = false
@@ -39,7 +42,9 @@ fun bareWebView(context: Context): WebView {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest,
-                ) = fileFor(request)
+                ) = fileFor(request)?.apply {
+                    if (request.isForMainFrame) responseHeaders = headers
+                }
 
                 // A test that waits for this page then says so, where Android would end all of them.
                 override fun onRenderProcessGone(
