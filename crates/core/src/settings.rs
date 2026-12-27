@@ -1021,11 +1021,18 @@ fn notify_written(
 /// The relays in `value`, entry by entry and as they are written, with which cannot be used and
 /// why, said for the user. One that is no text is kept as its text in the file, by which it is
 /// still one that cannot be used: a list of nothing else is not taken for none.
+///
+/// What is no list is kept so too, as the one entry of a list. A single address has its quotes
+/// then, by which it is none: whoever wrote it meant to name relays, so the default ones must not
+/// stand in, and a guess at what was meant would be told to every phone.
 fn relays_read(value: &toml::Value) -> (Vec<String>, Problems) {
     let toml::Value::Array(entries) = value else {
-        let said =
-            format!("`{REMOTE_RELAYS}` is not a list of addresses, so it is at its default.");
-        return (Vec::new(), vec![said]);
+        let said = format!(
+            "`{REMOTE_RELAYS}` has to be a list of addresses, such as \
+             `[\"https://relay.example\"]`. As it is, none can be used, and the default relays do \
+             not stand in for them: take it out to use those."
+        );
+        return (vec![value.to_string()], vec![said]);
     };
     let text = |entry: &toml::Value| entry.as_str().map(String::from);
     let written: Vec<String> = entries
@@ -2114,7 +2121,10 @@ mod tests {
             r#"[{ at = "home" }]"#,
             "[7]",
             r#""https://relay.example""#,
+            "'https://relay.example'",
+            r#""""#,
             "7",
+            r#"{ first = "https://relay.example" }"#,
         ] {
             let text = format!("remote_relays = {written}\nlater = 7\n[notify]\n");
             std::fs::write(&path, text).expect("writes");
@@ -2162,9 +2172,35 @@ mod tests {
             assert_eq!((relays.len(), problems.len()), (1, 2), "{problems:?}");
             assert!(problems[1].contains("the default relays do not stand in"));
         }
-        let (relays, problems) = read(r#""https://relay.example""#);
-        assert_eq!((relays.len(), problems.len()), (0, 1), "{problems:?}");
-        assert!(problems[0].contains("is not a list of addresses, so it is at its default"));
+    }
+
+    #[test]
+    fn relays_that_are_no_list_are_a_list_of_which_nothing_can_be_used() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        for written in [
+            r#""https://relay.example""#,
+            "'https://me:secret@relay.example'",
+            "\"\"\"\nhttps://relay.example\"\"\"",
+            r#""""#,
+            "7",
+            "true",
+            "{}",
+            r#"{ first = "https://relay.example" }"#,
+        ] {
+            std::fs::write(&path, format!("remote_relays = {written}\n")).expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            assert_eq!(settings.remote_relays.len(), 1, "{written}");
+            let judged = phone_relays::judged(&settings.remote_relays);
+            assert_eq!(judged.usable, [""; 0], "{written}");
+            assert_eq!(
+                problems,
+                ["`remote_relays` has to be a list of addresses, such as \
+                     `[\"https://relay.example\"]`. As it is, none can be used, and the default \
+                     relays do not stand in for them: take it out to use those."],
+                "{written}"
+            );
+        }
     }
 
     #[test]

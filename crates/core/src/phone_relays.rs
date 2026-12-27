@@ -11,10 +11,10 @@
 //! - **No more than a phone takes** ([`MOST_RELAYS`], [`RELAY_LENGTH`]), so that this host never
 //!   counts on one a phone leaves out, and the code still fits a QR code. The first ones count.
 //! - **The default ones stand in only where none is named.** With a list of which nothing can be
-//!   used there is no relay at all ([`Core::phone_relays`] is empty): whoever named relays may not
-//!   want this Mac at n0's, and phones that know the user's own would not look for it there. An
-//!   endpoint that is open stays where it is then, one that is not stays closed, and no pairing can
-//!   be started ([`Error::PhoneRelaysUnusable`]).
+//!   used, or with what is no list, there is no relay at all ([`Core::phone_relays`] is empty):
+//!   whoever named relays may not want this Mac at n0's, and phones that know the user's own would
+//!   not look for it there. An endpoint that is open stays where it is then, one that is not stays
+//!   closed, and no pairing can be started ([`Error::PhoneRelaysUnusable`]).
 //! - **Settings that cannot be read name no relay either,** since nobody can say what is in them.
 //! - **Written as iroh writes them,** so that the relay the endpoint says it is at is found in the
 //!   list, and one that is there twice in two spellings counts once.

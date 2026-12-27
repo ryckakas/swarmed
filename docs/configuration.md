@@ -81,7 +81,7 @@ One key Swarmed cannot understand never stops it, whether it is misspelt or writ
 
 | File | A key it does not know | A value it cannot take | Not TOML at all |
 | --- | --- | --- | --- |
-| `settings.toml` | left out, and written back as it was when the settings are saved | that setting is at its default | every setting is at its default, and the file is kept as `settings.toml.unreadable` before the settings are saved over it |
+| `settings.toml` | left out, and written back as it was when the settings are saved | that setting is at its default, except [`remote_relays`](#the-relays) | every setting is at its default, and the file is kept as `settings.toml.unreadable` before the settings are saved over it |
 | `agents.toml` | left out of that agent | that agent is not offered | none of its agents is offered; Claude Code is |
 | `mcp.toml` | left out of that server | that server is not given to agents | none of its servers is given, and the file is kept as `mcp.toml.unreadable` before a server is saved over it |
 | `skills.toml` | left out | every skill is offered | every skill is offered, and the file is kept as `skills.toml.unreadable` before a skill is shared or kept back |
@@ -2279,7 +2279,8 @@ remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
   [What Swarmed cannot understand](#what-swarmed-cannot-understand), and stays in the file as you
   wrote it.
 - **If none can be used, the default ones do not stand in.** This Mac stays at the relay it is at,
-  or at none, and no pairing can be started until you correct the list or take it out.
+  or at none, and no pairing can be started until you correct the list or take it out. That is so
+  too for what is no list, as a single address without the brackets.
 
 It is changed in the file alone. Swarmed does not write it there while you name none. Agents cannot
 change it: `configure` refuses it, and does not propose it either.

@@ -729,6 +729,14 @@ fn the_relays_are_irohs_own_four_unless_the_user_names_others() {
     for unusable in [r#"["http://c.example"]"#, "[7]"] {
         assert_eq!(named(unusable), (Vec::new(), 2), "{unusable}");
     }
+    // Nor for what is no list, a single good address among it.
+    for no_list in [
+        r#""https://b.example""#,
+        "7",
+        r#"{ at = "https://b.example" }"#,
+    ] {
+        assert_eq!(named(no_list), (Vec::new(), 1), "{no_list}");
+    }
     // Nor for one that nobody can read.
     std::fs::remove_file(fx.paths.settings()).expect("removes");
     std::fs::create_dir(fx.paths.settings()).expect("makes");
