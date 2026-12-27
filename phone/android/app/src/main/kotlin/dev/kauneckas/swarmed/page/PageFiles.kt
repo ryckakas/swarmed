@@ -45,8 +45,8 @@ class PageFiles(
 
     companion object {
         /**
-         * The name of whatever the app keeps for [host] alone: its folder here, and its file in
-         * package `hosts`. It does not say which host it is.
+         * The name of whatever the app keeps for [host] alone: its folder here, its profile in
+         * WebView, and its file in package `hosts`. It does not say which host it is.
          */
         fun nameOf(host: HostId): String = sha256(host.bytes())
     }

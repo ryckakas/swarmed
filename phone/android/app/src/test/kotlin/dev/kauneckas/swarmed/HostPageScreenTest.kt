@@ -6,7 +6,11 @@ import android.view.ViewGroup
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.ScriptedLink
 import dev.kauneckas.swarmed.page.ScriptedView
@@ -83,6 +87,19 @@ class HostPageScreenTest {
             assertOnPage()
         }
         assertEquals(1, web.opened.size)
+    }
+
+    @Test
+    fun `each host's page is in a WebView for that host, also after another's was shown`() {
+        val studio = ScriptedHosts.host("Studio")
+        val mac = KnownHost(HostId(ByteArray(32) { 8 }), "Mac", HostColour.Green, Stands.Paired)
+        now(ui.up)
+        for (host in listOf(mac, studio)) {
+            compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
+            compose.waitForIdle()
+        }
+        assertEquals(listOf(studio.id, mac.id, studio.id), web.opened.map { it.host })
+        assertEquals(listOf(true, true, false), web.opened.map { it.isClosed })
     }
 
     @Test

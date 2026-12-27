@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import android.content.Context
 import android.view.View
+import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Android's WebView as a test has it: it loads nothing by itself and draws when the test says so. */
@@ -18,12 +19,14 @@ class ScriptedWeb : Web {
 
     override fun open(
         screen: Context,
+        host: HostId,
         loads: PageLoads,
-    ): HostView = ScriptedView(screen, loads).also { opened += it }
+    ): HostView = ScriptedView(screen, host, loads).also { opened += it }
 }
 
 class ScriptedView(
     screen: Context,
+    val host: HostId,
     val loads: PageLoads,
 ) : HostView {
     override val view = View(screen)

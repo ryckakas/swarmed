@@ -97,7 +97,7 @@ internal class PageOnScreen(
         // In the background Android may end each renderer as soon as it is there.
         inFront.first { it }
         val loads = page.loads()
-        val now = InView(loads, web.open(screen, loads))
+        val now = InView(loads, web.open(screen, page.id, loads))
         views.value = now
         try {
             return last(now)

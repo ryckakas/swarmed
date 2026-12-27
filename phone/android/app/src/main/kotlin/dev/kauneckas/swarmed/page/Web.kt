@@ -8,6 +8,7 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.R
+import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,9 +25,13 @@ interface Web {
      */
     suspend fun shutOff(): Boolean
 
-    /** A new WebView on [screen], an activity, which loads the page. Only after [shutOff]. */
+    /**
+     * A new WebView on [screen], an activity, which loads the page of [host]. What that keeps is there
+     * for the next one of the same host, and for no other. Only after [shutOff].
+     */
     fun open(
         screen: Context,
+        host: HostId,
         loads: PageLoads,
     ): HostView
 }
@@ -99,19 +104,21 @@ class AndroidWeb(
 
     override fun open(
         screen: Context,
+        host: HostId,
         loads: PageLoads,
     ): HostView {
         check(isShutOff) { "the page could ask the network" }
-        return PageView(screen, loads)
+        return PageView(screen, host, loads)
     }
 
     private companion object {
-        /** The app's own way to a page, and two that it shuts the page in with. */
+        /** The app's own way to a page, and what it shuts the page in with. */
         val NEEDED =
             listOf(
                 WebViewFeature.WEB_MESSAGE_LISTENER,
                 WebViewFeature.PROXY_OVERRIDE,
                 WebViewFeature.DOCUMENT_START_SCRIPT,
+                WebViewFeature.MULTI_PROFILE,
             )
 
         /**

@@ -17,11 +17,13 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ProfileStore
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewMediaIntegrityApiStatusConfig
+import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,12 +39,14 @@ import kotlin.math.roundToInt
  * - **It does not get what it has no use for** ([leavesOut], and the headers of [given]).
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
+ * - **What does stay is for the pages of the same host alone** ([movesTo]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
  * app comes before all of them: [AndroidWeb.shutOff].
  */
 internal class PageView(
     screen: Context,
+    host: HostId,
     private val loads: PageLoads,
 ) : HostView {
     private val main = screen.mainExecutor
@@ -56,9 +60,11 @@ internal class PageView(
     override val gone: StateFlow<Boolean> = over.asStateFlow()
 
     init {
+        // No page is in the default one. Should one ever be, it finds the same there.
+        refuse(CookieManager.getInstance(), ServiceWorkerController.getInstance())
+        web.movesTo(host)
         // Without these a page finds that the window has no height.
         web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-        profile().refuses()
         web.shutIn()
         web.hearsNoInsets()
         web.leavesOut()
@@ -136,36 +142,51 @@ internal class PageView(
     }
 }
 
-/** What WebView keeps for all pages of one profile, and what may run without a page. */
-private class PageProfile(
-    private val cookies: CookieManager,
-    private val workers: ServiceWorkerController,
-) {
-    /** Has it take no cookie, and no service worker, which would go on after its page. */
-    fun refuses() {
-        cookies.setAcceptCookie(false)
-        workers.serviceWorkerWebSettings.apply {
-            cacheMode = WebSettings.LOAD_NO_CACHE
-            allowContentAccess = false
-            allowFileAccess = false
-            blockNetworkLoads = true
-        }
-        workers.setServiceWorkerClient(
-            object : ServiceWorkerClient() {
-                override fun shouldInterceptRequest(request: WebResourceRequest) = refused()
-            },
-        )
+/**
+ * Puts the WebView into the profile of [host], which has a web storage of its own, so that no host's
+ * page finds what another's has kept. This has to come before anything else is done with the WebView.
+ * [AndroidWeb.fits] is false for a WebView without profiles.
+ *
+ * - **A profile begins with WebView's own settings,** whatever the default one has, so [refuse] is
+ *   for each.
+ * - **Its name does not say which host it is for** ([PageFiles.nameOf]). WebView takes any name, and
+ *   counts its folders by itself.
+ * - **Nothing deletes one yet,** since no host leaves the app yet once it was paired. What will has to
+ *   know that `ProfileStore.deleteProfile` throws in a process that has used the profile, also after
+ *   its last WebView is gone. So it is for the next start, before any page is shown.
+ */
+private fun WebView.movesTo(host: HostId) {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        val name = PageFiles.nameOf(host)
+        val profile = ProfileStore.getInstance().getOrCreateProfile(name)
+        WebViewCompat.setProfile(this, name)
+        refuse(profile.cookieManager, profile.serviceWorkerController)
+    } else {
+        error("a page would share what it keeps with other hosts' pages")
     }
 }
 
 /**
- * The profile that a WebView is in: WebView's default one. **This is the one place to choose
- * another,** by `WebViewCompat.setProfile` before anything else is done with the WebView, and to give
- * that one's cookies and service workers here: what is set on the default one does not count in it.
+ * Has the profile that [cookies] and [workers] are of take no cookie, and no service worker, which
+ * would go on after its page. This counts in that profile alone, and WebView says nothing of a page
+ * in one where it was left out.
  */
-private fun profile(): PageProfile {
-    val workers = ServiceWorkerController.getInstance()
-    return PageProfile(CookieManager.getInstance(), workers)
+private fun refuse(
+    cookies: CookieManager,
+    workers: ServiceWorkerController,
+) {
+    cookies.setAcceptCookie(false)
+    workers.serviceWorkerWebSettings.apply {
+        cacheMode = WebSettings.LOAD_NO_CACHE
+        allowContentAccess = false
+        allowFileAccess = false
+        blockNetworkLoads = true
+    }
+    workers.setServiceWorkerClient(
+        object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest) = refused()
+        },
+    )
 }
 
 /** What the WebView may do by itself, which is as little as the page can do with. */
