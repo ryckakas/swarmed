@@ -99,6 +99,15 @@ class EndingScreensTest {
     }
 
     @Test
+    fun `stopping at the number says when a new code is needed, and when the same one works`() {
+        draw(Ending.NotPaired(PairFailed.Stopped, afterNumber = true))
+        assertSaid(
+            "If your host showed no number, this code was not its own: make a new one there.",
+        )
+        assertSaid("Otherwise the same code still works, if its time is not over.")
+    }
+
+    @Test
     fun `what is no code of the app's says what to take instead`() {
         assertSays(
             Ending.BadCode.Newer,

@@ -90,7 +90,7 @@
     <string name="host_too_old_no_version_body">The Swarmed on the host is too old for this app. After the update try the same code again, if its time is not over.</string>
     <string name="stopped_heading">You stopped the pairing</string>
     <string name="stopped_body">The same code still works, if its time is not over.</string>
-    <string name="stopped_after_number_body">The host may still ask about this phone: say no there. If you want to pair after all, try the same code again.</string>
+    <string name="stopped_after_number_body">The host may still ask about this phone: say no there. If your host showed no number, this code was not its own: make a new one there. Otherwise the same code still works, if its time is not over.</string>
     <string name="broke_heading">Something in the app broke</string>
     <string name="broke_body">That is a mistake in the app, at %1$s, and not in the code. Try the same code again.</string>
     <string name="key_not_kept_heading">This phone could not keep its key</string>
