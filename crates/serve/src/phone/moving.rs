@@ -188,6 +188,9 @@ async fn one_is(list: &RelayMap, ways: &Ways) -> bool {
         return false;
     };
     let taken = timeout(ways.limits.proving, proves.online()).await;
-    proves.close().await;
+    // iroh waits here for its own tasks to end, with no limit of its own. A list that was proven is
+    // not held up by that, nor the next try. An endpoint that is given up can leave an idle task
+    // behind in Swarmed, and nothing at a relay.
+    timeout(ways.limits.closing, proves.close()).await.ok();
     taken.is_ok()
 }
