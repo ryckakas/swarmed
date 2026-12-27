@@ -9,21 +9,18 @@
 //!   several lines.
 //! - **Taken away**, a key goes from the text itself: with the TOML editor, the comments above
 //!   and beside it would go with it, and they may say why it was there.
-//! - **Written whole or not at all**: to a new file beside it, which then takes its place with
-//!   the permissions it had. Where the file is a link, what it points at is replaced, so that
-//!   the link stays.
+//! - **Written whole or not at all** (`whole_file.rs`), also where the file is read-only.
 //!
 //! The file is read again for each change, so nothing the user wrote in it meanwhile is lost.
 //! One that is not TOML is left as it is, and the change refused.
 
-use std::io::Write;
 use std::path::Path;
 
 use toml_edit::{Document, DocumentMut, Item, TableLike, TomlError, Value};
 
 use super::ProjectConfig;
 use crate::error::{Error, Result};
-use crate::{Core, lenient};
+use crate::{Core, lenient, whole_file};
 
 /// A change of a repository's own `commit` and `push` hooks. What is `None` stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -147,20 +144,6 @@ fn without_inline(text: &str, (table, key): Place) -> std::result::Result<String
     Ok(document.to_string())
 }
 
-/// Puts `text` in place of the file at `path`, whole or not at all, with the permissions the
-/// file has.
-fn replace(path: &Path, text: &str) -> Result<()> {
-    let target = std::fs::canonicalize(path)?;
-    let folder = target.parent().unwrap_or(&target);
-    let mut new = tempfile::NamedTempFile::new_in(folder)?;
-    new.write_all(text.as_bytes())?;
-    let permissions = std::fs::metadata(&target)?.permissions();
-    new.as_file().set_permissions(permissions)?;
-    new.as_file().sync_all()?;
-    new.persist(&target).map_err(|error| error.error)?;
-    Ok(())
-}
-
 /// Makes `change` in the config file at `path`, which starts from the template if it is not
 /// there.
 fn change_in(path: &Path, change: &HooksChange) -> Result<()> {
@@ -180,7 +163,7 @@ fn change_in(path: &Path, change: &HooksChange) -> Result<()> {
     let changed = change
         .made_in(&text)
         .map_err(|why| unchanged(format!("{why}. Nothing in it was changed.")))?;
-    replace(path, &changed)
+    Ok(whole_file::replace(path, &changed)?)
 }
 
 impl Core {
@@ -328,6 +311,19 @@ mod tests {
         assert_eq!(mode & 0o777, 0o640);
         // Nothing is left beside it.
         assert_eq!(dir.path().read_dir().expect("lists").count(), 2);
+    }
+
+    #[test]
+    fn a_read_only_file_is_replaced_and_stays_read_only() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("demo.toml");
+        std::fs::write(&path, "max_stacks = 3\n").expect("writes");
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o444)).expect("sets");
+        change_in(&path, &set("x")).expect("changes");
+        let text = std::fs::read_to_string(&path).expect("reads");
+        assert_eq!(text, "max_stacks = 3\n\n[hooks]\ncommit = \"x\"\n");
+        let mode = path.metadata().expect("there").permissions().mode();
+        assert_eq!(mode & 0o777, 0o444);
     }
 
     #[test]

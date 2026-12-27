@@ -148,6 +148,7 @@ mod vars;
 mod versions;
 mod views;
 mod watches;
+mod whole_file;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};

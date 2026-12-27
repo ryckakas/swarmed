@@ -65,6 +65,9 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   in `Core::config_problems`. Saving the settings writes unknown keys back. A new configuration
   file is read the same way. A value an older Swarmed must not trip on goes in a database column,
   not a config file (`environments.rs`: the default environment).
+- **A file of the user's is changed with `whole_file::write`, never with `std::fs::write`,** which
+  empties it first: whoever reads just then takes everything for its default. Some older places
+  still do that.
 
 ## Several Swarmeds on one data directory
 
