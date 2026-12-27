@@ -194,8 +194,9 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Word**: what a host says by itself to a phone that is connected, on the stream of the first
   messages. There is one so far: the relays the host is found at from now on. A phone skips a word it
   does not know.
-- **Going**: how a host ends its connections as it quits. The phone then tries again at once, since
-  another Swarmed on the same data may take over.
+- **Going**: how a host ends its connections as it quits, and also when the phone app is turned off
+  or the host key becomes another one. The phone then tries again at once, since another Swarmed on
+  the same data may take over.
 - **Host key**: the secret key [phones know a host by](../configuration.md#the-host-key), in
   `phone-host.key` in the data directory.
 - **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in
