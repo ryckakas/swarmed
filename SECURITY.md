@@ -678,8 +678,10 @@ too. So it treats the page as somebody else's code:
   what another's left there. Swarmed's page keeps numbers there and no names, such as those of the
   repositories and tasks you folded and, while it loads itself again, of the sessions on screen.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
-  them.
-- **A link leads out of the app only after a touch.** A website opens in the phone's browser, and an
+  them. The app also refuses a page that wants you to pick a file.
+- **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
+  to Android a touch counts for a few seconds. So in those the page can open a website by itself,
+  and whatever it wrote into the address goes there. A website opens in the phone's browser, and an
   email address in your mail app. That gets whom the mail goes to, also in copy, the subject and the
   text, and nothing that it might not show you, such as a hidden recipient or a file to attach. No
   other kind of link does anything. An agent can write a link, and what is in its address goes to
