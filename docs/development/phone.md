@@ -136,8 +136,9 @@ rules:
 - **Each load is a page of its own,** also one that the page began itself, with an `OpenPage` and a
   `PageCalls` that no other load has. A message belongs to the load whose way back it came with
   (`PageLoads.kt`).
-- **What WebView keeps, it keeps for a profile,** and all hosts are in one so far. `profile()` in
-  `PageView.kt` is the one place to choose another, with what has to be refused for it.
+- **What WebView keeps, it keeps for a profile,** and each host has one of its own. `movesTo` in
+  `PageView.kt` is the one place that chooses it, before anything else is done with the WebView. What
+  the app refuses there counts in that profile alone, and WebView says nothing where it was left out.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
 - **What was typed is lost with its WebView.** So there is a new one only when the last can show

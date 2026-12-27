@@ -673,10 +673,10 @@ too. So it treats the page as somebody else's code:
   nothing from any other address, and refuses a request for one.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
   which version of the page it is and which version the app has. The app never hands it the phone's
-  key, the host ID, the relays or anything of another host. But what a page keeps on the phone
-  itself, as it does in a browser, is in one place for all hosts so far, so one host's page can read
-  what another's left there. Swarmed's page keeps numbers there and no names, such as those of the
-  repositories and tasks you folded and, while it loads itself again, of the sessions on screen.
+  key, the host ID, the relays or anything of another host. What a page keeps on the phone itself,
+  as it does in a browser, is apart for each host, so no host's page can read what another's left
+  there. Swarmed's page keeps numbers there and no names, such as those of the repositories and
+  tasks you folded and, while it loads itself again, of the sessions on screen.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
   them. The app also refuses a page that wants you to pick a file.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
