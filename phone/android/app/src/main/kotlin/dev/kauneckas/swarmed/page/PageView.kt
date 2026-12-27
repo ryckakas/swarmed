@@ -61,7 +61,7 @@ internal class PageView(
         web.shutIn()
         web.hearsNoInsets()
         // The place for scripts of the app's that run in each document before its own.
-        WebViewCompat.addWebMessageListener(web, OBJECT, setOf(PAGE_ADDRESS), ::hears)
+        listens()
         web.webViewClient = PageClient(loads, LinksOut(screen)) { over.value = true }
         web.webChromeClient = RefusesAll()
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -85,6 +85,13 @@ internal class PageView(
         web.destroy()
     }
 
+    /** Without this a page would never be seen, and [AndroidWeb.fits] is false for such a WebView. */
+    private fun listens() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, OBJECT, setOf(PAGE_ADDRESS), ::hears)
+        }
+    }
+
     /** Each frame of the page's own address has the object too, so [isMainFrame] has to be looked at. */
     private fun hears(
         @Suppress("unused") view: WebView,
@@ -96,9 +103,18 @@ internal class PageView(
         val isPage = isMainFrame && from.toString() == PAGE_ADDRESS
         val text = message.takeIf { isPage && it.type == WebMessageCompat.TYPE_STRING }?.data
         if (closed || text == null) return
-        val lives =
-            loads.hears(text, way) { said -> main.execute { if (!closed) way.postMessage(said) } }
+        val lives = loads.hears(text, way) { said -> main.execute { says(said, way) } }
         if (lives != null) draws(lives)
+    }
+
+    private fun says(
+        text: String,
+        way: JavaScriptReplyProxy,
+    ) {
+        if (closed) return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            way.postMessage(text)
+        }
     }
 
     /** Notes that the load [number] is on the screen with what it has made of itself up to now. */

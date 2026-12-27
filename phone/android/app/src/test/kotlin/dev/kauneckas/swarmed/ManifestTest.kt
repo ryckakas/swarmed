@@ -95,7 +95,7 @@ class ManifestTest {
                 ActivityInfo.CONFIG_COLOR_MODE,
                 ActivityInfo.CONFIG_DENSITY,
                 ActivityInfo.CONFIG_FONT_SCALE,
-                ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT,
+                FONT_WEIGHT,
                 ActivityInfo.CONFIG_KEYBOARD,
                 ActivityInfo.CONFIG_KEYBOARD_HIDDEN,
                 ActivityInfo.CONFIG_LAYOUT_DIRECTION,
@@ -150,6 +150,8 @@ class ManifestTest {
         app.packageManager.getPackageInfo(app.packageName, what)
 
     private companion object {
+        /** As `ActivityInfo` has it since Android 12: the user has all text made bolder. */
+        const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
         const val TRANSPORT = "com.google.android.datatransport.runtime"
     }
