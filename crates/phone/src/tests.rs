@@ -7,6 +7,7 @@ mod kept;
 mod names;
 mod pairing;
 mod served;
+mod words;
 
 use std::net::Ipv4Addr;
 use std::pin::Pin;
@@ -18,7 +19,7 @@ use iroh::endpoint::{
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
-use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, Welcome, frame};
+use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, MOST_RELAYS, RELAY_LENGTH, Welcome, frame};
 use tokio::runtime::Runtime;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
@@ -66,8 +67,8 @@ struct Seen {
     connection: Connection,
     ending: Ending,
     answer: Option<Answer>,
-    /// Kept, since dropping it would end the stream.
-    _to_phone: Option<SendStream>,
+    /// Kept, since dropping it would end the stream. A host says its words on it.
+    to_phone: Option<SendStream>,
 }
 
 /// A phone that reached for a host, and all that keeps the two connected while a test looks.
@@ -183,7 +184,7 @@ async fn takes(endpoint: &Endpoint, does: Does) -> Seen {
         connection,
         ending,
         answer,
-        _to_phone: to_phone,
+        to_phone,
     }
 }
 
@@ -667,6 +668,67 @@ fn a_host_is_an_id_and_relays_on_https() {
     let mut no_key = [0; 32];
     no_key[0] = 2;
     assert_eq!(Host::new(&no_key, &relays), Err(BadHost::Id));
+}
+
+/// What a host at one relay is found at once it was told `list`, if that changes anything.
+fn told(list: &[&str]) -> Option<Vec<String>> {
+    let id = PhoneKey::generate().public();
+    let host = Host::new(&id, &["https://127.0.0.1:1/".into()]).expect("a host on loopback");
+    let list: Vec<String> = list.iter().map(ToString::to_string).collect();
+    let told = host.told(&list)?;
+    assert_eq!(told.id(), id, "no word makes it another host");
+    Some(told.relay_addresses())
+}
+
+#[test]
+fn a_list_of_which_nothing_can_be_used_or_nothing_is_new_changes_no_host() {
+    let long = format!("https://127.0.0.1:2/{}/", "a".repeat(RELAY_LENGTH));
+    for list in [
+        &[][..],
+        &["http://127.0.0.1:2/", "ws://127.0.0.1:2/"],
+        &[&long, &long],
+        &["", "nonsense", "https://"],
+        &["https://me@127.0.0.1:2/", "https://:word@127.0.0.1:2/"],
+        &["https://relay.example/"],
+        // The one it has, in two spellings and beside one that cannot be used.
+        &[
+            "https://127.0.0.1:1",
+            "http://127.0.0.1:2/",
+            "https://127.0.0.1:1/",
+        ],
+    ] {
+        assert_eq!(told(list), None, "{list:?}");
+    }
+}
+
+#[test]
+fn the_same_relays_in_another_order_are_no_other_host() {
+    let relays = ["https://127.0.0.1:1/", "https://127.0.0.1:2/"].map(String::from);
+    let host = Host::new(&PhoneKey::generate().public(), &relays).expect("a host on loopback");
+    let [one, two] = relays;
+    assert_eq!(host.told(&[two.clone(), one.clone()]), None);
+    let fewer = host.told(&[two]).expect("one of the two is gone");
+    assert_eq!(fewer.relay_addresses(), ["https://127.0.0.1:2/"]);
+    assert!(fewer.told(&[one]).is_some());
+}
+
+#[test]
+fn the_first_good_relays_of_a_list_are_taken_and_a_bad_one_costs_only_itself() {
+    let good = |port: usize| format!("https://127.0.0.1:{port}/");
+    let longest = format!(
+        "{}{}/",
+        good(10),
+        "a".repeat(RELAY_LENGTH - good(10).len() - 1)
+    );
+    assert_eq!(longest.len(), RELAY_LENGTH);
+    let bad = "http://127.0.0.1:9/";
+    assert_eq!(told(&[bad, &longest, bad]), Some(vec![longest.clone()]));
+
+    let ten: Vec<String> = (10..20).map(good).collect();
+    // Each twice, so that a double does not take the place of a good one.
+    let list: Vec<&str> = ten.iter().flat_map(|good| [good.as_str(), good]).collect();
+    let taken = told(&[&[bad], list.as_slice()].concat());
+    assert_eq!(taken.as_deref(), Some(&ten[..MOST_RELAYS]));
 }
 
 #[test]

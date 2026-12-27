@@ -14,7 +14,9 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use iroh::dns::{DnsResolver, NameserverConfig};
-use iroh::endpoint::{Builder, Closed, Connection, ConnectionError, PortmapperConfig, presets};
+use iroh::endpoint::{
+    Builder, Closed, Connection, ConnectionError, PortmapperConfig, RecvStream, presets,
+};
 use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{
@@ -23,7 +25,7 @@ use iroh::{
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{Core, Paths, PhoneConnection, PhonePairingTimes};
 use swarmed_phone::{Host, Link, Phone, PhoneKey, ReachError, Unreached};
-use swarmed_protocol::{ALPN, Answer, CloseCode, SPOKEN, frame};
+use swarmed_protocol::{ALPN, Answer, CloseCode, Hello, SPOKEN, frame};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -125,6 +127,11 @@ impl World {
         settings.remote_access = access;
         settings.remote_phone = phone;
         self.core.set_settings(&settings).expect("saves");
+    }
+
+    /// Has the user name these addresses as the relays, or none.
+    pub(super) fn name_relays(&self, addresses: &[&str]) {
+        name_relays(&self.core, addresses);
     }
 
     /// Pairs the phone with this key, and gives the device's id.
@@ -234,6 +241,13 @@ impl World {
     }
 }
 
+/// Has the user name these addresses as the relays, or none, by this core.
+pub(super) fn name_relays(core: &Core, addresses: &[&str]) {
+    let mut settings = core.settings().expect("reads");
+    settings.remote_relays = addresses.iter().map(ToString::to_string).collect();
+    core.set_settings(&settings).expect("saves");
+}
+
 fn id_of(core: &Core) -> iroh::EndpointId {
     let key = core.phone_host_key().expect("reads").expect("a key");
     SecretKey::from_bytes(key.bytes()).public()
@@ -319,6 +333,7 @@ pub(super) async fn relay() -> Relay {
 pub(super) fn ways(relays: &RelayMap) -> Ways {
     Ways {
         relays: Some(relays.clone()),
+        known: None,
         trusted: Some(CaTlsConfig::insecure_skip_verify()),
         bind: Some((Ipv4Addr::LOCALHOST, 0).into()),
         nameservers: Some(Nameservers {
@@ -328,6 +343,26 @@ pub(super) fn ways(relays: &RelayMap) -> Ways {
         proxy: None,
         limits: Limits::default(),
         requests: RequestLimits::default(),
+    }
+}
+
+/// The same, where the user may name any relay of `others` too.
+pub(super) fn beside(relays: &RelayMap, others: &[&RelayMap]) -> Ways {
+    let known = others.iter().flat_map(|map| map.relays::<Vec<_>>());
+    Ways {
+        known: Some(known.collect()),
+        ..ways(relays)
+    }
+}
+
+/// Limits under which the host goes over to other relays without long waits.
+pub(super) fn hurried() -> Limits {
+    Limits {
+        relays_overlap: Duration::from_millis(500),
+        proving: Duration::from_secs(2),
+        pause: Duration::from_millis(200),
+        longest_pause: Duration::from_millis(400),
+        ..Limits::default()
     }
 }
 
@@ -394,21 +429,39 @@ pub(super) async fn behind(valve: &Valve, relay: &Relay, key: SecretKey) -> Endp
 /// Has `caller`, whose key is a paired phone's, call the host and answer its welcome, as the app
 /// does: for what the app does not show of its connection.
 pub(super) async fn welcomed(caller: &Endpoint, host: EndpointAddr) -> Connection {
+    welcomed_with_words(caller, host).await.0
+}
+
+/// The same, with the stream on which the host says more.
+pub(super) async fn welcomed_with_words(
+    caller: &Endpoint,
+    host: EndpointAddr,
+) -> (Connection, RecvStream) {
     let through = async {
         let connection = caller.connect(host, ALPN).await.expect("connects");
         let (mut to_host, mut from_host) = connection.accept_bi().await.expect("a first word");
-        let word = from_host.read_to_end(frame::FIRST_MESSAGE).await;
-        assert!(word.expect("reads").len() > frame::PREFIX);
+        let hello = framed_body(&mut from_host, frame::FIRST_MESSAGE).await;
+        assert!(matches!(Hello::read(&hello), Hello::Welcome(_)));
         let answer = Answer::to(SPOKEN, "0.1.0 (tests)").framed();
         to_host
             .write_all(&answer.expect("fits"))
             .await
             .expect("says");
         to_host.finish().expect("says all");
-        connection
+        (connection, from_host)
     };
     let through = timeout(PATIENCE, through).await;
     through.expect("in time")
+}
+
+/// The body of what the host writes next.
+pub(super) async fn framed_body(from_host: &mut RecvStream, limit: usize) -> Vec<u8> {
+    let mut prefix = [0; frame::PREFIX];
+    from_host.read_exact(&mut prefix).await.expect("reads");
+    let length = frame::body_length(prefix, limit);
+    let mut body = vec![0; length.expect("within the limit")];
+    from_host.read_exact(&mut body).await.expect("reads");
+    body
 }
 
 /// How a connection ends, heard by listening from its start on.
@@ -552,6 +605,7 @@ pub(super) fn port_is_free(port: u16) -> bool {
 pub(super) struct StandIn {
     pub(super) map: RelayMap,
     tcp: Arc<AtomicUsize>,
+    open: Arc<AtomicUsize>,
     udp: Arc<AtomicUsize>,
     _counting: [Running; 2],
 }
@@ -566,17 +620,32 @@ impl StandIn {
             &relay.local_addr().expect("an address"),
             discovery.local_addr().expect("an address").port(),
         );
-        let (tcp, udp) = (Arc::default(), Arc::default());
+        let (tcp, open, udp) = (Arc::default(), Arc::default(), Arc::default());
         let counting = [
-            run(connections_counted(relay, Arc::clone(&tcp))),
+            run(connections_counted(
+                relay,
+                Arc::clone(&tcp),
+                Arc::clone(&open),
+            )),
             run(packets_counted(discovery, Arc::clone(&udp))),
         ];
         Self {
             map,
             tcp,
+            open,
             udp,
             _counting: counting,
         }
+    }
+
+    /// The address it stands at.
+    pub(super) fn url(&self) -> RelayUrl {
+        self.map.urls::<Vec<_>>().remove(0)
+    }
+
+    /// How many of the connections are still there.
+    pub(super) fn open(&self) -> usize {
+        self.open.load(Ordering::SeqCst)
     }
 
     /// How many connections and how many packets came.
@@ -598,12 +667,19 @@ fn map_of(address: &SocketAddr, discovery: u16) -> RelayMap {
     config.into()
 }
 
-async fn connections_counted(relay: TcpListener, count: Arc<AtomicUsize>) {
+async fn connections_counted(relay: TcpListener, count: Arc<AtomicUsize>, open: Arc<AtomicUsize>) {
     // Held, since a caller that is hung up on may give up on the relay.
-    let mut held = Vec::new();
-    while let Ok((connection, _)) = relay.accept().await {
+    let mut held = JoinSet::new();
+    while let Ok((mut connection, _)) = relay.accept().await {
         count.fetch_add(1, Ordering::SeqCst);
-        held.push(connection);
+        open.fetch_add(1, Ordering::SeqCst);
+        let open = Arc::clone(&open);
+        held.spawn(async move {
+            tokio::io::copy(&mut connection, &mut tokio::io::sink())
+                .await
+                .ok();
+            open.fetch_sub(1, Ordering::SeqCst);
+        });
     }
 }
 
@@ -619,6 +695,7 @@ async fn packets_counted(discovery: UdpSocket, count: Arc<AtomicUsize>) {
 pub(super) struct Valve {
     pub(super) url: RelayUrl,
     open: watch::Sender<bool>,
+    passes: Arc<AtomicUsize>,
     _passing: Running,
 }
 
@@ -628,11 +705,18 @@ impl Valve {
         let listener = listener.expect("a port");
         let address = listener.local_addr().expect("an address");
         let (open, opened) = watch::channel(true);
+        let passes = Arc::default();
         Self {
             url: format!("http://{address}").parse().expect("an address"),
             open,
-            _passing: run(all_passed(listener, opened)),
+            passes: Arc::clone(&passes),
+            _passing: run(all_passed(listener, opened, passes)),
         }
+    }
+
+    /// How many connections go through it now.
+    pub(super) fn passes(&self) -> usize {
+        self.passes.load(Ordering::SeqCst)
     }
 
     pub(super) fn turn(&self, open: bool) {
@@ -640,10 +724,15 @@ impl Valve {
     }
 }
 
-async fn all_passed(listener: TcpListener, open: watch::Receiver<bool>) {
+async fn all_passed(listener: TcpListener, open: watch::Receiver<bool>, passes: Arc<AtomicUsize>) {
     let mut passing = JoinSet::new();
     while let Ok((caller, _)) = listener.accept().await {
-        passing.spawn(passed(caller, open.clone()));
+        let (open, passes) = (open.clone(), Arc::clone(&passes));
+        passing.spawn(async move {
+            passes.fetch_add(1, Ordering::SeqCst);
+            passed(caller, open).await;
+            passes.fetch_sub(1, Ordering::SeqCst);
+        });
     }
 }
 

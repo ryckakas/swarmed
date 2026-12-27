@@ -314,7 +314,11 @@ function remoteEntries(phoneApp: boolean): SettingEntry[] {
     ];
     const phones: SettingEntry[] = [
         { tab: "remote", label: PHONE_LABELS.app, hint: "relay, iroh, any network, turn on, off" },
-        { tab: "remote", label: PHONE_LABELS.reach, hint: "relay, connection, offline, phone app" },
+        {
+            tab: "remote",
+            label: PHONE_LABELS.reach,
+            hint: "relay, own relays, remote_relays, n0, connection, offline, phone app",
+        },
         { tab: "remote", label: PHONE_LABELS.pair, hint: "code, QR code, number" },
         {
             tab: "remote",

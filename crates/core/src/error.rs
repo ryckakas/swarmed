@@ -810,6 +810,14 @@ pub enum Error {
         .0.display()
     )]
     HostKeyGone(PathBuf),
+    /// The user names relays for the phone app, in these settings, and none of them can be used
+    /// (`phone_relays.rs`).
+    #[error(
+        "no phone can be paired: none of the addresses in remote_relays can be used, and the code \
+         would lead nowhere. Correct them in {}, or take the list out to use the default relays",
+        .0.display()
+    )]
+    PhoneRelaysUnusable(PathBuf),
     /// No paired device has this id (`pairing.rs`).
     #[error("device {0} is not paired: list the paired devices to see which there are")]
     DeviceNotPaired(i64),

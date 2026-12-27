@@ -228,5 +228,12 @@ describe("the phone app's settings", () => {
         expect(found.map((entry) => entry.label)).toEqual(NAMED.slice(0, 2));
         const sleeps = findSettings(settingsIndex(plain, "plain", true), "sleep", plain);
         expect(sleeps.map((entry) => entry.label)).toEqual(NAMED.slice(3));
+        for (const typed of ["remote_relays", "own relays", "n0"]) {
+            const relays = findSettings(settingsIndex(plain, "plain", true), typed, plain);
+            expect(
+                relays.map((entry) => entry.label),
+                typed,
+            ).toEqual(NAMED.slice(1, 2));
+        }
     });
 });

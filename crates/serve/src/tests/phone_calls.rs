@@ -40,7 +40,7 @@ impl Served {
             .expect("pairs");
         let wanted = Wanted {
             key: self.core.phone_host_key().expect("reads").expect("a key"),
-            relays: Vec::new(),
+            relays: self.core.phone_relays(),
         };
         let relay = relay().await;
         let serving = Serving::start(wanted, &self.desk, &ways(&relay.map)).await;
@@ -97,7 +97,7 @@ impl Caller {
     }
 
     /// Ends all of it, in the runtime it began in.
-    pub(super) async fn goes(self) {
+    pub(super) async fn goes(mut self) {
         self.app.close().await;
         self.serving.stop().await;
     }

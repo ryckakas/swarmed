@@ -23,6 +23,13 @@ pub const FIRST_MESSAGE: usize = 4096;
 /// and a key.
 pub const CLAIM: usize = 1024;
 
+/// The longest word a host may say to a phone that is in, in bytes.
+///
+/// The longest there is, a list of [`MOST_RELAYS`](crate::MOST_RELAYS), takes less than 2 KB. The
+/// rest is room: a phone gives up the stream at a word over its limit, and with it all that follow,
+/// so a later version could never say a longer one to a phone of today.
+pub const HOST_WORD: usize = 16 * 1024;
+
 /// The longest head a request may have, in bytes: as much as the host takes of a browser's headers.
 pub const REQUEST_HEAD: usize = 16 * 1024;
 

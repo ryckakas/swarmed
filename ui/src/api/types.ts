@@ -2109,6 +2109,12 @@ export interface Settings {
      * default. Agents cannot change it, not even by proposing it.
      */
     remote_keep_awake?: boolean;
+    /**
+     * The relays the phone app finds this Mac at in place of the default ones, as the user wrote
+     * them in the file, the only place they are changed. Left out while there are none, and always
+     * for a paired device.
+     */
+    remote_relays?: string[];
 }
 
 /**
@@ -2166,6 +2172,18 @@ export interface PhoneStatus {
     connection: PhoneConnection;
     /** How it stands, in full sentences, ready to show. */
     said: string;
+    /** The relays phones look for this Mac at: none where the user's own cannot be used. */
+    relays: PhoneRelay[];
+    /** Whether the user named them, or they are the default ones. */
+    relays_named: boolean;
+    /** The file they are named in. */
+    settings_file: string;
+}
+
+/** A relay phones look for this Mac at, and whether this Mac is at it now. */
+export interface PhoneRelay {
+    address: string;
+    in_use: boolean;
 }
 
 /** How phones reach this Mac now: by which relay, or why none can. */

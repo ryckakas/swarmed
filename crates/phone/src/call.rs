@@ -22,6 +22,7 @@ use crate::key::PhoneKey;
 use crate::link::{self, Link};
 use crate::names::LooksUp;
 use crate::phone::{ReachError, Side, Unreached};
+use crate::words::Words;
 
 /// How long each step may take, and how much an answer may hold.
 #[derive(Debug, Clone, Copy)]
@@ -247,7 +248,7 @@ impl Caller {
     async fn first_word(&self, connection: Connection) -> Result<(Call, Hello), ReachError> {
         let heard = async {
             let (to_host, mut from_host) = connection.accept_bi().await?;
-            let hello = body(&mut from_host).await?;
+            let hello = body(&mut from_host, frame::FIRST_MESSAGE).await?;
             Ok((to_host, from_host, hello))
         };
         let (to_host, from_host, hello) = self.in_time(heard).await?;
@@ -331,6 +332,7 @@ impl Caller {
             welcome,
             number,
             Arc::clone(&self.limits),
+            Words::on(call.from_host),
         ))
     }
 }
@@ -345,7 +347,7 @@ impl Call {
     /// The word a host says next to a phone that pairs, however long it takes. One that is too
     /// long or cut short is "try again".
     pub(crate) async fn word(&mut self) -> Result<PairingWord, ReadError> {
-        let body = body(&mut self.from_host).await?;
+        let body = body(&mut self.from_host, frame::FIRST_MESSAGE).await?;
         Ok(body.map_or(PairingWord::TryAgain, |body| PairingWord::read(&body)))
     }
 }
@@ -364,13 +366,17 @@ impl Opened {
     }
 }
 
-/// The body of the message the host writes next, or none for one that is too long or cut short.
-async fn body(from_host: &mut RecvStream) -> Result<Option<Vec<u8>>, ReadError> {
+/// The body of the message the host writes next, or none for one that is longer than `limit` or cut
+/// short.
+pub(crate) async fn body(
+    from_host: &mut RecvStream,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, ReadError> {
     let mut prefix = [0; frame::PREFIX];
     if !filled(from_host, &mut prefix).await? {
         return Ok(None);
     }
-    let Ok(length) = frame::body_length(prefix, frame::FIRST_MESSAGE) else {
+    let Ok(length) = frame::body_length(prefix, limit) else {
         return Ok(None);
     };
     let mut body = vec![0; length];

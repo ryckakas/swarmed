@@ -16,7 +16,9 @@ use swarmed_protocol::{AnswerHead, PRESS_PATH, Press, frame};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-use super::phone_world::{PATIENCE, Relay, World, opened, raw, through, welcomed};
+use super::phone_world::{
+    PATIENCE, Relay, World, opened, raw, through, welcomed, welcomed_with_words,
+};
 use crate::desk::Desk;
 
 /// The connection of a paired phone, which was welcomed.
@@ -47,13 +49,27 @@ impl RawPhone {
 
     /// The same, which takes no more than `bytes` of a stream before it reads them.
     pub(super) async fn taking(host: &World, relay: &Relay, key: &PhoneKey, bytes: u32) -> Self {
+        Self::unread(host, relay, key, bytes).await.0
+    }
+
+    /// The same, with the stream on which the host says more, for whoever wants to read it.
+    pub(super) async fn unread(
+        host: &World,
+        relay: &Relay,
+        key: &PhoneKey,
+        bytes: u32,
+    ) -> (Self, RecvStream) {
         let takes = QuicTransportConfig::builder().stream_receive_window(VarInt::from_u32(bytes));
         let caller = raw(SecretKey::from_bytes(&key.to_bytes()), Some(&relay.map));
-        Self::with(
-            opened(caller.transport_config(takes.build())).await,
-            through(relay, host.id()),
-        )
-        .await
+        let endpoint = opened(caller.transport_config(takes.build())).await;
+        let host = through(relay, host.id());
+        let (connection, words) = welcomed_with_words(&endpoint, host.clone()).await;
+        let phone = Self {
+            connection,
+            endpoint,
+            host,
+        };
+        (phone, words)
     }
 
     /// The phone that `endpoint` is, connected to `host`.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iroh::SecretKey;
-use serde_json::json;
+use serde_json::{Value, json};
 use swarmed_phone::PhoneKey;
 use swarmed_protocol::frame;
 use tokio::time::{sleep, timeout};
@@ -126,13 +126,53 @@ async fn still_served(phone: &RawPhone) {
     assert_eq!(phone.asks(&get("file", "/")).await.head.status, 200);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_connection_has_so_many_places_and_only_what_costs_something_waits_for_one() {
-    let two = RequestLimits {
+/// How many streams a connection has with [`two_places`].
+const TEN: usize = 10;
+
+fn two_places() -> RequestLimits {
+    RequestLimits {
         of_connection: 2,
         ..RequestLimits::default()
+    }
+}
+
+/// Requests that are refused before they take a place, each with its status: four kinds, `rounds`
+/// times over. Of the third the body is still to come.
+fn refusals(rounds: usize) -> impl Iterator<Item = (Value, u16)> {
+    let kinds = || {
+        [
+            (json!("no head"), 400),
+            (call("no_such_command", 0), 404),
+            (call("view_put", MAX_BODY_BYTES + 1), 413),
+            (get("no such door", "/"), 404),
+        ]
     };
-    let limited = Limited::new(two).await;
+    std::iter::repeat_with(kinds).take(rounds).flatten()
+}
+
+/// How many streams `phone` can still have at once: it waits for `sure` of them, and takes what more
+/// there is.
+///
+/// A phone may not know of its last free one. iroh tells it of streams that are free again only once
+/// there are more than an eighth of all since it last did, so of ten it says nothing of a single one.
+/// Whether one is left over like that is a matter of when the others were told of.
+async fn streams_left(phone: &RawPhone, sure: usize) -> usize {
+    let mut held = Vec::new();
+    for _ in 0..sure {
+        held.push(phone.stream().await);
+    }
+    let mut further = Vec::new();
+    while further.len() <= TEN
+        && let Ok(stream) = timeout(SHORT, phone.connection.open_bi()).await
+    {
+        further.push(stream.expect("the connection stays"));
+    }
+    held.len() + further.len()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_has_so_many_places_and_only_what_costs_something_waits_for_one() {
+    let limited = Limited::new(two_places()).await;
     let phone = limited.phone().await;
     let held = HeldUp::new(&limited.desk).await;
     let running = [runs(&phone, &view()).await, runs(&phone, &view()).await];
@@ -144,21 +184,12 @@ async fn a_connection_has_so_many_places_and_only_what_costs_something_waits_for
     for exchange in &mut waiting {
         assert!(exchange.is_silent().await);
     }
-    for (refused, status) in [
-        (json!("no head"), 400),
-        (call("no_such_command", 0), 404),
-        (call("view_put", MAX_BODY_BYTES + 1), 413),
-        (get("no such door", "/"), 404),
-    ] {
+    // Twice each: were one kind to keep its streams, too few would be left.
+    for (refused, status) in refusals(2) {
         answered_with(phone.begins(&refused).await, status).await;
     }
-    // Five of its ten streams are left.
-    let mut unsaid = Vec::new();
-    for _ in 0..5 {
-        unsaid.push(phone.stream().await);
-    }
-    let eleventh = timeout(SHORT, phone.connection.open_bi()).await;
-    assert!(eleventh.is_err(), "it has an eleventh stream");
+    let left = streams_left(&phone, 4).await;
+    assert!(left <= 5, "it has {left} streams beside the five it holds");
 
     drop(held);
     for exchange in running {
@@ -167,6 +198,19 @@ async fn a_connection_has_so_many_places_and_only_what_costs_something_waits_for
     for (exchange, status) in waiting.into_iter().zip([200, 404, 200]) {
         answered_with(exchange, status).await;
     }
+}
+
+/// Were a refused one to keep its stream, if only now and then, the phone would have fewer and fewer,
+/// and in the end wait for one for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_is_refused_gives_its_stream_back_however_often_it_is_made() {
+    let limited = Limited::new(two_places()).await;
+    let phone = limited.phone().await;
+    for (refused, status) in refusals(100) {
+        answered_with(phone.begins(&refused).await, status).await;
+    }
+    let left = streams_left(&phone, TEN - 1).await;
+    assert!(left <= TEN, "it has {left} streams");
 }
 
 /// By these the phone finds out that its link is good, and what became of what it pressed: were they

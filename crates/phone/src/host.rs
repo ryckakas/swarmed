@@ -1,8 +1,10 @@
 //! Where a host is found: its ID and the relays it may be connected to.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use iroh::{EndpointAddr, EndpointId, RelayUrl, TransportAddr};
+use swarmed_protocol::{MOST_RELAYS, RELAY_LENGTH};
 
 /// A host as its pairing code names it.
 ///
@@ -54,6 +56,28 @@ impl Host {
         self.relays.iter().map(ToString::to_string).collect()
     }
 
+    /// The same host on the relays it says it is found at from now on, or none if that changes
+    /// nothing: they are the ones it has, in whatever order, or not one of them can be used. So the
+    /// phone always has a relay to look at.
+    ///
+    /// An address that cannot be used costs only itself, unlike in [`Host::new`]: the host may be
+    /// newer, and name one that this version does not know what to do with.
+    pub(crate) fn told(&self, addresses: &[String]) -> Option<Self> {
+        let mut named = HashSet::new();
+        let relays: Vec<_> = addresses
+            .iter()
+            .filter_map(|address| told_relay(address))
+            .filter(|relay| named.insert(relay.clone()))
+            .take(MOST_RELAYS)
+            .collect();
+        let has: HashSet<_> = self.relays.iter().collect();
+        let changes = !relays.is_empty() && has != relays.iter().collect();
+        changes.then_some(Self {
+            id: self.id,
+            relays,
+        })
+    }
+
     pub(crate) fn relays(&self) -> &[RelayUrl] {
         &self.relays
     }
@@ -79,6 +103,16 @@ fn relay(address: &str) -> Result<RelayUrl, BadHost> {
         return Err(BadHost::Relay);
     }
     Ok(relay)
+}
+
+/// The relay at an address that a host told over its link, if the phone would connect to it.
+fn told_relay(address: &str) -> Option<RelayUrl> {
+    if address.len() > RELAY_LENGTH {
+        return None;
+    }
+    let relay = relay(address).ok()?;
+    let names_nobody = relay.username().is_empty() && relay.password().is_none();
+    names_nobody.then_some(relay)
 }
 
 /// Whether the phone may connect to `relay`, as far as this build goes.

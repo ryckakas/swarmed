@@ -36,6 +36,14 @@
 //! - **Phones come another way** (`phone_app.rs`): over iroh, by a relay or directly, behind a
 //!   setting of its own (`remote_phone`) that counts only while `remote_access` is on. How that
 //!   way stands is kept beside this server's problem, and is told as a change of the same kind.
+//! - **A Swarmed that quits tells the phones first** ([`Core::leave`]), so that they try again at
+//!   once and find another one that takes over. Its endpoint waits for that
+//!   ([`Core::phones_leaving`]), closes, and says so ([`Core::phones_told`]). Leaving waits for it
+//!   no longer than [`PHONES_TOLD_WITHIN`], and not at all while no endpoint is open.
+//! - **Whether one is open is said by the endpoint for this alone**
+//!   ([`Core::phone_endpoint_opens`]). [`PhoneConnection`] cannot tell: it names a problem, such as
+//!   a host key that cannot be read, while the endpoint is open and phones are connected. Asking to
+//!   open and leaving are decided under one lock, so none opens that leaving would not know of.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -45,6 +53,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::agent::AgentEvent;
 use crate::phone_app::PhoneConnection;
@@ -79,6 +88,10 @@ pub const ASK_EVERY: Duration = Duration::from_secs(60);
 
 /// How long `tailscale ip -4` may take before it counts as Tailscale not running.
 pub const TAILSCALE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How long leaving waits at most for the phones to be told, from its start on. A relay that is
+/// gone or a phone that lost its network must not hold it up.
+const PHONES_TOLD_WITHIN: Duration = Duration::from_secs(1);
 
 /// How often a running `tailscale` is looked at while it is waited for.
 const POLL: Duration = Duration::from_millis(20);
@@ -301,6 +314,17 @@ pub(crate) struct RemoteServer {
     loopback_only: bool,
     /// How the way in for phones stands, which is another than the server's (`phone_app.rs`).
     pub(crate) phone: Mutex<PhoneConnection>,
+    /// Whether phones are answered here, and whether that is about to end.
+    phones: watch::Sender<Phones>,
+}
+
+/// Whether phones are answered here, as leaving has to know it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Phones {
+    /// The endpoint is open, or being opened, or its phones are not told yet that it closes.
+    open: bool,
+    /// This Swarmed is leaving.
+    leaving: bool,
 }
 
 impl Core {
@@ -383,6 +407,51 @@ impl Core {
         } else {
             RemoteServing::Idle
         }
+    }
+
+    /// Says that the endpoint for phones is about to open, for leaving to wait until its phones
+    /// were told. For the endpoint alone, right before it opens one. Says `false` once this Swarmed
+    /// is leaving: then it must not open one any more. [`Core::phones_told`] takes it back, also
+    /// after one that could not be opened.
+    #[must_use]
+    pub fn phone_endpoint_opens(&self) -> bool {
+        self.remote_server.phones.send_if_modified(|phones| {
+            phones.open |= !phones.leaving;
+            !phones.leaving
+        })
+    }
+
+    /// Waits until this Swarmed is leaving, so that the endpoint can tell its phones. Done at once
+    /// for one who asks after that began, and once the core is gone. It does not hold the core.
+    pub fn phones_leaving(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut phones = self.remote_server.phones.subscribe();
+        async move { drop(phones.wait_for(|phones| phones.leaving).await) }
+    }
+
+    /// Says that the endpoint is closed and its phones were told, or that none was opened. For the
+    /// endpoint alone, whenever it has closed one, whatever for.
+    pub fn phones_told(&self) {
+        let told = |phones: &mut Phones| std::mem::take(&mut phones.open);
+        self.remote_server.phones.send_if_modified(told);
+    }
+
+    /// Has the endpoint tell the phones that this Swarmed quits, at once. What is given waits until
+    /// they were told, for [`PHONES_TOLD_WITHIN`] from now at most.
+    pub(crate) fn phones_leave(&self) -> impl Future<Output = ()> + Send + use<> {
+        let until = tokio::time::Instant::now() + PHONES_TOLD_WITHIN;
+        let mut phones = self.remote_server.phones.subscribe();
+        self.remote_server
+            .phones
+            .send_modify(|phones| phones.leaving = true);
+        async move {
+            let told = phones.wait_for(|phones| !phones.open);
+            drop(tokio::time::timeout_at(until, told).await);
+        }
+    }
+
+    /// Whether this Swarmed is leaving, after which nothing opens for phones.
+    pub(crate) fn phones_left(&self) -> bool {
+        self.remote_server.phones.borrow().leaving
     }
 
     /// The addresses remote access listens on at `port`: [`remote_bind_addresses`]'s, or

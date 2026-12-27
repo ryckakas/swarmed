@@ -5,6 +5,7 @@ import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.Kept
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
@@ -25,6 +26,8 @@ internal class ShownHost(
     private val scope: CoroutineScope,
     /** Called when the host says over this link that the phone is not paired any more. */
     private val notPaired: suspend (StateFlow<Standing?>) -> Unit,
+    /** Asked as a link to this host begins: what keeps the relays that the host names over it. */
+    private val keepsRelays: (HostId) -> suspend (List<String>) -> Unit,
 ) {
     private val shows = MutableStateFlow<Shown>(Shown.Loading)
     private var link: Link? = null
@@ -100,6 +103,10 @@ internal class ShownHost(
                 val standing = MutableStateFlow<Standing?>(null)
                 val kept = phone.keep(host.host)
                 link = Link(kept, scope.launch { follow(kept, standing) })
+                val keeps = keepsRelays(entry.id)
+                // No part of the link, whose end would lose what the host named right before it. It
+                // ends by itself after that.
+                scope.launch { hear(kept, keeps) }
                 Shown.OnHost(entry.known(), standing)
             }
 
@@ -126,6 +133,20 @@ internal class ShownHost(
         kept.standing.collect { now ->
             standing.value = now
             if (now == Standing.Over(ReachFailed.NotPaired)) notPaired(standing)
+        }
+    }
+
+    private suspend fun hear(
+        kept: Kept,
+        keeps: suspend (List<String>) -> Unit,
+    ) {
+        kept.relays.collect { told ->
+            when (told) {
+                is RelaysTold.Changed -> keeps(told.host.relays)
+
+                // How the link stands says so too.
+                is Broke -> Unit
+            }
         }
     }
 

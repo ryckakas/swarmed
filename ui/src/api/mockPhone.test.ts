@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockApi } from "./mock";
 import {
     CODE_ENDS,
+    MOVES_AFTER,
     NUMBER_AFTER,
+    OWN_RELAY,
     PATIENCE,
     PHONE_SAMPLES,
     RELAY_AFTER,
@@ -67,6 +69,50 @@ describe("the sample's phone app", () => {
         }
     });
 
+    it("lists the default relays, with a mark at the one in use alone", async () => {
+        const marked = async (sample: string) => {
+            const status = await createMockApi(`?phone=${sample}`).phoneStatus();
+            expect(status.relays_named, sample).toBe(false);
+            expect(status.relays, sample).toHaveLength(4);
+            return status.relays.filter(({ in_use }) => in_use).length;
+        };
+        expect(await marked("paired")).toBe(1);
+        for (const sample of ["off", "connecting", "norelay", "refused", "asks"]) {
+            expect(await marked(sample), sample).toBe(0);
+        }
+    });
+
+    it("stays at a default relay until one of the user's own answers, and ends a pairing then", async () => {
+        const { api, told, stages } = await pairing("own");
+        const before = await api.phoneStatus();
+        expect(before.relays_named).toBe(true);
+        expect(before.relays).toHaveLength(8);
+        expect(before.relays.some(({ in_use }) => in_use)).toBe(false);
+        expect(before.said).toMatch(/^This Mac is still at the relay .*, which is not in the list/);
+        const heard: AgentEvent[] = [];
+        await api.onSessionEvent(({ event }) => void heard.push(event));
+        await vi.advanceTimersByTimeAsync(MOVES_AFTER);
+        const after = await api.phoneStatus();
+        expect(after.relays.filter(({ in_use }) => in_use)).toEqual([
+            { address: OWN_RELAY, in_use: true },
+        ]);
+        expect(after.said).toContain(`by the relay ${OWN_RELAY}`);
+        expect(heard).toContainEqual({ type: "config_changed", kind: "remote_access" });
+        expect(stages()).toEqual(["connecting", "waits", "over"]);
+        expect(told.at(-1)?.said).toMatch(/the list of relays was changed/);
+    });
+
+    it("says that none of the user's own can be used, and starts no pairing then", async () => {
+        const api = createMockApi("?phone=unusable");
+        expect(await api.phoneStatus()).toMatchObject({
+            connection: { could_not_open: expect.any(String) },
+            said: expect.stringMatching(/^No phone can connect: /),
+            relays: [],
+            relays_named: true,
+        });
+        await expect(api.phonePairingStart()).rejects.toMatch(/^no phone can be paired: /);
+    });
+
     it("lists phones beside the browsers, one directly connected and one by a relay", async () => {
         const devices = await createMockApi("?phone=paired").pairingDevices();
         const phones = devices.filter(({ kind }) => kind === "phone_app");
@@ -84,7 +130,7 @@ describe("the sample's phone app", () => {
     });
 
     it("tells of a pairing before it has answered which one it is", async () => {
-        for (const sample of PHONE_SAMPLES) {
+        for (const sample of PHONE_SAMPLES.filter((sample) => sample !== "unusable")) {
             const { beforeReply } = await pairing(sample);
             const first = sample === "refused" ? "no_way_in" : "connecting";
             expect(beforeReply, sample).toEqual([first]);

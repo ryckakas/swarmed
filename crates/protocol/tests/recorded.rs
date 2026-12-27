@@ -7,9 +7,9 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 use swarmed_protocol::{
-    Answer, AnswerHead, CameOf, Claim, Coding, Door, EventLine, Hello, HookLine, Method,
-    NotStarted, Numbers, PAGE_ADDRESS, PRESS_PATH, PairingCode, PairingWord, Press, Refused,
-    RequestHead, SPOKEN, VIEWS_ADDRESS, Welcome, frame,
+    Answer, AnswerHead, CameOf, Claim, CloseCode, Coding, Door, EventLine, Hello, HookLine,
+    HostWord, MOST_RELAYS, Method, NotStarted, Numbers, PAGE_ADDRESS, PRESS_PATH, PairingCode,
+    PairingWord, Press, RELAY_LENGTH, Refused, RequestHead, SPOKEN, VIEWS_ADDRESS, Welcome, frame,
 };
 
 /// The made-up fingerprint of the recorded welcome's UI.
@@ -26,6 +26,10 @@ enum Said {
     Claimed(Claim),
     /// By the host to a phone that pairs.
     Word(PairingWord),
+    /// By the host to a phone that is in.
+    Later(HostWord),
+    /// By the host as it ends the connection, in no message.
+    Closed(CloseCode),
     /// By a phone that asks for something, before the body.
     Asked(RequestHead),
     /// By the host to a request, before the body.
@@ -41,6 +45,7 @@ enum Said {
 /// The name of every example of protocol number 1, with what it must read as.
 fn expected() -> BTreeMap<&'static str, Said> {
     let mut expected = first_words();
+    expected.extend(later_words());
     expected.extend(requests());
     expected.extend(answers());
     expected.extend(of_presses());
@@ -92,6 +97,18 @@ fn first_words() -> BTreeMap<&'static str, Said> {
         ("phone-answer.json", answer(Some(1))),
         ("phone-claim.json", Said::Claimed(claim("Pixel 9"))),
     ])
+}
+
+/// What a host says to a phone that is in, and as it goes.
+fn later_words() -> [(&'static str, Said); 2] {
+    let relays = relays(&[
+        "https://relay.example.com/",
+        "https://relay.example.net:8443/swarmed/",
+    ]);
+    [
+        ("host-going.json", Said::Closed(CloseCode::Going)),
+        ("host-relays.json", Said::Later(relays)),
+    ]
 }
 
 /// What a phone asks for.
@@ -280,6 +297,12 @@ fn press() -> Press {
     }
 }
 
+fn relays(addresses: &[&str]) -> HostWord {
+    HostWord::Relays {
+        relays: addresses.iter().map(ToString::to_string).collect(),
+    }
+}
+
 fn headers(named: &[(&str, &str)]) -> BTreeMap<String, String> {
     let owned = |(name, value): &(&str, &str)| ((*name).into(), (*value).into());
     named.iter().map(owned).collect()
@@ -343,6 +366,11 @@ fn read_like(like: &Said, example: &Value) -> Said {
         }
         Said::Claimed(_) => Said::Claimed(Claim::read(body.as_bytes()).expect("a claim")),
         Said::Word(_) => Said::Word(PairingWord::read(body.as_bytes())),
+        Said::Later(_) => Said::Later(HostWord::read(body.as_bytes())),
+        Said::Closed(_) => {
+            let number = example["close"].as_u64().expect("a code is a number");
+            Said::Closed(CloseCode::from_number(number).expect("a known code"))
+        }
         Said::Asked(_) => Said::Asked(RequestHead::read(body.as_bytes()).expect("a head")),
         Said::Answered(_) => Said::Answered(AnswerHead::read(body.as_bytes()).expect("a head")),
         Said::Came(_) => Said::Came(CameOf::read(body.as_bytes())),
@@ -359,6 +387,9 @@ fn sent(said: &Said) -> Value {
         Said::ByCode(code) => return json!({ "code": code.written() }),
         Said::Claimed(claim) => claim.framed(),
         Said::Word(word) => word.framed(),
+        Said::Later(word) => word.framed(),
+        // It goes with the connection's end, in no frame.
+        Said::Closed(code) => return json!({ "close": code.number() }),
         Said::Asked(head) => head.framed(),
         Said::Answered(head) => head.framed(),
         // What follows a head is in no frame.
@@ -458,6 +489,54 @@ fn a_word_nobody_knows_counts_as_try_again() {
     }
     assert_eq!(PairingWord::read(b""), PairingWord::TryAgain);
     assert_eq!(PairingWord::read(b"paired"), PairingWord::TryAgain);
+}
+
+/// Whatever a later host says, the phone goes on listening, and keeps the relays it has.
+#[test]
+fn a_hosts_word_that_nobody_knows_is_skipped() {
+    for unknown in [
+        json!({ "word": "moved", "relays": ["https://relay.example.com/"] }),
+        json!({ "word": "moved" }),
+        json!({ "word": 7 }),
+        json!({ "said": "relays", "relays": ["https://relay.example.com/"] }),
+        json!("relays"),
+        json!({ "word": "relays" }),
+        json!({ "word": "relays", "relays": null }),
+        json!({ "word": "relays", "relays": "https://relay.example.com/" }),
+    ] {
+        let read = HostWord::read(unknown.to_string().as_bytes());
+        assert_eq!(read, HostWord::Unknown, "{unknown}");
+    }
+    assert_eq!(HostWord::read(b""), HostWord::Unknown);
+    assert_eq!(HostWord::read(b"relays"), HostWord::Unknown);
+}
+
+#[test]
+fn a_relay_that_is_no_text_costs_only_itself() {
+    let list = json!([null, "https://relay.example.com/", 7, ["https://a.example/"], { "at": 1 },
+        "https://relay.example.net/"]);
+    let word = json!({ "word": "relays", "relays": list }).to_string();
+    let kept = relays(&["https://relay.example.com/", "https://relay.example.net/"]);
+    assert_eq!(HostWord::read(word.as_bytes()), kept);
+    let none = json!({ "word": "relays", "relays": [] }).to_string();
+    assert_eq!(HostWord::read(none.as_bytes()), relays(&[]));
+}
+
+#[test]
+fn the_longest_list_a_host_names_fits_into_a_word() {
+    let longest = format!("https://{:a<1$}/", "", RELAY_LENGTH - "https:///".len());
+    assert_eq!(longest.len(), RELAY_LENGTH);
+    let list = relays(&[longest.as_str(); MOST_RELAYS]);
+    let framed = list.framed().expect("within the limit");
+    assert_eq!(HostWord::read(&framed[frame::PREFIX..]), list);
+    assert!(framed.len() < 2048, "{}", framed.len());
+}
+
+/// They may be of the user's own network.
+#[test]
+fn debug_shows_no_relay_of_a_word() {
+    let shown = format!("{:?}", relays(&["https://relay.example.com/"]));
+    assert_eq!(shown, "Relays { .. }");
 }
 
 /// An older phone or host out there reads what today's code sends as it read the example: every

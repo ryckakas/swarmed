@@ -10,7 +10,7 @@ use super::host::{Met, SmallHost, asked, revokes};
 use super::{Nothing, engine, key, phone, soon, until};
 use crate::{
     AskError, BadCode, BadHost, BadKey, CameOf, Code, Host, Kept, Pair, PairError, Pairing, Phone,
-    PhoneKey, Press, ReachError, Request, Standing, Standings,
+    PhoneKey, Press, ReachError, Relays, RelaysTold, Request, Standing, Standings,
 };
 
 const LISTING: Request = Request::Listing;
@@ -42,6 +42,14 @@ async fn stands(standings: &Standings, is: impl Fn(&Standing) -> bool) -> Standi
         standing = soon(standings.next()).await;
     }
     standing.expect("it stands so before it is over")
+}
+
+/// The relays the host is found at from now on.
+async fn moved(relays: &Relays) -> Vec<String> {
+    match soon(relays.next()).await {
+        Some(RelaysTold::Changed { host }) => host.relays(),
+        other => panic!("the host did not move: {other:?}"),
+    }
 }
 
 async fn is_stopped(kept: &Kept) {
@@ -99,7 +107,10 @@ async fn no_text_shows_a_key_a_code_a_host_or_an_address() {
     let (key, code, host) = (key(), small.code(), small.found());
     let phone = engine.phone(&key, "0.4.41".into(), Arc::new(Nothing));
     let kept = phone.keep(&host);
-    let standings = kept.standings();
+    let (standings, relays) = (kept.standings(), kept.relays());
+    let told = RelaysTold::Changed {
+        host: Arc::clone(&host),
+    };
     let answer = crate::Answer {
         status: 200,
         headers: [("Set".into(), "secret words".into())].into(),
@@ -113,13 +124,14 @@ async fn no_text_shows_a_key_a_code_a_host_or_an_address() {
     };
     let texts = [
         format!("{engine:?} {key:?} {code:?} {host:?} {phone:?} {kept:?}"),
+        format!("{relays:?} {told:?} "),
         format!("{standings:?} {answer:?} {came:?} {request:?} {:?}", call()),
     ]
     .concat();
     assert_eq!(
         texts,
         "Engine { .. } PhoneKey { .. } Code { .. } Host { .. } Phone { .. } Kept { .. }\
-         Standings { .. } Answer { status: 200, .. } Done { answer: Answer { status: 200, .. } } \
+         Relays { .. } Changed { host: Host { .. } } Standings { .. } Answer { status: 200, .. } Done { answer: Answer { status: 200, .. } } \
          Request { .. } Request { .. }"
     );
 }
@@ -186,6 +198,84 @@ async fn the_host_is_asked_and_answers_and_tells_its_events() {
     assert_eq!(soon(events.next()).await, Ok(None));
     assert_eq!(stands(&standings, |standing| *standing == over).await, over);
     assert_eq!(soon(standings.next()).await, None);
+}
+
+#[tokio::test]
+async fn the_app_is_given_where_the_host_is_found_from_now_on_until_the_link_is_over() {
+    let small = SmallHost::new().await;
+    let engine = engine();
+    let phone = phone(&engine);
+    let given = small.found();
+    let kept = phone.keep(&given);
+    let relays = kept.relays();
+    let mut met = soon(small.lets_in()).await;
+
+    // As Kotlin gives it up that no longer listens. The host is where the app knows it to be.
+    let hasty = timeout(Duration::from_millis(200), relays.next()).await;
+    assert!(hasty.is_err(), "it has not moved: {hasty:?}");
+    until("it is given up", || engine.open_calls() == 0).await;
+
+    let (one, two) = ("https://127.0.0.1:1/", "https://127.0.0.1:2/");
+    met.moves_to(one).await;
+    let Some(RelaysTold::Changed { host }) = soon(relays.next()).await else {
+        panic!("it has moved");
+    };
+    assert_eq!((host.id(), host.relays()), (given.id(), vec![one.into()]));
+    assert_eq!(moved(&kept.relays()).await, [one], "asked late");
+    met.moves_to(two).await;
+    assert_eq!(moved(&relays).await, [two]);
+
+    met.revokes();
+    assert!(soon(relays.next()).await.is_none());
+    assert!(soon(relays.next()).await.is_none());
+    let late = kept.relays();
+    assert_eq!(moved(&late).await, [two], "it still has to be kept");
+    assert!(soon(late.next()).await.is_none());
+}
+
+/// It has told nothing, and still waits.
+async fn has_nothing_to_tell(relays: &Relays) {
+    let told = timeout(Duration::from_millis(200), relays.next()).await;
+    assert!(told.is_err(), "{told:?}");
+}
+
+/// Whoever listened before may be gone, and the app may have kept what it heard or not.
+#[tokio::test]
+async fn whoever_listens_anew_hears_where_the_host_is_now_once_it_has_moved() {
+    let small = SmallHost::new().await;
+    let phone = phone(&engine());
+    let given = small.found();
+    let kept = phone.keep(&given);
+    let mut met = soon(small.lets_in()).await;
+    for _ in 0..2 {
+        has_nothing_to_tell(&kept.relays()).await;
+    }
+
+    let listens = kept.relays();
+    let elsewhere = "https://127.0.0.1:1/";
+    met.moves_to(elsewhere).await;
+    // Given up right after it was told.
+    assert_eq!(moved(&kept.relays()).await, [elsewhere]);
+    assert_eq!(moved(&kept.relays()).await, [elsewhere]);
+
+    // Back to where the app knew it to be at first.
+    assert_eq!(moved(&listens).await, [elsewhere]);
+    let [back] = given.relays().try_into().expect("one relay");
+    met.moves_to(&back).await;
+    assert_eq!(moved(&listens).await, [back.as_str()]);
+    let anew = kept.relays();
+    assert_eq!(moved(&anew).await, [back.as_str()]);
+    has_nothing_to_tell(&anew).await;
+
+    met.revokes();
+    assert!(soon(anew.next()).await.is_none());
+    let late = kept.relays();
+    assert_eq!(
+        moved(&late).await,
+        [back.as_str()],
+        "once, and then the end"
+    );
+    assert!(soon(late.next()).await.is_none());
 }
 
 #[tokio::test]

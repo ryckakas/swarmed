@@ -4,6 +4,7 @@ import type {
     PhoneConnection,
     PhonePairingEvent,
     PhonePairingStart,
+    PhoneRelay,
     PhoneStatus,
     Settings,
 } from "./types";
@@ -26,6 +27,10 @@ import type {
  * - `expired`: the code's time runs out after `CODE_ENDS`.
  * - `paired`: two phones beside the browsers, one connected directly and one through a relay. The
  *   code waits for its five minutes.
+ * - `own`: the user names relays of their own, as many as a phone takes and some with a long address.
+ *   This Mac is still at a default one, and at the first of theirs after `MOVES_AFTER`. A pairing
+ *   that is open then ends as it does when the list is changed, so that this can be seen too.
+ * - `unusable`: the user names relays, and none can be used. No pairing can be started.
  */
 export const PHONE_SAMPLES = [
     "off",
@@ -35,6 +40,8 @@ export const PHONE_SAMPLES = [
     "asks",
     "expired",
     "paired",
+    "own",
+    "unusable",
 ] as const;
 
 export type PhoneSample = (typeof PHONE_SAMPLES)[number];
@@ -74,6 +81,35 @@ export function samplePhones(asked: PhoneSample | null, seconds: number): Paired
 
 const RELAY = "https://euc1-1.relay.n0.iroh.link./";
 
+/** The default relays, as the core has them (`phone_relays.rs`). */
+const DEFAULT_RELAYS = [
+    "https://use1-1.relay.n0.iroh.link./",
+    "https://usw1-1.relay.n0.iroh.link./",
+    RELAY,
+    "https://aps1-1.relay.n0.iroh.link./",
+];
+
+/** The first of the user's own relays, which this Mac moves to under `own`. */
+export const OWN_RELAY = "https://relay.example.com/";
+
+/** The user's own: as many as a phone takes, and one of them about as long as it takes. */
+const OWN_RELAYS = [
+    OWN_RELAY,
+    "https://relay-2.example.com/",
+    `https://${"a-relay-with-a-long-name-of-its-own.".repeat(5)}example/`,
+    "https://eu.relay.example.org/",
+    "https://us.relay.example.org/",
+    "https://ap.relay.example.org/",
+    "https://relay.example.net:8443/behind/a/path/",
+    "https://192.0.2.17/",
+];
+
+/** The file the settings are in. */
+const SETTINGS_FILE = "/Users/you/Library/Application Support/swarmed/settings.toml";
+
+/** How long under `own` until a relay of the user's own has answered, in milliseconds. */
+export const MOVES_AFTER = 15_000;
+
 /** For how long no relay is nothing to speak of, in milliseconds, as in the core. */
 export const PATIENCE = 10_000;
 
@@ -104,9 +140,17 @@ export const SAMPLE_PHONE_CODE = `SWARMED1-${"SAMPLECODE".repeat(42)}`;
 const QR_WIDTH = 61;
 
 const NO_RELAY_YET =
-    "No relay has answered yet, so no phone can connect: this Mac may be offline, or its network may block relays. It is tried again by itself.";
+    "No relay has answered yet, so no phone can connect: this Mac may be offline, its network may block relays, or their addresses may be wrong. It is tried again by itself.";
+
+/** Why no relay may have answered, when nothing is known of it. */
+const NOTHING_HEARD =
+    "this Mac may be offline, its network may block relays, or their addresses may be wrong";
 
 const SCANNED = "A phone has scanned the code. A number to compare appears here in a moment.";
+
+/** Why there is no relay to go to under `unusable`. */
+const NO_USABLE_RELAY =
+    "none of the addresses in remote_relays can be used, and the default relays do not stand in for them";
 
 /** What is said at each stage that says the same whatever came before. */
 const SAID = {
@@ -117,6 +161,8 @@ const SAID = {
     refused: "No phone was paired: you said no, so the phone was refused. The code is used up.",
     expired: "No phone was paired: no phone used the code in time.",
     unanswered: "No phone was paired: a phone scanned the code, and nobody said yes in time.",
+    relays_changed:
+        "No phone was paired: the list of relays was changed, and the code names the old ones. Start again for a new code.",
     stopped: "The pairing was ended before a new phone was paired. The code pairs nobody any more.",
 };
 
@@ -168,6 +214,8 @@ export class MockPhone {
     private readonly since: number;
     private readonly listeners = new Set<(event: PhonePairingEvent) => void>();
     private pairings = 0;
+    /** The relay this Mac is at. */
+    private relay = RELAY;
     /** The pairing that is open, and what is still to come of it. */
     private open: {
         id: number;
@@ -181,6 +229,22 @@ export class MockPhone {
         now: number,
     ) {
         this.since = Math.floor(now / 1000) - 25 * 60;
+        if (asked === "own") {
+            setTimeout(() => this.moves(), MOVES_AFTER);
+        }
+    }
+
+    /**
+     * A relay of the user's own has answered. A Mac ends an open pairing before that, as soon as it
+     * sees that the list was changed: the sample has no such moment, and shows it here.
+     */
+    private moves() {
+        this.relay = OWN_RELAY;
+        if (this.open !== null) {
+            this.over(SAID.relays_changed);
+        } else {
+            this.host.changed();
+        }
     }
 
     /** Whether the phone app is on, which counts only with remote access. */
@@ -207,20 +271,40 @@ export class MockPhone {
         switch (this.asked) {
             case "connecting":
                 return "connecting";
-            case "norelay": {
-                const why = "no relay has answered: this machine may be offline";
-                return { no_relay: { since, why } };
-            }
+            case "norelay":
+                return { no_relay: { since, why: NOTHING_HEARD } };
             case "refused":
-                return { relay_refuses: { since, relay: RELAY } };
+                return { relay_refuses: { since, relay: this.relay } };
+            case "unusable":
+                return { could_not_open: NO_USABLE_RELAY };
             default:
-                return { relay: { relay: RELAY } };
+                return { relay: { relay: this.relay } };
         }
+    }
+
+    /** The relays phones look for this Mac at, with the one it is at. */
+    private relays(stands: PhoneConnection): PhoneRelay[] {
+        const at = typeof stands === "object" && "relay" in stands ? stands.relay.relay : null;
+        const own = this.asked === "unusable" ? [] : OWN_RELAYS;
+        const relays = this.named() ? own : DEFAULT_RELAYS;
+        return relays.map((address) => ({ address, in_use: address === at }));
+    }
+
+    private named(): boolean {
+        return this.asked === "own" || this.asked === "unusable";
     }
 
     status(): PhoneStatus {
         const shown = this.host.settings().remote_phone === true || this.hasPhone();
-        return { shown, connection: this.connection(), said: this.said() };
+        const connection = this.connection();
+        return {
+            shown,
+            connection,
+            said: this.said(),
+            relays: this.relays(connection),
+            relays_named: this.named(),
+            settings_file: SETTINGS_FILE,
+        };
     }
 
     private said(): string {
@@ -230,12 +314,18 @@ export class MockPhone {
         if (!this.on()) {
             return "The phone app is off, so no phone can reach this Mac.";
         }
+        if (this.asked === "unusable") {
+            return "No phone can connect: none of the addresses in remote_relays can be used, and the default relays do not stand in for them.";
+        }
         const stands = this.connection();
         if (stands === "off") {
             return "The phone app is on. Its way in is closed until a phone is paired or a pairing code waits.";
         }
         if (typeof stands === "object" && "relay" in stands) {
-            return `Phones reach this Mac from any network, by the relay ${stands.relay.relay}`;
+            const { relay } = stands.relay;
+            return this.relays(stands).some(({ in_use }) => in_use)
+                ? `Phones reach this Mac from any network, by the relay ${relay}`
+                : `This Mac is still at the relay ${relay}, which is not in the list. It goes over once a relay in the list answers. Until then, keep Swarmed running and the phone app on, or your phones may not find this Mac.`;
         }
         const opening = "The way in for the phone app is being opened: it connects to a relay.";
         return noWayIn(stands) ?? opening;
@@ -248,6 +338,9 @@ export class MockPhone {
 
     /** Starts a pairing, ending one still open. It is told of at once, so before the reply. */
     async start(qr: (width: number) => string[]): Promise<PhonePairingStart> {
+        if (this.asked === "unusable") {
+            throw `no phone can be paired: none of the addresses in remote_relays can be used, and the code would lead nowhere. Correct them in ${SETTINGS_FILE}, or take the list out to use the default relays`;
+        }
         this.end(null);
         this.pairings += 1;
         const id = this.pairings;

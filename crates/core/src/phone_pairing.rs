@@ -30,6 +30,14 @@
 //!   call before that. The yes has five minutes of its own, which begin with the claim. Looking moves
 //!   neither.
 //! - **One at a time** for each data directory: a new pairing ends the one before.
+//! - **Other relays end it too** ([`Core::phone_pairing_relays_changed`]), whether a phone has used
+//!   the code or not: the code names the relays from before. Who changes the list because no relay
+//!   answers would else be shown a code that leads nowhere, as soon as a new one does. The front
+//!   end hears why, and starts again. An older Swarmed that shows the code hears only that it is
+//!   over.
+//! - **None is started without a relay** ([`Error::PhoneRelaysUnusable`]), which is said before
+//!   anything is written. The code gets the list as it is once the pairing is there: one that
+//!   changes meanwhile is in the code, or ends the pairing.
 //! - **The claim is one transaction.** The same phone claiming again, since it lost the answer, gets
 //!   the same one. Another phone hears that the code was used. Only the claim that uses the code up
 //!   writes: whoever has the code can claim as often as they like, and must not hold up what others
@@ -51,12 +59,13 @@
 //! - **What a phone calls itself is a stranger's text:** made one short line, without what is not
 //!   seen or turns the direction of text ([`shown_name`]), and never a reason to refuse the claim.
 //! - **This host's own name** is the computer's, told with the number and nowhere else: a suggestion
-//!   for what the app calls it.
+//!   for what the app calls it. The system is asked for it, and each program that is gets
+//!   [`NAME_WITHIN`]: quitting waits for a start that is under way.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and nothing of
 //!   it is logged.
 
 use std::fmt;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -71,6 +80,7 @@ use crate::phone_app::{
     KEY_BYTES, PhoneConnection, PhoneHostKey, phone_app_by_key_on, phone_app_put_on,
 };
 use crate::phone_words::PATIENCE;
+use crate::shellenv::output_within;
 use crate::store::Store;
 use crate::{Core, Settings};
 
@@ -79,6 +89,10 @@ const PHONE: &str = "Phone";
 
 /// What this host is called where its computer has no name.
 const HOST: &str = "Swarmed";
+
+/// How long a program that is asked for the computer's name may take. Either is done in a few
+/// milliseconds.
+const NAME_WITHIN: Duration = Duration::from_secs(1);
 
 /// A pairing just started, with the code a phone reads.
 ///
@@ -104,7 +118,7 @@ impl fmt::Debug for PhonePairing {
 
 /// How a pairing stands ([`Core::phone_pairing_look`]).
 ///
-/// The last six are its end: it stays as it is from then on.
+/// The last seven are its end: it stays as it is from then on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhonePairingStage {
     /// No Swarmed answers phones now, so nobody can pair: why.
@@ -149,6 +163,8 @@ pub enum PhonePairingStage {
     },
     /// Another pairing was started after it.
     Replaced,
+    /// The relays this host is found at were changed, and the code names those from before.
+    RelaysChanged,
     /// It is over for another reason: it was ended ([`Core::phone_pairing_end`]), nobody looked at
     /// it for longer than [`PhonePairingTimes::lease`], as while the computer slept, the host key
     /// it was made under is gone, or it has been over for so long that nothing is kept of it.
@@ -203,6 +219,7 @@ enum End {
     Paired,
     Refused,
     Replaced,
+    RelaysChanged,
     Ended,
     /// Its own time ran out. Never written: the row's times say it, to every process at once, as
     /// they do when nobody looked at it any more.
@@ -216,6 +233,7 @@ impl End {
             Self::Paired => "paired",
             Self::Refused => "refused",
             Self::Replaced => "replaced",
+            Self::RelaysChanged => "relays_changed",
             Self::Ended => "ended",
             Self::Expired => "expired",
         }
@@ -223,10 +241,22 @@ impl End {
 
     /// What the store has. A word of a newer Swarmed's says only that it is over.
     fn read(written: &str) -> Self {
-        [Self::Paired, Self::Refused, Self::Replaced, Self::Expired]
-            .into_iter()
-            .find(|end| end.written() == written)
-            .unwrap_or(Self::Ended)
+        [
+            Self::Paired,
+            Self::Refused,
+            Self::Replaced,
+            Self::RelaysChanged,
+            Self::Expired,
+        ]
+        .into_iter()
+        .find(|end| end.written() == written)
+        .unwrap_or(Self::Ended)
+    }
+
+    /// Whether the front end is to hear of it also where no relay was up for the pairing: it did
+    /// not end it itself, and would take a row that is gone for another reason.
+    const fn is_news(self) -> bool {
+        matches!(self, Self::RelaysChanged)
     }
 
     /// What the phone hears of it.
@@ -235,7 +265,7 @@ impl End {
             Self::Paired => PairingWord::Paired,
             Self::Refused => PairingWord::Refused,
             Self::Expired => PairingWord::Expired,
-            Self::Replaced | Self::Ended => PairingWord::Ended,
+            Self::Replaced | Self::RelaysChanged | Self::Ended => PairingWord::Ended,
         }
     }
 }
@@ -348,27 +378,30 @@ fn name_or(said: &str, otherwise: &str) -> String {
 
 /// What this computer is called: its name in macOS, or its host name.
 fn computer_name() -> String {
-    let named = if cfg!(target_os = "macos") {
-        printed("/usr/sbin/scutil", &["--get", "ComputerName"])
-    } else {
-        None
-    };
-    let named = named.or_else(|| {
-        let host = printed("uname", &["-n"])?;
+    let scutil = ("/usr/sbin/scutil", &["--get", "ComputerName"][..]);
+    name_by(
+        cfg!(target_os = "macos").then_some(scutil),
+        ("uname", &["-n"]),
+    )
+}
+
+/// A program and what it is started with.
+type Asked<'a> = (&'a str, &'a [&'a str]);
+
+/// What `named` says this computer is called, or else what `host` says is its host name, or
+/// [`HOST`].
+fn name_by(named: Option<Asked<'_>>, host: Asked<'_>) -> String {
+    let named = named.and_then(printed).or_else(|| {
+        let host = printed(host)?;
         // The network's part of it says nothing to a person.
         Some(host.trim_end().trim_end_matches(".local").to_string())
     });
     name_or(&named.unwrap_or_default(), HOST)
 }
 
-/// What `program` prints, or none if it fails or prints nothing.
-fn printed(program: &str, arguments: &[&str]) -> Option<String> {
-    let ran = Command::new(program)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
+/// What `program` prints, or none if it fails, prints nothing or takes longer than [`NAME_WITHIN`].
+fn printed((program, arguments): Asked<'_>) -> Option<String> {
+    let ran = output_within(Command::new(program).args(arguments), NAME_WITHIN)
         .filter(|ran| ran.status.success())?;
     let said = String::from_utf8_lossy(&ran.stdout).into_owned();
     (!said.trim().is_empty()).then_some(said)
@@ -458,7 +491,8 @@ fn held_by(
 }
 
 /// Ends as `end` the pairings that are open and that `which` finds by `?4`; says whether there was
-/// one. One that no relay was up for is known to nobody, so it is over at once.
+/// one. One that no relay was up for is known to no phone, so nothing is kept of it unless its
+/// front end is to hear of this ([`End::is_news`]).
 fn ended_on(
     on: &Connection,
     which: &str,
@@ -469,10 +503,10 @@ fn ended_on(
 ) -> rusqlite::Result<bool> {
     let sql = format!(
         "UPDATE phone_pairings SET ended = ?2, \
-         known_until = CASE WHEN time_until IS NULL THEN ?1 ELSE ?3 END \
+         known_until = CASE WHEN time_until IS NULL AND NOT ?5 THEN ?1 ELSE ?3 END \
          WHERE {OPEN} AND {which}"
     );
-    let values = params![now, end.written(), now + times.known, id];
+    let values = params![now, end.written(), now + times.known, id, end.is_news()];
     Ok(on.execute(&sql, values)? > 0)
 }
 
@@ -655,11 +689,14 @@ impl Store {
 impl Core {
     /// Starts pairing a phone app, and ends the pairing before, if one is open. Made whether phones
     /// can reach this host or not: [`Core::phone_pairing_look`] says what is in the way. Makes the
-    /// host key if there is none, and gives an error as [`Core::phone_host_key_or_new`] does.
+    /// host key if there is none, and gives an error as [`Core::phone_host_key_or_new`] does, or
+    /// [`Error::PhoneRelaysUnusable`] when the user names relays and none can be used.
     ///
     /// The code is for the user's eyes: whoever has it can use it up, and nobody gets in without
     /// the user's yes.
     pub fn phone_pairing_start(&self) -> Result<PhonePairing> {
+        // Before anything is written, the host key among it.
+        self.phone_relays_for_a_code()?;
         let host = self.phone_host_key_or_new()?;
         let secret = new_seed()?;
         let started = Started {
@@ -670,12 +707,16 @@ impl Core {
         let id =
             self.store()
                 .phone_pairing_put(&started, seconds_now(), &self.phone_pairing_times)?;
+        // Read only now that the pairing is there: a list that changes from here on ends it.
+        let relays = self
+            .phone_relays_for_a_code()
+            .inspect_err(|_| drop(self.phone_pairing_end(id)))?;
         // So that the way in opens at once where it is this process that opens it.
         self.remote_access_changed();
         let code = PairingCode {
             host: public_half(host.bytes()),
             secret,
-            relays: self.phone_relays(),
+            relays,
         };
         let code = code.written();
         let qr = qr_rows(&code);
@@ -720,6 +761,7 @@ impl Core {
             (End::Expired, Some(phone)) => PhonePairingStage::Unanswered { name: phone.name },
             (End::Expired, None) => PhonePairingStage::Expired,
             (End::Replaced, _) => PhonePairingStage::Replaced,
+            (End::RelaysChanged, _) => PhonePairingStage::RelaysChanged,
             (End::Ended | End::Paired, _) => PhonePairingStage::Ended,
         })
     }
@@ -776,6 +818,17 @@ impl Core {
         let times = self.phone_pairing_times;
         self.store()
             .phone_pairing_over(id, End::Ended, seconds_now(), &times)?;
+        Ok(())
+    }
+
+    /// Ends the pairing that is open, if one is, since its code names other relays than those this
+    /// host is found at from now on. For the endpoint alone, as it begins to go by a new list, and
+    /// whether a phone has used the code or not. The front end hears it as
+    /// [`PhonePairingStage::RelaysChanged`], and a phone that waits hears that the pairing is over.
+    pub fn phone_pairing_relays_changed(&self) -> Result<()> {
+        let (now, times) = (seconds_now(), self.phone_pairing_times);
+        let end = End::RelaysChanged;
+        ended_on(&self.store().conn, "id <> ?4", 0, end, now, &times)?;
         Ok(())
     }
 
@@ -870,6 +923,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use swarmed_protocol::{MOST_RELAYS, RELAY_LENGTH};
+
     use super::*;
     use crate::pairing::{MAX_NAME_CHARS, name_kept};
 
@@ -894,6 +949,32 @@ mod tests {
     fn the_computer_has_a_name_of_one_line() {
         let name = computer_name();
         assert_eq!(shown_name(&name), name);
+    }
+
+    /// Quitting waits for a start under way, and with it for both of these.
+    #[test]
+    fn a_program_that_hangs_is_ended_and_the_next_is_asked_for_the_name() {
+        let hangs = ("/bin/sh", &["-c", "exec sleep 60"][..]);
+        let began = std::time::Instant::now();
+        assert_eq!(name_by(Some(hangs), ("echo", &["studio.local"])), "studio");
+        assert_eq!(name_by(Some(hangs), hangs), HOST);
+        let took = began.elapsed();
+        // Three of them, with room for a computer that is busy.
+        assert!(took >= 3 * NAME_WITHIN, "{took:?}");
+        assert!(took < Duration::from_secs(30), "{took:?}");
+    }
+
+    /// A user may name as many relays as a phone takes, each as long as it may be.
+    #[test]
+    fn a_code_with_the_most_and_the_longest_relays_still_has_a_qr_code() {
+        let relay = |at: usize| format!("https://{at}{}/", "a".repeat(RELAY_LENGTH - 10));
+        let code = PairingCode {
+            host: [0xa5; KEY_BYTES],
+            secret: [0x5a; KEY_BYTES],
+            relays: (0..MOST_RELAYS).map(relay).collect(),
+        };
+        assert!(code.relays.iter().all(|relay| relay.len() == RELAY_LENGTH));
+        assert_ne!(qr_rows(&code.written()), Vec::<String>::new());
     }
 
     #[test]
@@ -971,7 +1052,13 @@ mod tests {
 
     #[test]
     fn an_end_is_read_as_it_was_written_and_an_unknown_one_is_only_an_end() {
-        for end in [End::Paired, End::Refused, End::Replaced, End::Ended] {
+        for end in [
+            End::Paired,
+            End::Refused,
+            End::Replaced,
+            End::RelaysChanged,
+            End::Ended,
+        ] {
             assert_eq!(End::read(end.written()), end);
         }
         assert_eq!(End::read("eaten"), End::Ended);

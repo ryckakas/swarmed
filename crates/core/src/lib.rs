@@ -95,6 +95,7 @@ mod paths;
 mod peers;
 mod phone_app;
 mod phone_pairing;
+mod phone_relays;
 mod phone_settings;
 pub mod phone_words;
 mod pinned;
@@ -253,10 +254,13 @@ pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use phone_app::{
-    CONNECTED_FOR, KEY_BYTES, PHONE_RELAYS, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay,
+    CONNECTED_FOR, KEY_BYTES, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay,
 };
 pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
-pub use phone_settings::{PhonePairingSeen, PhonePairingShown, PhonePairingSink, PhoneStatus};
+pub use phone_relays::PHONE_RELAYS;
+pub use phone_settings::{
+    PhonePairingSeen, PhonePairingShown, PhonePairingSink, PhoneRelay, PhoneStatus,
+};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{Published, PullDraft, Unpublished};
 pub use publish_hooks::{HookMark, HookRun, HookState, HookStop, PublishHook};

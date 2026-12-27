@@ -4,7 +4,9 @@
 //!
 //! - **How it stands** ([`Core::phone_status`]) is what Settings shows beside the switch: whether
 //!   anything is shown at all, which [`Core::phone_app_shown`] alone decides, how the way in
-//!   stands, and that in words.
+//!   stands, and that in words. With it goes the list of relays as it is in use
+//!   (`phone_relays.rs`), with a mark at the one this Swarmed is at. That one may be missing in it:
+//!   after a change this Mac stays where it is until a new one answers, which the words say.
 //! - **A pairing belongs to the window that opened it** ([`Core::phone_pairing_open`]). The code
 //!   goes to it in the one reply and nowhere else: what is kept here is the pairing's id. How the
 //!   pairing goes is told to that window's sink alone, each time it changes, and never with the
@@ -66,6 +68,31 @@ pub struct PhoneStatus {
     pub connection: PhoneConnection,
     /// How it stands, in words for the user.
     pub said: String,
+    /// The relays phones look for this Mac at, in the user's order. Empty when the user names some
+    /// and none can be used, or when the settings cannot be read.
+    pub relays: Vec<PhoneRelay>,
+    /// Whether the user named them (`remote_relays`), or they are the default ones.
+    pub relays_named: bool,
+    /// The file they are changed in.
+    pub settings_file: String,
+}
+
+/// A relay phones look for this Mac at, as Settings lists it.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct PhoneRelay {
+    /// Its address.
+    pub address: String,
+    /// Whether this Swarmed is connected to it now, so that phones find this Mac there.
+    pub in_use: bool,
+}
+
+/// Without the address, which may be of the user's own network.
+impl fmt::Debug for PhoneRelay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PhoneRelay")
+            .field("in_use", &self.in_use)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a window is told of the pairing it has open, each time that changes.
@@ -371,10 +398,19 @@ impl Core {
     /// said.
     #[must_use]
     pub fn phone_status(&self) -> PhoneStatus {
+        let connection = self.phone_connection();
+        let (relays, relays_named) = self.phone_relays_named().unwrap_or_default();
+        let listed = |address: String| PhoneRelay {
+            in_use: matches!(&connection, PhoneConnection::Relay { relay } if *relay == address),
+            address,
+        };
         PhoneStatus {
             shown: self.phone_app_shown(),
-            connection: self.phone_connection(),
             said: self.phone_said(),
+            relays: relays.into_iter().map(listed).collect(),
+            relays_named,
+            settings_file: self.paths.settings().display().to_string(),
+            connection,
         }
     }
 
@@ -406,6 +442,15 @@ impl Core {
     #[must_use]
     pub fn phone_way_in_said(&self) -> String {
         let stands = self.phone_connection();
+        let relays = self.phone_relays();
+        if relays.is_empty() {
+            return words::no_usable_relay(&stands);
+        }
+        if let PhoneConnection::Relay { relay } = &stands
+            && !relays.contains(relay)
+        {
+            return words::still_at(relay);
+        }
         // Off, it may also be about to open.
         let closed =
             stands == PhoneConnection::Off && matches!(self.phone_endpoint_wanted(), Ok(false));
@@ -866,6 +911,7 @@ mod tests {
                 "nobody said yes in time",
             ),
             (Stage::Replaced, "only the newest code counts"),
+            (Stage::RelaysChanged, "the list of relays was changed"),
             (Stage::Ended, "Swarmed was paused"),
         ];
         for (end, part) in ends {

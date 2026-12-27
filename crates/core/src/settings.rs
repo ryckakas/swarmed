@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::notices::NoticeKind;
 use crate::peers::{MAX_SPAWNED, WORKER_LIMITS};
+use crate::phone_relays::{self, LeftOut};
 use crate::pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR};
 use crate::put_away::MAX_DAYS;
 use crate::remote_access::REMOTE_PORT;
@@ -310,6 +311,15 @@ pub struct Settings {
     /// Left out of what is written while it is off, as `remote_phone` is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub remote_keep_awake: bool,
+    /// The addresses of the relays the phone app finds this Mac at, in place of the default ones
+    /// (`phone_relays.rs`). Empty means those. Kept as the user wrote them, also those that cannot
+    /// be used, which are said and left out by [`Core::phone_relays`](crate::Core::phone_relays).
+    /// Changed in the file alone. Not reachable through `configure`, not even as a proposal: it
+    /// says where phones look for this Mac.
+    ///
+    /// Read entry by entry, and left out of what is written while there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub remote_relays: Vec<String>,
 }
 
 /// The last hour of a day, as the snooze hours take it.
@@ -553,6 +563,9 @@ const REMOTE_PHONE: &str = "remote_phone";
 /// The key of [`Settings::remote_keep_awake`], which is written only while it is on.
 const REMOTE_KEEP_AWAKE: &str = "remote_keep_awake";
 
+/// The key of [`Settings::remote_relays`], which is written only while there are some.
+const REMOTE_RELAYS: &str = "remote_relays";
+
 /// The sound `notify_sound` names when the user chose none in particular: the system's.
 pub(crate) const DEFAULT_SOUND: &str = "default";
 
@@ -632,6 +645,7 @@ impl Default for Settings {
             remote_shell: false,
             remote_phone: false,
             remote_keep_awake: false,
+            remote_relays: Vec::new(),
         }
     }
 }
@@ -676,6 +690,7 @@ impl Settings {
         let naming = table.remove(NAMING_MODELS);
         let side = table.remove(SIDE_MODELS);
         let notify = table.remove(NOTIFY);
+        let relays = table.remove(REMOTE_RELAYS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         problems.extend(settings.fixes_at_default_if_out_of_range());
@@ -699,6 +714,11 @@ impl Settings {
         if let Some(notify) = notify {
             let (read, said) = notify_read(notify);
             settings.notify = read;
+            problems.extend(said);
+        }
+        if let Some(relays) = relays {
+            let (read, said) = relays_read(&relays);
+            settings.remote_relays = read;
             problems.extend(said);
         }
         (settings.within_limits(), problems)
@@ -826,9 +846,10 @@ impl Settings {
 
     /// Writes the settings. Keys this version does not know, which a newer Swarmed may have
     /// written, are written back as they were, so this one does not erase that one's choices,
-    /// and so are those inside a role's default ([`roles_written`]) and the levels of notices
-    /// it could not read ([`notify_written`]). A file that is not TOML is kept beside it first:
-    /// what the user wrote there is not lost to the defaults that stood in for it.
+    /// and so are those inside a role's default ([`roles_written`]), the levels of notices
+    /// it could not read ([`notify_written`]) and the relays as they were ([`relays_written`]).
+    /// A file that is not TOML is kept beside it first: what the user wrote there is not lost to
+    /// the defaults that stood in for it.
     ///
     /// Refused, with nothing written, for rules longer than [`MAX_RULES_BYTES`], for a
     /// `max_workers` out of [`WORKER_LIMITS`], for a `fix_pull_requests_per_hour` out of
@@ -853,14 +874,17 @@ impl Settings {
         let naming = std::mem::take(&mut settings.naming_models);
         let side = std::mem::take(&mut settings.side_models);
         let notify = std::mem::take(&mut settings.notify);
+        let relays = std::mem::take(&mut settings.remote_relays);
         let mut text = toml::to_string(&settings).map_err(|e| invalid(path, &e))?;
         // Every plain value before the first table, which would take in whatever follows it:
-        // the settings' own, then the unknown ones, then the naming and side question models',
-        // the role defaults' and the notices' tables, then the unknown tables.
+        // the settings' own, then the relays and the unknown ones, then the naming and side
+        // question models', the role defaults' and the notices' tables, then the unknown tables.
         let kept = kept(path)?;
+        let relays = relays_written(relays, kept.relays);
         let (tables, values): (toml::Table, toml::Table) = kept
             .unknown
             .into_iter()
+            .chain(relays.map(|relays| (REMOTE_RELAYS.to_string(), relays)))
             .partition(|(_, value)| tabular(value));
         let mut parts = vec![values];
         let models = [(NAMING_MODELS, naming), (SIDE_MODELS, side)];
@@ -994,6 +1018,71 @@ fn notify_written(
     Ok(notify)
 }
 
+/// The relays in `value`, entry by entry and as they are written, with which cannot be used and
+/// why, said for the user. One that is no text is kept as its text in the file, by which it is
+/// still one that cannot be used: a list of nothing else is not taken for none.
+///
+/// What is no list is kept so too, as the one entry of a list. A single address has its quotes
+/// then, by which it is none: whoever wrote it meant to name relays, so the default ones must not
+/// stand in, and a guess at what was meant would be told to every phone.
+fn relays_read(value: &toml::Value) -> (Vec<String>, Problems) {
+    let toml::Value::Array(entries) = value else {
+        let said = format!(
+            "`{REMOTE_RELAYS}` has to be a list of addresses, such as \
+             `[\"https://relay.example\"]`. As it is, none can be used, and the default relays do \
+             not stand in for them: take it out to use those."
+        );
+        return (vec![value.to_string()], vec![said]);
+    };
+    let text = |entry: &toml::Value| entry.as_str().map(String::from);
+    let written: Vec<String> = entries
+        .iter()
+        .map(|entry| text(entry).unwrap_or_else(|| entry.to_string()))
+        .collect();
+    let judged = phone_relays::judged(&written);
+    let mut problems: Problems = judged
+        .left_out
+        .into_iter()
+        .map(|(at, why)| {
+            let why = if entries[at].is_str() {
+                why
+            } else {
+                LeftOut::NotText
+            };
+            relay_problem(at, &written[at], why)
+        })
+        .collect();
+    if judged.usable.is_empty() && !written.is_empty() {
+        problems.push(format!(
+            "none of the addresses in `{REMOTE_RELAYS}` can be used, and the default relays do not \
+             stand in for them: take the list out to use those."
+        ));
+    }
+    (written, problems)
+}
+
+/// That the address `written`, the one `at` this place counted from 0, is left out, and why.
+fn relay_problem(at: usize, written: &str, why: LeftOut) -> String {
+    let which = at + 1;
+    let shown = if phone_relays::can_be_shown(written) {
+        format!(", `{written}`,")
+    } else {
+        String::new()
+    };
+    let why = why.why();
+    format!("`{REMOTE_RELAYS}`: address {which}{shown} is left out, since {why}.")
+}
+
+/// The relays to write, from those `chosen` and what the file has (`written`), or none to leave the
+/// key out. What the user did not change since it was read is written back as it was, what cannot
+/// be used among it.
+fn relays_written(chosen: Vec<String>, written: Option<toml::Value>) -> Option<toml::Value> {
+    let nothing = |value: &toml::Value| value.as_array().is_some_and(Vec::is_empty);
+    let unchanged = written.filter(|written| relays_read(written).0 == chosen);
+    let chosen = || toml::Value::from(chosen);
+    Some(unchanged.unwrap_or_else(chosen)).filter(|relays| !nothing(relays))
+}
+
 /// Trims each agent's model, and leaves out an agent whose model is blank: none is chosen.
 fn models_chosen_only(models: &mut BTreeMap<String, String>) {
     models.retain(|_, model| {
@@ -1074,8 +1163,8 @@ fn overlaid(
 
 /// The keys this version of the settings file has: every field, as it is written, and those
 /// that are not written while they have their default: the role defaults, naming and side
-/// question models and notices' levels, whether the phone app is on, and whether the Mac is kept
-/// awake for it.
+/// question models and notices' levels, whether the phone app is on, whether the Mac is kept
+/// awake for it, and the relays it goes by.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
@@ -1089,6 +1178,7 @@ fn known_keys() -> Vec<String> {
         NOTIFY,
         REMOTE_PHONE,
         REMOTE_KEEP_AWAKE,
+        REMOTE_RELAYS,
     ];
     keys.extend(unwritten.map(String::from));
     keys
@@ -1103,12 +1193,14 @@ struct Kept {
     roles: toml::Table,
     /// The notices' levels as the file has them, entry by entry, before anything is read.
     notify: toml::Table,
+    /// The relays as the file has them, whatever is there.
+    relays: Option<toml::Value>,
 }
 
-/// What of the file at `path` is written back: the keys this version does not know, and the
-/// role defaults and the notices' levels as they are written there, if they are tables. A file
-/// that is not TOML is moved aside instead (`lenient::keep_if_unreadable`), before it is
-/// written over.
+/// What of the file at `path` is written back: the keys this version does not know, the role
+/// defaults and the notices' levels as they are written there, if they are tables, and the relays
+/// as they are. A file that is not TOML is moved aside instead (`lenient::keep_if_unreadable`),
+/// before it is written over.
 fn kept(path: &Path) -> Result<Kept> {
     lenient::keep_if_unreadable(path)?;
     let Some(text) = lenient::read_if_there(path)? else {
@@ -1123,6 +1215,7 @@ fn kept(path: &Path) -> Result<Kept> {
     };
     let roles = table_at(ROLE_DEFAULTS);
     let notify = table_at(NOTIFY);
+    let relays = table.remove(REMOTE_RELAYS);
     let known = known_keys();
     let unknown = table
         .into_iter()
@@ -1132,6 +1225,7 @@ fn kept(path: &Path) -> Result<Kept> {
         unknown,
         roles,
         notify,
+        relays,
     })
 }
 
@@ -1328,6 +1422,7 @@ mod tests {
             remote_shell: true,
             remote_phone: true,
             remote_keep_awake: true,
+            remote_relays: vec!["https://relay.example/".to_string()],
         };
         chosen.save(&path).expect("saves");
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
@@ -1973,6 +2068,163 @@ mod tests {
         let (read, problems) = Settings::read(&path).expect("reads");
         assert!(!read.remote_keep_awake);
         assert!(problems[0].contains("remote_keep_awake"), "{problems:?}");
+    }
+
+    #[test]
+    fn relays_are_named_in_the_file_only_while_there_are_some() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let named = || {
+            std::fs::read_to_string(&path)
+                .expect("reads")
+                .contains("relays")
+        };
+        assert_eq!(
+            Settings::load(&path).expect("defaults").remote_relays,
+            [""; 0]
+        );
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        let own = Settings {
+            remote_relays: vec!["https://relay.example".to_string()],
+            ..Settings::default()
+        };
+        own.save(&path).expect("saves");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((read, problems.len()), (own, 0));
+        // Taken out again, it is not taken for a newer Swarmed's setting and written back, and
+        // neither is an empty list.
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        std::fs::write(&path, "remote_relays = []\n").expect("writes");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((&read, problems.len()), (&Settings::default(), 0));
+        read.save(&path).expect("saves");
+        assert!(!named());
+    }
+
+    /// What the file at `path` has for the relays, beside a key this version does not know.
+    fn relays_in(path: &Path) -> toml::Value {
+        let text = std::fs::read_to_string(path).expect("reads");
+        let mut table = text.parse::<toml::Table>().expect("is TOML");
+        assert_eq!(table["later"].as_integer(), Some(7), "{text}");
+        table.remove(REMOTE_RELAYS).expect("is there")
+    }
+
+    /// A switch pressed in Settings writes the whole file.
+    #[test]
+    fn saving_keeps_the_relays_as_the_user_wrote_them_also_those_that_cannot_be_used() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        for written in [
+            r#"["https://Relay.Example", 7, "http://relay.example", { at = "home" }]"#,
+            r#"[{ at = "home" }]"#,
+            "[7]",
+            r#""https://relay.example""#,
+            "'https://relay.example'",
+            r#""""#,
+            "7",
+            r#"{ first = "https://relay.example" }"#,
+        ] {
+            let text = format!("remote_relays = {written}\nlater = 7\n[notify]\n");
+            std::fs::write(&path, text).expect("writes");
+            let before = relays_in(&path);
+            let mut settings = Settings::load(&path).expect("loads");
+            settings.remote_access = true;
+            settings.save(&path).expect("saves");
+            assert_eq!(relays_in(&path), before, "{written}");
+            assert!(Settings::load(&path).expect("loads").remote_access);
+            // Changed, it is written as it is now.
+            settings.remote_relays = vec!["https://other.example".to_string()];
+            settings.save(&path).expect("saves");
+            let other = toml::Value::from(vec!["https://other.example"]);
+            assert_eq!(relays_in(&path), other);
+        }
+    }
+
+    #[test]
+    fn each_relay_that_cannot_be_used_is_said_with_why_and_its_password_is_not() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let read = |written: &str| {
+            std::fs::write(&path, format!("remote_relays = {written}\n")).expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            (settings.remote_relays, problems)
+        };
+        let (relays, problems) = read(
+            r#"["http://relay.example", "https://relay.example", 7,
+                "https://me:secret@relay.example"]"#,
+        );
+        // All of them, so that a list of which nothing can be used is not taken for none.
+        assert_eq!(relays.len(), 4);
+        assert_eq!(
+            problems,
+            [
+                "`remote_relays`: address 1, `http://relay.example`, is left out, since it does \
+                 not begin with `https://`.",
+                "`remote_relays`: address 3, `7`, is left out, since it is no text.",
+                "`remote_relays`: address 4 is left out, since it has a user name or a password \
+                 in it, which every phone would be told.",
+            ]
+        );
+        for none in ["[7]", r#"["relay.example"]"#] {
+            let (relays, problems) = read(none);
+            assert_eq!((relays.len(), problems.len()), (1, 2), "{problems:?}");
+            assert!(problems[1].contains("the default relays do not stand in"));
+        }
+    }
+
+    /// The problems reach paired devices, and agents by what the command prints.
+    #[test]
+    fn a_password_is_not_said_either_where_the_list_cannot_be_read_as_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        for written in [
+            r#"remote_relays = "https://me:hunter2@relay.example""#,
+            r#"remote_relays = { at = "https://me:hunter2@relay.example" }"#,
+            r#"remote_relays = [["https://me:hunter2@relay.example"]]"#,
+            r#"remote_relays = [{ at = "https://me:hunter2@relay.example" }]"#,
+            r#"remote_relay = ["https://me:hunter2@relay.example"]"#,
+            r#"remote_relays = ["https://me:hunter2@relay.example""#,
+            r#"remote_relays = ["https://me:hunter2@relay.example]"#,
+            "remote_relays = https://me:hunter2@relay.example",
+            "remote_relays = [https://me:hunter2@relay.example]",
+            r#"remote_relays "https://me:hunter2@relay.example""#,
+        ] {
+            std::fs::write(&path, format!("{written}\n")).expect("writes");
+            let (_, problems) = Settings::read(&path).expect("reads");
+            assert!(!problems.is_empty(), "{written}");
+            assert!(!problems.concat().contains("hunter2"), "{problems:?}");
+        }
+    }
+
+    #[test]
+    fn relays_that_are_no_list_are_a_list_of_which_nothing_can_be_used() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        for written in [
+            r#""https://relay.example""#,
+            "'https://me:secret@relay.example'",
+            "\"\"\"\nhttps://relay.example\"\"\"",
+            r#""""#,
+            "7",
+            "true",
+            "{}",
+            r#"{ first = "https://relay.example" }"#,
+        ] {
+            std::fs::write(&path, format!("remote_relays = {written}\n")).expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            assert_eq!(settings.remote_relays.len(), 1, "{written}");
+            let judged = phone_relays::judged(&settings.remote_relays);
+            assert_eq!(judged.usable, [""; 0], "{written}");
+            assert_eq!(
+                problems,
+                ["`remote_relays` has to be a list of addresses, such as \
+                     `[\"https://relay.example\"]`. As it is, none can be used, and the default \
+                     relays do not stand in for them: take it out to use those."],
+                "{written}"
+            );
+        }
     }
 
     #[test]
