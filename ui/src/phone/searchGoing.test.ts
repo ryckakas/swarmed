@@ -59,7 +59,7 @@ describe("what a result of the search does", () => {
             showPhoneNew,
             report,
             refresh,
-            bringBack: vi.fn(asked(undefined)),
+            bringBack: vi.fn(asked(false)),
         });
         vi.spyOn(api, "sessionReopen").mockImplementation(asked({ id: 14 } as Session));
     });

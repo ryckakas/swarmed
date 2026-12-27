@@ -1,11 +1,17 @@
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import { AnswerLost, NotSent } from "../api/client";
+import { AnswerGone, AnswerLost, NotSent } from "../api/client";
 import type { SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn } from "../elements";
 import { githubOf } from "../githubMentions";
-import { messageLost, type Sending, sendingOf } from "../lostMessages";
+import {
+    messageFoundOut,
+    messageLost,
+    messageSought,
+    type Sending,
+    sendingOf,
+} from "../lostMessages";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens } from "../pastes";
@@ -36,8 +42,10 @@ export interface Handing {
 
 /**
  * Sends `draft`, which stood in session `id`'s message box, or queues it while the agent is busy,
- * and empties the box. One that did not go comes back into it, and that is said. Settled once it
- * is handed over or back; never rejects.
+ * and empties the box. One that did not go comes back into it, and that is said. On the phone
+ * screens it is back as soon as its answer was lost, while the Mac is asked what came of it: that
+ * can take a minute, in which nobody would know where it is. Settled once it is handed over or back
+ * for good; never rejects.
  */
 export function handOver(id: number, draft: Draft, how: Handing): Promise<void> {
     const { touch, commands, repository, now = false, revision } = how;
@@ -46,6 +54,7 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
     let unsent: Draft = draft;
     // Once it is handed over: a picture that could not be kept leaves the message unsent.
     let sending: Sending | undefined;
+    let isBack = false;
     editDraft(id, NO_DRAFT);
     // Sent at once or queued, the message and its reply are at the latest: the transcript
     // goes there, wherever the user had scrolled. A queued one going in later does not.
@@ -64,6 +73,12 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
     }
     const contexts = appContextsFor(id, typed);
     const message = withAppContexts(typed, contexts);
+    const sought = () => {
+        if (touch && sending) {
+            isBack = true;
+            messageSought(id, { sending, back: unsent, contexts });
+        }
+    };
     // Pasted images are kept as the session's files first, and go as their paths.
     return (
         filesWith(api, id, draft)
@@ -72,13 +87,21 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
                 unsent = { ...draft, files: attached, images: [] };
                 const going = { files: attached, sessions, github, elements };
                 sending = sendingOf(id, message, attached, !atOnce);
-                return sendOrQueue(id, message, going, atOnce, now, revision);
+                return sendOrQueue(id, message, going, { atOnce, now, revision, sought });
             })
             // Pastes and quotes are only forgotten once they are sent: a message that comes
             // back still has their tokens in it.
-            .then(() => forgetTokens(unsent.text))
+            .then(() => {
+                if (isBack) {
+                    messageFoundOut(api, id, unsent, "there");
+                } else {
+                    forgetTokens(unsent.text);
+                }
+            })
             .catch((error: unknown) =>
-                comesBack(touch, id, { draft: unsent, contexts, sending }, error),
+                isBack
+                    ? staysBack(id, unsent, error)
+                    : comesBack(touch, id, { draft: unsent, contexts, sending }, error),
             )
     );
 }
@@ -94,19 +117,45 @@ interface Unsent {
 /** Said of a message whose pictures the Mac may have: without a word on them it never goes. */
 const PICTURES_LOST = "Not sent: the Mac did not say whether it got the pictures.";
 
+/** What `error` says came of a message that was handed over. */
+function cameOf(error: unknown): "not_done" | "refused" | "unknown" | "got" {
+    if (error instanceof AnswerGone) {
+        return "got";
+    }
+    if (error instanceof AnswerLost) {
+        return "unknown";
+    }
+    return error instanceof NotSent ? "not_done" : "refused";
+}
+
 /** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
 function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
     const { draft, contexts, sending } = unsent;
-    const lost = error instanceof AnswerLost;
-    if (touch && sending && lost) {
-        messageLost(api, id, sending, draft, contexts);
+    const came = cameOf(error);
+    if (touch && sending && (came === "unknown" || came === "got")) {
+        messageLost(api, id, { sending, back: draft, contexts }, came === "got");
         return;
     }
     const { report, putDraftBack, putAppContextsBack } = useStore.getState();
-    report(lost && sending === undefined ? new NotSent(PICTURES_LOST) : error);
-    // Into this session's box, even if another session is on screen by now.
-    (touch ? bringBack : putDraftBack)(id, draft);
+    report(came === "unknown" && sending === undefined ? new NotSent(PICTURES_LOST) : error);
+    // Into this session's box, even if another session is on screen by now. In a browser elsewhere
+    // it can take a minute to come back, and is not lost for what was typed in that time.
+    (touch || api.remote ? bringBack : putDraftBack)(id, draft);
     putAppContextsBack(id, contexts);
+}
+
+/**
+ * What came of a message that is `back` in its box already: it did not go, for `error`, or that is
+ * still not known. The box says which, but for a refusal, whose words are the Mac's own.
+ */
+function staysBack(id: number, back: Draft, error: unknown) {
+    const came = cameOf(error);
+    const stands = messageFoundOut(api, id, back, came);
+    const { report, selectedSessionId } = useStore.getState();
+    // Where that box is not in sight, that the message did not go is said where the user is.
+    if (stands && (came === "refused" || (came === "not_done" && selectedSessionId !== id))) {
+        report(error);
+    }
 }
 
 /**

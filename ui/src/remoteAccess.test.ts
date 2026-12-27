@@ -42,6 +42,7 @@ function linkServing(...served: string[]): RemoteLink {
         standing: () => LINK_UP,
         onStanding: () => () => undefined,
         retry: () => undefined,
+        whenSought: () => undefined,
     };
 }
 

@@ -85,6 +85,7 @@ describe("the sheet of an open session", () => {
     });
     afterEach(() => {
         Object.assign(initial, before);
+        vi.useRealTimers();
     });
 
     it("has the same choices in the same order for every one, its task's last", () => {
@@ -118,6 +119,9 @@ describe("the sheet of an open session", () => {
     });
 
     it("takes the pin off one that has it, and says until when one sleeps", () => {
+        // At midday, as late in the evening an hour on is tomorrow, which is said with its day.
+        vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 12) });
+        initial.snoozeNow = Date.now();
         const [session] = found((task) => task.done_at === null);
         session.pinned = true;
         session.snoozed_until = Math.floor(Date.now() / 1000) + 3600;

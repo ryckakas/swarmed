@@ -1,7 +1,8 @@
 import { createElement, type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_UP, type LinkStanding } from "../api/client";
+import { api } from "../api";
+import { LINK_UP, type LinkStanding, type RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { AgentEvent, Session } from "../api/types";
 import { MessageQueue } from "../components/MessageQueue";
@@ -9,12 +10,13 @@ import { HostAway } from "../components/NeedsHost";
 import { LOST_SAID, Request } from "../components/Request";
 import { Touch } from "../components/touch";
 import { type Known, useLostMessages } from "../lostMessages";
-import { openRequests } from "../pending";
+import { type AnswerGoing, openRequests } from "../pending";
 import { useStore } from "../store";
 import { toItems } from "../transcript";
 import { wordsFor } from "../wording";
 import { Conversation, useLastRead } from "./Conversation";
 import { LinkLine } from "./LinkLine";
+import { GOT_SAID } from "./MessageBox";
 import { Sheet, SheetRoom } from "./Sheet";
 import { NewTitle, SnoozeUntil, Tidy } from "./Tidy";
 
@@ -411,20 +413,110 @@ describe("the phone screens while the Mac cannot be reached", () => {
         expect(drawn(request, LINK_UP)).not.toContain("did not say");
     });
 
+    describe("while the Mac is asked what came of an answer", () => {
+        beforeEach(() => {
+            api.remote = {} as RemoteLink;
+        });
+        afterEach(() => {
+            delete api.remote;
+        });
+        const SITE: AgentEvent[] = [
+            {
+                type: "site_asked",
+                request_id: "site-1",
+                host: "docs.example",
+                url: "https://docs.example/",
+                tab: "t",
+                local: false,
+            },
+        ];
+        const RULE: AgentEvent[] = [
+            { type: "config_proposed", request_id: "rule-1", title: "Keep a rule?", detail: "" },
+        ];
+        /** What the button that was pressed has the room of, and which of it it says. */
+        const says = (html: string) =>
+            [...html.matchAll(/<span data-on="(true|false)">([^<]+)</g)].map(([, on, words]) => [
+                words,
+                on === "true",
+            ]);
+
+        it.each([
+            [ASKS, "r", "allow", "Allow", "Allowing…"],
+            [ASKS, "r", "deny", "Deny", "Denying…"],
+            [CHOOSES, "model-1", "send", "Send answers", "Sending…"],
+            [WONDERS, "ask-1", "send", "Send answers", "Sending…"],
+            [WANTS_SECRET, "secret-1", true, "Keep", "Keeping…"],
+            [WANTS_SECRET, "secret-1", false, "Decline", "Declining…"],
+            [RULE, "rule-1", true, "Accept", "Accepting…"],
+            [RULE, "rule-1", false, "Decline", "Declining…"],
+            [SITE, "site-1", "once", "Allow once", "Allowing…"],
+            [SITE, "site-1", "refuse", "Refuse", "Refusing…"],
+            [SITE, "site-1", "repository", "Always", "Allowing…"],
+        ] as const)(
+            "a request drawn anew says so, keeps its label's room and takes no press, %#",
+            (asks, id, pressed, label, going) => {
+                initial.events = { [SESSION]: [...asks] };
+                initial.asked = { [SESSION]: { events: [...asks], upto: 1 } };
+                for (const onCard of [false, true]) {
+                    const request = requestOf([...asks], onCard);
+                    const drawnAs = (is: AnswerGoing["is"], link = LINK_UP) => {
+                        initial.answersGoing = { [SESSION]: { [id]: { pressed, is } } };
+                        return drawn(request, link);
+                    };
+                    expect(says(drawnAs("sent"))).toEqual([
+                        [label, false],
+                        [going, true],
+                        ["Checking…", false],
+                    ]);
+                    expect(says(drawnAs("sought"))).toEqual([
+                        [label, false],
+                        [going, false],
+                        ["Checking…", true],
+                    ]);
+                    expect(pressable(drawnAs("sent"))).toEqual([]);
+                    expect(pressable(drawnAs("sought"))).toEqual([]);
+                    expect(pressable(drawnAs("done"))).toEqual([]);
+                    // It was answered: when it can be is not what is to be said of it.
+                    expect(drawnAs("sought", DOWN)).not.toContain("You can answer");
+                    // Known not to be done, it says so itself, and can be answered again.
+                    const undone = drawnAs("not_done");
+                    expect(undone).toMatch(/role="alert">Not sent: the Mac did not get this\.</);
+                    expect(says(undone)).toEqual([]);
+                    expect(pressable(undone).length).toBeGreaterThan(0);
+                    expect(drawnAs("not_done", DOWN)).toContain("You can answer");
+                    initial.answersGoing = {};
+                    expect(drawn(request, DOWN)).toContain("You can answer");
+                    expect(pressable(drawn(request, LINK_UP)).length).toBeGreaterThan(0);
+                }
+            },
+        );
+    });
+
     it("say of a message that came back what is known of it, and send none while it is looked up", () => {
         initial.events = { [SESSION]: [] };
         initial.drafts = { [SESSION]: { text: "Go on", files: [], images: [] } };
         const lost = useLostMessages.getInitialState();
-        const known = (as: Known) => {
-            Object.assign(lost, { [SESSION]: [{ known: as }] });
+        const known = (as: Known, got = false) => {
+            Object.assign(lost, { [SESSION]: [{ known: as, got }] });
             return drawn(conversation(), LINK_UP);
         };
         try {
+            expect(known("sought")).toContain("Finding out whether the Mac got this…");
+            expect(known("sought")).not.toContain(LOST_SAID);
+            expect(pressable(known("sought"))).not.toContain("Queue this message");
+            expect(known("not_done")).toContain("Not sent: the Mac did not get this.");
+            expect(pressable(known("not_done"))).toContain("Queue this message");
             expect(known("asked")).toContain(LOST_SAID);
             expect(pressable(known("asked"))).not.toContain("Queue this message");
             expect(known("unsure")).toContain(LOST_SAID);
             expect(pressable(known("unsure"))).toContain("Queue this message");
             expect(known("missing")).not.toContain(LOST_SAID);
+            // Said to be got, it is not said that the Mac did not say so.
+            for (const as of ["asked", "unsure"] as const) {
+                expect(known(as, true)).toContain(GOT_SAID);
+                expect(known(as, true)).not.toContain(LOST_SAID);
+            }
+            expect(known("missing", true)).not.toContain(GOT_SAID);
             expect(known("there")).toContain("The Mac got the message that came back here.");
         } finally {
             Object.assign(lost, { [SESSION]: undefined });

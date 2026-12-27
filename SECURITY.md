@@ -607,8 +607,9 @@ the phone what came of it. It remembers, for each device:
 
 The time this Mac sleeps does not count. All of it is in memory only, and gone when Swarmed quits.
 What a revoked device pressed is forgotten at once, or within 15 seconds when another Swarmed on the
-same data revoked it. The server for browsers does the same with a request that has such a name;
-Swarmed's own page does not give any yet.
+same data revoked it. The server for browsers does the same with a request that has such a name.
+Swarmed's own page gives one to each thing you press, made up at random for that alone. It is sent
+in a header, never as part of an address, and the page keeps it only until it knows what came of it.
 
 **Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access, or with
 `swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone gets

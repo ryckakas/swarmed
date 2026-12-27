@@ -99,9 +99,9 @@ describe("delivered", () => {
 describe("delivered at once", () => {
     it("hands a command Swarmed does itself over whatever the agent is doing", async () => {
         const { api, calls } = noting();
-        await delivered(api, "working", 1, "/usage", NOTHING_ATTACHED, true);
-        await delivered(api, "waiting", 1, "/model", NOTHING_ATTACHED, true);
-        await delivered(api, "idle", 1, "/status", NOTHING_ATTACHED, true);
+        await delivered(api, "working", 1, "/usage", NOTHING_ATTACHED, { atOnce: true });
+        await delivered(api, "waiting", 1, "/model", NOTHING_ATTACHED, { atOnce: true });
+        await delivered(api, "idle", 1, "/status", NOTHING_ATTACHED, { atOnce: true });
         expect(calls).toEqual(["send 1 /usage ", "send 1 /model ", "send 1 /status "]);
     });
 });
@@ -110,10 +110,10 @@ describe("delivered now", () => {
     it("stops a busy agent's turn and sends ahead of what waits, and sends as Enter does to an idle one", async () => {
         const { api, calls } = noting();
         const attached = { files: ["/a.txt"], sessions: [], github: [], elements: [] };
-        await delivered(api, "working", 1, "this instead", attached, false, true);
-        await delivered(api, "idle", 1, "hello", NOTHING_ATTACHED, false, true);
+        await delivered(api, "working", 1, "this instead", attached, { now: true });
+        await delivered(api, "idle", 1, "hello", NOTHING_ATTACHED, { now: true });
         // A command Swarmed does itself goes at once in any case.
-        await delivered(api, "working", 1, "/usage", NOTHING_ATTACHED, true, true);
+        await delivered(api, "working", 1, "/usage", NOTHING_ATTACHED, { atOnce: true, now: true });
         expect(calls).toEqual(["now 1 this instead /a.txt", "send 1 hello ", "send 1 /usage "]);
     });
 });

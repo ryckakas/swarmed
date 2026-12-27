@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { NOT_DONE_SAID } from "../api/presses";
 import type { Session } from "../api/types";
 import { AppContextChips } from "../components/AppContexts";
 import { FileChips } from "../components/FileChips";
@@ -9,7 +10,7 @@ import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
 import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
 import { withImages } from "../images";
-import { knownOf, useLostMessages } from "../lostMessages";
+import { isGot, type Known, knownOf, useLostMessages } from "../lostMessages";
 import { useStore } from "../store";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
@@ -17,6 +18,21 @@ import { AddPhotos, PhotosSaid } from "./AddPhotos";
 import { keepFocus } from "./keepFocus";
 import { type DraftPlace, photoMaker, sessionPlace } from "./makePhotos";
 import { takenOff } from "./photos";
+
+/** What the box says of a message that came back, in one line each: they follow each other. */
+const LOST_NOTES: Partial<Record<Known, string>> = {
+    sought: "Finding out whether the Mac got this…",
+    asked: LOST_SAID,
+    unsure: LOST_SAID,
+    not_done: NOT_DONE_SAID,
+};
+
+/**
+ * The same of one the Mac got, without knowing any more what came of it (`AnswerGone`): in fewer
+ * words than that has, which take a second line on a narrow phone.
+ */
+export const GOT_SAID = "The Mac got this, and knows no more of it.";
+const GOT_NOTES: typeof LOST_NOTES = { ...LOST_NOTES, asked: GOT_SAID, unsure: GOT_SAID };
 
 interface Props {
     session: Session;
@@ -48,8 +64,10 @@ export function MessageBox({ session, asked }: Props) {
     useEffect(() => photoMaker.refit(place), [place, images]);
     const queued = useStore((state) => (state.queues[session.id]?.length ?? 0) > 0);
     const lost = useLostMessages((all) => knownOf(all[session.id]));
+    const notes = useLostMessages((all) => (isGot(all[session.id]) ? GOT_NOTES : LOST_NOTES));
+    const looking = lost === "sought" || lost === "asked";
     const whyOff =
-        asked || lost === "asked" ? null : (
+        asked || looking ? null : (
             <WhyOff className="phone-box-note">
                 You can send when the Mac can be reached.
                 <span className="phone-box-note-more"> What you write stays here.</span>
@@ -71,9 +89,9 @@ export function MessageBox({ session, asked }: Props) {
             <div className="composer phone-composer">
                 <div className="composer-box phone-box">
                     {!queued && whyOff}
-                    {(lost === "asked" || lost === "unsure") && (
+                    {lost !== null && notes[lost] !== undefined && (
                         <p className="phone-box-note" role="alert">
-                            {LOST_SAID}
+                            {notes[lost]}
                         </p>
                     )}
                     {lost === "there" && (
@@ -103,7 +121,7 @@ export function MessageBox({ session, asked }: Props) {
                     <div className="phone-box-row">
                         <AddPhotos place={place} />
                         <Words session={session} box={box} input={input} place={place} />
-                        <Acts box={box} looking={lost === "asked"} />
+                        <Acts box={box} looking={looking} />
                     </div>
                 </div>
             </div>

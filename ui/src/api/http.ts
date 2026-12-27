@@ -18,6 +18,25 @@ import {
     type Overtaken,
     Standing,
 } from "./linkStanding";
+import {
+    type Asks,
+    afterRunning,
+    type Came,
+    cameOf,
+    findOut,
+    isPress,
+    namedBy,
+    newKey,
+    PRESS_PATH,
+    PRESS_REFUSED,
+    type Press,
+    PressRefused,
+    refusalOf,
+    refusedPress,
+    Sought,
+    settledBy,
+    UNKNOWN,
+} from "./presses";
 import { commandsOver, type Invoke } from "./tauri";
 import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutput } from "./types";
 
@@ -58,6 +77,12 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   and one that waited its turn as the link was lost, or behind a call that was given up, is
 //   dropped: nothing is ever sent late. One sent and not answered may be done all the same
 //   (`AnswerLost`). What only reads is let through.
+// - Such a call names the press it is (`presses.ts`), in the headers `Swarmed-Press`, a key made
+//   for this call alone, and `Swarmed-Run`, the run of the Mac's Swarmed as the listing says it.
+//   Once its answer is lost, `POST /api/press` with the same two headers asks what came of it, and
+//   the call settles as the Mac says. It is never sent again. The asking holds up nothing that runs
+//   in order: what waited behind the call goes on, or is dropped, as if nobody asked. A Mac that
+//   names no run knows no presses: it gets no such header and no such question.
 // - What this device knows of itself, whether it has a network and whether the page is in view, is
 //   asked of `Transport` (`cause`, `onDoubt`) and nowhere else in the UI: the phone app brings its
 //   own.
@@ -96,12 +121,25 @@ export interface Transport {
     signal?: AbortSignal;
     /** Opens a link in a tab of this browser; without it, links are left to the Mac. */
     open?(url: string): void;
+    /**
+     * Whether `fetch` finds out by itself what came of a press whose answer was lost, by the
+     * headers that name it (`presses.ts`), and answers with that, or rejects where it could not. One
+     * the Mac got, and no longer knows whether it did or refused it, is answered as the Mac refuses
+     * such a call (`PRESS_REFUSED`, `answer_gone`): it was got, and is not told as done.
+     * The page then asks nothing by itself after such a loss, and leaves a press it no longer waits
+     * for to `fetch`, for twice as long as it would ask itself. What was rejected can still be asked
+     * after (`AnswerLost.ask`), as New does for a start until it is known: that goes out as any
+     * request here, `POST /api/press` with the two headers, which `fetch` has to pass on and answer
+     * as the Mac does. Asked after, a key the Mac did not get yet is void there, and so is the call
+     * that `fetch` may still hold: it does nothing once it arrives.
+     */
+    findsOut?: boolean;
 }
 
 /**
  * What the Mac serves: its version, each command with whether it runs in order, the port
- * agents' documents come from, the most a call may hold, in bytes, and the fingerprint of the
- * UI's files, each if it names one, as an older Swarmed does not.
+ * agents' documents come from, the most a call may hold, in bytes, the fingerprint of the UI's
+ * files, and the run a press is meant for, each if it names one, as an older Swarmed does not.
  */
 interface Listing {
     version: string;
@@ -109,6 +147,7 @@ interface Listing {
     views: number | null;
     maxBody: number | null;
     ui: string | null;
+    run: string | null;
 }
 
 /** A megabyte, as the Mac counts the most a call may hold. */
@@ -210,11 +249,60 @@ export function takeLines(pending: string, piece: string): { lines: string[]; re
 
 /** The words of a refusal: the Mac's `{error}`, else its status. */
 async function refusal(response: Response): Promise<string> {
-    const body: unknown = await response.json().catch(() => null);
-    if (typeof body === "object" && body !== null && "error" in body) {
-        return String(body.error);
+    return refusalOf(await response.json().catch(() => null), statusSaid(response));
+}
+
+/** What is said of a refusal without words. */
+function statusSaid({ status, statusText }: Response): string {
+    return `The Mac answered ${status} ${statusText}`.trim();
+}
+
+/** What a call answers. Rejects with the Mac's words where it refuses. */
+async function resultOf(response: Response): Promise<unknown> {
+    if (!response.ok) {
+        throw await refusal(response);
     }
-    return `The Mac answered ${response.status} ${response.statusText}`.trim();
+    return response.json();
+}
+
+/** The same of a call that names its press, for which the Mac may have refused it. */
+async function resultOfPress(response: Response): Promise<unknown> {
+    if (response.status !== PRESS_REFUSED) {
+        return resultOf(response);
+    }
+    // One cut short is no answer: the status alone does not say whether the press was done before.
+    const body: unknown = await response.json();
+    const came = refusedPress(body);
+    throw came === null ? refusalOf(body, statusSaid(response)) : new PressRefused(came);
+}
+
+/** The Mac cannot tell now who asks, or is about to stop: it is to be asked again. */
+const NOT_NOW = 503;
+
+/** What the Mac says came of a press; `null` where it does not say it now. */
+async function saidOfPress(response: Response): Promise<Came | null> {
+    if (response.status === NOT_NOW) {
+        return null;
+    }
+    const said = await response.text();
+    return response.ok ? cameOf(parsed(said)) : UNKNOWN;
+}
+
+function parsed(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return null;
+    }
+}
+
+/** What `answer` settles as, or a rejection once `signal` is aborted. */
+function unlessAborted<T>(answer: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise((done, failed) => {
+        const over = () => failed(new LinkError());
+        signal.addEventListener("abort", over);
+        answer.then(done, failed).finally(() => signal.removeEventListener("abort", over));
+    });
 }
 
 /**
@@ -228,6 +316,7 @@ function listingOf(body: unknown): Listing {
         views?: unknown;
         max_body_bytes?: unknown;
         ui?: unknown;
+        run?: unknown;
     };
     const commands = new Map<string, boolean>();
     for (const command of said.commands ?? []) {
@@ -248,6 +337,7 @@ function listingOf(body: unknown): Listing {
         views: views ? Number(port) : null,
         maxBody,
         ui: typeof said.ui === "string" ? said.ui : null,
+        run: typeof said.run === "string" ? said.run : null,
     };
 }
 
@@ -274,6 +364,16 @@ function utf8Bytes(text: string): number {
  */
 export function overLimit(body: string, most: number, bytes = utf8Bytes): boolean {
     return body.length * 3 > most && bytes(body) > most;
+}
+
+/** What a call with `args` sends, where the Mac takes `most` bytes at once. */
+function bodyOf(args: Record<string, unknown> | undefined, most: number | null): string {
+    const body = JSON.stringify(args ?? {});
+    // The Mac would refuse it unread, and cut off the upload.
+    if (most !== null && overLimit(body, most)) {
+        throw tooLargeSaid(most);
+    }
+    return body;
 }
 
 /**
@@ -319,7 +419,8 @@ class OpenCall {
     private readonly limits = new Set<ReturnType<typeof setTimeout>>();
 
     constructor(
-        readonly command: string,
+        /** Whether it may have changed something by then. */
+        readonly change: boolean,
         private readonly given: AbortController,
     ) {}
 
@@ -344,6 +445,25 @@ class OpenCall {
     }
 }
 
+/** Asks the Mac something, given up with the signal. */
+type Ask = (signal: AbortSignal) => Promise<unknown>;
+
+/** A call that goes out as a press. */
+interface Going {
+    request(signal: AbortSignal): Promise<Response>;
+    /** Asks once it is the call's turn, and says how that ended. */
+    inTurn(ask: Ask): Promise<unknown>;
+    /** Aborted once the call is given up. */
+    given: AbortSignal;
+    /** To be called once its answer was lost and it is being found out what came of it. */
+    sought(): void;
+}
+
+/** Whether a call failed by the Mac's own word, and not for want of an answer. */
+function isMacsWord(error: unknown): boolean {
+    return typeof error === "string" || error instanceof PressRefused;
+}
+
 /** The link to the Mac: the token, what it serves, the calls in order, and its events. */
 class Link implements Host {
     private token: string | null;
@@ -356,6 +476,7 @@ class Link implements Host {
     private ownUi: { named: string | null } | null = null;
     private uiChanged = false;
     private readonly calls = new CallsUnderWay();
+    private readonly sought = new Sought();
     /** The last call that runs in order, which the next waits for. */
     private chain: Promise<void> = Promise.resolve();
     /** How many of those were given up. */
@@ -372,6 +493,7 @@ class Link implements Host {
     /** The calls sent and not answered, to be given up once the Mac is out of reach. */
     private readonly open = new Set<OpenCall>();
     private readonly keeper: LinkKeeper;
+    private readonly limits: LinkLimits;
     readonly heard: Heard = {
         session: new Set(),
         hook: new Set(),
@@ -384,10 +506,11 @@ class Link implements Host {
 
     constructor(private readonly transport: Transport) {
         this.token = transport.storage.getItem(TOKEN_KEY);
+        this.limits = { ...LIMITS, ...transport.limits };
         this.keeper = new LinkKeeper(
             this,
             new Standing(() => transport.cause?.() ?? null),
-            { ...LIMITS, ...transport.limits },
+            this.limits,
             transport.retryIn ?? backoff,
             transport.signal,
         );
@@ -429,6 +552,7 @@ class Link implements Host {
         standing: () => this.keeper.standing.now(),
         onStanding: (listener) => this.keeper.standing.on(listener),
         retry: () => this.keeper.retry(),
+        whenSought: (call, told) => this.sought.when(call, told),
     };
 
     private async pair(code: string, name: string): Promise<void> {
@@ -502,32 +626,28 @@ class Link implements Host {
     }
 
     /**
-     * What the Mac answers to `command`, asked for at `path`, unless it is given up meanwhile
-     * (`giveUp`). Rejects with the Mac's words where it refuses. Where no answer came, a change may
-     * be done all the same, which is another thing to say than that something could not be read.
+     * What `ask` makes of the Mac's answer, unless it is given up meanwhile (`giveUp`), which has
+     * the signal it gets aborted. Rejects with the Mac's words where it refuses. Where no answer
+     * came, a `change` may be done all the same, which is another thing to say than that something
+     * could not be read.
      */
-    private async answered(
-        command: string,
-        path: string,
-        init: RequestInit,
+    private async answered<T>(
+        change: boolean,
+        ask: (signal: AbortSignal) => Promise<T>,
         given = new AbortController(),
-    ): Promise<unknown> {
-        const call = new OpenCall(command, given);
+    ): Promise<T> {
+        const call = new OpenCall(change, given);
         this.open.add(call);
         try {
-            const response = await this.request(path, { ...init, signal: given.signal });
-            if (!response.ok) {
-                throw await refusal(response);
-            }
-            return await response.json();
+            return await ask(given.signal);
         } catch (error) {
-            if (typeof error === "string") {
+            if (isMacsWord(error)) {
                 throw error;
             }
             if (!given.signal.aborted) {
                 this.keeper.callFailed();
             }
-            throw changes(command) ? new AnswerLost() : new LinkError();
+            throw change ? new AnswerLost() : new LinkError();
         } finally {
             call.over();
             this.open.delete(call);
@@ -545,7 +665,7 @@ class Link implements Host {
     overtaken(when: number, limits: Overtaken) {
         for (const call of this.open) {
             if (call.sent <= when) {
-                call.within(changes(call.command) ? limits.changes : limits.reads);
+                call.within(call.change ? limits.changes : limits.reads);
             }
         }
     }
@@ -579,7 +699,8 @@ class Link implements Host {
      */
     private async readListing(given: AbortController): Promise<Listing> {
         try {
-            const listing = listingOf(await this.answered("roles", "/api", {}, given));
+            const asked = (signal: AbortSignal) => this.request("/api", { signal }).then(resultOf);
+            const listing = listingOf(await this.answered(false, asked, given));
             const before = this.known;
             this.known = listing;
             this.uiSaid(listing.ui);
@@ -693,15 +814,20 @@ class Link implements Host {
     };
 
     readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>
-        this.calls.run(() => this.invoked<T>(command, args));
+        this.sought.run((sought) => this.calls.run(() => this.invoked<T>(command, args, sought)));
 
     /**
      * Runs `command`. What changes something goes out only if the link was not lost since it was
      * asked for: looked at last just before it is sent, as it may have waited for what the Mac
      * serves, or behind another call, while the user saw that nothing could be done. Nor does it
-     * go out after one that was given up, which it may have waited for just as long.
+     * go out after one that was given up, which it may have waited for just as long. `sought` is
+     * called once its answer was lost and it is being found out what came of it.
      */
-    private async invoked<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    private async invoked<T>(
+        command: string,
+        args: Record<string, unknown> | undefined,
+        sought: () => void,
+    ): Promise<T> {
         const change = changes(command);
         const { standing } = this.keeper;
         const mayGo = standing.press();
@@ -711,27 +837,161 @@ class Link implements Host {
             }
         };
         looked(false);
-        const { commands, maxBody } = await this.listing().catch((error: unknown) => {
+        const { commands, maxBody, run } = await this.listing().catch((error: unknown) => {
             throw change && error instanceof LinkError ? new NotSent() : error;
         });
         const ordered = commands.get(command);
         if (ordered === undefined) {
             throw ON_THE_MAC;
         }
-        // The Mac would refuse it unread, and cut off the upload.
-        const body = JSON.stringify(args ?? {});
-        if (maxBody !== null && overLimit(body, maxBody)) {
-            throw tooLargeSaid(maxBody);
-        }
+        const body = bodyOf(args, maxBody);
+        const press = this.pressOf(command, run);
+        const headers = { "Content-Type": "application/json", ...namedBy(press) };
+        const request = (signal: AbortSignal) =>
+            this.request(`/api/call/${command}`, { method: "POST", headers, body, signal });
         const given = new AbortController();
-        const sent = async (skipped: boolean) => {
-            looked(skipped);
-            const headers = { "Content-Type": "application/json" };
-            const init = { method: "POST", headers, body };
-            return this.answered(command, `/api/call/${command}`, init, given);
+        const inTurn = (ask: Ask) => {
+            const sent = async (skipped: boolean) => {
+                looked(skipped);
+                return this.answered(change, ask, given);
+            };
+            return ordered ? this.inOrder(sent, given.signal) : sent(false);
         };
-        const answer = ordered ? this.inOrder(sent, given.signal) : sent(false);
+        const answer = press
+            ? this.pressed(command, press, { request, inTurn, given: given.signal, sought })
+            : inTurn((signal) => request(signal).then(resultOf));
         return (await answer) as T;
+    }
+
+    /** The name of a call of `command`, if it is a press and the Mac remembers those. */
+    private pressOf(command: string, run: string | null): Press | null {
+        const { token } = this;
+        const named = run !== null && token !== null && isPress(command);
+        return named ? { key: newKey(), run, token } : null;
+    }
+
+    /**
+     * What a call of `command` answers that goes out as `press`, or, where that was lost, what came
+     * of it by the Mac's word. That is found out apart from the turn the call had, so that what
+     * runs in order after it waits for none of it.
+     */
+    private async pressed(command: string, press: Press, going: Going): Promise<unknown> {
+        const ask: Ask = (signal) => going.request(signal).then(resultOfPress);
+        const { findsOut } = this.transport;
+        try {
+            return await (findsOut ? this.leftOpen(ask, going) : going.inTurn(ask));
+        } catch (error) {
+            if (error instanceof PressRefused) {
+                return settledBy(command, error.came);
+            }
+            if (!(error instanceof AnswerLost)) {
+                throw error;
+            }
+        }
+        if (findsOut) {
+            throw new AnswerLost(this.askingAfter(command, press));
+        }
+        going.sought();
+        return this.settledAfter(command, press);
+    }
+
+    /**
+     * What `ask` answers over a transport that finds out by itself (`Transport.findsOut`). Given up
+     * with a dead link, such a call only lets go of its turn, and is still waited for.
+     */
+    private async leftOpen(ask: Ask, { inTurn, given, sought }: Going): Promise<unknown> {
+        const own = new AbortController();
+        const sent: { answer?: Promise<unknown> } = {};
+        try {
+            return await inTurn((signal) => {
+                sent.answer = ask(own.signal);
+                return unlessAborted(sent.answer, signal);
+            });
+        } catch (error) {
+            if (!(sent.answer && given.aborted && error instanceof AnswerLost)) {
+                throw error;
+            }
+        }
+        sought();
+        const { foundOut, askAgain } = this.limits;
+        const stop = afterRunning(2 * foundOut, askAgain, () => own.abort());
+        try {
+            return await unlessAborted(sent.answer, own.signal);
+        } catch (error) {
+            throw isMacsWord(error) ? error : new AnswerLost();
+        } finally {
+            stop();
+        }
+    }
+
+    /** What a call of `command` settles as, once the Mac was asked what came of `press`. */
+    private async settledAfter(command: string, press: Press): Promise<unknown> {
+        const came = await this.cameOf(press);
+        const later = came === null ? this.askingAfter(command, press) : undefined;
+        return settledBy(command, came ?? UNKNOWN, later);
+    }
+
+    /** `AnswerLost.ask`: asks anew, as a call of its own. */
+    private askingAfter(command: string, press: Press): () => Promise<unknown> {
+        return () => this.calls.run(() => this.settledAfter(command, press));
+    }
+
+    /** What came of `press`; `null` where the Mac did not say it in time, and may later. */
+    private async cameOf(press: Press): Promise<Came | null> {
+        const { signal } = this.transport;
+        if (this.token !== press.token || signal?.aborted) {
+            return UNKNOWN;
+        }
+        const ended = new AbortController();
+        const end = () => ended.abort();
+        // Paired anew, this browser is another device to the Mac, which knows none of its presses.
+        const stop = this.remote.onPaired(end);
+        signal?.addEventListener("abort", end);
+        const asks: Asks = {
+            isUp: () => this.keeper.standing.now().up,
+            untilUp: (over) => this.untilUp(over),
+            ask: (over) => this.askedAfter(press, over),
+            limits: this.limits,
+        };
+        try {
+            return await findOut(asks, ended.signal);
+        } finally {
+            stop();
+            signal?.removeEventListener("abort", end);
+        }
+    }
+
+    private untilUp(over: AbortSignal): Promise<void> {
+        const { standing } = this.keeper;
+        return new Promise((goOn) => {
+            const looked = () => {
+                if (over.aborted || standing.now().up) {
+                    stop();
+                    over.removeEventListener("abort", looked);
+                    goOn();
+                }
+            };
+            const stop = standing.on(looked);
+            over.addEventListener("abort", looked);
+            looked();
+        });
+    }
+
+    /**
+     * What the Mac says of `press`, asked once. The question changes nothing, so it is given up as
+     * what only reads is, and may be asked again: `null`.
+     */
+    private async askedAfter(press: Press, over: AbortSignal): Promise<Came | null> {
+        const given = new AbortController();
+        over.addEventListener("abort", () => given.abort());
+        const init = { method: "POST", headers: namedBy(press) };
+        const ask = (signal: AbortSignal) =>
+            this.request(PRESS_PATH, { ...init, signal }).then(saidOfPress);
+        try {
+            return await this.answered(false, ask, given);
+        } catch (error) {
+            return error instanceof LinkError ? null : UNKNOWN;
+        }
     }
 
     /**

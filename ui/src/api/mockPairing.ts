@@ -3,6 +3,7 @@ import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
 import { AWAY, CallsUnderWay, overLimit, tooLargeSaid } from "./http";
 import type { MockLink } from "./mockLink";
 import { MockPhone, phoneApi, phoneAsked, samplePhones } from "./mockPhone";
+import { Sought } from "./presses";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
@@ -449,11 +450,13 @@ export function asRemote(
     const shell = asked === "shell";
     const served = shell ? [...SERVED, ...SHELL] : SERVED;
     const calls = new CallsUnderWay();
+    const sought = new Sought();
     const remote: RemoteLink = {
         ...sampleLink(pairing, asked !== "pair", served),
         ...link.standing,
         onUiChanged: (listener) => ui.onChanged(listener),
         settled: () => calls.settled(),
+        whenSought: (call, told) => sought.when(call, told),
     };
     link.opened(search);
     const away: Partial<Record<string, unknown>> = { ...AWAY, onEventsLagged: link.onLagged };
@@ -473,9 +476,10 @@ export function asRemote(
         }
         if (served.includes(commandOf(method))) {
             const answer = withinLimit(call as Answer);
-            const over = (...args: unknown[]) =>
-                link.call(commandOf(method), () => answer(...args));
-            return [method, (...args: unknown[]) => calls.run(() => over(...args))];
+            const over = (args: unknown[], lost: () => void) =>
+                calls.run(() => link.call(commandOf(method), () => answer(...args), lost));
+            // The promise the caller gets is the one it is told of its lost answer by.
+            return [method, (...args: unknown[]) => sought.run((lost) => over(args, lost))];
         }
         return [method, () => Promise.reject(ON_THE_MAC)];
     });
@@ -490,7 +494,10 @@ function sampleLink(
     pairing: MockPairing,
     paired: boolean,
     served: readonly string[],
-): Omit<RemoteLink, "onUiChanged" | "settled" | "standing" | "onStanding" | "retry"> {
+): Omit<
+    RemoteLink,
+    "onUiChanged" | "settled" | "standing" | "onStanding" | "retry" | "whenSought"
+> {
     let holds = paired;
     const listeners = new Set<(paired: boolean) => void>();
     return {

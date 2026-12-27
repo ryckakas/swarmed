@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnswerLost, NotSent, type RemoteLink } from "./client";
+import { AnswerGone, AnswerLost, type Api, NotSent, type RemoteLink } from "./client";
 import { createMockApi } from "./mock";
 
 /** A session of the sample that is idle. */
@@ -48,26 +48,81 @@ describe("the sample's link to its Mac", () => {
         expect(again).toHaveBeenCalledOnce();
     });
 
+    /** The sample once `word` was sent in it and its turn is over. */
+    async function primed(word: string) {
+        const now = sample("?remote");
+        await now.api.sessionSend(IDLE, word);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(now.stands()).toEqual({ up: true });
+        return now;
+    }
+
+    /** What `call` came to, once it did. */
+    const cameOf = (call: Promise<unknown>) =>
+        call.then(
+            (answer) => ({ answer }),
+            (error: unknown) => ({ error }),
+        );
+
     it.each([
-        ["lose answer", 1],
-        ["lose press", 0],
+        ["lose answer", 1, { answer: null }],
+        ["lose answer gone", 1, { error: expect.any(AnswerGone) }],
+        ["lose refusal gone", 0, { error: expect.any(AnswerGone) }],
+        ["lose press", 0, { error: expect.any(NotSent) }],
     ])(
-        "loses with %s the answer to the next thing pressed, which was done or not",
-        async (word, done) => {
-            const { api, stands } = sample("?remote");
-            await api.sessionSend(IDLE, word);
-            await vi.advanceTimersByTimeAsync(5000);
-            expect(stands()).toEqual({ up: true });
-            await expect(api.sessionSend(IDLE, "Said once")).rejects.toThrow(AnswerLost);
+        "says after %s what came of the next thing pressed, once the link is back",
+        async (word, done, came) => {
+            const { api, link, stands } = await primed(word);
+            const [sought, settled] = [vi.fn(), vi.fn()];
+            const call = api.sessionSend(IDLE, "Said once");
+            link.whenSought(call, sought);
+            const over = cameOf(call);
+            void over.then(settled);
+            await vi.advanceTimersByTimeAsync(0);
             expect(stands()).toMatchObject({ up: false, kind: "silent" });
-            await vi.advanceTimersByTimeAsync(12_000);
-            const { events } = await api.sessionEvents(IDLE);
-            const said = events.filter(
-                (one) => one.type === "user_message" && one.text === "Said once",
-            );
-            expect(said).toHaveLength(done);
+            expect(sought).toHaveBeenCalledOnce();
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(settled).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(await over).toEqual(came);
+            expect(await said(api)).toHaveLength(done);
         },
     );
+
+    it.each([
+        ["lose answer unsaid", 1],
+        ["lose press unsaid", 0],
+    ])("cannot say it after %s, as an older Mac", async (word, done) => {
+        const { api, link, stands } = await primed(word);
+        const sought = vi.fn();
+        const call = api.sessionSend(IDLE, "Said once");
+        link.whenSought(call, sought);
+        const { error } = (await cameOf(call)) as { error: AnswerLost };
+        expect(error).toBeInstanceOf(AnswerLost);
+        expect(error.ask).toBeUndefined();
+        expect(sought).not.toHaveBeenCalled();
+        expect(stands()).toMatchObject({ up: false, kind: "silent" });
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(await said(api)).toHaveLength(done);
+    });
+
+    it("has what the Mac refused found out as that, and what is needed missed", async () => {
+        const refused = await primed("lose answer");
+        const gone = await primed("lose answer gone");
+        const calls = [
+            cameOf(refused.api.sessionRename(-1, "Nobody")),
+            cameOf(gone.api.sessionNew("storefront", "dark-mode", {} as never)),
+        ];
+        await vi.advanceTimersByTimeAsync(12_000);
+        const [first, second] = await Promise.all(calls);
+        expect(first).toEqual({ error: expect.any(String) });
+        expect(second).toEqual({ error: expect.any(AnswerGone) });
+    });
+
+    const said = async (api: Api) => {
+        const { events } = await api.sessionEvents(IDLE);
+        return events.filter((one) => one.type === "user_message" && one.text === "Said once");
+    };
 
     it("loses the start of a task, not the naming that comes before it", async () => {
         const { api, stands } = sample("?remote");
@@ -77,6 +132,7 @@ describe("the sample's link to its Mac", () => {
         await vi.advanceTimersByTimeAsync(5000);
         await expect(named).resolves.not.toThrow();
         expect(stands()).toEqual({ up: true });
-        await expect(api.sessionSend(IDLE, "Said once")).rejects.toThrow(AnswerLost);
+        void cameOf(api.sessionSend(IDLE, "Said once"));
+        expect(stands()).toMatchObject({ up: false });
     });
 });

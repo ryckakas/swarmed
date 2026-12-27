@@ -249,7 +249,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             );
             // The pull requests and issues it names are read first: the core lists them from that.
             await githubRead(api, home, start.github);
-            await startTask(start, true);
+            const late = await startTask(start, true);
             // It is a task now, with the prompt waiting in its session; one that could not be
             // made leaves the prompt here to try again.
             editNewTaskDraft(start.project, NO_DRAFT);
@@ -257,7 +257,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             linkIssue(start.project, null);
             linkPull(start.project, null);
             noteCreating(home, null);
-            await startVariants(start, variants, taken, how);
+            await startVariants(start, variants, taken, how, late);
             forgetTokens(prompt);
         } catch (error) {
             reportStartFailed(error);
@@ -760,11 +760,24 @@ function RepositoryPickers(props: RepositoryPickersProps) {
  * Sends the same prompt to every other agent chosen, each from the same base in a task of
  * its own, or each in a chat of its own: each set up beside the others, and shown in the
  * sidebar as it is. One that cannot be started is reported; the others carry on. An existing
- * branch can only be checked out once, so there the variants are left out.
+ * branch can only be checked out once, so there the variants are left out. None goes out `late`,
+ * after a first that was only found out to have started: that is said.
  */
-async function startVariants(start: Start, variants: Variant[], taken: string[], how: VariantsHow) {
+async function startVariants(
+    start: Start,
+    variants: Variant[],
+    taken: string[],
+    how: VariantsHow,
+    late: boolean,
+) {
     // A pull request's branch, like any existing one, is checked out once.
     const also = start.branch === null && start.pull === null ? variants : [];
+    if (late) {
+        if (also.length > 0) {
+            useStore.getState().report("Only the first was started: the others would be late.");
+        }
+        return;
+    }
     const names = variantNames(start.name, also, taken);
     const started = also.map((variant, index) => {
         const setup = variantSetup(variant, how);
