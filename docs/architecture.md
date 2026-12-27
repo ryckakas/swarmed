@@ -33,7 +33,8 @@ the menu bar's icon with its menu, from the same (`crates/app/src/tray.rs`, `gly
 The UI reaches the app through one interface, `Api` (`ui/src/api/client.ts`). `tauri.ts` calls
 the app; `mock.ts` serves sample data, so `pnpm dev` runs the whole UI in a browser with a
 scripted agent; `http.ts` calls `swarmed-serve`, for a browser paired for
-[remote access](#remote-access).
+[remote access](#remote-access), and for the same page inside
+[the phone app](#the-page-in-the-app), over a bridge to the app (`bridge.ts`).
 
 ## Sessions
 
@@ -231,7 +232,10 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   app and the command each embed it with the rest of `ui/dist`, so both say the same value for the
   same files. It is not worked out from what they serve, since Tauri rewrites `index.html` as it
   embeds it. `swarmed-serve` reads it once, as it begins to follow the settings and before it
-  listens (`Assets::fingerprint`), and `GET /api` says it as `ui`.
+  listens (`Assets::fingerprint`), and `GET /api` says it as `ui`. Beside it lies `files.txt`, with
+  the SHA-256 and the name of each file but `index.html` and these two: by that the phone app
+  fetches a UI, and a page inside the app
+  [hears of a newer one from the app](#the-page-in-the-app).
 - **Compressed when the request takes it** (`compress.rs`, which says the rest). The UI's files
   and the answers to calls go in gzip to a request whose `Accept-Encoding` takes it, unless they
   are small or of a type that is compressed already. A file of the UI is compressed once and kept.
@@ -277,6 +281,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
 | `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
+| `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told
@@ -307,12 +312,41 @@ request that is slow or refused holds up no other. There are three doors, each w
   nothing of terminals, or of the tasks' browsers and Device panes (`caller.rs`).
 - **The page has an address no network knows.** `GET /api` says no views port to a phone (`views` is
   `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
-  in `.invalid`, which nobody can register: the app is to answer them itself, with what it asked
-  over iroh (`address.rs` in `swarmed-protocol`).
+  in `.invalid`, which nobody can register: the app answers them itself, with what it asked over
+  iroh (`address.rs` in `swarmed-protocol`). So far it does so for the page's alone, and shows no
+  views.
 - **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
   command, a file and a document each take one of its places. `GET /api`, the events and asking
   after a press take none, so that a phone whose commands all still run can tell that its link is
   good (`room.rs`).
+
+### The page in the app
+
+The app has no screens of its own for sessions. It shows the host's page, the `ui/dist` that a
+browser gets too, in an Android WebView. So the phone screens come with the Swarmed on the host, and
+a newer one there brings newer screens without a new app.
+
+- **The files are kept on the phone,** in a folder for each host and version (`PageFiles`). As the
+  link comes up, the host says the fingerprint of its UI. A version that is not there yet is
+  fetched by its `files.txt`, and each file has to hash to what that says. No hash holds the root
+  page, which Tauri rewrites, nor the list itself: so both count only if the host says the same
+  fingerprint before and after them (`Fetching.kt`).
+- **A page gets the files of one version,** for as long as it is there. A new page gets the newest
+  version of which all files are on the phone. Only where there is none yet does it get the one that
+  is on its way, each file as it arrives (`HostUi`).
+- **A page hears of a newer UI from the app,** once all of that is on the phone, and not from the
+  host's `ui`: loading itself again before that would bring the same page back. When it then does
+  so, and what holds it back, is as in a browser.
+- **What the page asks of the host goes over the bridge,** as messages between the page
+  (`ui/src/api/bridge.ts`) and the app (`PageCalls`), which asks the host at the `call` door. The
+  app knows the four kinds of request in the table above, and passes on no other (`Wants.kt`). The
+  messages, the rules for them and an example of each are in
+  [`crates/protocol/recorded`](../crates/protocol/recorded/README.md#the-phone-apps-bridge).
+- **What a page pressed outlives it.** The app sees each press through to its end, though the page
+  is gone by then, and never sends one twice (`Asks.kt`).
+- **An address gets a file of the page's version or nothing** (`doorFor`). A link leads out of the
+  app after a touch alone, to a website or a new mail (`leads`). What that means for the user is in
+  [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### What both ways in share
 
