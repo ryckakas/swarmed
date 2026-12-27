@@ -8,6 +8,12 @@ import { htmlShown, ISSUE_SCHEMA, issueLeavesOut, leavesOut } from "./issueHtml"
 /** Issue text as the window draws it, through the component the Issues view uses. */
 const drawn = (text: string) => renderToStaticMarkup(createElement(UntrustedMarkdown, { text }));
 
+/** The element `tag` as someone would write it, with an address that says where it stands. */
+const written = (tag: string, place: string) => {
+    const address = `https://example.com/${place}`;
+    return `<${tag} rel="icon" href="${address}" content="${address}">`;
+};
+
 describe("ISSUE_SCHEMA", () => {
     it("narrows the default, which follows GitHub's, and keeps no style, class or id", () => {
         const all = new Set(defaultSchema.tagNames);
@@ -25,6 +31,12 @@ describe("ISSUE_SCHEMA", () => {
                 ISSUE_SCHEMA.attributes?.[tag]?.some((rule) => rule[0] === "className"),
             ),
         ).toEqual(["code"]);
+    });
+
+    it("keeps no link, meta or base element", () => {
+        for (const tag of ["link", "meta", "base"]) {
+            expect(ISSUE_SCHEMA.tagNames).not.toContain(tag);
+        }
     });
 });
 
@@ -77,6 +89,36 @@ describe("drawing issue text", () => {
         expect(html).toContain("sent");
         expect(html).toContain('<input disabled="" type="checkbox"/>');
     });
+
+    it.each(["link", "LINK", "meta", "META", "base", "BASE"])(
+        "leaves out a <%s> wherever it stands, and keeps the text around it",
+        (tag) => {
+            const html = drawn(
+                [
+                    "First words.",
+                    "",
+                    written(tag, "alone"),
+                    "",
+                    `Before ${written(tag, "inside")} after.`,
+                    "",
+                    `<details><summary>Logs</summary>${written(tag, "folded")}Folded</details>`,
+                    "",
+                    "Last words.",
+                ].join("\n"),
+            );
+            // In all that is drawn: React may move such an element to the front of it.
+            expect(html).not.toMatch(/<\/?(link|meta|base)\b/i);
+            expect(html).not.toContain("example.com");
+            for (const kept of [
+                "<p>First words.</p>",
+                "<p>Before  after.</p>",
+                "<details><summary>Logs</summary>Folded</details>",
+                "<p>Last words.</p>",
+            ]) {
+                expect(html).toContain(kept);
+            }
+        },
+    );
 
     it("keeps no address that is not on the web or for mail", () => {
         const html = drawn(
