@@ -8,11 +8,13 @@ internal sealed interface PageStands {
     /** It is there to be seen. */
     data object Seen : PageStands
 
-    /** It is not there to be seen, and does not come by itself or not soon. */
-    enum class Not : PageStands {
-        /** The phone's WebView is too old for it. */
-        OldWebView,
+    /** It is not there to be seen, since the phone's WebView cannot show it. */
+    data class Unfit(
+        val why: Misfit,
+    ) : PageStands
 
+    /** It is not there to be seen for another reason, and does not come by itself or not soon. */
+    enum class Not : PageStands {
         /** What has to hold before any page is loaded does not: see [Web.shutOff]. */
         NotShutOff,
 

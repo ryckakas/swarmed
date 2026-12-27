@@ -7,13 +7,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Android's WebView as a test has it: it loads nothing by itself and draws when the test says so. */
 class ScriptedWeb : Web {
-    var fits = true
+    var misfit: Misfit? = null
     var shutsOff = true
 
     /** Every WebView there was, in order. */
     val opened = mutableListOf<ScriptedView>()
 
-    override fun fits(): Boolean = fits
+    override fun misfit(): Misfit? = misfit
 
     override suspend fun shutOff(): Boolean = shutsOff
 

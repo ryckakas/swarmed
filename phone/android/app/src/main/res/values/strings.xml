@@ -156,8 +156,15 @@
     <string name="page_kept_shut">The host\'s screens stay closed</string>
     <string name="page_kept_shut_body">The app could not set on this phone what keeps them apart from the internet. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>
     <string name="webview_old">This phone\'s WebView is too old</string>
-    <!-- %1$d is the first number of its version. -->
-    <string name="webview_old_body">The app shows the host\'s screens with it, and needs version %1$d or newer. Update Android System WebView in the Play Store, or Chrome if WebView is not there. Then try again.</string>
+    <!-- Where there is no WebView, or nobody can say that it is too old. -->
+    <string name="webview_unfit">This phone cannot show the host\'s screens</string>
+    <!-- %1$d is the first number of a version, also in the ones below. %2$s is one of those: what
+         this phone has. -->
+    <string name="webview_body">The app shows the host\'s screens with WebView, and needs version %1$d or newer. %2$s Update Android System WebView in the Play Store, or Chrome if that is what shows web pages on this phone. Then try again.</string>
+    <string name="webview_has">This phone has version %1$d.</string>
+    <string name="webview_none">This phone has none, or it is turned off.</string>
+    <string name="webview_unreadable">The app cannot read which version this phone has.</string>
+    <string name="webview_lacks">This phone has version %1$d, but without something that the app needs.</string>
     <!-- For a moment over the screens, when a link was pressed. -->
     <string name="link_not_opened">This link cannot be opened.</string>
 

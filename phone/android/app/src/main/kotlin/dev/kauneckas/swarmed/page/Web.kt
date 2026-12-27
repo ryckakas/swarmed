@@ -16,8 +16,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /** What the app needs of Android's WebView, all of it on Android's main thread. */
 interface Web {
-    /** Whether it is new enough to show a host's page: see [webViewFits]. */
-    fun fits(): Boolean
+    /** Why it cannot show a host's page, or null if it can: see [misfitOf]. */
+    fun misfit(): Misfit?
 
     /**
      * Has every WebView of the app ask the network by way of a proxy that is not there, for as long
@@ -62,11 +62,12 @@ class AndroidWeb(
 ) : Web {
     private var isShutOff = false
 
-    override fun fits(): Boolean =
-        webViewFits(
-            version = WebViewCompat.getCurrentWebViewPackage(app)?.versionName,
+    override fun misfit(): Misfit? =
+        misfitOf(
+            // One that is there without a name for its version is not none.
+            version = WebViewCompat.getCurrentWebViewPackage(app)?.run { versionName.orEmpty() },
             lowest = app.resources.getInteger(R.integer.lowest_webview),
-            hasListener = hasAllOf(NEEDED),
+            hasAll = hasAllOf(NEEDED),
         )
 
     /** Android says by a failure that there is no WebView, or that it is just being updated. */

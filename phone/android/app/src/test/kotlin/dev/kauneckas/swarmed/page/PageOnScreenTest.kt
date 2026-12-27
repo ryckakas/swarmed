@@ -51,9 +51,9 @@ class PageOnScreenTest : StartsUi() {
 
     @Test
     fun `nothing is opened in a WebView that is too old, until the user says that it is newer`() =
-        showing(before = { fits = false }) {
-            assertStops(it, PageStands.Not.OldWebView)
-            it.web.fits = true
+        showing(before = { misfit = Misfit.Old(99) }) {
+            assertStops(it, PageStands.Unfit(Misfit.Old(99)))
+            it.web.misfit = null
             tries(it)
             assertEquals(1, it.web.opened.size)
         }

@@ -81,12 +81,14 @@ internal class PageOnScreen(
         again.receive()
     }
 
-    private suspend fun whyNot(): PageStands.Not? =
-        when {
-            !web.fits() -> PageStands.Not.OldWebView
+    private suspend fun whyNot(): PageStands? {
+        val misfit = web.misfit()
+        return when {
+            misfit != null -> PageStands.Unfit(misfit)
             !web.shutOff() -> PageStands.Not.NotShutOff
             else -> null
         }
+    }
 
     /** Returns when the WebView is of no use any more: why there is to be no other, or null. */
     private suspend fun show(screen: Context): PageStands.Not? {

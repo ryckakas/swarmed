@@ -1,50 +1,55 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.R
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Which versions of WebView a host's page is shown in. */
+/** Which versions of WebView a host's page is shown in, and what is wrong with the others. */
 @RunWith(RobolectricTestRunner::class)
 // Without the app's own start, which logs from another thread that Rust is not there.
 @Config(application = android.app.Application::class)
-class OldWebViewTest {
+class MisfitTest {
     private val lowest =
         RuntimeEnvironment.getApplication().resources.getInteger(R.integer.lowest_webview)
 
-    private fun fits(
+    private fun misfit(
         version: String?,
-        hasListener: Boolean = true,
-    ): Boolean = webViewFits(version, lowest, hasListener)
+        hasAll: Boolean = true,
+    ): Misfit? = misfitOf(version, lowest, hasAll)
 
     @Test
     fun `the lowest one fits, and every newer one`() {
         val versions =
             listOf("$lowest.0.0.0", "$lowest.0.7827.0", "$lowest.0.7827.0.1", "1000.0.7827.0")
-        for (version in versions) assertTrue(version, fits(version))
+        for (version in versions) assertNull(version, misfit(version))
     }
 
     @Test
-    fun `an older one does not fit`() {
-        for (version in listOf("${lowest - 1}.9.9999.999", "99.0.4844.88", "0.0.0.0")) {
-            assertFalse(version, fits(version))
+    fun `an older one is said to be, with its number, whatever else it lacks`() {
+        for (number in listOf(lowest - 1, 99, 0)) {
+            for (hasAll in listOf(true, false)) {
+                assertEquals(Misfit.Old(number), misfit("$number.9.9999.999", hasAll))
+            }
         }
     }
 
     @Test
     fun `without all that the app needs of it no version fits`() =
-        assertFalse(fits("1000.0.7827.0", hasListener = false))
+        assertEquals(Misfit.Lacks(1000), misfit("1000.0.7827.0", hasAll = false))
 
     @Test
-    fun `one that cannot be read does not fit`() {
+    fun `a phone without a WebView has none`() =
+        assertEquals(Misfit.None, misfit(null, hasAll = false))
+
+    @Test
+    fun `one that cannot be read is not taken for any`() {
         val versions =
             listOf(
-                null,
                 "",
                 " ",
                 "1000",
@@ -65,6 +70,8 @@ class OldWebViewTest {
                 "9999999999.0.7827.0",
                 "9".repeat(100_000),
             )
-        for (version in versions) assertFalse(version?.take(30), fits(version))
+        for (version in versions) {
+            assertEquals(version.take(30), Misfit.Unreadable, misfit(version))
+        }
     }
 }

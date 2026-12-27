@@ -92,7 +92,7 @@ internal class PageView(
         web.destroy()
     }
 
-    /** Without this a page would never be seen, and [AndroidWeb.fits] is false for such a WebView. */
+    /** Without this a page would never be seen, and [AndroidWeb.misfit] names such a WebView. */
     private fun listens() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(web, OBJECT, setOf(PAGE_ADDRESS), ::hears)
@@ -145,7 +145,7 @@ internal class PageView(
 /**
  * Puts the WebView into the profile of [host], which has a web storage of its own, so that no host's
  * page finds what another's has kept. This has to come before anything else is done with the WebView.
- * [AndroidWeb.fits] is false for a WebView without profiles.
+ * [AndroidWeb.misfit] names a WebView without profiles.
  *
  * - **A profile begins with WebView's own settings,** whatever the default one has, so [refuse] is
  *   for each.

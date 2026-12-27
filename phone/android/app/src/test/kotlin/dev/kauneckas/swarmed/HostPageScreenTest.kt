@@ -12,6 +12,7 @@ import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.MadeUpUi
+import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.ScriptedLink
 import dev.kauneckas.swarmed.page.ScriptedView
 import dev.kauneckas.swarmed.page.ScriptedView.Companion.layers
@@ -114,12 +115,26 @@ class HostPageScreenTest {
 
     @Test
     fun `why a page does not come is said where the host is, and tried again from there`() {
-        web.fits = false
+        val lowest = compose.activity.resources.getInteger(R.integer.lowest_webview)
+        val said =
+            mapOf(
+                Misfit.Old(99) to "This phone has version 99.",
+                Misfit.None to "This phone has none, or it is turned off.",
+                Misfit.Unreadable to "The app cannot read which version this phone has.",
+                Misfit.Lacks(999) to "This phone has version 999, but without something that",
+            )
+        web.misfit = Misfit.Old(99)
         now(ui.up)
         compose.onNodeWithText("This phone's WebView is too old").assertExists()
-        val lowest = compose.activity.resources.getInteger(R.integer.lowest_webview)
-        compose.onNodeWithText("needs version $lowest or newer", substring = true).assertExists()
-        web.fits = true
+        for ((misfit, has) in said) {
+            web.misfit = misfit
+            compose.press("Try again")
+            val words = "needs version $lowest or newer. $has"
+            compose.onNodeWithText(words, substring = true).assertExists()
+        }
+        compose.onNodeWithText("This phone cannot show the host's screens").assertExists()
+        assertEquals(0, web.opened.size)
+        web.misfit = null
         compose.press("Try again")
         assertEquals(1, web.opened.size)
         assertEquals("the link needs no try", emptyList<String>(), compose.app.hosts.log)
