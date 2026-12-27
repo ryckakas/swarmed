@@ -4,7 +4,9 @@ import type { AgentEvent, QueuedMessage } from "./api/types";
 import {
     draftWithout,
     knownOf,
+    messageFoundOut,
     messageLost,
+    messageSought,
     type Sending,
     sendingOf,
     useLostMessages,
@@ -84,7 +86,7 @@ describe("a message whose answer was lost", () => {
     function lose(text: string, own: Partial<Sending> = {}, contexts: AppContext[] = []) {
         const message = withAppContexts(text, contexts);
         const sending = { ...sendingOf(ID, message, [], true), ...own };
-        messageLost(api, ID, sending, draft(text), contexts);
+        messageLost(api, ID, { sending, back: draft(text), contexts });
     }
     const looked = () => vi.advanceTimersByTimeAsync(0);
 
@@ -102,7 +104,8 @@ describe("a message whose answer was lost", () => {
         const sending = sendingOf(ID, "Fix the test.", ["/a.md"], true);
         queue = [{ id: 7, text: withFiles("Fix the test.", ["/a.md"]) }];
         useStore.getState().editDraft(ID, { text: "And this." });
-        messageLost(api, ID, sending, draft("Fix the test.", ["/a.md"]), []);
+        const back = draft("Fix the test.", ["/a.md"]);
+        messageLost(api, ID, { sending, back, contexts: [] });
         expect(box()?.text).toBe("Fix the test.\n\nAnd this.");
         await looked();
         expect(box()).toEqual(draft("And this."));
@@ -179,6 +182,28 @@ describe("a message whose answer was lost", () => {
         await looked();
         expect(box()).toBeUndefined();
         expect(useStore.getState().appContexts[ID]).toBeUndefined();
+    });
+
+    it("is said to be sought, whatever is read of it, until the Mac said what came of it", async () => {
+        const back = draft("Fix the test.");
+        const sending = sendingOf(ID, "Fix the test.", [], true);
+        messageSought(ID, { sending, back, contexts: [] });
+        expect(known()).toBe("sought");
+        // Read anew with the link, before the message is run.
+        useStore.setState({ events: { [ID]: [...events] }, queues: { [ID]: [...queue] } });
+        expect(known()).toBe("sought");
+        later(sent("Fix the test."));
+        expect(known()).toBe("sought");
+        expect(messageFoundOut(api, ID, back, "there")).toBe(true);
+        expect(box()).toBeUndefined();
+        expect(messageFoundOut(api, ID, back, "there")).toBe(false);
+    });
+
+    it("is what the box speaks of first while another came back too", () => {
+        expect(knownOf([{ known: "there" }, { known: "sought" }, { known: "asked" }])).toBe(
+            "sought",
+        );
+        expect(knownOf([{ known: "missing" }, { known: "not_done" }])).toBe("not_done");
     });
 
     it("is one of two, each looked up for itself", async () => {

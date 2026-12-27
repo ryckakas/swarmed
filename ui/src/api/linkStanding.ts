@@ -23,6 +23,9 @@ import { LINK_UP } from "./client";
 // - Whether this device is offline (`cause`) only names why a link is down. It never takes one
 //   down: a Mac without a network still reaches itself.
 // - Times are the clock's own, which goes on while a phone sleeps; a page's own count may not.
+//   `foundOut` is the one exception, and for that very reason: what is pressed right before a phone
+//   is locked is lost the most often. By the clock its time would be over before the link is back,
+//   and nobody would ask. So the page counts it (`afterRunning` in `presses.ts`).
 
 /** How long the link waits for what, in milliseconds. Tests hand in their own. */
 export interface LinkLimits {
@@ -38,6 +41,10 @@ export interface LinkLimits {
     recent: number;
     /** A try at least this old is taken for one that hangs, not for the one just asked for. */
     hangs: number;
+    /** Finding out what came of a press, from when its answer was lost, as the page counts. */
+    foundOut: number;
+    /** From one question about a press that was not answered to the next. */
+    askAgain: number;
 }
 
 export const LIMITS: LinkLimits = {
@@ -47,6 +54,8 @@ export const LIMITS: LinkLimits = {
     ping: 20_000,
     recent: 20_000,
     hangs: 2000,
+    foundOut: 60_000,
+    askAgain: 1000,
 };
 
 /**

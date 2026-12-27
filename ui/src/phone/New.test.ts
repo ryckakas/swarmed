@@ -151,6 +151,15 @@ describe("the New tab", () => {
         const missing = drawn(HOME, "Fix it", { known: "missing", words: sent });
         expect(note(missing)).toContain("may still come");
         expect(start(missing)).toEqual({ said: "Start it again", off: false });
+        const sought = drawn(HOME, "Fix it", { known: "sought", words: sent });
+        expect(note(sought)).toBe("Finding out whether the Mac started this…");
+        expect(start(sought).off).toBe(true);
+        const gone = drawn(HOME, "Fix it", { known: "gone", words: sent });
+        expect(note(gone)).toContain("no longer knows what came of it");
+        expect(start(gone)).toEqual({ said: words.startTask, off: true });
+        const undone = drawn(HOME, "Fix it", { known: "not_done", words: sent });
+        expect(note(undone)).toBe("The Mac did not get this, so nothing was started.");
+        expect(start(undone)).toEqual({ said: "Start it again", off: false });
         const other = drawn(HOME, "Something else", { known: "missing", words: sent });
         expect(start(other)).toEqual({ said: words.startTask, off: false });
     });

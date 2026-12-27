@@ -87,9 +87,10 @@ all there is, at any width.
 - **New says all that is chosen while its settings are closed** (`phone/newSettings.ts`), with what
   a role brings where something is left open. A new setting is one more `Setting` there, so that
   the line and the sheet both have it.
-- **A start whose link was lost since the press is not sent**, up again or not, and one whose answer
-  was lost is looked for in the tree (`lostStarts.ts`): it is started again only by hand, as it may
-  still come.
+- **A start whose link was lost since the press is not sent**, up again or not. One whose answer was
+  lost is `lostStarts.ts`'s from that moment on: the Mac is asked what came of it until it says, or
+  the words leave the box, and only where it cannot say is the tree looked at. It is started again
+  only by hand, and only where it did not come.
 - **What a search found stays until the names for newer words are there** (`searchedAfter` in
   `searching.ts`), then all of it changes in one step. What was said joins under the names, never
   over them, and every row has one height. A search that failed or waits for the link says so, and
@@ -125,11 +126,42 @@ all there is, at any width.
 - **Nothing is sent late, and what was not answered is neither done nor undone.** While the link is
   lost a call that changes something rejects with `NotSent`; one whose answer was lost with it
   rejects with `AnswerLost` (`api/client.ts`). A command counts as a change unless `HARMLESS`
-  (`api/linkStanding.ts`) names it. Both are reported for what someone pressed, and what is sent
+  (`api/linkStanding.ts`) names it. One that someone pressed has a name of its own, and before it
+  settles the Mac is asked for about a minute what came of it (`api/presses.ts`): it may be done
+  after all, or be known not to be. A new command is a press unless `UNNAMED` there says why not.
+- **A press is never sent again, and what follows it never goes out late.** A call that was found
+  done answers up to a minute after it was pressed. So whatever makes a second change after a first
+  hands the first to `orLost` or `andLate` (`foundLate.ts`), the very promise `api` returned, and
+  does not go on where its answer was lost.
+- **Got is not done.** `AnswerGone` says that the Mac got a press and no longer knows whether it did
+  or refused it. So nothing says after it that it was done, and no typed word goes: what is there is
+  read again and tells, the conversation and the queue for a message, the tree for a start, the
+  request itself for its answer. What is not there can be pressed again, by hand. A command goes
+  into `ANSWER_UNUSED` (`api/presses.ts`), which spares its callers all that, only if it takes no
+  message or title along, nothing is said after it, nothing but reading follows it, and the screens
+  show by themselves how it stands. A closed session opened again is in it, as the tree and the
+  conversation are read next. A stop of the task's browser is not, as that is started again after one.
+- **A message whose answer was lost is in its box again at once** (`lostMessages.ts`), which says
+  that it is being found out, and Send waits for that. The conversation and the queue are searched
+  for it only where the Mac cannot say, or got it and knows no more: before that they would call one
+  missing that is on its way.
+- **Whoever pressed is told of `NotSent`, `AnswerLost` and `AnswerGone`**, while what is sent
   without a press goes through `reportUnasked` (`store.ts`). So a request is answered through
   `useAnswer` (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a
   call of their own: they say that it is not known, and find out (`lostMessages.ts`). What tries
   again by itself waits for the link (`tries.ts`), not for a timer alone.
+- **A request takes one press, wherever it is drawn**, until the Mac said what came of that. A
+  browser elsewhere notes the button pressed in the store (`answersGoing`), never what was typed,
+  so that a card, the conversation and the keys all know. A new way to draw a request answers
+  through `useAnswer` and says how it stands with `PressSaid`. What came of a lost answer is said by
+  the request itself (`Request.tsx`), and over the screens only where the request is out of sight by
+  then: a banner would push the buttons down just as they can be pressed again.
+- **On the phone screens no button moves another**, neither as it is pressed nor as its words change
+  later: a finger may be on its way to that one. A pressed button is never narrower than it was, and
+  has the room of all it may come to say from the press on (`PressSaid`). So that is one short word,
+  which makes it no wider than the one for sending does, and a sentence goes where room is kept
+  already. Where the word for sending is longer than the label ("Keep", "Accept"), the button after
+  it stands at the far end. Measure it at 360 px too, and with large text (the layout Senior).
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,

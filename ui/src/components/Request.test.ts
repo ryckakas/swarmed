@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { LINK_UP, type LinkStanding } from "../api/client";
-import { useLostMessages } from "../lostMessages";
+import { type Known, useLostMessages } from "../lostMessages";
 import type { RequestItem } from "../pending";
 import { typeOwn, unanswered } from "../questions";
 import { useStore } from "../store";
@@ -54,7 +54,7 @@ const ITEM = {
 const lost = useLostMessages.getInitialState();
 
 /** What has a docked request take no press for a moment, while the box says `known` of a message. */
-function startsAnewOn(known: "asked" | "unsure" | "there" | "missing" | null) {
+function startsAnewOn(known: Known | null) {
     Object.assign(lost, { [SESSION]: known === null ? undefined : [{ known }] });
     again.length = 0;
     const request = createElement(Request, { item: ITEM, sessionId: SESSION });
@@ -74,7 +74,7 @@ describe("the first moment of a docked request", () => {
         expect(startsAnewOn("asked")).toEqual(asked);
         // The note comes, goes, or gives way to another: each time the box under it is as high as
         // it was no longer.
-        for (const next of [null, "missing", "there", "unsure"] as const) {
+        for (const next of [null, "sought", "not_done", "missing", "there", "unsure"] as const) {
             expect(startsAnewOn(next)).not.toEqual(asked);
         }
     });

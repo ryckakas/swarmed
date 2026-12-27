@@ -125,7 +125,13 @@
     color: var(--text);
 }
 
-.phone-new-note:is([data-says="away"], [data-says="asked"], [data-says="missing"]) {
+.phone-new-note:is(
+    [data-says="away"],
+    [data-says="asked"],
+    [data-says="gone"],
+    [data-says="not_done"],
+    [data-says="missing"]
+) {
     color: var(--pollen);
 }
 

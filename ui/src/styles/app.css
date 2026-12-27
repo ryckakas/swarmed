@@ -7980,6 +7980,29 @@ button.diff-author:focus-visible {
     gap: var(--space-2);
 }
 
+/* What a button said before it was pressed, says now and may come to say, one over the other
+   (`PressSaid.tsx`). */
+.press-said {
+    display: inline-grid;
+    justify-items: center;
+}
+
+.press-said > * {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Where they are a little longer than the label, the button's own padding gives way before it grows. */
+.press-said > :not(:first-child) {
+    margin-inline: calc(-1 * var(--space-1));
+}
+
+.press-said > [data-on="false"] {
+    visibility: hidden;
+}
+
 .permission-key {
     padding: 0 var(--space-1);
     border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
@@ -16818,6 +16841,11 @@ kbd {
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
+}
+
+/* Always's arrow, once it is pressed: the words have its room too (`PressSaid.tsx`). */
+.press-said + .button-icon {
+    display: none;
 }
 
 /* A shape drawn solid, as Stop's square. */

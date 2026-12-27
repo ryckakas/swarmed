@@ -249,7 +249,11 @@ So a call can name the press it is, by a key the device makes up and by the run 
 `POST /api/press` asks after it. Once a device was told "not done", the key is void: the press
 starts nothing if it arrives after all. What is remembered, for how long and why, is in `presses.rs`
 of `swarmed-serve`. The words for it are in `swarmed-protocol` (`press.rs`), the same over HTTP and
-over iroh. A call that names no press runs each time it comes, and `http.ts` names none yet.
+over iroh. A call that names no press runs each time it comes.
+
+Swarmed's own page names each call that is one (`isPress` in `ui/src/api/presses.ts`), and asks
+after it for a minute once its answer was lost. It never sends one again: what nobody could find
+out stays unknown, and is said to be.
 
 ## The phone app
 

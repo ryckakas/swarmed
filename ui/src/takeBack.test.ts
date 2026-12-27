@@ -5,6 +5,7 @@ import { withAppContexts } from "./mcpApps";
 import { joined, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
 import { NO_LONGER_WAITS, RENEW_MS, STILL_WAITS, takeBack, useLeaving } from "./takeBack";
+import { losing } from "./testLost";
 import { withFiles } from "./transcript";
 
 const draft = (text: string, files: string[] = []) => ({ ...NO_DRAFT, text, files });
@@ -247,6 +248,34 @@ describe("a message taken back that the queue has still", () => {
         expect(said()).toBe(STILL_WAITS);
         await vi.advanceTimersByTimeAsync(RENEW_MS);
         expect(said()).toBe(NO_LONGER_WAITS);
+    });
+
+    it("is held anew as soon as an answer is lost, and nothing goes on once that is found", async () => {
+        const mac = new MacQueue("One.", "Two.", "Three.");
+        const { remote, call } = losing();
+        mac.removes = false;
+        for (const message of mac.waiting.slice(0, 2)) {
+            await takeBack({ ...mac.api, remote }, 3, message);
+        }
+        const going = call<QueuedMessage[]>();
+        mac.api.sessionQueueEdit.mockReset().mockReturnValueOnce(going.answer);
+        await vi.advanceTimersByTimeAsync(RENEW_MS);
+        // The second of them is asked to go first, and its answer is lost.
+        expect(mac.api.sessionQueueEdit.mock.calls.map(([, id]) => id)).toEqual([2]);
+        mac.api.sessionQueueHold.mockClear();
+        mac.api.sessionQueueEdit.mockImplementation(async (_, id) => {
+            mac.waiting = mac.waiting.filter((message) => message.id !== id);
+            return mac.waiting;
+        });
+        going.lose();
+        going.give([]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mac.api.sessionQueueEdit).toHaveBeenCalledOnce();
+        expect(leaving()).toEqual([1, 2]);
+        await vi.advanceTimersByTimeAsync(RENEW_MS);
+        expect(mac.api.sessionQueueHold).toHaveBeenCalledExactlyOnceWith(3, 1);
+        expect(mac.waiting.map(({ id }) => id)).toEqual([3]);
+        expect(leaving()).toEqual([]);
     });
 
     it.each([

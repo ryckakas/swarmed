@@ -5383,6 +5383,9 @@ fn the_ui_can_say_where_swarmed_is_reached_and_pair_list_and_revoke_a_device() {
 }
 
 /// What `window` hears of the pairings of a phone app, each as the JSON the window is sent.
+///
+/// Called before anything is started, as whatever listens in these tests: Tauri puts a listener
+/// aside that comes while it emits something, and takes it up only once another heard an event.
 fn phone_pairing_heard(window: &WebviewWindow<MockRuntime>) -> std::sync::mpsc::Receiver<Value> {
     let (sender, heard) = std::sync::mpsc::channel();
     window.listen("phone-pairing", move |event| {
@@ -5521,6 +5524,7 @@ fn a_pairing_is_told_answered_and_ended_in_the_window_that_started_it_alone() {
 fn a_window_that_goes_or_is_put_away_voids_the_code_it_shows() {
     let app = app();
     let other = session_window(&app);
+    let heard = phone_pairing_heard(&app.window);
     let started = phone_pairing_started(&other, app.origin.clone());
     // Putting the main window away ends nothing of another's.
     crate::put_away(app.window.app_handle());
@@ -5532,7 +5536,6 @@ fn a_window_that_goes_or_is_put_away_voids_the_code_it_shows() {
         phone_pairing_is_void(&app, &started["id"])
     });
 
-    let heard = phone_pairing_heard(&app.window);
     let started = app.ok("phone_pairing_start", json!({}));
     phone_pairing_at(&heard, &started["id"], "no_way_in");
     crate::put_away(app.window.app_handle());
@@ -5548,8 +5551,8 @@ fn a_window_that_goes_or_is_put_away_voids_the_code_it_shows() {
 fn neither_a_window_that_goes_nor_one_put_away_waits_for_a_start_under_way() {
     let app = app();
     let other = session_window(&app);
-    phone_pairing_started(&app.window, app.origin.clone());
     let (begun, goes_on) = phone_pairing_end_held_up(&app.window);
+    phone_pairing_started(&app.window, app.origin.clone());
     let (window, origin) = (other.clone(), app.origin.clone());
     let start = std::thread::spawn(move || phone_pairing_started(&window, origin));
     begun.recv_timeout(WAIT_LIMIT).expect("is under way");

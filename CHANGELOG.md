@@ -82,6 +82,12 @@ notice adds its line under Unreleased.
   something or send a message, Swarmed says that it does not know whether the Mac got it, and looks
   it up as soon as it can: nothing is lost, and nothing is sent twice by itself. See
   [On a phone](docs/configuration.md#on-a-phone).
+- **Swarmed finds out whether the Mac got what you pressed.** If the link drops just after you allow
+  something, answer a question, send a message or start a task from a paired phone or browser, it
+  asks the Mac what came of that as soon as the Mac can be reached. The button says "Checking…" and
+  takes no second press meanwhile. Then it is done, or you are told that the Mac did not get it, and
+  can press again. Where the Mac no longer knows, Swarmed looks whether it is there, and what you
+  wrote stays until it is. See [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's
@@ -145,6 +151,10 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
+  gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
+  conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari
+  before 26.2 and Firefox before 147 it can still take more than one press.
 - **A view in a conversation stays as you left it when the connection comes back.** On the phone
   screens, an agent's view or an app loaded again once the link to the Mac was back, and what you had
   typed in it was gone. It no longer does, and the place you read at stays too.
@@ -180,6 +190,8 @@ notice adds its line under Unreleased.
   dialog goes, and the list shows whether the session was closed.
 - **A snooze that fails after you closed its dialog is no longer lost in silence.** The window says
   what went wrong, as it does for everything else.
+- **A task's browser you stop from a paired browser stays stopped if the link drops just then.** It
+  was started again as soon as the Mac could be reached.
 
 ## [0.4.40] - 2026-12-25
 

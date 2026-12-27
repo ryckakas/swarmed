@@ -6,6 +6,7 @@ import {
     moveFocusedRow,
     newSession,
     pinFocusedRow,
+    type RequestAnswer,
     rowInHandNow,
     snoozeFocusedRow,
 } from "./actions";
@@ -130,9 +131,8 @@ function answer(pending: Pending | null, allow: boolean) {
     }
     const { id, requestId, refusal } = pending;
     const { report } = useStore.getState();
-    answerRequest(id, requestId, allow ? { kind: "allow" } : { kind: "deny", refusal }).catch(
-        report,
-    );
+    const as: RequestAnswer = allow ? { kind: "allow" } : { kind: "deny", refusal };
+    answerRequest(id, requestId, as, as.kind).catch(report);
 }
 
 /**

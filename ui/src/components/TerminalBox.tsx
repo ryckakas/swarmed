@@ -12,6 +12,7 @@ import type { TerminalConfig, TerminalOpened, TerminalOutput } from "../api/type
 import { helperOpened } from "../interactive";
 import { useStore } from "../store";
 import { schemeOf, terminalExtras, terminalOptions, terminalTheme } from "../terminalLook";
+import { openedInTime, typedOnceOpen } from "../terminalOpening";
 import { endedEarly, heard, redrawn } from "../terminalOutput";
 
 /**
@@ -130,7 +131,7 @@ function drawOnGpu(terminal: Terminal) {
  * taken from the store, not read from this render: an effect may run more than once for one
  * render, and each run would type it again.
  */
-function useTypedCommand(sessionId: number, opened: RefObject<Promise<unknown>>, shell: boolean) {
+function useTypedCommand(sessionId: number, opened: RefObject<Promise<boolean>>, shell: boolean) {
     const waiting = useStore((state) => state.terminalCommand);
     useEffect(() => {
         // An action's command is the shell's to run, never a Claude Code's that is shown.
@@ -142,7 +143,7 @@ function useTypedCommand(sessionId: number, opened: RefObject<Promise<unknown>>,
         if (text === null) {
             return;
         }
-        void opened.current.then(() => api.terminalWrite(sessionId, `${text}\n`)).catch(report);
+        void typedOnceOpen(api, sessionId, text, opened.current).catch(report);
     }, [waiting, sessionId, opened, shell]);
 }
 
@@ -213,14 +214,14 @@ function isFind(event: KeyboardEvent): boolean {
  * is told the terminal's size, as it changes and again whenever the terminal takes the keyboard:
  * a window on another device may have sized the one terminal both show since, and what runs
  * there draws at that size until told this one's. Returns what unties them and takes the
- * terminal down.
+ * terminal down. `opened` tells whether something may still be typed by itself once it is open.
  */
 function tied(
     terminal: Terminal,
     fit: FitAddon,
     element: HTMLElement,
     line: Line,
-    opened: RefObject<Promise<unknown>>,
+    opened: RefObject<Promise<boolean>>,
 ): () => void {
     const { report } = useStore.getState();
     let closed = false;
@@ -248,23 +249,24 @@ function tied(
     });
     // Asked for only once this is listening: what is printed in between would be in neither
     // the replay nor anything heard.
-    opened.current = listening
-        .then(() => line.open(terminal.cols, terminal.rows))
-        .then((opened) => {
-            terminal.write(redrawn(opened, early));
-            shown = opened;
+    opened.current = openedInTime(api, listening, {
+        open: () => line.open(terminal.cols, terminal.rows),
+        opened: (as) => {
+            terminal.write(redrawn(as, early));
+            shown = as;
             // In the focused pane only: one shown beside it by itself never takes the keyboard.
             if (useStore.getState().selectedSessionId === line.sessionId) {
                 terminal.focus();
             }
-            if (endedEarly(opened, early)) {
+            if (endedEarly(as, early)) {
                 line.gone();
             }
-        })
-        .catch((error: unknown) => {
+        },
+        failed: (error) => {
             report(error);
             line.gone();
-        });
+        },
+    });
 
     const typing = terminal.onData((data) => {
         line.write(data).catch(report);
@@ -357,7 +359,7 @@ export function TerminalBox({
     const config = useStore((state) => state.terminalConfig);
     const scheme = schemeOf(settings?.theme, useSystemDark());
     // Settles once the shell is there to be typed into.
-    const opened = useRef<Promise<unknown>>(Promise.resolve());
+    const opened = useRef<Promise<boolean>>(Promise.resolve(true));
     const [found, setFound] = useState<{
         search: SearchAddon;
         focus(): void;

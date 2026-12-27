@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
-import { AnswerLost, type Api } from "./api/client";
+import { AnswerGone, AnswerLost, type Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
@@ -1747,8 +1747,11 @@ describe("a title being typed", () => {
         expect(store().titleDrafts).toEqual({});
     });
 
-    describe("whose save lost its answer", () => {
-        const lost = renaming(() => Promise.reject(new AnswerLost()));
+    describe.each([
+        ["whose save lost its answer", new AnswerLost()],
+        ["whose save the Mac got, and may have refused", new AnswerGone()],
+    ])("%s", (_, error) => {
+        const lost = renaming(() => Promise.reject(error));
         /** The Mac's tree, with session 3 called `title`. */
         const called = (title: string): Api => ({
             ...createMockApi(),

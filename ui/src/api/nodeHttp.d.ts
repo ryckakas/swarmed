@@ -3,6 +3,7 @@
 declare module "node:http" {
     export interface Asked {
         url?: string;
+        headers: Record<string, string | undefined>;
         on(event: "close", listener: () => void): this;
         resume(): this;
         destroy(): this;

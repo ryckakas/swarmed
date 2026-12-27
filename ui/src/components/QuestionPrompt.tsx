@@ -34,6 +34,7 @@ import { ArchitectLine } from "./ArchitectLine";
 import { KeyLine } from "./KeyLine";
 import { NeedsHost, useHostOff } from "./NeedsHost";
 import { Pill } from "./Pill";
+import { PressSaid } from "./PressSaid";
 import { useTouch } from "./touch";
 import { useAnswer } from "./useAnswer";
 
@@ -61,8 +62,8 @@ function useAnswering({ sessionId, requestId, questions, command }: Props) {
     const held = useStore((state) => state.halfAnswers[sessionId]?.[requestId]);
     const asking = held ?? unanswered(questions);
     const setAsking = (next: Asking) => holdAnswer(sessionId, requestId, next);
-    const { sent, answer } = useAnswer<true>(sessionId, requestId);
-    const settle = (as: RequestAnswer) => answer(true, as);
+    const { sent, sought, answer } = useAnswer<"send">(sessionId, requestId);
+    const settle = (as: RequestAnswer) => answer("send", as);
     const skip = () =>
         settle(
             command === undefined
@@ -86,7 +87,7 @@ function useAnswering({ sessionId, requestId, questions, command }: Props) {
             send(next);
         }
     };
-    return { asking, setAsking, sent: sent !== null, send, take, skip };
+    return { asking, setAsking, sent: sent !== null, sought, send, take, skip };
 }
 
 type Answering = ReturnType<typeof useAnswering>;
@@ -382,8 +383,9 @@ function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
 
 /** Sending, skipping, and which keys do what. The send button shows Enter only when it sends. */
 function Foot({ questions, answering, typing }: Part & { typing: boolean }) {
-    const { asking, sent, send, skip, take } = answering;
+    const { asking, sent, sought, send, skip, take } = answering;
     const several = questions.length > 1;
+    const sends = several ? "Send answers" : "Send answer";
     const keyed = !sent && enterSends(questions, asking, typing);
     return (
         <div className="question-foot">
@@ -393,7 +395,7 @@ function Foot({ questions, answering, typing }: Part & { typing: boolean }) {
                 onClick={() => send(asking)}
                 disabled={sent || !allAnswered(questions, asking)}
             >
-                {sent ? "Sending…" : several ? "Send answers" : "Send answer"}
+                <PressSaid label={sends} going="Sending…" pressed={sent} sought={sought} />
                 {keyed && <kbd className="question-key">{keyCaps("enter")}</kbd>}
             </button>
             {several && (
