@@ -174,3 +174,35 @@ async fn nothing_publishes_where_the_host_is() {
     let with_one = opened(with_one).await;
     assert!(!with_one.address_lookup().expect("is open").is_empty());
 }
+
+/// It is there to be taken by a relay, and for nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_endpoint_that_proves_other_relays_sends_nothing_over_udp_and_has_a_key_of_its_own() {
+    let (relay, of_own) = (StandIn::new().await, StandIn::new().await);
+    let [own, proves] = ours(&ways(&of_own.map), &ways(&relay.map)).await;
+    assert_ne!(own.id(), proves.id());
+    assert!(proves.bound_sockets().is_empty(), "it has a port");
+    until("the host's own to look for its address", || {
+        (of_own.seen().1 > 0).then_some(())
+    })
+    .await;
+    until("the other to come to the relay", || {
+        (relay.seen().0 > 0).then_some(())
+    })
+    .await;
+    tokio::time::sleep(A_WHILE).await;
+    assert_eq!(relay.seen().1, 0);
+}
+
+/// Neither the default list nor one of the user's is ever gone by in a test, whatever it forgot.
+#[test]
+fn no_test_reaches_a_relay_that_is_not_on_this_computer() {
+    let defaults = PHONE_RELAYS.map(String::from);
+    let named = ["https://relay.example/".to_string()];
+    let here = ["https://127.0.0.1:1/".to_string()];
+    let forgets = Ways::default();
+    for elsewhere in [&defaults[..], &named] {
+        relay_map(elsewhere, &forgets).expect_err("is elsewhere");
+        assert!(!relay_map(&here, &forgets).expect("is here").is_empty());
+    }
+}

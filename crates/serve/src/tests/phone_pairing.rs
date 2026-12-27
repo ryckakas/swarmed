@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{Endpoint, EndpointAddr, RelayMap, SecretKey};
 use swarmed_core::{PhoneConnection, PhonePairingStage, PhonePairingTimes};
 use swarmed_phone::{Code, Pair, PairError, Pairing, Phone, PhoneKey, ReachError};
 use swarmed_protocol::{
@@ -14,14 +14,18 @@ use swarmed_protocol::{
 use tokio::time::timeout;
 
 use super::phone_world::{
-    Ending, PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, ending_of,
-    framed_body, limited, no_checks, opened, phone, raw, reached_soon, relay, through, until,
-    until_told, world, world_with,
+    Ending, PATIENCE, REFUSED, Relay, Running, StandIn, Valve, World, behind, beside, closed_with,
+    ending_of, framed_body, hurried, limited, no_checks, opened, phone, raw, reached_soon, relay,
+    through, until, until_told, world, world_with,
 };
-use crate::phone::Limits;
+use crate::LOOK_EVERY;
+use crate::phone::{Limits, Ways};
 
 /// Long enough for a word to have come that is on its way.
 const A_MOMENT: Duration = Duration::from_millis(700);
+
+/// Long enough for the host to have looked at its settings again.
+const A_LOOK: Duration = LOOK_EVERY.saturating_add(Duration::from_millis(500));
 
 /// A host whose user has asked for a code, with its way in up. Nobody is paired.
 struct Pairs {
@@ -39,12 +43,17 @@ struct Shown {
 
 impl Shown {
     fn new(host: &World, relay: &Relay) -> Self {
+        let mut shown = Self::as_it_is(host);
+        shown.code.relays = vec![relay.url.to_string()];
+        shown
+    }
+
+    /// The same, with the relays the user named.
+    fn as_it_is(host: &World) -> Self {
         let started = host.core.phone_pairing_start().expect("starts");
-        let mut code = PairingCode::read(&started.code).expect("a code");
-        code.relays = vec![relay.url.to_string()];
         Self {
             id: started.id,
-            code,
+            code: PairingCode::read(&started.code).expect("a code"),
         }
     }
 
@@ -71,9 +80,24 @@ async fn pairs_with(times: PhonePairingTimes) -> Pairs {
 impl Pairs {
     async fn on(host: World, limits: Limits) -> Self {
         let relay = relay().await;
+        let ways = limited(&relay.map, limits);
+        Self::at_a_relay(host, relay, ways).await
+    }
+
+    /// The same, where the user may name `other` as the relay.
+    async fn beside(other: &RelayMap) -> Self {
+        let relay = relay().await;
+        let ways = Ways {
+            limits: hurried(),
+            ..beside(&relay.map, &[other])
+        };
+        Self::at_a_relay(world(), relay, ways).await
+    }
+
+    async fn at_a_relay(host: World, relay: Relay, ways: Ways) -> Self {
         let shown = Shown::new(&host, &relay);
         let pairs = Self {
-            up: host.up(limited(&relay.map, limits)).await,
+            up: host.up(ways).await,
             host,
             relay,
             shown,
@@ -92,6 +116,11 @@ impl Pairs {
     /// Has the user ask for another code, which ends the one before.
     fn shows_another(&mut self) {
         self.shown = Shown::new(&self.host, &self.relay);
+    }
+
+    /// The same, with a code that names the relays the user did.
+    fn shows_as_it_is(&mut self) {
+        self.shown = Shown::as_it_is(&self.host);
     }
 
     /// Whether the code can still be used.
@@ -791,4 +820,80 @@ async fn a_phone_that_waits_is_told_also_when_the_way_in_was_shut_meanwhile() {
     pairs.up = pairs.host.up(again).await;
     assert!(pairs.answers(true));
     assert_eq!(told(&pairing).await, Ok(()));
+}
+
+/// The code names the relays from before, so it leads nowhere from now on: scanned or not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_is_over_once_the_relays_are_others_and_the_next_one_names_them() {
+    let new = relay().await;
+    let mut pairs = Pairs::beside(&new.map).await;
+    pairs.host.name_relays(&[new.url.as_str()]);
+    let changed = |now: &PhonePairingStage| *now == PhonePairingStage::RelaysChanged;
+    pairs.stands(changed).await;
+
+    pairs.shows_as_it_is();
+    assert_eq!(pairs.shown.code.relays, [new.url.to_string()]);
+    let waits = |now: &PhonePairingStage| matches!(now, PhonePairingStage::Waits { .. });
+    pairs.stands(waits).await;
+    let app = phone(&PhoneKey::generate());
+    let pairing = pairs.asked_by(&app).await;
+    pairs.host.name_relays(&[]);
+    pairs.stands(changed).await;
+    assert_eq!(told(&pairing).await, Err(PairError::Ended));
+    assert!(!pairs.answers(true), "a yes counts after the end");
+
+    pairs.host.name_relays(&[new.url.as_str()]);
+    tokio::time::sleep(A_LOOK).await;
+    pairs.shows_as_it_is();
+    pairs.stands(waits).await;
+    let pairing = pairs.asked_by(&app).await;
+    assert!(pairs.answers(true));
+    assert_eq!(told(&pairing).await, Ok(()));
+}
+
+/// Nothing is open while nobody is paired and no code waits, and the code opens it: with the
+/// relays there are, which it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_shown_after_the_relays_changed_stays_also_where_nothing_was_open() {
+    let (old, new) = (relay().await, relay().await);
+    let host = world();
+    let up = host.follow(beside(&old.map, &[&new.map]));
+    tokio::time::sleep(A_LOOK).await;
+    host.name_relays(&[new.url.as_str()]);
+    tokio::time::sleep(A_LOOK).await;
+    assert_eq!(host.core.phone_connection(), PhoneConnection::Off);
+
+    let shown = Shown::as_it_is(&host);
+    let pairs = Pairs {
+        host,
+        relay: new,
+        shown,
+        up,
+    };
+    pairs
+        .stands(|now| matches!(now, PhonePairingStage::Waits { .. }))
+        .await;
+    tokio::time::sleep(A_LOOK).await;
+    pairs.asked_by(&phone(&PhoneKey::generate())).await;
+}
+
+/// The host is still at the old relay then, which the code does not name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_has_no_relay_for_as_long_as_the_ones_it_names_take_nobody() {
+    let nowhere = StandIn::new().await;
+    let mut pairs = Pairs::beside(&nowhere.map).await;
+    pairs.host.name_relays(&[nowhere.url().as_str()]);
+    pairs
+        .stands(|now| *now == PhonePairingStage::RelaysChanged)
+        .await;
+    pairs.shows_as_it_is();
+    let connecting = PhonePairingStage::NoRelay(PhoneConnection::Connecting);
+    pairs.stands(|now| *now == connecting).await;
+    tokio::time::sleep(A_LOOK).await;
+    assert_eq!(pairs.stage(), connecting);
+    let stands = pairs.host.core.phone_connection();
+    let old = PhoneConnection::Relay {
+        relay: pairs.relay.url.to_string(),
+    };
+    assert_eq!(stands, old);
 }
