@@ -19,8 +19,10 @@ class LinksTest {
 
     @Test
     fun `the root page's own address is a reload, with or without a touch`() {
-        assertEquals(Leads.Reloads, leads("$PAGE_ADDRESS/", touched = false))
-        assertEquals(Leads.Reloads, leads("$PAGE_ADDRESS/", touched = true))
+        for (address in listOf("$PAGE_ADDRESS/", "$PAGE_ADDRESS/#", "$PAGE_ADDRESS/#a?b#c")) {
+            assertEquals(address, Leads.Reloads, leads(address, touched = false))
+            assertEquals(address, Leads.Reloads, leads(address, touched = true))
+        }
     }
 
     @Test
@@ -33,7 +35,9 @@ class LinksTest {
                     "$own/index.html",
                     "$own/assets/a.js",
                     "$own/?a",
-                    "$own/#a",
+                    "$own/?#a",
+                    "$own#a",
+                    "$own/a#$own/",
                     "$own//",
                     "$own:443/",
                     "$own:8443/",

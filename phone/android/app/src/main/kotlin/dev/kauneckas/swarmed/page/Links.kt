@@ -40,12 +40,14 @@ internal sealed interface OutwardLink {
  * - **Only to a website or to a new mail.** Any other kind of address leads nowhere: it would have
  *   another app do something, such as dial a number.
  * - **What goes out has a limit,** [LONGEST_LINK]: Android ends an app that hands over too much.
+ * - **The page keeps loading itself again after a link within it,** which leaves a `#` and a name in
+ *   its address. WebView asks here only if there is something to load, so that is no such link.
  */
 internal fun leads(
     address: String,
     touched: Boolean,
 ): Leads {
-    if (address == "$PAGE_ADDRESS/") return Leads.Reloads
+    if (address.substringBefore('#') == "$PAGE_ADDRESS/") return Leads.Reloads
     val link = if (touched && address.length <= LONGEST_LINK) outward(address) else null
     // Measured again, since a mail's address is made anew and can have become longer.
     val goes = link != null && link.address.length <= LONGEST_LINK
