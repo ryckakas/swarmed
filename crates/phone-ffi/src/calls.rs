@@ -24,7 +24,7 @@ use std::task::{Context, Poll};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::JoinSet;
 
-use crate::lookup::Lookup;
+use crate::lookup::{FIRST_ANSWER, Lookup, one_answer};
 use crate::phone::Phone;
 use crate::places::PhoneKey;
 
@@ -88,6 +88,26 @@ impl Engine {
     pub fn start() -> Result<Arc<Self>, StartError> {
         let on = caught(running)??;
         Ok(Arc::new(Self { runs: Runs::on(on) }))
+    }
+
+    /// Has `lookup` answer once, and blocks until it has, for 5 seconds at most. Says whether it did
+    /// in that time. The app calls this as it loads the library, before it makes a phone, with a
+    /// lookup that answers at once.
+    ///
+    /// Whoever calls it meanwhile waits for their turn, so that no two of these meet either.
+    ///
+    /// It is there for JNA alone, which goes wrong where two first answers meet: `lookup.rs` says
+    /// how. An answer of another kind, from another async method that Kotlin implements, needs a
+    /// first one of its own.
+    ///
+    /// It can go once the app has a JNA with the fix: from 5.20.0 on, if it holds the fix for 1752.
+    pub fn first_answer(&self, lookup: Arc<dyn Lookup>) -> Result<bool, Broken> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let answered = one_answer(lookup, FIRST_ANSWER);
+        Ok(caught(|| {
+            let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+            self.runs.on.block_on(answered)
+        })?)
     }
 
     /// The phone, as the one host knows it that has `key`, in an app of this version. Nothing opens
