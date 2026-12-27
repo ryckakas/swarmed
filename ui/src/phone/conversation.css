@@ -222,6 +222,12 @@
     background: var(--panel);
 }
 
+/* The second of two is at the far end, as Deny is everywhere: what the first says once it is pressed
+   is longer than its label ("Keep", "Accept"), and would push it. */
+.phone-dock .permission-actions > .button:nth-child(2):last-child {
+    margin-left: auto;
+}
+
 /* In view whatever the request says above them, where there is room for both (Dock.tsx). */
 .phone-dock-body[data-held="true"] :is(.permission-actions, .question-foot) {
     position: sticky;

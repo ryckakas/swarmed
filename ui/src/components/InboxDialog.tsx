@@ -325,11 +325,12 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
                         disabled={allowing || holdsRequest(going)}
                         onClick={allow}
                     >
-                        {allowing || (holdsRequest(going) && going.pressed === "allow") ? (
-                            <PressSaid going="Allowing…" sought={going?.is === "sought"} />
-                        ) : (
-                            "Allow"
-                        )}
+                        <PressSaid
+                            label="Allow"
+                            going="Allowing…"
+                            pressed={allowing || (holdsRequest(going) && going.pressed === "allow")}
+                            sought={going?.is === "sought"}
+                        />
                     </button>
                 )}
                 <OpenButton item={item} />

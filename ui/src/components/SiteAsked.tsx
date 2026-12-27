@@ -29,7 +29,8 @@ function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }
     const choose = (choice: SiteChoice) => answer(choice, { kind: "site", choice });
     const said = (choice: SiteChoice) => {
         const { label, sending } = siteChoiceSaid(choice, words);
-        return sent === choice ? <PressSaid going={sending} sought={sought} /> : label;
+        const pressed = sent === choice;
+        return <PressSaid label={label} going={sending} pressed={pressed} sought={sought} />;
     };
     const { agent, task } = words.terms;
     return (
@@ -131,6 +132,11 @@ function AlwaysMenu({
         }
     };
     const sending = sent !== null && ALWAYS.includes(sent);
+    const arrow = (
+        <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4.5 6.5 8 10l3.5-3.5" />
+        </svg>
+    );
     return (
         <span className="site-always" ref={wrap}>
             <button
@@ -142,10 +148,19 @@ function AlwaysMenu({
                 onClick={() => setOpen(!open)}
                 disabled={sent !== null}
             >
-                {sending ? <PressSaid going="Allowing…" sought={sought} /> : "Always"}
-                <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M4.5 6.5 8 10l3.5-3.5" />
-                </svg>
+                <PressSaid
+                    label={
+                        <>
+                            Always
+                            {arrow}
+                        </>
+                    }
+                    going="Allowing…"
+                    pressed={sending}
+                    sought={sought}
+                />
+                {/* Where the label's room is kept the arrow's is in it, and is the words' (app.css). */}
+                {sending && arrow}
             </button>
             {open && (
                 <div

@@ -1,19 +1,35 @@
+import type { ReactNode } from "react";
 import { api } from "../api";
 
 /** What a button says while it is being found out whether the Mac did what it was pressed for. */
-const SOUGHT_SAID = "Finding out…";
+const SOUGHT_SAID = "Checking…";
+
+interface Props {
+    /** What it says while it can be pressed. */
+    label: ReactNode;
+    /** What it says once it is pressed. */
+    going: string;
+    pressed: boolean;
+    /** The Mac's answer was lost on the way, and it is asked what came of the press. */
+    sought: boolean;
+}
 
 /**
- * What a pressed button says until the Mac has answered: `going`, and once that answer was lost,
- * that it is being found out. It has the room of both from the press on, so that nothing beside it
- * moves as the words change. The app's own window reaches its core directly and has only the first.
+ * What a button says that sends an answer to the Mac: its label, and once it is pressed that it is
+ * being sent, and then found out. Pressed, it has the room of all three from the start, and is never
+ * narrower than it was: no button beside it moves, neither as it is pressed nor later, under a
+ * finger. The app's own window reaches its core directly, where an answer is there at once.
  */
-export function PressSaid({ going, sought }: { going: string; sought: boolean }) {
+export function PressSaid({ label, going, pressed, sought }: Props) {
+    if (!pressed) {
+        return label;
+    }
     if (api.remote === undefined) {
         return going;
     }
     return (
         <span className="press-said">
+            <span data-on={false}>{label}</span>
             <span data-on={!sought}>{going}</span>
             <span data-on={sought}>{SOUGHT_SAID}</span>
         </span>

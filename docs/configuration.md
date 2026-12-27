@@ -1970,9 +1970,9 @@ Mac answers, and **Try again** beside the line tries at once.
 - **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
   The phone then asks the Mac what came of it, for about a minute, and sends nothing a second time.
   The time it is locked does not count: it goes on asking once you are back.
-  The button of a request says "Finding out…" meanwhile, and takes no second press. Then the
-  request is answered, or it says "Not sent: the Mac did not get this." and can be pressed once
-  more.
+  The button of a request says "Checking…" meanwhile, and takes no second press. Then the request is
+  answered, or it says "Not sent: the Mac did not get this." and can be pressed once more. No other
+  button moves as you press one, nor as its words change.
 - **A message comes back into the box at once**, with "Finding out whether the Mac got this…" over
   it. If the Mac has it, it leaves the box again. If not, that is said, and you can send it.
 - **For a start, New says "Finding out whether the Mac started this…"** and asks until it knows, or

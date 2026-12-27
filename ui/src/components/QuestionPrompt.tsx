@@ -395,7 +395,7 @@ function Foot({ questions, answering, typing }: Part & { typing: boolean }) {
                 onClick={() => send(asking)}
                 disabled={sent || !allAnswered(questions, asking)}
             >
-                {sent ? <PressSaid going="Sending…" sought={sought} /> : sends}
+                <PressSaid label={sends} going="Sending…" pressed={sent} sought={sought} />
                 {keyed && <kbd className="question-key">{keyCaps("enter")}</kbd>}
             </button>
             {several && (

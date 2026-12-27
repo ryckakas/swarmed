@@ -435,23 +435,26 @@ describe("the phone screens while the Mac cannot be reached", () => {
         ];
         /** What the button that was pressed has the room of, and which of it it says. */
         const says = (html: string) =>
-            [...html.matchAll(/data-on="(true|false)">([^<]*…)</g)].map(([, on, words]) => [
+            [...html.matchAll(/<span data-on="(true|false)">([^<]+)</g)].map(([, on, words]) => [
                 words,
                 on === "true",
             ]);
 
         it.each([
-            [ASKS, "r", "allow", "Allowing…"],
-            [ASKS, "r", "deny", "Denying…"],
-            [CHOOSES, "model-1", "send", "Sending…"],
-            [WONDERS, "ask-1", "send", "Sending…"],
-            [WANTS_SECRET, "secret-1", true, "Keeping…"],
-            [RULE, "rule-1", false, "Declining…"],
-            [SITE, "site-1", "refuse", "Refusing…"],
-            [SITE, "site-1", "repository", "Allowing…"],
+            [ASKS, "r", "allow", "Allow", "Allowing…"],
+            [ASKS, "r", "deny", "Deny", "Denying…"],
+            [CHOOSES, "model-1", "send", "Send answers", "Sending…"],
+            [WONDERS, "ask-1", "send", "Send answers", "Sending…"],
+            [WANTS_SECRET, "secret-1", true, "Keep", "Keeping…"],
+            [WANTS_SECRET, "secret-1", false, "Decline", "Declining…"],
+            [RULE, "rule-1", true, "Accept", "Accepting…"],
+            [RULE, "rule-1", false, "Decline", "Declining…"],
+            [SITE, "site-1", "once", "Allow once", "Allowing…"],
+            [SITE, "site-1", "refuse", "Refuse", "Refusing…"],
+            [SITE, "site-1", "repository", "Always", "Allowing…"],
         ] as const)(
-            "a request drawn anew says so and takes no press, %#",
-            (asks, id, pressed, going) => {
+            "a request drawn anew says so, keeps its label's room and takes no press, %#",
+            (asks, id, pressed, label, going) => {
                 initial.events = { [SESSION]: [...asks] };
                 initial.asked = { [SESSION]: { events: [...asks], upto: 1 } };
                 for (const onCard of [false, true]) {
@@ -461,12 +464,14 @@ describe("the phone screens while the Mac cannot be reached", () => {
                         return drawn(request, link);
                     };
                     expect(says(drawnAs("sent"))).toEqual([
+                        [label, false],
                         [going, true],
-                        ["Finding out…", false],
+                        ["Checking…", false],
                     ]);
                     expect(says(drawnAs("sought"))).toEqual([
+                        [label, false],
                         [going, false],
-                        ["Finding out…", true],
+                        ["Checking…", true],
                     ]);
                     expect(pressable(drawnAs("sent"))).toEqual([]);
                     expect(pressable(drawnAs("sought"))).toEqual([]);
