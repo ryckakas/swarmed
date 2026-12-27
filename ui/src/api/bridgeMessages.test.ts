@@ -160,7 +160,7 @@ function example(name: string): string {
 }
 
 /** `said` as the app would write it. */
-function read(said: unknown): AppSays | null {
+function read(said: unknown) {
     return readApp(JSON.stringify(said));
 }
 
@@ -223,6 +223,7 @@ describe("readApp", () => {
         ["a piece for an ask that is none", { type: "piece", id: 0, text: "", last: true }],
         ["a failure of half an ask", { type: "failed", id: 1.5 }],
         ["a failure of an ask in words", { type: "failed", id: "1" }],
+        ["the page's own word for what it cannot read", { type: "unread", id: 1 }],
         ["a standing that says neither", { type: "standing", up: "yes" }],
         ["a UI without its fingerprint", { type: "ui" }],
     ])("passes over %s", (_, said) => {
@@ -244,8 +245,8 @@ describe("readApp", () => {
         ["a header that is no text", { type: "answer", id: 5, status: 200, headers: { a: 1 } }],
         ["a piece without text", { type: "piece", id: 5, last: true }],
         ["a piece that may be the last", { type: "piece", id: 5, text: "" }],
-    ])("has the ask fail on %s, which would wait for good", (_, said) => {
-        expect(read(said)).toEqual({ type: "failed", id: 5 });
+    ])("names the ask of %s, which would wait for good", (_, said) => {
+        expect(read(said)).toEqual({ type: "unread", id: 5 });
     });
 
     it("knows a hello without a number that both speak", () => {

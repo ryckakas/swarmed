@@ -5,6 +5,7 @@ import {
     LinkError,
     NotSent,
     ON_THE_MAC,
+    type PhoneApp,
     type RemoteLink,
     type Unsubscribe,
 } from "./client";
@@ -87,12 +88,19 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   asked of `Transport` (`cause`, `onDoubt`) and nowhere else in the UI: the phone app brings its
 //   own.
 // - A token the Mac refuses, anywhere, is forgotten: the window asks to be paired again.
+// - In the phone app there is no token (`Transport.storage` is `null`): the app holds the pairing, so
+//   the page is paired from the start, and a 401 is a refusal like any other. Nor does the listing
+//   say there which UI is newer. The page may come from files the app kept of an older one, and would
+//   take the newer one for its own: the app says it (`Transport.onUiChanged`).
 
 /** Where this browser keeps the device token the Mac gave it. */
 export const TOKEN_KEY = "swarmed.device-token";
 
 /** What a call says without a token: this browser has to be paired first. */
 const NOT_PAIRED = "This browser is not paired with the Mac.";
+
+/** What pairing says where there is none to do. */
+const PAIRED_BY_ITSELF = "This page is paired with the Mac by the app it is shown in.";
 
 /** What a call says when the Mac refused the token, as once the device was revoked. */
 const PAIRING_LOST = "The Mac no longer knows this browser: pair it again.";
@@ -103,7 +111,11 @@ const LONGEST_WAIT = 30_000;
 /** What a window elsewhere needs of the browser it runs in: tests hand in their own. */
 export interface Transport {
     fetch(url: string, init?: RequestInit): Promise<Response>;
-    storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+    /**
+     * Where the device token is kept. `null` where `fetch` is paired by itself: then none is read,
+     * sent or lost, and pairing is refused.
+     */
+    storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
     /** The page's own host, as `location.hostname` says it: agents' documents load from it. */
     hostname: string;
     /** How long to wait before try `attempt` at the events, counted from 0 after each success. */
@@ -134,6 +146,14 @@ export interface Transport {
      * that `fetch` may still hold: it does nothing once it arrives.
      */
     findsOut?: boolean;
+    /**
+     * Calls `listener` once the page can be loaded with a newer UI than its own, at once where that
+     * is known already. Where this is there, it alone says so, and what the listing names counts for
+     * nothing.
+     */
+    onUiChanged?(listener: () => void): Unsubscribe;
+    /** The phone app, where it is what the page is shown in (`RemoteLink.app`). */
+    app?: PhoneApp;
 }
 
 /**
@@ -505,7 +525,7 @@ class Link implements Host {
     };
 
     constructor(private readonly transport: Transport) {
-        this.token = transport.storage.getItem(TOKEN_KEY);
+        this.token = transport.storage?.getItem(TOKEN_KEY) ?? null;
         this.limits = { ...LIMITS, ...transport.limits };
         this.keeper = new LinkKeeper(
             this,
@@ -514,13 +534,18 @@ class Link implements Host {
             transport.retryIn ?? backoff,
             transport.signal,
         );
+        if (transport.app) {
+            this.remote.app = transport.app;
+        }
         const undoubted = transport.onDoubt?.(this.keeper.doubt);
+        const unwatched = transport.onUiChanged?.(() => this.uiIsNewer());
         transport.signal?.addEventListener("abort", () => {
             this.endPauses();
             for (const call of this.open) {
                 call.over();
             }
             undoubted?.();
+            unwatched?.();
         });
     }
 
@@ -556,6 +581,10 @@ class Link implements Host {
     };
 
     private async pair(code: string, name: string): Promise<void> {
+        const { storage } = this.transport;
+        if (storage === null) {
+            throw PAIRED_BY_ITSELF;
+        }
         const response = await this.fetched("/api/pair", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -566,7 +595,7 @@ class Link implements Host {
         }
         const { token } = (await response.json()) as { token: string };
         this.token = token;
-        this.transport.storage.setItem(TOKEN_KEY, token);
+        storage.setItem(TOKEN_KEY, token);
         this.listed = null;
         this.known = null;
         this.told(true);
@@ -578,7 +607,7 @@ class Link implements Host {
             return;
         }
         this.token = null;
-        this.transport.storage.removeItem(TOKEN_KEY);
+        this.transport.storage?.removeItem(TOKEN_KEY);
         this.listed = null;
         this.known = null;
         this.endPauses();
@@ -611,8 +640,11 @@ class Link implements Host {
         return response;
     }
 
-    /** Asks the Mac with the token, forgetting it if the Mac refuses it. */
+    /** Asks the Mac with the token, if there is one to send, forgetting it if the Mac refuses it. */
     private async request(path: string, init: RequestInit = {}): Promise<Response> {
+        if (this.transport.storage === null) {
+            return this.fetched(path, init);
+        }
         if (this.token === null) {
             throw NOT_PAIRED;
         }
@@ -703,7 +735,9 @@ class Link implements Host {
             const listing = listingOf(await this.answered(false, asked, given));
             const before = this.known;
             this.known = listing;
-            this.uiSaid(listing.ui);
+            if (!this.transport.onUiChanged) {
+                this.uiSaid(listing.ui);
+            }
             if (before !== null && !sameCommands(before.commands, listing.commands)) {
                 for (const listener of this.offersListeners) {
                     listener();
@@ -752,7 +786,7 @@ class Link implements Host {
 
     /** Calls `goOn` in `ms` milliseconds, unless a link is made first or there is no Mac to ask. */
     private pauseThen(ms: number, goOn: () => void) {
-        if (this.token === null || this.transport.signal?.aborted) {
+        if (!this.paired() || this.transport.signal?.aborted) {
             return;
         }
         const timer = setTimeout(() => {
@@ -794,7 +828,13 @@ class Link implements Host {
     /** Takes the UI a listing names: the page's own from the first, else told once it differs. */
     private uiSaid(named: string | null) {
         this.ownUi ??= { named };
-        if (this.uiChanged || this.ownUi.named === named) {
+        if (this.ownUi.named !== named) {
+            this.uiIsNewer();
+        }
+    }
+
+    private uiIsNewer() {
+        if (this.uiChanged) {
             return;
         }
         this.uiChanged = true;
@@ -866,7 +906,7 @@ class Link implements Host {
     /** The name of a call of `command`, if it is a press and the Mac remembers those. */
     private pressOf(command: string, run: string | null): Press | null {
         const { token } = this;
-        const named = run !== null && token !== null && isPress(command);
+        const named = run !== null && this.paired() && isPress(command);
         return named ? { key: newKey(), run, token } : null;
     }
 
@@ -1025,7 +1065,7 @@ class Link implements Host {
     }
 
     paired(): boolean {
-        return this.token !== null;
+        return this.transport.storage === null || this.token !== null;
     }
 
     untilPaired(): Promise<void> {

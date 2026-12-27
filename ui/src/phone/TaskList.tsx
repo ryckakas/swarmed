@@ -24,6 +24,7 @@ import { capitalized, withArticle } from "../wording";
 import { ClosedSessions } from "./ClosedSessions";
 import { Fold, QuietFold } from "./Folds";
 import { Menu } from "./Menu";
+import { OnceRead } from "./Opening";
 import { PlaceIcon } from "./PlaceIcon";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
@@ -44,13 +45,15 @@ export function TaskList() {
             <ScreenHead title={capitalized(words.terms.tasks)}>
                 <Menu />
             </ScreenHead>
-            <div className="phone-scroll">
-                {places.length === 0 ? (
-                    <Nothing />
-                ) : (
-                    places.map((place) => <Place key={place.id} place={place} />)
-                )}
-            </div>
+            <OnceRead>
+                <div className="phone-scroll">
+                    {places.length === 0 ? (
+                        <Nothing />
+                    ) : (
+                        places.map((place) => <Place key={place.id} place={place} />)
+                    )}
+                </div>
+            </OnceRead>
         </main>
     );
 }

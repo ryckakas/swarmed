@@ -1,6 +1,7 @@
 import { Suspense, useEffect } from "react";
 import { App, Splash } from "../App";
 import { api } from "../api";
+import { inPhoneApp } from "../phoneApp";
 import { connect, useStore } from "../store";
 import { usePhoneScreens } from "../usePhoneScreens";
 import { lazyPart, type MissingPart } from "./lazyPart";
@@ -16,10 +17,16 @@ function MissingPhone(part: MissingPart) {
 
 // The one place that names `phone/`, and only to load it once it is shown: a wide window never
 // asks for its code (`phone/boundary.test.ts`).
-const LoadedPhone = lazyPart(async () => (await import("../phone")).PhoneScreens, MissingPhone);
+const phoneCode = () => import("../phone");
+const LoadedPhone = lazyPart(async () => (await phoneCode()).PhoneScreens, MissingPhone);
+
+if (inPhoneApp()) {
+    // While the page is still empty (`RemoteGate`). Where it fails, the screens ask for it again.
+    phoneCode().catch(() => undefined);
+}
 
 interface Props {
-    /** Whether the phone screens are all it shows, as inside the phone app (`phoneScreens.ts`). */
+    /** Whether the phone screens are all it shows, inside the phone app (`phoneScreens.ts`). */
     always?: boolean;
 }
 
@@ -38,11 +45,9 @@ export function Screens({ always = false }: Props) {
     }
     return (
         <Suspense
-            fallback={
-                <div className="screens-waiting">
-                    <Splash />
-                </div>
-            }
+            // The phone app had a screen of its own until now, and the next is there in a moment: a
+            // picture between the two would only flicker.
+            fallback={<div className="screens-waiting">{!always && <Splash />}</div>}
         >
             <LoadedPhone always={always} />
         </Suspense>

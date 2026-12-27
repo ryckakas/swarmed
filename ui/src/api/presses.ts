@@ -122,8 +122,11 @@ export function refusedPress(body: unknown): Came | null {
 export interface Press {
     key: string;
     run: string;
-    /** The token it went with, which says whose it is: another device's key says nothing of it. */
-    token: string;
+    /**
+     * The token it went with, which says whose it is: another device's key says nothing of it.
+     * `null` over a transport that is paired by itself, which stays the same device.
+     */
+    token: string | null;
 }
 
 /** The headers that name `press`, the one place its key goes; none for a call that is none. */

@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { RemoteLink } from "../api/client";
 import icon from "../assets/icon.jpg";
 import { followNewerUi } from "../newerUi";
+import { useAppSaid } from "../phoneApp";
 import { deviceNameGuess, pairCodeIn, typedCode } from "../remoteAccess";
 
 /** How the window elsewhere stands with the Mac. */
@@ -17,13 +18,36 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
  * drafts, stays. When the Mac has a newer UI, the page loads itself again (`newerUi.ts`). A
  * `#pair=` code in the address is taken out of it as the window opens, paired or not, so that it
  * is kept in neither the address bar nor the history.
+ *
+ * Inside the phone app the page is paired by itself, and there is nothing to ask for (`InApp`).
  */
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
     if (link === undefined) {
         return children;
     }
+    if (link.app !== undefined) {
+        return <InApp link={link}>{children}</InApp>;
+    }
     return <Linked link={link}>{children}</Linked>;
+}
+
+/**
+ * The window inside the phone app, there from the app's first word on. That is a message within the
+ * phone, which takes moments, and says what the window is drawn with: so before it the page is empty
+ * and neither shows nor reads anything that the word would change.
+ *
+ * It does not wait for the Mac, as a link from there can take a while: the window says itself what it
+ * waits for. What the Mac serves is known by the time anything of it is shown, since every call waits
+ * for that. A newer UI is followed from the start, as the app may bring an older one that it kept.
+ */
+function InApp({ link, children }: { link: RemoteLink; children: ReactNode }) {
+    useEffect(() => followNewerUi(link), [link]);
+    const offers = useOffersVersion(link);
+    if (!useAppSaid()) {
+        return <div className="screens-waiting" />;
+    }
+    return <Fragment key={offers}>{children}</Fragment>;
 }
 
 function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {

@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { LoadError, Splash } from "../App";
+import { api } from "../api";
 import type { Session } from "../api/types";
-import { BackLayers, historyOf, Layers, useClosedByBack } from "../back";
+import { BackLayers, historyInApp, historyOf, Layers, useClosedByBack } from "../back";
 import { CloseSessionDialog } from "../components/CloseSessionDialog";
 import { HostAway } from "../components/NeedsHost";
 import {
@@ -13,6 +14,7 @@ import {
     withCover,
     withoutCover,
 } from "../components/touch";
+import { inPhoneApp } from "../phoneApp";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useAppearance } from "../useAppearance";
@@ -20,6 +22,7 @@ import { useSnoozeWakes } from "../useSnoozeWakes";
 import { Conversation } from "./Conversation";
 import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
+import { useOpening } from "./Opening";
 import { SheetRoom } from "./Sheet";
 import { Tidy } from "./Tidy";
 import { Top } from "./Top";
@@ -33,7 +36,7 @@ import { footAt } from "./visible";
 const NOTHING: readonly LiesOver[] = [];
 
 /** What Back closes on this page, for as long as it lasts (`Layers` says why). */
-const pageLayers = new Layers(historyOf(window));
+const pageLayers = new Layers(api.remote?.app ? historyInApp(api.remote.app) : historyOf(window));
 
 interface Props {
     /** Whether they are all this window ever shows: no way to the full window then (`Menu`). */
@@ -53,7 +56,6 @@ export function PhoneScreens({ always }: Props) {
     // is moved behind them and still has the last word (`drawUserStylesheet`).
     useAppearance();
     useSnoozeWakes();
-    const load = useStore((state) => state.load);
     const room = useVisibleRoom();
     const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);
@@ -92,15 +94,9 @@ export function PhoneScreens({ always }: Props) {
                                                 inert={over.includes("sheet")}
                                             >
                                                 <Top line={line} />
-                                                {load === "loading" && <Splash />}
-                                                {load === "ready" && (
-                                                    <FootAt value={footAt(room)}>
-                                                        <Stage />
-                                                    </FootAt>
-                                                )}
-                                                {typeof load === "object" && (
-                                                    <LoadError message={load.error} />
-                                                )}
+                                                <FootAt value={footAt(room)}>
+                                                    <UnderTop />
+                                                </FootAt>
                                             </div>
                                         </Covered>
                                         <div ref={setInto} className="phone-sheets" />
@@ -117,6 +113,21 @@ export function PhoneScreens({ always }: Props) {
             </HostAway>
         </Touch>
     );
+}
+
+/**
+ * The screens themselves, once there is a listing to draw them from. Inside the phone app they stand
+ * from the start (`Opening.tsx`), also while there is no link to read one over: that is said over
+ * them, and it is read as the link comes. Only what the host refused has the place of all there.
+ */
+function UnderTop() {
+    const load = useStore((state) => state.load);
+    const up = useStore((state) => state.link.up);
+    const opening = useOpening();
+    if (typeof load === "object" && (up || !inPhoneApp())) {
+        return <LoadError message={load.error} />;
+    }
+    return load === "ready" || opening ? <Stage /> : <Splash />;
 }
 
 /**

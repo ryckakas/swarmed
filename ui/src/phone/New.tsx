@@ -25,6 +25,7 @@ import { Menu } from "./Menu";
 import { AgentSheet, SettingsSheet, WhereSheet } from "./NewSheet";
 import { kindOf, newSays, placeSaid } from "./newPlaces";
 import { settingsLine } from "./newSettings";
+import { OnceRead } from "./Opening";
 import { PlaceIcon } from "./PlaceIcon";
 import { ScreenHead } from "./ScreenHead";
 import { pressStart } from "./startNew";
@@ -45,6 +46,20 @@ import "./new.css";
  * is the text's to give.
  */
 export function New() {
+    return (
+        <main className="phone-screen phone-new-tab">
+            <ScreenHead title="New">
+                <Menu />
+            </ScreenHead>
+            <OnceRead>
+                <Form />
+            </OnceRead>
+        </main>
+    );
+}
+
+/** All of it under its head, in two parts: what gives way, and the foot. */
+function Form() {
     const words = useWords();
     const projects = useStore((state) => state.projects);
     const now = useNew();
@@ -63,10 +78,7 @@ export function New() {
     const foot = useContext(FootAt);
     const moved = [stands, start, line, now.read.notInstalled.join(), foot].join("\n");
     return (
-        <main className="phone-screen phone-new-tab">
-            <ScreenHead title="New">
-                <Menu />
-            </ScreenHead>
+        <>
             <div className="phone-new-body">
                 <Words now={now} says={says.placeholder} />
                 <SafePresses moved={moved}>
@@ -92,7 +104,7 @@ export function New() {
                 </SafePresses>
             </div>
             {SheetShown && <SheetShown now={now} onClose={() => setSheet(null)} />}
-        </main>
+        </>
     );
 }
 

@@ -303,6 +303,8 @@ export interface AppHost {
 
 /** The phone app around a page, past what it carries to and from the host. */
 export interface PhoneApp {
+    /** Whether the app has said its first word, which it does a moment after the page began. */
+    said(): boolean;
     /** Whether this version of the app brings `offer`; none before the app's first word. */
     offers(offer: AppOffer): boolean;
     /**
