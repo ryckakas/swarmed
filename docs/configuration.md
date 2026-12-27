@@ -2235,11 +2235,13 @@ What the number protects you from, who can do what with a code, and what is kept
    does not have it. Without Play services, copy the code as text, get it to the phone and paste it.
    What Google learns from a scan, and that pasting tells it nothing, is in
    [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
-2. **Compare the number** in the app with the one on this Mac, and answer on the Mac.
+2. **Compare the number** in the app with the one on this Mac, and answer on the Mac. If the Mac
+   shows none, press **Stop** in the app: then the phone called another host.
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
 
 After that the app stays connected to that Mac while it is open, and says whether it is directly or
-through a relay.
+through a relay. If it says that the Swarmed on the Mac is too old for it, update that one and press
+**Try again** in the app.
 
 **If the pairing broke off** after the number was there, as when the phone lost its network, your
 yes may have come without the app hearing of it. Try again, or use another code of the same Mac

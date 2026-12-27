@@ -250,11 +250,11 @@ device pair --app` shows:
 cargo run -p swarmed-phone --example pair
 ```
 
-Both commands are for a person: an agent runs neither against the user's Swarmed. Leave out
-`--all-features`: with `loopback` on, the program takes a code's relays only if they are on this
-computer. It is called "Test program for pairing" in the question and in the list of devices. Its
-key is written nowhere, so all that is left to do afterwards is to revoke it, with `swarmed device
-revoke ID`.
+This program and `swarmed device pair --app` are for a person: an agent runs neither against the
+user's Swarmed. Leave out `--all-features`: with `loopback` on, the program takes a code's relays
+only if they are on this computer. It is called "Test program for pairing" in the question and in
+the list of devices. Its key is written nowhere, so all that is left to do afterwards is to revoke
+it, with `swarmed device revoke ID`.
 
 **The host's side,** for the app on an emulator or a phone, and for agents too. This stand-in host
 has nothing of a Swarmed: it reads no data directory, offers nothing of this computer, and its key
