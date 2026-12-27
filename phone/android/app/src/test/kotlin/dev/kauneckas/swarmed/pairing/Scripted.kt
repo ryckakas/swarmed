@@ -1,0 +1,178 @@
+package dev.kauneckas.swarmed.pairing
+
+import dev.kauneckas.swarmed.hosts.Attempt
+import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Hosts
+import dev.kauneckas.swarmed.hosts.KnownHost
+import dev.kauneckas.swarmed.hosts.Ready
+import dev.kauneckas.swarmed.hosts.Saved
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.rust.Code
+import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Host
+import dev.kauneckas.swarmed.rust.HostRead
+import dev.kauneckas.swarmed.rust.Kept
+import dev.kauneckas.swarmed.rust.KeyRead
+import dev.kauneckas.swarmed.rust.Pair
+import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.Paired
+import dev.kauneckas.swarmed.rust.Pairing
+import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.Rust
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private const val NOT_HERE = "pairing needs none of this"
+
+/** A Rust side that reads every text as [reads] says. */
+class ScriptedRust(
+    var reads: (String) -> CodeRead = { CodeRead.NotOne },
+) : Rust {
+    override val version = "1.2.3"
+
+    override fun code(text: String): CodeRead = reads(text)
+
+    override fun newKey(): KeyRead = error(NOT_HERE)
+
+    override fun key(bytes: ByteArray): KeyRead = error(NOT_HERE)
+
+    override fun host(
+        id: ByteArray,
+        relays: List<String>,
+    ): HostRead = error(NOT_HERE)
+
+    override fun phone(
+        key: PhoneKey,
+        appVersion: String,
+    ): Phone = error(NOT_HERE)
+}
+
+/** Hosts that do what a test says, and note in [log] what they, the phone and a pairing were told. */
+class ScriptedHosts : Hosts {
+    val log = mutableListOf<String>()
+    override val shown = MutableStateFlow<Shown>(Shown.Nobody)
+
+    /** What the phone hears from the host. The test says it, and until then the host is called. */
+    var hears = CompletableDeferred<Pair>()
+
+    /** What [ready] says instead of going, if anything. */
+    var notReady: Ready? = null
+
+    /** The host, if the phone has it already. */
+    var known: KnownHost? = null
+    var keeps = true
+
+    /** Whether the phone has been closed. It waits for the host to hear of it, a moment at most. */
+    var closed = CompletableDeferred(Unit)
+    val codes = mutableListOf<Code>()
+    var described: KnownHost? = null
+
+    override suspend fun ready(code: Code): Ready {
+        log += "ready"
+        codes += code
+        return notReady ?: Ready.Go(Scripted())
+    }
+
+    override suspend fun tryKeyAgain() {
+        log += "try the key again"
+    }
+
+    override suspend fun describe(
+        host: HostId,
+        name: String,
+        colour: HostColour,
+    ): Saved {
+        log += "describe"
+        if (!keeps) return Saved.Not
+        return Saved.Yes(KnownHost(host, name, colour, Stands.Paired).also { described = it })
+    }
+
+    fun asks(
+        number: String = "4815",
+        hostName: String = "Studio",
+    ): ScriptedPairing =
+        ScriptedPairing(number, hostName, log).also { hears.complete(Pair.Asked(it)) }
+
+    private inner class Scripted : Attempt {
+        override val known = this@ScriptedHosts.known
+        private var called = ""
+        override val phone: Phone =
+            object : Phone {
+                override suspend fun pair(
+                    code: Code,
+                    name: String,
+                ): Pair {
+                    log += "pair as $name"
+                    return hears.await()
+                }
+
+                override fun keep(host: Host): Kept = error(NOT_HERE)
+
+                override suspend fun close() {
+                    log += "close"
+                    closed.await()
+                }
+            }
+
+        override suspend fun numberCame(hostName: String) {
+            log += "number came"
+            called = hostName
+        }
+
+        override suspend fun paired(): Saved {
+            log += "paired"
+            if (!keeps) return Saved.Not
+            return Saved.Yes(known ?: host(called))
+        }
+
+        override suspend fun failed(why: PairFailed) {
+            log += "failed: $why"
+        }
+    }
+
+    companion object {
+        fun host(
+            name: String,
+            stands: Stands = Stands.Paired,
+        ) = KnownHost(HostId(ByteArray(32) { 7 }), name, HostColour.Blue, stands)
+    }
+}
+
+class ScriptedPairing(
+    override val number: String,
+    override val hostName: String,
+    private val log: MutableList<String>,
+) : Pairing {
+    /** What the host's user answers. */
+    val answer = CompletableDeferred<Paired>()
+
+    override suspend fun answered(): Paired = answer.await()
+
+    override fun end() {
+        log += "end"
+        answer.complete(PairFailed.Stopped)
+    }
+}
+
+/** A camera that ends as the test says. */
+class ScriptedScanner : CodeScanner {
+    var comes = CompletableDeferred<Scanned>()
+    var scans = 0
+    var fetches = 0
+
+    override suspend fun scan(): Scanned {
+        scans++
+        return comes.await()
+    }
+
+    override suspend fun fetch() {
+        fetches++
+    }
+
+    fun says(scanned: Scanned) {
+        comes.complete(scanned)
+    }
+}
