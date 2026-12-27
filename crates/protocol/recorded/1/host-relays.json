@@ -1,0 +1,4 @@
+{
+  "word": "relays",
+  "relays": ["https://relay.example.com/", "https://relay.example.net:8443/swarmed/"]
+}

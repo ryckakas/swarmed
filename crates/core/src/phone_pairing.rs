@@ -870,6 +870,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use swarmed_protocol::{MOST_RELAYS, RELAY_LENGTH};
+
     use super::*;
     use crate::pairing::{MAX_NAME_CHARS, name_kept};
 
@@ -894,6 +896,19 @@ mod tests {
     fn the_computer_has_a_name_of_one_line() {
         let name = computer_name();
         assert_eq!(shown_name(&name), name);
+    }
+
+    /// A user may name as many relays as a phone takes, each as long as it may be.
+    #[test]
+    fn a_code_with_the_most_and_the_longest_relays_still_has_a_qr_code() {
+        let relay = |at: usize| format!("https://{at}{}/", "a".repeat(RELAY_LENGTH - 10));
+        let code = PairingCode {
+            host: [0xa5; KEY_BYTES],
+            secret: [0x5a; KEY_BYTES],
+            relays: (0..MOST_RELAYS).map(relay).collect(),
+        };
+        assert!(code.relays.iter().all(|relay| relay.len() == RELAY_LENGTH));
+        assert_ne!(qr_rows(&code.written()), Vec::<String>::new());
     }
 
     #[test]
