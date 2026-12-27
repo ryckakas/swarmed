@@ -1,5 +1,4 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { AnswerGone } from "../api/client";
 import { NOT_DONE_SAID } from "../api/presses";
 import type { Session } from "../api/types";
 import { AppContextChips } from "../components/AppContexts";
@@ -28,8 +27,11 @@ const LOST_NOTES: Partial<Record<Known, string>> = {
     not_done: NOT_DONE_SAID,
 };
 
-/** The same of one the Mac got, without knowing any more what came of it. */
-const GOT_SAID = String(new AnswerGone());
+/**
+ * The same of one the Mac got, without knowing any more what came of it (`AnswerGone`): in fewer
+ * words than that has, which take a second line on a narrow phone.
+ */
+export const GOT_SAID = "The Mac got this, and knows no more of it.";
 const GOT_NOTES: typeof LOST_NOTES = { ...LOST_NOTES, asked: GOT_SAID, unsure: GOT_SAID };
 
 interface Props {
