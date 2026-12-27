@@ -14,8 +14,12 @@
 //! - **A press that got no answer is asked after,** which never starts it, as soon as a link is up
 //!   again. So the user hears what came of it, if only that it was done and its answer is gone.
 //!   Only where even that cannot be found out in a minute do they hear that nobody knows.
+//! - **It says which way the link goes,** directly or through a relay (`way.rs`). A change of that
+//!   alone is told, and touches nothing else: what is being asked goes on.
 
+use std::convert::Infallible;
 use std::fmt;
+use std::future::pending;
 use std::pin::pin;
 use std::sync::Arc;
 use std::thread;
@@ -34,6 +38,7 @@ use crate::host::Host;
 use crate::link::{Ended, Link};
 use crate::phone::{Phone, ReachError};
 use crate::request::Request;
+use crate::way::{self, Way};
 
 /// The status with which a host says that it cannot tell now who is asking.
 const CANNOT_TELL: u16 = 503;
@@ -53,8 +58,17 @@ pub enum Standing {
     /// There is no link, and the phone tries to reach the host. With why the last try failed, or
     /// none before the first has, or when a link was just lost.
     Reaching(Option<ReachError>),
-    /// The host is reached, and said this of itself.
-    Up(Welcome),
+    /// The host is reached.
+    ///
+    /// This says how the link stands, and not that one was made: one that was lost and quickly made
+    /// again, to a host that says the same of itself, may stand as it did all along, and then nobody
+    /// is told. That a link is another one shows by the [`Events`], which end with each.
+    Up {
+        /// What the host said of itself.
+        welcome: Welcome,
+        /// Which way the link goes. The first counts at once, another once it held for a moment.
+        way: Way,
+    },
     /// The phone tries no more: it is not paired any more, or the versions do not fit.
     Over(ReachError),
     /// The app itself has ended it.
@@ -67,7 +81,7 @@ pub enum Standing {
 #[derive(Clone)]
 enum State {
     Reaching(Option<ReachError>),
-    Up(Arc<Link>),
+    Up(Arc<Link>, Way),
     Over(ReachError),
     Stopped,
     Broke,
@@ -271,7 +285,10 @@ impl State {
     fn standing(&self) -> Standing {
         match self {
             Self::Reaching(why) => Standing::Reaching(why.clone()),
-            Self::Up(link) => Standing::Up(link.welcome().clone()),
+            Self::Up(link, way) => Standing::Up {
+                welcome: link.welcome().clone(),
+                way: *way,
+            },
             Self::Over(why) => Standing::Over(why.clone()),
             Self::Stopped => Standing::Stopped,
             Self::Broke => Standing::Broke,
@@ -290,10 +307,10 @@ impl State {
     /// Ends what goes on, which then stands as `end`, and says whether that changed anything: what
     /// is over stays as it is.
     fn ends(&mut self, end: Self) -> bool {
-        if let Self::Up(link) = self {
+        if let Self::Up(link, _) = self {
             link.end();
         }
-        let ends = matches!(self, Self::Reaching(_) | Self::Up(_));
+        let ends = matches!(self, Self::Reaching(_) | Self::Up(..));
         if ends {
             *self = end;
         }
@@ -303,7 +320,7 @@ impl State {
     /// The link to ask over, or what a request hears for which there is none.
     fn link(&self) -> Result<Arc<Link>, AskError> {
         match self {
-            Self::Up(link) => Ok(Arc::clone(link)),
+            Self::Up(link, _) => Ok(Arc::clone(link)),
             Self::Over(ReachError::NotPaired) => Err(AskError::NotPaired),
             Self::Reaching(_) | Self::Over(_) | Self::Stopped | Self::Broke => {
                 Err(AskError::NotSent)
@@ -316,7 +333,7 @@ impl State {
         match self {
             Self::Reaching(_) => true,
             // It ended a moment ago, which is not told yet.
-            Self::Up(link) => link.has_ended().is_some(),
+            Self::Up(link, _) => link.has_ended().is_some(),
             Self::Over(_) | Self::Stopped | Self::Broke => false,
         }
     }
@@ -408,16 +425,37 @@ impl Keeping {
     /// Stays with `link` until it has ended, and gives how it stands then.
     async fn stays(&self, link: Link) -> State {
         let link = Arc::new(link);
-        self.tell(State::Up(Arc::clone(&link)));
-        while link.has_ended().is_none() {
-            tokio::select! {
-                _ended = link.ended() => {}
-                () = self.wanted.notified() => self.looks_at(&link).await,
-            }
+        tokio::select! {
+            () = self.looks_when_wanted(&link) => {}
+            never = self.follows(&link) => match never {},
         }
         match link.ended().await {
             Ended::NotPaired => State::Over(ReachError::NotPaired),
             _ => State::Reaching(None),
+        }
+    }
+
+    /// Says that `link` is up, and which way it goes, each time that this changed and held.
+    ///
+    /// It never ends by itself: a link that is lost while the app has it looked at would then not be
+    /// made again at once.
+    async fn follows(&self, link: &Arc<Link>) -> Infallible {
+        let mut paths = link.connection.paths_stream();
+        let mut goes = Some(way::now(&link.connection));
+        while let Some(way) = goes {
+            self.tell(State::Up(Arc::clone(link), way));
+            goes = way::next(&mut paths, way, self.caller.limits.way_holds).await;
+        }
+        pending().await
+    }
+
+    /// Looks at `link` each time the app wants it, until it has ended.
+    async fn looks_when_wanted(&self, link: &Link) {
+        while link.has_ended().is_none() {
+            tokio::select! {
+                _ended = link.ended() => {}
+                () = self.wanted.notified() => self.looks_at(link).await,
+            }
         }
     }
 

@@ -125,7 +125,7 @@ impl Standings {
 /// Whether nothing can come after this.
 const fn is_the_last(told: &Told) -> bool {
     match told {
-        Ok(swarmed_phone::Standing::Reaching(_) | swarmed_phone::Standing::Up(_)) => false,
+        Ok(swarmed_phone::Standing::Reaching(_) | swarmed_phone::Standing::Up { .. }) => false,
         Ok(
             swarmed_phone::Standing::Over(_)
             | swarmed_phone::Standing::Stopped

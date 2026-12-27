@@ -49,6 +49,8 @@ pub(crate) struct Limits {
     pub(crate) doubt: Duration,
     /// Finding out by itself what came of a press.
     pub(crate) found_out: Duration,
+    /// Going another way, directly or through a relay, before that counts.
+    pub(crate) way_holds: Duration,
     /// How many bytes an answer's body may have, unpacked: many times the longest conversation,
     /// and what a phone still has room for.
     pub(crate) body: usize,
@@ -70,6 +72,7 @@ impl Default for Limits {
             link: Duration::from_secs(30),
             doubt: Duration::from_secs(5),
             found_out: Duration::from_secs(60),
+            way_holds: Duration::from_secs(2),
             body: 64 * 1024 * 1024,
             line: 16 * 1024 * 1024,
         }
