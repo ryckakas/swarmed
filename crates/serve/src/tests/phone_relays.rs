@@ -105,12 +105,15 @@ impl Moves {
 
     /// The same, where the user may name any of `others` too, and the endpoint opens as `changed`
     /// says.
+    ///
+    /// The old relay is one the user may name again, so it is known as well: by its address alone it
+    /// would come back with address discovery at iroh's own port, where nobody listens here.
     async fn with(others: &[&RelayMap], changed: impl FnOnce(Ways) -> Ways) -> Self {
         let host = world();
         let key = PhoneKey::generate();
         let device = host.pair(&key);
         let (old, new) = (relay().await, relay().await);
-        let named = [others, &[&new.map]].concat();
+        let named = [others, &[&old.map, &new.map]].concat();
         let ways = Ways {
             limits: hurried(),
             ..beside(&old.map, &named)
@@ -162,15 +165,22 @@ impl Moves {
         self.host.name_relays(&[self.new.url.as_str()]);
     }
 
-    async fn is_at(&self, relay: &Relay) {
+    /// Waits until the host is at `relay`; `when` says which wait this is, should it be in vain.
+    async fn is_at(&self, relay: &Relay, when: &str) {
         let wanted = relay.url.to_string();
         let there = |now: &_| matches!(now, PhoneConnection::Relay { relay } if *relay == wanted);
-        self.host.stands(there).await;
+        let is_new = relay.url == self.new.url;
+        let which = if is_new { "new" } else { "old" };
+        let what = format!("the host to be at the {which} relay {when}");
+        until(&what, || {
+            there(&self.host.core.phone_connection()).then_some(())
+        })
+        .await;
     }
 
     /// Waits until the endpoint has no other relay than the new one: without that it has none.
     async fn has_only(self) {
-        self.is_at(&self.new).await;
+        self.is_at(&self.new, "before it is the only one").await;
         sleep(hurried().relays_overlap * 2).await;
         self.new.stop().await;
         self.host
@@ -182,10 +192,12 @@ impl Moves {
     }
 }
 
-/// Waits until `kept` was told that the host is found elsewhere than `known` says: where.
-async fn told(kept: &Kept, known: &Host) -> Host {
+/// Waits until `kept` was told that the host is found elsewhere than `known` says: where. `what`
+/// says which wait this is, should it be in vain.
+async fn told(kept: &Kept, known: &Host, what: &str) -> Host {
     let told = timeout(PATIENCE, kept.host_after(known)).await;
-    told.expect("in time").expect("the link is not over")
+    let told = told.unwrap_or_else(|_| panic!("waited too long for the phone to be told {what}"));
+    told.unwrap_or_else(|| panic!("the link was over before the phone was told {what}"))
 }
 
 fn overview() -> Request {
@@ -214,12 +226,17 @@ async fn with_every_relay_swapped_a_phone_stays_connected_and_later_finds_the_ho
     until("the press to begin", begun).await;
 
     moves.go_over();
-    assert_eq!(told(&kept, &moves.before()).await, moves.after());
-    moves.is_at(&moves.new).await;
+    assert_eq!(
+        told(&kept, &moves.before(), "of the new relay").await,
+        moves.after()
+    );
+    moves.is_at(&moves.new, "with a request under way").await;
     sleep(hurried().relays_overlap * 2).await;
     assert!(!under_way.is_finished(), "it was not held up");
     drop(held);
-    let answer = timeout(PATIENCE, under_way).await.expect("in time");
+    let answer = timeout(PATIENCE, under_way)
+        .await
+        .expect("the answer held up, in time");
     let answer = answer.expect("asks").expect("an answer");
     assert_eq!(answer.status, 200);
 
@@ -237,7 +254,13 @@ async fn with_every_relay_swapped_a_phone_stays_connected_and_later_finds_the_ho
     drop(once_more);
     until("the next one", || is_up(true)).await;
     let answer = timeout(PATIENCE, kept.ask(&overview())).await;
-    assert_eq!(answer.expect("in time").expect("an answer").status, 200);
+    assert_eq!(
+        answer
+            .expect("an answer over the next link, in time")
+            .expect("an answer")
+            .status,
+        200
+    );
     let devices = moves.host.core.paired_devices().expect("lists");
     assert_eq!(devices.len(), 1);
 }
@@ -254,7 +277,7 @@ async fn a_phone_that_takes_no_words_and_is_on_the_old_relay_stays_and_is_served
     };
     served().await;
     moves.go_over();
-    moves.is_at(&moves.new).await;
+    moves.is_at(&moves.new, "with a phone on the old one").await;
     served().await;
     sleep(hurried().relays_overlap * 2).await;
     served().await;
@@ -270,7 +293,15 @@ async fn a_phone_that_does_not_read_what_it_is_told_holds_up_nobody() {
     let (deaf, _unread) = RawPhone::unread(&moves.host, &moves.old, &key, 16).await;
     let (_app, kept) = moves.kept().await;
     moves.go_over();
-    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    assert_eq!(
+        told(
+            &kept,
+            &moves.before(),
+            "of the new relay, beside one that does not read"
+        )
+        .await,
+        moves.after()
+    );
     let answered = deaf.asks_with(&call("overview", 2), b"{}").await;
     assert_eq!(answered.head.status, 200);
 }
@@ -282,7 +313,10 @@ async fn a_phone_is_told_the_list_that_holds_as_it_comes_in() {
     let app = phone(&moves.key);
     let known = moves.host.host(&[&moves.new.url, &moves.old.url]);
     let kept = app.keep(&known);
-    assert_eq!(told(&kept, &known).await, moves.before());
+    assert_eq!(
+        told(&kept, &known, "the list that holds").await,
+        moves.before()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -292,7 +326,9 @@ async fn a_list_that_leads_nowhere_is_told_to_nobody_and_the_corrected_one_is() 
     let (_app, kept) = moves.kept().await;
     moves.host.name_relays(&[nowhere.url().as_str()]);
     tried_again(&nowhere).await;
-    moves.is_at(&moves.old).await;
+    moves
+        .is_at(&moves.old, "while the list leads nowhere")
+        .await;
     assert_eq!(kept.host(), moves.before());
     let other = PhoneKey::generate();
     moves.host.pair(&other);
@@ -300,19 +336,26 @@ async fn a_list_that_leads_nowhere_is_told_to_nobody_and_the_corrected_one_is() 
     app.reach(&moves.before()).await.expect("gets in");
 
     moves.go_over();
-    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    assert_eq!(
+        told(&kept, &moves.before(), "the corrected list").await,
+        moves.after()
+    );
     no_longer_tried(&nowhere).await;
     moves.has_only().await;
 }
 
 /// Ways in which relays that went from the list go only as there is a newer one: the moment they stay
 /// lasts longer than a test does. The relay the host opens with is the nearest, so the host is there
-/// for as long as the endpoint has it: iroh measures how far the others are by a request over HTTPS
-/// alone, which takes longer than address discovery does.
+/// for as long as the endpoint has it, also once the user names it again: iroh measures how far the
+/// others are by a request over HTTPS alone, which takes longer than address discovery does.
 fn no_end_to_the_overlap(ways: Ways) -> Ways {
+    let opens_with = ways.relays.clone().unwrap_or_else(RelayMap::empty);
     let known = ways.known.as_ref().map(|known| {
         let relays = known.urls::<Vec<_>>().into_iter();
-        relays.map(|url| RelayConfig::new(url, None)).collect()
+        let far = |url| Arc::new(RelayConfig::new(url, None));
+        relays
+            .map(|url| opens_with.get(&url).unwrap_or_else(|| far(url)))
+            .collect()
     });
     Ways {
         known,
@@ -333,10 +376,15 @@ async fn while_a_list_leads_nowhere_the_host_is_where_phones_were_told_whatever_
     let moves = Moves::with(&[&nowhere.map, &right.map], no_end_to_the_overlap).await;
     let (_app, kept) = moves.kept().await;
     moves.go_over();
-    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    assert_eq!(
+        told(&kept, &moves.before(), "the second list").await,
+        moves.after()
+    );
     moves.host.name_relays(&[nowhere.url().as_str()]);
     tried_again(&nowhere).await;
-    moves.is_at(&moves.new).await;
+    moves
+        .is_at(&moves.new, "while the third list leads nowhere")
+        .await;
     let away = PhoneKey::generate();
     moves.host.pair(&away);
     let app = phone(&away);
@@ -345,7 +393,10 @@ async fn while_a_list_leads_nowhere_the_host_is_where_phones_were_told_whatever_
 
     moves.host.name_relays(&[right.url.as_str()]);
     let corrected = moves.host.host(&[&right.url]);
-    assert_eq!(told(&kept, &moves.after()).await, corrected);
+    assert_eq!(
+        told(&kept, &moves.after(), "the corrected list").await,
+        corrected
+    );
     no_longer_tried(&nowhere).await;
 }
 
@@ -354,12 +405,20 @@ async fn a_user_who_takes_a_change_back_at_once_has_the_host_where_it_was() {
     let moves = Moves::with(&[], no_end_to_the_overlap).await;
     let (_app, kept) = moves.kept().await;
     moves.go_over();
-    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    assert_eq!(
+        told(&kept, &moves.before(), "of the change").await,
+        moves.after()
+    );
     moves.host.name_relays(&[moves.old.url.as_str()]);
-    assert_eq!(told(&kept, &moves.after()).await, moves.before());
+    assert_eq!(
+        told(&kept, &moves.after(), "that the change was taken back").await,
+        moves.before()
+    );
     // For a while the host would say so without that relay, too.
     sleep(GOES_OVER).await;
-    moves.is_at(&moves.old).await;
+    moves
+        .is_at(&moves.old, "once the change was taken back")
+        .await;
     let away = PhoneKey::generate();
     moves.host.pair(&away);
     let app = phone(&away);
@@ -424,7 +483,7 @@ async fn the_endpoint_that_proved_a_list_is_gone_once_the_host_is_there() {
     .await;
     moves.go_over();
     until("others beside it", || (valve.passes() > 1).then_some(())).await;
-    moves.is_at(&moves.new).await;
+    moves.is_at(&moves.new, "once that was proven").await;
     // What the host still has at the old one goes with it.
     moves.old.stop().await;
     until("the host's own alone, at the new relay", || {
@@ -439,7 +498,9 @@ async fn a_list_without_a_usable_relay_leaves_an_open_way_in_open_and_a_closed_o
     let unusable = || moves.host.name_relays(&["http://relay.example/"]);
     unusable();
     sleep(A_LOOK).await;
-    moves.is_at(&moves.old).await;
+    moves
+        .is_at(&moves.old, "with a list of which nothing can be used")
+        .await;
     let app = phone(&moves.key);
     app.reach(&moves.before()).await.expect("gets in");
 
@@ -453,7 +514,9 @@ async fn a_list_without_a_usable_relay_leaves_an_open_way_in_open_and_a_closed_o
         .await
         .expect_err("nobody is there");
     moves.go_over();
-    moves.is_at(&moves.new).await;
+    moves
+        .is_at(&moves.new, "once the way in opened with it")
+        .await;
 
     // Phones know the host by its key, so with another one it cannot stay as it is.
     unusable();
@@ -473,7 +536,7 @@ async fn a_phone_that_was_away_scans_again_and_is_the_device_it_was() {
     first.end();
     app.close().await;
     moves.go_over();
-    moves.is_at(&moves.new).await;
+    moves.is_at(&moves.new, "while the phone is away").await;
     let (before, after) = (moves.before(), moves.after());
     moves.old.stop().await;
     let found = timeout(Duration::from_secs(3), app.reach(&before)).await;

@@ -84,3 +84,4 @@ mod switching;
 mod tasks;
 mod versions;
 mod watches;
+mod whole_files;

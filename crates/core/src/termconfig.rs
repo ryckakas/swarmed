@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::Core;
 use crate::error::{Error, Result};
 use crate::layouts::{MAX_FONT_CHARS, TEXT_CONTRAST, is_font_name, rgb, stands_out};
+use crate::whole_file;
 
 /// The shape of the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,7 +330,7 @@ impl Core {
             std::fs::create_dir_all(dir)?;
         }
         let pretty = serde_json::to_string_pretty(&config).map_err(|e| refused(e.to_string()))?;
-        std::fs::write(path, pretty + "\n")?;
+        whole_file::write(&path, &(pretty + "\n"))?;
         Ok(config)
     }
 }

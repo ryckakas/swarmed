@@ -17,6 +17,7 @@ use crate::pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR};
 use crate::put_away::MAX_DAYS;
 use crate::remote_access::REMOTE_PORT;
 use crate::statusline::StatusItem;
+use crate::whole_file;
 
 /// The user's own preferences, one TOML file in the data directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -906,7 +907,9 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, text)?;
+        // Whole, or whoever reads meanwhile takes it for everything at its default, the way in for
+        // phones among them (`phone_app.rs`).
+        whole_file::write(path, &text)?;
         Ok(())
     }
 }
@@ -1336,6 +1339,25 @@ mod tests {
         settings.save(&path).expect("saves");
         let written = std::fs::read_to_string(&path).expect("reads");
         assert!(!written.contains("side_models"), "{written}");
+    }
+
+    /// Were the file emptied and then filled, whoever read in between would find every setting at its
+    /// default, and whoever has it open would read on in the new text.
+    #[test]
+    fn a_save_leaves_the_text_before_it_whole_for_whoever_reads_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let on = Settings {
+            remote_access: true,
+            remote_phone: true,
+            ..Settings::default()
+        };
+        on.save(&path).expect("saves");
+        let text = std::fs::read_to_string(&path).expect("reads");
+        let before = std::fs::File::open(&path).expect("opens");
+        Settings::default().save(&path).expect("saves");
+        assert_eq!(std::io::read_to_string(before).expect("reads on"), text);
+        assert!(!Settings::load(&path).expect("reads").remote_access);
     }
 
     #[test]
