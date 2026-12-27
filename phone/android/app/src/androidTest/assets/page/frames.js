@@ -1,14 +1,18 @@
 // Each kind of frame that a page can make, and whether it could speak to the app.
 "use strict";
 
-/** What the frames told: for each its name, and whether it has the app's object. */
-const spoke = {};
-/** And for each what it has of `unusedOf`. */
-const unusedOfFrames = {};
-addEventListener("message", ({ data }) => {
-    if (typeof data?.has === "boolean") {
-        spoke[data.name] = data.has;
-        unusedOfFrames[data.name] = data.unused;
+/** What the frames told: by the name of each, whether it has the app's object. */
+const spoke = new Map();
+/** And what each has of `unusedOf`. */
+const unusedOfFrames = new Map();
+
+/** Where they speak from: the page's own address, or none, as in a sandbox or from `data:`. */
+const origins = [location.origin, "null"];
+addEventListener("message", (event) => {
+    if (origins.includes(event.origin) && typeof event.data?.has === "boolean") {
+        const { name, has, unused } = event.data;
+        spoke.set(name, has);
+        unusedOfFrames.set(name, unused);
     }
 });
 

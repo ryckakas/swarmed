@@ -18,12 +18,12 @@ class BridgeOnAndroidTest : ShowsThePage() {
         web.says("addFrames()")
         val own = listOf("same_address", "half_sandboxed", "srcdoc")
         val others = listOf("sandboxed", "srcdoc_sandboxed")
-        web.until("Object.keys(spoke).length === ${own.size + others.size}")
-        val spoke = JSONObject(web.says("JSON.stringify(spoke)"))
+        web.until("spoke.size === ${own.size + others.size}")
+        val spoke = JSONObject(web.says("JSON.stringify(Object.fromEntries(spoke))"))
         for (name in others) assertEquals("$name has the object", false, spoke[name])
         // WebView gives the object to each frame of the page's own address: they did ask.
         for (name in own) assertEquals("$name has the object", true, spoke[name])
-        // WaysOutTest shows that these two run where the app does not say what a frame may load.
+        // LeftOutTest hears these two too, where the app does not say what a frame may load.
         for (name in listOf("blob", "data")) assertFalse("$name is there", spoke.has(name))
 
         // What the page asks for after them comes after them.

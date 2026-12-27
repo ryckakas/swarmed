@@ -20,7 +20,8 @@ class LeftOutTest : ShowsThePage() {
     fun neither_the_page_nor_a_frame_in_it_gets_what_it_has_no_use_for() {
         val bare = showBare().apply { loadPage() }
         assertTrue("the page has none of it anyway", bare.says(UNUSED) != NONE)
-        assertTrue("a frame has none of it anyway", unusedOfFrames(bare).none { it.value == NONE })
+        val had = unusedOfFrames(bare, ALL_FRAMES)
+        assertTrue("a frame has none of it anyway", had.none { it.value == NONE })
         val heard = Listener()
         assertEquals("made", bare.says("tryUnused(self, '${heard.udp}')"))
         until("it works") { heard.heard }
@@ -28,7 +29,7 @@ class LeftOutTest : ShowsThePage() {
 
         showPage()
         assertEquals(NONE, web.says(UNUSED))
-        val left = unusedOfFrames(web).filterValues { it != NONE }
+        val left = unusedOfFrames(web, FRAMES).filterValues { it != NONE }
         assertEquals(emptyMap<String, String>(), left)
         val unheard = Listener()
         val said = web.says("tryUnused(self, '${unheard.udp}')")
@@ -79,11 +80,14 @@ class LeftOutTest : ShowsThePage() {
         until("typeof tryUnused === 'function'")
     }
 
-    /** For each frame that ran, what it has of it. The app does not load each kind of them. */
-    private fun unusedOfFrames(web: WebView): Map<String, String> {
+    /** For each frame that ran, what it has of it, once [frames] of them have said it. */
+    private fun unusedOfFrames(
+        web: WebView,
+        frames: Int,
+    ): Map<String, String> {
         web.says("addFrames()")
-        web.until("Object.keys(unusedOfFrames).length >= $FRAMES")
-        val said = JSONObject(web.says("JSON.stringify(unusedOfFrames)"))
+        web.until("unusedOfFrames.size >= $frames")
+        val said = JSONObject(web.says("JSON.stringify(Object.fromEntries(unusedOfFrames))"))
         return said.keys().asSequence().associateWith { said[it].toString() }
     }
 
@@ -91,6 +95,11 @@ class LeftOutTest : ShowsThePage() {
         const val UNUSED = "JSON.stringify(unusedOf(self))"
         const val NONE = "[]"
         const val LIST = "Connection-Allowlist"
+
+        /** How many frames `addFrames` makes, so that the page hears each kind that there is. */
+        const val ALL_FRAMES = 7
+
+        /** Those of them that the app loads: not `blob:` and `data:`. */
         const val FRAMES = 5
         const val LONG_ENOUGH = 2_000L
     }
