@@ -72,22 +72,21 @@ class AndroidWeb(
             false
         }
 
+    /** Sets it anew each time, so that what else may have set another way out does not matter. */
     override suspend fun shutOff(): Boolean {
-        if (!isShutOff) {
-            val done = CompletableDeferred<Boolean>()
-            // Whatever is in the way: without this no page is loaded, and the user is told.
-            runCatching {
-                ProxyController.getInstance().setProxyOverride(
-                    ProxyConfig
-                        .Builder()
-                        .addProxyRule(NOBODY)
-                        .removeImplicitRules()
-                        .build(),
-                    app.mainExecutor,
-                ) { done.complete(true) }
-            }.onFailure { done.complete(false) }
-            isShutOff = withTimeoutOrNull(LONGEST) { done.await() } == true
-        }
+        val done = CompletableDeferred<Boolean>()
+        // Whatever is in the way: without this no page is loaded, and the user is told.
+        runCatching {
+            ProxyController.getInstance().setProxyOverride(
+                ProxyConfig
+                    .Builder()
+                    .addProxyRule(NOBODY)
+                    .removeImplicitRules()
+                    .build(),
+                app.mainExecutor,
+            ) { done.complete(true) }
+        }.onFailure { done.complete(false) }
+        isShutOff = withTimeoutOrNull(LONGEST) { done.await() } == true
         return isShutOff
     }
 
