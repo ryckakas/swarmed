@@ -1989,7 +1989,8 @@ Mac answers, and **Try again** beside the line tries at once.
 - **After about ten minutes the Mac may only know that it got it**, and no longer whether it did or
   refused it. That is said then, and Swarmed looks at what is there: a message in the conversation
   and among those that wait, a start in Tasks, and whether a request still waits. What is there is
-  taken for done; what is not can be pressed again, with your words still in the box.
+  taken for done; what is not can be pressed again, with your words still in the box: a task after
+  another half a minute, as it may still be on its way.
 - **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
   stays; a closed session among it can be reopened once the Mac is back.
 

@@ -359,29 +359,54 @@ describe("a start the Mac is asked about", () => {
             expect(boxOf(place)).toBeUndefined();
         });
 
-        it.each([
-            ["a task", HOME],
-            ["a session in a task", IN_TASK],
-        ])("is offered again by hand where %s was refused, with its words", async (_, place) => {
-            gone(place);
+        it("is offered again by hand where a session in a task was refused, with its words", async () => {
+            gone(IN_TASK);
             await later();
             expect(api.overview).toHaveBeenCalledOnce();
-            expect(said(place)).toEqual({ known: "missing", words: words("Fix it") });
-            expect(startHeld(store(), place)).toBe(false);
-            expect(boxOf(place)?.text).toBe("Fix it");
+            expect(said(IN_TASK)).toEqual({ known: "missing", words: words("Fix it") });
+            expect(startHeld(store(), IN_TASK)).toBe(false);
+            expect(boxOf(IN_TASK)?.text).toBe("Fix it");
         });
 
-        it("is held for as long as it may be on its way, and still found once offered", async () => {
-            gone(HOME, 0);
+        /** Holds a task the tree is without for as long as it may come, counted from now on. */
+        async function heldFromNowOn() {
             await later(WRITTEN_WITHIN - 1);
+            expect(api.overview).toHaveBeenCalled();
             expect(said(HOME)?.known).toBe("gone");
             expect(startHeld(store(), HOME)).toBe(true);
             await later(3000);
-            expect(said(HOME)?.known).toBe("missing");
+            expect(said(HOME)).toEqual({ known: "missing", words: words("Fix it") });
+            expect(startHeld(store(), HOME)).toBe(false);
+            expect(boxOf(HOME)?.text).toBe("Fix it");
+        }
+
+        it.each([
+            ["right with the press", 0],
+            // It can say so of one that is still under way, whenever that was pressed.
+            ["a minute after the press", 60_000],
+        ])("is held while it may be on its way, with the Mac's word %s", async (_, ago) => {
+            gone(HOME, ago);
+            await heldFromNowOn();
+            // Still found once it was offered.
             useStore.setState({ projects: withTask("fix-it") });
             await later();
             expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
             expect(boxOf(HOME)).toBeUndefined();
+        });
+
+        it("is held as long where the Mac says so only once it is asked again", async () => {
+            const { ask } = asked(
+                HOME,
+                throwing(new AnswerLost(() => ask())),
+                throwing(new AnswerGone()),
+            );
+            useStore.setState({ link: DOWN });
+            await later(60_000);
+            expect(said(HOME)?.known).toBe("sought");
+            useStore.setState({ link: LINK_UP });
+            await later();
+            expect(said(HOME)?.known).toBe("gone");
+            await heldFromNowOn();
         });
     });
 

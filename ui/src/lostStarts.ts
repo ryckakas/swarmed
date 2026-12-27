@@ -21,7 +21,7 @@ import { nextTry } from "./tries";
 // written on. Where it did not get it, it never will: they can be started again at once.
 //
 // Only where the Mac cannot say, as an older one, or one started again since, or where it got the
-// press and no longer knows whether it started this or refused it, is the tree read again. Where the
+// press and does not say whether it started this or refused it, is the tree read again. Where the
 // start is in it, the words leave the box. Where it is not, though it had the time to come
 // (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being watched, as it may still
 // come.
@@ -31,7 +31,8 @@ import { nextTry } from "./tries";
  * last: before that it fetches from the remote and makes the worktree. Until then the start may be
  * well under way, and one offered again would make a second task. By the clock, as a phone that
  * sleeps counts no time by itself, and from when it was asked for, so that a link that was away for
- * longer costs no more waiting. A chat and a session in a task are written down at once.
+ * longer costs no more waiting. Where the Mac said that it got it and no more, from then: it can say
+ * so of a start that is still under way. A chat and a session in a task are written down at once.
  */
 export const WRITTEN_WITHIN = 30_000;
 
@@ -55,6 +56,8 @@ export interface Asked {
 interface Lost {
     press: Press;
     asked: Asked | null;
+    /** When the Mac said that it got it, and not what came of it, by the clock. */
+    gotAt?: number;
 }
 
 /** The last lost start of each place, by `placeKey`, until it is known or given up. */
@@ -71,7 +74,7 @@ export async function startLost(
     asked: Asked | null,
     error: AnswerLost | AnswerGone,
 ): Promise<void> {
-    const lost = { press, asked };
+    const lost: Lost = { press, asked };
     lostAt.set(placeKey(press.place), lost);
     // Before anything is awaited, so that Start is held all along.
     noted(lost, error);
@@ -84,6 +87,9 @@ export async function startLost(
     } else if (came.error instanceof NotSent) {
         noted(lost, came.error);
     } else if (came.error instanceof AnswerLost || came.error instanceof AnswerGone) {
+        if (came.error instanceof AnswerGone) {
+            lost.gotAt = Date.now();
+        }
         noted(lost, came.error);
         await lookedFor(api, lost);
     } else {
@@ -162,8 +168,11 @@ async function lookedFor(api: Api, lost: Lost) {
 }
 
 /** Whether `lost` can be under way on the Mac with nothing of it written down so far. */
-function mayBeUnwritten({ press, asked }: Lost): boolean {
-    return asked !== null && !isChats(press.place.home) && Date.now() - asked.at < WRITTEN_WITHIN;
+function mayBeUnwritten({ press, asked, gotAt }: Lost): boolean {
+    if (asked === null || isChats(press.place.home)) {
+        return false;
+    }
+    return Date.now() - (gotAt ?? asked.at) < WRITTEN_WITHIN;
 }
 
 /**

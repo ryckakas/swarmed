@@ -74,7 +74,11 @@ export type Came =
     | { press: "done"; status: number; answer: unknown }
     /** It was not run, and will not be. */
     | { press: "not_done" }
-    /** The Mac got it and is through with it, and no longer knows whether it did or refused it. */
+    /**
+     * The Mac got it, and does not say whether it did or refused it, now or later: it no longer
+     * knows, or keeps the answer to itself, as it does once terminals are not served any more to a
+     * device that they were served to at the press. Such a press may still be running.
+     */
     | { press: "answer_gone" }
     /** The Mac cannot say, now or later. */
     | { press: "unknown" };
