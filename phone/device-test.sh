@@ -62,9 +62,9 @@ for apk in "${apks[@]}"; do
         fail "adb could not install it on ${serial}. Its own words: ${said}"
 done
 
-# With these the WebView of a test image goes by every header that the app sends. It reads them as the
-# app starts, and the first word counts as its own name. Flags that somebody else has set there stay,
-# and a phone that is no test image reads none.
+# With these a WebView before 152 goes by the app's list of what the page may connect to as well. It
+# reads them as the app starts, and the first word counts as its own name. Flags that somebody else has
+# set there stay, and a phone that is no test image reads none.
 debuggable="$("${adb}" -s "${serial}" shell getprop ro.debuggable </dev/null | tr -d '\r')"
 if [ "${debuggable}" = 1 ]; then
     if "${adb}" -s "${serial}" shell "[ -e ${flags} ]" </dev/null; then

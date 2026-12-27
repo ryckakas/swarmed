@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- For a test build alone, so that an emulator with an older WebView will do: the first one that
+         keeps what a page stores apart for each host. What else is different in it is in
+         docs/development/commands.md. -->
+    <integer name="lowest_webview">119</integer>
+</resources>

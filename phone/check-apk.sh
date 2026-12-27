@@ -12,8 +12,9 @@
 # - Swarmed's library is there for both.
 # - Every library loads on a device whose memory is in pages of 16 KB, as newer phones' is: each of
 #   its parts that Android loads is aligned to that, and so is its place in the APK.
-# - The real app has the lowest WebView that is written here. A test build may have a lower one, so
-#   that an emulator with an old WebView will do, and that number is never to ship.
+# - The real app has the lowest WebView that is written here, the first that goes by the app's list of
+#   what the page may connect to. A test build has a lower one, so that an emulator with an older
+#   WebView will do, and that number is never to ship.
 #
 # It says all it finds, a library by its name, and changes nothing.
 
@@ -24,7 +25,7 @@ abis="arm64-v8a x86_64"
 ours=libswarmed_phone_ffi.so
 page=16384
 app=dev.kauneckas.swarmed
-lowest_webview=111
+lowest_webview=152
 
 fail() {
     echo "FAIL: $*" >&2
@@ -99,7 +100,7 @@ id="$("${aapt2}" dump packagename "${apk}")" ||
     fail "${apk}: aapt2 could not read whose app it is"
 "${aapt2}" dump resources "${apk}" >"${work}/resources" ||
     fail "${apk}: aapt2 could not read its resources"
-# A line with the resource's name, then one for each of its values: `() 111`, where a value for some
+# A line with the resource's name, then one for each of its values: `() 152`, where a value for some
 # phones alone, as for a language, would have words between the brackets.
 webview="$(awk '
     $1 == "resource" { ours = $3 == "integer/lowest_webview"; next }

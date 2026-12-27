@@ -100,6 +100,12 @@ adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.a
 
 `-r` installs over the build that is there and keeps its data.
 
+**A test build shows a host's page in an older WebView than the real app does:** from version 119 on,
+so that an emulator will do, where the real app needs 152. From 152 on WebView goes by the app's list
+of what the page may connect to. An older one does so only with two flags, which
+`phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
+build on a phone needs WebView 152 or newer there for the same protection.
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 
@@ -120,9 +126,9 @@ Each way out is first tried in a WebView without the app's rules, where it has t
 own listener on the device: a test that sends nothing at all would pass otherwise.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
-are) the command sets flags for the WebView, with which it goes by every header that the app sends,
-and takes them away at the end. Where the WebView does not know a header all the same, the test of it
-says so in what is printed.
+are) the command sets two flags for the WebView, with which an older one goes by the app's list too,
+and takes them away at the end. Where the WebView does not know the list all the same, its test says
+so in what is printed.
 
 The command builds the test build and its tests, installs both on the device that you name, an
 emulator or a phone, and runs them there:
