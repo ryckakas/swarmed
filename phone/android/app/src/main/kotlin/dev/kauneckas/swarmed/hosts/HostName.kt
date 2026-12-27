@@ -23,9 +23,9 @@ fun shownName(said: String): String {
 }
 
 /** White space parts words, a line's end among it, which is a control character. */
-private val blanks = Regex("""[\s\u0085\p{Z}]+""")
+private val blanks = Regex("""[\t-\r\u0085\p{Z}]+""")
 
-private fun isBlank(letter: Int): Boolean = blanks.matches(Character.toString(letter))
+private fun isBlank(letter: Int): Boolean = blanks.matches(String(Character.toChars(letter)))
 
 private fun isUnseen(letter: Int): Boolean =
     when (Character.getType(letter).toByte()) {
