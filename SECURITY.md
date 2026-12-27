@@ -680,12 +680,13 @@ too. So it treats the page as somebody else's code:
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
   them. The app also refuses a page that wants you to pick a file.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
-  to Android a touch counts for a few seconds. So in those the page can open a website by itself,
-  and whatever it wrote into the address goes there. A website opens in the phone's browser, and an
-  email address in your mail app. That gets whom the mail goes to, also in copy, the subject and the
-  text, and nothing that it might not show you, such as a hidden recipient or a file to attach. No
-  other kind of link does anything. An agent can write a link, and what is in its address goes to
-  the website that you open with it, as from any browser.
+  to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
+  website opens in the phone's browser, or in the app that Android opens such an address with, and
+  whatever the page wrote into the address goes there. An email address opens in your mail app. That
+  gets whom the mail goes to, also in copy, the subject and the text, and nothing that it might not
+  show you, such as a hidden recipient or a file to attach. No other kind of link does anything. An
+  agent can write a link, and what is in its address goes to the website or the app that you open
+  with it, as from any browser.
 
 **It refuses what is not a file of the page.** This Mac gives it a list of the files with the
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
