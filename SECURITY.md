@@ -673,9 +673,8 @@ figures about its use. The app leaves that part in, since
 - **What is in them,** by Google's own
   [list](https://developers.google.com/ml-kit/android-data-disclosure): the phone's maker and model,
   its Android, the app's ID and version, identifiers of the phone or of this installation, how long
-  things took, how large they were, and errors. For each scan also an ID of its own, how the camera
-  zoomed, and where in the picture it took a code to be. In a trial there were the language, the
-  country, the time zone, the mobile network's code and the kind of network too.
+  things took, how large they were, and errors. In a trial there were the language, the country, the
+  time zone, the mobile network's code and the kind of network too.
 - **What is not,** [as Google says](https://developers.google.com/ml-kit/terms): the picture, and
   what was scanned. In the trial the scanned text was not to be found in them, nor in the phone's
   log.

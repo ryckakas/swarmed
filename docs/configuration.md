@@ -2216,10 +2216,11 @@ What the number protects you from, who can do what with a code, and what is kept
 
 ### In the app
 
-1. **Press Scan a code, or Paste a code.** Google Play services does the scanning, and downloads its
-   scanner first if the phone does not have it. Without Play services, copy the code as text, get it
-   to the phone and paste it. What Google learns from a scan, and that pasting tells it nothing, is
-   in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+1. **Press Scan a code, or Paste a code.** If the app shows a host already, **Scan or paste a code**
+   leads there. Google Play services does the scanning, and downloads its scanner first if the phone
+   does not have it. Without Play services, copy the code as text, get it to the phone and paste it.
+   What Google learns from a scan, and that pasting tells it nothing, is in
+   [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 2. **Compare the number** in the app with the one on this Mac, and answer on the Mac.
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
 
