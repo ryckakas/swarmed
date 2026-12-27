@@ -249,8 +249,10 @@ any width.
   one that comes while the changes, a file or a view are shown in its place stays unread until the
   conversation is back and the page is looked at. Whatever else comes to hide a conversation goes
   into `phoneShows`, or into that one condition.
-- **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
-  that is relied on, and nothing reaches the host but through `Api` and `RemoteLink`.
+- **They are built for Chrome 111 and newer** (`build.target` in `vite.config.ts`) and run in an
+  Android WebView without an address bar: nothing newer than that is relied on, and nothing reaches
+  the host but through `Api` and `RemoteLink`. The app itself
+  [needs a newer one](phone.md#the-hosts-page).
 - **The phone app is known by `api.remote.app` alone** (`inPhoneApp` in `phoneApp.ts`), never by the
   address, the width or the browser's name. What they say there names no browser, no pairing and no
   full window.
