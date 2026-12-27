@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.rust.Heard
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onCompletion
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.random.Random
 
 /** The host's events on their way to a page. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -30,9 +32,11 @@ class PageEventsTest : StartsPages() {
     /** How many collect the events now, and how many ever did. */
     private var listen = 0
     private var listened = 0
-    private val host = Channel<Heard>(Channel.UNLIMITED)
+    private var host = Channel<Heard>(Channel.UNLIMITED)
 
     private fun Bridged.tells() {
+        // One for each app, or the one before would go on taking what is said.
+        host = Channel(Channel.UNLIMITED)
         link.tells =
             host
                 .receiveAsFlow()
@@ -81,33 +85,122 @@ class PageEventsTest : StartsPages() {
         }
 
     @Test
-    fun `while the page takes nothing no more is collected than may be under way`() =
+    fun `while the page takes nothing one piece fills up beside those under way, and no more`() =
         bridged { app ->
             var collected = 0
+            // As many lines as fit in one piece, to the last letter.
+            val line = "a".repeat(PIECE / IN_ONE - 1)
             app.link.tells =
                 flow {
                     while (true) {
                         collected++
-                        emit(Heard.Line("{\"ping\":$collected}"))
+                        emit(Heard.Line(line))
                     }
                 }
             val page = app.opens()
             page.takes = false
             page.listens(3)
             passes()
-            assertEquals(Delivery.MOST_UNDER_WAY, collected)
+            // The first goes alone, and after it full pieces.
+            assertEquals(1 + Delivery.MOST_UNDER_WAY * IN_ONE, collected)
             assertEquals(Delivery.MOST_UNDER_WAY, page.told("piece").size)
             page.took(3)
-            assertEquals(Delivery.MOST_UNDER_WAY + 1, collected)
+            assertEquals(1 + 9 * IN_ONE, collected)
             page.took(3, 3)
-            assertEquals(Delivery.MOST_UNDER_WAY + 4, collected)
+            assertEquals(1 + 12 * IN_ONE, collected)
             for (odd in listOf(0L, -1L, Long.MIN_VALUE)) page.took(3, odd)
-            assertEquals(Delivery.MOST_UNDER_WAY + 4, collected)
+            assertEquals(1 + 12 * IN_ONE, collected)
             page.took(3, Long.MAX_VALUE / 2048)
-            assertEquals("no more than all of them", 2 * Delivery.MOST_UNDER_WAY + 4, collected)
+            assertEquals("no more than all of them", 1 + 20 * IN_ONE, collected)
+            assertTrue(page.told("piece").drop(1).all { it.getString("text").length == PIECE })
             page.reads(4)
             assertEquals("and it holds nothing else up", "200 null", page.of(4))
         }
+
+    @Test
+    fun `a thousand lines at once go out in few pieces, in order`() {
+        val lines = List(1_000) { """{"hook":$it,"text":"${"é🌹".repeat(it % 90)}"}""" }
+        val all = lines.joinToString("") { "$it\n" }
+        for (takes in listOf(true, false)) {
+            bridged { app ->
+                app.tells()
+                val page = app.opens()
+                page.takes = takes
+                page.listens(3)
+                says(*lines.toTypedArray())
+                runCurrent()
+                // One after the other, as from a phone that is slow.
+                if (!takes) repeat(20) { page.took(3) }
+                assertEquals("200 $all", page.of(3))
+                val pieces = page.told("piece").size
+                assertTrue("$pieces pieces", pieces <= 2 + all.length / (PIECE - LONGEST_LETTER))
+            }
+        }
+    }
+
+    @Test
+    fun `a line that comes alone goes at once, and those after it as soon as it is taken`() =
+        bridged { app ->
+            app.tells()
+            val page = app.opens()
+            page.takes = false
+            page.listens(3)
+            says("1")
+            runCurrent()
+            assertEquals("200 1\n", page.of(3))
+            for (line in 2..4) {
+                says("$line")
+                runCurrent()
+            }
+            assertEquals("200 1\n", page.of(3))
+            page.took(3)
+            val pieces = page.told("piece").map { it.getString("text").lines() }
+            assertEquals(listOf(listOf("1", ""), listOf("2", "3", "4", "")), pieces)
+            page.took(3)
+            says("5")
+            runCurrent()
+            assertEquals("200 1 2 3 4 5 ", page.of(3).replace('\n', ' '))
+        }
+
+    @Test
+    fun `lines of any length stay whole however the page takes them`() {
+        for (seed in 1..20) {
+            val random = Random(seed)
+            val lengths = listOf(0, 1, 50, 5_000, PIECE / 3 - 1, PIECE / 3, PIECE)
+            val lines = List(60) { "é🌹a–".repeat(lengths.random(random)).drop(random.nextInt(2)) }
+            bridged { app ->
+                app.tells()
+                val page = app.opens()
+                page.takes = false
+                page.listens(3)
+                for (line in lines) {
+                    says(line)
+                    if (random.nextBoolean()) runCurrent()
+                    if (random.nextBoolean()) page.took(3, random.nextLong(1, 4))
+                }
+                repeat(400) { page.took(3) }
+                val pieces = page.told("piece").map { it.getString("text") }
+                assertEquals(lines.joinToString("") { "$it\n" }, pieces.joinToString(""))
+                assertTrue(pieces.all { it.length in 1..PIECE && !it.last().isHighSurrogate() })
+            }
+        }
+    }
+
+    @Test
+    fun `lines that wait still come before the end, however it comes`() {
+        for (why in listOf(null, AskFailed.NoAnswer)) {
+            bridged { app ->
+                app.link.tells = listOfNotNull(Heard.Line("1"), Heard.Line("2"), why).asFlow()
+                val page = app.opens()
+                page.takes = false
+                page.listens(3)
+                passes()
+                repeat(3) { page.took(3) }
+                assertEquals(if (why == null) "200 1\n2\n" else "200 1\n2\nfailed", page.of(3))
+                assertTrue(page.isOver(3))
+            }
+        }
+    }
 
     @Test
     fun `an answer that nobody takes stops too, and goes on when somebody does`() =
@@ -213,5 +306,9 @@ class PageEventsTest : StartsPages() {
 
     private companion object {
         const val PING = """{"ping":1}"""
+        const val IN_ONE = 64
+
+        /** What a piece may have to leave empty at its end, so as not to cut a letter. */
+        const val LONGEST_LETTER = 2
     }
 }

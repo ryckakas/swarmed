@@ -8,9 +8,6 @@ class PiecesTest {
     private fun ByteArray.pieces(most: Int) =
         buildList { inPieces(most) { text, last -> add(text to last) } }
 
-    private fun String.pieces(most: Int) =
-        buildList { inPieces(most) { text, last -> add(text to last) } }
-
     private fun assertWhole(
         text: String,
         pieces: List<Pair<String, Boolean>>,
@@ -32,7 +29,6 @@ class PiecesTest {
                 val text = "x".repeat(before) + letter.repeat(20)
                 for (most in 4..12) {
                     assertWhole(text, text.toByteArray().pieces(most), most)
-                    assertWhole(text, text.pieces(most), most)
                 }
             }
         }
@@ -41,16 +37,14 @@ class PiecesTest {
     @Test
     fun `there is always one piece, and none too many`() {
         assertEquals(listOf("" to true), ByteArray(0).pieces(4))
-        assertEquals(listOf("" to true), "".pieces(4))
         assertEquals(listOf("abcd" to true), "abcd".toByteArray().pieces(4))
-        assertEquals(listOf("abcd" to false, "e" to true), "abcde".pieces(4))
+        assertEquals(listOf("abcd" to false, "e" to true), "abcde".toByteArray().pieces(4))
     }
 
     @Test
     fun `an answer of several megabytes comes whole`() {
         val text = "é–🌹a".repeat(500_000)
         assertWhole(text, text.toByteArray().pieces(PIECE), PIECE)
-        assertWhole(text, text.pieces(PIECE), PIECE)
     }
 
     @Test
@@ -60,7 +54,5 @@ class PiecesTest {
             assertTrue(pieces.last().second)
             assertTrue(pieces.all { (text, _) -> text.length <= 7 })
         }
-        val halves = "\ud83c".repeat(100) + "\udf39".repeat(100)
-        assertEquals(halves, halves.pieces(4).joinToString("") { it.first })
     }
 }

@@ -26,19 +26,6 @@ internal inline fun ByteArray.inPieces(
     } while (from < size)
 }
 
-/** The same for a text that is one string already, as a line of the events is. */
-internal inline fun String.inPieces(
-    most: Int = PIECE,
-    each: (String, Boolean) -> Unit,
-) {
-    var from = 0
-    do {
-        val to = betweenLetters(from + most)
-        each(substring(from, to), to == length)
-        from = to
-    } while (from < length)
-}
-
 /** [at], or the place up to three before it where a letter begins. */
 internal fun ByteArray.betweenLetters(at: Int): Int {
     if (at >= size) return size
@@ -50,10 +37,14 @@ internal fun ByteArray.betweenLetters(at: Int): Int {
     return begins ?: at
 }
 
-internal fun String.betweenLetters(at: Int): Int =
+/** [at] or the end, or the place right before [at] if that is in the middle of a letter. */
+internal fun String.betweenLetters(
+    from: Int,
+    at: Int,
+): Int =
     when {
         at >= length -> length
-        this[at - 1].isHighSurrogate() && this[at].isLowSurrogate() -> at - 1
+        at > from && this[at - 1].isHighSurrogate() && this[at].isLowSurrogate() -> at - 1
         else -> at
     }
 
