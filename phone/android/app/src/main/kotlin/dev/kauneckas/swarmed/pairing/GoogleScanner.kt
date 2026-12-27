@@ -29,12 +29,13 @@ internal class GoogleScanner(
 ) : CodeScanner {
     private val scanner by lazy {
         MlKit.initialize(context)
+        // Without auto zoom, for which Google's library sends more figures: a code is scanned from a
+        // screen close by.
         GmsBarcodeScanning.getClient(
             context,
             GmsBarcodeScannerOptions
                 .Builder()
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .enableAutoZoom()
                 .build(),
         )
     }
