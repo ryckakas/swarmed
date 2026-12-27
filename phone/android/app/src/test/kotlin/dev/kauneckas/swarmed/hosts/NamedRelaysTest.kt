@@ -3,18 +3,23 @@ package dev.kauneckas.swarmed.hosts
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 /** Where a host is looked for, once it named other relays over its link. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -154,28 +159,116 @@ class NamedRelaysTest : StartsHosts() {
         }
 
     @Test
-    fun `relays that cannot be kept, and a bug, leave those there were and the link`() =
+    fun `a bug in the link's relays leaves those there were, and the link`() =
         started { app ->
             app.pairs(studio)
             val before = studio.kept()?.written()
             val link = app.rust.links.single()
             link.says(up)
             val shown = app.onHost
-            val inTheWay = File(folder, folder.fileOf(studio) + ".new/x").apply { mkdirs() }
-            link.namesElsewhere()
-            runCurrent()
-            inTheWay.parentFile?.deleteRecursively()
             link.tells(Broke("kept.rs:1"))
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)
             assertSame(link, app.rust.links.single())
             assertEquals(before, studio.kept()?.written())
+        }
+
+    /** Has the disk take nothing of the host until it is [freed]. */
+    private fun MadeUpCode.blocked(): File =
+        File(folder, folder.fileOf(this) + ".new/x").apply { mkdirs() }
+
+    private fun File.freed() = checkNotNull(parentFile).deleteRecursively()
+
+    @Test
+    fun `relays that the disk does not take count at once, and are on it as soon as it does`() =
+        started { app ->
+            val host = app.pairs(studio)
+            val before = studio.kept()?.written()
+            val disk = studio.blocked()
+            val link = app.rust.links.single()
+            link.says(up)
+            val shown = app.onHost
+            link.namesElsewhere()
+            assertSame(shown, app.onHost)
+            assertSame(link, app.rust.links.single())
+            assertSame(Saved.Not, app.hosts.describe(host.id, "Mac", HostColour.Berry))
             app.hosts.tryAgain()
-            assertEquals(
-                studio.host.relays,
+            val next = app.rust.links.single()
+            assertEquals(elsewhere, next.host.relays)
+            advanceTimeBy(1.hours)
+            assertEquals(before, studio.kept()?.written())
+
+            disk.freed()
+            advanceTimeBy(2.minutes)
+            val after = JSONObject(checkNotNull(before)).put("relays", JSONArray(elsewhere))
+            assertEquals("and nothing else is", after.toString(), studio.kept()?.written())
+            assertSame(next, app.rust.links.single())
+
+            folder.deleteRecursively()
+            advanceTimeBy(1.hours)
+            assertFalse("it is not written again", folder.exists())
+        }
+
+    @Test
+    fun `relays that the disk did not take are on it with the next write of their host`() =
+        started { app ->
+            val host = app.pairs(studio)
+            val disk = studio.blocked()
+            app.rust.links
+                .single()
+                .namesElsewhere()
+            runCurrent()
+            disk.freed()
+            app.hosts.describe(host.id, "Mac", HostColour.Berry)
+            assertEquals("Mac", studio.kept()?.name)
+            assertEquals(elsewhere, studio.kept()?.relays)
+
+            folder.deleteRecursively()
+            advanceTimeBy(1.hours)
+            assertFalse("no try goes on", folder.exists())
+        }
+
+    @Test
+    fun `a newer word takes the place of relays that the disk did not take`() {
+        val newest = MadeUpCode(1, "https://newest.example")
+        val named: suspend (Started) -> Unit = { app ->
+            app.rust.links
+                .single()
+                .names(*newest.host.relays.toTypedArray())
+        }
+        val used: suspend (Started) -> Unit = { app -> app.pairs(newest) }
+        for ((says, whileBlocked) in listOf(named to true, named to false, used to false)) {
+            started { app ->
+                app.pairs(studio)
+                val disk = studio.blocked()
                 app.rust.links
                     .single()
-                    .host.relays,
-            )
+                    .namesElsewhere()
+                runCurrent()
+                if (!whileBlocked) disk.freed()
+                says(app)
+                runCurrent()
+                disk.freed()
+                repeat(2) {
+                    advanceTimeBy(2.minutes)
+                    assertEquals(newest.host.relays, studio.kept()?.relays)
+                }
+                studio.forget()
+            }
         }
+    }
+
+    @Test
+    fun `nothing is saved later of a host that is gone by then`() {
+        val entries = Entries(HostFiles(folder))
+        val asked = Entry.of(HostId(studio.host.id)).asked(ByteArray(1), elsewhere, at = 0)
+        assertTrue(entries.save(asked))
+        val disk = studio.blocked()
+        assertFalse(entries.hold(asked.described("Studio", null)))
+        assertFalse(entries.saveHeld())
+        disk.freed()
+        entries.endTry(asked.id)
+        assertTrue("there is nothing left to try", entries.saveHeld())
+        assertNull(studio.kept())
+    }
 }

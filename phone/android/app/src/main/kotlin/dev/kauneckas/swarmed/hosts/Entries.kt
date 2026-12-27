@@ -9,6 +9,9 @@ internal class Entries(
 ) {
     private val all = mutableMapOf<HostId, Entry>()
 
+    /** The hosts whose entry is newer than their file. */
+    private val unsaved = mutableSetOf<HostId>()
+
     /**
      * Reads the files, and ends each try to pair that began more than a week before [now]: the yes
      * it waited for would have been found out about by then.
@@ -27,9 +30,25 @@ internal class Entries(
     /** Whether it is on the disk now. If not, everything is as it was. */
     fun save(entry: Entry): Boolean {
         val written = files.write(entry)
-        if (written) all[entry.id] = entry
+        if (written) {
+            all[entry.id] = entry
+            unsaved -= entry.id
+        }
         return written
     }
+
+    /**
+     * Goes by [entry] from now on, and says whether it is on the disk too. If not, it gets there with
+     * whatever is saved of the host next, or by [saveHeld].
+     */
+    fun hold(entry: Entry): Boolean {
+        all[entry.id] = entry
+        unsaved += entry.id
+        return save(entry)
+    }
+
+    /** Tries once more to save what is only held, and says whether nothing of it is left. */
+    fun saveHeld(): Boolean = unsaved.mapNotNull(all::get).filterNot(::save).isEmpty()
 
     /** Lets go of the key of a try that is over, and of a host that was only asked. */
     fun endTry(id: HostId) {
