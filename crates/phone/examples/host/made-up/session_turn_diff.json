@@ -1,0 +1,25 @@
+{
+  "by": "path",
+  "answers": {
+    "docs/old-cart.md": {
+      "text": "diff --git a/docs/old-cart.md b/docs/old-cart.md\ndeleted file mode 100644\nindex 5ea2ed4..0000000\n--- a/docs/old-cart.md\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-# The old cart\n-\n-It counted every line once. Nothing uses it any more.\n",
+      "truncated": false,
+      "ignored": false
+    },
+    "src/cart/total.test.ts": {
+      "text": "diff --git a/src/cart/total.test.ts b/src/cart/total.test.ts\nnew file mode 100644\nindex 0000000..b7e23ec\n--- /dev/null\n+++ b/src/cart/total.test.ts\n@@ -0,0 +1,14 @@\n+import { expect, test } from \"vitest\";\n+import { isEmpty, total } from \"./total\";\n+\n+const tea = { name: \"Tea\", price: 350, count: 2 };\n+const cup = { name: \"Cup\", price: 900, count: 1 };\n+\n+test(\"a line counts as often as it is in the cart\", () => {\n+    expect(total([tea, cup])).toBe(1600);\n+});\n+\n+test(\"an empty cart costs nothing\", () => {\n+    expect(isEmpty([])).toBe(true);\n+    expect(total([])).toBe(0);\n+});\n",
+      "truncated": false,
+      "ignored": false
+    },
+    "src/cart/total.ts": {
+      "text": "diff --git a/src/cart/total.ts b/src/cart/total.ts\nindex 3f1c2aa..8e0b7d4 100644\n--- a/src/cart/total.ts\n+++ b/src/cart/total.ts\n@@ -1,12 +1,17 @@\n import type { Line } from \"./line\";\n \n-/** What the cart costs, in cents. */\n-export function total(lines: Line[]): number {\n-    let sum = 0;\n-    for (const line of lines) {\n-        sum += line.price;\n-    }\n-    return sum;\n+/** What one line costs, in cents. */\n+function cost({ price, count }: Line): number {\n+    return price * count;\n+}\n+\n+/** What the cart costs, in cents: each line as often as it is in the cart. */\n+export function total(lines: Line[]): number {\n+    return lines.reduce((sum, line) => sum + cost(line), 0);\n }\n \n export function isEmpty(lines: Line[]): boolean {\n-    return lines.length == 0;\n+    return lines.length === 0;\n }\n",
+      "truncated": false,
+      "ignored": false
+    },
+    "src/theme.css": {
+      "text": "diff --git a/src/theme.css b/src/theme.css\nindex 91a0f3d..c40b1e7 100644\n--- a/src/theme.css\n+++ b/src/theme.css\n@@ -1,4 +1,13 @@\n :root {\n     --page: #ffffff;\n     --text: #1b1b1f;\n }\n+\n+@media (prefers-color-scheme: dark) {\n+    :root {\n+        --page: #16161a;\n+        --text: #ececf1;\n+    }\n+}\n",
+      "truncated": false,
+      "ignored": false
+    }
+  }
+}

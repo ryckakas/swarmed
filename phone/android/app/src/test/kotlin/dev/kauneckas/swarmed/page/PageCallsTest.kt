@@ -1,0 +1,265 @@
+package dev.kauneckas.swarmed.page
+
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.rust.Way
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** What a page and the app say to each other beside the page's asks. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Without the app's own start, which logs from another thread that Rust is not there.
+@Config(application = android.app.Application::class)
+class PageCallsTest : StartsPages() {
+    private val hello = """{"type":"hello","speaks":[1]}"""
+
+    @Test
+    fun `a hello is answered at once, without a link, and how that stands follows`() =
+        bridged { app ->
+            app.stands.value = null
+            app.link.answers = { awaitCancellation() }
+            val page = app.loads()
+            assertEquals(Talks.NotYet, page.calls.talks.value)
+            page.says(hello)
+            assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
+            val expected =
+                """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
+                    """"offers":[],"host":{"name":"Studio","colour":"blue"}}"""
+            assertEquals(JSONObject(expected).plain(), page.log.first().plain())
+            assertFalse(page.log.last().getBoolean("up"))
+            assertEquals(Talks.Together, page.calls.talks.value)
+        }
+
+    @Test
+    fun `without a common number none is named, the page gets nothing more, and a screen knows`() =
+        bridged { app ->
+            val page = app.loads()
+            for ((speaks, older) in listOf("[2,3]" to Side.App, "[]" to Side.Host)) {
+                page.log.clear()
+                page.says("""{"type":"hello","speaks":$speaks}""")
+                val answer = page.log.single()
+                assertFalse(answer.has("picked"))
+                assertEquals(one.fingerprint, answer["ui"])
+                assertEquals(Talks.Apart(older), page.calls.talks.value)
+                app.stands.value = Standing.Reaching(null)
+                page.asks(1, "/api", "GET")
+                page.says("""{"type":"layers","open":1}""")
+                page.calls.back()
+                runCurrent()
+                assertEquals(1, page.log.size)
+                assertFalse(page.calls.takesBack.value)
+            }
+            assertEquals(emptyList<Any>(), app.link.asked)
+        }
+
+    @Test
+    fun `before its hello a page is told nothing and gets nothing`() =
+        bridged { app ->
+            val page = app.loads()
+            page.asks(1, "/api", "GET")
+            page.presses(2)
+            page.says("""{"type":"newer","text":"More"}""")
+            page.calls.back()
+            app.stands.value = Standing.Reaching(null)
+            runCurrent()
+            assertEquals(emptyList<Any>(), page.log)
+            assertEquals(emptyList<Any>(), app.link.asked)
+            assertEquals(emptyList<String>(), page.calls.newer.value)
+        }
+
+    @Test
+    fun `every way the link can stand is told, and only what changed for the page`() =
+        bridged { app ->
+            val page = app.opens()
+
+            fun failed(how: Unreached) = Standing.Reaching(ReachFailed.NotReached(how))
+            val said =
+                listOf(
+                    UP.copy(way = Way.Direct) to null,
+                    Standing.Reaching(null) to "down",
+                    failed(Unreached.Phone) to null,
+                    failed(Unreached.NoAnswer) to "silent",
+                    failed(Unreached.Silent) to null,
+                    failed(Unreached.Refused) to "down",
+                    failed(Unreached.Silent) to "silent",
+                    Standing.Reaching(ReachFailed.TryAgain) to "down",
+                    UP to "up",
+                    Standing.Over(ReachFailed.NotPaired) to "down",
+                    UP to "up",
+                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "down",
+                    UP to "up",
+                    Standing.Stopped to "down",
+                    UP to "up",
+                    Broke("kept.rs") to "down",
+                    UP to "up",
+                    null to "down",
+                )
+            for ((stands, expected) in said) {
+                page.log.clear()
+                app.stands.value = stands
+                runCurrent()
+                val told =
+                    page.told("standing").map {
+                        if (it.getBoolean("up")) "up" else it.optString("cause").ifEmpty { "down" }
+                    }
+                assertEquals("$stands", listOfNotNull(expected), told)
+            }
+        }
+
+    @Test
+    fun `another link to the same host is told and asked over, and the page stays`() =
+        bridged { app ->
+            val page = app.opens()
+            app.stands.value = Standing.Stopped
+            runCurrent()
+            page.log.clear()
+            val next = ScriptedLink().apply { answers = { said("\"next\"") } }
+            app.shown.value = Shown.OnHost(Bridged.host("Studio"), MutableStateFlow(UP), next)
+            runCurrent()
+            assertTrue(page.told("standing").single().getBoolean("up"))
+            page.reads(1)
+            assertEquals("200 \"next\"", page.of(1))
+            assertEquals(emptyList<Any>(), app.link.asked)
+        }
+
+    @Test
+    fun `a newer UI is told once it is whole, also to a page that comes to it late`() =
+        started { files ->
+            val host = ScriptedUiHost(one)
+            files.follows(host)
+            host.comes()
+            runCurrent()
+            val app = Bridged(this, files.opens())
+            val page = app.opens()
+            host.instead = { awaitCancellation() }
+            host.comes(two)
+            runCurrent()
+            assertEquals(emptyList<Any>(), page.log)
+            host.instead = { null }
+            host.goes()
+            runCurrent()
+            host.comes(two)
+            passes()
+            assertEquals(two.fingerprint, page.told("ui").single()["fingerprint"])
+
+            page.log.clear()
+            page.says(hello)
+            assertEquals(listOf("hello", "standing", "ui"), page.log.map { it["type"] })
+            assertEquals(one.fingerprint, page.log.first()["ui"])
+        }
+
+    @Test
+    fun `the screens know whose Back is and what is newer, and Back goes to the page`() =
+        bridged { app ->
+            val page = app.opens()
+            assertFalse(page.calls.takesBack.value)
+            page.says("""{"type":"layers","open":1e15}""")
+            assertTrue(page.calls.takesBack.value)
+            page.calls.back()
+            runCurrent()
+            assertEquals("back", page.log.single()["type"])
+            page.says("""{"type":"newer","text":"Photos\nViews\u0007"}""")
+            assertEquals(listOf("Photos", "Views"), page.calls.newer.value)
+
+            page.says("""{"type":"layers","open":2}""")
+            page.says(hello)
+            assertFalse(page.calls.takesBack.value)
+            assertEquals(emptyList<String>(), page.calls.newer.value)
+        }
+
+    /** A layer may stay as it is asked to close, and then as many are open as before. */
+    @Test
+    fun `Back is the page's again once it has answered, however many layers it says are open`() =
+        bridged { app ->
+            val page = app.opens()
+            val layers = { open: Int -> page.says("""{"type":"layers","open":$open}""") }
+            layers(2)
+            for (left in listOf(1, 1)) {
+                page.calls.back()
+                assertFalse(page.calls.takesBack.value)
+                runCurrent()
+                assertFalse(page.calls.takesBack.value)
+                layers(left)
+                assertTrue(page.calls.takesBack.value)
+            }
+            page.calls.back()
+            layers(0)
+            assertFalse(page.calls.takesBack.value)
+        }
+
+    @Test
+    fun `a page that is gone is told nothing more`() =
+        bridged { app ->
+            val page = app.opens()
+            page.says("""{"type":"layers","open":2}""")
+            page.calls.close()
+            runCurrent()
+            app.stands.value = Standing.Reaching(null)
+            page.reads(1)
+            page.says(hello)
+            page.calls.back()
+            runCurrent()
+            assertEquals(emptyList<Any>(), page.log)
+            assertEquals(emptyList<Any>(), app.link.asked)
+            assertFalse(page.calls.takesBack.value)
+        }
+
+    @Test
+    fun `a second hello in the middle ends what the page read, and tells it nothing`() =
+        bridged { app ->
+            val page = app.opens()
+            page.takes = false
+            app.link.tells = kotlinx.coroutines.flow.flow { awaitCancellation() }
+            page.listens(1)
+            app.link.answers = { said("\"${"a".repeat(PIECE * 20)}\"") }
+            page.reads(2)
+            app.link.answers = { awaitCancellation() }
+            page.reads(3)
+            page.says(
+                """{"type":"ask","id":4,"method":"POST","path":"/api/call/a","headers":{},""" +
+                    """"pieces":2}""",
+            )
+            page.log.clear()
+            page.says(hello)
+            assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
+            page.log.clear()
+            page.takes = true
+            page.took(2, 20)
+            page.says(ScriptedPage.piece(4, "{}", last = true))
+            page.stops(3)
+            passes()
+            assertEquals(emptyList<Any>(), page.log)
+
+            app.link.answers = { said("\"new\"") }
+            for (id in 1L..4L) page.reads(id)
+            for (id in 1L..4L) assertEquals("200 \"new\"", page.of(id))
+        }
+
+    @Test
+    fun `nothing is posted by two at once, and in the order it was said`() =
+        bridged { app ->
+            val page = app.opens()
+            launch { app.stands.value = Standing.Reaching(null) }
+            for (id in 1L..20L) page.reads(id)
+            for (id in 1L..20L) {
+                val types = page.log.filter { it.optLong("id") == id }.map { it["type"] }
+                assertEquals(listOf("answer", "piece"), types)
+            }
+        }
+}

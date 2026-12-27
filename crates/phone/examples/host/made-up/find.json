@@ -1,0 +1,30 @@
+[
+  {
+    "kind": "task",
+    "project": "sample-shop",
+    "chats": false,
+    "task": "cart-total",
+    "session_id": null,
+    "title": "cart-total",
+    "branch": "sample/cart-total",
+    "pull": null,
+    "pull_title": null,
+    "issue": null,
+    "put_away": false,
+    "closed": false
+  },
+  {
+    "kind": "session",
+    "project": "sample-shop",
+    "chats": false,
+    "task": "cart-total",
+    "session_id": 2,
+    "title": "The cart shows the wrong total",
+    "branch": "sample/cart-total",
+    "pull": null,
+    "pull_title": null,
+    "issue": null,
+    "put_away": false,
+    "closed": false
+  }
+]

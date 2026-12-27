@@ -1,0 +1,42 @@
+{
+  "by": "task",
+  "answers": {
+    "how-tides-work": [],
+    "cart-total": [],
+    "opening-hours": [],
+    "dark-mode": [
+      {
+        "id": 6,
+        "task_id": 3,
+        "agent": "claude",
+        "title": "Which colours does the page use?",
+        "agent_session_id": "made-up-6",
+        "model": null,
+        "supervision": "auto",
+        "effort": null,
+        "status": "idle",
+        "unread": false,
+        "parent": null,
+        "spawned": false,
+        "role": null,
+        "fast": false,
+        "mark": null,
+        "waits_for_setup": false,
+        "pinned": false,
+        "continue_at": null,
+        "background": {
+          "agents": 0,
+          "commands": 0
+        },
+        "highlight": null,
+        "snoozed_until": null,
+        "interactive": false,
+        "active_at": -90000,
+        "status_since": -90000,
+        "account": null,
+        "compact_window": null,
+        "waits_on": null
+      }
+    ]
+  }
+}

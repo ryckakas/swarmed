@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.kauneckas.swarmed.hosts.MadeUpCode
+import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.ScriptedRust
 import dev.kauneckas.swarmed.pairing.ScriptedScanner
@@ -29,9 +30,10 @@ import kotlinx.coroutines.Dispatchers
 /** What the app's Rust side reads as a code, and nothing else. */
 const val A_CODE = "a made-up code"
 
-/** The app as it is, over a Rust side, hosts and a camera that do what a test says. */
+/** The app as it is, over a Rust side, hosts, a WebView and a camera that do what a test says. */
 class ScriptedApp(
     val hosts: ScriptedHosts = ScriptedHosts(),
+    override val web: ScriptedWeb = ScriptedWeb(),
     val scanner: ScriptedScanner = ScriptedScanner(),
     atOnce: CoroutineDispatcher = Dispatchers.Unconfined,
 ) : SwarmedApp(

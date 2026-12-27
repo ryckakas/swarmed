@@ -1,0 +1,148 @@
+package dev.kauneckas.swarmed.page
+
+import dev.kauneckas.swarmed.rust.CameOf
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** That the app reads and writes each message as it is recorded for both sides. */
+@RunWith(RobolectricTestRunner::class)
+// Without the app's own start, which logs from another thread that Rust is not there.
+@Config(application = android.app.Application::class)
+class RecordedMessagesTest {
+    private val recorded =
+        generateSequence(File("").absoluteFile, File::getParentFile)
+            .map { File(it, "crates/protocol/recorded") }
+            .first(File::isDirectory)
+
+    private fun messages(from: String): Map<String, String> =
+        File(recorded, "${SPOKEN.max()}/bridge")
+            .listFiles()
+            .orEmpty()
+            .filter { it.name.startsWith(from) }
+            .associate { it.name.removePrefix(from).removeSuffix(".json") to it.readText() }
+
+    @Test
+    fun `every message of the page's is read as it is meant`() {
+        val read = messages("page-").mapValues { (_, text) -> readPage(text)?.told() }
+        val press = "swarmed-press=$KEY swarmed-run=$RUN"
+        val body = "content-type=application/json"
+        val message =
+            """{"id":12,"text":"Please water the roses 🌹","files":[],"sessions":[],""" +
+                """"github":[],"elements":[]}"""
+        val newer = JSONObject(messages("page-").getValue("newer")).getString("text")
+        assertEquals(
+            mapOf(
+                "ask" to "ask 1 POST /api/call/session_events 1 $body",
+                "ask-after-a-press" to "ask 4 POST /api/press 0 $press",
+                "ask-events" to "ask 3 GET /api/events 0 ",
+                "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
+                "hello" to "hello [1]",
+                "layers" to "layers 2",
+                "newer" to "newer $newer",
+                "piece" to "piece 2 true $message",
+                "stop" to "stop 3",
+                "took" to "took 1 1",
+            ),
+            read.toSortedMap().toMap(),
+        )
+    }
+
+    @Test
+    fun `every message of the app's is written as it is recorded`() {
+        val written = written()
+        val recorded = messages("app-")
+        assertEquals(recorded.keys.sorted(), written.keys.sorted())
+        for ((name, text) in recorded) {
+            assertEquals(name, JSONObject(text).plain(), JSONObject(written.getValue(name)).plain())
+        }
+    }
+
+    @Test
+    fun `the app speaks the numbers that there are examples of`() {
+        val numbers = recorded.listFiles { file -> file.isDirectory }.orEmpty()
+        assertEquals(numbers.map { it.name.toLong() }.toSet(), SPOKEN.toSet())
+        val hello = readPage(messages("page-").getValue("hello")) as PageSays.Hello
+        assertEquals(hello.speaks.toSet(), SPOKEN.toSet())
+        val answer = JSONObject(messages("app-").getValue("hello"))
+        assertEquals(answer.getLong("picked"), picked(hello.speaks))
+    }
+
+    @Test
+    fun `what the app says of a press has the fields that a host's words have`() {
+        val words = File(recorded, "${SPOKEN.max()}")
+        val texts =
+            mapOf(
+                "done" to CameOf.Done(json(200, "null")),
+                "done-refused" to
+                    CameOf.Done(json(422, """{"error":"There is no session 12."}""")),
+                "not-done" to CameOf.NotDone,
+                "answer-gone" to CameOf.AnswerGone,
+                "another-run" to CameOf.AnotherRun,
+            )
+        val names = words.list().orEmpty().filter { it.startsWith("host-press-") }
+        assertEquals(names.toSet(), texts.keys.map { "host-press-$it.json" }.toSet())
+        for ((name, came) in texts) {
+            val host = JSONObject(File(words, "host-press-$name.json").readText())
+            val app = JSONObject(String(checkNotNull(answerTo(came)).body))
+            assertEquals(name, host.plain(), app.plain())
+        }
+    }
+
+    private fun written(): Map<String, String> {
+        val headers =
+            mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
+        val texts = messages("app-").mapValues { (_, text) -> JSONObject(text).optString("text") }
+        val pieces =
+            mapOf(
+                "piece" to (1L to true),
+                "piece-answer-gone" to (2L to true),
+                "piece-events" to (3L to false),
+                "piece-events-begun" to (3L to false),
+                "piece-events-rest" to (3L to false),
+                "piece-not-done" to (2L to true),
+            )
+        return pieces.mapValues { (name, of) ->
+            AppSays.piece(of.first, texts[name].orEmpty(), of.second)
+        } +
+            mapOf(
+                "answer" to AppSays.answer(1, 200, headers),
+                "answer-refused" to AppSays.answer(2, 409, headers),
+                "back" to AppSays.BACK,
+                "failed" to AppSays.failed(2),
+                "hello" to AppSays.hello(1, "0.1.0", ITS_UI, Bridged.host("Studio")),
+                "hello-without-a-number" to
+                    AppSays.hello(null, "0.1.0", ITS_UI, Bridged.host("Studio")),
+                "standing-up" to AppSays.UP,
+                "standing-down" to AppSays.DOWN,
+                "standing-silent" to AppSays.SILENT,
+                // The app does not say this one yet: it cannot tell a phone without a network.
+                "standing-offline" to """{"type":"standing","up":false,"cause":"offline"}""",
+                "ui" to AppSays.ui(NEWER_UI),
+            )
+    }
+
+    private fun PageSays.told(): String =
+        when (this) {
+            is PageSays.Hello -> "hello $speaks"
+            is PageSays.Layers -> "layers $open"
+            is PageSays.Newer -> "newer $text"
+            is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
+            is PageSays.Piece -> "piece $id $last $text"
+            is PageSays.Took -> "took $id $pieces"
+            is PageSays.Stop -> "stop $id"
+            is PageSays.BrokenAsk, is PageSays.BrokenPiece -> "broken"
+        }
+
+    private fun Map<String, String>.told() =
+        toSortedMap().entries.joinToString(" ") { (name, value) -> "$name=$value" }
+
+    private companion object {
+        const val ITS_UI = "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f"
+        const val NEWER_UI = "a4c09e6b17d2538ff1e06b94cd72385aa4c09e6b17d2538ff1e06b94cd72385a"
+    }
+}

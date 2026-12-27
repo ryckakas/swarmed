@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.page.Misfit
+import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
@@ -86,6 +88,17 @@ class SmallPhoneTest {
         }
         val shown = Shown.KeyUnreadable(host)
         assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }
+    }
+
+    @Test
+    fun `every way in which a host's page does not come`() {
+        val up = Standing.Up(Welcome("0.9.1", ui = null), Way.Relay)
+        val shown = Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(up))
+        val misfits = listOf(Misfit.None, Misfit.Unreadable, Misfit.Old(99), Misfit.Lacks(999))
+        val unfit = misfits.map(PageStands::Unfit)
+        for (stands in unfit + PageStands.Not.entries + PageStands.Comes) {
+            assertBegins("$stands") { HostScreen(shown, onTry = {}, onPair = {}, stands) }
+        }
     }
 
     @Test

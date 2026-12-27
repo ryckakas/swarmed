@@ -386,8 +386,8 @@ remote access.
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
 for whoever never turns it on and for whoever does. The app itself is in no release: there is only
-its source, to [build yourself](phone/README.md). What it keeps on the phone, and what Google's
-scanner in it sends, is at the end of this section.
+its source, to [build yourself](phone/README.md). Whose code it runs, what it keeps on the phone,
+and what Google's scanner in it sends, is at the end of this section.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has
@@ -661,13 +661,70 @@ when the phone was last seen. No address is kept, neither the phone's nor this M
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
 
-**What the app keeps on the phone.** For each host one small file, in the app's own folder, where no
-other app can read it. Backups leave it out, and so does moving to a new phone. In it are the host
-ID, the relays, the host's name and colour, and the phone's key for that host. The key is the one
-secret among them, and it is encrypted, with another key that is in the Android Keystore and that
-Android gives out to nobody, the app included. So whoever has a copy of the files gets in nowhere
-with it. It is no protection from whoever holds the phone unlocked, nor from what has taken over the
-phone itself: the app may use its keys without asking for an unlock.
+**The app runs the code that this Mac sends it.** What it shows of your sessions is Swarmed's own
+page, the one that a paired browser gets. The app fetches it from this Mac, over the encrypted link,
+and shows it in Android's WebView, the part of Android that shows web pages inside apps. So whoever
+can change the Swarmed on this Mac decides what the app shows you, and what it asks of this Mac for
+you. The app cannot tell a good page from a bad one: all it can check it against comes from this Mac
+too. So it treats the page as somebody else's code:
+
+- **What the page can do on this Mac** it does through the app, which knows four requests: what this
+  Mac offers, a command, what happens in your sessions, and what came of a press. The app passes on
+  no other. This Mac looks at each as at any from that phone, so the page can do there what a paired
+  phone can, as told above, and nothing more.
+- **What it loads** are its own files, which the app gives it from the phone. The page reaches no
+  address but its own, whatever way a script in it tries. Three things hold that: the app answers
+  each request itself, and refuses one for another address; what WebView would ask the network by
+  itself, the app sends to nowhere; and the app gives WebView a list of what the page may connect
+  to, which WebView goes by from version 152 on (for a test build, read
+  [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
+  touch, as told below.
+- **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
+  which version of the page it is and which version the app has. The app never hands it the phone's
+  key, the host ID, the relays or anything of another host. What a page keeps on the phone itself,
+  as it does in a browser, is apart for each host, so no host's page can read what another's left
+  there. Swarmed's page keeps numbers there and no names, such as those of the repositories and
+  tasks you folded and, while it loads itself again, of the sessions on screen.
+- **It cannot use the camera, the microphone or your location,** since the app has no permission for
+  them. The app also refuses a page that wants you to pick a file.
+- **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
+  to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
+  website opens in the phone's browser, or in the app that Android opens such an address with, and
+  whatever the page wrote into the address goes there. An email address opens in your mail app. That
+  gets whom the mail goes to, also in copy, the subject and the text, and nothing that it might not
+  show you, such as a hidden recipient or a file to attach. No other kind of link does anything. An
+  agent can write a link, and what is in its address goes to the website or the app that you open
+  with it, as from any browser.
+
+**It refuses what is not a file of the page.** This Mac gives it a list of the files with the
+SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
+loads the others: that and the list itself the app takes only if this Mac names the same version
+before and after them. It refuses a list of which one line cannot be right, and a page of more than
+1,000 files or 50 MB. It never makes a page of files from two versions. If what comes does not fit
+together three times in a row, the app stops fetching until it connects anew or is told to try
+again, and goes on with the last version it has all of, if there is one.
+
+**WebView's own reports to Google are turned off,** as Android lets an app do: looking up the
+addresses it opens (Safe Browsing), and figures about its use.
+
+**The page's files stay on the phone,** so that they need not come each time. Nothing of yours is in
+them: they are the same for everybody who has that version of Swarmed. They are in the app's own
+folder, where no other app can read them, and backups leave them out. An older version goes once a
+newer one has taken its place, and the files of a host that the app does not know any more go when
+it next starts.
+
+**Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
+WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
+itself keeps is told above, numbers and no names. But Android keeps a picture of the last screen of
+each app, for its list of recent apps, and so of this one too. The app does not prevent that.
+
+**What the app keeps on the phone beside them.** For each host one small file, in the app's own
+folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In
+it are the host ID, the relays, the host's name and colour, and the phone's key for that host. The
+key is the one secret among them, and it is encrypted, with another key that is in the Android
+Keystore and that Android gives out to nobody, the app included. So whoever has a copy of the files
+gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor from what
+has taken over the phone itself: the app may use its keys without asking for an unlock.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
@@ -709,10 +766,11 @@ to get to the phone somehow, and whatever carries it there, such as a message to
 it. What protects you then is once more the number, and your yes.
 
 **The clipboard.** The app reads it only when you press **Paste a code**, and takes nothing from it
-but text. Newer versions of Android tell you each time an app does that. The app puts nothing on the
-clipboard, and does not clear it: the code stays there until something else is copied or Android
-clears it. By then it is used up, or it is void within minutes. As long as it is there, your
-keyboard may show the beginning of it above the keys.
+but text. Newer versions of Android tell you each time an app does that. By itself the app puts
+nothing on the clipboard; what you copy from a conversation goes there, as in a browser. It does not
+clear it: the code stays there until something else is copied or Android clears it. By then it is
+used up, or it is void within minutes. As long as it is there, your keyboard may show the beginning
+of it above the keys.
 
 ## What counts
 

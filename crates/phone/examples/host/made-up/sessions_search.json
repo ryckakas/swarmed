@@ -1,0 +1,12 @@
+[
+  {
+    "session_id": 2,
+    "title": "The cart shows the wrong total",
+    "project": "sample-shop",
+    "task": "cart-total",
+    "closed": false,
+    "snippet": "Each line is added once, whatever its `count` says.",
+    "by_user": false,
+    "matches": 2
+  }
+]

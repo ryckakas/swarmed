@@ -47,6 +47,16 @@ class HostScreenTest {
         assertSays(up(Way.Relay), "Connected through a relay", "The host runs Swarmed 0.4.40.")
     }
 
+    @Test
+    fun `with the link up its screens load, and it is said if it has none`() {
+        show()
+        assertSays(up(Way.Direct), "Connected directly", "The host's screens are loading.")
+        val none = up(Way.Direct, page = null)
+        assertSays(none, "Update Swarmed on the host", "has no screens for this app")
+        assertEquals(listOf("Scan or paste a code"), compose.buttons().map { it.text() })
+        assertSays(reaching(Unreached.Phone), "Connecting to the host", "has no connection")
+    }
+
     /** The link stands so for a moment, after a pairing with the same host that the user left. */
     @Test
     fun `a link that is about to be made anew is said to be connecting`() {
@@ -233,7 +243,8 @@ class HostScreenTest {
     private fun up(
         way: Way,
         version: String = "0.4.40",
-    ) = Standing.Up(Welcome(version, null), way)
+        page: String? = A_PAGE,
+    ) = Standing.Up(Welcome(version, page), way)
 
     private fun reaching(how: Unreached) = Standing.Reaching(ReachFailed.NotReached(how))
 
@@ -249,5 +260,8 @@ class HostScreenTest {
     private companion object {
         const val NEW = "Pair again with a new code"
         const val RUNS = "The host runs Swarmed"
+
+        /** One that the host has and does not hand out, since [show] gives no way to ask it. */
+        val A_PAGE = "a".repeat(64)
     }
 }

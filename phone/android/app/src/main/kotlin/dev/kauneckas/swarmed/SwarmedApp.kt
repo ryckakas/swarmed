@@ -7,6 +7,11 @@ import android.util.Log
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
+import dev.kauneckas.swarmed.page.AndroidWeb
+import dev.kauneckas.swarmed.page.Bridge
+import dev.kauneckas.swarmed.page.HostPages
+import dev.kauneckas.swarmed.page.PageFiles
+import dev.kauneckas.swarmed.page.Web
 import dev.kauneckas.swarmed.pairing.CodeScanner
 import dev.kauneckas.swarmed.pairing.GoogleScanner
 import dev.kauneckas.swarmed.pairing.Pairer
@@ -17,6 +22,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,18 +31,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** What the app has once Rust is there: the hosts, and what pairs with one. */
+/** What the app has once Rust is there: the hosts, what pairs with one, and the hosts' pages. */
 class Running(
     val hosts: Hosts,
     val pairer: Pairer,
+    val pages: HostPages,
 )
 
 /**
  * The app itself, which Android makes once for each of its processes, before any screen.
  *
- * So it owns what there may be only one of: the Rust side, the phones that hosts know it as, and the
- * pairing that goes on. For that to stay one, no part of the app ever names a process of its own in
- * the manifest.
+ * So it owns what there may be only one of: the Rust side, the phones that hosts know it as, the
+ * pairing that goes on, the files of the hosts' pages and the bridge to them. For that to stay one,
+ * no part of the app ever names a process of its own in the manifest.
  */
 open class SwarmedApp(
     private val load: (Context) -> Loaded = ::loadRust,
@@ -54,6 +61,12 @@ open class SwarmedApp(
 
     /** What the screens draw, or null as long as Rust loads, and for good if it does not. */
     val running: StateFlow<Running?> = runs.asStateFlow()
+
+    /** Android's WebView, for the hosts' pages. */
+    open val web: Web by lazy { AndroidWeb(this) }
+
+    /** Whether the user has the app before them. */
+    val inFront: Flow<Boolean> = screens.map { it > 0 }
 
     /** The version of the app, as Android has it. */
     val version: String by lazy {
@@ -82,12 +95,21 @@ open class SwarmedApp(
                 rust = rust,
                 hosts = kept,
                 scanner = scanner(this),
-                inFront = screens.map { it > 0 },
+                inFront = inFront,
                 model = Build.MODEL,
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             )
-        return Running(kept, pairer)
+        return Running(kept, pairer, pagesOf(kept))
     }
+
+    private fun pagesOf(hosts: Hosts) =
+        HostPages(
+            hosts = hosts,
+            // As the hosts, left out of every backup. What is in it any host hands out again.
+            files = PageFiles(File(noBackupFilesDir, "pages"), besideTheScreen),
+            bridge = Bridge(version),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
 
     private fun keptHosts(rust: Rust): Hosts =
         KeptHosts(

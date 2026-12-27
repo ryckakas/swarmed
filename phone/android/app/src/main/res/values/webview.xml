@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The oldest WebView that a host's page is shown in, by the first number of its version. From
+         this one on WebView goes by the app's list of what the page may connect to (OWN_LIST in
+         Given.kt). phone/check-apk.sh holds the real app to the number: change both. A test build
+         has a lower one, in src/debug/res. -->
+    <integer name="lowest_webview">152</integer>
+</resources>

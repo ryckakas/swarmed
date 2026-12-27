@@ -142,11 +142,15 @@ class MadeUpLink(
 
     override fun end() = stop()
 
-    override suspend fun ask(request: Request): Asked = error(NOT_HERE)
+    var answers: (Request) -> Asked = { error(NOT_HERE) }
+    var comesOf: (Press) -> CameOf = { error(NOT_HERE) }
+    var tells: Flow<Heard>? = null
 
-    override val events: Flow<Heard> get() = error(NOT_HERE)
+    override suspend fun ask(request: Request): Asked = answers(request)
 
-    override suspend fun cameOf(press: Press): CameOf = error(NOT_HERE)
+    override val events: Flow<Heard> get() = tells ?: error(NOT_HERE)
+
+    override suspend fun cameOf(press: Press): CameOf = comesOf(press)
 
     override fun tryNow() = error(NOT_HERE)
 }

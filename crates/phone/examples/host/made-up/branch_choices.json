@@ -1,0 +1,7 @@
+{
+  "base": "origin/main",
+  "existing": [
+    "sample/cart-total",
+    "sample/dark-mode"
+  ]
+}

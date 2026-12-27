@@ -1,0 +1,35 @@
+{
+  "by": "name",
+  "answers": {
+    "how-tides-work": [],
+    "cart-total": [
+      {
+        "path": "docs/old-cart.md",
+        "kind": "deleted",
+        "added": 0,
+        "removed": 3
+      },
+      {
+        "path": "src/cart/total.test.ts",
+        "kind": "added",
+        "added": 14,
+        "removed": 0
+      },
+      {
+        "path": "src/cart/total.ts",
+        "kind": "modified",
+        "added": 10,
+        "removed": 8
+      }
+    ],
+    "dark-mode": [
+      {
+        "path": "src/theme.css",
+        "kind": "modified",
+        "added": 7,
+        "removed": 0
+      }
+    ],
+    "opening-hours": []
+  }
+}

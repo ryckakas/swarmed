@@ -45,7 +45,16 @@ state="$("${adb}" -s "${serial}" get-state 2>&1 || true)"
     fail "${serial} is not connected, or not ready: ${state}"
 
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+flags=/data/local/tmp/webview-command-line
+flagged=
+
+cleanup() {
+    if [ -n "${flagged}" ]; then
+        "${adb}" -s "${serial}" shell rm -f "${flags}" </dev/null || true
+    fi
+    rm -rf "${work}"
+}
+trap cleanup EXIT
 
 for apk in "${apks[@]}"; do
     echo "Installing ${apk##*/}, built at $(date -r "${apk}" '+%Y-%m-%d %H:%M:%S')"
@@ -53,12 +62,27 @@ for apk in "${apks[@]}"; do
         fail "adb could not install it on ${serial}. Its own words: ${said}"
 done
 
+# With these a WebView before 152 goes by the app's list of what the page may connect to as well. It
+# reads them as the app starts, and the first word counts as its own name. Flags that somebody else has
+# set there stay, and a phone that is no test image reads none.
+debuggable="$("${adb}" -s "${serial}" shell getprop ro.debuggable </dev/null | tr -d '\r')"
+if [ "${debuggable}" = 1 ]; then
+    if "${adb}" -s "${serial}" shell "[ -e ${flags} ]" </dev/null; then
+        echo "The WebView keeps the flags that are set on ${serial} already"
+    else
+        flagged=yes
+        "${adb}" -s "${serial}" shell \
+            "echo '_ --enable-features=ConnectionAllowlists,OverrideConnectionAllowlistOriginTrial' >${flags}" </dev/null
+    fi
+fi
+
 # Behind a dark or locked screen Android stops the app's own, and a test of it would wait for ever.
 "${adb}" -s "${serial}" shell "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard" </dev/null
 
 # am ends with 0 also when tests fail or the app crashes, so only what it prints counts. -r has it
 # print each test's result as a number: 1 as it starts, 0 when it passed, anything else when it did
-# not, one that was left out included. A run that came to its end says INSTRUMENTATION_CODE: -1.
+# not, one that was left out included. A 2 is no result, but something that a test has printed here.
+# A run that came to its end says INSTRUMENTATION_CODE: -1.
 began="$("${adb}" -s "${serial}" shell "date '+%m-%d %H:%M:%S.000'" </dev/null | tr -d '\r')"
 "${adb}" -s "${serial}" shell am instrument -w -r "${runner}" </dev/null 2>&1 |
     tr -d '\r' >"${work}/said" || true
@@ -68,9 +92,11 @@ awk '
     /^INSTRUMENTATION_STATUS: class=/ { class = substr($0, 31) }
     /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
     /^INSTRUMENTATION_STATUS: numtests=/ { expected = substr($0, 34) + 0 }
+    /^INSTRUMENTATION_STATUS: said=/ { print "          " substr($0, 30) }
     /^INSTRUMENTATION_STATUS: stack=/ { stack = "\n" substr($0, 31); in_stack = 1; next }
     /^INSTRUMENTATION_/ { in_stack = 0 }
     in_stack { stack = stack "\n" $0 }
+    /^INSTRUMENTATION_STATUS_CODE: 2$/ { next }
     /^INSTRUMENTATION_STATUS_CODE: 1$/ { running = class "#" test; next }
     /^INSTRUMENTATION_STATUS_CODE: / && class != "" {
         result = "FAILED  "

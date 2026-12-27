@@ -27,6 +27,9 @@ internal class Entries(
     /** The host, unless the phone was only asking to be paired with it. */
     fun known(id: HostId): Entry? = all[id]?.takeIf { it.stands != EntryStands.Asked }
 
+    /** All of those. */
+    fun known(): List<HostId> = all.keys.filter { known(it) != null }
+
     /** Whether it is on the disk now. If not, everything is as it was. */
     fun save(entry: Entry): Boolean {
         val written = files.write(entry)

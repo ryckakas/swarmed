@@ -505,6 +505,20 @@ class KeptHostsTest : StartsHosts() {
         }
 
     @Test
+    fun `all hosts are those that said yes once, also after a new start`() {
+        val both = listOf(studio, mac).map { HostId(it.host.id) }.toSet()
+        started { app ->
+            assertEquals(emptyList<HostId>(), app.hosts.all())
+            app.pairs(studio)
+            app.tries(mac)
+            assertEquals(listOf(both.first()), app.hosts.all())
+            app.pairs(mac)
+            assertEquals(both, app.hosts.all().toSet())
+        }
+        started { app -> assertEquals(both, app.hosts.all().toSet()) }
+    }
+
+    @Test
     fun `a host is called and coloured as the user says`() =
         started { app ->
             val host = app.pairs(studio)

@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -84,6 +86,49 @@ class ManifestTest {
         assertEquals(0, filter.countDataTypes())
     }
 
+    /** What a page has in it is gone with its WebView, and that with the activity it is on. */
+    @Test
+    fun `the screen stays as it is, whatever changes about the phone`() {
+        val screen = app.packageManager.getActivityInfo(ComponentName(app, MAIN), 0)
+        val all =
+            listOf(
+                ActivityInfo.CONFIG_COLOR_MODE,
+                ActivityInfo.CONFIG_DENSITY,
+                ActivityInfo.CONFIG_FONT_SCALE,
+                FONT_WEIGHT,
+                ActivityInfo.CONFIG_KEYBOARD,
+                ActivityInfo.CONFIG_KEYBOARD_HIDDEN,
+                ActivityInfo.CONFIG_LAYOUT_DIRECTION,
+                ActivityInfo.CONFIG_LOCALE,
+                ActivityInfo.CONFIG_NAVIGATION,
+                ActivityInfo.CONFIG_ORIENTATION,
+                ActivityInfo.CONFIG_SCREEN_LAYOUT,
+                ActivityInfo.CONFIG_SCREEN_SIZE,
+                ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE,
+                ActivityInfo.CONFIG_TOUCHSCREEN,
+                ActivityInfo.CONFIG_UI_MODE,
+            )
+        val handled = all.filter { screen.configChanges and it != 0 }
+        assertEquals(all, handled)
+    }
+
+    @Test
+    fun `the screen that is open goes on, whatever else opens the app`() {
+        val screen = app.packageManager.getActivityInfo(ComponentName(app, MAIN), 0)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, screen.launchMode)
+    }
+
+    @Test
+    fun `WebView tells Google neither the addresses it opens nor how it is used`() {
+        val told =
+            app.packageManager
+                .getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
+                .metaData
+        // Each is asked for with the other answer in case it is not there.
+        assertFalse(told.getBoolean("android.webkit.WebView.EnableSafeBrowsing", true))
+        assertTrue(told.getBoolean("android.webkit.WebView.MetricsOptOut", false))
+    }
+
     private fun components(): List<ComponentInfo> {
         val all =
             declared(
@@ -111,6 +156,8 @@ class ManifestTest {
         app.packageManager.getPackageInfo(app.packageName, what)
 
     private companion object {
+        /** As `ActivityInfo` has it since Android 12: the user has all text made bolder. */
+        const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
         const val TRANSPORT = "com.google.android.datatransport.runtime"
     }

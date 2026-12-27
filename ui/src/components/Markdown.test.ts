@@ -150,3 +150,38 @@ describe("a numbered list", () => {
         expect(listed("19. a\n20. b")).toContain('start="19"');
     });
 });
+
+describe("a link, meta or base element written in a reply", () => {
+    const written = (tag: string) =>
+        `<${tag} rel="icon" href="https://example.com/a" content="https://example.com/a">`;
+    const settings: [MathShown, boolean][] = [
+        ["off", false],
+        ["off", true],
+        ["standard", false],
+        ["standard", true],
+    ];
+
+    it.each(settings)("is text and no element, with math %s and views %s", (math, views) => {
+        for (const tag of ["link", "LINK", "meta", "META", "base", "BASE"]) {
+            const text = [
+                "First words.",
+                "",
+                written(tag),
+                "",
+                `Before ${written(tag)} after.`,
+                "",
+                `<details><summary>Logs</summary>${written(tag)}Folded</details>`,
+                "",
+                "Last words.",
+            ].join("\n");
+            const drawn = renderToStaticMarkup(createElement(AgentMarkdown, { text, math, views }));
+            // In all that is drawn: React may move such an element to the front of it.
+            expect(drawn).not.toMatch(/<\/?(link|meta|base)\b/i);
+            // Nor is its address in any other element's tag.
+            expect(drawn).not.toMatch(/<[^>]*example\.com/);
+            expect(count(drawn, `&lt;${tag} rel=`)).toBe(3);
+            expect(drawn).toContain("<p>First words.</p>");
+            expect(drawn).toContain("<p>Last words.</p>");
+        }
+    });
+});

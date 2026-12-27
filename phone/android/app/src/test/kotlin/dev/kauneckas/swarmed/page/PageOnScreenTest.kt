@@ -1,0 +1,327 @@
+package dev.kauneckas.swarmed.page
+
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.page.ScriptedView.Companion.HELLO
+import dev.kauneckas.swarmed.rust.AskFailed
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.testTimeSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** From a host with a page to the page on the screen, and what is said where it does not come. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+// Without the app's own start, which logs from another thread that Rust is not there.
+@Config(application = android.app.Application::class)
+class PageOnScreenTest : StartsUi() {
+    @Test
+    fun `it comes until it has drawn something, and then is seen for good`() =
+        showing {
+            assertEquals(PageStands.Comes, it.stands)
+            it.view.loads()
+            it.view.says(HELLO)
+            assertEquals(PageStands.Comes, it.stands)
+            draws(it, "another way")
+            assertEquals(PageStands.Seen, it.stands)
+            it.host.goes()
+            passes(1.minutes)
+            assertEquals(PageStands.Seen, it.stands)
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `nothing is opened in a WebView that is too old, until the user says that it is newer`() =
+        showing(before = { misfit = Misfit.Old(99) }) {
+            assertStops(it, PageStands.Unfit(Misfit.Old(99)))
+            it.web.misfit = null
+            tries(it)
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `nothing is opened while the page could ask the network`() =
+        showing(before = { shutsOff = false }) {
+            assertStops(it, PageStands.Not.NotShutOff)
+            it.web.shutsOff = true
+            tries(it)
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `there is no WebView before there is something to load, and it is said why not`() =
+        showing(comes = false) {
+            assertEquals(PageStands.Comes, it.stands)
+            it.host.instead = { AskFailed.NoAnswer }
+            it.host.comes()
+            passes(5.minutes)
+            assertEquals("it goes on trying", PageStands.Comes, it.stands)
+            assertEquals(0, it.web.opened.size)
+            it.host.instead = { null }
+            passes(1.minutes)
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `a host without a page is said to have none, and one that gets it later shows it`() =
+        showing(comes = false) {
+            it.host.link.value = UP
+            runCurrent()
+            assertEquals(PageStands.Not.NoPage, it.stands)
+            it.host.comes(two)
+            runCurrent()
+            assertEquals(PageStands.Comes, it.stands)
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `it waits with the WebView until the user has the app before them`() =
+        showing(inFront = false) {
+            passes(1.minutes)
+            assertEquals(0, it.web.opened.size)
+            assertEquals(PageStands.Comes, it.stands)
+            it.inFront.value = true
+            runCurrent()
+            assertEquals(1, it.web.opened.size)
+        }
+
+    @Test
+    fun `a page that draws nothing is said to, may yet draw, and is made anew on a press`() =
+        showing {
+            it.view.loads()
+            passes(LONGEST - 1.seconds)
+            assertEquals(PageStands.Comes, it.stands)
+            passes(2.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+            assertFalse(it.view.isClosed)
+            draws(it)
+            assertEquals(PageStands.Seen, it.stands)
+
+            it.view.loads()
+            passes(LONGEST + 1.seconds)
+            assertEquals("also when it loads itself", PageStands.Not.DrawsNothing, it.stands)
+            val before = it.view
+            tries(it)
+            assertTrue(before.isClosed)
+            assertNotSame(before, it.view)
+        }
+
+    @Test
+    fun `it has as long as its files take, and no time runs in the background`() =
+        showing(comes = false) {
+            it.host.instead = { path -> if (path == LATE) awaitCancellation() else null }
+            it.host.comes()
+            runCurrent()
+            it.view.loads()
+            passes(5.minutes)
+            assertEquals(PageStands.Comes, it.stands)
+        }
+
+    @Test
+    fun `in the background no time runs for the page`() =
+        showing {
+            it.view.loads()
+            passes(1.seconds)
+            it.inFront.value = false
+            passes(5.minutes)
+            assertEquals(PageStands.Comes, it.stands)
+            it.inFront.value = true
+            passes(LONGEST + 1.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+        }
+
+    @Test
+    fun `a renderer that goes has another WebView with a new page, but not a third time`() =
+        showing {
+            draws(it)
+            val first = it.view
+            val page = first.loads.page.value
+            ends(it)
+            assertTrue(first.isClosed)
+            assertNotSame(first, it.view)
+            assertEquals(PageStands.Comes, it.stands)
+            draws(it)
+            assertEquals(PageStands.Seen, it.stands)
+            assertNotSame(page, it.view.loads.page.value)
+
+            ends(it)
+            assertEquals(3, it.web.opened.size)
+            ends(it)
+            assertStops(it, PageStands.Not.KeepsEnding, opened = 3)
+            tries(it)
+            assertEquals(4, it.web.opened.size)
+            ends(it)
+            assertEquals("the count begins anew", 5, it.web.opened.size)
+        }
+
+    @Test
+    fun `a renderer that goes now and then has another each time`() =
+        showing {
+            repeat(10) { _ ->
+                ends(it)
+                passes(31.seconds)
+            }
+            assertEquals(11, it.web.opened.size)
+        }
+
+    @Test
+    fun `there is one WebView at a time, and none once the screen is gone`() =
+        showing {
+            ends(it)
+            assertEquals(listOf(true, false), it.web.opened.map { view -> view.isClosed })
+            val last = it.view
+            it.job.cancel()
+            runCurrent()
+            assertTrue(last.isClosed)
+            assertNull(it.shows.inView.value)
+            assertNull("closed", last.loads())
+        }
+
+    @Test
+    fun `a page whose files do not come any more is loaded anew as soon as there is another`() =
+        showing(comes = false) {
+            it.host.instead = { path -> if (path == LATE) awaitCancellation() else null }
+            it.host.comes()
+            runCurrent()
+            draws(it)
+            val before = it.view
+            it.host.instead = { null }
+            it.host.comes(two)
+            runCurrent()
+            assertTrue(before.isClosed)
+            it.view.loads()
+            assertEquals(
+                two.fingerprint,
+                it.view.loads.page.value
+                    ?.ui,
+            )
+        }
+
+    @Test
+    fun `a page that does not understand the app says which is older, and a newer one is loaded`() =
+        showing {
+            val each =
+                listOf("[0]" to PageStands.Not.HostTooOld, "[9]" to PageStands.Not.AppTooOld)
+            for ((speaks, why) in each) {
+                it.view.loads()
+                it.view.says("""{"type":"hello","speaks":$speaks}""", speaks)
+                runCurrent()
+                assertEquals(why, it.stands)
+            }
+            passes(5.minutes)
+            assertEquals("no word of its own beside that", PageStands.Not.AppTooOld, it.stands)
+            val before = it.view
+            it.host.comes(two)
+            runCurrent()
+            assertTrue(before.isClosed)
+            assertEquals(PageStands.Comes, it.stands)
+        }
+
+    @Test
+    fun `a press that came too early tries nothing`() =
+        showing {
+            it.shows.tryAgain()
+            runCurrent()
+            val opened = it.web.opened.size
+            ends(it)
+            assertEquals(opened + 1, it.web.opened.size)
+        }
+
+    private fun TestScope.assertStops(
+        it: Showing,
+        why: PageStands,
+        opened: Int = 0,
+    ) {
+        passes(1.minutes)
+        assertEquals(why, it.stands)
+        assertEquals(opened, it.web.opened.size)
+        assertNull(it.shows.inView.value)
+    }
+
+    private fun TestScope.tries(it: Showing) {
+        it.shows.tryAgain()
+        runCurrent()
+        assertEquals(PageStands.Comes, it.stands)
+        assertSame(
+            it.view,
+            it.shows.inView.value
+                ?.view,
+        )
+    }
+
+    private fun TestScope.draws(
+        it: Showing,
+        way: Any = it.view,
+    ) {
+        it.view.draws(way)
+        runCurrent()
+    }
+
+    private fun TestScope.ends(it: Showing) {
+        it.view.gone.value = true
+        runCurrent()
+    }
+
+    private fun TestScope.passes(time: Duration) {
+        advanceTimeBy(time)
+        runCurrent()
+    }
+
+    /** One screen on which the page of [host] is to be. */
+    private class Showing(
+        val host: ScriptedUiHost,
+        val web: ScriptedWeb,
+        val inFront: MutableStateFlow<Boolean>,
+        val shows: PageOnScreen,
+        val job: Job,
+    ) {
+        val stands get() = shows.stands.value
+
+        /** The WebView that there is now. */
+        val view get() = web.opened.last()
+    }
+
+    private fun showing(
+        comes: Boolean = true,
+        inFront: Boolean = true,
+        before: ScriptedWeb.() -> Unit = {},
+        does: suspend TestScope.(Showing) -> Unit,
+    ) = started { app ->
+        val host = ScriptedUiHost(one)
+        app.follows(host)
+        if (comes) host.comes()
+        runCurrent()
+        val shown = Shown.OnHost(Bridged.host("Studio"), host.link, ScriptedLink())
+        val bridge = Bridge("0.1.0", StandardTestDispatcher(testScheduler))
+        val web = ScriptedWeb().apply(before)
+        val front = MutableStateFlow(inFront)
+        val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, front, testTimeSource)
+        val job = backgroundScope.launch { shows.run(RuntimeEnvironment.getApplication()) }
+        runCurrent()
+        does(Showing(host, web, front, shows, job))
+    }
+
+    private companion object {
+        val LONGEST = PageOnScreen.LONGEST
+        const val LATE = "/assets/part-0.js"
+    }
+}

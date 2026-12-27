@@ -140,6 +140,34 @@
     <string name="link_given_up">The host cannot be reached</string>
     <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
     <string name="link_broke_body">That is a mistake in the app, at %1$s. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>
+
+    <!-- The host's own screens, which the app shows once the link is up. Until they are there, how the
+         link stands is above the first of these; the others stand in its place. -->
+    <string name="page_comes">The host\'s screens are loading.</string>
+    <string name="page_unsettled">The host\'s screens did not come whole</string>
+    <string name="page_unsettled_body">What the host sent does not fit together. Try again. If it stays like this, start Swarmed on the host again.</string>
+    <string name="page_not_kept">This phone could not keep the host\'s screens</string>
+    <string name="page_not_kept_body">Check that the phone has free storage, then try again.</string>
+    <string name="page_none_body">The Swarmed there has no screens for this app.</string>
+    <string name="page_draws_nothing">The host\'s screens do not open</string>
+    <string name="page_draws_nothing_body">They are on this phone, and still they show nothing. Try again. If it stays like this, update this app and Swarmed on the host.</string>
+    <string name="page_keeps_ending">The host\'s screens closed again and again</string>
+    <string name="page_keeps_ending_body">That happens when this phone has too little memory. Close other apps, then try again.</string>
+    <string name="page_kept_shut">The host\'s screens stay closed</string>
+    <string name="page_kept_shut_body">The app could not set on this phone what keeps them apart from the internet. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>
+    <string name="webview_old">This phone\'s WebView is too old</string>
+    <!-- Where there is no WebView, or nobody can say that it is too old. -->
+    <string name="webview_unfit">This phone cannot show the host\'s screens</string>
+    <!-- %1$d is the first number of a version, also in the ones below. %2$s is one of those: what
+         this phone has. -->
+    <string name="webview_body">The app shows the host\'s screens with WebView, and needs version %1$d or newer. %2$s Update Android System WebView in the Play Store, or Chrome if that is what shows web pages on this phone. Then try again.</string>
+    <string name="webview_has">This phone has version %1$d.</string>
+    <string name="webview_none">This phone has none, or it is turned off.</string>
+    <string name="webview_unreadable">The app cannot read which version this phone has.</string>
+    <string name="webview_lacks">This phone has version %1$d, but without something that the app needs.</string>
+    <!-- For a moment over the screens, when a link was pressed. -->
+    <string name="link_not_opened">This link cannot be opened.</string>
+
     <string name="key_unreadable">This phone cannot read its key for this host</string>
     <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>
     <string name="try_again">Try again</string>

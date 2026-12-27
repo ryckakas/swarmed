@@ -73,6 +73,11 @@ class ScriptedHosts : Hosts {
     val codes = mutableListOf<Code>()
     var described: KnownHost? = null
 
+    /** Every host that [all] knows of. */
+    val all = mutableListOf<HostId>()
+
+    override suspend fun all(): List<HostId> = all
+
     override suspend fun ready(code: Code): Ready {
         log += "ready"
         codes += code

@@ -1,0 +1,172 @@
+package dev.kauneckas.swarmed.page
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.net.Uri
+import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import dev.kauneckas.swarmed.R
+
+/** Answers whatever the page and all that is in it ask for, and says where it may go. */
+internal class PageClient(
+    private val loads: PageLoads,
+    private val links: LinksOut,
+    private val gone: () -> Unit,
+) : WebViewClient() {
+    /**
+     * **Never null,** with which WebView would ask the network itself. It runs on WebView's threads
+     * and may wait here for a file. What it gives never waits: a few answers that did would hold up
+     * all others for good.
+     */
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse =
+        when (val door = doorFor(request.url.toString(), request.method)) {
+            is Door.File -> file(door.path, request.isForMainFrame) ?: refused()
+            is Door.Shut -> refused()
+        }
+
+    private fun file(
+        path: String,
+        isPage: Boolean,
+    ): WebResourceResponse? {
+        val file =
+            when {
+                isPage && path == "/" -> loads.root()
+
+                // None of the other files is a page.
+                isPage -> null
+
+                else -> loads.file(path)
+            }
+        return file?.let(::given)
+    }
+
+    /** True has the page stay as it is. */
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean =
+        !request.isForMainFrame ||
+            !links.follow(request.url.toString(), touched = request.hasGesture())
+
+    /** Without true the app would end with it. */
+    override fun onRenderProcessGone(
+        view: WebView,
+        detail: RenderProcessGoneDetail?,
+    ): Boolean {
+        gone()
+        return true
+    }
+}
+
+/** Has another app open what a link of the page's leads to, or tells the user that none does. */
+internal class LinksOut(
+    private val screen: Context,
+) {
+    /** Always the same one, so that a page that presses many links has it shown once. */
+    private val line by lazy {
+        Toast.makeText(screen, R.string.link_not_opened, Toast.LENGTH_SHORT)
+    }
+
+    /**
+     * Follows a link to [address], or a page that goes there by itself. True if the page is to load
+     * itself again. Else it stays as it is, wherever the link led.
+     */
+    fun follow(
+        address: String,
+        touched: Boolean,
+    ): Boolean {
+        val leads = leads(address, touched)
+        val opened = leads is Leads.Out && opens(leads.link)
+        if (touched && !opened && leads != Leads.Reloads) line.show()
+        return leads == Leads.Reloads
+    }
+
+    private fun opens(link: OutwardLink): Boolean =
+        try {
+            screen.startActivity(link.intent())
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            // The app that would take it lets no other open it.
+            false
+        }
+}
+
+/**
+ * Refuses all that a page could ask of the phone, and keeps what it prints out of Android's log.
+ *
+ * **A page has no dialog of the system's.** It would have the page's words in it, and one that comes
+ * again and again would hold the user in the app.
+ */
+internal class RefusesAll : WebChromeClient() {
+    override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+    override fun onGeolocationPermissionsShowPrompt(
+        origin: String,
+        callback: GeolocationPermissions.Callback,
+    ) = callback.invoke(origin, false, false)
+
+    override fun onShowFileChooser(
+        view: WebView,
+        chosen: ValueCallback<Array<Uri>>,
+        params: FileChooserParams,
+    ): Boolean {
+        chosen.onReceiveValue(null)
+        return true
+    }
+
+    override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
+
+    override fun onJsAlert(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean = cancels(answer)
+
+    override fun onJsConfirm(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean = cancels(answer)
+
+    override fun onJsPrompt(
+        view: WebView,
+        address: String?,
+        words: String?,
+        filledIn: String?,
+        answer: JsPromptResult,
+    ): Boolean = cancels(answer)
+
+    /** Asked whether a page may go that would rather stay. It may. */
+    override fun onJsBeforeUnload(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean {
+        answer.confirm()
+        return true
+    }
+
+    private fun cancels(answer: JsResult): Boolean {
+        answer.cancel()
+        return true
+    }
+}

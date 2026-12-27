@@ -1,0 +1,35 @@
+{
+  "by": "id",
+  "answers": {
+    "2": {
+      "files": [
+        {
+          "path": "src/cart/total.test.ts",
+          "kind": "added",
+          "added": 14,
+          "removed": 0
+        },
+        {
+          "path": "src/cart/total.ts",
+          "kind": "modified",
+          "added": 10,
+          "removed": 8
+        }
+      ],
+      "skipped": [],
+      "ended": false
+    },
+    "4": {
+      "files": [
+        {
+          "path": "src/theme.css",
+          "kind": "modified",
+          "added": 7,
+          "removed": 0
+        }
+      ],
+      "skipped": [],
+      "ended": true
+    }
+  }
+}

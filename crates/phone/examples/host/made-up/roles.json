@@ -1,0 +1,22 @@
+[
+  {
+    "name": "planner",
+    "description": "plans one part inside one task",
+    "supervision": "plan",
+    "approved_supervision": "auto",
+    "changes_files": false,
+    "starts": [
+      "implementer"
+    ],
+    "child": "implementer"
+  },
+  {
+    "name": "implementer",
+    "description": "builds the part it was given",
+    "supervision": null,
+    "approved_supervision": null,
+    "changes_files": true,
+    "starts": [],
+    "child": null
+  }
+]
