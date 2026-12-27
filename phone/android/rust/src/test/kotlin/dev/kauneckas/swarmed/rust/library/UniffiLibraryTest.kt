@@ -215,6 +215,6 @@ class UniffiLibraryTest {
 }
 
 /** Android's own answers to nothing here: only where classes are found is asked of it. */
-private object TestContext : ContextWrapper(null) {
+internal object TestContext : ContextWrapper(null) {
     override fun getClassLoader(): ClassLoader = TestContext::class.java.classLoader!!
 }

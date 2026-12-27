@@ -3,17 +3,18 @@
 use std::future::pending;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use swarmed_phone::{Family as Asked, Names, NotFound};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use uniffi::{LiftReturn, RustCallStatus, UnexpectedUniFFICallbackError};
 
-use super::PATIENCE;
+use super::{PATIENCE, engine, soon};
 use crate::UniFfiTag;
-use crate::lookup::ByKotlin;
-use crate::{Family, Lookup, LookupError};
+use crate::lookup::{ByKotlin, one_answer};
+use crate::{Broken, Family, Lookup, LookupError};
 
 type Found = Result<Vec<Vec<u8>>, LookupError>;
 
@@ -94,4 +95,61 @@ async fn a_lookup_that_is_given_up_is_given_up_in_kotlin() {
     let found = timeout(Duration::from_millis(20), looks_up).await;
     assert!(found.is_err(), "{found:?}");
     given_up.recv_timeout(PATIENCE).expect("it was given up");
+}
+
+/// Takes its time to answer, and counts what it was asked and what it answered.
+#[derive(Default)]
+struct Counts {
+    asked: AtomicU32,
+    answered: AtomicU32,
+}
+
+#[async_trait::async_trait]
+impl Lookup for Counts {
+    async fn addresses(&self, _: String, _: Family) -> Found {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        sleep(Duration::from_millis(20)).await;
+        self.answered.fetch_add(1, Ordering::SeqCst);
+        Err(LookupError::NotFound)
+    }
+}
+
+/// On a thread that knows nothing of Tokio, as the one is that loads the library.
+#[test]
+fn the_first_answer_is_asked_for_once_and_waited_for() {
+    let counts = Arc::new(Counts::default());
+    let lookup: Arc<dyn Lookup> = Arc::<Counts>::clone(&counts);
+    assert_eq!(engine().first_answer(lookup), Ok(()));
+    assert_eq!(counts.asked.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.answered.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_first_answer_that_never_comes_is_given_up() {
+    let (waits, given_up) = channel();
+    soon(one_answer(
+        Arc::new(Waits(waits)),
+        Duration::from_millis(20),
+    ))
+    .await;
+    given_up.recv_timeout(PATIENCE).expect("it was given up");
+}
+
+struct Breaks;
+
+/// The line on which the next one breaks.
+const BREAKS: u32 = line!() + 5;
+
+#[async_trait::async_trait]
+impl Lookup for Breaks {
+    async fn addresses(&self, _: String, _: Family) -> Found {
+        panic!("this text must not come out");
+    }
+}
+
+#[test]
+fn a_first_answer_that_breaks_says_where_and_no_more() {
+    let broken = engine().first_answer(Arc::new(Breaks));
+    let place = format!("lookup.rs:{BREAKS}");
+    assert_eq!(broken, Err(Broken::Broke { place }));
 }

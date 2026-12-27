@@ -4,6 +4,8 @@ import android.content.Context
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.RustLibrary
 import dev.kauneckas.swarmed.rust.generated.Engine
+import dev.kauneckas.swarmed.rust.generated.Family
+import dev.kauneckas.swarmed.rust.generated.Lookup
 import dev.kauneckas.swarmed.rust.generated.StartException
 import dev.kauneckas.swarmed.rust.generated.uniffiEnsureInitialized
 import dev.kauneckas.swarmed.rust.generated.version
@@ -15,7 +17,7 @@ class UniffiLibrary : RustLibrary {
             // Loads it, and compares it with the Kotlin code that was written for it.
             uniffiEnsureInitialized()
             val names = AndroidLookup(asksAndroid(context))
-            Loaded.Ready(orThrow("load") { UniffiRust(version(), Engine.start(), names) })
+            Loaded.Ready(orThrow("load") { UniffiRust(version(), engine(), names) })
         } catch (error: LinkageError) {
             Loaded.Failed(error)
         } catch (error: StartException) {
@@ -23,6 +25,23 @@ class UniffiLibrary : RustLibrary {
         } catch (error: IllegalStateException) {
             Loaded.Failed(error)
         }
+}
+
+/**
+ * What everything in Rust runs on, after a first answer to it has crossed alone. Two that meet can
+ * end the app: `lookup.rs` in crates/phone-ffi says why.
+ */
+private fun engine(): Engine =
+    Engine.start().also { engine ->
+        orLog("Engine.firstAnswer") { engine.firstAnswer(FindsNothing) }
+    }
+
+/** Answers at once, and asks nobody. */
+private object FindsNothing : Lookup {
+    override suspend fun addresses(
+        name: String,
+        family: Family,
+    ): List<ByteArray> = emptyList()
 }
 
 /**

@@ -11,7 +11,8 @@ code-scanner = "16.1.0"
 compose-bom = "2026.12.00"
 coroutines = "1.11.0"
 # What the code that UniFFI writes calls Rust through. It has two licences to choose from, and the app
-# uses it under Apache-2.0.
+# uses it under Apache-2.0. From 5.20.0 on, if that holds the fix for JNA's issue 1752,
+# `Engine::first_answer` in crates/phone-ffi can go, and its call in `UniffiLibrary.kt`.
 jna = "5.19.1"
 
 androidx-test-junit = "1.3.0"
