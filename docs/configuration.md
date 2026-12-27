@@ -2279,7 +2279,8 @@ more.
 
 | It says | What helps |
 | --- | --- |
-| This phone's WebView is too old | update **Android System WebView** in the Play Store, or Chrome if WebView is not there, then press **Try again**. It is the part of Android that shows the screens, and has to be version 152 or newer |
+| This phone's WebView is too old | update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. WebView is the part of Android that shows the screens. The app names the version it needs, 152 or newer, and the one that the phone has |
+| This phone cannot show the host's screens | the phone has no WebView, or it is turned off, or the app cannot read its version, or it lacks something that the app needs: the app says which. Turn on or update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. If a version that is new enough lacks something, an update may not help |
 | Update Swarmed on the host | update the Swarmed on the Mac. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
 | Update this app | build a newer one and install it over the old one |
 | The host's screens did not come whole | press **Try again**. If it stays like this, start Swarmed on the Mac again |
