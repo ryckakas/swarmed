@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.rust.library
 
 import android.content.Context
+import android.util.Log
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.RustLibrary
 import dev.kauneckas.swarmed.rust.generated.Engine
@@ -33,7 +34,10 @@ class UniffiLibrary : RustLibrary {
  */
 private fun engine(): Engine =
     Engine.start().also { engine ->
-        orLog("Engine.firstAnswer") { engine.firstAnswer(FindsNothing) }
+        orLog("Engine.firstAnswer") {
+            val answered = engine.firstAnswer(FindsNothing)
+            if (!answered) Log.w("Swarmed", "Kotlin did not answer Rust in time while loading")
+        }
     }
 
 /** Answers at once, and asks nobody. */

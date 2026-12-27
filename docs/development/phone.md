@@ -151,12 +151,12 @@ in the comments there. The rules:
   a name and A or AAAA, to a trait, `Names`. `crates/phone-ffi` passes it on to `:rust`, which asks
   Android's `DnsResolver`. So Private DNS and a VPN are followed as the user set them, and the app
   never asks a public name server of its own choice. A lookup that fails has failed.
-- **Every struct that crosses by value is first used alone, as the library loads.** JNA describes
-  such a struct at its first use, and up to 5.19.1 two first uses at once can end the app
-  (`crates/phone-ffi/src/lookup.rs`). Loading takes care of all but the answer to an async call that
-  Kotlin implements, so the first of those crosses while loading too: `Engine.firstAnswer`. A new
-  async method with another kind of answer needs a first one of its own, and `FirstUseTest` in
-  `:rust` fails until it has one.
+- **Every struct that crosses by value is first used alone, as the library loads.** JNA, which is what
+  the code that UniFFI writes calls Rust through, describes such a struct at its first use, and two
+  first uses at once can end the app (`crates/phone-ffi/src/lookup.rs`). Loading takes care of all
+  but the answer to an async call that Kotlin implements, so the first of those crosses while loading
+  too: `Engine.firstAnswer`. A new async method with another kind of answer needs a first one of its
+  own, and `FirstUseTest` in `:rust` fails until it has one.
 - **`:rust` stays as thin as can be,** since CodeQL
   [does not see it](lints-and-ci.md#ci).
 

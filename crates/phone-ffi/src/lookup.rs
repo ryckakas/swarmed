@@ -69,10 +69,11 @@ impl From<swarmed_phone::Family> for Family {
     }
 }
 
-/// Waits until `lookup` has answered once, whatever it says, and no longer than `limit`.
-pub(crate) async fn one_answer(lookup: Arc<dyn Lookup>, limit: Duration) {
-    // Without an answer the app is no worse off than it would be had nobody asked.
-    let _any = timeout(limit, lookup.addresses(String::new(), Family::V4)).await;
+/// Waits until `lookup` has answered once, whatever it says, and no longer than `limit`. Says
+/// whether an answer came. Without one the app is no worse off than it would be had nobody asked.
+pub(crate) async fn one_answer(lookup: Arc<dyn Lookup>, limit: Duration) -> bool {
+    let answer = timeout(limit, lookup.addresses(String::new(), Family::V4)).await;
+    answer.is_ok()
 }
 
 /// Kotlin's lookup as `crates/phone` asks it.

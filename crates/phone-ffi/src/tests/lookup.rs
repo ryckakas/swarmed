@@ -2,9 +2,10 @@
 
 use std::future::pending;
 use std::net::IpAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::Duration;
 
 use swarmed_phone::{Family as Asked, Names, NotFound};
@@ -102,12 +103,16 @@ async fn a_lookup_that_is_given_up_is_given_up_in_kotlin() {
 struct Counts {
     asked: AtomicU32,
     answered: AtomicU32,
+    /// The most that were asked and not yet answered at one moment.
+    at_once: AtomicU32,
 }
 
 #[async_trait::async_trait]
 impl Lookup for Counts {
     async fn addresses(&self, _: String, _: Family) -> Found {
-        self.asked.fetch_add(1, Ordering::SeqCst);
+        let asked = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        let open = asked - self.answered.load(Ordering::SeqCst);
+        self.at_once.fetch_max(open, Ordering::SeqCst);
         sleep(Duration::from_millis(20)).await;
         self.answered.fetch_add(1, Ordering::SeqCst);
         Err(LookupError::NotFound)
@@ -119,19 +124,36 @@ impl Lookup for Counts {
 fn the_first_answer_is_asked_for_once_and_waited_for() {
     let counts = Arc::new(Counts::default());
     let lookup: Arc<dyn Lookup> = Arc::<Counts>::clone(&counts);
-    assert_eq!(engine().first_answer(lookup), Ok(()));
+    assert_eq!(engine().first_answer(lookup), Ok(true));
     assert_eq!(counts.asked.load(Ordering::SeqCst), 1);
     assert_eq!(counts.answered.load(Ordering::SeqCst), 1);
+}
+
+/// Should the library ever be loaded on two threads at once.
+#[test]
+fn two_first_answers_never_meet() {
+    let counts = Arc::new(Counts::default());
+    let together = Barrier::new(2);
+    let loads = || {
+        let lookup: Arc<dyn Lookup> = Arc::<Counts>::clone(&counts);
+        let engine = engine();
+        together.wait();
+        engine.first_answer(lookup)
+    };
+    thread::scope(|threads| {
+        let other = threads.spawn(loads);
+        assert_eq!(loads(), Ok(true));
+        assert_eq!(other.join().expect("no panic"), Ok(true));
+    });
+    assert_eq!(counts.answered.load(Ordering::SeqCst), 2);
+    assert_eq!(counts.at_once.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
 async fn a_first_answer_that_never_comes_is_given_up() {
     let (waits, given_up) = channel();
-    soon(one_answer(
-        Arc::new(Waits(waits)),
-        Duration::from_millis(20),
-    ))
-    .await;
+    let first = one_answer(Arc::new(Waits(waits)), Duration::from_millis(20));
+    assert!(!soon(first).await, "nobody answered");
     given_up.recv_timeout(PATIENCE).expect("it was given up");
 }
 

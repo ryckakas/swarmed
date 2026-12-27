@@ -7,10 +7,13 @@ import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.loadRust
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.concurrent.TimeUnit
 
 /**
  * That every struct which can cross by value has been used once when the library is loaded, so that
@@ -19,10 +22,13 @@ import java.lang.reflect.Modifier
  * It finds the structs by itself, so an async method of another kind that Kotlin is to implement
  * fails it until `UniffiLibrary` has a first answer for that kind too.
  *
- * With a JNA that has the fix for its issue 1752, from 5.20.0 on if it holds it, this passes without
- * any first answer: then `Engine.firstAnswer` can go.
+ * With a JNA that has the fix, this passes without any first answer: `Engine::first_answer` says
+ * which one that is.
  */
 class FirstUseTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     @Test
     fun `every struct that crosses by value is described in full once the library is loaded`() {
         val sizes = sizesInAFreshProcess()
@@ -38,10 +44,15 @@ class FirstUseTest {
         val same = listOf("java.class.path", "jna.library.path")
         val properties = same.map { "-D$it=${System.getProperty(it)}" }
         val main = "${FirstUseTest::class.java.name}Kt"
+        // Into a file, since whoever reads from the process itself waits for as long as it runs.
+        val output = folder.newFile()
         val process = ProcessBuilder(listOf(java) + properties + main).redirectErrorStream(true)
-        val fresh = process.start()
-        val printed = fresh.inputStream.bufferedReader().readText()
-        assertEquals(printed, 0, fresh.waitFor())
+        val fresh = process.redirectOutput(output).start()
+        val ended = fresh.waitFor(LIMIT_IN_SECONDS, TimeUnit.SECONDS)
+        if (!ended) fresh.destroyForcibly().waitFor()
+        val printed = output.readText()
+        assertTrue("ran for over $LIMIT_IN_SECONDS seconds, and printed: $printed", ended)
+        assertEquals(printed, 0, fresh.exitValue())
         return SIZES.findAll(printed).associate { size ->
             val (name, described, whole) = size.destructured
             name to (described.toLong() to whole.toLong())
@@ -51,6 +62,9 @@ class FirstUseTest {
     private companion object {
         /** What the answer to a lookup crosses in. */
         const val ANSWER = "UniffiForeignFutureResultRustBuffer"
+
+        /** It takes less than one. */
+        const val LIMIT_IN_SECONDS = 60L
 
         val SIZES = Regex("""^(\S+) is described with (\d+) of (\d+)$""", RegexOption.MULTILINE)
     }
