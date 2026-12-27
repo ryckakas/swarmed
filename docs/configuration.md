@@ -2254,6 +2254,8 @@ different in the app:
 - **Photos cannot be added yet,** so there is no plus beside the message box.
 - **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
 - **There is no full window.** What the phone screens do not have is on the Mac.
+- **It does not say yet that the phone is offline.** Then too it says "No answer from the Mac since
+  14:02.", which can take half a minute.
 
 **To speak instead of typing, use your keyboard's own voice input,** such as the microphone key of
 Google's keyboard. It writes into the message box as your typing does. The app has no microphone
