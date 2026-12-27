@@ -693,9 +693,14 @@ before and after them. It refuses a list of which one line cannot be right, and 
 together three times in a row, the app stops fetching until it connects anew or is told to try
 again, and goes on with the last version it has all of, if there is one.
 
+**WebView's own reports to Google are turned off,** as Android lets an app do: looking up the
+addresses it opens (Safe Browsing), and figures about its use.
+
 **The page's files stay on the phone,** so that they need not come each time. Nothing of yours is in
 them: they are the same for everybody who has that version of Swarmed. They are in the app's own
-folder, where no other app can read them, and backups leave them out.
+folder, where no other app can read them, and backups leave them out. An older version goes once a
+newer one has taken its place, and the files of a host that the app does not know any more go when
+it next starts.
 
 **What the app keeps on the phone beside them.** For each host one small file, in the app's own
 folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In
@@ -745,10 +750,11 @@ to get to the phone somehow, and whatever carries it there, such as a message to
 it. What protects you then is once more the number, and your yes.
 
 **The clipboard.** The app reads it only when you press **Paste a code**, and takes nothing from it
-but text. Newer versions of Android tell you each time an app does that. The app puts nothing on the
-clipboard, and does not clear it: the code stays there until something else is copied or Android
-clears it. By then it is used up, or it is void within minutes. As long as it is there, your
-keyboard may show the beginning of it above the keys.
+but text. Newer versions of Android tell you each time an app does that. By itself the app puts
+nothing on the clipboard; what you copy from a conversation goes there, as in a browser. It does not
+clear it: the code stays there until something else is copied or Android clears it. By then it is
+used up, or it is void within minutes. As long as it is there, your keyboard may show the beginning
+of it above the keys.
 
 ## What counts
 

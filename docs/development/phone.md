@@ -128,6 +128,21 @@ rules:
   what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, and where a
   link leads in `Links.kt`. Each lists what goes, and all else does not. An address written in an
   unusual way is another address, and is never put right first.
+- **Nothing is loaded before the proxy is set** (`shutOff` in `Web.kt`, which says what that holds).
+  Only `Web.open` makes a WebView for a page, and it refuses to before that.
+- **The app answers every request of WebView's itself** (`PageClient.kt`): never with null, on which
+  WebView would ask the network, and never with a stream that waits, since a few of those hold up
+  all others for good. What has to wait does so before the answer.
+- **Each load is a page of its own,** also one that the page began itself, with an `OpenPage` and a
+  `PageCalls` that no other load has. A message belongs to the load whose way back it came with
+  (`PageLoads.kt`).
+- **What WebView keeps, it keeps for a profile,** and all hosts are in one so far. `profile()` in
+  `PageView.kt` is the one place to choose another, with what has to be refused for it.
+- **Back never asks WebView's own history.** The page says how many layers it has open, and is told
+  to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
+- **What was typed is lost with its WebView.** So there is a new one only when the last can show
+  nothing more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
+  settings that the manifest names for it (`MainActivity.kt`).
 - **A page never gets files of two versions,** and half a version never passes for a whole one: what
   says that it is whole is written last and deleted first (`HostUi.kt`, `VersionFolder.kt`).
 - **No name of a file that a host gives becomes a path on the phone** (`VersionFolder.kt`), and no

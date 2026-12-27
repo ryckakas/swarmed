@@ -326,6 +326,9 @@ The app has no screens of its own for sessions. It shows the host's page, the `u
 browser gets too, in an Android WebView. So the phone screens come with the Swarmed on the host, and
 a newer one there brings newer screens without a new app.
 
+- **It shows from the first time that the link is up,** and then for as long as the phone tries to
+  reach the host (`HostPages`). A screen of the app's own is there until then, and lies over the
+  page until that has drawn something. Where the page does not come, it says why (`PageOnScreen`).
 - **The files are kept on the phone,** in a folder for each host and version (`PageFiles`). As the
   link comes up, the host says the fingerprint of its UI. A version that is not there yet is
   fetched by its `files.txt`, and each file has to hash to what that says. No hash holds the root

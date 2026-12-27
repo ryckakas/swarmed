@@ -2232,18 +2232,18 @@ What the number protects you from, who can do what with a code, and what is kept
 
 ### In the app
 
-1. **Press Scan a code, or Paste a code.** If the app shows a host already, **Scan or paste a code**
-   leads there. Google Play services does the scanning, and downloads its scanner first if the phone
-   does not have it. Without Play services, copy the code as text, get it to the phone and paste it.
-   What Google learns from a scan, and that pasting tells it nothing, is in
+1. **Press Scan a code, or Paste a code.** If the app has a host already, **Scan or paste a code**
+   leads there, for as long as [that Mac's screens](#when-the-macs-screens-show) do not show. Google
+   Play services does the scanning, and downloads its scanner first if the phone does not have it.
+   Without Play services, copy the code as text, get it to the phone and paste it. What Google
+   learns from a scan, and that pasting tells it nothing, is in
    [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 2. **Compare the number** in the app with the one on this Mac, and answer on the Mac. If the Mac
    shows none, press **Stop** in the app: then the phone called another host.
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
 
-After that the app stays connected to that Mac while it is open, and says whether it is directly or
-through a relay. If it says that the Swarmed on the Mac is too old for it, update that one and press
-**Try again** in the app.
+After that the app connects to that Mac, says whether it is directly or through a relay, and shows
+the Mac's screens as soon as they are there. It stays connected while it is open.
 
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
@@ -2259,6 +2259,34 @@ different in the app:
 Google's keyboard. It writes into the message box as your typing does. The app has no microphone
 button and may not use the microphone: Swarmed's own [voice input](#voice-input) is part of the
 Mac's app. Where the keyboard sends what it hears is for its settings to say.
+
+#### When the Mac's screens show
+
+**Each time the app starts, they come once it has reached the Mac.** Until then the app has a screen
+of its own, which says how the connection stands. If the connection is lost later on, the Mac's
+screens stay, with what you typed, and [say that the Mac does not answer](#on-a-phone). They go when
+the phone is not paired any more, or when the app and the Swarmed on the Mac do not fit together any
+more.
+
+- **While they show, you cannot pair with another Mac yet.** The way to that is on the app's own
+  screen, which is there after a start until the Mac is reached.
+- **Back** closes what is open on top, one thing at a time, and then leaves the app.
+- **Turning the phone, dark mode and Android's text size** change how they look, and nothing that
+  you typed is lost.
+- **If Android ends the app or its screens to free memory,** what you had not sent is lost.
+
+**If they do not come,** the app says why, and what helps:
+
+| It says | What helps |
+| --- | --- |
+| This phone's WebView is too old | update **Android System WebView** in the Play Store, or Chrome if WebView is not there, then press **Try again**. It is the part of Android that shows the screens, and has to be version 111 or newer |
+| Update Swarmed on the host | update the Swarmed on the Mac. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
+| Update this app | build a newer one and install it over the old one |
+| The host's screens did not come whole | press **Try again**. If it stays like this, start Swarmed on the Mac again |
+| This phone could not keep the host's screens | free some storage, then press **Try again** |
+| The host's screens closed again and again | the phone has too little memory: close other apps, then press **Try again** |
+
+#### If something goes wrong
 
 **If the pairing broke off** after the number was there, as when the phone lost its network, your
 yes may have come without the app hearing of it. Try again, or use another code of the same Mac

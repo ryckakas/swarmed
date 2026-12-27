@@ -25,9 +25,14 @@ Swarmed it was built from. Each entry begins with one of these:
   nothing of yours.
 - **A link opens outside the app,** when you press it: a website in your browser, an email address
   in your mail app. No other kind of link does anything.
+- **They follow the phone:** its text size, dark mode, and turning it, and what you typed stays.
+  Back closes what is open, one thing at a time, and then leaves the app.
+- **They stay while the connection is lost,** and say so. As the app starts, they come once it has
+  reached the host.
 - **Android System WebView 111 or newer is needed.** It is updated as an app is.
 
-Photos in a message, agents' views and MCP servers' apps are still to come.
+Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
+with another host while one's screens show.
 
 ## 2026-12-27
 
