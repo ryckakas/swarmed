@@ -1,0 +1,55 @@
+// What somebody can touch: one thing at a time, over all of the page, so that a test hits it.
+"use strict";
+
+/** How often something here was touched, or clicked by a script. */
+let clicks = 0;
+addEventListener("click", () => {
+    clicks += 1;
+});
+
+/** What a touch led to within the page. */
+const seen = [];
+
+const touchable = {
+    link: (href) => add("a", { href }),
+    linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
+    // Word for word as the host's page opens a link.
+    opened: (href) => add("button", { onclick: () => open(href, "_blank", "noopener,noreferrer") }),
+    download: (href) => add("a", { href, download: "a.txt" }),
+    downloadOfABlob: () =>
+        add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),
+    file: () => add("input", { type: "file", oncancel: () => seen.push("no file") }),
+    microphone: () =>
+        add("button", {
+            onclick: () =>
+                navigator.mediaDevices.getUserMedia({ audio: true }).then(
+                    () => seen.push("microphone"),
+                    () => seen.push("no microphone"),
+                ),
+        }),
+    place: () =>
+        add("button", {
+            onclick: () =>
+                navigator.geolocation.getCurrentPosition(
+                    () => seen.push("place"),
+                    () => seen.push("no place"),
+                ),
+        }),
+};
+
+/** Whether what was put here last is on the screen by now. */
+let isShown = false;
+
+/** Shows the thing by that name, and gives it. */
+function offer(name, href) {
+    isShown = false;
+    document.getElementById("place").replaceChildren();
+    const made = touchable[name](href);
+    made.style.cssText = "position: fixed; inset: 0; display: block; width: 100%; height: 100%";
+    requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+            isShown = true;
+        }),
+    );
+    return made;
+}

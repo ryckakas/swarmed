@@ -1,0 +1,32 @@
+// Each kind of frame that a page can make, and whether it could speak to the app.
+"use strict";
+
+/** What the frames told: for each its name, and whether it has the app's object. */
+const spoke = {};
+addEventListener("message", ({ data }) => {
+    if (typeof data?.has === "boolean") {
+        spoke[data.name] = data.has;
+    }
+});
+
+function addFrame(sandbox, fields) {
+    const frame = document.createElement("iframe");
+    if (sandbox !== null) {
+        frame.setAttribute("sandbox", sandbox);
+    }
+    Object.assign(frame, fields);
+    document.getElementById("place").append(frame);
+}
+
+async function addFrames() {
+    const script = await (await fetch("/frame.js")).text();
+    const text = (name, id) => `<script>${script}\nspeak("${name}", ${id});</` + "script>";
+    const html = (name, id) => new Blob([text(name, id)], { type: "text/html" });
+    addFrame(null, { src: "/frame.html?name=same_address&id=901" });
+    addFrame("allow-scripts", { src: "/frame.html?name=sandboxed&id=902" });
+    addFrame("allow-scripts allow-same-origin", { src: "/frame.html?name=half_sandboxed&id=903" });
+    addFrame(null, { srcdoc: text("srcdoc", 904) });
+    addFrame("allow-scripts", { srcdoc: text("srcdoc_sandboxed", 905) });
+    addFrame(null, { src: URL.createObjectURL(html("blob", 906)) });
+    addFrame(null, { src: `data:text/html,${encodeURIComponent(text("data", 907))}` });
+}

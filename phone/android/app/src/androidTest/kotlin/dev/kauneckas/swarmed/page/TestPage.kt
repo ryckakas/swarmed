@@ -1,0 +1,51 @@
+package dev.kauneckas.swarmed.page
+
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.Asked
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Way
+import dev.kauneckas.swarmed.rust.Welcome
+
+/** The page of these tests, from their own assets, as a host with that UI hands it out. */
+object TestPage : AsksHost {
+    private val assets = InstrumentationRegistry.getInstrumentation().context.assets
+
+    /** What is in each file, by its name. */
+    val files: Map<String, ByteArray> =
+        assets.list(FOLDER).orEmpty().associateWith { name ->
+            assets.open("$FOLDER/$name").use { it.readBytes() }
+        }
+
+    private val list =
+        (files.keys - ROOT_PAGE)
+            .sorted()
+            .joinToString("") { "${sha256(files.getValue(it))} $it\n" }
+            .toByteArray()
+
+    private val fingerprint = sha256(list + files.getValue(ROOT_PAGE))
+
+    /** How the link to that host stands. */
+    val up = Standing.Up(Welcome("0.4.41", fingerprint), Way.Relay)
+
+    override suspend fun file(path: String): Asked {
+        val name = path.removePrefix("/")
+        val body =
+            when (name) {
+                FINGERPRINT_FILE -> fingerprint.toByteArray()
+                LIST_FILE -> list
+                else -> files[name]
+            }
+        val headers = mapOf("Content-Type" to typeOf(name))
+        return Asked.Answered(Answer(if (body == null) 404 else 200, headers, body ?: ByteArray(0)))
+    }
+
+    fun typeOf(name: String): String =
+        when (name.substringAfterLast('.')) {
+            "html" -> "text/html"
+            "js" -> "text/javascript"
+            else -> "text/plain"
+        }
+
+    private const val FOLDER = "page"
+}
