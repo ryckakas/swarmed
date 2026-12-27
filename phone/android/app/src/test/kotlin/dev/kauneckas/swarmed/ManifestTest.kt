@@ -113,6 +113,12 @@ class ManifestTest {
     }
 
     @Test
+    fun `the screen that is open goes on, whatever else opens the app`() {
+        val screen = app.packageManager.getActivityInfo(ComponentName(app, MAIN), 0)
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, screen.launchMode)
+    }
+
+    @Test
     fun `WebView tells Google neither the addresses it opens nor how it is used`() {
         val told =
             app.packageManager

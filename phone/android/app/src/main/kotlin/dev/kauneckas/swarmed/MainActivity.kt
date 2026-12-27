@@ -9,8 +9,9 @@ import androidx.activity.enableEdgeToEdge
 /**
  * Draws what [SwarmedApp] has, and has nothing itself.
  *
- * **It never looks at the intent that opened it.** Any app may open it, with whatever address and
- * extras it likes, so nothing in there may lead to a pairing or anywhere else.
+ * **It never looks at the intent that opened it,** nor at one that comes while it is open. Any app
+ * may open it, with whatever address and extras it likes, so nothing in there may lead to a pairing
+ * or anywhere else.
  */
 class MainActivity : ComponentActivity() {
     private val app get() = application as SwarmedApp
