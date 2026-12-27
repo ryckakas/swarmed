@@ -74,10 +74,15 @@ struct StandIn {
 struct Known {
     /// The key in the code that nobody has used yet.
     code: Option<Key>,
+    /// Those in the codes that were used, each with the phone that did. That phone may use it again,
+    /// as when it lost the answer or its user went back.
+    used: HashMap<Key, Key>,
     /// The phone that used the last code and has no answer yet.
     asks: Option<Asking>,
     /// The paired phones, by what they call themselves.
     paired: HashMap<Key, String>,
+    /// Those that got a no, and hear it again when they ask how it went.
+    refused: HashSet<Key>,
     unpaired: HashSet<Key>,
 }
 
@@ -93,6 +98,7 @@ enum Who {
     Paired(String),
     Asks(Asking),
     HasCode,
+    Refused,
     Unpaired,
 }
 
@@ -245,6 +251,12 @@ impl StandIn {
             Who::Paired(name) => self.stays_with(connection, &key, &name).await,
             Who::Asks(asking) => self.asks(connection, &asking).await,
             Who::HasCode => self.claimed(connection, &key).await,
+            Who::Refused => {
+                let mut talk = Talk::fitting(connection, &pairs()).await?;
+                talk.says(PairingWord::Refused.framed()).await?;
+                talk.ends(connection).await;
+                Ok(())
+            }
             Who::Unpaired => {
                 let talk = Talk::begun(connection, &Hello::NotPaired).await?;
                 talk.ends(connection).await;
@@ -273,10 +285,10 @@ impl StandIn {
         let mut talk = Talk::fitting(connection, &pairs()).await?;
         let body = talk.hears(frame::CLAIM).await?;
         let claim = Claim::read(&body).map_err(|_| CloseCode::NotUnderstood)?;
-        let first = self
-            .known
-            .send_if_modified(|known| known.claimed(code, claim));
-        let word = if first {
+        let mut its_own = false;
+        self.known
+            .send_modify(|known| its_own = known.claimed(code, claim));
+        let word = if its_own {
             PairingWord::CallAgain
         } else {
             PairingWord::Used
@@ -331,8 +343,11 @@ impl Known {
         if let Some(asking) = self.asks.as_ref().filter(|asking| asking.key == *key) {
             return Some(Who::Asks(asking.clone()));
         }
-        if self.code.as_ref() == Some(key) {
+        if self.code.as_ref() == Some(key) || self.used.contains_key(key) {
             return Some(Who::HasCode);
+        }
+        if self.refused.contains(key) {
+            return Some(Who::Refused);
         }
         self.unpaired.contains(key).then_some(Who::Unpaired)
     }
@@ -341,19 +356,21 @@ impl Known {
         self.asks.as_ref().is_some_and(|asking| asking.key == *key)
     }
 
-    /// Uses the code up for the phone with this claim. False if another was first.
+    /// Uses the code up for the phone with this claim. False if another phone was first.
     fn claimed(&mut self, code: &Key, claim: Claim) -> bool {
-        let first = self.code.take_if(|waits| waits == code).is_some();
-        if first {
-            let [high, low, ..] = SecretKey::generate().to_bytes();
-            let number = u16::from_be_bytes([high, low]) % 10_000;
-            self.asks = Some(Asking {
-                key: claim.key,
-                name: claim.name,
-                number: format!("{number:04}"),
-            });
+        if self.code.take_if(|waits| waits == code).is_none() {
+            return self.used.get(code) == Some(&claim.key);
         }
-        first
+        let [high, low, ..] = SecretKey::generate().to_bytes();
+        let number = u16::from_be_bytes([high, low]) % 10_000;
+        self.used.insert(*code, claim.key);
+        self.refused.remove(&claim.key);
+        self.asks = Some(Asking {
+            key: claim.key,
+            name: claim.name,
+            number: format!("{number:04}"),
+        });
+        true
     }
 
     /// Takes the answer to the phone that asks. False if none does.
@@ -364,6 +381,8 @@ impl Known {
         if yes {
             self.unpaired.remove(&asking.key);
             self.paired.insert(asking.key, asking.name);
+        } else {
+            self.refused.insert(asking.key);
         }
         true
     }
