@@ -29,9 +29,7 @@ function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }
     const choose = (choice: SiteChoice) => answer(choice, { kind: "site", choice });
     const said = (choice: SiteChoice) => {
         const { label, sending } = siteChoiceSaid(choice, words);
-        return (
-            <PressSaid label={label} going={sending} pressed={sent === choice} sought={sought} />
-        );
+        return sent === choice ? <PressSaid going={sending} sought={sought} /> : label;
     };
     const { agent, task } = words.terms;
     return (
@@ -144,7 +142,7 @@ function AlwaysMenu({
                 onClick={() => setOpen(!open)}
                 disabled={sent !== null}
             >
-                <PressSaid label="Always" going="Allowing…" pressed={sending} sought={sought} />
+                {sending ? <PressSaid going="Allowing…" sought={sought} /> : "Always"}
                 <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M4.5 6.5 8 10l3.5-3.5" />
                 </svg>

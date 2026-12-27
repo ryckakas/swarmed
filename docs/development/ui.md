@@ -145,8 +145,8 @@ all there is, at any width.
 - **A request takes one press, wherever it is drawn**, until the Mac said what came of that. A
   browser elsewhere notes the button pressed in the store (`answersGoing`), never what was typed,
   so that a card, the conversation and the keys all know. A new way to draw a request answers
-  through `useAnswer` and says how it stands with `PressSaid`, which has the room of all its words
-  from the start: nothing moves as they change. What came of a lost answer is said by the request
+  through `useAnswer` and says how it stands with `PressSaid`, which has the room of both its words
+  from the press on: nothing moves as they change. What came of a lost answer is said by the request
   itself (`Request.tsx`), and over the screens only where the request is out of sight by then: a
   banner would push the buttons down just as they can be pressed again.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the

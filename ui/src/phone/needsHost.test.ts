@@ -432,10 +432,12 @@ describe("the phone screens while the Mac cannot be reached", () => {
         const RULE: AgentEvent[] = [
             { type: "config_proposed", request_id: "rule-1", title: "Keep a rule?", detail: "" },
         ];
-        /** What the buttons have the room of, and what of it they say of a press. */
-        const room = (html: string) => [...html.matchAll(/data-said="\w+">([^<]*)</g)].map(at);
-        const says = (html: string) => [...html.matchAll(/data-said="true">([^<]*…)</g)].map(at);
-        const at = ([, words]: string[]) => words;
+        /** What the button that was pressed has the room of, and which of it it says. */
+        const says = (html: string) =>
+            [...html.matchAll(/data-on="(true|false)">([^<]*…)</g)].map(([, on, words]) => [
+                words,
+                on === "true",
+            ]);
 
         it.each([
             [ASKS, "r", "allow", "Allowing…"],
@@ -457,15 +459,14 @@ describe("the phone screens while the Mac cannot be reached", () => {
                         initial.answersGoing = { [SESSION]: { [id]: { pressed, is } } };
                         return drawn(request, link);
                     };
-                    expect(says(drawnAs("sent"))).toEqual([going]);
-                    expect(says(drawnAs("sought"))).toEqual(["Finding out…"]);
-                    // Nothing beside it moves, from before the press to after its answer.
-                    initial.answersGoing = {};
-                    const before = room(drawn(request, LINK_UP));
-                    expect(before).toContain("Finding out…");
-                    for (const is of ["sent", "sought", "done", "not_done"] as const) {
-                        expect(room(drawnAs(is))).toEqual(before);
-                    }
+                    expect(says(drawnAs("sent"))).toEqual([
+                        [going, true],
+                        ["Finding out…", false],
+                    ]);
+                    expect(says(drawnAs("sought"))).toEqual([
+                        [going, false],
+                        ["Finding out…", true],
+                    ]);
                     expect(pressable(drawnAs("sent"))).toEqual([]);
                     expect(pressable(drawnAs("sought"))).toEqual([]);
                     expect(pressable(drawnAs("done"))).toEqual([]);

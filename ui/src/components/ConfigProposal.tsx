@@ -79,12 +79,7 @@ function Proposed({ sessionId, requestId, title, detail }: Asked) {
                     onClick={() => answer(true)}
                     disabled={sent !== null}
                 >
-                    <PressSaid
-                        label="Accept"
-                        going="Accepting…"
-                        pressed={sent === true}
-                        sought={sought}
-                    />
+                    {sent === true ? <PressSaid going="Accepting…" sought={sought} /> : "Accept"}
                 </button>
                 <button
                     type="button"
@@ -92,12 +87,7 @@ function Proposed({ sessionId, requestId, title, detail }: Asked) {
                     onClick={() => answer(false)}
                     disabled={sent !== null}
                 >
-                    <PressSaid
-                        label="Decline"
-                        going="Declining…"
-                        pressed={sent === false}
-                        sought={sought}
-                    />
+                    {sent === false ? <PressSaid going="Declining…" sought={sought} /> : "Decline"}
                 </button>
             </div>
         </section>
@@ -159,12 +149,7 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
                         className="button button-primary"
                         disabled={sent !== null || value.trim() === ""}
                     >
-                        <PressSaid
-                            label="Keep"
-                            going="Keeping…"
-                            pressed={sent === true}
-                            sought={sought}
-                        />
+                        {sent === true ? <PressSaid going="Keeping…" sought={sought} /> : "Keep"}
                     </button>
                     <button
                         type="button"
@@ -172,12 +157,11 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
                         onClick={decline}
                         disabled={sent !== null}
                     >
-                        <PressSaid
-                            label="Decline"
-                            going="Declining…"
-                            pressed={sent === false}
-                            sought={sought}
-                        />
+                        {sent === false ? (
+                            <PressSaid going="Declining…" sought={sought} />
+                        ) : (
+                            "Decline"
+                        )}
                     </button>
                 </div>
             </NeedsHost>

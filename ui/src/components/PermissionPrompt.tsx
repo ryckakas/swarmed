@@ -100,12 +100,11 @@ function ToolPrompt(props: Props) {
                     onClick={() => answer("allow", { kind: "allow" })}
                     disabled={sent !== null}
                 >
-                    <PressSaid
-                        label={words.allow}
-                        going={words.allowing}
-                        pressed={sent === "allow"}
-                        sought={sought}
-                    />
+                    {sent === "allow" ? (
+                        <PressSaid going={words.allowing} sought={sought} />
+                    ) : (
+                        words.allow
+                    )}
                     <kbd className="permission-key">{writtenHotkey("allow")}</kbd>
                 </button>
                 {/* Second, so that Tab then Enter denies; at the far end when nothing follows it. */}
@@ -115,12 +114,11 @@ function ToolPrompt(props: Props) {
                     onClick={() => answer("deny", { kind: "deny", refusal: words.refusal })}
                     disabled={sent !== null}
                 >
-                    <PressSaid
-                        label={words.deny}
-                        going={words.denying}
-                        pressed={sent === "deny"}
-                        sought={sought}
-                    />
+                    {sent === "deny" ? (
+                        <PressSaid going={words.denying} sought={sought} />
+                    ) : (
+                        words.deny
+                    )}
                     <kbd className="permission-key">{writtenHotkey("deny")}</kbd>
                 </button>
                 {toolName === PLAN_TOOL && (

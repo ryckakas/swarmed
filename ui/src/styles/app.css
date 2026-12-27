@@ -7990,7 +7990,7 @@ button.diff-author:focus-visible {
     grid-area: 1 / 1;
 }
 
-.press-said > [data-said="false"] {
+.press-said > [data-on="false"] {
     visibility: hidden;
 }
 
