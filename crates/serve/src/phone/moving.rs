@@ -32,8 +32,10 @@
 //! address that leads nowhere could take the host off a relay that works, and no phone would find it.
 //! The host is connected to its home alone: a connection to any other relay goes after 60 seconds in
 //! which nothing was sent over it. So a relay that is only in the list does not have phones find the
-//! host there. All this was read in the source of iroh 1.7.0, and the choice of a relay that takes
-//! nobody was tried with it.
+//! host there. One that takes connections and never answers is dialled again and again for as long as
+//! the endpoint is open, also once it has left the list: iroh starts those 60 seconds anew while an
+//! attempt lasts. All this was read in the source of iroh 1.7.0. Two things were tried with it: the
+//! choice of a relay that takes nobody, and those dials, for five minutes.
 //!
 //! **What stays open:** a list with a good relay and one that only answers `/ping`. The good one
 //! proves the list, and iroh may still choose the other. An endpoint that is opened with such a list

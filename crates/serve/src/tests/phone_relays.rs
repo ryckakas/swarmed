@@ -418,7 +418,7 @@ async fn the_endpoint_that_proved_a_list_is_gone_once_the_host_is_there() {
         ..ways
     });
     let moves = moves.await;
-    until("the host's own alone", || {
+    until("the host's own alone, at the old relay", || {
         (valve.passes() == 1).then_some(())
     })
     .await;
@@ -427,7 +427,7 @@ async fn the_endpoint_that_proved_a_list_is_gone_once_the_host_is_there() {
     moves.is_at(&moves.new).await;
     // What the host still has at the old one goes with it.
     moves.old.stop().await;
-    until("the host's own alone", || {
+    until("the host's own alone, at the new relay", || {
         (valve.passes() == 1).then_some(())
     })
     .await;
