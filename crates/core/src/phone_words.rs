@@ -25,10 +25,15 @@ pub const PATIENCE: i64 = 10;
 /// Said as a pairing begins.
 pub const CODE_COMES: &str = "The code appears here once a relay answers.";
 
-/// Said when no relay has answered for longer than [`PATIENCE`], and nothing is known of why.
+/// Why no relay may have answered, for [`PhoneConnection::NoRelay`], when nothing is known of it:
+/// a name that does not exist and a machine that is offline look the same.
+pub const NOTHING_HEARD: &str = "this Mac may be offline, its network may block relays, or their \
+                                 addresses may be wrong";
+
+/// Said when no relay has answered for longer than [`PATIENCE`], with [`NOTHING_HEARD`] as why.
 pub const CONNECTING: &str = "No relay has answered yet, so no phone can connect: this Mac may be \
-                              offline, or its network may block relays. It is tried again by \
-                              itself.";
+                              offline, its network may block relays, or their addresses may be \
+                              wrong. It is tried again by itself.";
 
 /// Said when the Swarmed that keeps house has said nothing of a pairing for longer than
 /// [`PATIENCE`].
@@ -363,6 +368,7 @@ mod tests {
         let whole = [
             CLOSED,
             CONNECTING,
+            NOTHING_HEARD,
             SCANNED,
             window::PHONE_APP_OFF,
             window::PAIRED,
@@ -396,6 +402,13 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    /// In a pairing both are said of the same trouble, one ten seconds after the other.
+    #[test]
+    fn that_no_relay_has_answered_yet_has_the_reasons_of_there_being_none() {
+        let reasons = format!(": {NOTHING_HEARD}. It is tried again by itself.");
+        assert!(CONNECTING.ends_with(&reasons), "{CONNECTING}");
     }
 
     /// By these words the window tells a reason that belongs beside the end of its pairing from one

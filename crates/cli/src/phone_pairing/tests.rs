@@ -42,7 +42,8 @@ const UNHEARD: &str = "The Swarmed that is open has not noticed this pairing. It
                        again if it was updated while it ran.";
 
 const CONNECTING: &str = "No relay has answered yet, so no phone can connect: this Mac may be \
-                          offline, or its network may block relays. It is tried again by itself.";
+                          offline, its network may block relays, or their addresses may be wrong. \
+                          It is tried again by itself.";
 
 const TIME_GOES_ON: &str = "The code's time goes on meanwhile.";
 
@@ -219,10 +220,7 @@ fn no_relay_is_said_after_a_while_and_then_why() {
     assert_eq!(dialogue.says(connecting(), NOW + 21), nothing);
     // Why comes later, and may change.
     let at = local(NOW, TimeZone::system());
-    for why in [
-        "this machine may be offline",
-        "the relay could not be reached",
-    ] {
+    for why in ["this Mac may be offline", "the relay could not be reached"] {
         let said = format!(
             "No relay has answered since {at}, so no phone can connect: {why}. It is tried again \
              by itself."

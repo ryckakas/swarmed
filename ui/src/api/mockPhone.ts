@@ -140,7 +140,11 @@ export const SAMPLE_PHONE_CODE = `SWARMED1-${"SAMPLECODE".repeat(42)}`;
 const QR_WIDTH = 61;
 
 const NO_RELAY_YET =
-    "No relay has answered yet, so no phone can connect: this Mac may be offline, or its network may block relays. It is tried again by itself.";
+    "No relay has answered yet, so no phone can connect: this Mac may be offline, its network may block relays, or their addresses may be wrong. It is tried again by itself.";
+
+/** Why no relay may have answered, when nothing is known of it. */
+const NOTHING_HEARD =
+    "this Mac may be offline, its network may block relays, or their addresses may be wrong";
 
 const SCANNED = "A phone has scanned the code. A number to compare appears here in a moment.";
 
@@ -267,10 +271,8 @@ export class MockPhone {
         switch (this.asked) {
             case "connecting":
                 return "connecting";
-            case "norelay": {
-                const why = "no relay has answered: this machine may be offline";
-                return { no_relay: { since, why } };
-            }
+            case "norelay":
+                return { no_relay: { since, why: NOTHING_HEARD } };
             case "refused":
                 return { relay_refuses: { since, relay: this.relay } };
             case "unusable":
