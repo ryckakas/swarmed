@@ -44,30 +44,42 @@ export async function githubRead(
     }
 }
 
-/**
- * Sends a message to a session, or puts it in the session's queue while its agent is busy.
- * With `atOnce` it is handed over whatever the agent is doing: one of the agent's own
- * commands that Swarmed does itself, which starts no turn and so interrupts none. With `now`
- * a busy agent's turn is stopped and the message goes ahead of what waits.
- */
+/** How a message goes, where not in its turn. */
+export interface Goes {
+    /**
+     * It is handed over whatever the agent is doing: one of the agent's own commands that Swarmed
+     * does itself, which starts no turn and so interrupts none.
+     */
+    atOnce?: boolean;
+    /** A busy agent's turn is stopped, and it goes ahead of what waits. */
+    now?: boolean;
+    /** Called once the Mac's answer was lost, and is being asked for (`RemoteLink.whenSought`). */
+    sought?: () => void;
+}
+
+/** Sends a message to a session, or puts it in the session's queue while its agent is busy. */
 export async function delivered(
-    api: Pick<Api, "sessionSend" | "sessionEnqueue" | "sessionMessageNow">,
+    api: Pick<Api, "sessionSend" | "sessionEnqueue" | "sessionMessageNow" | "remote">,
     status: SessionStatus | undefined,
     id: number,
     text: string,
     attached: Attached = NOTHING_ATTACHED,
-    atOnce = false,
-    now = false,
+    { atOnce = false, now = false, sought }: Goes = {},
 ): Promise<void> {
     const { files, sessions, github, elements } = attached;
+    const says = [id, text, files, sessions, github, elements] as const;
+    let call: Promise<unknown>;
     if (!waitsItsTurn(status) || atOnce) {
-        await api.sessionSend(id, text, files, sessions, github, elements);
+        call = api.sessionSend(...says);
     } else if (now) {
-        // Asked for now: the turn under way is stopped, and it goes ahead of what waits.
-        await api.sessionMessageNow(id, text, files, sessions, github, elements);
+        call = api.sessionMessageNow(...says);
     } else {
-        await api.sessionEnqueue(id, text, files, sessions, github, elements);
+        call = api.sessionEnqueue(...says);
     }
+    if (sought) {
+        api.remote?.whenSought(call, sought);
+    }
+    await call;
 }
 
 /**

@@ -122,34 +122,52 @@ export function eventsWaiting(events: AgentEvent[]): AgentEvent[] {
 /** The answers half given in each session, by its id and then by the request they answer. */
 export type HalfAnswers = Record<number, Record<string, Asking>>;
 
-/** The requests of a transcript that still wait for the user: an agent's, and a command's. */
-function requestsWaiting(events: AgentEvent[]): Set<string> {
-    const waiting = new Set<string>();
-    for (const item of toItems(events)) {
-        if (item.kind === "permission" || (item.kind === "asked" && item.said === null)) {
-            waiting.add(item.requestId);
-        }
-    }
-    return waiting;
+/**
+ * An answer sent from a window elsewhere: which of its request's buttons was pressed, as that names
+ * it, and never what was typed. It is on its way, or its answer was lost and the Mac is being asked
+ * what came of it, or it is done and its request about to go. Or the Mac said that it did not get
+ * it (`not_done`), which the request says until it is answered again.
+ */
+export interface AnswerGoing {
+    pressed: string | boolean;
+    is: "sent" | "sought" | "done" | "not_done";
 }
 
+/** Whether `going` has its request take no other press. */
+export function holdsRequest(going: AnswerGoing | undefined): going is AnswerGoing {
+    return going !== undefined && going.is !== "not_done";
+}
+
+/** The answers on their way from each session, by its id and then by the request they answer. */
+export type AnswersGoing = Record<number, Record<string, AnswerGoing>>;
+
 /**
- * The half-given answers once session `id`'s transcript reads `events`: those whose request no
- * longer waits go, however it was answered. `undefined`, a transcript not read, says nothing of
- * its requests and drops nothing: each new link to the events forgets the transcripts, and an
- * answer half given outlasts that.
+ * Half-given answers, or answers on their way, once session `id`'s transcript reads `events`: those
+ * whose request no longer waits go, however it was answered. `undefined`, a transcript not read,
+ * says nothing of its requests and drops nothing: each new link to the events forgets the
+ * transcripts, and an answer half given outlasts that.
  */
-export function answersWaiting(
-    answers: HalfAnswers,
+export function answersWaiting<T>(
+    answers: Record<number, Record<string, T>>,
     id: number,
     events: AgentEvent[] | undefined,
-): HalfAnswers {
+): Record<number, Record<string, T>> {
     const held = answers[id];
     if (held === undefined || events === undefined) {
         return answers;
     }
-    const waiting = requestsWaiting(events);
-    const kept = Object.entries(held).filter(([requestId]) => waiting.has(requestId));
+    const waiting = new Set(openRequests(toItems(events)).map((item) => item.requestId));
+    return onlyThose(answers, id, held, (requestId) => waiting.has(requestId));
+}
+
+/** `answers` with those alone of session `id`, `held`, that `stays` says; the same if all do. */
+function onlyThose<T>(
+    answers: Record<number, Record<string, T>>,
+    id: number,
+    held: Record<string, T>,
+    stays: (requestId: string, answer: T) => boolean,
+): Record<number, Record<string, T>> {
+    const kept = Object.entries(held).filter(([requestId, answer]) => stays(requestId, answer));
     if (kept.length === Object.keys(held).length) {
         return answers;
     }
@@ -157,17 +175,53 @@ export function answersWaiting(
     return kept.length === 0 ? others : { ...others, [id]: Object.fromEntries(kept) };
 }
 
-/** The half-given answers after a session event, which may have settled the request of one. */
-export function answersAfter(
-    answers: HalfAnswers,
+/** `answersWaiting` after a session event, which may have settled the request of one. */
+export function answersAfter<T>(
+    answers: Record<number, Record<string, T>>,
     events: AgentEvent[] | undefined,
     published: SessionEvent,
-): HalfAnswers {
+): Record<number, Record<string, T>> {
     const id = published.session_id;
     if (answers[id] === undefined || events === undefined) {
         return answers;
     }
     return answersWaiting(answers, id, [...events, published.event]);
+}
+
+/**
+ * The answers on their way once what session `id` asks was read anew: `answersWaiting`, without
+ * those that are done. A request that still waits by then can be answered again.
+ */
+export function goingAfterRead(
+    going: AnswersGoing,
+    id: number,
+    events: AgentEvent[],
+): AnswersGoing {
+    const waiting = answersWaiting(going, id, events);
+    const held = waiting[id];
+    return held === undefined
+        ? waiting
+        : onlyThose(waiting, id, held, (_, answer) => answer.is !== "done");
+}
+
+/**
+ * `going` with how the answer to `requestId` stands, or without it. One that is not there any more
+ * stays gone: its request went, or its session.
+ */
+export function goingStands(
+    going: AnswersGoing,
+    id: number,
+    requestId: string,
+    is: AnswerGoing["is"] | null,
+): AnswersGoing {
+    const held = going[id];
+    const answer = held?.[requestId];
+    if (held === undefined || answer === undefined) {
+        return going;
+    }
+    return is === null
+        ? onlyThose(going, id, held, (other) => other !== requestId)
+        : { ...going, [id]: { ...held, [requestId]: { ...answer, is } } };
 }
 
 /** `answers` with where session `id`'s user is among the questions of `requestId`. */

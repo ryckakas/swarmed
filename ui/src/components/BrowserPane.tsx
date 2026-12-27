@@ -143,13 +143,13 @@ export function BrowserColumn({
 function BrowserPane({ task }: { task: Task }) {
     const words = useWords();
     const toggleBrowser = useStore((state) => state.toggleBrowser);
-    const { standing, show, retry } = useBrowser(task.id);
+    const { standing, show, retry, stop, restart } = useBrowser(task.id);
     const state = standing.kind === "running" ? standing.state : null;
     const tab = shownTab(state);
     const actor = useActor(tab);
     const pick = usePick(task.id, tab?.id ?? null, standing);
     const windowed = state?.windowed ?? false;
-    const again = useRestart(task.id, state, retry);
+    const again = { to: useRestartTo(state), restart };
     const report = useStore((store) => store.report);
     // A tab chosen here is brought forward in a window of its own, where the user sees it: on
     // the Mac's own screen, which a window elsewhere leaves be.
@@ -167,7 +167,7 @@ function BrowserPane({ task }: { task: Task }) {
                     <CloseIcon />
                 </IconButton>
             </div>
-            {state && <Toolbar task={task.id} tab={tab} pick={pick} />}
+            {state && <Toolbar task={task.id} tab={tab} pick={pick} stop={stop} />}
             {actor && (
                 <p className="browser-actor">
                     The browser tools of <strong>{actor}</strong> acted in this tab last.
@@ -215,12 +215,9 @@ interface Restart {
  * stopping it and starting it again shows it that way. What was signed in to, and its tabs,
  * are kept.
  */
-function useRestart(task: number, state: BrowserState | null, retry: () => void): Restart {
+function useRestartTo(state: BrowserState | null): Restart["to"] {
     const display = useStore((store) => store.settings?.browser_display ?? "pane");
-    const report = useStore((store) => store.report);
-    const to = restartTo(state, display);
-    const restart = () => void api.browserStop(task).then(retry, report);
-    return { to, restart };
+    return restartTo(state, display);
 }
 
 /** Offers to start the browser again in a window of its own, as the settings now say. */
@@ -436,7 +433,8 @@ function Tabs({
 }
 
 /** Back, forward, load again or stop, the address, picking, and the ways out of the pane. */
-function Toolbar({ task, tab, pick }: { task: number; tab: BrowserTab | null; pick: Pick }) {
+function Toolbar(props: { task: number; tab: BrowserTab | null; pick: Pick; stop(): void }) {
+    const { task, tab, pick, stop } = props;
     const report = useStore((state) => state.report);
     const [problem, setProblem] = useState<string | null>(null);
     if (tab === null) {
@@ -499,7 +497,7 @@ function Toolbar({ task, tab, pick }: { task: number; tab: BrowserTab | null; pi
                 )}
                 <IconButton
                     label="Stop the browser. What was signed in to, and its tabs, stay for next time."
-                    onClick={() => void api.browserStop(task).catch(report)}
+                    onClick={stop}
                 >
                     <PowerIcon />
                 </IconButton>

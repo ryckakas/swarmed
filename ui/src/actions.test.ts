@@ -5,12 +5,13 @@ import {
     confirmPutAway,
     pressAction,
     pressBringBack,
+    pressCompact,
     pressPutAway,
     type RequestAnswer,
     sendOrQueue,
 } from "./actions";
 import { api } from "./api";
-import { AnswerLost, LINK_UP, LinkError, NotSent } from "./api/client";
+import { AnswerGone, AnswerLost, LINK_UP, LinkError, NotSent, type RemoteLink } from "./api/client";
 import { sampleProjects } from "./api/mock";
 import type { Action, AgentEvent } from "./api/types";
 import { scrollKey } from "./scrollSpot";
@@ -41,7 +42,7 @@ describe("sending plan feedback", () => {
         useStore.getState().proposePlanChanges(3, "p1");
         const revision = useStore.getState().planRevisions[3];
         const attached = { files: ["/a.png"], sessions: [4], github: [142], elements: [2] };
-        await sendOrQueue(3, "change this", attached, false, false, revision);
+        await sendOrQueue(3, "change this", attached, { revision });
         expect(api.sessionMessageNow).toHaveBeenCalledExactlyOnceWith(
             3,
             "change this",
@@ -54,7 +55,7 @@ describe("sending plan feedback", () => {
         expect(api.sessionSend).not.toHaveBeenCalled();
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
         // The intent has been claimed, even before the core publishes the turn's end.
-        await sendOrQueue(3, "another thought", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "another thought", NOTHING_ATTACHED, { revision });
         expect(api.sessionMessageNow).toHaveBeenCalledTimes(1);
         expect(api.sessionEnqueue).toHaveBeenCalledTimes(1);
     });
@@ -82,9 +83,7 @@ describe("sending plan feedback", () => {
             3,
             "feedback",
             { ...NOTHING_ATTACHED, github: [142] },
-            false,
-            false,
-            revision,
+            { revision },
         );
         useStore.getState().apply({
             session_id: 3,
@@ -108,7 +107,7 @@ describe("sending plan feedback", () => {
         useStore.getState().setPlanRevision(3, null);
         // Choosing again cannot authorize a submission captured before cancellation.
         useStore.getState().proposePlanChanges(3, "p1");
-        await sendOrQueue(3, "old submission", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "old submission", NOTHING_ATTACHED, { revision });
         expect(api.sessionMessageNow).not.toHaveBeenCalled();
         const next = useStore.getState().planRevisions[3];
         let finish = () => {};
@@ -123,7 +122,7 @@ describe("sending plan feedback", () => {
             files: [],
             images: [{ key: 1, format: "png", data: "iVBORw0KGgo=" }],
         }).then((files) =>
-            sendOrQueue(3, "too late", { ...NOTHING_ATTACHED, files }, false, false, next),
+            sendOrQueue(3, "too late", { ...NOTHING_ATTACHED, files }, { revision: next }),
         );
         useStore.getState().apply({
             session_id: 3,
@@ -144,11 +143,11 @@ describe("sending plan feedback", () => {
         useStore.getState().proposePlanChanges(3, "p1");
         const revision = useStore.getState().planRevisions[3];
         vi.mocked(api.sessionMessageNow).mockRejectedValueOnce(new Error("offline"));
-        await expect(
-            sendOrQueue(3, "try this", NOTHING_ATTACHED, false, false, revision),
-        ).rejects.toThrow("offline");
+        await expect(sendOrQueue(3, "try this", NOTHING_ATTACHED, { revision })).rejects.toThrow(
+            "offline",
+        );
         expect(useStore.getState().planRevisions[3]).toBe(revision);
-        await sendOrQueue(3, "try this", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "try this", NOTHING_ATTACHED, { revision });
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
     });
 
@@ -167,9 +166,9 @@ describe("sending plan feedback", () => {
             });
             throw new Error("handover failed");
         });
-        await expect(
-            sendOrQueue(3, "feedback", NOTHING_ATTACHED, false, false, revision),
-        ).rejects.toThrow("handover failed");
+        await expect(sendOrQueue(3, "feedback", NOTHING_ATTACHED, { revision })).rejects.toThrow(
+            "handover failed",
+        );
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
     });
 });
@@ -218,6 +217,47 @@ describe("pressing an action", () => {
         pressAction(3, watch);
         expect(started).toHaveBeenCalledExactlyOnceWith(api, 3, watch);
         expect(typed).not.toHaveBeenCalled();
+    });
+});
+
+describe("compacting now", () => {
+    const kept = () => useStore.getState().compactKeeps[8];
+    const soon = () => new Promise((done) => setTimeout(done, 0));
+
+    beforeEach(() => useStore.setState({ compactKeeps: { 8: "the plan" }, problem: null }));
+
+    it("sends what to keep, which leaves its field", async () => {
+        pressCompact(8, "the plan");
+        expect(kept()).toBeUndefined();
+        await soon();
+        const sent = [
+            ...vi.mocked(api.sessionSend).mock.calls,
+            ...vi.mocked(api.sessionEnqueue).mock.calls,
+        ];
+        expect(sent.map(([id, text]) => [id, text])).toEqual([[8, "/compact the plan"]]);
+        expect(kept()).toBeUndefined();
+    });
+
+    it.each([
+        ["did not get it", new NotSent()],
+        ["did not say whether it got it", new AnswerLost()],
+        ["got it and does not know what came of it", new AnswerGone()],
+    ])("has what was typed back where the Mac %s, which is said", async (_, error) => {
+        vi.mocked(api.sessionSend).mockRejectedValue(error);
+        vi.mocked(api.sessionEnqueue).mockRejectedValue(error);
+        pressCompact(8, "the plan");
+        await soon();
+        expect(kept()).toBe("the plan");
+        expect(useStore.getState().problem).toBe(String(error));
+        // Not over what was typed since, nor for a session that is gone.
+        pressCompact(8, "the plan");
+        useStore.getState().editCompactKeep(8, "the names");
+        await soon();
+        expect(kept()).toBe("the names");
+        useStore.setState({ projects: [], compactKeeps: {} });
+        pressCompact(8, "the plan");
+        await soon();
+        expect(kept()).toBeUndefined();
     });
 });
 
@@ -335,6 +375,16 @@ describe("putting a task away, bringing it back and closing a session", () => {
         expect(api.overview).toHaveBeenCalledTimes(1);
     });
 
+    it.each(presses)(
+        "$what is not known to be done where the Mac only knows that it got it, and the tree shows it",
+        async (pressed) => {
+            vi.mocked(api[pressed.asks]).mockRejectedValueOnce(new AnswerGone());
+            expect(await pressed.press()).toBe("lost");
+            expect(useStore.getState().problem).toBe(String(new AnswerGone()));
+            expect(api.overview).toHaveBeenCalledTimes(1);
+        },
+    );
+
     it("leaves the tree to be read once the link is back where that was lost too", async () => {
         vi.mocked(api.taskDone).mockImplementationOnce(async () => {
             useStore.setState({ link: { up: false, kind: "silent", since: 1, trying: false } });
@@ -365,6 +415,8 @@ describe("putting a task away, bringing it back and closing a session", () => {
         expect(api.sessionClose).toHaveBeenCalledExactlyOnceWith(3, true);
         useStore.setState({ projects: sampleProjects() });
         vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
+        expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
+        vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerGone());
         expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
     });
 
@@ -457,7 +509,7 @@ describe("answering a request", () => {
     ];
 
     it.each(kinds)("$answer.kind asks for the latest, then calls $method", async (kind) => {
-        await answerRequest(3, "r1", kind.answer);
+        await answerRequest(3, "r1", kind.answer, "pressed");
         expect(useStore.getState().latestAsked).toEqual({ [place]: 1 });
         // Asked at the press, before the answer goes out.
         expect(askedAtCall).toEqual([1]);
@@ -470,18 +522,19 @@ describe("answering a request", () => {
     it.each(others)(
         "$answer.kind calls $method, and leaves the transcript where it is",
         async (kind) => {
-            await answerRequest(3, "r1", kind.answer);
+            await answerRequest(3, "r1", kind.answer, "pressed");
             expect(useStore.getState().latestAsked).toEqual({});
             expect(api[kind.method]).toHaveBeenCalledExactlyOnceWith(...kind.args);
         },
     );
 
-    it.each([...kinds, ...others])(
-        "$answer.kind is noted where the Mac did not say whether it got it",
-        async (kind) => {
+    const lost = [new AnswerLost(), new AnswerGone()];
+    it.each([...kinds, ...others].flatMap((kind) => lost.map((error) => ({ ...kind, error }))))(
+        "$answer.kind is noted where it is not known to be done: $error.message",
+        async ({ answer, method, error }) => {
             useStore.setState({ lostAnswers: {}, events: { 3: [], 4: [] } });
-            vi.mocked(api[kind.method]).mockRejectedValueOnce(new AnswerLost());
-            await expect(answerRequest(3, "r1", kind.answer)).rejects.toThrow(AnswerLost);
+            vi.mocked(api[method]).mockRejectedValueOnce(error);
+            await expect(answerRequest(3, "r1", answer, "pressed")).rejects.toBe(error);
             expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1"] });
             // What was read before says nothing of it any more, and nothing is wrong with the others.
             expect(useStore.getState().events).toEqual({ 4: [] });
@@ -492,15 +545,122 @@ describe("answering a request", () => {
         useStore.setState({ lostAnswers: {} });
         for (const error of [new NotSent(), "the request no longer waits"]) {
             vi.mocked(api.sessionAllow).mockRejectedValueOnce(error);
-            await expect(answerRequest(3, "r1", { kind: "allow" })).rejects.toBe(error);
+            await expect(answerRequest(3, "r1", { kind: "allow" }, "allow")).rejects.toBe(error);
         }
         expect(useStore.getState().lostAnswers).toEqual({});
     });
 
     it("asks for the latest even when the answer is refused, and passes the refusal on", async () => {
         vi.mocked(api.sessionAllow).mockRejectedValueOnce(new Error("runs elsewhere"));
-        await expect(answerRequest(3, "r1", { kind: "allow" })).rejects.toThrow("runs elsewhere");
+        await expect(answerRequest(3, "r1", { kind: "allow" }, "allow")).rejects.toThrow(
+            "runs elsewhere",
+        );
         expect(useStore.getState().latestAsked[place]).toBe(1);
+    });
+
+    describe("in a browser elsewhere", () => {
+        /** Has the Mac asked after the answer under way. */
+        let lose: () => void;
+        const going = () => useStore.getState().answersGoing;
+
+        beforeEach(() => {
+            useStore.setState({ answersGoing: {}, lostAnswers: {}, events: { 3: [], 4: [] } });
+            const whenSought: RemoteLink["whenSought"] = (_call, told) => {
+                lose = told;
+            };
+            api.remote = { whenSought } as RemoteLink;
+        });
+        afterEach(() => {
+            delete api.remote;
+        });
+
+        /** Has the next answer wait until the test says what comes of it. */
+        function held() {
+            let settle = { done: () => undefined as undefined, failed: (_: unknown) => undefined };
+            const call = new Promise<void>((done, failed) => {
+                settle = { done: () => void done(), failed: (error) => void failed(error) };
+            });
+            vi.mocked(api.sessionAllow).mockReturnValueOnce(call);
+            return { call, settle: () => settle };
+        }
+
+        it("is noted from the press on, and while it is asked after, until it is done", async () => {
+            const { settle } = held();
+            const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+            expect(going()).toEqual({ 3: { r1: { pressed: "allow", is: "sent" } } });
+            lose();
+            expect(going()).toEqual({ 3: { r1: { pressed: "allow", is: "sought" } } });
+            settle().done();
+            await allowed;
+            // Until the conversation says that its request went.
+            expect(going()).toEqual({ 3: { r1: { pressed: "allow", is: "done" } } });
+        });
+
+        it("is told of by the very promise the call returned", () => {
+            const { call } = held();
+            const whenSought = vi.fn();
+            api.remote = { whenSought } as unknown as RemoteLink;
+            void answerRequest(3, "r1", { kind: "allow" }, "allow");
+            expect(whenSought.mock.calls[0]?.[0]).toBe(call);
+        });
+
+        it("takes no second press meanwhile, wherever that comes from", async () => {
+            const { settle } = held();
+            const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+            await answerRequest(3, "r1", { kind: "deny", refusal: "no" }, "deny");
+            lose();
+            await answerRequest(3, "r1", { kind: "allow" }, "allow");
+            expect(api.sessionAllow).toHaveBeenCalledTimes(1);
+            expect(api.sessionDeny).not.toHaveBeenCalled();
+            // The session's others are free.
+            await answerRequest(3, "r2", { kind: "deny", refusal: "no" }, "deny");
+            expect(api.sessionDeny).toHaveBeenCalledTimes(1);
+            settle().done();
+            await allowed;
+        });
+
+        it("can be pressed again once it is known not to be done", async () => {
+            for (const [error, is] of [
+                [new NotSent(), "not_done"],
+                ["no such request", null],
+                [new AnswerLost(), null],
+                [new AnswerGone(), null],
+            ] as const) {
+                const { settle } = held();
+                const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+                expect(going()).toEqual({ 3: { r1: { pressed: "allow", is: "sent" } } });
+                lose();
+                settle().failed(error);
+                await expect(allowed).rejects.toBe(error);
+                expect(going()).toEqual(is === null ? {} : { 3: { r1: { pressed: "allow", is } } });
+            }
+            // Only of the last two it is not known, and what the session asks is read again for each.
+            expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1", "r1"] });
+        });
+
+        it("notes nothing of one that never left, which was not asked after", async () => {
+            const { settle } = held();
+            const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
+            settle().failed(new NotSent());
+            await expect(allowed).rejects.toBeInstanceOf(NotSent);
+            expect(going()).toEqual({});
+        });
+
+        it("never has what was typed put into the store with it", async () => {
+            const { value, refusal } = { value: "sk_test_1", refusal: "Not like that." };
+            await answerRequest(3, "r1", { kind: "secret", value }, true);
+            await answerRequest(3, "r2", { kind: "deny", refusal }, "deny");
+            const answers = { Which: "Neither" };
+            await answerRequest(3, "r3", { kind: "answers", answers }, "send");
+            expect(Object.keys(going()[3] ?? {})).toEqual(["r1", "r2", "r3"]);
+            expect(JSON.stringify(going())).not.toMatch(/sk_test|Not like|Neither/);
+        });
+    });
+
+    it("is noted nowhere in the app's own window, which loses no answer", async () => {
+        useStore.setState({ answersGoing: {} });
+        await answerRequest(3, "r1", { kind: "allow" }, "allow");
+        expect(useStore.getState().answersGoing).toEqual({});
     });
 
     it("is the only way the UI answers, so every way to answer asks for the latest and is noted if lost", () => {

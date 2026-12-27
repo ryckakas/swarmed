@@ -67,6 +67,9 @@ class ScriptedHosts : Hosts {
 
     /** Whether the phone has been closed. It waits for the host to hear of it, a moment at most. */
     var closed = CompletableDeferred(Unit)
+
+    /** Whether the shown host has been read again. */
+    var triedAgain = CompletableDeferred(Unit)
     val codes = mutableListOf<Code>()
     var described: KnownHost? = null
 
@@ -76,8 +79,9 @@ class ScriptedHosts : Hosts {
         return notReady ?: Ready.Go(Scripted())
     }
 
-    override suspend fun tryKeyAgain() {
-        log += "try the key again"
+    override suspend fun tryAgain() {
+        log += "try again"
+        triedAgain.await()
     }
 
     override suspend fun describe(

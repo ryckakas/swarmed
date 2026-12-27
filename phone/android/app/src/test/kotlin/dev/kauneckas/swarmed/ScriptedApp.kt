@@ -3,8 +3,8 @@ package dev.kauneckas.swarmed
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +15,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.kauneckas.swarmed.hosts.MadeUpCode
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
@@ -82,8 +83,17 @@ fun AppRule.buttons(): List<SemanticsNodeInteraction> {
 fun SemanticsNodeInteraction.text(): String =
     fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
 
-/** Shows [content] alone, in place of what the app would. */
-fun AppRule.draw(content: @Composable () -> Unit) {
-    runOnUiThread { activity.setContent { SwarmedTheme { Surface { content() } } } }
+/** Whether nothing of it is out of sight. */
+fun SemanticsNodeInteraction.isWhole(): Boolean {
+    val node = fetchSemanticsNode()
+    return node.boundsInRoot == Rect(node.positionInRoot, node.size.toSize())
+}
+
+/** Shows [page] in place of what the app would, with versions as long as those of a test build. */
+fun AppRule.draw(page: @Composable () -> Unit) {
+    val rust = Loaded.Ready(ScriptedRust())
+    runOnUiThread {
+        activity.setContent { SwarmedTheme { Frame("0.4.40+0123abcd", rust, page) } }
+    }
     waitForIdle()
 }

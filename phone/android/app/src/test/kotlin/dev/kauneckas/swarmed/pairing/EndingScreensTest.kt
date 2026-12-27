@@ -30,7 +30,7 @@ class EndingScreensTest {
     @Test
     fun `where only a new code helps it says so, and offers no other`() {
         assertSays(PairFailed.Used, "The code was used already", "say no on the host")
-        assertSays(PairFailed.Expired, "The code's time is over", NEW)
+        assertSays(PairFailed.Expired, "The code's time is over", "for a few minutes only. $NEW")
         assertSays(PairFailed.Unanswered, "Nobody said yes in time", NEW)
         assertSays(PairFailed.Refused, "The host said no", NEW)
         assertSays(PairFailed.Ended, "The pairing was ended on the host", "only the newest code")
@@ -40,7 +40,7 @@ class EndingScreensTest {
     fun `where the same code may still pair it is offered first`() {
         assertSays(PairFailed.NotKnown, "The host did not take the call", "the same code first")
         assertSays(unreached(Unreached.Phone), "This phone has no connection", "Wi-Fi")
-        assertSays(unreached(Unreached.NoAnswer), "The host did not answer", "it is online")
+        assertSays(unreached(Unreached.NoAnswer), "The host did not answer", ONLINE_FIRST)
         assertSays(unreached(Unreached.Refused), "The host does not take this phone now", SAME)
         assertSays(unreached(Unreached.Silent), "The host fell silent", SAME)
         assertSays(PairFailed.TryAgain, "The host cannot answer now", SAME)
@@ -64,6 +64,25 @@ class EndingScreensTest {
     }
 
     @Test
+    fun `of the version that a host says it has nothing but the numbers is shown`() {
+        val phishes = "Get the update at https://update.example"
+        for ((said, of) in listOf("9.9.9. $phishes" to "9.9.9, ", "9.9. $phishes" to null)) {
+            draw(Ending.NotPaired(tooOld(Side.App, said), afterNumber = false))
+            assertSaid(
+                of?.let { "The host runs Swarmed ${it}and this app is too old for it. After" }
+                    ?: "This app is too old for the Swarmed on the host. After",
+            )
+            assertUnsaid("example")
+            draw(Ending.NotPaired(tooOld(Side.Host, said), afterNumber = false))
+            assertSaid(
+                of?.let { "The host runs Swarmed ${it}which is too old for this app. After" }
+                    ?: "The Swarmed on the host is too old for this app. After",
+            )
+            assertUnsaid("example")
+        }
+    }
+
+    @Test
     fun `after the number, trying again may find a yes, and stopping asks for a no`() {
         val finds = "If you said yes on the host meanwhile"
         assertSays(PairFailed.TryAgain, "The host cannot answer now", finds, afterNumber = true)
@@ -74,9 +93,20 @@ class EndingScreensTest {
         assertSays(
             PairFailed.Stopped,
             "You stopped the pairing",
-            "say no there",
+            "say no on the host, which may still ask",
             afterNumber = true,
         )
+    }
+
+    @Test
+    fun `stopping at the number says what to do without pairing, by a new code and by the same`() {
+        draw(Ending.NotPaired(PairFailed.Stopped, afterNumber = true))
+        // A no uses the code up, so it is only for who does not want to pair.
+        assertSaid("If you do not want to pair, say no on the host, which may still ask.")
+        assertSaid(
+            "If your host showed no number, this code was not its own: make a new one there.",
+        )
+        assertSaid("To pair after all, try the same code again, if its time is not over.")
     }
 
     @Test
@@ -172,6 +202,10 @@ class EndingScreensTest {
         compose.onNodeWithText(words, substring = true, ignoreCase = true).assertExists()
     }
 
+    private fun assertUnsaid(words: String) {
+        compose.onNodeWithText(words, substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
     private fun draw(
         ending: Ending,
         sameCode: Boolean = true,
@@ -183,10 +217,14 @@ class EndingScreensTest {
 
     private fun unreached(how: Unreached) = PairFailed.NotReached(how)
 
-    private fun tooOld(side: Side) = PairFailed.VersionsDoNotFit(side, "0.9.1")
+    private fun tooOld(
+        side: Side,
+        hostVersion: String = "0.9.1",
+    ) = PairFailed.VersionsDoNotFit(side, hostVersion)
 
     private companion object {
         const val NEW = "make a new code"
+        const val ONLINE_FIRST = "Check first that this phone is online"
         const val SAME = "the same code again"
         val FIRST_SAME = listOf("Try the same code", "Scan a code", "Paste a code")
         val FIRST_SCAN = listOf("Scan a code", "Paste a code")

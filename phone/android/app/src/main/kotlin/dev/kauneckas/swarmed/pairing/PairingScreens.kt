@@ -25,6 +25,7 @@ import dev.kauneckas.swarmed.Page
 import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.SecondButton
 import dev.kauneckas.swarmed.WorkingPicture
+import dev.kauneckas.swarmed.decoration
 
 /** Draws where a pairing stands. */
 @Composable
@@ -52,7 +53,7 @@ private const val PAIR_COMMAND = "swarmed device pair --app"
 private fun StartScreen(pairer: Pairer) {
     Page(
         heading = stringResource(R.string.start_heading),
-        picture = { CodePicture() },
+        picture = decoration { CodePicture() },
         actions = {
             NothingScanned(pairer)
             ScanButton(pairer, first = true)
@@ -74,6 +75,8 @@ private fun WaitingForScannerScreen(pairer: Pairer) {
     Page(
         heading = stringResource(R.string.scanner_heading),
         picture = { WorkingPicture() },
+        // The camera opens by itself, and only while the user has the app before them.
+        staysOn = true,
         actions = {
             PasteButton(pairer, first = true)
             StopButton(pairer)
@@ -88,6 +91,8 @@ private fun CallingScreen(pairer: Pairer) {
     Page(
         heading = stringResource(R.string.calling_heading),
         picture = { WorkingPicture() },
+        // The number comes by itself, and has to be seen when it does.
+        staysOn = true,
         actions = { StopButton(pairer) },
     ) {
         Body(stringResource(R.string.calling_body))
@@ -103,6 +108,9 @@ private fun NumberScreen(
     Page(
         heading = stringResource(R.string.number_heading),
         picture = { Number(step.number) },
+        // Android cuts an app off from the network once the screen is dark, and the yes would come
+        // late.
+        staysOn = true,
         actions = { StopButton(pairer) },
     ) {
         Body(stringResource(R.string.number_body))
@@ -148,7 +156,7 @@ private fun OverScreen(
         step.ending is Ending.NothingPasted || step.ending is Ending.NoScan.NoPlayServices
     Page(
         heading = words.heading,
-        picture = { EndedPicture() },
+        picture = decoration { EndedPicture() },
         actions = {
             NothingScanned(pairer)
             if (step.canTryAgain) {

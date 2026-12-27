@@ -1,6 +1,6 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import { AnswerLost, NotSent } from "./api/client";
+import { AnswerGone, AnswerLost, NotSent } from "./api/client";
 import type {
     Action,
     Changes,
@@ -24,13 +24,21 @@ import {
 } from "./ordering";
 import { takenInto } from "./outside";
 import { firstOpen } from "./palette";
-import { type PlanRevision, revisionPending } from "./pending";
+import { type AnswerGoing, holdsRequest, type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
 import { scrollKey } from "./scrollSpot";
-import { type Attached, delivered, githubRead, NO_DRAFT, NOTHING_ATTACHED } from "./sending";
+import {
+    type Attached,
+    delivered,
+    type Goes,
+    githubRead,
+    NO_DRAFT,
+    NOTHING_ATTACHED,
+} from "./sending";
 import { standing } from "./setup";
+import { compactText } from "./statusline";
 import { useStore } from "./store";
 import { messageNumber } from "./transcript";
 import { findSession, findSessionHome } from "./tree";
@@ -40,9 +48,8 @@ import { findSession, findSessionHome } from "./tree";
 /**
  * Sends a message to a session, or has it wait in the session's queue while its agent is at
  * work or waiting for an answer, or its task is being set up: whatever sends a message, a
- * button as much as the message box, must not take an open request away. With `atOnce` it does not wait: for a command
- * Swarmed does itself. With `now` the turn under way is stopped and the message goes ahead of
- * what waits. Rejects if the message could not be handed over.
+ * button as much as the message box, must not take an open request away. How it goes otherwise,
+ * `goes` says. Rejects if the message could not be handed over.
  * A composer's `revision` requests that only while its exact plan is still pending, checked
  * after preparation. Other senders never take a plan request away merely because its box is open.
  */
@@ -50,10 +57,9 @@ export async function sendOrQueue(
     id: number,
     text: string,
     attached: Attached = NOTHING_ATTACHED,
-    atOnce = false,
-    now = false,
-    revision?: PlanRevision,
+    goes: Goes & { revision?: PlanRevision | undefined } = {},
 ): Promise<void> {
+    const { revision } = goes;
     // The pull requests and issues it names are read first, so that sending waits on nothing.
     await githubRead(api, placeOf(id).home?.project.name, attached.github);
     // Looked at only now: its agent may have begun a turn while they were read, and a message
@@ -62,7 +68,7 @@ export async function sendOrQueue(
     // While its task is set up, a session waits as a busy one does: what is typed goes after.
     const state = useStore.getState();
     const revising =
-        !atOnce &&
+        !goes.atOnce &&
         revision !== undefined &&
         state.planRevisions[id] === revision &&
         revisionPending(state.events[id], revision);
@@ -71,15 +77,11 @@ export async function sendOrQueue(
         state.setPlanRevision(id, null);
     }
     try {
-        await delivered(
-            api,
-            standing(session?.status, home?.task),
-            id,
-            text,
-            attached,
-            atOnce,
-            now || revising,
-        );
+        const status = standing(session?.status, home?.task);
+        await delivered(api, status, id, text, attached, {
+            ...goes,
+            now: goes.now || revising,
+        });
     } catch (error) {
         if (revising && useStore.getState().planRevisions[id] === undefined) {
             // A failed handover can be tried again, only if this plan still waits.
@@ -122,28 +124,48 @@ const NOTHING_TO_FOLLOW: ReadonlySet<RequestAnswer["kind"]> = new Set([
  *
  * Every way to answer a request goes through here (`actions.test.ts` holds the rest of the UI to
  * it), so that each asks for the latest, and each that the Mac did not say whether it got is noted
- * (`State.answerLost`): pressed again on what was read before, it would answer twice. Rejects as
- * the call does: each caller keeps its own handling.
+ * (`State.answerLost`): pressed again on what was read before, it would answer twice. For the same
+ * reason a browser elsewhere notes each from the press on (`State.answersGoing`), with the button
+ * it was `pressed` by: a second for the same request, by a key or where else that is drawn, does
+ * nothing until the first is known not to be done. Rejects as the call does: each caller keeps its
+ * own handling.
  */
 export async function answerRequest(
     id: number,
     requestId: string,
     answer: RequestAnswer,
+    pressed: AnswerGoing["pressed"],
 ): Promise<void> {
-    const { askLatest, answerLost } = useStore.getState();
+    const { answersGoing, askLatest, answerGoes, answerStands, answerLost } = useStore.getState();
+    if (holdsRequest(answersGoing[id]?.[requestId])) {
+        return;
+    }
     if (!NOTHING_TO_FOLLOW.has(answer.kind)) {
         askLatest(scrollKey(id));
     }
+    if (api.remote) {
+        answerGoes(id, requestId, pressed);
+    }
+    let sought = false;
     try {
-        await answered(id, requestId, answer);
+        const call = answered(id, requestId, answer);
+        api.remote?.whenSought(call, () => {
+            sought = true;
+            answerStands(id, requestId, "sought");
+        });
+        await call;
+        answerStands(id, requestId, "done");
     } catch (error) {
-        if (error instanceof AnswerLost) {
+        answerStands(id, requestId, sought && error instanceof NotSent ? "not_done" : null);
+        // Got and maybe refused, the request may wait still: read again too, or it is held for good.
+        if (error instanceof AnswerLost || error instanceof AnswerGone) {
             answerLost(api, id, requestId);
         }
         throw error;
     }
 }
 
+/** The very promise of the call, by which `whenSought` knows it. */
 function answered(id: number, requestId: string, answer: RequestAnswer): Promise<void> {
     switch (answer.kind) {
         case "allow":
@@ -221,8 +243,8 @@ export interface TaskPlace {
 
 /**
  * What came of asking the Mac to put a task away, to bring one back or to close a session: it did,
- * it refused or was never asked, or it did not say (`AnswerLost`). The user was told of the last
- * two.
+ * it refused or was never asked, or that is not known (`AnswerLost`, `AnswerGone`). The user was
+ * told of the last two.
  */
 export type Came = "done" | "refused" | "lost";
 
@@ -232,7 +254,7 @@ export type Came = "done" | "refused" | "lost";
  * went wrong is said, a refusal after `refused`. An answer that was lost is no refusal, as it may
  * be done: that is said as it is, and the tree read again, which shows it. With the link lost too
  * it is read once that is back (`LinkShown`); a read that fails meanwhile would be said in its
- * place.
+ * place. The same where the Mac got it and no longer knows whether it did or refused it.
  */
 async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T | Came> {
     const { link, report, refresh } = useStore.getState();
@@ -242,7 +264,7 @@ async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T 
         }
         return await did();
     } catch (error) {
-        if (!(error instanceof AnswerLost)) {
+        if (!(error instanceof AnswerLost || error instanceof AnswerGone)) {
             report(`${refused}: ${String(error).replace(/^Error: /, "")}`);
             return "refused";
         }
@@ -295,8 +317,9 @@ export function pressBringBack({ project, task }: TaskPlace): Promise<Came> {
 
 /**
  * Closes session `id` once the user was asked, with those that work for it if `withWorkers`. A
- * refusal leaves the question to be answered again. A lost answer withdraws it: the session may be
- * closed, and the tree read again shows whether it is. Asked about another since, that one stays.
+ * refusal leaves the question to be answered again. An answer that is lost or gone withdraws it: the
+ * session may be closed, and the tree read again shows whether it is. Asked about another since,
+ * that one stays.
  */
 export async function confirmClose(id: number, withWorkers: boolean): Promise<Came> {
     const came = await pressedFor<Came>(async () => {
@@ -304,7 +327,7 @@ export async function confirmClose(id: number, withWorkers: boolean): Promise<Ca
         return "done";
     }, "Not closed");
     const { closing, askToClose } = useStore.getState();
-    if (came === "lost" && closing === id) {
+    if (came !== "refused" && closing === id) {
         askToClose(null);
     }
     return came;
@@ -502,6 +525,22 @@ export function pressAction(sessionId: number, action: Action): void {
     } else {
         runInTerminal(sessionId, action.command);
     }
+}
+
+/**
+ * Compacts the conversation of session `id` now, as typing the command for it does. What to `keep`
+ * was typed, and leaves its field with that: it is back there where this did not get through, or
+ * may not have, unless other words are by then.
+ */
+export function pressCompact(id: number, keep: string): void {
+    useStore.getState().editCompactKeep(id, "");
+    sendOrQueue(id, compactText(keep)).catch((error: unknown) => {
+        const { report, compactKeeps, editCompactKeep, projects } = useStore.getState();
+        report(error);
+        if (compactKeeps[id] === undefined && findSession(projects, id)) {
+            editCompactKeep(id, keep);
+        }
+    });
 }
 
 /** Asks for a folder and registers the repository it is in. */

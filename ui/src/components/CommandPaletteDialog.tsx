@@ -150,7 +150,11 @@ export function goTo(step: GoStep) {
             return;
         case "bring-back":
             bringBack(api, step.project, step.task)
-                .then(() => newSession(step.project, step.task))
+                .then((late) =>
+                    late
+                        ? report("It is back, but nothing was started in it: that would be late.")
+                        : newSession(step.project, step.task),
+                )
                 .catch(report);
             return;
         case "new-task":

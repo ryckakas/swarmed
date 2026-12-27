@@ -76,6 +76,7 @@ import {
 } from "./dictation";
 import { withElementToken } from "./elements";
 import { focusIsIdle } from "./focus";
+import { andLate } from "./foundLate";
 import { membersOf, removalTarget, throughGroupTask } from "./groups";
 import {
     type GuideHeld,
@@ -128,10 +129,15 @@ import {
     withoutSessions,
 } from "./panes";
 import {
+    type AnswerGoing,
+    type AnswersGoing,
     answerHeld,
     answersAfter,
     answersWaiting,
+    askedRead,
     eventsWaiting,
+    goingAfterRead,
+    goingStands,
     type HalfAnswers,
     type PlanRevision,
     revisionPending,
@@ -387,10 +393,21 @@ interface State {
     /** Keeps where the user is among the questions of `requestId` in session `sessionId`. */
     holdAnswer(sessionId: number, requestId: string, asking: Asking): void;
     /**
-     * The requests whose answer was sent and is not known to have reached the Mac, by session:
-     * until what the session asks was read again, which has them no more or has them wait still.
+     * The requests whose answer was sent and is not known to have reached the Mac, or whether it
+     * was refused there, by session: until what the session asks was read again, which has them no
+     * more or has them wait still.
      */
     lostAnswers: Record<number, string[]>;
+    /**
+     * The answers sent from here in a browser elsewhere whose request is not known to be settled,
+     * by session and by the request. Kept here and not where the request is drawn, so that it
+     * takes no second press wherever that is, also after leaving the conversation and coming back.
+     */
+    answersGoing: AnswersGoing;
+    /** Notes that `pressed` was pressed on request `requestId` of session `sessionId`. */
+    answerGoes(sessionId: number, requestId: string, pressed: AnswerGoing["pressed"]): void;
+    /** Notes how such an answer stands, or with `null` that its request can be pressed again. */
+    answerStands(sessionId: number, requestId: string, is: AnswerGoing["is"] | null): void;
     /** Notes that no answer came to the one sent to request `requestId`, and has it looked up. */
     answerLost(api: Api, sessionId: number, requestId: string): void;
     /**
@@ -950,8 +967,11 @@ interface State {
      * failed say, is said; a refusal is thrown, for whoever asked to say.
      */
     putAway(api: Api, project: string, task: string, closeWorkers: boolean): Promise<void>;
-    /** Brings a task that was put away back to the others, and reads the tree again. */
-    bringBack(api: Api, project: string, task: string): Promise<void>;
+    /**
+     * Brings a task that was put away back to the others, and reads the tree again. Resolves to
+     * whether that was found out late, its answer lost: nothing is to be started in it then.
+     */
+    bringBack(api: Api, project: string, task: string): Promise<boolean>;
     /** Whether the status line under the message box is shown, or folded away, with one pane. */
     statusOpen: boolean;
     /**
@@ -1879,8 +1899,9 @@ async function reporting(action: () => Promise<void>) {
 /**
  * Gives session `sessionId` the title `title`; the tree follows when the app confirms it. One that
  * could not be saved is there to be saved again, as its field may be gone by then: not over what
- * was typed since, nor for a session that went meanwhile. It goes by itself where only the answer
- * was lost, once the session is called that (`titlesSaved`). Throws what went wrong.
+ * was typed since, nor for a session that went meanwhile. It goes by itself where the Mac did save it
+ * and only the answer was lost, once the session is called that (`titlesSaved`). Throws what went
+ * wrong.
  */
 export async function saveTitle(api: Api, sessionId: number, title: string): Promise<void> {
     try {
@@ -1944,6 +1965,7 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         sideChats: without(state.sideChats, sessionIds),
         halfAnswers: without(state.halfAnswers, sessionIds),
         lostAnswers: without(state.lostAnswers, sessionIds),
+        answersGoing: without(state.answersGoing, sessionIds),
         queueEdits: without(state.queueEdits, sessionIds),
         titleDrafts: without(state.titleDrafts, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
@@ -2961,6 +2983,7 @@ async function historyRead(api: Api, sessionId: number) {
             subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
             halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
             lostAnswers: without(state.lostAnswers, [sessionId]),
+            answersGoing: goingAfterRead(state.answersGoing, sessionId, events),
         }));
     } catch (error) {
         useStore.getState().report(error);
@@ -3015,6 +3038,7 @@ async function askedTaken(api: Api, sessionId: number, read: AskedRead) {
         asked: { ...state.asked, [sessionId]: known },
         halfAnswers: answersWaiting(state.halfAnswers, sessionId, known.events),
         lostAnswers: without(state.lostAnswers, [sessionId]),
+        answersGoing: goingAfterRead(state.answersGoing, sessionId, known.events),
     }));
 }
 
@@ -3272,6 +3296,18 @@ export const useStore = create<State>((set, get) => ({
     holdAnswer: (sessionId, requestId, asking) =>
         set((state) => ({
             halfAnswers: answerHeld(state.halfAnswers, sessionId, requestId, asking),
+        })),
+    answersGoing: {},
+    answerGoes: (sessionId, requestId, pressed) =>
+        set(({ answersGoing }) => ({
+            answersGoing: {
+                ...answersGoing,
+                [sessionId]: { ...answersGoing[sessionId], [requestId]: { pressed, is: "sent" } },
+            },
+        })),
+    answerStands: (sessionId, requestId, is) =>
+        set((state) => ({
+            answersGoing: goingStands(state.answersGoing, sessionId, requestId, is),
         })),
     lostAnswers: {},
     answerLost: (api, sessionId, requestId) => {
@@ -3574,8 +3610,9 @@ export const useStore = create<State>((set, get) => ({
         ),
     bringBack: async (api, project, task) => {
         const place = throughGroupTask(get().projects, project, task);
-        await api.taskUndone(place.project, place.task);
+        const { late } = await andLate(api, api.taskUndone(place.project, place.task));
         await get().refresh(api);
+        return late;
     },
     statusOpen: readFlag(STATUS_OPEN, true),
     statusInSplit: readFlag(STATUS_IN_SPLIT, false),
@@ -3925,7 +3962,12 @@ export const useStore = create<State>((set, get) => ({
             ),
             halfAnswers: answersAfter(
                 state.halfAnswers,
-                state.events[published.session_id] ?? state.asked[published.session_id]?.events,
+                askedRead(state, published.session_id),
+                published,
+            ),
+            answersGoing: answersAfter(
+                state.answersGoing,
+                askedRead(state, published.session_id),
                 published,
             ),
             edits: countEdit(state, published),

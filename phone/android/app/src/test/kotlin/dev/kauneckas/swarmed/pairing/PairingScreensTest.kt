@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.pairing
 
 import android.content.ClipData
+import android.view.ViewGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.core.net.toUri
+import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import dev.kauneckas.swarmed.A_CODE
 import dev.kauneckas.swarmed.MainActivity
@@ -31,18 +34,19 @@ import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.app
 import dev.kauneckas.swarmed.assertOn
 import dev.kauneckas.swarmed.back
+import dev.kauneckas.swarmed.buttons
 import dev.kauneckas.swarmed.clipboard
 import dev.kauneckas.swarmed.hosts.HostColour
-import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.paste
 import dev.kauneckas.swarmed.press
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Paired
-import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.text
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,6 +86,19 @@ class PairingScreensTest {
         assertEquals("Attic", hosts.described?.name)
         assertEquals(HostColour.Green, hosts.described?.colour)
         compose.assertOn("Pair with a host")
+    }
+
+    @Test
+    fun `the number says what to do if the host shows another one, and what if it shows none`() {
+        compose.paste(A_CODE)
+        asked()
+        for (told in listOf(
+            "If it shows another, say no there: then somebody else has used the code.",
+            "If it shows none, press Stop here: then this phone called another host.",
+        )) {
+            compose.onNodeWithText(told, substring = true).assertExists()
+        }
+        assertEquals(listOf("Stop"), compose.buttons().map { it.text() })
     }
 
     @Test
@@ -218,7 +235,7 @@ class PairingScreensTest {
             asked()
             leave()
             compose.assertOn("You stopped the pairing")
-            compose.onNodeWithText("say no there", substring = true).assertExists()
+            compose.onNodeWithText("say no on the host", substring = true).assertExists()
             assertEquals(listOf("end") + ENDED, hosts.log.takeLast(3))
             compose.back()
             compose.assertOn("Pair with a host")
@@ -226,13 +243,39 @@ class PairingScreensTest {
     }
 
     @Test
-    fun `Back after the yes leaves the host as it is kept already`() {
+    fun `Back while naming keeps what was typed and chosen, as Done does`() {
         named()
-        val host = ScriptedHosts.host("Studio")
-        hosts.shown.value = Shown.OnHost(host, MutableStateFlow(Standing.Reaching(null)))
+        field("The host's name").performTextReplacement("Attic")
+        colour("Green").performScrollTo().performClick()
         compose.back()
-        compose.assertOn("Studio")
-        assertNull(hosts.described)
+        compose.assertOn("Pair with a host")
+        assertEquals("Attic", hosts.described?.name)
+        assertEquals(HostColour.Green, hosts.described?.colour)
+    }
+
+    @Test
+    fun `Back while naming says that nothing can be kept, and leaves the second time`() {
+        named()
+        hosts.keeps = false
+        compose.back()
+        compose.assertOn("This phone is paired")
+        compose.onNodeWithText("It was not kept. Try again.").assertExists()
+        compose.back()
+        compose.assertOn("Pair with a host")
+    }
+
+    @Test
+    fun `the screen stays on while something is awaited that ends by itself, and only then`() {
+        assertFalse(staysOn())
+        waitForScanner()
+        assertTrue("the scanner", staysOn())
+        compose.paste(A_CODE)
+        assertTrue("the host", staysOn())
+        val pairing = asked()
+        assertTrue("the answer to the number", staysOn())
+        pairing.answer.complete(Paired.Yes)
+        compose.waitForIdle()
+        assertFalse("naming", staysOn())
     }
 
     @Test
@@ -287,12 +330,18 @@ class PairingScreensTest {
         RuntimeEnvironment.setFontScale(2f)
         compose.activityRule.scenario.recreate()
         compose.paste("a shopping list")
-        val words = compose.onNode(hasScrollAction())
+        // The page around the words scrolls only where the buttons are too high.
+        val words = compose.onAllNodes(hasScrollAction()).onLast()
         repeat(2) { words.performTouchInput { swipeUp() } }
         compose.onNode(isHeading()).assertIsNotDisplayed()
         // As long as the first, or it could not be out of sight.
         compose.paste("another shopping list")
         compose.assertOn("This is no pairing code")
+    }
+
+    private fun staysOn(): Boolean {
+        val shown = compose.activity.window.decorView as ViewGroup
+        return shown.descendants.any { it.keepScreenOn }
     }
 
     private fun waitForScanner() {

@@ -1,8 +1,9 @@
 package dev.kauneckas.swarmed
 
-import android.content.res.Configuration
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -20,13 +21,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.max
 
 /** The room at both sides of everything the app shows. */
 internal val PAGE_SIDE = 24.dp
@@ -37,37 +41,91 @@ private const val LINE_WITH_ROOM = 1.25f
 /**
  * What every screen of the app's own is drawn on, so that nothing moves as one follows another.
  *
- * - **The picture has the same room on all of them,** also where there is none: a ring that turns
- *   gives way to the number, and the words below stay where they are.
- * - **The words begin at the top, and what can be pressed stands at the bottom,** always in sight.
- *   The words scroll when large text leaves too little room. With the phone on its side the buttons
- *   are beside them.
+ * - **The picture has the same room on all of them:** a ring that turns gives way to the number, and
+ *   the words below stay where they are. Only a [decoration] has none in a short window.
+ * - **The words begin at the top, and what can be pressed stands at the bottom,** in sight. The words
+ *   scroll when large text leaves too little room. With the phone on its side the buttons are beside
+ *   them.
+ * - **Buttons that would take more than half of the page follow the words instead,** and all of it
+ *   scrolls. With large text and the keyboard open they would leave no line of the words.
  * - **TalkBack says the [heading]** when one of these takes the place of another.
+ *
+ * With [staysOn] the screen does not go dark by itself while this is shown.
  */
 @Composable
 internal fun Page(
     heading: String,
-    picture: @Composable () -> Unit,
+    picture: (@Composable () -> Unit)?,
+    staysOn: Boolean = false,
     actions: @Composable ColumnScope.() -> Unit = {},
     words: @Composable ColumnScope.() -> Unit = {},
 ) {
-    // Not by the height, which the keyboard changes while somebody types.
-    val onItsSide =
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val page = Modifier.fillMaxSize().semantics { paneTitle = heading }
-    if (onItsSide) {
+    val page =
+        Modifier
+            .fillMaxSize()
+            .semantics { paneTitle = heading }
+            .then(if (staysOn) Modifier.keepScreenOn() else Modifier)
+    if (isOnItsSide()) {
         Row(page.padding(horizontal = PAGE_SIDE), Arrangement.spacedBy(PAGE_SIDE)) {
             Words(Modifier.weight(1f), heading, picture, words)
             val scroll = Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
             Actions(scroll.padding(top = 8.dp), actions)
         }
     } else {
-        Column(page.padding(horizontal = PAGE_SIDE)) {
-            Words(Modifier.weight(1f), heading, picture, words)
-            Actions(Modifier.fillMaxWidth().padding(top = 8.dp), actions)
-        }
+        Upright(
+            modifier = page.padding(horizontal = PAGE_SIDE),
+            words = { Words(Modifier, heading, picture, words) },
+            actions = { Actions(Modifier.padding(top = 8.dp), actions) },
+        )
     }
 }
+
+/** The [actions] below the [words]: at the bottom, or right after them if they are too high for it. */
+@Composable
+private fun Upright(
+    modifier: Modifier,
+    words: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Column(modifier) {
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val page = constraints.maxHeight
+            Layout(
+                contents = listOf(words, actions),
+                modifier = Modifier.verticalScroll(scroll),
+            ) { (above, below), given ->
+                val width = given.maxWidth
+                val buttons = below.single().measure(Constraints.fixedWidth(width))
+                val left = page - buttons.height
+                val height =
+                    if (buttons.height > page / 2) {
+                        max(left, above.single().maxIntrinsicHeight(width))
+                    } else {
+                        left
+                    }
+                val text = above.single().measure(Constraints.fixed(width, height))
+                layout(width, height + buttons.height) {
+                    text.place(0, 0)
+                    buttons.place(0, height)
+                }
+            }
+        }
+        GoesOn(scroll)
+    }
+}
+
+/** A line that says that there is more below it. Its room is there even when it is not. */
+@Composable
+private fun GoesOn(scroll: ScrollState) {
+    val more = MaterialTheme.colorScheme.onSurfaceVariant
+    HorizontalDivider(color = if (scroll.canScrollForward) more else Color.Transparent)
+}
+
+/** A [picture] that says no more than the words do: in a short window it leaves its room to them. */
+@Composable
+internal fun decoration(picture: @Composable () -> Unit): (@Composable () -> Unit)? =
+    picture.takeIf { LocalEndOfWords.current == null }
 
 /** Text under a heading. */
 @Composable
@@ -83,7 +141,7 @@ internal fun Body(text: String) {
 private fun Words(
     modifier: Modifier,
     heading: String,
-    picture: @Composable () -> Unit,
+    picture: (@Composable () -> Unit)?,
     words: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -97,20 +155,21 @@ private fun Words(
                     .padding(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(pictureHeight()),
-                contentAlignment = Alignment.CenterStart,
-            ) { picture() }
+            if (picture != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(pictureHeight()),
+                    contentAlignment = Alignment.CenterStart,
+                ) { picture() }
+            }
             Text(
                 text = heading,
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
             )
             words()
+            LocalEndOfWords.current?.invoke()
         }
-        // Says that the words go on below it. Its room is there even when it is not.
-        val more = MaterialTheme.colorScheme.onSurfaceVariant
-        HorizontalDivider(color = if (scroll.canScrollForward) more else Color.Transparent)
+        GoesOn(scroll)
     }
 }
 

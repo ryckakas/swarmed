@@ -1,10 +1,10 @@
-import type { Api } from "./api/client";
-import type { Project } from "./api/types";
+import { AnswerGone, AnswerLost, type Api, NotSent } from "./api/client";
+import type { Project, Session, TaskStarted } from "./api/types";
 import { isChats } from "./chats";
 import { READ_AGAIN } from "./linkShown";
 import { draftWithout } from "./lostMessages";
 import { forgetTokens } from "./pastes";
-import { type NewPlace, NO_CHOICES, placeKey, wordsAt } from "./phoneNew";
+import { type NewPlace, type NewStarted, NO_CHOICES, placeKey, wordsAt } from "./phoneNew";
 import { type Draft, isEmpty } from "./sending";
 import { useStore } from "./store";
 import { bringBack } from "./takeBack";
@@ -13,17 +13,26 @@ import { nextTry } from "./tries";
 
 // Starts from the phone screens' New whose answer never came. The Mac goes on with what it was
 // asked for when the link drops, so the task may be there, on its way, or never asked for at all.
-// The words stay in the box meanwhile. Once the Mac can be reached the tree is read again. Where
-// the start is in it, the words leave the box, unless they were written on. Where it is not, though
-// it had the time to come (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being
-// watched, as it may still come. What is known is said by New (`NewStarted`).
+// The words stay in the box meanwhile, and nothing starts them a second time. What is known is said
+// by New (`NewStarted`).
+//
+// First the Mac is asked what came of the press (`api/presses.ts`), for as long as it takes, or
+// until the words leave the box. Where it started it, the words leave the box, unless they were
+// written on. Where it did not get it, it never will: they can be started again at once.
+//
+// Only where the Mac cannot say, as an older one, or one started again since, or where it got the
+// press and does not say whether it started this or refused it, is the tree read again. Where the
+// start is in it, the words leave the box. Where it is not, though it had the time to come
+// (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being watched, as it may still
+// come.
 
 /**
  * How long after a task was asked for a tree without it says nothing. The core writes a task down
  * last: before that it fetches from the remote and makes the worktree. Until then the start may be
  * well under way, and one offered again would make a second task. By the clock, as a phone that
  * sleeps counts no time by itself, and from when it was asked for, so that a link that was away for
- * longer costs no more waiting. A chat and a session in a task are written down at once.
+ * longer costs no more waiting. Where the Mac said that it got it and no more, from then: it can say
+ * so of a start that is still under way. A chat and a session in a task are written down at once.
  */
 export const WRITTEN_WITHIN = 30_000;
 
@@ -34,8 +43,6 @@ export interface Press {
     words: Draft;
     /** What was there before it, by id: the tasks of its home, or the sessions of its task. */
     before: ReadonlySet<number>;
-    // #859 has the phone send a key with each press, so that the Mac starts nothing twice. It
-    // belongs here: this object is made once a press, and never for a second one.
 }
 
 /** What a press asked the Mac for: a task or a chat. */
@@ -49,17 +56,91 @@ export interface Asked {
 interface Lost {
     press: Press;
     asked: Asked | null;
+    /** When the Mac said that it got it, and not what came of it, by the clock. */
+    gotAt?: number;
 }
 
 /** The last lost start of each place, by `placeKey`, until it is known or given up. */
 const lostAt = new Map<string, Lost>();
 
-/** Looks for what `press` `asked` for, whose answer was lost, and has New say so. */
-export function startLost(api: Api, press: Press, asked: Asked | null) {
-    const lost = { press, asked };
+/**
+ * Finds out what came of `press`, which `asked` for a task or a session and whose answer is lost as
+ * `error` says, and has New say how that stands. Settled once it is known, or nobody waits for it
+ * any more; rejects with the Mac's words where it had refused it.
+ */
+export async function startLost(
+    api: Api,
+    press: Press,
+    asked: Asked | null,
+    error: AnswerLost | AnswerGone,
+): Promise<void> {
+    const lost: Lost = { press, asked };
     lostAt.set(placeKey(press.place), lost);
-    useStore.getState().noteStarted(press.place, { known: "asked", words: press.words });
-    void lookedFor(api, lost);
+    // Before anything is awaited, so that Start is held all along.
+    noted(lost, error);
+    const came = await cameOf(api, lost, error);
+    if (!isWaitedFor(lost)) {
+        return;
+    }
+    if (!("error" in came)) {
+        await isThere(api, lost, came.session);
+    } else if (came.error instanceof NotSent) {
+        noted(lost, came.error);
+    } else if (came.error instanceof AnswerLost || came.error instanceof AnswerGone) {
+        if (came.error instanceof AnswerGone) {
+            lost.gotAt = Date.now();
+        }
+        noted(lost, came.error);
+        await lookedFor(api, lost);
+    } else {
+        startsAnew(press.place);
+        throw came.error;
+    }
+}
+
+/**
+ * What the Mac says came of `lost`, of which nothing but `error` is known: the session it started,
+ * or why there is none. Asked again and again while it may still say it.
+ */
+async function cameOf(
+    api: Api,
+    lost: Lost,
+    error: unknown,
+): Promise<{ session: number } | { error: unknown }> {
+    let known = error;
+    while (known instanceof AnswerLost && known.ask && isWaitedFor(lost)) {
+        watched(api);
+        try {
+            return { session: sessionIn(await known.ask()) };
+        } catch (still) {
+            known = still;
+        }
+        if (known instanceof AnswerLost && known.ask) {
+            await nextTry(READ_AGAIN);
+        }
+    }
+    return { error: known };
+}
+
+/** The session a start answers with: a task's first, or the one made in a task. */
+function sessionIn(answer: unknown): number {
+    const made = answer as TaskStarted | Session;
+    return "session" in made ? made.session.id : made.id;
+}
+
+/** Has New say how `lost` stands, of which the Mac says `error`. */
+function noted({ press: { place, words } }: Lost, error: AnswerLost | AnswerGone | NotSent) {
+    useStore.getState().noteStarted(place, { known: knownBy(error), words });
+}
+
+function knownBy(error: AnswerLost | AnswerGone | NotSent): Exclude<NewStarted["known"], "there"> {
+    if (error instanceof AnswerGone) {
+        return "gone";
+    }
+    if (error instanceof NotSent) {
+        return "not_done";
+    }
+    return error.ask ? "sought" : "asked";
 }
 
 /** Forgets the lost start at `place`, and what New says of the last: it is started anew there. */
@@ -87,8 +168,11 @@ async function lookedFor(api: Api, lost: Lost) {
 }
 
 /** Whether `lost` can be under way on the Mac with nothing of it written down so far. */
-function mayBeUnwritten({ press, asked }: Lost): boolean {
-    return asked !== null && !isChats(press.place.home) && Date.now() - asked.at < WRITTEN_WITHIN;
+function mayBeUnwritten({ press, asked, gotAt }: Lost): boolean {
+    if (asked === null || isChats(press.place.home)) {
+        return false;
+    }
+    return Date.now() - (gotAt ?? asked.at) < WRITTEN_WITHIN;
 }
 
 /**
@@ -109,6 +193,10 @@ async function settled(api: Api, lost: Lost, projects: Project[], unwritten: boo
         watched(api);
     }
     return true;
+}
+
+function knownOf({ press }: Lost): NewStarted["known"] | undefined {
+    return useStore.getState().newStarted[placeKey(press.place)]?.known;
 }
 
 function isWaitedFor(lost: Lost): boolean {
@@ -202,15 +290,18 @@ function watched(api: Api) {
     });
 }
 
-/** Settles `lost`, which was not there, by the tree as it is now. */
+/** Settles `lost`, which was not there, by the tree and the box as they are now. */
 function lookedAtAgain(api: Api, lost: Lost) {
     const { place } = lost.press;
     const state = useStore.getState();
-    if (state.newStarted[placeKey(place)]?.known === "asked") {
+    const known = knownOf(lost);
+    if (known === "asked" || known === "gone") {
         // Its own read is still to come.
         return;
     }
-    const session = startedIn(state.projects, lost);
+    // The Mac itself says what came of one it is asked about, and nothing comes of one it never got:
+    // a task of the same name is another then.
+    const session = known === "missing" ? startedIn(state.projects, lost) : undefined;
     if (session !== undefined) {
         void isThere(api, lost, session);
     } else if (isEmpty(wordsAt(state, place))) {

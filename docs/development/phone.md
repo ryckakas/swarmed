@@ -78,8 +78,9 @@ How the crates fit together with the core and the server is in
   changes nothing. A phone without a relay would find its host never again, and its user would have
   to scan a new code.
 - **A new key is on the phone's disk before the code is used,** and no try to pair that fails
-  changes a host that is paired (`KeptHosts.kt`). So a yes the app never heard of is found out by
-  the next code of that host, and nobody loses a pairing by trying for another.
+  changes a host that is paired (`KeptHosts.kt`), nor the file of one that this version cannot read:
+  the try sets that aside and puts it back (`HostFile.kt`). So a yes the app never heard of is
+  found out by the next code of that host, and nobody loses a pairing by trying for another.
 - **What the app keeps of a host only gets more fields.** The app writes back those it does not know
   (`Entry.kt`). A new format number is for a change that an older app would misread.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place

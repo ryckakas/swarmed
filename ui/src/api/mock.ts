@@ -650,9 +650,13 @@ import type {
 // - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
 //   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
-//   seconds, once its turn ended; after `lose answer` the next thing pressed reaches the Mac, its
-//   answer does not come, and the link is lost with it; after `lose press` it never gets there. For
-//   a new task that is its start, not the naming before it.
+//   seconds, once its turn ended. After `lose answer` the next thing pressed reaches the Mac, its
+//   answer does not come, and the link is lost with it: the page says that it finds out what came
+//   of it, and knows once the link is back. After `lose press` it never got there, and the Mac says
+//   so. After `lose answer gone` the Mac did it and no longer has the answer. `lose answer unsaid`
+//   and `lose press unsaid` are the first two with an older Mac, which cannot say. For a new task
+//   the next thing pressed is its start, not the naming before it, and for a message with pictures
+//   the message, not the pictures.
 // - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
 //   screen as small as a phone's; look at them at 412 px. They open on Waiting: storefront's
 //   "Fix the redirect loop after login" waits with a permission request, on its card and in its

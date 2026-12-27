@@ -1968,15 +1968,29 @@ Mac answers, and **Try again** beside the line tries at once.
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.
 - **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
-  The request then says "The Mac did not say whether it got this." and takes no second press until
-  the session was read again: then it is gone, or can be pressed once more. A message comes back
-  into the box with the same note. If the Mac turns out to have it, it leaves the box again. A Mac
-  that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
-- **So can the answer to a start.** New then says "The Mac did not say whether it started this.",
-  and looks once the Mac answers: "The Mac started it.", with **Open**, or "It is not in Tasks so
-  far, and may still come.", with **Start it again**. For a task it offers that only half a minute
-  after the start went out, as the Mac fetches the repository before it lists the task. If the link
-  goes while the Mac still thinks of a name for the task, nothing is started, and your words stay.
+  The phone then asks the Mac what came of it, for about a minute, and sends nothing a second time.
+  The time it is locked does not count: it goes on asking once you are back.
+  The button of a request says "Checking…" meanwhile, and takes no second press. Then the request is
+  answered, or it says "Not sent: the Mac did not get this." and can be pressed once more. No other
+  button moves as you press one, nor as its words change.
+- **A message comes back into the box at once**, with "Finding out whether the Mac got this…" over
+  it. If the Mac has it, it leaves the box again. If not, that is said, and you can send it.
+- **For a start, New says "Finding out whether the Mac started this…"** and asks until it knows, or
+  until you empty the box. Then it says "The Mac started it.", with **Open**, or "The Mac did not
+  get this, so nothing was started.", with **Start it again**. The words for another session in a
+  task then wait in that session's message box, for you to send. If the link goes while the Mac
+  still thinks of a name for the task, nothing is started, and your words stay.
+- **Sometimes the Mac cannot say it either**, as when Swarmed was started again there. A request or
+  a message then says "The Mac did not say whether it got this.", as it does after that minute,
+  until the session was read again. New looks in Tasks for what it started: if it is not there, it
+  says "It is not in Tasks so far, and may still come.", with **Start it again**. For a task it
+  offers that only half a minute after the start went out, as the Mac fetches the repository before
+  it lists the task.
+- **After about ten minutes the Mac may only know that it got it**, and no longer whether it did or
+  refused it. That is said then, and Swarmed looks at what is there: a message in the conversation
+  and among those that wait, a start in Tasks, and whether a request still waits. What is there is
+  taken for done; what is not can be pressed again, with your words still in the box: a task after
+  another half a minute, as it may still be on its way.
 - **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
   stays; a closed session among it can be reopened once the Mac is back.
 
@@ -2222,11 +2236,13 @@ What the number protects you from, who can do what with a code, and what is kept
    does not have it. Without Play services, copy the code as text, get it to the phone and paste it.
    What Google learns from a scan, and that pasting tells it nothing, is in
    [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
-2. **Compare the number** in the app with the one on this Mac, and answer on the Mac.
+2. **Compare the number** in the app with the one on this Mac, and answer on the Mac. If the Mac
+   shows none, press **Stop** in the app: then the phone called another host.
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
 
 After that the app stays connected to that Mac while it is open, and says whether it is directly or
-through a relay.
+through a relay. If it says that the Swarmed on the Mac is too old for it, update that one and press
+**Try again** in the app.
 
 **If the pairing broke off** after the number was there, as when the phone lost its network, your
 yes may have come without the app hearing of it. Try again, or use another code of the same Mac

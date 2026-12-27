@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -23,7 +22,10 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** The label keeps clear of the ends by itself, where the sign that it is busy goes. */
+/**
+ * Narrow, so that a label of three or four words stays on one line on a small phone with the largest
+ * text. The sign that a button is busy stands beside its label, so such a label has to be short.
+ */
 private val BUTTON_EDGE = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
 /** What is done first. While it is [busy] it says so, and has kept the room for that. */
@@ -81,11 +83,7 @@ private fun Label(
     busy: String?,
 ) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 24.dp),
-            textAlign = TextAlign.Center,
-        )
+        Text(text = text, textAlign = TextAlign.Center)
         if (busy != null) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.CenterStart).size(18.dp),

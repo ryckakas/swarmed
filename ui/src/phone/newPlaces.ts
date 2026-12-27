@@ -88,6 +88,8 @@ function placeNote(state: PhoneNewState, place: NewPlace): string | null {
         return "Being started";
     }
     switch (state.newStarted[key]?.known) {
+        case "sought":
+        case "gone":
         case "asked":
             return "Not known yet whether it started";
         case "there":

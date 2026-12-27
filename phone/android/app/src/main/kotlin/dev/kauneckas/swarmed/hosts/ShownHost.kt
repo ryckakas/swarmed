@@ -40,8 +40,14 @@ internal class ShownHost(
                 is Shown.KeyUnreadable -> now.host.id
             }
 
-    /** Ends the link there is, and shows [entry] with one of its own if the phone is paired. */
-    suspend fun show(entry: Entry?) {
+    /**
+     * Ends the link there is, and shows [entry] with one of its own if the phone is paired. Without
+     * a link its phone has nothing to do and [rests], unless somebody else needs it.
+     */
+    suspend fun show(
+        entry: Entry?,
+        rests: Boolean = true,
+    ) {
         link?.end()
         link = null
         shows.value =
@@ -51,7 +57,7 @@ internal class ShownHost(
                 EntryStands.Unpaired -> without(entry, Standing.Over(ReachFailed.NotPaired))
             }
         // After it is shown, since this may wait a moment for the host to hear of it.
-        if (entry != null && link == null) phones.rest(entry.id)
+        if (entry != null && link == null && rests) phones.rest(entry.id)
     }
 
     /** Shows the host that is shown as [host] says from now on, and leaves its link alone. */

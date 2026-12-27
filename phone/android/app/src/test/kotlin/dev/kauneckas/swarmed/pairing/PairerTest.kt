@@ -333,13 +333,27 @@ class PairerTest {
     }
 
     @Test
-    fun `Back after the yes loses nothing but the choice`() {
+    fun `Back after the yes keeps the choice`() {
         paste()
-        hosts.asks().answer.complete(Paired.Yes)
-        assertTrue(pairer.step.value is Step.Naming)
+        hosts.hears.complete(Pair.Known)
+        (pairer.step.value as Step.Naming).name = "Attic"
         pairer.back()
         assertNull(pairer.step.value)
-        assertNull(hosts.described)
+        assertEquals("Attic", hosts.described?.name)
+    }
+
+    @Test
+    fun `Back says once that the choice cannot be kept, and then leaves`() {
+        paste()
+        hosts.hears.complete(Pair.Known)
+        val naming = pairer.step.value as Step.Naming
+        hosts.keeps = false
+        pairer.back()
+        assertSame(naming, pairer.step.value)
+        assertTrue(naming.notKept)
+        pairer.back()
+        assertNull(pairer.step.value)
+        assertEquals("tried again", 2, hosts.log.count { it == "describe" })
     }
 
     @Test
