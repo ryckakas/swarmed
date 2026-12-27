@@ -852,10 +852,10 @@ describe("a press whose answer was lost", () => {
 
     it("is only got where what it answered is gone, a refusal or not, for who has to look", async () => {
         const one = await pressing();
-        one.mac.cuts.add("session_allow").add("session_send").add("task_start");
+        one.mac.cuts.add("session_interrupt").add("session_send").add("task_start");
         one.mac.answers.set("session_send", { status: 422, body: { error: "the agent is gone" } });
         one.mac.unsaid.push(() => one.mac.forgetAnswers());
-        await expect(one.api.sessionAllow(1, "r")).resolves.toBeUndefined();
+        await expect(one.api.sessionInterrupt(1)).resolves.toBeUndefined();
         for (const press of [() => one.api.sessionSend(1, "hi"), () => start(one)]) {
             one.mac.unsaid.push(() => one.mac.forgetAnswers());
             await expect(press()).rejects.toBeInstanceOf(AnswerGone);
@@ -1044,7 +1044,7 @@ describe("a press whose answer was lost", () => {
         });
         const says = async (press: string, command = "task_start") => {
             one.mac.answers.set(command, refused(press));
-            const call = command === "task_start" ? start(one) : one.api.sessionAllow(1, "r");
+            const call = command === "task_start" ? start(one) : one.api.sessionInterrupt(1);
             return call.then(
                 (answer) => ({ answer }),
                 (why: unknown) => why,
@@ -1052,7 +1052,7 @@ describe("a press whose answer was lost", () => {
         };
         expect(await says("void")).toBeInstanceOf(NotSent);
         expect(await says("answer_gone")).toBeInstanceOf(AnswerGone);
-        expect(await says("answer_gone", "session_allow")).toEqual({ answer: undefined });
+        expect(await says("answer_gone", "session_interrupt")).toEqual({ answer: undefined });
         const other = await says("another_run");
         expect(other).toBeInstanceOf(AnswerLost);
         expect((other as AnswerLost).ask).toBeUndefined();

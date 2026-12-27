@@ -157,7 +157,8 @@ export async function answerRequest(
         answerStands(id, requestId, "done");
     } catch (error) {
         answerStands(id, requestId, sought && error instanceof NotSent ? "not_done" : null);
-        if (error instanceof AnswerLost) {
+        // Got and maybe refused, the request may wait still: read again too, or it is held for good.
+        if (error instanceof AnswerLost || error instanceof AnswerGone) {
             answerLost(api, id, requestId);
         }
         throw error;

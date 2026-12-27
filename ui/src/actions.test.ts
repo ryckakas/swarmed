@@ -528,14 +528,13 @@ describe("answering a request", () => {
         },
     );
 
-    it.each([...kinds, ...others])(
-        "$answer.kind is noted where the Mac did not say whether it got it",
-        async (kind) => {
+    const lost = [new AnswerLost(), new AnswerGone()];
+    it.each([...kinds, ...others].flatMap((kind) => lost.map((error) => ({ ...kind, error }))))(
+        "$answer.kind is noted where it is not known to be done: $error.message",
+        async ({ answer, method, error }) => {
             useStore.setState({ lostAnswers: {}, events: { 3: [], 4: [] } });
-            vi.mocked(api[kind.method]).mockRejectedValueOnce(new AnswerLost());
-            await expect(answerRequest(3, "r1", kind.answer, "pressed")).rejects.toThrow(
-                AnswerLost,
-            );
+            vi.mocked(api[method]).mockRejectedValueOnce(error);
+            await expect(answerRequest(3, "r1", answer, "pressed")).rejects.toBe(error);
             expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1"] });
             // What was read before says nothing of it any more, and nothing is wrong with the others.
             expect(useStore.getState().events).toEqual({ 4: [] });
@@ -625,6 +624,7 @@ describe("answering a request", () => {
                 [new NotSent(), "not_done"],
                 ["no such request", null],
                 [new AnswerLost(), null],
+                [new AnswerGone(), null],
             ] as const) {
                 const { settle } = held();
                 const allowed = answerRequest(3, "r1", { kind: "allow" }, "allow");
@@ -634,8 +634,8 @@ describe("answering a request", () => {
                 await expect(allowed).rejects.toBe(error);
                 expect(going()).toEqual(is === null ? {} : { 3: { r1: { pressed: "allow", is } } });
             }
-            // Only of the last it is not known, and what the session asks is read again for it.
-            expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1"] });
+            // Only of the last two it is not known, and what the session asks is read again for each.
+            expect(useStore.getState().lostAnswers).toEqual({ 3: ["r1", "r1"] });
         });
 
         it("notes nothing of one that never left, which was not asked after", async () => {

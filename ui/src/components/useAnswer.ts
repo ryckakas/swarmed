@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 import { answerRequest, type RequestAnswer } from "../actions";
-import { AnswerLost } from "../api/client";
+import { AnswerGone, AnswerLost } from "../api/client";
 import { type AnswerGoing, holdsRequest } from "../pending";
 import { useStore } from "../store";
 import { useCovered, useTouch } from "./touch";
@@ -59,5 +59,6 @@ export function useAnswer<Choice extends AnswerGoing["pressed"]>(
 function isSaidThere(sessionId: number, requestId: string, error: unknown): boolean {
     const { answersGoing } = useStore.getState();
     const going = answersGoing[sessionId]?.[requestId];
-    return error instanceof AnswerLost || going?.is === "not_done";
+    const lost = error instanceof AnswerLost || error instanceof AnswerGone;
+    return lost || going?.is === "not_done";
 }

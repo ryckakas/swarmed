@@ -393,8 +393,9 @@ interface State {
     /** Keeps where the user is among the questions of `requestId` in session `sessionId`. */
     holdAnswer(sessionId: number, requestId: string, asking: Asking): void;
     /**
-     * The requests whose answer was sent and is not known to have reached the Mac, by session:
-     * until what the session asks was read again, which has them no more or has them wait still.
+     * The requests whose answer was sent and is not known to have reached the Mac, or whether it
+     * was refused there, by session: until what the session asks was read again, which has them no
+     * more or has them wait still.
      */
     lostAnswers: Record<number, string[]>;
     /**

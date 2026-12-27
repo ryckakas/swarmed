@@ -221,15 +221,10 @@ function field(of: unknown, name: string): unknown {
  * them: whether they were done or refused, the screens show it by themselves as they are read
  * again. Every other rejects with `AnswerGone`, for whoever made the call to find out what is there.
  * So does each that takes a message or a title along, which would be lost with a refusal nobody
- * hears of, and each that something is said or done after.
+ * hears of, each that something is said or done after, and the answer to a request, which is held
+ * until it is known.
  */
 export const ANSWER_UNUSED: ReadonlySet<string> = new Set([
-    "session_allow",
-    "session_deny",
-    "session_answer",
-    "session_command_answer",
-    "config_answer",
-    "browser_site_answer",
     "session_interrupt",
     "session_pin",
     "session_snooze",

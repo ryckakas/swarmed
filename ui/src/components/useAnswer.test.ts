@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { AnswerLost, NotSent, type RemoteLink } from "../api/client";
+import { AnswerGone, AnswerLost, NotSent, type RemoteLink } from "../api/client";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
 import { Covered, Touch } from "./touch";
@@ -69,7 +69,7 @@ describe("what came of an answer that was lost", () => {
         vi.restoreAllMocks();
     });
 
-    it.each([new NotSent(), new AnswerLost()])(
+    it.each([new NotSent(), new AnswerLost(), new AnswerGone()])(
         "is said by the request alone where a finger has it in sight, %#",
         async (error) => {
             drawn(true);
@@ -78,7 +78,7 @@ describe("what came of an answer that was lost", () => {
         },
     );
 
-    it.each([new NotSent(), new AnswerLost()])(
+    it.each([new NotSent(), new AnswerLost(), new AnswerGone()])(
         "is said over the screens once the request is out of sight, %#",
         async (error) => {
             drawn(true);

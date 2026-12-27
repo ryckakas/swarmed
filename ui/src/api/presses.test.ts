@@ -116,13 +116,19 @@ describe("which calls are a press", () => {
         expect(used.sort()).toEqual([
             "browser_open",
             "browser_pick",
+            "browser_site_answer",
             "browser_tab_new",
             "claude_terminal_open",
+            "config_answer",
             "device_open",
             "helper_terminal_open",
+            "session_allow",
+            "session_answer",
             "session_app_call",
             "session_close",
+            "session_command_answer",
             "session_configure",
+            "session_deny",
             "session_enqueue",
             "session_message_now",
             "session_new",
@@ -230,7 +236,7 @@ describe("what a call settles as", () => {
 
     it("is only got where the answer is no longer kept, and says so to who has to look", () => {
         const gone: Came = { press: "answer_gone" };
-        expect(by(gone, "session_allow")).toEqual({ answered: undefined });
+        expect(by(gone, "session_interrupt")).toEqual({ answered: undefined });
         const error = by(gone, "session_send");
         expect(error).toBeInstanceOf(AnswerGone);
         // Its words are shown however the link stands.
