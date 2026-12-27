@@ -123,7 +123,8 @@ class KeptHosts(
                 val unpaired = entry.unpaired()
                 // If this fails, the host says it again at the next start.
                 entries.save(unpaired)
-                screen.show(unpaired)
+                // A try with the same host goes on with the phone, which rests after it.
+                screen.show(unpaired, rests = entry.id !in tries)
             }
         }
 

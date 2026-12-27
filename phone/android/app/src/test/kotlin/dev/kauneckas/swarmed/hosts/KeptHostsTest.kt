@@ -319,6 +319,34 @@ class KeptHostsTest {
         }
     }
 
+    /** A later version of the app wrote it, and the user went back to this one. */
+    @Test
+    fun `a failed try leaves a host's file that this version cannot read`() {
+        for ((ending, mayCome) in endings) {
+            started { first ->
+                first.pairs(studio)
+                val later = File(folder, folder.fileOf(studio))
+                later.writeText(later.readText().replace("\"format\":1", "\"format\":2"))
+                val before = later.readText()
+
+                val attempt = Started(this).tries(studio)
+                assertNull(attempt.known)
+                attempt.numberCame("Studio")
+                val app = Started(this)
+                assertSame("the app died in between", Shown.Nobody, app.shown)
+                val again = app.tries(studio)
+                assertArrayEquals(attempt.key(), again.key())
+                again.failed(ending)
+                assertEquals("$ending", mayCome, studio.kept() != null)
+                now += 8.days.inWholeMilliseconds
+                Started(this)
+                assertEquals("$ending", before, later.readText())
+                assertEquals(1, folder.list()?.size)
+                studio.forget()
+            }
+        }
+    }
+
     @Test
     fun `a yes puts the new key in the place of one that cannot be read`() =
         started { first ->
@@ -489,6 +517,30 @@ class KeptHostsTest {
             assertEquals("Studio", next.pairs(studio, "Other").name)
             assertEquals(Stands.Paired, next.onHost.host.stands)
         }
+
+    /** The host's user revokes the phone just as it begins to pair with that host again. */
+    @Test
+    fun `not paired is shown under a try, which goes on with its phone`() {
+        for (yes in listOf(false, true)) {
+            started { app ->
+                app.pairs(studio)
+                val attempt = app.tries(studio)
+                app.rust.links
+                    .single()
+                    .says(revoked)
+                assertEquals(Stands.NotPaired, app.onHost.host.stands)
+                assertEquals(EntryStands.Unpaired, studio.kept()?.stands)
+                val phone = app.rust.phones.single()
+                assertEquals("the try has it", 0, phone.closed)
+
+                if (yes) attempt.paired() else attempt.failed(PairFailed.Refused)
+                val stands = if (yes) Stands.Paired else Stands.NotPaired
+                assertEquals(stands, app.onHost.host.stands)
+                assertEquals("it rests once nobody needs it", if (yes) 0 else 1, phone.closed)
+                studio.forget()
+            }
+        }
+    }
 
     /** The word comes over the old link just as the host's user says yes to a new try. */
     @Test

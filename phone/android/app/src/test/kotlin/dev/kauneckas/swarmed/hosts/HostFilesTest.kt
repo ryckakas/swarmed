@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import android.app.Application
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -12,12 +13,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.util.Base64
 
 /** What a host's file holds, and that a write is there whole or not at all. */
 @RunWith(RobolectricTestRunner::class)
+// Without the app's own start, which logs from another thread that Rust is not there.
+@Config(application = Application::class)
 class HostFilesTest {
     @get:Rule
     val temporary = TemporaryFolder()
@@ -98,6 +102,19 @@ class HostFilesTest {
         assertEquals(old, file().readText())
     }
 
+    @Test
+    fun `a write has the disk keep the new name, and stands without that`() {
+        assertTrue(files.write(paired))
+        // What is not synced says so in the log.
+        assertEquals(emptyList<String>(), ShadowLog.getLogsForTag("Swarmed").map { it.msg })
+        // Files can still be put in it then, but it cannot be opened.
+        folder.setReadable(false)
+        val written = files.write(paired.unpaired())
+        folder.setReadable(true)
+        assertTrue(written)
+        assertEquals(EntryStands.Unpaired, read().stands)
+    }
+
     /** #861 adds relays to a host, and an older app must not lose them. */
     @Test
     fun `what this version does not know stays through every change`() {
@@ -144,6 +161,94 @@ class HostFilesTest {
             assertTrue(said.msg, said.msg.startsWith("A host's file cannot be read and is left"))
             assertFalse(said.msg, "secret" in said.msg || "example" in said.msg)
         }
+    }
+
+    /** What there may be in the place of a host that is only asked, and what the app cannot read. */
+    private fun strange(): List<String> {
+        val whole = JSONObject(paired.written())
+        return listOf("", "no host", whole.put("format", 2).put("later", "words").toString())
+    }
+
+    /** The bytes at [name], and that nothing but a try's own file lies beside it. */
+    private fun setAside(name: String): String {
+        val others = folder.listFiles().orEmpty().filter { it.name != name }
+        return others.single().readText()
+    }
+
+    @Test
+    fun `a try sets a file aside that it cannot read, and puts it back as it was`() {
+        files.write(paired)
+        val name = file().name
+        val asked = Entry.of(id).asked(key, relays, at = 5)
+        for (text in strange()) {
+            File(folder, name).writeText(text)
+            assertTrue(files.write(asked))
+            assertEquals(text, setAside(name))
+            assertTrue("a second write leaves it there", files.write(asked.described("Mac", null)))
+            assertEquals(text, setAside(name))
+            // As at a start of the app, however often: it is neither read nor cleared away.
+            repeat(2) { assertEquals("Mac", read().name) }
+            assertEquals(text, setAside(name))
+            File(folder, name).writeText("what is left of a try")
+            assertTrue(files.write(asked))
+            assertEquals("the host is what stays", text, setAside(name))
+
+            assertTrue(files.delete(id))
+            assertEquals(name, file().name)
+            assertEquals(text, file().readText())
+            assertEquals(emptyList<Entry>(), files.read())
+        }
+    }
+
+    /** It could not be read when the app started, as a disk may fail for a moment. */
+    @Test
+    fun `a try never takes the place of a host that is kept`() {
+        files.write(paired)
+        val whole = file().readText()
+        assertTrue(files.write(Entry.of(id).asked(other, relays, at = 5)))
+        assertEquals(EntryStands.Asked, read().stands)
+        assertTrue(files.delete(id))
+        assertEquals(whole, file().readText())
+    }
+
+    @Test
+    fun `a yes takes the place of what was set aside`() {
+        files.write(paired)
+        val name = file().name
+        for (text in strange()) {
+            File(folder, name).writeText(text)
+            files.write(Entry.of(id).asked(key, relays, at = 5))
+            assertTrue(files.write(read().paired(key, relays, shown = 1)))
+            assertEquals(name, file().name)
+            assertEquals(EntryStands.Paired, read().stands)
+        }
+    }
+
+    @Test
+    fun `a file that cannot be set aside stays, and the write fails`() {
+        files.write(paired)
+        val name = file().name
+        File(folder, name).writeText("no host")
+        val inTheWay = File(folder, "$name.aside/x").apply { mkdirs() }
+        assertFalse(files.write(Entry.of(id).asked(key, relays, at = 5)))
+        inTheWay.parentFile?.deleteRecursively()
+        assertEquals(emptyList<Entry>(), files.read())
+        assertEquals("no host", file().readText())
+    }
+
+    /** The app may die after a file was set aside and before the other has its place. */
+    @Test
+    fun `a file set aside for nothing has its place again at the next start`() {
+        files.write(paired)
+        val name = file().name
+        for (text in strange() + paired.written()) {
+            assertTrue(File(folder, name).delete())
+            File(folder, "$name.aside").writeText(text)
+            files.read()
+            assertEquals(name, file().name)
+            assertEquals(text, file().readText())
+        }
+        assertEquals("Studio", read().name)
     }
 
     @Test
