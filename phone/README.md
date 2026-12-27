@@ -2,20 +2,26 @@
 
 [← Back to Swarmed](../README.md)
 
-This will be Swarmed's own app for a phone, Android first. It is at its very beginning: today it
-pairs with a host, a computer that runs Swarmed, by a code that you scan or paste, and connects to
-it. It shows whether the two are connected directly or through a relay, and nothing of your sessions
-yet. How to pair is in
+This will be Swarmed's own app for a phone, Android first. It is at its beginning. It pairs with a
+host, a computer that runs Swarmed, by a code that you scan or paste, connects to it and shows the
+phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages and
+start work. It cannot add photos yet, nor show agents' views and MCP servers' apps. How to pair and
+what else is different from a browser is in
 [Projects and configuration](../docs/configuration.md#the-phone-app-not-released), and what the app
-keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+runs, keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+**The screens come from the host,** as the page that a paired browser gets. So a newer Swarmed there
+brings newer screens, and you need a new app only for what the app itself has to do. The host needs
+a Swarmed that is new enough to have the page for the app.
 
 **There is no download.** No release of Swarmed has the app in it, and neither has any app store.
 You can build it yourself from this repository, as a test build. That is not supported.
 
 ## Build it and install it
 
-You need a phone with Android 10 or newer, or an emulator. What your computer needs, and the
-commands to build a test build and to install it over `adb`, are in
+You need a phone with Android 10 or newer, or an emulator. Its Android System WebView, the part of
+Android that shows the page, has to be version 111 or newer. It is updated as an app is. What your
+computer needs, and the commands to build a test build and to install it over `adb`, are in
 [Building, running and checking](../docs/development/commands.md#the-phone-app).
 
 - **Its ID is `dev.kauneckas.swarmed.dev`** and its name is "Swarmed Dev". The real app has another

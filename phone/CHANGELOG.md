@@ -11,6 +11,24 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-28
+
+**New APK worth installing**: the app shows your sessions.
+
+- **Swarmed's phone screens, in the app.** Read a conversation as it goes, answer what agents ask,
+  send messages, look at what changed, and start tasks, sessions and chats, from any network. They
+  are the screens that a paired browser shows on a phone.
+- **They come from the host,** so a newer Swarmed there brings newer screens without a new APK. The
+  app fetches them by itself, and changes to them once nothing you typed is left unsent. The host
+  needs a Swarmed that has the page for the app: an older one has to be updated first.
+- **They stay on the phone,** and come again only once the host has a newer version. In them is
+  nothing of yours.
+- **A link opens outside the app,** when you press it: a website in your browser, an email address
+  in your mail app. No other kind of link does anything.
+- **Android System WebView 111 or newer is needed.** It is updated as an app is.
+
+Photos in a message, agents' views and MCP servers' apps are still to come.
+
 ## 2026-12-27
 
 **New APK worth installing**: the app pairs with a host.

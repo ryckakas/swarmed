@@ -2095,12 +2095,13 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
-released and not supported, and **so far it can pair and connect, and nothing more**: it shows no
-session yet. There is no download of it, only its source, to
-[build yourself](../phone/README.md). What is in every release is the Mac's side: its way in, off
-and shown nowhere until it is turned on by hand, and pairing a phone, in Settings or with a command.
-What the way in connects to and listens on, what others can see, what a paired phone can do, and
-what the app keeps and sends, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+released and not supported. **So far it pairs, connects and shows the [phone
+screens](#on-a-phone)**, [without all of what they have in a browser](#in-the-app). There is no
+download of it, only its source, to [build yourself](../phone/README.md). What is in every release
+is the Mac's side: its way in, off and shown nowhere until it is turned on by hand, and pairing a
+phone, in Settings or with a command. What the way in connects to and listens on, what others can
+see, what a paired phone can do, and what the app keeps and sends, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
@@ -2243,6 +2244,21 @@ What the number protects you from, who can do what with a code, and what is kept
 After that the app stays connected to that Mac while it is open, and says whether it is directly or
 through a relay. If it says that the Swarmed on the Mac is too old for it, update that one and press
 **Try again** in the app.
+
+**What it shows are the phone screens** of the Swarmed on that Mac, the same as
+[in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
+After an update of Swarmed on the Mac the app fetches the new ones, and changes to them by itself
+as [a browser does](#after-swarmed-is-updated): not while something you typed is not sent. What is
+different in the app:
+
+- **Photos cannot be added yet,** so there is no plus beside the message box.
+- **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
+- **There is no full window.** What the phone screens do not have is on the Mac.
+
+**To speak instead of typing, use your keyboard's own voice input,** such as the microphone key of
+Google's keyboard. It writes into the message box as your typing does. The app has no microphone
+button and may not use the microphone: Swarmed's own [voice input](#voice-input) is part of the
+Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 **If the pairing broke off** after the number was there, as when the phone lost its network, your
 yes may have come without the app hearing of it. Try again, or use another code of the same Mac

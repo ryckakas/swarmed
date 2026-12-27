@@ -14,8 +14,9 @@ How to build, check and install it is in
 - **`phone/android/`** is the Android app: a Gradle project in Kotlin, its screens drawn with
   Jetpack Compose. It has four modules:
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
-    `hosts` keeps the hosts and the phone's keys for them, and `pairing` takes a pairing from the
-    code to the host's name.
+    `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
+    to the host's name, and `page` is all that is around a host's page: its files on the phone, the
+    bridge to the host, and where its addresses and links lead.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -32,9 +33,10 @@ How to build, check and install it is in
 - **`crates/phone-ffi`** is the way from Kotlin to that, by
   [UniFFI](https://mozilla.github.io/uniffi-rs/), and **`crates/phone-bindgen`** is the program that
   writes the Kotlin code for it. It is a crate here so that `Cargo.lock` holds both to one version.
-- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen. The
-  app is to show them at any width: `always` in `ui/src/phoneScreens.ts` is for that, and nothing
-  passes it yet. Their rules are in [The UI](ui.md#the-phone-screens).
+- **`ui/src/phone/`** holds the phone screens, which a paired browser shows on a narrow screen, and
+  the app at any width (`always` in `ui/src/phoneScreens.ts`). Their rules, with those for inside
+  the app, are in [The UI](ui.md#the-phone-screens). The page's side of the bridge is
+  `ui/src/api/bridge.ts`.
 
 How the crates fit together with the core and the server is in
 [Architecture](../architecture.md#the-phone-app).
@@ -107,6 +109,36 @@ How the crates fit together with the core and the server is in
   an older one. Its entry in `phone/CHANGELOG.md` begins with "New APK needed". How iroh moves
   otherwise is in [Lints, dependencies and CI](lints-and-ci.md#dependencies).
 
+## The host's page
+
+How the page gets into the app is in [Architecture](../architecture.md#the-page-in-the-app). The
+rules:
+
+- **The page is the host's code, and to the app it is somebody else's.** Whatever it says is read as
+  data: there is a limit to how long, how many and how much of it waits, what cannot be read is
+  passed over, and nothing of it is in the log (`PageCalls.kt`).
+- **The rules of the bridge are in
+  [`crates/protocol/recorded/README.md`](../../crates/protocol/recorded/README.md#the-phone-apps-bridge)
+  alone,** with an example of each message that the tests of both sides read. Whoever changes one
+  changes `page/` and `ui/src/api/bridge.ts` with it. The host, and so the page, is updated apart
+  from the app: each has to get on with an older one of the other.
+- **What needs a newer app goes by a name,** in the `offers` of the app's `hello`. The page leaves
+  out what is not named there.
+- **What a page may have is decided in three places,** each a pure function with tests of its own:
+  what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, and where a
+  link leads in `Links.kt`. Each lists what goes, and all else does not. An address written in an
+  unusual way is another address, and is never put right first.
+- **A page never gets files of two versions,** and half a version never passes for a whole one: what
+  says that it is whole is written last and deleted first (`HostUi.kt`, `VersionFolder.kt`).
+- **No name of a file that a host gives becomes a path on the phone** (`VersionFolder.kt`), and no
+  path says which host it is for (`PageFiles.nameOf`), since paths stand in the texts of exceptions
+  and in Android's own logs.
+- **A press that is told wrongly is done twice.** So the page hears "not done" only where that is
+  certain, and no answer where nobody knows (`Answers.kt`).
+- **The oldest WebView is one number,** in `res/values/webview.xml`. The page is built for it
+  (`build.target` in `vite.config.ts`), and `phone/check-apk.sh` holds the real app to it: change
+  all three.
+
 ## Between Rust and Kotlin
 
 What crosses is in `crates/phone-ffi` on one side and in `:rust-api` on the other. The reasons are
@@ -162,8 +194,13 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Phone app**: Swarmed's own app for a phone. Not "mobile app": the docs use that for the apps
   agents build on a task's emulator. Its Kotlin part is not a "shell" either: here that word means
   terminals.
+- **Page**: Swarmed's UI as a host serves it, wherever it is shown. In the phone app it is what
+  fills the WebView, and the screens around it, such as those for pairing, are the app's own.
 - **Phone screens**: Swarmed's screens for a phone, part of its UI, in a paired browser as in the
-  phone app. The desktop's in a narrow browser is the **full window**.
+  phone app. The desktop's in a narrow browser is the **full window**, which the phone app never
+  shows.
+- **Bridge**: the messages between the page and the app around it. What is between the app and the
+  host is no bridge but the link.
 - **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
   `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
   installs beside the real app and can never replace it.
