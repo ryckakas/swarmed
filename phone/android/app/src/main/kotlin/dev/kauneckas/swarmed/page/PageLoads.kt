@@ -1,0 +1,127 @@
+package dev.kauneckas.swarmed.page
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * The host's page in one WebView, each time that it is loaded: first by the app, and again whenever
+ * the page loads itself.
+ *
+ * - **Each load is another page,** with an [OpenPage] and a [PageCalls] of its own. It begins as
+ *   WebView asks for the root page, whatever made it ask: how a page came to load itself again is
+ *   told in another way by each WebView.
+ * - **A message belongs to the load whose way back it came with.** WebView makes another for each
+ *   document, and the app has it only once the page has said something.
+ * - **What the page before had stays until the new one speaks,** since it is on the screen and may
+ *   still say something, such as a press. Its files stay longer than that, so that none goes which
+ *   the new one needs.
+ */
+class PageLoads(
+    /** Gives what a page is loaded from, or null if there is nothing. */
+    private val opens: () -> OpenPage?,
+    /** Gives what stands behind a page, by what it was loaded from and a way to say something to it. */
+    private val calls: (OpenPage, (String) -> Unit) -> PageCalls,
+) : AutoCloseable {
+    private val count = MutableStateFlow(0)
+    private val files = MutableStateFlow<OpenPage?>(null)
+    private val none = MutableStateFlow(false)
+    private val behind = MutableStateFlow<PageCalls?>(null)
+    private var spoke: Spoke? = null
+    private var closed = false
+
+    /** How often the page was loaded so far. */
+    val begun: StateFlow<Int> = count.asStateFlow()
+
+    /** What the page was last loaded from, or null before the first time. */
+    val page: StateFlow<OpenPage?> = files.asStateFlow()
+
+    /** Whether the page was to be loaded and there was nothing to load it from. It shows nothing. */
+    val missed: StateFlow<Boolean> = none.asStateFlow()
+
+    /** What stands behind the page that spoke last, or null as long as none has. */
+    val speaking: StateFlow<PageCalls?> = behind.asStateFlow()
+
+    /**
+     * The root page, for a new load. Null if there is none, or if this is closed. It may block as
+     * [OpenPage.file] does, so it is for WebView's own threads.
+     */
+    fun root(): PageFile? {
+        val root = begins()?.file("/")
+        if (root == null) none.value = true
+        return root
+    }
+
+    /** One of the page's other files. It may block as [root] may. */
+    fun file(path: String): PageFile? = files.value?.file(path)
+
+    /**
+     * The page says [text], and [post] says something back, all of it on Android's main thread. [way]
+     * is the same for all that one load says, and another for each.
+     *
+     * Gives the number of the load, as [begun] counted it, once with the message that shows that it
+     * goes by the app's hello: before that a page says nothing but its own.
+     */
+    fun hears(
+        text: String,
+        way: Any,
+        post: (String) -> Unit,
+    ): Int? {
+        val now = spoke?.takeIf { it.way === way } ?: speaksFirst(way, post) ?: return null
+        now.calls.hears(text)
+        now.said++
+        return now.number.takeIf { now.said == 2 }
+    }
+
+    @Synchronized
+    private fun begins(): OpenPage? {
+        val next = if (closed) null else opens()
+        if (next != null) {
+            val last = files.value
+            // One that never spoke. The one that did speak has its files until the next one does.
+            if (last !== spoke?.page) last?.close()
+            files.value = next
+            count.value++
+        }
+        return next
+    }
+
+    /** Null if nothing was loaded that could speak, or if the load is one that is over. */
+    @Synchronized
+    private fun speaksFirst(
+        way: Any,
+        post: (String) -> Unit,
+    ): Spoke? {
+        val page = files.value
+        val last = spoke
+        if (closed || page == null || way === last?.wayBefore) return null
+        last?.calls?.close()
+        val now = Spoke(way, last?.way, page, calls(page, post), count.value)
+        spoke = now
+        behind.value = now.calls
+        if (last?.page !== page) last?.page?.close()
+        return now
+    }
+
+    /** The WebView is gone, or its renderer is. Whoever waits for a file gets none. */
+    @Synchronized
+    override fun close() {
+        closed = true
+        behind.value = null
+        spoke?.calls?.close()
+        spoke?.page?.close()
+        files.value?.close()
+    }
+
+    /** A load that has said something. */
+    private class Spoke(
+        val way: Any,
+        val wayBefore: Any?,
+        val page: OpenPage,
+        val calls: PageCalls,
+        val number: Int,
+    ) {
+        /** How often it said something, as far as anybody counts. */
+        var said = 0
+    }
+}

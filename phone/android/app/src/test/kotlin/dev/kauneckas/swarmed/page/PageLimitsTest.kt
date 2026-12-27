@@ -201,9 +201,9 @@ class PageLimitsTest : StartsPages() {
             repeat(100) { page.calls.hears(layers) }
             page.calls.hears("""{"type":"layers","open":2}""")
             runCurrent()
-            assertTrue(page.calls.layers.value > 0)
-            page.says("""{"type":"layers","open":3}""")
-            assertEquals(3, page.calls.layers.value)
+            assertTrue(page.calls.takesBack.value)
+            page.says("""{"type":"layers","open":0}""")
+            assertFalse(page.calls.takesBack.value)
             page.reads(5)
             assertEquals("200 null", page.of(5))
         }

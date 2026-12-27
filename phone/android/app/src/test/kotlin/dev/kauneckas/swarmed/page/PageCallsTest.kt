@@ -63,7 +63,7 @@ class PageCallsTest : StartsPages() {
                 page.calls.back()
                 runCurrent()
                 assertEquals(1, page.log.size)
-                assertEquals(0, page.calls.layers.value)
+                assertFalse(page.calls.takesBack.value)
             }
             assertEquals(emptyList<Any>(), app.link.asked)
         }
@@ -165,22 +165,42 @@ class PageCallsTest : StartsPages() {
         }
 
     @Test
-    fun `the screens know the layers and what is newer, and Back goes to the page`() =
+    fun `the screens know whose Back is and what is newer, and Back goes to the page`() =
         bridged { app ->
             val page = app.opens()
-            page.says("""{"type":"layers","open":2}""")
-            assertEquals(2, page.calls.layers.value)
+            assertFalse(page.calls.takesBack.value)
             page.says("""{"type":"layers","open":1e15}""")
-            assertEquals(Int.MAX_VALUE, page.calls.layers.value)
+            assertTrue(page.calls.takesBack.value)
             page.calls.back()
             runCurrent()
             assertEquals("back", page.log.single()["type"])
             page.says("""{"type":"newer","text":"Photos\nViews\u0007"}""")
             assertEquals(listOf("Photos", "Views"), page.calls.newer.value)
 
+            page.says("""{"type":"layers","open":2}""")
             page.says(hello)
-            assertEquals(0, page.calls.layers.value)
+            assertFalse(page.calls.takesBack.value)
             assertEquals(emptyList<String>(), page.calls.newer.value)
+        }
+
+    /** A layer may stay as it is asked to close, and then as many are open as before. */
+    @Test
+    fun `Back is the page's again once it has answered, however many layers it says are open`() =
+        bridged { app ->
+            val page = app.opens()
+            val layers = { open: Int -> page.says("""{"type":"layers","open":$open}""") }
+            layers(2)
+            for (left in listOf(1, 1)) {
+                page.calls.back()
+                assertFalse(page.calls.takesBack.value)
+                runCurrent()
+                assertFalse(page.calls.takesBack.value)
+                layers(left)
+                assertTrue(page.calls.takesBack.value)
+            }
+            page.calls.back()
+            layers(0)
+            assertFalse(page.calls.takesBack.value)
         }
 
     @Test
@@ -197,7 +217,7 @@ class PageCallsTest : StartsPages() {
             runCurrent()
             assertEquals(emptyList<Any>(), page.log)
             assertEquals(emptyList<Any>(), app.link.asked)
-            assertEquals(0, page.calls.layers.value)
+            assertFalse(page.calls.takesBack.value)
         }
 
     @Test

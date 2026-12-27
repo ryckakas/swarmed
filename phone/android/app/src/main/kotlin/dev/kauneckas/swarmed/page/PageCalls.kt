@@ -35,7 +35,7 @@ class PageCalls internal constructor(
     private val post: (String) -> Unit,
 ) : AutoCloseable {
     private val far = MutableStateFlow<Talks>(Talks.NotYet)
-    private val open = MutableStateFlow(0)
+    private val closes = MutableStateFlow(false)
     private val adds = MutableStateFlow(emptyList<String>())
     private val unread = Channel<String>(Channel.UNLIMITED)
     private val waiting = AtomicLong()
@@ -44,8 +44,11 @@ class PageCalls internal constructor(
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
     val talks: StateFlow<Talks> = far.asStateFlow()
 
-    /** How many layers the page has open. As long as there is one, Back is the page's. */
-    val layers: StateFlow<Int> = open.asStateFlow()
+    /**
+     * Whether Back is the page's: it has a layer open that Back closes, and has answered the last
+     * [back]. So a page that hangs keeps nobody in the app.
+     */
+    val takesBack: StateFlow<Boolean> = closes.asStateFlow()
 
     /**
      * What a newer app would add, in the page's words: a few short lines to be shown as they are, and
@@ -71,8 +74,9 @@ class PageCalls internal constructor(
         if (fits) unread.trySend(text) else waiting.addAndGet(-weight)
     }
 
-    /** Has the page close its top layer. */
+    /** Has the page close its top layer, which it answers with the layers that are open then. */
     fun back() {
+        closes.value = false
         app.launch { if (life != null) post(AppSays.BACK) }
     }
 
@@ -92,7 +96,7 @@ class PageCalls internal constructor(
             // A page says nothing else until it was answered, nor without a common number.
             now == null -> Unit
 
-            says is PageSays.Layers -> open.value = says.open
+            says is PageSays.Layers -> closes.value = says.open > 0
 
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
@@ -112,7 +116,7 @@ class PageCalls internal constructor(
     private fun end() {
         life?.end()
         life = null
-        open.value = 0
+        closes.value = false
         adds.value = emptyList()
     }
 

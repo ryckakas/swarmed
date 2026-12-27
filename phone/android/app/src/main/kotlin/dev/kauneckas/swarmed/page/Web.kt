@@ -1,0 +1,121 @@
+package dev.kauneckas.swarmed.page
+
+import android.content.Context
+import android.util.AndroidRuntimeException
+import android.view.View
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import dev.kauneckas.swarmed.R
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/** What the app needs of Android's WebView, all of it on Android's main thread. */
+interface Web {
+    /** Whether it is new enough to show a host's page: see [webViewFits]. */
+    fun fits(): Boolean
+
+    /**
+     * Has every WebView of the app ask the network by way of a proxy that is not there, for as long
+     * as the app runs. False if that did not work, and then no page may be loaded.
+     */
+    suspend fun shutOff(): Boolean
+
+    /** A new WebView on [screen], an activity, which loads the page. Only after [shutOff]. */
+    fun open(
+        screen: Context,
+        loads: PageLoads,
+    ): HostView
+}
+
+/** One WebView with a host's page in it. All of it is for Android's main thread. */
+interface HostView : AutoCloseable {
+    val view: View
+
+    /** The last load that has drawn something, as [PageLoads.begun] counts them, and 0 for none. */
+    val drew: StateFlow<Int>
+
+    /** Whether its renderer is gone. It shows nothing any more then, and never will. */
+    val gone: StateFlow<Boolean>
+
+    /**
+     * Has the page's text [fontScale] times as large as it is written, and [background] where it has
+     * drawn nothing. WebView looks at neither again by itself while it is open.
+     */
+    fun looks(
+        fontScale: Float,
+        background: Int,
+    )
+}
+
+/** The WebView of the phone, which its user updates as they update an app. */
+class AndroidWeb(
+    private val app: Context,
+) : Web {
+    private var isShutOff = false
+
+    override fun fits(): Boolean =
+        webViewFits(
+            version = WebViewCompat.getCurrentWebViewPackage(app)?.versionName,
+            lowest = app.resources.getInteger(R.integer.lowest_webview),
+            hasListener = hasAllOf(NEEDED),
+        )
+
+    /** Android says by a failure that there is no WebView, or that it is just being updated. */
+    private fun hasAllOf(features: List<String>): Boolean =
+        try {
+            features.all(WebViewFeature::isFeatureSupported)
+        } catch (_: AndroidRuntimeException) {
+            false
+        }
+
+    override suspend fun shutOff(): Boolean {
+        if (!isShutOff) {
+            val done = CompletableDeferred<Boolean>()
+            // Whatever is in the way: without this no page is loaded, and the user is told.
+            runCatching {
+                ProxyController.getInstance().setProxyOverride(
+                    ProxyConfig
+                        .Builder()
+                        .addProxyRule(NOBODY)
+                        .removeImplicitRules()
+                        .build(),
+                    app.mainExecutor,
+                ) { done.complete(true) }
+            }.onFailure { done.complete(false) }
+            isShutOff = withTimeoutOrNull(LONGEST) { done.await() } == true
+        }
+        return isShutOff
+    }
+
+    override fun open(
+        screen: Context,
+        loads: PageLoads,
+    ): HostView {
+        check(isShutOff) { "the page could ask the network" }
+        return PageView(screen, loads)
+    }
+
+    private companion object {
+        /** The app's own way to a page, and two that it shuts the page in with. */
+        val NEEDED =
+            listOf(
+                WebViewFeature.WEB_MESSAGE_LISTENER,
+                WebViewFeature.PROXY_OVERRIDE,
+                WebViewFeature.DOCUMENT_START_SCRIPT,
+            )
+
+        /**
+         * The proxy that is not there. It is on the phone itself, where no app can listen on a port
+         * this low. This holds what [PageClient] is never asked about, such as a web socket or a
+         * connection that a page has WebView make ahead of time.
+         */
+        const val NOBODY = "http://127.0.0.1:1"
+
+        /** It takes a moment. After this long something is wrong. */
+        val LONGEST = 10.seconds
+    }
+}
