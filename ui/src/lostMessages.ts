@@ -10,11 +10,15 @@ import { bringBack } from "./takeBack";
 import { splitFiles } from "./transcript";
 import { linkUp } from "./tries";
 
-// Messages sent from the phone screens whose answer never came: the Mac has them, or not. Nothing
-// typed may be lost, so each comes back into the message box, which says that the Mac did not say
-// whether it got it. Then the conversation and the queue are read again. If either has the message,
-// it leaves the box; if neither does, it was not sent, and is there to be sent again. Where that
-// cannot be told it stays, and so does what is said of it.
+// Messages sent from the phone screens whose answer was lost: the Mac has them, or not. Nothing
+// typed may be lost, so each comes back into the message box, which says so.
+//
+// First the Mac is asked what came of the message (`api/presses.ts`), and Send is off meanwhile. It
+// leaves the box where the Mac got it. Where not, that is said, and it is there to be sent again.
+// Only where the Mac could not say, as an older one cannot, are the conversation and the queue read
+// again: looked at before, they would say that it is missing while it is on its way still. If either
+// has the message, it leaves the box; if neither does, it was not sent. Where that cannot be told it
+// stays, and so does what is said of it.
 
 /** A message as it was handed over, and how often its like was there just before. */
 export interface Sending {
@@ -27,11 +31,13 @@ export interface Sending {
 }
 
 /**
- * What is known of a message that came back: nothing until all was read again (`asked`), nor after
- * it (`unsure`); that it was not sent (`missing`), which it may be found to be all the same, as it
- * can be on its way still; or that it was (`there`), though the box holds it, written on since.
+ * What is known of a message that came back: nothing while the Mac is asked what came of it
+ * (`sought`), nor until all was read again (`asked`), nor after it (`unsure`); that it was not sent,
+ * by the Mac's word (`not_done`), or by what was read (`missing`), which it may be found to be all
+ * the same, as it can be on its way still; or that it was (`there`), though the box holds it,
+ * written on since.
  */
-export type Known = "asked" | "unsure" | "missing" | "there";
+export type Known = "sought" | "asked" | "unsure" | "not_done" | "missing" | "there";
 
 interface Lost {
     sending: Sending;
@@ -48,7 +54,7 @@ export const useLostMessages = create<Record<number, Lost[]>>(() => ({}));
 
 /** What the box of a session says of the messages that came back to it: the least certain. */
 export function knownOf(lost: readonly Pick<Lost, "known">[] | undefined): Known | null {
-    const order: Known[] = ["asked", "unsure", "there", "missing"];
+    const order: Known[] = ["sought", "asked", "unsure", "there", "not_done", "missing"];
     return order.find((known) => lost?.some((one) => one.known === known)) ?? null;
 }
 
@@ -60,25 +66,72 @@ export function sendingOf(id: number, text: string, files: string[], shown: bool
     return { text, files, shown, before: said && queue ? timesIn(like, said, queue) : null };
 }
 
-/** Brings `back`, sent as `sending` with no answer, back into session `id`'s box, and looks it up. */
-export function messageLost(
-    api: Api,
-    id: number,
-    sending: Sending,
-    back: Draft,
-    contexts: AppContext[],
-) {
-    bringBack(id, back);
-    useStore.getState().putAppContextsBack(id, contexts);
-    const lost: Lost = { sending, back, contexts, queueRead: false, known: "asked" };
-    useLostMessages.setState((all) => ({ [id]: [...(all[id] ?? []), lost] }));
-    watched();
-    // The conversation is read again wherever it is on screen, and else as it is opened.
-    useStore.getState().doubtSession(api, id);
-    void queueReadAgain(api, id, lost);
+/** A message that comes back: how it was handed over, and what of it the box gets. */
+export type CameBack = Pick<Lost, "sending" | "back" | "contexts">;
+
+/** Brings a message whose answer was lost back into session `id`'s box, and looks it up. */
+export function messageLost(api: Api, id: number, message: CameBack) {
+    cameBack(id, message, "asked");
+    readAgain(api, id, message.back);
 }
 
-async function queueReadAgain(api: Api, id: number, lost: Lost) {
+/** Brings one back whose answer was lost while the Mac is asked what came of it. */
+export function messageSought(id: number, message: CameBack) {
+    cameBack(id, message, "sought");
+}
+
+function cameBack(id: number, message: CameBack, known: Known) {
+    bringBack(id, message.back);
+    useStore.getState().putAppContextsBack(id, message.contexts);
+    const lost: Lost = { ...message, queueRead: false, known };
+    useLostMessages.setState((all) => ({ [id]: [...(all[id] ?? []), lost] }));
+    watched();
+}
+
+/**
+ * What came of the message that came `back` to session `id` by `messageSought`: the Mac has it
+ * (`there`), or did not get it (`not_done`), or refused it (`refused`), or could not say, which has
+ * it looked up. Whether it still stood in the box: one taken out by hand is nobody's concern.
+ */
+export function messageFoundOut(
+    api: Api,
+    id: number,
+    back: Draft,
+    came: "there" | "not_done" | "refused" | "unknown",
+): boolean {
+    const lost = useLostMessages.getState()[id]?.find((one) => one.back === back);
+    if (lost === undefined) {
+        return false;
+    }
+    if (came === "refused") {
+        forgotten(id, lost);
+    } else if (came === "unknown") {
+        known(id, lost, "asked");
+        readAgain(api, id, back);
+    } else {
+        const now = known(id, lost, came);
+        if (came === "there") {
+            takenOut(id, now);
+        }
+    }
+    return true;
+}
+
+/** Notes what is known of `lost`, and nothing else of it. */
+function known(id: number, lost: Lost, known: Known): Lost {
+    const now = { ...lost, known };
+    changed(id, (one) => (one === lost ? now : one));
+    return now;
+}
+
+/** Has session `id`'s conversation and queue read again for the message that came `back`. */
+function readAgain(api: Api, id: number, back: Draft) {
+    // The conversation is read again wherever it is on screen, and else as it is opened.
+    useStore.getState().doubtSession(api, id);
+    void queueReadAgain(api, id, back);
+}
+
+async function queueReadAgain(api: Api, id: number, back: Draft) {
     for (let read = false; !read; ) {
         await linkUp();
         read = await useStore
@@ -88,7 +141,7 @@ async function queueReadAgain(api: Api, id: number, lost: Lost) {
             .then(() => true)
             .catch((error: unknown) => !(error instanceof LinkError));
     }
-    changed(id, (one) => (one.back === lost.back ? { ...one, queueRead: true } : one));
+    changed(id, (one) => (one.back === back ? { ...one, queueRead: true } : one));
     lookedUp(id);
 }
 
@@ -148,7 +201,7 @@ function takenOut(id: number, lost: Lost) {
     if (left === null) {
         return;
     }
-    useLostMessages.setState((all) => ({ [id]: all[id]?.filter((one) => one !== lost) ?? [] }));
+    forgotten(id, lost);
     editDraft(id, left);
     forgetTokens(lost.back.text);
     for (const context of lost.contexts) {
@@ -183,6 +236,11 @@ export function draftWithout(draft: Draft, back: Draft): Draft | null {
     }
     const others = [box.slice(2, at), box.slice(at + part.length, -2)];
     return { ...rest, text: others.filter((other) => other !== "").join("\n\n") };
+}
+
+/** What was said of `lost` is said no more, though it may stand in the box. */
+function forgotten(id: number, lost: Lost) {
+    useLostMessages.setState((all) => ({ [id]: all[id]?.filter((one) => one !== lost) ?? [] }));
 }
 
 function changed(id: number, change: (lost: Lost) => Lost) {

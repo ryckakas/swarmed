@@ -227,7 +227,7 @@ export class PressRefused extends Error {
 }
 
 /** What a press the Mac never ran is told as. */
-const NOT_DONE_SAID = "Not sent: the Mac did not get this.";
+export const NOT_DONE_SAID = "Not sent: the Mac did not get this.";
 
 /**
  * What a call of `command` answers, or rejects with, now that `came` came of it. `ask` asks once

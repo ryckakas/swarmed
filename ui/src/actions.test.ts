@@ -41,7 +41,7 @@ describe("sending plan feedback", () => {
         useStore.getState().proposePlanChanges(3, "p1");
         const revision = useStore.getState().planRevisions[3];
         const attached = { files: ["/a.png"], sessions: [4], github: [142], elements: [2] };
-        await sendOrQueue(3, "change this", attached, false, false, revision);
+        await sendOrQueue(3, "change this", attached, { revision });
         expect(api.sessionMessageNow).toHaveBeenCalledExactlyOnceWith(
             3,
             "change this",
@@ -54,7 +54,7 @@ describe("sending plan feedback", () => {
         expect(api.sessionSend).not.toHaveBeenCalled();
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
         // The intent has been claimed, even before the core publishes the turn's end.
-        await sendOrQueue(3, "another thought", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "another thought", NOTHING_ATTACHED, { revision });
         expect(api.sessionMessageNow).toHaveBeenCalledTimes(1);
         expect(api.sessionEnqueue).toHaveBeenCalledTimes(1);
     });
@@ -82,9 +82,7 @@ describe("sending plan feedback", () => {
             3,
             "feedback",
             { ...NOTHING_ATTACHED, github: [142] },
-            false,
-            false,
-            revision,
+            { revision },
         );
         useStore.getState().apply({
             session_id: 3,
@@ -108,7 +106,7 @@ describe("sending plan feedback", () => {
         useStore.getState().setPlanRevision(3, null);
         // Choosing again cannot authorize a submission captured before cancellation.
         useStore.getState().proposePlanChanges(3, "p1");
-        await sendOrQueue(3, "old submission", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "old submission", NOTHING_ATTACHED, { revision });
         expect(api.sessionMessageNow).not.toHaveBeenCalled();
         const next = useStore.getState().planRevisions[3];
         let finish = () => {};
@@ -123,7 +121,7 @@ describe("sending plan feedback", () => {
             files: [],
             images: [{ key: 1, format: "png", data: "iVBORw0KGgo=" }],
         }).then((files) =>
-            sendOrQueue(3, "too late", { ...NOTHING_ATTACHED, files }, false, false, next),
+            sendOrQueue(3, "too late", { ...NOTHING_ATTACHED, files }, { revision: next }),
         );
         useStore.getState().apply({
             session_id: 3,
@@ -144,11 +142,11 @@ describe("sending plan feedback", () => {
         useStore.getState().proposePlanChanges(3, "p1");
         const revision = useStore.getState().planRevisions[3];
         vi.mocked(api.sessionMessageNow).mockRejectedValueOnce(new Error("offline"));
-        await expect(
-            sendOrQueue(3, "try this", NOTHING_ATTACHED, false, false, revision),
-        ).rejects.toThrow("offline");
+        await expect(sendOrQueue(3, "try this", NOTHING_ATTACHED, { revision })).rejects.toThrow(
+            "offline",
+        );
         expect(useStore.getState().planRevisions[3]).toBe(revision);
-        await sendOrQueue(3, "try this", NOTHING_ATTACHED, false, false, revision);
+        await sendOrQueue(3, "try this", NOTHING_ATTACHED, { revision });
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
     });
 
@@ -167,9 +165,9 @@ describe("sending plan feedback", () => {
             });
             throw new Error("handover failed");
         });
-        await expect(
-            sendOrQueue(3, "feedback", NOTHING_ATTACHED, false, false, revision),
-        ).rejects.toThrow("handover failed");
+        await expect(sendOrQueue(3, "feedback", NOTHING_ATTACHED, { revision })).rejects.toThrow(
+            "handover failed",
+        );
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
     });
 });

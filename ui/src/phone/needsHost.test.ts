@@ -489,6 +489,11 @@ describe("the phone screens while the Mac cannot be reached", () => {
             return drawn(conversation(), LINK_UP);
         };
         try {
+            expect(known("sought")).toContain("Finding out whether the Mac got this…");
+            expect(known("sought")).not.toContain(LOST_SAID);
+            expect(pressable(known("sought"))).not.toContain("Queue this message");
+            expect(known("not_done")).toContain("Not sent: the Mac did not get this.");
+            expect(pressable(known("not_done"))).toContain("Queue this message");
             expect(known("asked")).toContain(LOST_SAID);
             expect(pressable(known("asked"))).not.toContain("Queue this message");
             expect(known("unsure")).toContain(LOST_SAID);

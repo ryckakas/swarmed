@@ -29,7 +29,14 @@ import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
 import { scrollKey } from "./scrollSpot";
-import { type Attached, delivered, githubRead, NO_DRAFT, NOTHING_ATTACHED } from "./sending";
+import {
+    type Attached,
+    delivered,
+    type Goes,
+    githubRead,
+    NO_DRAFT,
+    NOTHING_ATTACHED,
+} from "./sending";
 import { standing } from "./setup";
 import { useStore } from "./store";
 import { messageNumber } from "./transcript";
@@ -40,9 +47,8 @@ import { findSession, findSessionHome } from "./tree";
 /**
  * Sends a message to a session, or has it wait in the session's queue while its agent is at
  * work or waiting for an answer, or its task is being set up: whatever sends a message, a
- * button as much as the message box, must not take an open request away. With `atOnce` it does not wait: for a command
- * Swarmed does itself. With `now` the turn under way is stopped and the message goes ahead of
- * what waits. Rejects if the message could not be handed over.
+ * button as much as the message box, must not take an open request away. How it goes otherwise,
+ * `goes` says. Rejects if the message could not be handed over.
  * A composer's `revision` requests that only while its exact plan is still pending, checked
  * after preparation. Other senders never take a plan request away merely because its box is open.
  */
@@ -50,10 +56,9 @@ export async function sendOrQueue(
     id: number,
     text: string,
     attached: Attached = NOTHING_ATTACHED,
-    atOnce = false,
-    now = false,
-    revision?: PlanRevision,
+    goes: Goes & { revision?: PlanRevision | undefined } = {},
 ): Promise<void> {
+    const { revision } = goes;
     // The pull requests and issues it names are read first, so that sending waits on nothing.
     await githubRead(api, placeOf(id).home?.project.name, attached.github);
     // Looked at only now: its agent may have begun a turn while they were read, and a message
@@ -62,7 +67,7 @@ export async function sendOrQueue(
     // While its task is set up, a session waits as a busy one does: what is typed goes after.
     const state = useStore.getState();
     const revising =
-        !atOnce &&
+        !goes.atOnce &&
         revision !== undefined &&
         state.planRevisions[id] === revision &&
         revisionPending(state.events[id], revision);
@@ -71,15 +76,11 @@ export async function sendOrQueue(
         state.setPlanRevision(id, null);
     }
     try {
-        await delivered(
-            api,
-            standing(session?.status, home?.task),
-            id,
-            text,
-            attached,
-            atOnce,
-            now || revising,
-        );
+        const status = standing(session?.status, home?.task);
+        await delivered(api, status, id, text, attached, {
+            ...goes,
+            now: goes.now || revising,
+        });
     } catch (error) {
         if (revising && useStore.getState().planRevisions[id] === undefined) {
             // A failed handover can be tried again, only if this plan still waits.

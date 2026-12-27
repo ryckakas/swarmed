@@ -133,6 +133,9 @@ all there is, at any width.
   has `RemoteLink.whenSought` say that the first is being looked for, with the very promise `api`
   returned, and does not go on then. `AnswerGone` says that it was done and only its answer is
   gone: nothing is offered again after it.
+- **A message whose answer was lost is in its box again at once** (`lostMessages.ts`), which says
+  that it is being found out, and Send waits for that. The conversation and the queue are searched
+  for it only where the Mac cannot say: before that they would call one missing that is on its way.
 - **Whoever pressed is told of `NotSent` and `AnswerLost`**, while what is sent without a press goes
   through `reportUnasked` (`store.ts`). So a request is answered through `useAnswer`
   (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
