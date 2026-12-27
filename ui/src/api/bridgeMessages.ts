@@ -7,8 +7,9 @@ import type { AppHost, HostColour, LinkCause } from "./client";
 //
 // - The app is updated apart from the host, whose files this page is one of, so either can be the
 //   newer one. What is not known here is passed over: a type, a field, a colour.
-// - One exception: what belongs to an ask and cannot be read counts as `failed`. Passed over, it
-//   would leave that ask waiting for good.
+// - One exception: what belongs to an ask and cannot be read is `Unread`. Passed over, it would leave
+//   that ask waiting for good. It is no `failed`, with which the app says that it is done with the
+//   ask: here it knows of nothing, and goes on.
 
 /**
  * The protocol numbers this page speaks, the newest first: those of the host whose UI it is
@@ -82,6 +83,12 @@ export type AppSays =
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
     | { type: "ui"; fingerprint: string };
 
+/** Something the app said of ask `id` that the page cannot read. */
+export interface Unread {
+    type: "unread";
+    id: number;
+}
+
 /** `says` as it goes to the app. */
 export function written(says: PageSays): string {
     return JSON.stringify(says);
@@ -113,7 +120,7 @@ type Fields = Record<string, unknown>;
 const OF_AN_ASK: ReadonlyMap<unknown, (id: number, said: Fields) => AppSays | null> = new Map([
     ["answer", readAnswer],
     ["piece", readPiece],
-    ["failed", failed],
+    ["failed", (id): AppSays => ({ type: "failed", id })],
 ]);
 
 /** What else the app says, by its type; `null` for what is passed over. */
@@ -125,18 +132,14 @@ const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new 
 ]);
 
 /** What the app says with `text`, a message's data; `null` for what is to be passed over. */
-export function readApp(text: unknown): AppSays | null {
+export function readApp(text: unknown): AppSays | Unread | null {
     const said = fieldsOf(parsed(text));
     const ofAnAsk = OF_AN_ASK.get(said.type);
     if (ofAnAsk === undefined) {
         return OF_THE_PAGE.get(said.type)?.(said) ?? null;
     }
     const { id } = said;
-    return isId(id) ? (ofAnAsk(id, said) ?? failed(id)) : null;
-}
-
-function failed(id: number): AppSays {
-    return { type: "failed", id };
+    return isId(id) ? (ofAnAsk(id, said) ?? { type: "unread", id }) : null;
 }
 
 function readAnswer(id: number, { status, headers }: Fields): AppSays | null {

@@ -1,4 +1,12 @@
-import { type AppSays, cut, type PageSays, readApp, SPOKEN, written } from "./bridgeMessages";
+import {
+    type AppSays,
+    cut,
+    type PageSays,
+    readApp,
+    SPOKEN,
+    type Unread,
+    written,
+} from "./bridgeMessages";
 import type { AppOffer, LinkCause, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
@@ -20,7 +28,9 @@ import { PRESS_HEADER } from "./presses";
 // - A press is never stopped. Once it was sent the page only lets go of it, and the app sees it to
 //   its end and finds out what came of it (`Transport.findsOut`). The question after a press has the
 //   same headers and changes nothing, so it is stopped as any other ask is.
-// - What cannot be read breaks nothing but the ask it is about, which fails (`readApp`).
+// - What cannot be read breaks nothing but the ask it is about, which fails (`readApp`). The app does
+//   not know of that and would go on, with the events for as long as its link lasts. So it is told
+//   to stop, unless it is a press.
 // - Which UI is newer is the app's word alone. It names the UI this page was loaded from, which may
 //   be an older one that it kept, and says `ui` once it has all of a newer one. That is kept for who
 //   listens later, and needs no timer: those of a page in the background stand still.
@@ -207,7 +217,7 @@ class Ask {
                 this.over();
             }
         } catch {
-            this.fail(noAnswer());
+            this.unread();
         }
     }
 
@@ -216,18 +226,27 @@ class Ask {
     }
 
     /** No answer comes, or no more of it. */
-    fail(why: unknown) {
-        this.settles.failed(why);
-        this.pieces.breakOff(why);
+    fail() {
+        this.breakOff(noAnswer());
         this.over();
     }
 
+    /** What the app said of it cannot be read, which only the page knows. */
+    unread() {
+        this.breakOff(noAnswer());
+        this.letGo();
+    }
+
     private readonly givenUp = () => {
-        const why: unknown = this.init.signal?.reason;
-        this.settles.failed(why);
-        this.pieces.breakOff(why);
+        this.breakOff(this.init.signal?.reason);
         this.letGo();
     };
+
+    /** Has whoever waits for it fail, for its head or for the rest of its body. */
+    private breakOff(why: unknown) {
+        this.settles.failed(why);
+        this.pieces.breakOff(why);
+    }
 
     /** Nobody waits for it any more, which the app is told of all but a press. */
     private letGo() {
@@ -295,7 +314,7 @@ class Bridge implements Carrier {
         }
     }
 
-    private heard(said: AppSays | null) {
+    private heard(said: AppSays | Unread | null) {
         switch (said?.type) {
             case "hello":
                 this.greeted(said);
@@ -307,7 +326,10 @@ class Bridge implements Carrier {
                 this.pieceCame(said);
                 break;
             case "failed":
-                this.sent.get(said.id)?.fail(noAnswer());
+                this.sent.get(said.id)?.fail();
+                break;
+            case "unread":
+                this.sent.get(said.id)?.unread();
                 break;
             case "standing":
                 this.stands(said);
@@ -374,7 +396,7 @@ class Bridge implements Carrier {
             this.sent.set(ask.id, ask);
             ask.send();
         } else {
-            ask.fail(noAnswer());
+            ask.fail();
         }
     }
 

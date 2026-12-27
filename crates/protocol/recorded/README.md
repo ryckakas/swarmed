@@ -66,8 +66,9 @@ Both sides keep to these rules:
   of the app's is answered as not done if it names a press (409, `void`), else with `failed`.
 - **At most 8 pieces of one answer are under way.** The page says `took` as its reader takes one.
 - **An ask that is over holds nothing up.** The page says `took` at once for a piece of one, also
-  after it counted a broken piece as failed, so that the app never holds the rest for good. The app
-  passes over a `took` or a `stop` for an ask that it no longer has.
+  after it counted a broken piece as failed, so that the app never holds the rest for good. It also
+  says `stop` for an ask whose answer it could not read, unless that is a press: the app cannot know
+  of it, and would go on. The app passes over a `took` or a `stop` for an ask that it no longer has.
 - **A press is never stopped.** That is an ask of `/api/call/…` with the header `swarmed-press`,
   which the page only stops waiting for. `/api/press` has the same header and is a question, so it
   may be stopped.

@@ -304,6 +304,7 @@ describe("an ask that fails", () => {
         await expect(asked).rejects.toBeInstanceOf(TypeError);
         app.sends(1, ["late"], true);
         expect(app.toldOf("took")).toHaveLength(1);
+        expect(app.toldOf("stop")).toEqual([]);
     });
 
     it("breaks its body off after that", async () => {
@@ -323,7 +324,7 @@ describe("an ask that fails", () => {
         ["a status above any", { type: "answer", id: 1, status: 600, headers: {} }],
         ["a header of two lines", { type: "answer", id: 1, status: 200, headers: { a: "b\nc" } }],
         ["a header without a name", { type: "answer", id: 1, status: 200, headers: { "": "b" } }],
-    ])("does so on an answer with %s", async (_, answer) => {
+    ])("does so on an answer with %s, and is stopped", async (_, answer) => {
         const { app, transport } = await greeted();
         const asked = noted(transport.fetch("/api"));
         const other = transport.fetch("/api");
@@ -331,6 +332,7 @@ describe("an ask that fails", () => {
         await expect(asked).rejects.toBeInstanceOf(TypeError);
         app.sends(1, ["the rest"], true);
         expect(app.toldOf("took")).toHaveLength(1);
+        expect(app.toldOf("stop")).toEqual([{ type: "stop", id: 1 }]);
         app.answers(2);
         app.sends(2, ["whole"], true);
         expect(await (await other).text()).toBe("whole");
@@ -353,6 +355,34 @@ describe("an ask that fails", () => {
         const text = noted((await asked).text());
         app.says({ type: "piece", id: 1, text: 7, last: true });
         await expect(text).rejects.toBeInstanceOf(TypeError);
+    });
+
+    it("is stopped once on broken pieces, and those that still come are taken", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api/events");
+        app.answers(1);
+        app.sends(1, ["kept"]);
+        await asked;
+        expect(app.toldOf("took")).toEqual([]);
+        app.says({ type: "piece", id: 1, text: 7, last: false });
+        app.says({ type: "piece", id: 1, text: 7, last: false });
+        app.sends(1, ["late", "later"]);
+        expect(app.toldOf("stop")).toEqual([{ type: "stop", id: 1 }]);
+        expect(app.toldOf("took")).toHaveLength(3);
+    });
+
+    it.each([
+        ["a head that no answer has", { type: "answer", id: 1, status: 99, headers: {} }],
+        ["a head without a status", { type: "answer", id: 1, headers: {} }],
+        ["a broken piece", { type: "piece", id: 1, text: 7, last: true }],
+    ])("is not stopped on %s if it is a press", async (_, said) => {
+        const { app, transport } = await greeted();
+        const asked = noted(transport.fetch("/api/call/session_send", PRESS));
+        app.says(said);
+        await expect(asked).rejects.toBeInstanceOf(TypeError);
+        app.sends(1, ["the rest"], true);
+        expect(app.toldOf("took")).toHaveLength(1);
+        expect(app.toldOf("stop")).toEqual([]);
     });
 });
 
