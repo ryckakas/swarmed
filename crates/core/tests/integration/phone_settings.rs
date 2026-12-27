@@ -840,7 +840,7 @@ fn a_relay_that_is_not_in_the_list_and_a_list_of_no_use_are_said() {
     for list in [&["https://home.example"][..], &[]] {
         let still = said(list);
         assert!(
-            still.contains(RELAY) && still.contains("until one of the relays in the list answers"),
+            still.contains(RELAY) && still.contains("keep Swarmed running and the phone app on"),
             "{still}"
         );
     }

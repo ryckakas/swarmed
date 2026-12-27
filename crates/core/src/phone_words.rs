@@ -122,11 +122,16 @@ pub fn way_in(stands: &PhoneConnection) -> String {
 }
 
 /// How the way in stands that is at `relay`, which is not in the list any more.
+///
+/// An endpoint that is opened anew goes by the new list at once, proven or not, and phones know only
+/// the old one until then. Nothing is said of whether they were told: for a moment they were, and
+/// this host is still there.
 #[must_use]
 pub fn still_at(relay: &str) -> String {
     format!(
-        "This Mac is still at the relay {relay}, which is not in the list. It stays there until one \
-         of the relays in the list answers, and only then tells your phones of them."
+        "This Mac is still at the relay {relay}, which is not in the list. It goes over once a relay \
+         in the list answers. Until then, keep Swarmed running and the phone app on, or your phones \
+         may not find this Mac."
     )
 }
 

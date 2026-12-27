@@ -323,7 +323,7 @@ export class MockPhone {
             const { relay } = stands.relay;
             return this.relays(stands).some(({ in_use }) => in_use)
                 ? `Phones reach this Mac from any network, by the relay ${relay}`
-                : `This Mac is still at the relay ${relay}, which is not in the list. It stays there until one of the relays in the list answers, and only then tells your phones of them.`;
+                : `This Mac is still at the relay ${relay}, which is not in the list. It goes over once a relay in the list answers. Until then, keep Swarmed running and the phone app on, or your phones may not find this Mac.`;
         }
         const opening = "The way in for the phone app is being opened: it connects to a relay.";
         return noWayIn(stands) ?? opening;
