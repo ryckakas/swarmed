@@ -163,8 +163,19 @@ export const PHONE_LABELS = {
     awake: "Keep this Mac awake for the phone app",
 } as const;
 
-/** Whose the relays listed are, and where they are changed, which is in that file alone. */
+/**
+ * What to do before the relays are changed: only phones that are connected are told the new ones.
+ * An old relay that is left in the list helps no other phone, as this Mac is at one at a time.
+ */
+const BEFORE_A_CHANGE =
+    "Before you change them, see that every phone is connected: any other may have to scan a new code.";
+
+/** Whose the relays listed are, and how they are changed, which is in that file alone. */
 export function relaysSaid(phone: PhoneStatus): string {
+    return `${whoseRelays(phone)} ${BEFORE_A_CHANGE}`;
+}
+
+function whoseRelays(phone: PhoneStatus): string {
     const where = `under remote_relays in ${phone.settings_file}`;
     if (phone.relays.length === 0) {
         return `Relays of your own are named ${where}.`;
