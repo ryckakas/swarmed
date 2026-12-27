@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +33,8 @@ class LeftOutTest : ShowsThePage() {
         val unheard = Listener()
         val said = web.says("tryUnused(self, '${unheard.udp}')")
         assertTrue(said, said.startsWith("TypeError"))
+        val own = inOwnDocuments { "JSON.stringify(unusedOf(own.$it))" }
+        assertEquals(own.mapValues { NONE }, own)
         Thread.sleep(LONG_ENOUGH)
         assertFalse(unheard.heard)
     }
@@ -57,8 +60,18 @@ class LeftOutTest : ShowsThePage() {
         }
         assertTrue(refusal, LIST in refusal)
         assertEquals(refusal, web.says("tryUnusedInAFrame('${unheard.udp}')"))
+        val said = inOwnDocuments { "tryUnusedInAFrame('${unheard.udp}', own.$it.document)" }
+        assertEquals(said.mapValues { refusal }, said)
         Thread.sleep(LONG_ENOUGH)
         assertFalse(unheard.heard)
+    }
+
+    /** What [script] says of each document of the page's own address that the page has in a frame. */
+    private fun inOwnDocuments(script: (String) -> String): Map<String, String> {
+        web.says("addOwnDocuments()")
+        web.until("own !== null")
+        val names = JSONArray(web.says("JSON.stringify(Object.keys(own))"))
+        return List(names.length(), names::getString).associateWith { web.says(script(it)) }
     }
 
     private fun WebView.loadPage() {

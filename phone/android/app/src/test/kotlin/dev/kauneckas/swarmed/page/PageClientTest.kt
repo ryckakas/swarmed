@@ -54,7 +54,7 @@ class PageClientTest : StartsPages() {
             val script = client.asks("$PAGE_ADDRESS/assets/main.js?v=1")
             assertEquals("assets/main.js of one", script.text())
             assertEquals("text/javascript", script.mimeType)
-            assertEquals(POLICY, script.responseHeaders[HEADER])
+            assertEquals("$POLICY, $OWN_POLICY", script.responseHeaders[HEADER])
             assertEquals(1, loads.begun.value)
         }
 

@@ -22,5 +22,32 @@ function tryUnused(window, udp) {
     }
 }
 
-/** As `tryUnused`, with the window of a new frame that has nothing in it. */
-const tryUnusedInAFrame = (udp) => tryUnused(add("iframe", {}).contentWindow, udp);
+/** As `tryUnused`, with a new frame that has nothing in it, in this document or in that of a frame. */
+const tryUnusedInAFrame = (udp, document = self.document) =>
+    tryUnused(add("iframe", {}, document.body).contentWindow, udp);
+
+/** Documents of the page's own address that it can have in a frame, by where each comes from. */
+const ownDocuments = {
+    file: { src: "/frame.html" },
+    page: { src: "/" },
+    pageByItsName: { src: "/index.html" },
+    fileThatIsNotThere: { src: "/none.html" },
+    text: { srcdoc: "<p>a</p>" },
+};
+
+/** Their windows, once all of them are there. */
+let own = null;
+
+async function addOwnDocuments() {
+    const windows = Object.entries(ownDocuments).map(async ([name, fields]) => {
+        const frame = document.createElement("iframe");
+        Object.assign(frame, fields);
+        const there = new Promise((resolve) => {
+            frame.onload = resolve;
+        });
+        document.getElementById("place").append(frame);
+        await there;
+        return [name, frame.contentWindow];
+    });
+    own = Object.fromEntries(await Promise.all(windows));
+}

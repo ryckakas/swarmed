@@ -42,15 +42,16 @@ internal class PageClient(
         path: String,
         isPage: Boolean,
     ): WebResourceResponse? {
-        val isRoot = path == "/"
-        return when {
-            isPage && isRoot -> loads.root()?.let { given(it, isRoot = true) }
+        val file =
+            when {
+                isPage && path == "/" -> loads.root()
 
-            // None of the other files is a page.
-            isPage -> null
+                // None of the other files is a page.
+                isPage -> null
 
-            else -> loads.file(path)?.let { given(it, isRoot) }
-        }
+                else -> loads.file(path)
+            }
+        return file?.let(::given)
     }
 
     /** True has the page stay as it is. */
