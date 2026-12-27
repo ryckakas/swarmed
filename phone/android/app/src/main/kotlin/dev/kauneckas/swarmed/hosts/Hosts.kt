@@ -1,0 +1,127 @@
+package dev.kauneckas.swarmed.hosts
+
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.Code
+import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.Standing
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The hosts that the phone is paired with, or is being paired with, and the one whose link is up.
+ *
+ * Nothing here says what the user reads: the screens have the words.
+ */
+interface Hosts {
+    /** What the app shows while it pairs with nobody. */
+    val shown: StateFlow<Shown>
+
+    /** Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go]. */
+    suspend fun ready(code: Code): Ready
+
+    /**
+     * Shows the host that is shown once more, as at a start of the app: its key is read again and a
+     * new link is made. It does nothing while the phone is being paired with that host.
+     */
+    suspend fun tryAgain()
+
+    /** Gives a host the [name] and the [colour] that the user chose. */
+    suspend fun describe(
+        host: HostId,
+        name: String,
+        colour: HostColour,
+    ): Saved
+}
+
+/** What [Hosts] has to show. */
+sealed interface Shown {
+    /** What is kept is still being read. */
+    data object Loading : Shown
+
+    /** The phone is paired with no host. */
+    data object Nobody : Shown
+
+    /** One host, with how its link stands: null before anything is known of that. */
+    class OnHost(
+        val host: KnownHost,
+        val link: StateFlow<Standing?>,
+    ) : Shown
+
+    /** One host, whose key cannot be read. Nothing was deleted: it may be read later, or never. */
+    class KeyUnreadable(
+        val host: KnownHost,
+    ) : Shown
+}
+
+/** A host that the phone is paired with, or was until its user revoked the phone. */
+class KnownHost(
+    val id: HostId,
+    /** What the user calls it. Empty if neither they nor the host gave it a name. */
+    val name: String,
+    val colour: HostColour,
+    val stands: Stands,
+) {
+    override fun toString(): String = "KnownHost($stands)"
+}
+
+/** Whether a host lets the phone in, as far as the phone has heard. */
+enum class Stands { Paired, NotPaired }
+
+/** A host's public key, by which the app tells it from others. It is shown nowhere. */
+class HostId(
+    bytes: ByteArray,
+) {
+    private val bytes = bytes.copyOf()
+
+    /** The 32 bytes themselves. */
+    fun bytes(): ByteArray = bytes.copyOf()
+
+    override fun equals(other: Any?): Boolean = other is HostId && bytes.contentEquals(other.bytes)
+
+    override fun hashCode(): Int = bytes.contentHashCode()
+
+    override fun toString(): String = "HostId"
+}
+
+/** What came of [Hosts.ready]. */
+sealed interface Ready {
+    class Go(
+        val attempt: Attempt,
+    ) : Ready
+
+    /** The phone could not keep a key. The code is not used yet. */
+    data object KeyNotKept : Ready
+
+    /** Something broke in Rust. The code is not used yet. */
+    class Bug(
+        val broke: Broke,
+    ) : Ready
+}
+
+/** One try to pair with one host. Exactly one of [paired] and [failed] ends it. */
+interface Attempt {
+    /** The phone to pair with, the only one there is for this host. */
+    val phone: Phone
+
+    /** The host, if the app has it already, also when it says that the phone is not paired. */
+    val known: KnownHost?
+
+    /** Notes that the number came, and what the host calls itself. */
+    suspend fun numberCame(hostName: String)
+
+    /** After Pair.Known or Paired.Yes: keeps the host as paired, shows it and keeps its link. */
+    suspend fun paired(): Saved
+
+    /** After any other ending, the user's own stop too. No host is lost by it. */
+    suspend fun failed(why: PairFailed)
+}
+
+/** Whether something is on the phone's disk now. */
+sealed interface Saved {
+    class Yes(
+        val host: KnownHost,
+    ) : Saved
+
+    /** It is not, and what was there before still is. The same may be tried again. */
+    data object Not : Saved
+}

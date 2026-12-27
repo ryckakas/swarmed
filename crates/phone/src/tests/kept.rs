@@ -1,5 +1,6 @@
 //! A link that is kept up, by a host that goes and comes back.
 
+use std::pin::pin;
 use std::time::Duration;
 
 use iroh::endpoint::Connection;
@@ -15,11 +16,16 @@ use super::{
 use crate::call::Limits;
 use crate::{
     Answer, AskError, CameOf, Code, Events, Host, Kept, Pairing, Phone, Press, ReachError, Request,
-    Side, Standing,
+    Side, Standing, Way,
 };
 
 /// So long that nothing here waits for it: what happens all the same, the app had tried.
 const NEVER: Duration = Duration::from_secs(3600);
+
+/// How each link here stands while it is up, whichever way it goes.
+fn is_up(standing: &Standing) -> bool {
+    matches!(standing, Standing::Up { welcome: said, .. } if *said == welcome(&[1]))
+}
 
 struct World {
     phone: Phone,
@@ -28,10 +34,11 @@ struct World {
     _relay: Relay,
 }
 
-/// Quick to reach again, and patient with this machine.
+/// Quick to reach again, and patient with this machine. The way of a link stays its first.
 fn quick() -> Limits {
     Limits {
         pause: Duration::from_millis(20),
+        way_holds: NEVER,
         ..Limits::default()
     }
 }
@@ -40,6 +47,7 @@ fn quick() -> Limits {
 fn patient() -> Limits {
     Limits {
         pause: NEVER,
+        way_holds: NEVER,
         ..Limits::default()
     }
 }
@@ -65,7 +73,7 @@ impl World {
     async fn up(&self) -> (Kept, Seen) {
         let kept = self.phone.keep(&self.host);
         let seen = self.takes().await;
-        stands(&kept, &up()).await;
+        stands_up(&kept).await;
         (kept, seen)
     }
 
@@ -76,20 +84,27 @@ impl World {
     }
 }
 
-fn up() -> Standing {
-    Standing::Up(welcome(&[1]))
+/// Waits until `kept` stands as `is` says, and gives how.
+async fn comes_to(kept: &Kept, is: impl Fn(&Standing) -> bool) -> Standing {
+    let comes_to = async {
+        let mut standing = kept.standing();
+        while !is(&standing) {
+            standing = kept.standing_after(&standing).await;
+        }
+        standing
+    };
+    let comes_to = timeout(PATIENCE, comes_to).await;
+    comes_to.unwrap_or_else(|_| panic!("it stands as {:?}", kept.standing()))
 }
 
 /// Waits until `kept` stands as `known`.
 async fn stands(kept: &Kept, known: &Standing) {
-    let comes_to = async {
-        let mut standing = kept.standing();
-        while standing != *known {
-            standing = kept.standing_after(&standing).await;
-        }
-    };
-    let stands = timeout(PATIENCE, comes_to).await;
-    assert!(stands.is_ok(), "{:?} and not {known:?}", kept.standing());
+    comes_to(kept, |standing| standing == known).await;
+}
+
+/// Waits until the link is up, and gives how it stands then.
+async fn stands_up(kept: &Kept) -> Standing {
+    comes_to(kept, is_up).await
 }
 
 fn file() -> Request {
@@ -119,13 +134,13 @@ async fn a_lost_link_is_made_again_and_the_app_told_how_it_stands() {
     assert_eq!(kept.standing(), Standing::Reaching(None));
     let mut seen = world.takes().await;
     for code in [CloseCode::Going, CloseCode::NotUnderstood] {
-        stands(&kept, &up()).await;
+        let up = stands_up(&kept).await;
         closes(&seen.connection, code);
-        let lost = timeout(PATIENCE, kept.standing_after(&up())).await;
+        let lost = timeout(PATIENCE, kept.standing_after(&up)).await;
         assert_eq!(lost.expect("the loss is told"), Standing::Reaching(None));
         seen = world.takes().await;
     }
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
     nothing_more_was_asked(&kept, &seen.connection).await;
 }
 
@@ -139,7 +154,7 @@ async fn a_host_that_cannot_say_now_is_tried_again() {
         stands(&kept, &Standing::Reaching(Some(ReachError::TryAgain))).await;
     }
     let _seen = world.takes().await;
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
 }
 
 #[tokio::test]
@@ -244,7 +259,7 @@ async fn a_file_is_asked_for_once_more_after_a_lost_link_and_no_more() {
     let host = async { loses(loses(second).await).await };
     let (answer, third) = both(kept.ask(&file()), host).await;
     assert_eq!(answer, Err(AskError::NoAnswer));
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
     nothing_more_was_asked(&kept, &third.connection).await;
 }
 
@@ -260,7 +275,7 @@ async fn a_call_without_a_press_is_never_sent_again() {
     };
     let (answer, again) = both(kept.ask(&call()), host).await;
     assert_eq!(answer, Err(AskError::NoAnswer));
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
     nothing_more_was_asked(&kept, &again.connection).await;
 }
 
@@ -287,7 +302,7 @@ async fn lost_press_hears<const N: usize>(says: [Vec<u8>; N]) -> Result<Answer, 
     };
     let request = call().with_press(press());
     let (answer, again) = both(kept.ask(&request), host).await;
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
     nothing_more_was_asked(&kept, &again.connection).await;
     answer
 }
@@ -412,6 +427,50 @@ async fn the_events_wait_for_a_link_and_end_with_it() {
     }
 }
 
+/// Each link here begins at the relay and goes straight to the host a moment later.
+#[tokio::test]
+async fn a_link_that_goes_another_way_is_told_as_that_and_nothing_else_happens() {
+    let world = world(Limits {
+        // Long enough for all that is asked before it.
+        way_holds: Duration::from_secs(1),
+        ..patient()
+    });
+    let world = world.await;
+    let (kept, seen) = world.up().await;
+    let begins = kept.standing();
+    let tells = async {
+        let mut asked = asked(&seen.connection).await;
+        asked.writes(&head(200, None, None)).await;
+        asked
+    };
+    let (events, mut open) = both(kept.events(), tells).await;
+    let mut events = events.expect("the events");
+    let file = file();
+    let mut asks = pin!(kept.ask(&file));
+    let asked = tokio::select! {
+        answer = &mut asks => panic!("the host said nothing yet: {answer:?}"),
+        asked = asked(&seen.connection) => asked,
+    };
+
+    let relayed = |way| Standing::Up {
+        welcome: welcome(&[1]),
+        way,
+    };
+    assert_eq!(begins, relayed(Way::Relay));
+    let after = timeout(PATIENCE, kept.standing_after(&begins)).await;
+    assert_eq!(after, Ok(relayed(Way::Direct)), "it was never down between");
+
+    asked.answers(200, "{}").await;
+    let answer = timeout(PATIENCE, asks).await.expect("an answer");
+    assert_eq!(answer.map(|answer| answer.status), Ok(200));
+    open.writes(b"{\"ping\":1}\n").await;
+    let line = timeout(PATIENCE, events.next()).await.expect("a line");
+    assert_eq!(line.as_deref(), Some(r#"{"ping":1}"#));
+    assert_eq!(seen.connection.close_reason(), None);
+    world.is_left_alone().await;
+    nothing_more_was_asked(&kept, &seen.connection).await;
+}
+
 #[tokio::test]
 async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
     let world = world(patient()).await;
@@ -421,7 +480,18 @@ async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
     world.is_left_alone().await;
     kept.try_now();
     let _seen = world.takes().await;
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
+}
+
+#[tokio::test]
+async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_once() {
+    let world = world(patient()).await;
+    let (kept, seen) = world.up().await;
+    kept.try_now();
+    let _looks = asked(&seen.connection).await;
+    closes(&seen.connection, CloseCode::Going);
+    let _again = world.takes().await;
+    stands_up(&kept).await;
 }
 
 /// The app came back to the front, and all is well.
@@ -434,7 +504,7 @@ async fn a_link_that_answers_stays_when_the_app_wants_a_try() {
     assert_eq!(looks.head.path, "/api");
     looks.answers(503, r#"{"error":"Later."}"#).await;
     nothing_more_was_asked(&kept, &seen.connection).await;
-    assert_eq!(kept.standing(), up());
+    assert!(is_up(&kept.standing()));
 }
 
 /// As a phone finds it that comes out of a pocket: the host's machine went without a word, and
@@ -452,7 +522,7 @@ async fn a_link_that_died_unnoticed_is_given_up_and_its_press_asked_after() {
     });
     let kept = phone.keep(&host);
     let seen = takes(&endpoint, welcomes()).await;
-    stands(&kept, &up()).await;
+    stands_up(&kept).await;
     direct(&seen.connection).await;
 
     let request = call().with_press(press());
@@ -460,7 +530,7 @@ async fn a_link_that_died_unnoticed_is_given_up_and_its_press_asked_after() {
         let _sent = asked(&seen.connection).await;
         machine.shutdown_background();
         let back = endpoint_on(relay.map.clone(), key).await;
-        assert_eq!(kept.standing(), up(), "the phone cannot know yet");
+        assert!(is_up(&kept.standing()), "the phone cannot know yet");
         kept.try_now();
         let again = takes(&back, welcomes()).await;
         let after = asked(&again.connection).await;
@@ -470,7 +540,7 @@ async fn a_link_that_died_unnoticed_is_given_up_and_its_press_asked_after() {
     };
     let (answer, _host) = both(kept.ask(&request), host).await;
     assert_eq!(answer, Err(AskError::NotDone));
-    assert_eq!(kept.standing(), up());
+    assert!(is_up(&kept.standing()));
 }
 
 #[tokio::test]

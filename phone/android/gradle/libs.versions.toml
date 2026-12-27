@@ -7,6 +7,7 @@ detekt = "2.0.0-alpha.7"
 ktlint = "1.8.0"
 
 activity-compose = "1.13.1"
+code-scanner = "16.1.0"
 compose-bom = "2026.12.00"
 coroutines = "1.11.0"
 # What the code that UniFFI writes calls Rust through. It has two licences to choose from, and the app
@@ -25,6 +26,7 @@ robolectric-android = "16-robolectric-13921718-2-i7"
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-test-junit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
+code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "code-scanner" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }

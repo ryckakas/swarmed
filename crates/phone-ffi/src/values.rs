@@ -188,10 +188,13 @@ pub enum Standing {
         /// Why the last try failed. None before the first has, and when a link was just lost.
         why: Option<ReachError>,
     },
-    /// The host is reached.
+    /// The host is reached. This says how the link stands, and not that one was made: that a link is
+    /// another one shows by the [`Events`](crate::Events), which end with each.
     Up {
         /// What it said of itself.
         welcome: Welcome,
+        /// Which way the link goes. The first counts at once, another once it held for a moment.
+        way: Way,
     },
     /// The phone tries no more: it is not paired any more, or the versions do not fit.
     Over {
@@ -207,6 +210,15 @@ pub enum Standing {
         /// kept up by itself, with no call to note the line.
         place: String,
     },
+}
+
+/// Which way a link to a host goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Way {
+    /// Straight to the host, over whatever network leads there.
+    Direct,
+    /// Through one of the host's relays, which cannot read what it passes on.
+    Relay,
 }
 
 /// What a host says of itself once it is reached.
@@ -380,14 +392,24 @@ impl From<swarmed_phone::Standing> for Standing {
             swarmed_phone::Standing::Reaching(why) => Self::Reaching {
                 why: why.map(ReachError::from),
             },
-            swarmed_phone::Standing::Up(welcome) => Self::Up {
+            swarmed_phone::Standing::Up { welcome, way } => Self::Up {
                 welcome: welcome.into(),
+                way: way.into(),
             },
             swarmed_phone::Standing::Over(why) => Self::Over { why: why.into() },
             swarmed_phone::Standing::Stopped => Self::Stopped,
             swarmed_phone::Standing::Broke => Self::Broke {
                 place: "kept.rs".into(),
             },
+        }
+    }
+}
+
+impl From<swarmed_phone::Way> for Way {
+    fn from(way: swarmed_phone::Way) -> Self {
+        match way {
+            swarmed_phone::Way::Direct => Self::Direct,
+            swarmed_phone::Way::Relay => Self::Relay,
         }
     }
 }

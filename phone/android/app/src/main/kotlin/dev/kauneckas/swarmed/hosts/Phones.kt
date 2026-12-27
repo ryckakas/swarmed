@@ -1,0 +1,103 @@
+package dev.kauneckas.swarmed.hosts
+
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.KeyRead
+import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.Rust
+
+/**
+ * The one phone for each host. A second with the same key would cut the first off from the relay, so
+ * one that was made is used again, and one by another key is closed first. It is for one at a time.
+ */
+internal class Phones(
+    private val rust: Rust,
+    private val safe: KeySafe,
+    private val appVersion: String,
+) {
+    private val made = mutableMapOf<HostId, PhoneFor.One>()
+
+    /** The phone whose encrypted key is [sealed]. */
+    suspend fun by(
+        id: HostId,
+        sealed: ByteArray?,
+    ): PhoneFor {
+        val there = made[id]
+        return when {
+            sealed == null -> PhoneFor.None
+            there != null && there.sealed.contentEquals(sealed) -> there
+            else -> read(id, sealed)
+        }
+    }
+
+    private suspend fun read(
+        id: HostId,
+        sealed: ByteArray,
+    ): PhoneFor {
+        val secret = safe.open(sealed, id) ?: return PhoneFor.None
+        val read = rust.key(secret)
+        secret.fill(0)
+        return when (read) {
+            is KeyRead.Key -> make(id, sealed, read.key)
+            is KeyRead.NotOne -> PhoneFor.None
+            is Broke -> PhoneFor.Bug(read)
+        }
+    }
+
+    /** A phone by a new key, once [keep] has its encrypted form on the disk. */
+    suspend fun new(
+        id: HostId,
+        keep: (ByteArray) -> Boolean,
+    ): PhoneFor =
+        when (val new = rust.newKey()) {
+            is KeyRead.Key -> {
+                val secret = new.key.bytes()
+                val sealed = safe.seal(secret, id)
+                secret.fill(0)
+                if (sealed != null && keep(sealed)) make(id, sealed, new.key) else PhoneFor.None
+            }
+
+            is KeyRead.NotOne -> {
+                PhoneFor.None
+            }
+
+            is Broke -> {
+                PhoneFor.Bug(new)
+            }
+        }
+
+    /** Gives back what the host's phone uses, until it pairs or keeps a link again. */
+    suspend fun rest(id: HostId) {
+        made[id]?.phone?.close()
+    }
+
+    /** Lets go of the host's phone, whose key is gone. */
+    suspend fun forget(id: HostId) {
+        made.remove(id)?.phone?.close()
+    }
+
+    private suspend fun make(
+        id: HostId,
+        sealed: ByteArray,
+        key: PhoneKey,
+    ): PhoneFor.One {
+        forget(id)
+        return PhoneFor.One(rust.phone(key, appVersion), sealed).also { made[id] = it }
+    }
+}
+
+/** What came of looking for a host's phone. */
+internal sealed interface PhoneFor {
+    class One(
+        val phone: Phone,
+        /** Its key, encrypted: what a host's file has. */
+        val sealed: ByteArray,
+    ) : PhoneFor
+
+    /** There is no key, it cannot be read, or a new one could not be kept. */
+    data object None : PhoneFor
+
+    class Bug(
+        val broke: Broke,
+    ) : PhoneFor
+}

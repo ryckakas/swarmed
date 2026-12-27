@@ -58,6 +58,7 @@ mod phone;
 mod request;
 #[cfg(all(test, feature = "loopback"))]
 mod tests;
+mod way;
 
 pub use answer::Answer;
 pub use asking::AskError;
@@ -71,3 +72,4 @@ pub use pairing::{Code, Pair, PairError, Pairing};
 pub use phone::{Phone, ReachError, Side, Unreached};
 pub use request::Request;
 pub use swarmed_protocol::{BadCode, CameOf, Door, Method, Press, Welcome};
+pub use way::Way;

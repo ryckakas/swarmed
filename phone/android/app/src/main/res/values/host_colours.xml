@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the user tells hosts apart by, beside their names. values-night has them in dark.
+     HostColoursTest holds how far they stand apart, also for red-green blindness, and how well they
+     stand out from the backgrounds in colors.xml. None is near the red or the amber of a warning. -->
+<resources>
+    <color name="host_blue">#347cee</color>
+    <color name="host_green">#338302</color>
+    <color name="host_violet">#5e3dab</color>
+    <color name="host_berry">#862e56</color>
+    <color name="host_grey">#778190</color>
+</resources>

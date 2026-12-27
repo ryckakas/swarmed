@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the user tells hosts apart by, in dark. -->
+<resources>
+    <color name="host_blue">#456aeb</color>
+    <color name="host_green">#6db943</color>
+    <color name="host_violet">#aca3e0</color>
+    <color name="host_berry">#a05d79</color>
+    <color name="host_grey">#dee4f2</color>
+</resources>

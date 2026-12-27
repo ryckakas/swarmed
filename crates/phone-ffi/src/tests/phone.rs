@@ -134,7 +134,7 @@ async fn the_host_is_asked_and_answers_and_tells_its_events() {
     let up = stands(&standings, |standing| {
         matches!(standing, Standing::Up { .. })
     });
-    let Standing::Up { welcome } = up.await else {
+    let Standing::Up { welcome, way: _ } = up.await else {
         panic!("it is up");
     };
     assert_eq!((welcome.version.as_str(), welcome.ui), ("0.4.40", None));

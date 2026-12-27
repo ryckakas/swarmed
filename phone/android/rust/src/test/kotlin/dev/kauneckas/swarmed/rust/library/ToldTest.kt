@@ -11,6 +11,7 @@ import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
 import dev.kauneckas.swarmed.rust.generated.AskException
 import dev.kauneckas.swarmed.rust.generated.BadCode
@@ -28,6 +29,7 @@ import dev.kauneckas.swarmed.rust.generated.CameOf as RustCameOf
 import dev.kauneckas.swarmed.rust.generated.Side as RustSide
 import dev.kauneckas.swarmed.rust.generated.Standing as RustStanding
 import dev.kauneckas.swarmed.rust.generated.Unreached as RustUnreached
+import dev.kauneckas.swarmed.rust.generated.Way as RustWay
 import dev.kauneckas.swarmed.rust.generated.Welcome as RustWelcome
 
 /**
@@ -78,7 +80,8 @@ class ToldTest {
     fun `how a link stands`() =
         everyCaseOf(
             RustStanding.Reaching(null) to Standing.Reaching(null),
-            RustStanding.Up(RustWelcome("0.4.0", "ab")) to Standing.Up(Welcome("0.4.0", "ab")),
+            RustStanding.Up(RustWelcome("0.4.0", "ab"), RustWay.RELAY) to
+                Standing.Up(Welcome("0.4.0", "ab"), Way.Relay),
             RustStanding.Over(ReachError.NotPaired) to Standing.Over(ReachFailed.NotPaired),
             RustStanding.Stopped to Standing.Stopped,
             RustStanding.Broke(PLACE) to Broke(PLACE),
@@ -98,7 +101,7 @@ class ToldTest {
     }
 
     @Test
-    fun `which side is older, and how far the phone came`() {
+    fun `which side is older, how far the phone came, and which way a link goes`() {
         val sides = mapOf(RustSide.APP to Side.App, RustSide.HOST to Side.Host)
         assertEquals(sides, RustSide.entries.associateWith { it.told() })
         val unreached =

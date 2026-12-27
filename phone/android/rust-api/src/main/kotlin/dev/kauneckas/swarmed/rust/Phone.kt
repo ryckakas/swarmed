@@ -83,9 +83,20 @@ sealed interface Standing {
         val why: ReachFailed?,
     ) : Standing
 
-    /** The host is reached. */
+    /**
+     * The host is reached.
+     *
+     * **This says how the link stands, and not that one was made.** A link that was lost and quickly
+     * made again, to a host that says the same of itself, may stand as it did all along, and then
+     * nobody is told. That a link is another one shows by [Kept.events], which end with each.
+     */
     data class Up(
         val welcome: Welcome,
+        /**
+         * Which way the link goes. The first counts at once, another once it held for a moment. A
+         * change of it alone touches nothing else: what is being asked goes on, and so do the events.
+         */
+        val way: Way,
     ) : Standing
 
     /** The phone tries no more: it is not paired any more, or the versions do not fit. */
@@ -95,6 +106,15 @@ sealed interface Standing {
 
     /** The app itself has ended it. */
     data object Stopped : Standing
+}
+
+/** Which way a link to a host goes. */
+enum class Way {
+    /** Straight to the host, over whatever network leads there. */
+    Direct,
+
+    /** Through one of the host's relays, which cannot read what it passes on. */
+    Relay,
 }
 
 /** What a host says of itself once it is reached. */
