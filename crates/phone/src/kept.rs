@@ -3,6 +3,9 @@
 //! - **It reaches again by itself,** after a second, then after twice as long each time, up to half
 //!   a minute. A link that lasted longer than the pause before it starts that over. Only the host's
 //!   "not paired" and versions that do not fit end it, or the app itself.
+//! - **A host that says it is going is tried again at once,** and the pauses start over: another
+//!   Swarmed on its data may take over. That one can answer only once the first has gone, which may
+//!   take some seconds, so a try that fails then waits as after any other.
 //! - **A link can look open long after it died:** about 30 seconds, and longer when the system had
 //!   put the app to sleep, since its clock stood still then. So an app that comes back to the front,
 //!   or whose network changed, says so ([`Kept::try_now`]). A link that then does not answer at once
@@ -16,6 +19,10 @@
 //!   Only where even that cannot be found out in a minute do they hear that nobody knows.
 //! - **It says which way the link goes,** directly or through a relay (`way.rs`). A change of that
 //!   alone is told, and touches nothing else: what is being asked goes on.
+//! - **It hears the host's words** (`words.rs`), as part of staying with a link: so what ends the one
+//!   ends the other, and a mistake in it is told as any other in here. Relays the host names are
+//!   used from the next try on, whether or not the app has kept them by then. The link that is up
+//!   stays as it is, on the relay it began at, and so does what is being asked over it.
 
 use std::convert::Infallible;
 use std::fmt;
@@ -25,7 +32,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use swarmed_protocol::{CameOf, Press, Welcome};
+use swarmed_protocol::{CameOf, HostWord, Press, Welcome};
 use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
@@ -39,6 +46,7 @@ use crate::link::{Ended, Link};
 use crate::phone::{Phone, ReachError};
 use crate::request::Request;
 use crate::way::{self, Way};
+use crate::words::Words;
 
 /// The status with which a host says that it cannot tell now who is asking.
 const CANNOT_TELL: u16 = 503;
@@ -90,11 +98,12 @@ enum State {
 /// What goes on beside the app.
 struct Keeping {
     caller: Arc<Caller>,
-    host: Host,
+    /// Where the next try looks for the host: as the app knew it, until the host says otherwise.
+    host: watch::Sender<Host>,
     /// What the app asked for as this began: once it asks for anything else, this ends.
     turn: u64,
     state: watch::Sender<State>,
-    /// That the app wants a try now.
+    /// That a try is wanted now: the app says so, or the last link gave a reason to.
     wanted: Notify,
 }
 
@@ -126,7 +135,7 @@ impl Phone {
     pub fn keep(&self, host: &Host) -> Kept {
         let keeping = Arc::new(Keeping {
             caller: Arc::clone(&self.caller),
-            host: host.clone(),
+            host: watch::Sender::new(host.clone()),
             turn: self.caller.next_turn(),
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
@@ -152,6 +161,27 @@ impl Kept {
         let mut state = self.keeping.state.subscribe();
         let other = state.wait_for(|state| state.standing() != *known).await;
         other.map_or(Standing::Stopped, |state| state.standing())
+    }
+
+    /// Waits until the host is found elsewhere than `known` says, and gives where: it is the same
+    /// host, with the relays it named over a link of this one. None once this link is over and there
+    /// is nothing else to give, since nothing comes after that.
+    ///
+    /// The app keeps what it gets in place of what it had. It begins with the host it gave to
+    /// [`Phone::keep`], and goes on with what it was given last. An app that asks late misses
+    /// nothing: it gets at once what the host said last.
+    pub async fn host_after(&self, known: &Host) -> Option<Host> {
+        let mut host = self.keeping.host.subscribe();
+        let mut state = self.keeping.state.subscribe();
+        let other = tokio::select! {
+            other = host.wait_for(|host| host != known) => other.ok().map(|host| host.clone()),
+            _over = state.wait_for(State::is_over) => None,
+        };
+        // The host's last word may have come in the same moment as the end.
+        other.or_else(|| {
+            let last = host.borrow();
+            (*last != *known).then(|| last.clone())
+        })
     }
 
     /// Has the phone look at its link now, for when the app comes back to the front or the network
@@ -310,11 +340,16 @@ impl State {
         if let Self::Up(link, _) = self {
             link.end();
         }
-        let ends = matches!(self, Self::Reaching(_) | Self::Up(..));
+        let ends = !self.is_over();
         if ends {
             *self = end;
         }
         ends
+    }
+
+    /// Whether nothing comes after this.
+    const fn is_over(&self) -> bool {
+        matches!(self, Self::Over(_) | Self::Stopped | Self::Broke)
     }
 
     /// The link to ask over, or what a request hears for which there is none.
@@ -419,20 +454,56 @@ impl Keeping {
         if self.caller.turn() != self.turn {
             return None;
         }
-        Some(self.caller.reach(&mut earlier, &self.host).await)
+        let host = self.host.borrow().clone();
+        Some(self.caller.reach(&mut earlier, &host).await)
     }
 
     /// Stays with `link` until it has ended, and gives how it stands then.
-    async fn stays(&self, link: Link) -> State {
+    async fn stays(&self, mut link: Link) -> State {
+        let words = link.words();
         let link = Arc::new(link);
         tokio::select! {
             () = self.looks_when_wanted(&link) => {}
             never = self.follows(&link) => match never {},
+            never = self.hears(words) => match never {},
         }
         match link.ended().await {
             Ended::NotPaired => State::Over(ReachError::NotPaired),
-            _ => State::Reaching(None),
+            Ended::Going => {
+                self.wanted.notify_one();
+                State::Reaching(None)
+            }
+            Ended::ByHost | Ended::ByPhone | Ended::Lost => State::Reaching(None),
         }
+    }
+
+    /// Hears what the host says over its link.
+    ///
+    /// It never ends by itself, since a host that says no more is still there to be asked.
+    async fn hears(&self, words: Option<Words>) -> Infallible {
+        if let Some(words) = words {
+            self.hears_out(words).await;
+        }
+        pending().await
+    }
+
+    /// Hears `words` to their end, and then lets go of them, which tells the host that nobody
+    /// listens.
+    async fn hears_out(&self, mut words: Words) {
+        while let Some(word) = words.next().await {
+            self.heard(&word);
+        }
+    }
+
+    fn heard(&self, word: &HostWord) {
+        match word {
+            // For the next try: the link that is up needs no other relay.
+            HostWord::Relays { relays } => self.host.send_if_modified(|host| {
+                let told = host.told(relays);
+                told.map(|told| *host = told).is_some()
+            }),
+            HostWord::Unknown => false,
+        };
     }
 
     /// Says that `link` is up, and which way it goes, each time that this changed and held.
@@ -511,7 +582,7 @@ mod tests {
         let (key, limits) = (PhoneKey::generate(), Arc::new(limits));
         let caller = Caller::new(key, "a test".into(), LooksUp::Iroh, limits);
         Keeping {
-            host: host(),
+            host: watch::Sender::new(host()),
             caller: Arc::new(caller),
             turn: 0,
             state: watch::Sender::new(State::Reaching(None)),

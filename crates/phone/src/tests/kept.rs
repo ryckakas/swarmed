@@ -27,15 +27,15 @@ fn is_up(standing: &Standing) -> bool {
     matches!(standing, Standing::Up { welcome: said, .. } if *said == welcome(&[1]))
 }
 
-struct World {
-    phone: Phone,
-    endpoint: Endpoint,
-    host: Host,
-    _relay: Relay,
+pub(super) struct World {
+    pub(super) phone: Phone,
+    pub(super) endpoint: Endpoint,
+    pub(super) host: Host,
+    pub(super) relay: Relay,
 }
 
 /// Quick to reach again, and patient with this machine. The way of a link stays its first.
-fn quick() -> Limits {
+pub(super) fn quick() -> Limits {
     Limits {
         pause: Duration::from_millis(20),
         way_holds: NEVER,
@@ -44,7 +44,7 @@ fn quick() -> Limits {
 }
 
 /// Reaches again only when the app wants it.
-fn patient() -> Limits {
+pub(super) fn patient() -> Limits {
     Limits {
         pause: NEVER,
         way_holds: NEVER,
@@ -52,25 +52,25 @@ fn patient() -> Limits {
     }
 }
 
-async fn world(limits: Limits) -> World {
+pub(super) async fn world(limits: Limits) -> World {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
     World {
         phone: phone().with_limits(limits),
         endpoint,
         host,
-        _relay: relay,
+        relay,
     }
 }
 
 impl World {
     /// Takes the phone's next connection, and welcomes it.
-    async fn takes(&self) -> Seen {
+    pub(super) async fn takes(&self) -> Seen {
         takes(&self.endpoint, welcomes()).await
     }
 
     /// A link that is kept, and is up.
-    async fn up(&self) -> (Kept, Seen) {
+    pub(super) async fn up(&self) -> (Kept, Seen) {
         let kept = self.phone.keep(&self.host);
         let seen = self.takes().await;
         stands_up(&kept).await;
@@ -78,7 +78,7 @@ impl World {
     }
 
     /// The phone makes no call, for much longer than it would wait before one.
-    async fn is_left_alone(&self) {
+    pub(super) async fn is_left_alone(&self) {
         let called = timeout(Duration::from_millis(400), connection(&self.endpoint)).await;
         assert!(called.is_err(), "the phone still calls");
     }
@@ -98,16 +98,16 @@ async fn comes_to(kept: &Kept, is: impl Fn(&Standing) -> bool) -> Standing {
 }
 
 /// Waits until `kept` stands as `known`.
-async fn stands(kept: &Kept, known: &Standing) {
+pub(super) async fn stands(kept: &Kept, known: &Standing) {
     comes_to(kept, |standing| standing == known).await;
 }
 
 /// Waits until the link is up, and gives how it stands then.
-async fn stands_up(kept: &Kept) -> Standing {
+pub(super) async fn stands_up(kept: &Kept) -> Standing {
     comes_to(kept, is_up).await
 }
 
-fn file() -> Request {
+pub(super) fn file() -> Request {
     Request::file("/index.html")
 }
 
@@ -116,7 +116,7 @@ fn call() -> Request {
 }
 
 /// The next thing the host is asked is what this asks, so nothing else was.
-async fn nothing_more_was_asked(kept: &Kept, host: &Connection) {
+pub(super) async fn nothing_more_was_asked(kept: &Kept, host: &Connection) {
     let answers = async {
         let asked = asked(host).await;
         assert_eq!(asked.head.path, "/api");
@@ -475,7 +475,7 @@ async fn a_link_that_goes_another_way_is_told_as_that_and_nothing_else_happens()
 async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
     let world = world(patient()).await;
     let (kept, seen) = world.up().await;
-    closes(&seen.connection, CloseCode::Going);
+    closes(&seen.connection, CloseCode::NotUnderstood);
     stands(&kept, &Standing::Reaching(None)).await;
     world.is_left_alone().await;
     kept.try_now();
@@ -489,9 +489,24 @@ async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_onc
     let (kept, seen) = world.up().await;
     kept.try_now();
     let _looks = asked(&seen.connection).await;
-    closes(&seen.connection, CloseCode::Going);
+    closes(&seen.connection, CloseCode::NotUnderstood);
     let _again = world.takes().await;
     stands_up(&kept).await;
+}
+
+/// The one that takes over answers only once the first has gone, so a second try waits.
+#[tokio::test]
+async fn a_host_that_is_going_is_tried_again_at_once_and_then_after_a_pause() {
+    let world = world(patient()).await;
+    let (kept, seen) = world.up().await;
+    closes(&seen.connection, CloseCode::Going);
+    let again = world.takes().await;
+    stands_up(&kept).await;
+
+    closes(&again.connection, CloseCode::Going);
+    takes(&world.endpoint, Does::Closes(CloseCode::TryAgain.number())).await;
+    stands(&kept, &Standing::Reaching(Some(ReachError::TryAgain))).await;
+    world.is_left_alone().await;
 }
 
 /// The app came back to the front, and all is well.
@@ -595,6 +610,7 @@ fn whatever_the_app_waits_for_may_go_from_thread_to_thread() {
     goes(async |app: Whole| app.kept.events().await);
     goes(async |app: Whole| app.kept.came_of(&app.press).await);
     goes(async |app: Whole| app.kept.standing_after(&app.standing).await);
+    goes(async |app: Whole| app.kept.host_after(app.code.host()).await);
     goes(async |mut app: Whole| app.events.next().await);
 }
 
