@@ -203,8 +203,9 @@ export class AnswerLost extends LinkError {
 }
 
 /**
- * What changes something was done, and what the Mac answered is no longer known. No `LinkError`: it
- * says how the thing stands, however the link does, and whoever needs the answer has to say so.
+ * What changes something was got by the Mac, which no longer knows what it answered: it may have
+ * done it, or refused it. No `LinkError`, as the Mac did say this. Whoever made the call has what is
+ * there looked at, and takes it neither for done nor for undone.
  */
 export class AnswerGone extends Error {
     constructor() {

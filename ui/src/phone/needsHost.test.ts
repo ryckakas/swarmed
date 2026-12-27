@@ -2,7 +2,7 @@ import { createElement, type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { LINK_UP, type LinkStanding, type RemoteLink } from "../api/client";
+import { AnswerGone, LINK_UP, type LinkStanding, type RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { AgentEvent, Session } from "../api/types";
 import { MessageQueue } from "../components/MessageQueue";
@@ -490,8 +490,8 @@ describe("the phone screens while the Mac cannot be reached", () => {
         initial.events = { [SESSION]: [] };
         initial.drafts = { [SESSION]: { text: "Go on", files: [], images: [] } };
         const lost = useLostMessages.getInitialState();
-        const known = (as: Known) => {
-            Object.assign(lost, { [SESSION]: [{ known: as }] });
+        const known = (as: Known, got = false) => {
+            Object.assign(lost, { [SESSION]: [{ known: as, got }] });
             return drawn(conversation(), LINK_UP);
         };
         try {
@@ -505,6 +505,12 @@ describe("the phone screens while the Mac cannot be reached", () => {
             expect(known("unsure")).toContain(LOST_SAID);
             expect(pressable(known("unsure"))).toContain("Queue this message");
             expect(known("missing")).not.toContain(LOST_SAID);
+            // Said to be got, it is not said that the Mac did not say so.
+            for (const as of ["asked", "unsure"] as const) {
+                expect(known(as, true)).toContain(String(new AnswerGone()));
+                expect(known(as, true)).not.toContain(LOST_SAID);
+            }
+            expect(known("missing", true)).not.toContain(String(new AnswerGone()));
             expect(known("there")).toContain("The Mac got the message that came back here.");
         } finally {
             Object.assign(lost, { [SESSION]: undefined });

@@ -74,7 +74,7 @@ export type Came =
     | { press: "done"; status: number; answer: unknown }
     /** It was not run, and will not be. */
     | { press: "not_done" }
-    /** It was run, and what it answered is no longer kept. */
+    /** The Mac got it and is through with it, and no longer knows whether it did or refused it. */
     | { press: "answer_gone" }
     /** The Mac cannot say, now or later. */
     | { press: "unknown" };
@@ -217,16 +217,12 @@ function field(of: unknown, name: string): unknown {
 }
 
 /**
- * The presses whose answer nobody uses, so that one no longer kept is not missed. Every other
- * rejects with `AnswerGone`, for whoever made the call to say what is to be done without it.
+ * The presses of which it need not be said that the Mac got them and no longer knows what came of
+ * them: whether they were done or refused, the screens show it by themselves as they are read
+ * again. Every other rejects with `AnswerGone`, for whoever made the call to find out what is there.
+ * So does each that takes a message along, which would be lost with a refusal nobody hears of.
  */
 export const ANSWER_UNUSED: ReadonlySet<string> = new Set([
-    "session_send",
-    "session_enqueue",
-    "session_send_queued",
-    "session_send_now",
-    "session_message_now",
-    "session_tell_now",
     "session_allow",
     "session_deny",
     "session_answer",

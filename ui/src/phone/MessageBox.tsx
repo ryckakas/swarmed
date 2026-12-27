@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { AnswerGone } from "../api/client";
 import { NOT_DONE_SAID } from "../api/presses";
 import type { Session } from "../api/types";
 import { AppContextChips } from "../components/AppContexts";
@@ -10,7 +11,7 @@ import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
 import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
 import { withImages } from "../images";
-import { type Known, knownOf, useLostMessages } from "../lostMessages";
+import { isGot, type Known, knownOf, useLostMessages } from "../lostMessages";
 import { useStore } from "../store";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
@@ -26,6 +27,10 @@ const LOST_NOTES: Partial<Record<Known, string>> = {
     unsure: LOST_SAID,
     not_done: NOT_DONE_SAID,
 };
+
+/** The same of one the Mac got, without knowing any more what came of it. */
+const GOT_SAID = String(new AnswerGone());
+const GOT_NOTES: typeof LOST_NOTES = { ...LOST_NOTES, asked: GOT_SAID, unsure: GOT_SAID };
 
 interface Props {
     session: Session;
@@ -57,6 +62,7 @@ export function MessageBox({ session, asked }: Props) {
     useEffect(() => photoMaker.refit(place), [place, images]);
     const queued = useStore((state) => (state.queues[session.id]?.length ?? 0) > 0);
     const lost = useLostMessages((all) => knownOf(all[session.id]));
+    const notes = useLostMessages((all) => (isGot(all[session.id]) ? GOT_NOTES : LOST_NOTES));
     const looking = lost === "sought" || lost === "asked";
     const whyOff =
         asked || looking ? null : (
@@ -81,9 +87,9 @@ export function MessageBox({ session, asked }: Props) {
             <div className="composer phone-composer">
                 <div className="composer-box phone-box">
                     {!queued && whyOff}
-                    {lost !== null && LOST_NOTES[lost] !== undefined && (
+                    {lost !== null && notes[lost] !== undefined && (
                         <p className="phone-box-note" role="alert">
-                            {LOST_NOTES[lost]}
+                            {notes[lost]}
                         </p>
                     )}
                     {lost === "there" && (

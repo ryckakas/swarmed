@@ -1,6 +1,6 @@
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import { AnswerLost, NotSent } from "../api/client";
+import { AnswerGone, AnswerLost, NotSent } from "../api/client";
 import type { SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn } from "../elements";
@@ -117,18 +117,30 @@ interface Unsent {
 /** Said of a message whose pictures the Mac may have: without a word on them it never goes. */
 const PICTURES_LOST = "Not sent: the Mac did not say whether it got the pictures.";
 
+/** What `error` says came of a message that was handed over. */
+function cameOf(error: unknown): "not_done" | "refused" | "unknown" | "got" {
+    if (error instanceof AnswerGone) {
+        return "got";
+    }
+    if (error instanceof AnswerLost) {
+        return "unknown";
+    }
+    return error instanceof NotSent ? "not_done" : "refused";
+}
+
 /** Puts a message that failed with `error` back into its box (`useMessageBox`), and says so. */
 function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
     const { draft, contexts, sending } = unsent;
-    const lost = error instanceof AnswerLost;
-    if (touch && sending && lost) {
-        messageLost(api, id, { sending, back: draft, contexts });
+    const came = cameOf(error);
+    if (touch && sending && (came === "unknown" || came === "got")) {
+        messageLost(api, id, { sending, back: draft, contexts }, came === "got");
         return;
     }
     const { report, putDraftBack, putAppContextsBack } = useStore.getState();
-    report(lost && sending === undefined ? new NotSent(PICTURES_LOST) : error);
-    // Into this session's box, even if another session is on screen by now.
-    (touch ? bringBack : putDraftBack)(id, draft);
+    report(came === "unknown" && sending === undefined ? new NotSent(PICTURES_LOST) : error);
+    // Into this session's box, even if another session is on screen by now. In a browser elsewhere
+    // it can take a minute to come back, and is not lost for what was typed in that time.
+    (touch || api.remote ? bringBack : putDraftBack)(id, draft);
     putAppContextsBack(id, contexts);
 }
 
@@ -137,8 +149,7 @@ function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
  * still not known. The box says which, but for a refusal, whose words are the Mac's own.
  */
 function staysBack(id: number, back: Draft, error: unknown) {
-    const came =
-        error instanceof AnswerLost ? "unknown" : error instanceof NotSent ? "not_done" : "refused";
+    const came = cameOf(error);
     const stands = messageFoundOut(api, id, back, came);
     const { report, selectedSessionId } = useStore.getState();
     // Where that box is not in sight, that the message did not go is said where the user is.

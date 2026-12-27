@@ -38,6 +38,7 @@ import {
     NOTHING_ATTACHED,
 } from "./sending";
 import { standing } from "./setup";
+import { compactText } from "./statusline";
 import { useStore } from "./store";
 import { messageNumber } from "./transcript";
 import { findSession, findSessionHome } from "./tree";
@@ -524,6 +525,22 @@ export function pressAction(sessionId: number, action: Action): void {
     } else {
         runInTerminal(sessionId, action.command);
     }
+}
+
+/**
+ * Compacts the conversation of session `id` now, as typing the command for it does. What to `keep`
+ * was typed, and leaves its field with that: it is back there where this did not get through, or
+ * may not have, unless other words are by then.
+ */
+export function pressCompact(id: number, keep: string): void {
+    useStore.getState().editCompactKeep(id, "");
+    sendOrQueue(id, compactText(keep)).catch((error: unknown) => {
+        const { report, compactKeeps, editCompactKeep, projects } = useStore.getState();
+        report(error);
+        if (compactKeeps[id] === undefined && findSession(projects, id)) {
+            editCompactKeep(id, keep);
+        }
+    });
 }
 
 /** Asks for a folder and registers the repository it is in. */

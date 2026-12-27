@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useState } from "react";
-import { sendOrQueue } from "../actions";
+import { pressCompact } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, Session, SlashCommand, UsageSide } from "../api/types";
 import { agentName } from "../providerIcons";
@@ -8,7 +8,6 @@ import {
     type ContextUsage,
     compacting,
     compactsSaid,
-    compactText,
     contextBreakdown,
     contextPercent,
     contextTone,
@@ -146,7 +145,7 @@ function windowValue(tokens: number | null): string {
 /**
  * Compacts the conversation now, keeping what the line under it says, where the agent's
  * commands have `compact`: sent as the message `/compact`, as typing it does, so it waits for
- * the turn under way to end (`sendOrQueue`), which a note under it then says. Its room is held
+ * the turn under way to end (`pressCompact`), which a note under it then says. Its room is held
  * whatever shows: one row's while the commands are read, the row itself, or a line saying the
  * agent has no way to compact; and the note's whether or not it shows. Over the status line,
  * the card stands on its bottom edge, and any change of height would move all above it.
@@ -182,8 +181,7 @@ function CompactRow(props: { session: Session; events: AgentEvent[]; onDone(): v
     const editKeep = useStore((state) => state.editCompactKeep);
     const running = compacting(events, session.status);
     const compact = () => {
-        sendOrQueue(session.id, compactText(keep)).catch(useStore.getState().report);
-        editKeep(session.id, "");
+        pressCompact(session.id, keep);
         onDone();
     };
     return (

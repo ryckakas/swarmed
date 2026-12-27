@@ -2,7 +2,7 @@ import { createElement, type EffectCallback, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { AnswerLost, LINK_UP, NotSent } from "../api/client";
+import { AnswerGone, AnswerLost, LINK_UP, NotSent } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import { commandOf } from "../api/mockPairing";
 import type { Project } from "../api/types";
@@ -464,6 +464,12 @@ describe("comments sent from a paired window", () => {
             "sent, its answer lost",
             new AnswerLost(),
             "The Mac did not say whether it got this.",
+            { maybeSent: true },
+        ],
+        [
+            "got, and may have been refused",
+            new AnswerGone(),
+            "The Mac got this, but no longer knows what came of it.",
             { maybeSent: true },
         ],
     ])("come back when the message was %s, which is said", async (_, error, said, marked) => {

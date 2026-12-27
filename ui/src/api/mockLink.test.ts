@@ -66,7 +66,8 @@ describe("the sample's link to its Mac", () => {
 
     it.each([
         ["lose answer", 1, { answer: null }],
-        ["lose answer gone", 1, { answer: undefined }],
+        ["lose answer gone", 1, { error: expect.any(AnswerGone) }],
+        ["lose refusal gone", 0, { error: expect.any(AnswerGone) }],
         ["lose press", 0, { error: expect.any(NotSent) }],
     ])(
         "says after %s what came of the next thing pressed, once the link is back",

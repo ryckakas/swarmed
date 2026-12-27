@@ -21,7 +21,8 @@ import { type Came, isPress, settledBy } from "./presses";
 // - `lose answer`: with the next thing pressed, which reaches the Mac; only its answer is lost. Once
 //   the link is back the Mac says what it was.
 // - `lose press`: the same, but what was pressed never reaches the Mac, which says so.
-// - `lose answer gone`: as `lose answer`, but the Mac no longer has the answer.
+// - `lose answer gone`: as `lose answer`, but the Mac says only that it got it, and no longer what
+//   came of it. The same after `lose refusal gone`, where it had refused it.
 // - `lose answer unsaid`, `lose press unsaid`: as the first two, with an older Mac, which cannot say
 //   what came of it.
 
@@ -34,31 +35,36 @@ const TRY = 1500;
 
 /** What becomes of the next thing pressed, and what the Mac can say of it afterwards. */
 interface Loses {
-    /** Whether it reaches the Mac: then it is done, and only its answer is lost. */
-    reaches: boolean;
+    /** Whether the Mac does it, and only its answer is lost: else it never gets there, or is refused. */
+    done: boolean;
     says: "came" | "gone" | "nothing";
 }
 
 const ANSWER = "The answer to the next thing you press is lost, and the link with it.";
+const FORGOTTEN = "The Mac got it, and no longer knows what came of it.";
 const PRESS = "The next thing you press never reaches the Mac, and the link is lost with it.";
 const OLDER = "This Mac is an older one, which cannot say what came of it.";
 
 /** The words that lose the link, each with what the agent says it does. */
 export const LOSE: Record<string, { said: string; next: Loses | null }> = {
     "drop link": { said: "The link to the Mac is lost in a moment.", next: null },
-    "lose answer": { said: ANSWER, next: { reaches: true, says: "came" } },
-    "lose press": { said: PRESS, next: { reaches: false, says: "came" } },
+    "lose answer": { said: ANSWER, next: { done: true, says: "came" } },
+    "lose press": { said: PRESS, next: { done: false, says: "came" } },
     "lose answer gone": {
-        said: `${ANSWER} The Mac does not have it any more.`,
-        next: { reaches: true, says: "gone" },
+        said: `${ANSWER} ${FORGOTTEN}`,
+        next: { done: true, says: "gone" },
+    },
+    "lose refusal gone": {
+        said: `The Mac refuses the next thing you press, and the link is lost with that. ${FORGOTTEN}`,
+        next: { done: false, says: "gone" },
     },
     "lose answer unsaid": {
         said: `${ANSWER} ${OLDER}`,
-        next: { reaches: true, says: "nothing" },
+        next: { done: true, says: "nothing" },
     },
     "lose press unsaid": {
         said: `${PRESS} ${OLDER}`,
-        next: { reaches: false, says: "nothing" },
+        next: { done: false, says: "nothing" },
     },
 };
 
@@ -116,7 +122,7 @@ export class MockLink {
         this.next = null;
         // Lost before the Mac does it: what it then says of it is not heard.
         this.drop();
-        const came = lost.reaches ? await cameOf(answer) : NOT_DONE;
+        const came = lost.done ? await cameOf(answer) : NOT_DONE;
         if (lost.says === "nothing") {
             throw new AnswerLost();
         }

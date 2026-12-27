@@ -14,11 +14,12 @@ import { linkUp } from "./tries";
 // typed may be lost, so each comes back into the message box, which says so.
 //
 // First the Mac is asked what came of the message (`api/presses.ts`), and Send is off meanwhile. It
-// leaves the box where the Mac got it. Where not, that is said, and it is there to be sent again.
-// Only where the Mac could not say, as an older one cannot, are the conversation and the queue read
-// again: looked at before, they would say that it is missing while it is on its way still. If either
-// has the message, it leaves the box; if neither does, it was not sent. Where that cannot be told it
-// stays, and so does what is said of it.
+// leaves the box where the Mac took it. Where it did not get it, that is said, and it is there to be
+// sent again. Only where the Mac cannot say, as an older one, or got it and no longer knows whether
+// it took or refused it, are the conversation and the queue read again: looked at before, they would
+// say that it is missing while it is on its way still. If either has the message, it leaves the box;
+// if neither does, it was not sent. Where that cannot be told it stays, and so does what is said of
+// it.
 
 /** A message as it was handed over, and how often its like was there just before. */
 export interface Sending {
@@ -47,6 +48,8 @@ interface Lost {
     /** Whether the queue was read since. */
     queueRead: boolean;
     known: Known;
+    /** Whether the Mac said that it got it, and no more than that. */
+    got: boolean;
 }
 
 /** The messages of each session that came back so, for as long as its box holds anything. */
@@ -56,6 +59,12 @@ export const useLostMessages = create<Record<number, Lost[]>>(() => ({}));
 export function knownOf(lost: readonly Pick<Lost, "known">[] | undefined): Known | null {
     const order: Known[] = ["sought", "asked", "unsure", "there", "not_done", "missing"];
     return order.find((known) => lost?.some((one) => one.known === known)) ?? null;
+}
+
+/** Whether the Mac said that it got the message `knownOf` speaks of, and no more than that. */
+export function isGot(lost: readonly Pick<Lost, "known" | "got">[] | undefined): boolean {
+    const known = knownOf(lost);
+    return lost?.find((one) => one.known === known)?.got ?? false;
 }
 
 /** What is to be kept of a message about to be handed over to session `id`. */
@@ -69,35 +78,39 @@ export function sendingOf(id: number, text: string, files: string[], shown: bool
 /** A message that comes back: how it was handed over, and what of it the box gets. */
 export type CameBack = Pick<Lost, "sending" | "back" | "contexts">;
 
-/** Brings a message whose answer was lost back into session `id`'s box, and looks it up. */
-export function messageLost(api: Api, id: number, message: CameBack) {
-    cameBack(id, message, "asked");
+/**
+ * Brings a message whose answer was lost back into session `id`'s box, and looks it up. The same
+ * for one the Mac `got` without knowing any more what came of it: it may have refused it.
+ */
+export function messageLost(api: Api, id: number, message: CameBack, got = false) {
+    cameBack(id, message, { known: "asked", got });
     readAgain(api, id, message.back);
 }
 
 /** Brings one back whose answer was lost while the Mac is asked what came of it. */
 export function messageSought(id: number, message: CameBack) {
-    cameBack(id, message, "sought");
+    cameBack(id, message, { known: "sought", got: false });
 }
 
-function cameBack(id: number, message: CameBack, known: Known) {
+function cameBack(id: number, message: CameBack, stands: Pick<Lost, "known" | "got">) {
     bringBack(id, message.back);
     useStore.getState().putAppContextsBack(id, message.contexts);
-    const lost: Lost = { ...message, queueRead: false, known };
+    const lost: Lost = { ...message, ...stands, queueRead: false };
     useLostMessages.setState((all) => ({ [id]: [...(all[id] ?? []), lost] }));
     watched();
 }
 
 /**
  * What came of the message that came `back` to session `id` by `messageSought`: the Mac has it
- * (`there`), or did not get it (`not_done`), or refused it (`refused`), or could not say, which has
- * it looked up. Whether it still stood in the box: one taken out by hand is nobody's concern.
+ * (`there`), or did not get it (`not_done`), or refused it (`refused`). Or it is to be looked up, as
+ * the Mac could not say (`unknown`), or not whether it took or refused what it `got`. Whether it
+ * still stood in the box: one taken out by hand is nobody's concern.
  */
 export function messageFoundOut(
     api: Api,
     id: number,
     back: Draft,
-    came: "there" | "not_done" | "refused" | "unknown",
+    came: "there" | "not_done" | "refused" | "unknown" | "got",
 ): boolean {
     const lost = useLostMessages.getState()[id]?.find((one) => one.back === back);
     if (lost === undefined) {
@@ -105,11 +118,11 @@ export function messageFoundOut(
     }
     if (came === "refused") {
         forgotten(id, lost);
-    } else if (came === "unknown") {
-        known(id, lost, "asked");
+    } else if (came === "unknown" || came === "got") {
+        noted(id, lost, { known: "asked", got: came === "got" });
         readAgain(api, id, back);
     } else {
-        const now = known(id, lost, came);
+        const now = noted(id, lost, { known: came });
         if (came === "there") {
             takenOut(id, now);
         }
@@ -118,8 +131,8 @@ export function messageFoundOut(
 }
 
 /** Notes what is known of `lost`, and nothing else of it. */
-function known(id: number, lost: Lost, known: Known): Lost {
-    const now = { ...lost, known };
+function noted(id: number, lost: Lost, stands: Partial<Pick<Lost, "known" | "got">>): Lost {
+    const now = { ...lost, ...stands };
     changed(id, (one) => (one === lost ? now : one));
     return now;
 }

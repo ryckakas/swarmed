@@ -2,11 +2,11 @@ import { createElement, createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { AnswerLost, NotSent, type RemoteLink } from "../api/client";
+import { AnswerGone, AnswerLost, NotSent, type RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
-import type { Session, SessionStatus, SlashCommand } from "../api/types";
+import type { AgentEvent, QueuedMessage, Session, SessionStatus, SlashCommand } from "../api/types";
 import type { PastedImage } from "../images";
-import { knownOf, useLostMessages } from "../lostMessages";
+import { isGot, knownOf, useLostMessages } from "../lostMessages";
 import { type Draft, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
@@ -299,7 +299,64 @@ describe("a message the Mac is asked after", () => {
         await vi.waitFor(() => expect(api.sessionQueue).toHaveBeenCalledTimes(1));
         // Once, and not a second time beside itself.
         expect([held(), known()]).toEqual(["Keep me.", "asked"]);
+        expect(isGot(useLostMessages.getState()[ID])).toBe(false);
         expect(useStore.getState().problem).toBeNull();
+    });
+
+    describe("where the Mac got it and no longer knows what came of it", () => {
+        /** What the Mac holds by then, and that its answer to the message is gone. */
+        async function gone(events: AgentEvent[], queue: QueuedMessage[]) {
+            vi.spyOn(api, "sessionQueue").mockResolvedValue(queue);
+            vi.spyOn(api, "sessionEvents").mockResolvedValue({ events, upto: events.length });
+            settle.failed(new AnswerGone());
+            await soon();
+        }
+        const said: AgentEvent = { type: "user_message", text: "Keep me." };
+        const waits = { id: 9, text: "Keep me." } as QueuedMessage;
+
+        beforeEach(() => useStore.setState({ panes: [ID], queues: { [ID]: [] } }));
+        afterEach(() => useStore.setState({ panes: [], queues: {} }));
+
+        it.each([
+            ["the conversation", [said], []],
+            ["the queue", [], [waits]],
+        ])("leaves the phone's box where %s has it", async (_, events, queue) => {
+            await sought("Keep me.");
+            await gone(events, queue);
+            await vi.waitFor(() => expect([held(), known()]).toEqual(["", null]));
+            expect(useStore.getState().problem).toBeNull();
+        });
+
+        it("stays in the phone's box where it was refused, to be sent again by hand", async () => {
+            await sought("Keep me.");
+            await gone([], []);
+            await vi.waitFor(() => expect(known()).toBe("missing"));
+            expect(held()).toBe("Keep me.");
+            expect(api.sessionSend).toHaveBeenCalledTimes(1);
+        });
+
+        it("is looked up too where the Mac said so right away", async () => {
+            boxHolding("Keep me.", true).send();
+            await vi.waitFor(() => expect(api.sessionSend).toHaveBeenCalledTimes(1));
+            settle.failed(new AnswerGone());
+            await soon();
+            expect([held(), known()]).toEqual(["Keep me.", "asked"]);
+            expect(isGot(useLostMessages.getState()[ID])).toBe(true);
+        });
+
+        it("is back in the full window's box, with that, beside what was typed since", async () => {
+            await sought("Keep me.", false);
+            settle.failed(new AnswerGone());
+            await soon();
+            expect([held(), known()]).toEqual(["Keep me.", null]);
+            expect(useStore.getState().problem).toBe(String(new AnswerGone()));
+            vi.mocked(api.sessionSend).mockClear();
+            await sought("Keep me.", false);
+            useStore.getState().editDraft(ID, { text: "Then this." });
+            settle.failed(new AnswerGone());
+            await soon();
+            expect(held()).toBe("Keep me.\n\nThen this.");
+        });
     });
 
     it("is nobody's concern once it was taken out of the box by hand", async () => {

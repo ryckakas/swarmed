@@ -5,6 +5,7 @@ import {
     confirmPutAway,
     pressAction,
     pressBringBack,
+    pressCompact,
     pressPutAway,
     type RequestAnswer,
     sendOrQueue,
@@ -216,6 +217,47 @@ describe("pressing an action", () => {
         pressAction(3, watch);
         expect(started).toHaveBeenCalledExactlyOnceWith(api, 3, watch);
         expect(typed).not.toHaveBeenCalled();
+    });
+});
+
+describe("compacting now", () => {
+    const kept = () => useStore.getState().compactKeeps[8];
+    const soon = () => new Promise((done) => setTimeout(done, 0));
+
+    beforeEach(() => useStore.setState({ compactKeeps: { 8: "the plan" }, problem: null }));
+
+    it("sends what to keep, which leaves its field", async () => {
+        pressCompact(8, "the plan");
+        expect(kept()).toBeUndefined();
+        await soon();
+        const sent = [
+            ...vi.mocked(api.sessionSend).mock.calls,
+            ...vi.mocked(api.sessionEnqueue).mock.calls,
+        ];
+        expect(sent.map(([id, text]) => [id, text])).toEqual([[8, "/compact the plan"]]);
+        expect(kept()).toBeUndefined();
+    });
+
+    it.each([
+        ["did not get it", new NotSent()],
+        ["did not say whether it got it", new AnswerLost()],
+        ["got it and does not know what came of it", new AnswerGone()],
+    ])("has what was typed back where the Mac %s, which is said", async (_, error) => {
+        vi.mocked(api.sessionSend).mockRejectedValue(error);
+        vi.mocked(api.sessionEnqueue).mockRejectedValue(error);
+        pressCompact(8, "the plan");
+        await soon();
+        expect(kept()).toBe("the plan");
+        expect(useStore.getState().problem).toBe(String(error));
+        // Not over what was typed since, nor for a session that is gone.
+        pressCompact(8, "the plan");
+        useStore.getState().editCompactKeep(8, "the names");
+        await soon();
+        expect(kept()).toBe("the names");
+        useStore.setState({ projects: [], compactKeeps: {} });
+        pressCompact(8, "the plan");
+        await soon();
+        expect(kept()).toBeUndefined();
     });
 });
 

@@ -1,5 +1,5 @@
 import { sendOrQueue } from "../actions";
-import { AnswerLost } from "../api/client";
+import { AnswerGone, AnswerLost } from "../api/client";
 import { folderSeenFrom } from "../groups";
 import { type ReviewComment, reviewMessage } from "../review";
 import { useStore } from "../store";
@@ -11,7 +11,10 @@ export interface Review {
      * no longer in the diff at all. They are what is counted, and what `send` sends.
      */
     comments: ReviewComment[];
-    /** Whether the agent may have some of them already: the answer to an earlier `send` was lost. */
+    /**
+     * Whether the agent may have some of them already: the answer to an earlier `send` was lost, or
+     * the Mac got them and no longer knows what came of them.
+     */
     maybeSent: boolean;
     /** Sends them to the session on screen as one message, or queues it while its agent is busy. */
     send(): void;
@@ -25,9 +28,9 @@ const NO_COMMENTS: ReviewComment[] = [];
 /**
  * The review of task `taskId`, apart from how it is drawn. What is still being written goes with it.
  * The comments leave the store as they are sent, so a second press sends nothing, and come back if
- * that failed, before what was written since. Those whose answer was lost may have arrived: they
- * come back too, marked so (`maybeSent`), and it is reported, as for a message in the window's own
- * box. A group's task's session is told a member's paths with the member's folder before them.
+ * that failed, before what was written since. Those whose answer was lost, or gone, may have
+ * arrived: they come back too, marked so (`maybeSent`), and it is reported, as for a message in the
+ * window's own box. A group's task's session is told a member's paths with the member's folder before them.
  */
 export function useReview(taskId: number): Review {
     const comments = useStore((state) => state.reviews[taskId]) ?? NO_COMMENTS;
@@ -44,8 +47,11 @@ export function useReview(taskId: number): Review {
         const message = reviewMessage(going, folderSeenFrom(projects, sessionId, taskId));
         sendOrQueue(sessionId, message).catch((error: unknown) => {
             report(error);
-            const lost = error instanceof AnswerLost;
-            putReviewBack(taskId, lost ? going.map((one) => ({ ...one, maybeSent: true })) : going);
+            const maybe = error instanceof AnswerLost || error instanceof AnswerGone;
+            putReviewBack(
+                taskId,
+                maybe ? going.map((one) => ({ ...one, maybeSent: true })) : going,
+            );
         });
     };
     return {

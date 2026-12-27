@@ -107,11 +107,11 @@ describe("which calls are a press", () => {
         expect(isPress("session_events")).toBe(false);
     });
 
-    it("has only presses among those whose answer nobody uses", () => {
+    it("has only presses among those the screens show the end of by themselves", () => {
         expect([...ANSWER_UNUSED].filter((command) => !NAMED.includes(command))).toEqual([]);
     });
 
-    it("has each whose answer is used told apart, for its caller to say what is to be done", () => {
+    it("has every other told apart, as each that takes a message, for its caller to look", () => {
         const used = NAMED.filter((command) => !ANSWER_UNUSED.has(command));
         expect(used.sort()).toEqual([
             "browser_open",
@@ -123,8 +123,14 @@ describe("which calls are a press", () => {
             "session_app_call",
             "session_close",
             "session_configure",
+            "session_enqueue",
+            "session_message_now",
             "session_new",
             "session_queue_edit",
+            "session_send",
+            "session_send_now",
+            "session_send_queued",
+            "session_tell_now",
             "task_done",
             "task_new",
             "task_start",
@@ -220,10 +226,10 @@ describe("what a call settles as", () => {
         expect(String(error)).toBe("Not sent: the Mac did not get this.");
     });
 
-    it("is done where the answer is no longer kept, and says so to who needs it", () => {
+    it("is only got where the answer is no longer kept, and says so to who has to look", () => {
         const gone: Came = { press: "answer_gone" };
-        expect(by(gone, "session_send")).toEqual({ answered: undefined });
-        const error = by(gone, "session_new");
+        expect(by(gone, "session_allow")).toEqual({ answered: undefined });
+        const error = by(gone, "session_send");
         expect(error).toBeInstanceOf(AnswerGone);
         // Its words are shown however the link stands.
         expect(error).not.toBeInstanceOf(LinkError);
