@@ -15,6 +15,7 @@ import {
     stateOf,
 } from "./browser";
 import { elementToken } from "./elements";
+import { andLate } from "./foundLate";
 import { showsAgainOnLink } from "./remoteAccess";
 import { useStore } from "./store";
 import { useEventsLagged } from "./useEventsLagged";
@@ -96,6 +97,9 @@ function startPick(task: number, runs: RefObject<number>) {
  * Starts the task's browser as the pane opens, follows what it says, and shows its tab at the
  * pane's size, or the tab an agent asked to show, and again on each new link to the Mac. The
  * pane going off screen asks for no more pictures.
+ *
+ * To show it is to start it where it does not run. So nothing is shown while it is being stopped,
+ * or a stop whose answer was lost with the link would be undone by the next link.
  */
 export function useBrowser(task: number) {
     const [standing, setStanding] = useState<Standing>({ kind: "starting" });
@@ -103,16 +107,17 @@ export function useBrowser(task: number) {
     // Whether the pane may start the browser by itself: not once it stopped or could not
     // start, until the user asks again. A resize then only remembers the size.
     const active = useRef(true);
+    const stopping = useRef(false);
     const settle = useCallback((next: Standing) => {
         active.current = next.kind === "running" || next.kind === "starting";
         setStanding(next);
     }, []);
     const showTab = (tab: string | null) => {
-        if (active.current && viewport.current) {
+        if (active.current && !stopping.current && viewport.current) {
             void showing(task, tab, viewport.current, settle);
         }
     };
-    useStandingHeard(task, (state) => {
+    const heard = (state: BrowserState) => {
         settle(standingOf(state));
         // Started behind a stopped pane by an agent's tools, its shown tab closed, or hidden by
         // another window, which ended the pictures for all: it shows one of the tabs it has.
@@ -120,7 +125,8 @@ export function useBrowser(task: number) {
         if (showsAgain(state, document.visibilityState)) {
             showTab(null);
         }
-    });
+    };
+    useStandingHeard(task, heard);
     // A new link to the Mac: it hid the tab while this device had none, and what it said of
     // that went by. Never this pane's own hide, which says nothing of a link.
     useEventsLagged(() => {
@@ -137,10 +143,70 @@ export function useBrowser(task: number) {
     const show = (wanted: Viewport | string) =>
         typeof wanted === "string" ? showTab(wanted) : resized(wanted);
     const retry = () => {
+        // By hand: the browser was said to be stopped, whatever the stop itself is answered.
+        stopping.current = false;
         settle({ kind: "starting" });
         showTab(null);
     };
-    return { standing, show, retry };
+    const stops = useStops(task, stopping, { heard, settle, retry });
+    return { standing, show, retry, ...stops };
+}
+
+/** What a stop needs of the pane. */
+interface StoppedPane {
+    heard(state: BrowserState): void;
+    settle(next: Standing): void;
+    retry(): void;
+}
+
+/**
+ * Stops the task's browser, and starts it again where that is asked and the stop is known at once.
+ * One found done only later leaves it stopped, to be started by hand. `stopping` holds until the
+ * stop is known.
+ */
+function useStops(task: number, stopping: RefObject<boolean>, pane: StoppedPane) {
+    const onScreen = useOnScreen();
+    const lookAgain = () =>
+        api.browserState(task).then(
+            // Long after the stop: a pane that went meanwhile would show, and start, it for nobody.
+            (state) => onScreen.current && pane.heard(state),
+            (error) => pane.settle({ kind: "failed", problem: String(error) }),
+        );
+    /** Stops it, and says whether it is known to be, by an answer that came at once. */
+    const stopped = async (): Promise<boolean> => {
+        if (stopping.current) {
+            return false;
+        }
+        stopping.current = true;
+        const { late } = await andLate(api, api.browserStop(task))
+            .catch((error) => {
+                useStore.getState().report(error);
+                return { late: true };
+            })
+            .finally(() => {
+                stopping.current = false;
+            });
+        if (late) {
+            // What the browser said meanwhile went by with the link, and nothing was shown.
+            await lookAgain();
+        }
+        return !late;
+    };
+    const stop = () => void stopped();
+    const restart = () => void stopped().then((atOnce) => atOnce && pane.retry());
+    return { stop, restart };
+}
+
+/** Whether the pane is still there. */
+function useOnScreen(): RefObject<boolean> {
+    const there = useRef(true);
+    useEffect(() => {
+        there.current = true;
+        return () => {
+            there.current = false;
+        };
+    }, []);
+    return there;
 }
 
 /**

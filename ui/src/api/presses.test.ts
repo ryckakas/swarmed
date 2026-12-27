@@ -117,6 +117,7 @@ describe("which calls are a press", () => {
             "browser_open",
             "browser_pick",
             "browser_site_answer",
+            "browser_stop",
             "browser_tab_new",
             "claude_terminal_open",
             "config_answer",

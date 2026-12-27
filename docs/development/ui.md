@@ -138,8 +138,9 @@ all there is, at any width.
   read again and tells, the conversation and the queue for a message, the tree for a start, the
   request itself for its answer. What is not there can be pressed again, by hand. A command goes
   into `ANSWER_UNUSED` (`api/presses.ts`), which spares its callers all that, only if it takes no
-  message or title along, nothing is said or done after it, and the screens show by themselves how
-  it stands.
+  message or title along, nothing is said after it, nothing but reading follows it, and the screens
+  show by themselves how it stands. A closed session opened again is in it, as the tree and the
+  conversation are read next. A stop of the task's browser is not, as that is started again after one.
 - **A message whose answer was lost is in its box again at once** (`lostMessages.ts`), which says
   that it is being found out, and Send waits for that. The conversation and the queue are searched
   for it only where the Mac cannot say, or got it and knows no more: before that they would call one

@@ -221,19 +221,19 @@ function field(of: unknown, name: string): unknown {
  * them: whether they were done or refused, the screens show it by themselves as they are read
  * again. Every other rejects with `AnswerGone`, for whoever made the call to find out what is there.
  * So does each that takes a message or a title along, which would be lost with a refusal nobody
- * hears of, each that something is said or done after, and the answer to a request, which is held
- * until it is known.
+ * hears of, each that something is said or done after, as the browser is started again after a stop,
+ * and the answer to a request, which is held until it is known. What only reads may follow.
  */
 export const ANSWER_UNUSED: ReadonlySet<string> = new Set([
     "session_interrupt",
     "session_pin",
     "session_snooze",
+    // Only what reads follows it: the tree, which shows whether it is back, and its conversation.
     "session_reopen",
     "task_setup",
     "task_setup_stop",
     "task_start_anyway",
     "claude_terminal_close",
-    "browser_stop",
     "browser_go",
     "browser_tab_close",
     "browser_dialog",

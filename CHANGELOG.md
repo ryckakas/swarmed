@@ -190,6 +190,8 @@ notice adds its line under Unreleased.
   dialog goes, and the list shows whether the session was closed.
 - **A snooze that fails after you closed its dialog is no longer lost in silence.** The window says
   what went wrong, as it does for everything else.
+- **A task's browser you stop from a paired browser stays stopped if the link drops just then.** It
+  was started again as soon as the Mac could be reached.
 
 ## [0.4.40] - 2026-12-25
 
