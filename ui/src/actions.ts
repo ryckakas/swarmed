@@ -242,8 +242,8 @@ export interface TaskPlace {
 
 /**
  * What came of asking the Mac to put a task away, to bring one back or to close a session: it did,
- * it refused or was never asked, or it did not say (`AnswerLost`). The user was told of the last
- * two.
+ * it refused or was never asked, or that is not known (`AnswerLost`, `AnswerGone`). The user was
+ * told of the last two.
  */
 export type Came = "done" | "refused" | "lost";
 
@@ -253,7 +253,7 @@ export type Came = "done" | "refused" | "lost";
  * went wrong is said, a refusal after `refused`. An answer that was lost is no refusal, as it may
  * be done: that is said as it is, and the tree read again, which shows it. With the link lost too
  * it is read once that is back (`LinkShown`); a read that fails meanwhile would be said in its
- * place. One that is done with its answer gone (`AnswerGone`) is said and shown the same way.
+ * place. The same where the Mac got it and no longer knows whether it did or refused it.
  */
 async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T | Came> {
     const { link, report, refresh } = useStore.getState();
@@ -263,8 +263,7 @@ async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T 
         }
         return await did();
     } catch (error) {
-        const done = error instanceof AnswerGone;
-        if (!(done || error instanceof AnswerLost)) {
+        if (!(error instanceof AnswerLost || error instanceof AnswerGone)) {
             report(`${refused}: ${String(error).replace(/^Error: /, "")}`);
             return "refused";
         }
@@ -272,7 +271,7 @@ async function pressedFor<T>(did: () => Promise<T>, refused: string): Promise<T 
         if (useStore.getState().link.up) {
             void refresh(api);
         }
-        return done ? "done" : "lost";
+        return "lost";
     }
 }
 

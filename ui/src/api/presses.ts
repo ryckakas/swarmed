@@ -220,7 +220,8 @@ function field(of: unknown, name: string): unknown {
  * The presses of which it need not be said that the Mac got them and no longer knows what came of
  * them: whether they were done or refused, the screens show it by themselves as they are read
  * again. Every other rejects with `AnswerGone`, for whoever made the call to find out what is there.
- * So does each that takes a message along, which would be lost with a refusal nobody hears of.
+ * So does each that takes a message or a title along, which would be lost with a refusal nobody
+ * hears of, and each that something is said or done after.
  */
 export const ANSWER_UNUSED: ReadonlySet<string> = new Set([
     "session_allow",
@@ -232,12 +233,10 @@ export const ANSWER_UNUSED: ReadonlySet<string> = new Set([
     "session_interrupt",
     "session_pin",
     "session_snooze",
-    "session_rename",
     "session_reopen",
     "task_setup",
     "task_setup_stop",
     "task_start_anyway",
-    "task_undone",
     "claude_terminal_close",
     "browser_stop",
     "browser_go",

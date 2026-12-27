@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnswerLost, type Api, NotSent } from "./api/client";
+import { AnswerGone, AnswerLost, type Api, NotSent } from "./api/client";
 import { goTo } from "./components/CommandPaletteDialog";
 import { andLate, orLost } from "./foundLate";
 import { useStore } from "./store";
@@ -85,5 +85,14 @@ describe("going to a task that was put away", () => {
         expect(refresh).toHaveBeenCalledOnce();
         expect(api.sessionNew).not.toHaveBeenCalled();
         expect(useStore.getState().problem).toContain("nothing was started in it");
+    });
+
+    it("starts none where the Mac may have refused it, and does not say that it is back", async () => {
+        const going = back();
+        going.lose();
+        going.refuse(new AnswerGone());
+        await settled();
+        expect(api.sessionNew).not.toHaveBeenCalled();
+        expect(useStore.getState().problem).toBe(String(new AnswerGone()));
     });
 });

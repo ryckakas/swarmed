@@ -376,10 +376,10 @@ describe("putting a task away, bringing it back and closing a session", () => {
     });
 
     it.each(presses)(
-        "$what is done where only the answer is gone, and that is said",
+        "$what is not known to be done where the Mac only knows that it got it, and the tree shows it",
         async (pressed) => {
             vi.mocked(api[pressed.asks]).mockRejectedValueOnce(new AnswerGone());
-            expect(await pressed.press()).toBe("done");
+            expect(await pressed.press()).toBe("lost");
             expect(useStore.getState().problem).toBe(String(new AnswerGone()));
             expect(api.overview).toHaveBeenCalledTimes(1);
         },
@@ -417,7 +417,7 @@ describe("putting a task away, bringing it back and closing a session", () => {
         vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerLost());
         expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
         vi.mocked(api.sessionClose).mockRejectedValueOnce(new AnswerGone());
-        expect(await askedAfter(3)).toEqual({ came: "done", closing: null });
+        expect(await askedAfter(3)).toEqual({ came: "lost", closing: null });
     });
 
     it("goes on asking where the Mac refused, or was never asked", async () => {

@@ -1898,8 +1898,9 @@ async function reporting(action: () => Promise<void>) {
 /**
  * Gives session `sessionId` the title `title`; the tree follows when the app confirms it. One that
  * could not be saved is there to be saved again, as its field may be gone by then: not over what
- * was typed since, nor for a session that went meanwhile. It goes by itself where only the answer
- * was lost, once the session is called that (`titlesSaved`). Throws what went wrong.
+ * was typed since, nor for a session that went meanwhile. It goes by itself where the Mac did save it
+ * and only the answer was lost, once the session is called that (`titlesSaved`). Throws what went
+ * wrong.
  */
 export async function saveTitle(api: Api, sessionId: number, title: string): Promise<void> {
     try {

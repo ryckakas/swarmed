@@ -111,7 +111,7 @@ describe("which calls are a press", () => {
         expect([...ANSWER_UNUSED].filter((command) => !NAMED.includes(command))).toEqual([]);
     });
 
-    it("has every other told apart, as each that takes a message, for its caller to look", () => {
+    it("has every other told apart, as each that takes words along, for its caller to look", () => {
         const used = NAMED.filter((command) => !ANSWER_UNUSED.has(command));
         expect(used.sort()).toEqual([
             "browser_open",
@@ -127,6 +127,7 @@ describe("which calls are a press", () => {
             "session_message_now",
             "session_new",
             "session_queue_edit",
+            "session_rename",
             "session_send",
             "session_send_now",
             "session_send_queued",
@@ -134,6 +135,7 @@ describe("which calls are a press", () => {
             "task_done",
             "task_new",
             "task_start",
+            "task_undone",
             "terminal_open",
         ]);
     });
