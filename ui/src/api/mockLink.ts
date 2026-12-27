@@ -8,17 +8,22 @@ import {
     type RemoteLink,
 } from "./client";
 import { changes } from "./linkStanding";
+import { type Came, isPress, settledBy } from "./presses";
 
 // The sample's link to its Mac, in a window elsewhere (`?remote`), which can be lost.
 //
 // With `?remote&link=silent` the Mac goes silent a few seconds after the page was opened, and with
 // `?remote&link=offline` the phone has no network from then on, for good either way: Try again
-// tries, and finds nothing. Three words sent in any session there lose it for a while (`LOSE`),
+// tries, and finds nothing. A few words sent in any session there lose it for a while (`LOSE`),
 // after which everything is read again, as after a real loss:
 //
 // - `drop link`: once the turn ended, for ten seconds, in which nothing gets through.
-// - `lose answer`: with the next thing pressed, which reaches the Mac; only its answer is lost.
-// - `lose press`: the same, but what was pressed never reaches the Mac.
+// - `lose answer`: with the next thing pressed, which reaches the Mac; only its answer is lost. Once
+//   the link is back the Mac says what it was.
+// - `lose press`: the same, but what was pressed never reaches the Mac, which says so.
+// - `lose answer gone`: as `lose answer`, but the Mac no longer has the answer.
+// - `lose answer unsaid`, `lose press unsaid`: as the first two, with an older Mac, which cannot say
+//   what came of it.
 
 /** How long after the page was opened the link is lost with `?link=`. */
 const OPENED_FOR = 3000;
@@ -27,25 +32,33 @@ const OPENED_FOR = 3000;
 const LOST_FOR = 10_000;
 const TRY = 1500;
 
-/**
- * What changes something and is still not the next thing pressed: a session being read, which nobody
- * pressed, and a new task being named, which is over before the start that was pressed goes out.
- */
-const PASSED_OVER: ReadonlySet<string> = new Set(["session_mark_read", "task_name_for"]);
+/** What becomes of the next thing pressed, and what the Mac can say of it afterwards. */
+interface Loses {
+    /** Whether it reaches the Mac: then it is done, and only its answer is lost. */
+    reaches: boolean;
+    says: "came" | "gone" | "nothing";
+}
 
-/** What becomes of the next thing pressed. */
-type Loses = "answer" | "press";
+const ANSWER = "The answer to the next thing you press is lost, and the link with it.";
+const PRESS = "The next thing you press never reaches the Mac, and the link is lost with it.";
+const OLDER = "This Mac is an older one, which cannot say what came of it.";
 
 /** The words that lose the link, each with what the agent says it does. */
 export const LOSE: Record<string, { said: string; next: Loses | null }> = {
     "drop link": { said: "The link to the Mac is lost in a moment.", next: null },
-    "lose answer": {
-        said: "The answer to the next thing you press is lost, and the link with it.",
-        next: "answer",
+    "lose answer": { said: ANSWER, next: { reaches: true, says: "came" } },
+    "lose press": { said: PRESS, next: { reaches: false, says: "came" } },
+    "lose answer gone": {
+        said: `${ANSWER} The Mac does not have it any more.`,
+        next: { reaches: true, says: "gone" },
     },
-    "lose press": {
-        said: "The next thing you press never reaches the Mac, and the link is lost with it.",
-        next: "press",
+    "lose answer unsaid": {
+        said: `${ANSWER} ${OLDER}`,
+        next: { reaches: true, says: "nothing" },
+    },
+    "lose press unsaid": {
+        said: `${PRESS} ${OLDER}`,
+        next: { reaches: false, says: "nothing" },
     },
 };
 
@@ -59,7 +72,7 @@ export class MockLink {
     private readonly lagged = new Set<() => void>();
 
     /** The part of `RemoteLink` that says how the link stands. */
-    readonly standing: Pick<RemoteLink, "standing" | "onStanding" | "retry" | "whenSought"> = {
+    readonly standing: Pick<RemoteLink, "standing" | "onStanding" | "retry"> = {
         standing: () => this.now,
         onStanding: (listener) => {
             this.listeners.add(listener);
@@ -70,8 +83,6 @@ export class MockLink {
                 this.attempt();
             }
         },
-        // The sample's Mac is asked after no press.
-        whenSought: () => undefined,
     };
 
     /** Loses it for good a little after the page was opened, where the address says so. */
@@ -93,23 +104,39 @@ export class MockLink {
         }
     }
 
-    /** `answer`, over the link as it stands. */
-    async call<T>(command: string, answer: () => Promise<T>): Promise<T> {
-        const change = changes(command);
+    /** `answer`, over the link as it stands; `sought` is called where that is lost and looked for. */
+    async call<T>(command: string, answer: () => Promise<T>, sought: () => void): Promise<T> {
         if (!this.now.up) {
-            throw change ? new NotSent() : new LinkError();
+            throw changes(command) ? new NotSent() : new LinkError();
         }
-        const lost = change && !PASSED_OVER.has(command) ? this.next : null;
+        const lost = isPress(command) ? this.next : null;
         if (lost === null) {
             return answer();
         }
         this.next = null;
         // Lost before the Mac does it: what it then says of it is not heard.
         this.drop();
-        if (lost === "answer") {
-            await answer();
+        const came = lost.reaches ? await cameOf(answer) : NOT_DONE;
+        if (lost.says === "nothing") {
+            throw new AnswerLost();
         }
-        throw new AnswerLost();
+        sought();
+        await this.back();
+        return settledBy(command, lost.says === "gone" ? { press: "answer_gone" } : came) as T;
+    }
+
+    /** Resolves once the link is up. */
+    private back(): Promise<void> {
+        return new Promise((done) => {
+            const looked = () => {
+                if (this.now.up) {
+                    this.listeners.delete(looked);
+                    done();
+                }
+            };
+            this.listeners.add(looked);
+            looked();
+        });
     }
 
     /** `listener`, hearing nothing while there is no link. */
@@ -161,5 +188,17 @@ export class MockLink {
         for (const listener of this.listeners) {
             listener();
         }
+    }
+}
+
+const NOT_DONE: Came = { press: "not_done" };
+
+/** What the Mac keeps of a press it ran by `answer`: what that answered, or was refused with. */
+async function cameOf(answer: () => Promise<unknown>): Promise<Came> {
+    try {
+        return { press: "done", status: 200, answer: (await answer()) ?? null };
+    } catch (error) {
+        const said = String(error).replace(/^Error: /, "");
+        return { press: "done", status: 400, answer: { error: said } };
     }
 }
