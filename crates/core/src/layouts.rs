@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use crate::Core;
 use crate::error::{Error, Result};
 use crate::lenient::{Problems, read_if_there, unknown_said};
+use crate::whole_file;
 
 /// The layout a custom one starts from: whatever it does not set is drawn as there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1040,7 +1041,7 @@ impl Core {
             std::fs::create_dir_all(dir)?;
         }
         let pretty = serde_json::to_string_pretty(&layout).map_err(|e| refused(e.to_string()))?;
-        std::fs::write(path, pretty + "\n")?;
+        whole_file::write(&path, &(pretty + "\n"))?;
         Ok(layout)
     }
 }

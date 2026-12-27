@@ -37,7 +37,7 @@ use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
 use crate::own_config::{own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
-use crate::{Core, Session};
+use crate::{Core, Session, whole_file};
 
 /// The file a skill is written in, inside its folder.
 const SKILL_FILE: &str = "SKILL.md";
@@ -433,7 +433,7 @@ impl Core {
         })?;
         std::fs::create_dir_all(&self.paths.data_dir)?;
         lenient::keep_if_unreadable(&path)?;
-        std::fs::write(path, text)?;
+        whole_file::write(&path, &text)?;
         Ok(())
     }
 

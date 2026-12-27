@@ -37,7 +37,7 @@ use serde::Serialize;
 use crate::error::{Error, Result};
 use crate::lenient::Problems;
 use crate::store::Store;
-use crate::{Core, open};
+use crate::{Core, open, whole_file};
 
 /// The largest stylesheet read or kept, in bytes.
 pub const MAX_STYLESHEET_BYTES: usize = 200_000;
@@ -219,7 +219,7 @@ impl Core {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&path, text)?;
+        whole_file::write(&path, text)?;
         self.store().stylesheet_keep(text)?;
         self.stylesheet()
     }

@@ -23,6 +23,7 @@ use crate::agent_models;
 use crate::agents::{Agents, CLAUDE, picks_first};
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
+use crate::whole_file;
 
 /// An agent Swarmed knows how to install and start.
 struct Known {
@@ -547,7 +548,7 @@ impl Core {
         }
         let header = "# Agents Swarmed can run besides Claude Code. Written from Settings; \
                       editing by hand is fine.\n\n";
-        std::fs::write(path, format!("{header}{text}"))?;
+        whole_file::write(path, &format!("{header}{text}"))?;
         self.reload_agents()
     }
 

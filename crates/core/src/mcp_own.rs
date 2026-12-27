@@ -24,6 +24,7 @@ use crate::lenient::{self, Problems};
 use crate::mcp::{self, McpServer, McpTransport};
 use crate::own_config::own_configs;
 use crate::toolserver::SERVER_NAME;
+use crate::whole_file;
 
 /// One entry of `mcp.toml`. A key it does not know is read past and named (`lenient`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,7 +193,7 @@ fn write(path: &Path, servers: &OwnServers) -> Result<()> {
     lenient::keep_if_unreadable(path)?;
     let header = "# MCP servers set up in Swarmed, given to every agent it runs. Secrets are \
                   named here and kept in the keychain.\n\n";
-    Ok(std::fs::write(path, format!("{header}{text}"))?)
+    Ok(whole_file::write(path, &format!("{header}{text}"))?)
 }
 
 impl OwnServer {
