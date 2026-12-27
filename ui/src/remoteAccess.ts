@@ -168,7 +168,7 @@ export const PHONE_LABELS = {
  * is left in the list helps no phone that is away, as this Mac is at one at a time.
  */
 const FOR_A_CHANGE =
-    "Have the app open on your phones as you change them: only phones that are connected are told.";
+    "Have the app open on your phones as you change them: only phones that are connected are told. Leave Swarmed open until a new relay is marked as in use. If it was started anew with a wrong list, put an old relay in place of the new ones, and your phones find this Mac there again.";
 
 /** Whose the relays listed are, and how they are changed, which is in that file alone. */
 export function relaysSaid(phone: PhoneStatus): string {

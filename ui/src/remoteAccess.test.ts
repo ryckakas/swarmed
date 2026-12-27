@@ -234,7 +234,7 @@ describe("the relays of the phone app", () => {
         for (const said of [relaysSaid(phone), own, none]) {
             expect(said).toContain("under remote_relays in /data/settings.toml.");
             expect(said).toMatch(
-                / Have the app open .* only phones that are connected are told\.$/,
+                / Have the app open .* are told\. Leave Swarmed open until .* put an old relay in place of the new ones, .*\.$/,
             );
         }
     });
