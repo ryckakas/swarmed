@@ -81,7 +81,7 @@ open class ShowsThePage(
 
     protected val host = AnswersAll()
     protected val link = MutableStateFlow<Standing?>(TestPage.up)
-    private val files = PageFiles(folder, beside)
+    private val pageFiles = PageFiles(folder, beside)
     private lateinit var onScreen: PageOnScreen
 
     protected val loads: PageLoads get() = checkNotNull(onScreen.inView.value).loads
@@ -100,15 +100,18 @@ open class ShowsThePage(
     }
 
     /**
-     * Shows the page of the host with this [id], in place of what is there, and returns once it is
-     * there to be seen.
+     * Shows the page of the host with this [id], which hands it out by [files], in place of what is
+     * there, and returns once it is there to be seen.
      */
-    protected fun showPage(id: HostId = HostId(ByteArray(32))) {
+    protected fun showPage(
+        id: HostId = HostId(ByteArray(32)),
+        files: AsksHost = TestPage,
+    ) {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired)
-        val page = HostPage(Shown.OnHost(known, link, host), files.of(id), Bridge("0.1.0"))
+        val page = HostPage(Shown.OnHost(known, link, host), pageFiles.of(id), Bridge("0.1.0"))
         onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
-        scope.launch { page.ui.follow(link, TestPage) }
+        scope.launch { page.ui.follow(link, files) }
         rule.scenario.onActivity {
             it.setContent { SwarmedTheme { HostPageScreen(onScreen, isSeen = true) } }
         }

@@ -40,6 +40,31 @@ class WaysOutTest : ShowsThePage() {
         assertEquals("the policies that refused something", listOf(0, 0), refusals)
     }
 
+    /** WebView sends it by itself, as soon as the policy refuses something. */
+    @Test
+    fun a_report_that_the_host_s_policy_asks_for_is_shut_in_the_app() {
+        val heard = Listener()
+        val bare = Tries(showBare(reportingTo(heard)))
+        bare.load()
+        bare.web.breaksPolicy()
+        until("the report leads out") { heard.heard }
+        onMain { bare.web.destroy() }
+
+        val unheard = Listener()
+        showPage(files = TestPage.with(reportingTo(unheard)))
+        web.breaksPolicy()
+        Thread.sleep(LAST)
+        assertFalse(unheard.heard)
+    }
+
+    private fun reportingTo(listener: Listener) =
+        mapOf("Content-Security-Policy" to "img-src 'none'; report-uri https://${listener.at}/")
+
+    private fun WebView.breaksPolicy() {
+        says("add('img', { src: '/a.png' })")
+        until("refusals === 1")
+    }
+
     @Test
     fun the_page_does_not_make_way_for_a_blank_one() {
         val froms = listOf("self", "ways.contentWindow")
@@ -152,7 +177,7 @@ class WaysOutTest : ShowsThePage() {
         }
 
         /** Another page each time, since the last one may be gone. */
-        private fun load() {
+        fun load() {
             web.until("globalThis.isOld = true")
             onMain { web.loadUrl("$PAGE_ADDRESS/") }
             web.until("!globalThis.isOld && typeof tryWays === 'function'")
