@@ -2,14 +2,11 @@ package dev.kauneckas.swarmed.page
 
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.webkit.ProxyController
-import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,7 +20,7 @@ class WaysOutTest : ShowsThePage() {
     @Test
     fun each_way_that_leads_out_of_a_bare_webview_is_shut_in_the_app() {
         val took = mutableMapOf<List<String>, Long>()
-        val out = Tries(openNetwork())
+        val out = Tries(showBare())
         out.all { names ->
             val began = System.nanoTime()
             // One that never comes is told by its name below, with all the others.
@@ -39,23 +36,6 @@ class WaysOutTest : ShowsThePage() {
         shut.all { names -> Thread.sleep(2 * took.getValue(names) + LEAST) }
         Thread.sleep(LAST)
         assertEquals("ways that lead out of the app", emptySet<String>(), shut.names - shut.shut())
-    }
-
-    /** A bare WebView on the screen, with nothing left of what the app sets for all of them. */
-    private fun openNetwork(): WebView {
-        val lifted = CountDownLatch(1)
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            onMain {
-                ProxyController.getInstance().clearProxyOverride(Runnable::run, lifted::countDown)
-            }
-        }
-        check(lifted.await(LONGEST, TimeUnit.SECONDS)) { "the proxy stays" }
-        lateinit var web: WebView
-        rule.scenario.onActivity {
-            web = bareWebView(it)
-            it.setContentView(web)
-        }
-        return web
     }
 
     /** Every way that the page knows, each with a listener of its own, tried in [web]. */
@@ -109,6 +89,5 @@ class WaysOutTest : ShowsThePage() {
     private companion object {
         const val LEAST = 500L
         const val LAST = 2_000L
-        const val LONGEST = 10L
     }
 }

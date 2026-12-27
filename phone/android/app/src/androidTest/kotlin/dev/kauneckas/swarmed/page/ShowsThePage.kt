@@ -112,6 +112,17 @@ open class ShowsThePage(
         untilSeen()
     }
 
+    /** A bare WebView on the screen, with nothing left of what the app sets for all of them. */
+    protected fun showBare(): WebView {
+        openNetwork()
+        lateinit var web: WebView
+        rule.scenario.onActivity {
+            web = bareWebView(it)
+            it.setContentView(web)
+        }
+        return web
+    }
+
     protected fun untilSeen() =
         until("the page is seen") { onScreen.stands.value == PageStands.Seen }
 

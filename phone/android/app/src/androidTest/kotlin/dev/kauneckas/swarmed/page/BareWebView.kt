@@ -9,6 +9,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * A WebView that shows the page of these tests and has nothing else of what the app does. A test
@@ -46,6 +50,17 @@ fun bareWebView(context: Context): WebView {
     }
 }
 
+/** Takes back what [AndroidWeb.shutOff] set for every WebView of the app. */
+fun openNetwork() {
+    val lifted = CountDownLatch(1)
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        onMain {
+            ProxyController.getInstance().clearProxyOverride(Runnable::run, lifted::countDown)
+        }
+    }
+    check(lifted.await(LONGEST, TimeUnit.SECONDS)) { "the proxy stays" }
+}
+
 /** The page's own file, or null for what WebView is to fetch by itself. */
 private fun fileFor(request: WebResourceRequest): WebResourceResponse? {
     val path = request.url.toString().substringAfter("$PAGE_ADDRESS/", MISSING)
@@ -55,3 +70,4 @@ private fun fileFor(request: WebResourceRequest): WebResourceResponse? {
 }
 
 private const val MISSING = "none"
+private const val LONGEST = 10L
