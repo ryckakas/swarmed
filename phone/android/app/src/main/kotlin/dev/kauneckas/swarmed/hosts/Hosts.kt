@@ -45,6 +45,8 @@ sealed interface Shown {
     class OnHost(
         val host: KnownHost,
         val link: StateFlow<Standing?>,
+        /** What a page may ask of the host over this link. */
+        val asks: MayAsk = NoLink,
     ) : Shown
 
     /** One host, whose key cannot be read. Nothing was deleted: it may be read later, or never. */
