@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import type { Plugin, Rolldown } from "vite";
 import { defineConfig } from "vitest/config";
-import { type BuiltFile, fingerprint } from "./ui/src/fingerprint.ts";
+import { type BuiltFile, fileList, fingerprint, PAGE } from "./ui/src/fingerprint.ts";
 
 /** Font files, which the window's policy loads only as files of the app's own. */
 const FONT = /\.(woff2?|ttf)$/;
@@ -26,6 +26,9 @@ function katexWoff2Only(): Plugin {
 /** The file that holds the fingerprint, as `crates/serve/src/lib.rs` asks for it. */
 const FINGERPRINT = "fingerprint.txt";
 
+/** The file that holds the SHA-256 of each file, as the phone app asks for it. */
+const FILES = "files.txt";
+
 /** `file` of the bundle as its bytes will be in `ui/dist`. */
 function builtFile(file: Rolldown.OutputAsset | Rolldown.OutputChunk): BuiltFile {
     const content = file.type === "chunk" ? file.code : file.source;
@@ -37,7 +40,8 @@ function builtFile(file: Rolldown.OutputAsset | Rolldown.OutputChunk): BuiltFile
 
 /**
  * Leaves the fingerprint of every file built beside them, for a page still open to know a newer
- * UI by (`ui/src/fingerprint.ts`).
+ * UI by, and the list of the files for the phone app (`ui/src/fingerprint.ts`). Both are of the same
+ * bytes, and neither file is in the other nor in itself.
  *
  * The hook itself is ordered `post` too: Vite's own import analysis comes after a plugin that is
  * only enforced so, and writes the names of the parts loaded on demand into the chunks there.
@@ -52,13 +56,14 @@ function fingerprinted(): Plugin {
             order: "post",
             async handler(_, bundle) {
                 const files = Object.values(bundle).map(builtFile);
-                if (!files.some(({ name }) => name === "index.html")) {
+                if (!files.some(({ name }) => name === PAGE)) {
                     this.error(
-                        `index.html is not among the files built: ${FINGERPRINT} must cover it`,
+                        `${PAGE} is not among the files built: ${FINGERPRINT} must cover it`,
                     );
                 }
-                const source = await fingerprint(files);
+                const [source, list] = await Promise.all([fingerprint(files), fileList(files)]);
                 this.emitFile({ type: "asset", fileName: FINGERPRINT, source });
+                this.emitFile({ type: "asset", fileName: FILES, source: list });
             },
         },
     };
