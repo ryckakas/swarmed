@@ -10,7 +10,6 @@ use serde_json::{Value, json};
 use swarmed_core::{Core, Environment};
 
 use super::client::{Asked, Next};
-use super::phone_world::name_relays;
 use super::served;
 
 /// The server's commands.
@@ -165,27 +164,56 @@ fn an_environment_reaches_a_browser_with_its_variables_named_and_their_values_em
     );
 }
 
-/// The user's own relays as they may be in the file: one that is used, and one that is left out for
-/// the password in it.
-pub(super) const RELAYS: [&str; 2] = ["https://relay.example", "https://me:hunter2@relay.example"];
+/// What the user may have written for the relays: ones that are used, ones that are left out, and
+/// what is no list. Wherever a password is, it is `hunter2`.
+pub(super) const RELAYS: [&str; 5] = [
+    r#"["https://relay.example"]"#,
+    r#"["https://relay.example", "https://me:hunter2@relay.example", 7]"#,
+    r#"["https://me:hunter2@relay.example"]"#,
+    r#""https://me:hunter2@relay.example""#,
+    r#"{ at = "https://me:hunter2@relay.example" }"#,
+];
 
-/// `answered`, the settings a paired device was given, are `core`'s but for [`RELAYS`].
+/// Has `written` as the relays in the settings of `core`, where paired devices may reach it.
+pub(super) fn write_relays(core: &Core, written: &str) {
+    let settings =
+        format!("remote_access = true\nremote_phone = true\nremote_relays = {written}\n");
+    std::fs::write(core.paths().settings(), settings).expect("writes");
+}
+
+/// `answered`, the settings a paired device was given, are those of `core` without the relays,
+/// which are among them there.
 pub(super) fn assert_without_relays(answered: &Value, core: &Core) {
     let mut kept = serde_json::to_value(core.settings().expect("settings")).expect("JSON");
     let relays = kept.as_object_mut().expect("an object");
-    assert_eq!(relays.remove("remote_relays"), Some(json!(RELAYS)));
+    let relays = relays.remove("remote_relays").expect("are there");
+    assert!(relays.to_string().contains("relay.example"), "{relays}");
     assert_eq!(*answered, kept);
+    assert!(!answered.to_string().contains("relay"), "{answered}");
 }
 
 #[test]
-fn the_settings_reach_a_browser_without_the_relays_the_user_names() {
+fn the_settings_reach_a_browser_without_the_relays_whatever_the_user_wrote() {
     let served = served();
     let token = served.paired();
-    name_relays(&served.core, &RELAYS);
-    let settings = served.ok(&token, "settings", json!({}));
-    assert_without_relays(&settings, &served.core);
-    // Which one is left out is said, and nothing of what is in it.
-    let problems = served.ok(&token, "config_problems", json!({})).to_string();
-    assert!(problems.contains("address 2 is left out"), "{problems}");
-    assert!(!problems.contains("hunter2"), "{problems}");
+    for written in RELAYS {
+        write_relays(&served.core, written);
+        let settings = served.ok(&token, "settings", json!({}));
+        assert_without_relays(&settings, &served.core);
+        // What cannot be used is said, and no password with it.
+        let problems = served.ok(&token, "config_problems", json!({})).to_string();
+        assert!(!problems.contains("hunter2"), "{problems}");
+    }
+}
+
+/// Whichever command reads the settings for a paired device, they leave through what takes the
+/// relays out.
+#[test]
+fn whatever_is_served_of_the_settings_leaves_without_the_relays() {
+    let read = TABLE_RS.matches("core.settings()").count();
+    let filtered = TABLE_RS
+        .matches("core.settings().map(kept::without_relays)")
+        .count();
+    assert_ne!(read, 0);
+    assert_eq!(read, filtered);
 }
