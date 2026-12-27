@@ -275,3 +275,13 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 It says of each phone whether it is connected directly or through a relay, and when it is gone.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
+
+**The code gets onto an emulator** without anybody's hand in two ways:
+
+- **As text.** Type it into a text field there, such as the search in Android's settings, with `adb
+  shell input text`, some 80 letters at a time. `adb shell input keycombination 113 29` selects it
+  all and `113 31` copies it. Then press **Paste a code** in the app.
+- **As a picture before the camera.** `adb emu virtualscene-image wall FILE` hangs a picture up in
+  the emulator's room, and `adb emu automation play` with `Walk_to_image_room`, from
+  `emulator/resources/macros` in the Android SDK, leads the camera to it. The first scan after a
+  change may still see the picture from before. Delete the file afterwards.

@@ -694,7 +694,8 @@ it. What protects you then is once more the number, and your yes.
 **The clipboard.** The app reads it only when you press **Paste a code**, and takes nothing from it
 but text. Newer versions of Android tell you each time an app does that. The app puts nothing on the
 clipboard, and does not clear it: the code stays there until something else is copied or Android
-clears it. By then it is used up, or it is void within minutes.
+clears it. By then it is used up, or it is void within minutes. As long as it is there, your
+keyboard may show the beginning of it above the keys.
 
 ## What counts
 
