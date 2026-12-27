@@ -232,8 +232,8 @@ cargo test -p swarmed-core --test integration <file>::
 ```
 
 The tests of `crates/phone` need its feature `loopback`, which has it use a relay on this computer.
-Without it `cargo test -p swarmed-phone` runs none of them, and passes. The commands under
-[Checks](#checks) turn it on. By themselves they run with:
+Without it `cargo test -p swarmed-phone` leaves out all that need a link, and passes. The commands
+under [Checks](#checks) turn it on. By themselves they run with:
 
 ```sh
 cargo test -p swarmed-phone --features loopback
@@ -257,11 +257,19 @@ the list of devices. Its key is written nowhere, so all that is left to do after
 it, with `swarmed device revoke ID`.
 
 **The host's side,** for the app on an emulator or a phone, and for agents too. This stand-in host
-has nothing of a Swarmed: it reads no data directory, offers nothing of this computer, and its key
-is gone once it ends.
+has nothing of a Swarmed: it reads no data directory, offers nothing of this computer but the files
+of the folders it is started with, and its key is gone once it ends.
 
 ```sh
 cargo run -p swarmed-phone --example host
+```
+
+Started like this it has nothing to show. With two folders it hands out a page as a real host does,
+the UI that `pnpm build` left in `ui/dist` over made-up answers:
+
+```sh
+cargo run -p swarmed-phone --example host -- \
+    --ui ui/dist --calls crates/phone/examples/host/made-up
 ```
 
 It prints a code as text, to paste into the app, and takes these words, each with Enter:
@@ -271,10 +279,24 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `yes`, `no` | answers for the phone that asks, after you compared the number |
 | `unpair` | tells every paired phone that it is not paired any more |
 | `code` | shows another code, in place of the one before |
+| `ask` | has a made-up session ask for permission |
+| `drop` | ends every link, so that the phones come again |
+| `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
 
 It says of each phone whether it is connected directly or through a relay, and when it is gone.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
+
+The last three need a page. What to know of that:
+
+- **The folders are read once, as it starts, into memory.** A link in one of them is refused, and no
+  request leads to the disk. Give it only what any phone paired with it may see.
+- **The made-up answers are one JSON file for each command,** `overview.json` for `overview`, of the
+  shapes in `ui/src/api/types.ts`. `made_up.rs` beside their folder says how an answer depends on an
+  argument, and how times are written. A command without a file is refused as an unknown one.
+- **Some things happen,** in memory alone: a permission request goes once it is answered, a message
+  that is sent is in the conversation, and the session at work goes on writing by itself.
+- **`--next-ui` names a second build,** which needs another fingerprint than the first.
 
 **The code gets onto an emulator** without anybody's hand in two ways:
 

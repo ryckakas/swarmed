@@ -1,0 +1,17 @@
+[
+  {
+    "name": "code-review",
+    "kind": "prompt",
+    "note": ""
+  },
+  {
+    "name": "compact",
+    "kind": "prompt",
+    "note": ""
+  },
+  {
+    "name": "context",
+    "kind": "screen",
+    "note": ""
+  }
+]

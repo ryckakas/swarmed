@@ -1,0 +1,28 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "about": "Anthropic's coding agent.",
+    "installed": "/sample/bin/claude",
+    "configured": true,
+    "models": [],
+    "default_model": null,
+    "install_command": "",
+    "sign_in": "",
+    "built_in": true,
+    "model_source": "built_in"
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "about": "OpenAI's coding agent.",
+    "installed": "/sample/bin/codex",
+    "configured": true,
+    "models": [],
+    "default_model": null,
+    "install_command": "",
+    "sign_in": "",
+    "built_in": false,
+    "model_source": "agent"
+  }
+]

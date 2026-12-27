@@ -1,0 +1,71 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "models": [
+      {
+        "value": "opus",
+        "name": "Opus 5.6",
+        "description": "Opus 5.6 · Most capable for complex work",
+        "resolved": "claude-opus-5-6",
+        "pinned": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      {
+        "value": "sonnet",
+        "name": "Sonnet 5.6",
+        "description": "Sonnet 5.6 · Best for everyday tasks",
+        "resolved": "claude-sonnet-5-6",
+        "pinned": false,
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      }
+    ],
+    "default_model": null,
+    "model_default": {
+      "value": "default",
+      "name": "Default (recommended)",
+      "description": "Opus 5.6 · Most capable for complex work",
+      "resolved": "claude-opus-5-6",
+      "pinned": false,
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "account_models": {},
+    "hears_mid_turn": true,
+    "sends_to_background": true,
+    "usage": {
+      "shows": "used",
+      "extra": true,
+      "unheard": "no usage heard yet",
+      "no_answer": "no figures came"
+    }
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "models": [],
+    "default_model": null,
+    "model_default": null,
+    "account_models": {},
+    "hears_mid_turn": false,
+    "sends_to_background": false,
+    "usage": null
+  }
+]

@@ -3,22 +3,48 @@
 //!
 //! ```sh
 //! cargo run -p swarmed-phone --example host
+//! cargo run -p swarmed-phone --example host -- \
+//!     --ui ui/dist --calls crates/phone/examples/host/made-up
 //! ```
 //!
 //! It shows a code to paste into the app and asks whether the number is on the phone. From then on it
 //! keeps the link and says which way it goes. `WORDS` has what it takes on standard input, whose
 //! end, or Ctrl-C, ends it.
 //!
-//! - **It is no Swarmed, and has nothing of one.** It knows no data directory, no setting and no
-//!   store, and whatever a phone asks for is not there. So a phone paired with it reaches nothing of
-//!   this computer.
+//! **Started as in the first line it has nothing:** whatever a phone asks for is not there. Started
+//! with two folders it has a page (`page.rs`): the UI that `pnpm build` made, and made-up answers to
+//! the calls (`made_up.rs`), so that the app can be seen with the real UI. `--next-ui` names another
+//! UI, which takes the place of the first as when a host is updated.
+//!
+//! - **It is no Swarmed, and has nothing of one.** It knows no data directory, no setting, no
+//!   session and no store, and has no command that runs anything. What a phone can reach through it
+//!   are the files of the folders it was started with, and nothing else of this computer.
+//! - **It reads those folders once, as it starts, into memory** (`folder.rs`), and follows no link
+//!   in them. No request leads to the disk: a phone asks by names, which are looked up in what was
+//!   read. So give it only what any phone paired with it may see.
+//! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`).
 //! - **Its key is made as it starts and is written nowhere.** Once it has ended nobody can answer in
 //!   its place, and a phone that is paired with it looks for it in vain.
 //! - **It is not careful, as a real host is** (`crates/serve/src/phone`): a code is good until it is
-//!   used, nobody's time to answer runs out, and it takes every call it can.
+//!   used, nobody's time to answer runs out, and it takes every call and every request it can.
 //! - **It goes over the internet,** by the relays that a real host uses unless its user chose others.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod folder;
+mod known;
+mod life;
+mod made_up;
+mod page;
+mod presses;
+mod reply;
+mod talk;
+mod ui;
+
+#[cfg(test)]
+mod alike;
+#[cfg(all(test, feature = "loopback"))]
+mod tests;
+
+use std::env;
 use std::error::Error;
 use std::io::{Write, stderr, stdin, stdout};
 use std::process::ExitCode;
@@ -29,16 +55,19 @@ use std::time::Duration;
 use iroh::defaults::prod;
 use iroh::dns::DnsResolver;
 use iroh::endpoint::{
-    Connection, Incoming, IncomingAddr, Path, PathListStream, PortmapperConfig, RecvStream,
-    SendStream, VarInt, presets,
+    Builder, Connection, Incoming, IncomingAddr, Path, PathListStream, PortmapperConfig, VarInt,
+    presets,
 };
-use iroh::{Endpoint, NetReportConfig, RelayMode, RelayUrl, SecretKey};
+use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::{
-    ALPN, Answer, AnswerHead, Claim, CloseCode, Hello, Numbers, PairingCode, PairingWord,
-    RequestHead, Welcome, frame,
+    ALPN, Claim, CloseCode, Hello, Numbers, PairingCode, PairingWord, Welcome, frame,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
+
+use self::known::{Asking, Known, Who};
+use self::page::{Page, Visit};
+use self::talk::Talk;
 
 /// What the app calls this host.
 const NAME: &str = "Stand-in host";
@@ -49,14 +78,13 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every phone that it is \
                      not paired any more, or code for another code.";
 
+/// What can be typed too where there is a page.
+const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for permission, update \
+                               to go over to the other UI, or drop to end every link, so that the \
+                               phones come again.";
+
 /// How long a relay may take to answer as this starts.
 const RELAY_ANSWERS: Duration = Duration::from_secs(30);
-
-/// How long a phone has to take its last word, before the connection is closed behind it.
-const FAREWELL: Duration = Duration::from_secs(2);
-
-/// What a phone hears to whatever it asks for, by HTTP's number.
-const NOT_THERE: u16 = 404;
 
 /// The public half of a key.
 type Key = [u8; 32];
@@ -66,50 +94,15 @@ type Went<T> = Result<T, CloseCode>;
 
 struct StandIn {
     endpoint: Endpoint,
+    /// Where a phone finds it.
+    relays: RelayMap,
     known: watch::Sender<Known>,
-}
-
-/// What it knows, for as long as it runs.
-#[derive(Default)]
-struct Known {
-    /// The key in the code that nobody has used yet.
-    code: Option<Key>,
-    /// Those in the codes that were used, each with the phone that did. That phone may use it again,
-    /// as when it lost the answer or its user went back.
-    used: HashMap<Key, Key>,
-    /// The phone that used the last code and has no answer yet.
-    asks: Option<Asking>,
-    /// The paired phones, by what they call themselves.
-    paired: HashMap<Key, String>,
-    /// Those that got a no, and hear it again when they ask how it went.
-    refused: HashSet<Key>,
-    unpaired: HashSet<Key>,
-}
-
-#[derive(Clone)]
-struct Asking {
-    key: Key,
-    name: String,
-    number: String,
-}
-
-/// Whose a key is.
-enum Who {
-    Paired(String),
-    Asks(Asking),
-    HasCode,
-    Refused,
-    Unpaired,
-}
-
-/// The stream of the first messages, or one that a request came on.
-struct Talk {
-    to_phone: SendStream,
-    from_phone: RecvStream,
+    page: Option<Arc<Page>>,
 }
 
 fn main() -> ExitCode {
-    match stands_in() {
+    let page = Page::asked_for(env::args_os().skip(1));
+    match page.map_err(Into::into).and_then(stands_in) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Nobody is left to tell if this cannot be written either.
@@ -120,37 +113,39 @@ fn main() -> ExitCode {
 }
 
 #[tokio::main]
-async fn stands_in() -> Result<(), Box<dyn Error>> {
+async fn stands_in(page: Option<Page>) -> Result<(), Box<dyn Error>> {
     say("Looking for a relay...");
-    let endpoint = opened().await?;
+    let relays = prod::default_relay_map();
+    let endpoint = bound(endpoint_on(relays.clone())).await?;
     let online = timeout(RELAY_ANSWERS, endpoint.online()).await;
     online.map_err(|_late| "no relay answers")?;
-    let host = Arc::new(StandIn {
-        endpoint,
-        known: watch::Sender::default(),
-    });
-    say(WORDS);
+    let host = Arc::new(StandIn::new(endpoint, relays, page));
+    host.says_its_words();
     host.shows_a_code();
     tokio::select! {
         () = takes_calls(&host) => {}
         () = takes_words(&host) => {}
+        () = host.goes_on() => {}
     }
     host.endpoint.close().await;
     Ok(())
 }
 
 /// The endpoint, without what iroh does by default and a real host's leaves out too.
-async fn opened() -> Result<Endpoint, &'static str> {
+fn endpoint_on(relays: RelayMap) -> Builder {
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
     let names = DnsResolver::builder().with_system_defaults();
-    let builder = Endpoint::builder(presets::Minimal)
+    Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::generate())
         .alpns(vec![ALPN.to_vec()])
-        .relay_mode(RelayMode::Custom(prod::default_relay_map()))
+        .relay_mode(RelayMode::Custom(relays))
         .dns_resolver(names.disable_fallback().build())
         .portmapper_config(PortmapperConfig::Disabled)
-        .net_report_config(report);
+        .net_report_config(report)
+}
+
+async fn bound(builder: Builder) -> Result<Endpoint, &'static str> {
     #[expect(clippy::disallowed_methods, reason = "a host of its own, for trials")]
     let bound = builder.bind().await;
     // Without what iroh says of it, which may name addresses.
@@ -183,6 +178,22 @@ fn typed() -> mpsc::UnboundedReceiver<String> {
 }
 
 impl StandIn {
+    fn new(endpoint: Endpoint, relays: RelayMap, page: Option<Page>) -> Self {
+        Self {
+            endpoint,
+            relays,
+            known: watch::Sender::default(),
+            page: page.map(Arc::new),
+        }
+    }
+
+    fn says_its_words(&self) {
+        say(WORDS);
+        if self.page.is_some() {
+            say(WORDS_OF_A_PAGE);
+        }
+    }
+
     fn hears(&self, word: &str) {
         match word {
             "" => {}
@@ -190,14 +201,30 @@ impl StandIn {
             "no" => self.answers(false),
             "unpair" => self.unpairs(),
             "code" => self.shows_a_code(),
-            _ => say(WORDS),
+            _ => {
+                let said = self.page.as_ref().and_then(|page| page.hears(word));
+                said.map_or_else(|| self.says_its_words(), say);
+            }
         }
     }
 
-    /// Makes a code, which takes the place of the one before.
+    /// Has go on by itself what does, for as long as this is polled.
+    async fn goes_on(&self) {
+        match &self.page {
+            Some(page) => page.goes_on().await,
+            None => std::future::pending().await,
+        }
+    }
+
     fn shows_a_code(&self) {
+        let code = self.makes_a_code();
+        say(&format!("Paste this into the app:\n\n{code}\n"));
+    }
+
+    /// Makes a code, which takes the place of the one before.
+    fn makes_a_code(&self) -> String {
         let secret = SecretKey::generate();
-        let relays: Vec<RelayUrl> = prod::default_relay_map().urls();
+        let relays: Vec<RelayUrl> = self.relays.urls();
         let code = PairingCode {
             host: *self.endpoint.id().as_bytes(),
             secret: secret.to_bytes(),
@@ -205,7 +232,7 @@ impl StandIn {
         };
         let key = *secret.public().as_bytes();
         self.known.send_modify(|known| known.code = Some(key));
-        say(&format!("Paste this into the app:\n\n{}\n", code.written()));
+        code.written()
     }
 
     /// Gives the phone that asks its answer.
@@ -217,10 +244,7 @@ impl StandIn {
     }
 
     fn unpairs(&self) {
-        self.known.send_modify(|known| {
-            let phones = known.paired.drain().map(|(key, _name)| key);
-            known.unpaired.extend(phones);
-        });
+        self.known.send_modify(Known::unpairs);
         say("No phone is paired any more. One that is away hears it when it calls.");
     }
 
@@ -267,13 +291,15 @@ impl StandIn {
 
     /// Lets the phone in, and stays with it until it is gone or not paired any more.
     async fn stays_with(&self, connection: &Connection, key: &Key, name: &str) -> Went<()> {
-        let hello = Hello::Welcome(Welcome::new(VERSION, None));
+        let visit = self.page.as_ref().map(|page| page.visited_by(*key));
+        let ui = visit.as_ref().map(Visit::fingerprint);
+        let hello = Hello::Welcome(Welcome::new(VERSION, ui));
         let _said = Talk::fitting(connection, &hello).await?;
         let went = tokio::select! {
-            () = self.comes_to(|known| !known.paired.contains_key(key)) => {
+            () = self.comes_to(|known| !known.is_paired(key)) => {
                 Err(CloseCode::NotPaired)
             }
-            () = has_nothing(connection) => Ok(()),
+            went = serves(connection, visit) => went,
             () = tells_the_way(connection, name) => Ok(()),
         };
         say(&format!("{name} is gone."));
@@ -317,7 +343,7 @@ impl StandIn {
                 return Ok(());
             }
         }
-        let word = if self.known.borrow().paired.contains_key(key) {
+        let word = if self.known.borrow().is_paired(key) {
             PairingWord::Paired
         } else {
             PairingWord::Refused
@@ -335,133 +361,20 @@ impl StandIn {
     }
 }
 
-impl Known {
-    fn who(&self, key: &Key) -> Option<Who> {
-        if let Some(name) = self.paired.get(key) {
-            return Some(Who::Paired(name.clone()));
-        }
-        if let Some(asking) = self.asks.as_ref().filter(|asking| asking.key == *key) {
-            return Some(Who::Asks(asking.clone()));
-        }
-        if self.code.as_ref() == Some(key) || self.used.contains_key(key) {
-            return Some(Who::HasCode);
-        }
-        if self.refused.contains(key) {
-            return Some(Who::Refused);
-        }
-        self.unpaired.contains(key).then_some(Who::Unpaired)
-    }
-
-    fn is_asked_by(&self, key: &Key) -> bool {
-        self.asks.as_ref().is_some_and(|asking| asking.key == *key)
-    }
-
-    /// Uses the code up for the phone with this claim. False if another phone was first.
-    fn claimed(&mut self, code: &Key, claim: Claim) -> bool {
-        if self.code.take_if(|waits| waits == code).is_none() {
-            return self.used.get(code) == Some(&claim.key);
-        }
-        let [high, low, ..] = SecretKey::generate().to_bytes();
-        let number = u16::from_be_bytes([high, low]) % 10_000;
-        self.used.insert(*code, claim.key);
-        self.refused.remove(&claim.key);
-        self.asks = Some(Asking {
-            key: claim.key,
-            name: claim.name,
-            number: format!("{number:04}"),
-        });
-        true
-    }
-
-    /// Takes the answer to the phone that asks. False if none does.
-    fn answered(&mut self, yes: bool) -> bool {
-        let Some(asking) = self.asks.take() else {
-            return false;
-        };
-        if yes {
-            self.unpaired.remove(&asking.key);
-            self.paired.insert(asking.key, asking.name);
-        } else {
-            self.refused.insert(asking.key);
-        }
-        true
-    }
-}
-
-impl Talk {
-    /// Says `hello` to who is calling, and hears whether the two speak the same protocol.
-    async fn fitting(connection: &Connection, hello: &Hello) -> Went<Self> {
-        let mut talk = Self::begun(connection, hello).await?;
-        let body = talk.hears(frame::FIRST_MESSAGE).await?;
-        let answer = Answer::read(&body).map_err(|_| CloseCode::NotUnderstood)?;
-        let agreed = answer.agreed().map(|_number| talk);
-        agreed.ok_or(CloseCode::VersionsDoNotFit)
-    }
-
-    async fn begun(connection: &Connection, hello: &Hello) -> Went<Self> {
-        let opened = connection.open_bi().await;
-        let (to_phone, from_phone) = opened.map_err(|_| CloseCode::NotUnderstood)?;
-        let mut talk = Self {
-            to_phone,
-            from_phone,
-        };
-        talk.says(hello.framed()).await?;
-        Ok(talk)
-    }
-
-    async fn says(&mut self, message: Result<Vec<u8>, frame::TooLong>) -> Went<()> {
-        let message = message.map_err(|_| CloseCode::TryAgain)?;
-        let said = self.to_phone.write_all(&message).await;
-        said.map_err(|_| CloseCode::NotUnderstood)
-    }
-
-    /// The body of the phone's next message, of no more bytes than `most`.
-    async fn hears(&mut self, most: usize) -> Went<Vec<u8>> {
-        let mut prefix = [0; frame::PREFIX];
-        let read = self.from_phone.read_exact(&mut prefix).await;
-        read.map_err(|_| CloseCode::NotUnderstood)?;
-        let length = frame::body_length(prefix, most).map_err(|_| CloseCode::NotUnderstood)?;
-        let mut body = vec![0; length];
-        let read = self.from_phone.read_exact(&mut body).await;
-        read.map_err(|_| CloseCode::NotUnderstood)?;
-        Ok(body)
-    }
-
-    /// Says no more, and gives the phone time to take the last word and go.
-    async fn ends(mut self, connection: &Connection) {
-        // An error says that the stream has ended already.
-        let _ended = self.to_phone.finish();
-        let _gone = timeout(FAREWELL, connection.closed()).await;
-    }
-
-    /// Tells the phone that what it asks for is not there.
-    async fn refuses(mut self) -> Went<()> {
-        let head = self.hears(frame::REQUEST_HEAD).await?;
-        RequestHead::read(&head).map_err(|_| CloseCode::NotUnderstood)?;
-        let answer = AnswerHead {
-            status: NOT_THERE,
-            headers: BTreeMap::new(),
-            coding: None,
-            length: Some(0),
-        };
-        self.says(answer.framed()).await
-    }
-}
-
 fn pairs() -> Hello {
     Hello::Pair(Numbers::new(VERSION))
 }
 
-/// Answers whatever the phone asks for, until it is gone. It asks too when it only wants to know
-/// whether the link still works.
-async fn has_nothing(connection: &Connection) {
-    while let Ok((to_phone, from_phone)) = connection.accept_bi().await {
-        let talk = Talk {
-            to_phone,
-            from_phone,
-        };
+/// Answers what the phone asks for, until it is gone or the link is to end.
+async fn serves(connection: &Connection, visit: Option<Visit>) -> Went<()> {
+    if let Some(visit) = visit {
+        return visit.serves(connection).await;
+    }
+    // It asks too when it only wants to know whether the link still works.
+    while let Ok(talk) = Talk::asked(connection).await {
         tokio::spawn(talk.refuses());
     }
+    Ok(())
 }
 
 /// Says which way the link goes, each time that changes, until the phone is gone.

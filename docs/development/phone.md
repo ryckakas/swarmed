@@ -90,7 +90,8 @@ How the crates fit together with the core and the server is in
   trial of the version that is in the app: a new version, or another option of the scanner's, needs
   a new look.
 - **An agent tries the app out with [the stand-in host](commands.md#trying-a-pairing),** never with
-  the user's own Swarmed.
+  the user's own Swarmed. It goes over the internet, so it is given no folder but a build of the UI
+  and answers that are made up: they name no person, no employer and nothing of a real project.
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
@@ -172,7 +173,7 @@ Use these in code, pages and messages, and no others for the same thing.
   [Browsers](../configuration.md#remote-access) need no other; the phone app
   [has one more](../configuration.md#turning-it-on), `remote_phone`, which counts only with it.
 - **Stand-in host**: a program for trials that pairs and keeps a link as a host does, and has
-  nothing of a Swarmed.
+  nothing of a Swarmed. It can hand out a build of the UI with made-up answers.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
 - **Not paired**: what a phone that the user revoked hears, and no other. The app is to delete then

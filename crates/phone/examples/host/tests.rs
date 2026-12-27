@@ -1,0 +1,366 @@
+//! The stand-in against a real phone, the one of `swarmed-phone`, through iroh's own relay on
+//! 127.0.0.1. Nothing here leaves the machine: both ends bind to loopback alone.
+
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use iroh::Endpoint;
+use iroh::test_utils::run_relay_server;
+use iroh::tls::CaTlsConfig;
+use serde_json::{Value, json};
+use swarmed_phone::{
+    Answer, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, Phone, PhoneKey, Press, Request,
+    Standing,
+};
+use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
+use tokio::time::timeout;
+
+use crate::alike::{made_up, ui};
+use crate::made_up::MadeUp;
+use crate::page::Page;
+use crate::ui::Ui;
+use crate::{StandIn, bound, endpoint_on, takes_calls};
+
+/// Longer than anything here takes, so that a test that hangs fails.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The session of the made-up ones that waits with a permission request, and the one at work.
+const WAITS: i64 = 2;
+const WORKS: i64 = 3;
+
+/// The stand-in with a phone that it has paired with.
+struct Paired {
+    stand_in: Arc<StandIn>,
+    phone: Phone,
+    host: Host,
+    _relay: Box<dyn std::any::Any>,
+}
+
+impl Paired {
+    /// Pairs a phone, with a yes to the number that both show.
+    async fn with(page: Option<Page>) -> Self {
+        let (relays, _, relay) = run_relay_server().await.expect("a relay on loopback");
+        let builder = endpoint_on(relays.clone())
+            .ca_tls_config(CaTlsConfig::insecure_skip_verify())
+            .clear_ip_transports()
+            .bind_addr((Ipv4Addr::LOCALHOST, 0))
+            .expect("a loopback address");
+        let endpoint: Endpoint = bound(builder).await.expect("a socket on loopback");
+        within(endpoint.online()).await;
+        let stand_in = Arc::new(StandIn::new(endpoint, relays, page));
+        let runs = Arc::clone(&stand_in);
+        tokio::spawn(async move {
+            tokio::join!(takes_calls(&runs), runs.goes_on());
+        });
+        let code = Code::read(&stand_in.makes_a_code()).expect("a code");
+        let phone = Phone::new(PhoneKey::generate(), "0.0.0 (tests)");
+        let asked = within(phone.pair(&code, "Test phone")).await;
+        let Ok(Pair::Asked(asked)) = asked else {
+            panic!("the stand-in asks about the phone");
+        };
+        assert_eq!(asked.host_name(), crate::NAME);
+        stand_in.hears("yes");
+        within(asked.answered()).await.expect("a yes");
+        Self {
+            stand_in,
+            phone,
+            host: code.host().clone(),
+            _relay: Box::new(relay),
+        }
+    }
+
+    async fn link(&self) -> Link {
+        within(self.phone.reach(&self.host)).await.expect("a link")
+    }
+}
+
+async fn within<T>(waits: impl Future<Output = T>) -> T {
+    timeout(PATIENCE, waits).await.expect("in time")
+}
+
+/// A page of two small UIs and the made-up answers of the repository. The folders are gone when it
+/// is there, so that whatever it gives out was read before.
+fn page() -> Page {
+    let read = |digit: &str| Ui::read(ui(digit).path()).expect("a UI");
+    let made_up = MadeUp::read(&made_up(), crate::life::seconds()).expect("the answers");
+    Page::new(read("a"), Some(read("b")), made_up).expect("a page")
+}
+
+async fn asks(link: &Link, request: Request) -> Answer {
+    within(link.ask(&request)).await.expect("an answer")
+}
+
+/// Calls `command`, and gives the status and the answer.
+async fn calls(link: &Link, command: &str, arguments: Value) -> (u16, Value) {
+    let answer = asks(link, Request::call(command, arguments.to_string())).await;
+    (answer.status, json_of(&answer))
+}
+
+fn json_of(answer: &Answer) -> Value {
+    serde_json::from_slice(&answer.body).expect("JSON")
+}
+
+/// What the session `id` waits for the user with.
+async fn waits(link: &Link, id: i64) -> Value {
+    let (status, history) =
+        calls(link, "session_events", json!({ "id": id, "waiting": true })).await;
+    assert_eq!(status, 200);
+    history["events"].clone()
+}
+
+/// The next line about the session `id`, whatever comes of the others.
+async fn next_of(events: &mut Events, id: i64) -> Value {
+    loop {
+        let line = within(events.next()).await.expect("a line");
+        let line: Value = serde_json::from_str(&line).expect("JSON");
+        if line["session"]["session_id"] == id {
+            return line["session"].clone();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_folders_nothing_is_there() {
+    let paired = Paired::with(None).await;
+    let link = paired.link().await;
+    assert_eq!(link.welcome().ui, None);
+    for request in [
+        Request::file("/"),
+        Request::listing(),
+        Request::call("overview", "{}"),
+        Request::view("/1"),
+    ] {
+        let answer = asks(&link, request).await;
+        assert_eq!((answer.status, answer.headers.len()), (404, 0));
+        assert_eq!(answer.body, b"");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_and_its_files_are_given_as_a_real_host_does() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    assert_eq!(link.welcome().ui, Some("a".repeat(64)));
+    let root = asks(&link, Request::file("/")).await;
+    assert_eq!(root.body, b"<!doctype html><title>a</title>");
+    let header = |answer: &Answer, name: &str| answer.headers.get(name).cloned();
+    assert_eq!(header(&root, "Cache-Control").as_deref(), Some("no-cache"));
+    let script = asks(&link, Request::file("/assets/app.js")).await;
+    assert_eq!(script.status, 200);
+    assert_eq!(script.body, "// a\n".repeat(500).as_bytes());
+    let mime = header(&script, "Content-Type");
+    assert_eq!(mime.as_deref(), Some("text/javascript; charset=utf-8"));
+    for answer in [&root, &script] {
+        let policy = header(answer, "Content-Security-Policy").expect("a policy");
+        assert!(policy.contains(VIEWS_ADDRESS), "{policy}");
+        assert_eq!(
+            header(answer, "X-Content-Type-Options").as_deref(),
+            Some("nosniff")
+        );
+        assert_eq!(
+            header(answer, "Referrer-Policy").as_deref(),
+            Some("no-referrer")
+        );
+    }
+}
+
+/// What a phone would ask for that wants something of this computer.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_request_leads_out_of_what_was_read() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let source = source.to_str().expect("a path");
+    let up = format!("/{}{source}", "../".repeat(20));
+    for path in [
+        source,
+        &up,
+        "/assets/../index.html",
+        "/assets",
+        "/assets/",
+        "/overview.json",
+    ] {
+        let answer = asks(&link, Request::file(path)).await;
+        assert_eq!(answer.status, 404, "{path}");
+        assert_eq!(json_of(&answer), json!({ "error": "Nothing is here." }));
+    }
+    for command in [
+        "session_new",
+        "terminal_open",
+        "../overview",
+        "overview.json",
+        "",
+    ] {
+        let (status, said) = calls(&link, command, json!({})).await;
+        let error = format!("There is no command `{command}`.");
+        assert_eq!((status, said), (404, json!({ "error": error })));
+    }
+    for (request, status) in [
+        (Request::view("/1"), 404),
+        (Request::new(Door::Unknown, Method::Get, "/"), 404),
+        (Request::new(Door::File, Method::Post, "/"), 405),
+        (Request::new(Door::Call, Method::Get, "/api/pair"), 404),
+        (Request::call("roles", "no JSON"), 400),
+    ] {
+        assert_eq!(asks(&link, request).await.status, status);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_that_is_listed_can_be_called() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let listing = json_of(&asks(&link, Request::listing()).await);
+    assert_eq!(listing["ui"], "a".repeat(64));
+    assert_eq!(
+        (&listing["views"], &listing["views_address"]),
+        (&Value::Null, &json!(VIEWS_ADDRESS))
+    );
+    let commands = listing["commands"].as_array().expect("commands");
+    assert!(commands.contains(&json!({ "name": "session_allow", "ordered": true })));
+    assert!(commands.contains(&json!({ "name": "overview", "ordered": false })));
+    for command in commands {
+        let name = command["name"].as_str().expect("a name");
+        let asked = json!({
+            "id": WAITS, "name": "cart-total", "task": "dark-mode", "path": "src/cart/total.ts",
+            "text": "Hello",
+        });
+        let (status, said) = calls(&link, name, asked).await;
+        assert_eq!(status, 200, "{name}: {said}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_is_allowed_goes() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let mut events = within(link.events()).await.expect("events");
+    let open = waits(&link, WAITS).await;
+    let request = open[0]["request_id"].clone();
+    let answer = json!({ "id": WAITS, "requestId": request });
+    assert_eq!(
+        calls(&link, "session_allow", answer).await,
+        (200, Value::Null)
+    );
+    assert_eq!(waits(&link, WAITS).await, json!([]));
+    let answered = next_of(&mut events, WAITS).await;
+    assert_eq!(answered["event"]["type"], "permission_answered");
+    paired.stand_in.hears("ask");
+    let (_, overview) = calls(&link, "overview", json!({})).await;
+    let waiting = overview
+        .to_string()
+        .matches("\"status\":\"waiting\"")
+        .count();
+    assert_eq!(waiting, 1, "{overview}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_sent_once_for_one_press() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let run = json_of(&asks(&link, Request::listing()).await)["run"].clone();
+    let press = |key: &str| Press {
+        key: key.repeat(16),
+        run: run.as_str().expect("a run").to_owned(),
+    };
+    let message = json!({ "id": WAITS, "text": "Not yet." }).to_string();
+    let sent = Request::call("session_send", message).with_press(press("s"));
+    for _ in 0..2 {
+        assert_eq!(asks(&link, sent.clone()).await.status, 200);
+    }
+    let (_, history) = calls(&link, "session_events", json!({ "id": WAITS })).await;
+    assert_eq!(history.to_string().matches("Not yet.").count(), 1);
+    let done = CameOf::Done {
+        status: 200,
+        answer: Value::Null,
+    };
+    assert_eq!(
+        within(link.came_of(&press("s"))).await.expect("a word"),
+        done
+    );
+    let late = press("l");
+    assert_eq!(
+        within(link.came_of(&late)).await.expect("a word"),
+        CameOf::NotDone
+    );
+    let late = asks(&link, sent.with_press(late)).await;
+    assert_eq!(
+        (late.status, &json_of(&late)["press"]),
+        (409, &json!("void"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_goes_on_in_small_pieces() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let mut events = within(link.events()).await.expect("events");
+    let first = within(events.next()).await.expect("a line");
+    assert!(first.starts_with("{\"ping\":"), "{first}");
+    let mut written = String::new();
+    let mut said = next_of(&mut events, WORKS).await;
+    while said["event"]["type"] == "text_delta" {
+        assert_eq!(said["event_id"], Value::Null);
+        written.push_str(said["event"]["text"].as_str().expect("a text"));
+        said = next_of(&mut events, WORKS).await;
+    }
+    assert_eq!(said["status"], "working");
+    let whole = json!({ "type": "text", "text": written });
+    assert_eq!(said["event"], whole);
+    let (_, history) = calls(&link, "session_events", json!({ "id": WORKS })).await;
+    let last = history["events"]
+        .as_array()
+        .and_then(|events| events.last());
+    assert_eq!(last, Some(&whole));
+}
+
+/// Waits until `kept` has a link to a host with this UI.
+async fn up_with(kept: &Kept, digit: &str) {
+    let mut standing = kept.standing();
+    loop {
+        if let Standing::Up { welcome, .. } = &standing
+            && welcome.ui == Some(digit.repeat(64))
+        {
+            return;
+        }
+        standing = within(kept.standing_after(&standing)).await;
+    }
+}
+
+/// Reads `events` to their end.
+async fn over(events: &mut Events) {
+    while events.next().await.is_some() {}
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_is_dropped_comes_again() {
+    let paired = Paired::with(Some(page())).await;
+    let kept = paired.phone.keep(&paired.host);
+    up_with(&kept, "a").await;
+    let mut events = within(kept.events()).await.expect("events");
+    paired.stand_in.hears("drop");
+    within(over(&mut events)).await;
+    // The events are not asked for again on the next link, as this is.
+    let page = within(kept.ask(&Request::file("/"))).await.expect("a page");
+    assert_eq!(page.body, b"<!doctype html><title>a</title>");
+    assert!(within(kept.events()).await.is_ok(), "the phone is back");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_update_ends_the_links_and_brings_the_other_ui() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let run = json_of(&asks(&link, Request::listing()).await)["run"].clone();
+    paired.stand_in.hears("update");
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let kept = paired.phone.keep(&paired.host);
+    up_with(&kept, "b").await;
+    let root = within(kept.ask(&Request::file("/"))).await.expect("a page");
+    assert_eq!(root.body, b"<!doctype html><title>b</title>");
+    let listing = within(kept.ask(&Request::listing()))
+        .await
+        .expect("a listing");
+    assert_ne!(json_of(&listing)["run"], run);
+}

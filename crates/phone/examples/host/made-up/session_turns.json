@@ -1,0 +1,29 @@
+{
+  "by": "id",
+  "answers": {
+    "1": [],
+    "2": [
+      {
+        "message": 0,
+        "words": "The cart shows the wrong total",
+        "at_ms": -900000,
+        "ended": false,
+        "beside": [
+          "Explain how the total is made"
+        ]
+      }
+    ],
+    "3": [],
+    "4": [
+      {
+        "message": 0,
+        "words": "Add a dark mode that follows the system's setting",
+        "at_ms": -1560000,
+        "ended": true,
+        "beside": []
+      }
+    ],
+    "5": [],
+    "6": []
+  }
+}

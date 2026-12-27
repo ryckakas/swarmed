@@ -33,4 +33,12 @@ tokio-stream = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# What the stand-in host in `examples/host` answers, and the folders its tests make for it.
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[[example]]
+name = "host"
+# It is large enough to have tests of its own, which cargo leaves out for an example.
+test = true
