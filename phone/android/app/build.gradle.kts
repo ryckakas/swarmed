@@ -104,6 +104,15 @@ androidComponents {
     }
 }
 
+// What the page and the app say to each other is recorded there for both, and the tests read it. Gradle
+// would not see it change, and take the tests for done.
+tasks.withType<Test>().configureEach {
+    inputs
+        .dir(repository.dir("crates/protocol/recorded"))
+        .withPropertyName("recordedMessages")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":rust-api"))
     // Found as the app runs, and seen by no code of the app's: so its Kotlin compiles without Rust.
