@@ -306,7 +306,7 @@ class KeptHostsTest {
                 assertTrue(app.shown is Shown.KeyUnreadable)
 
                 safe.opens = true
-                app.hosts.tryKeyAgain()
+                app.hosts.tryAgain()
                 assertArrayEquals(
                     old.opens(old.key),
                     app.rust.phones
@@ -344,14 +344,54 @@ class KeptHostsTest {
             first.pairs(studio)
             safe.opens = false
             val app = Started(this)
-            app.hosts.tryKeyAgain()
+            app.hosts.tryAgain()
             assertTrue(app.shown is Shown.KeyUnreadable)
             val attempt = app.tries(studio)
             safe.opens = true
-            app.hosts.tryKeyAgain()
+            app.hosts.tryAgain()
             assertEquals("the try goes on", 0, (attempt.phone as MadeUpPhone).closed)
             attempt.failed(PairFailed.Stopped)
             assertTrue("it is tried again by itself then", app.shown is Shown.OnHost)
+        }
+
+    @Test
+    fun `makes a new link when told to, and not under a try`() =
+        started { app ->
+            app.pairs(studio)
+            val tooOld = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0"))
+            for (ending in listOf(tooOld, Broke("kept.rs:1"))) {
+                app.rust.links
+                    .single()
+                    .says(ending)
+                assertEquals(ending, app.onHost.link.value)
+                app.hosts.tryAgain()
+                assertEquals(Standing.Reaching(null), app.onHost.link.value)
+                assertEquals("Studio", app.onHost.host.name)
+            }
+
+            val attempt = app.tries(studio)
+            val link = app.rust.links.single()
+            link.says(tooOld)
+            app.hosts.tryAgain()
+            assertSame(link, app.rust.links.single())
+            assertEquals(tooOld, app.onHost.link.value)
+            attempt.failed(PairFailed.Stopped)
+            assertEquals(
+                "it is made by itself then",
+                Standing.Reaching(null),
+                app.onHost.link.value,
+            )
+            assertEquals("all by the one phone", 1, app.rust.phones.size)
+        }
+
+    @Test
+    fun `there is nothing to try again while no host is shown`() =
+        started { app ->
+            app.hosts.tryAgain()
+            assertSame(Shown.Nobody, app.shown)
+            app.tries(studio)
+            app.hosts.tryAgain()
+            assertSame(Shown.Nobody, app.shown)
         }
 
     @Test

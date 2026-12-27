@@ -78,13 +78,12 @@ class KeptHosts(
             }
         }
 
-    override suspend fun tryKeyAgain() =
+    override suspend fun tryAgain() =
         alone {
             val id = screen.id
-            // The phone of a try has another key, and would be closed.
-            if (shown.value is Shown.KeyUnreadable && id != null && id !in tries) {
-                screen.show(entries[id])
-            }
+            // The phone of a try would be taken from it, or closed for one with the other key. After
+            // the try the host is shown once more anyway.
+            if (id != null && id !in tries) screen.show(entries[id])
         }
 
     override suspend fun describe(

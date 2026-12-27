@@ -76,7 +76,7 @@ class ScriptedHosts : Hosts {
         return notReady ?: Ready.Go(Scripted())
     }
 
-    override suspend fun tryKeyAgain() {
+    override suspend fun tryAgain() {
         log += "try the key again"
     }
 

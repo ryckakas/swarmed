@@ -53,7 +53,7 @@ private fun HostsScreen(
         is Shown.Loading -> OpeningScreen()
         is Shown.Nobody -> PairingScreen(Step.Start, pairer)
         is Shown.OnHost -> HostScreen(now, pairer::start)
-        is Shown.KeyUnreadable -> KeyUnreadableScreen(now, hosts::tryKeyAgain, pairer::start)
+        is Shown.KeyUnreadable -> KeyUnreadableScreen(now, hosts::tryAgain, pairer::start)
     }
 }
 

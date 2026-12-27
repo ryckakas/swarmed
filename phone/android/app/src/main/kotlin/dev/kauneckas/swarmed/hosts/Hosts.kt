@@ -19,8 +19,11 @@ interface Hosts {
     /** Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go]. */
     suspend fun ready(code: Code): Ready
 
-    /** Reads the key of the shown host again, after [Shown.KeyUnreadable]. */
-    suspend fun tryKeyAgain()
+    /**
+     * Shows the host that is shown once more, as at a start of the app: its key is read again and a
+     * new link is made. It does nothing while the phone is being paired with that host.
+     */
+    suspend fun tryAgain()
 
     /** Gives a host the [name] and the [colour] that the user chose. */
     suspend fun describe(
