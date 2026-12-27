@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useState } from "react";
 import { api } from "../api";
+import { AnswerGone } from "../api/client";
 import type { Session } from "../api/types";
 import { IssueChip, PullChip } from "../components/BoxChips";
 import { FileChips } from "../components/FileChips";
@@ -103,7 +104,7 @@ type Stands =
     | "sought"
     /** That was lost, the Mac cannot say it, and the tree was not read again so far. */
     | "asked"
-    /** The Mac got the last start, and no longer knows what came of it. */
+    /** The Mac got the last start and no longer knows what came of it, and the same of the tree. */
     | "gone"
     /** What was started last is there. */
     | "there"
@@ -326,7 +327,7 @@ function noteSaid(
         case "asked":
             return "The Mac did not say whether it started this.";
         case "gone":
-            return `The Mac got this, but no longer knows what came of it. Look for it in ${capitalized(words.terms.tasks)}.`;
+            return String(new AnswerGone());
         case "there":
             return thereSaid(started, session, words);
         case "away":

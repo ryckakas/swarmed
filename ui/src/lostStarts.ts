@@ -20,11 +20,11 @@ import { nextTry } from "./tries";
 // until the words leave the box. Where it started it, the words leave the box, unless they were
 // written on. Where it did not get it, it never will: they can be started again at once.
 //
-// Only where the Mac cannot say, as an older one, or one started again since, is the tree read
-// again. Where the start is in it, the words leave the box. Where it is not, though it had the time
-// to come (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being watched, as it
-// may still come. A press the Mac says it got, and knows no more of, is only looked for in the tree,
-// and never offered again.
+// Only where the Mac cannot say, as an older one, or one started again since, or where it got the
+// press and no longer knows whether it started this or refused it, is the tree read again. Where the
+// start is in it, the words leave the box. Where it is not, though it had the time to come
+// (`WRITTEN_WITHIN`), they can be started again, and the tree goes on being watched, as it may still
+// come.
 
 /**
  * How long after a task was asked for a tree without it says nothing. The core writes a task down
@@ -180,9 +180,7 @@ async function settled(api: Api, lost: Lost, projects: Project[], unwritten: boo
     } else if (unwritten) {
         return false;
     } else {
-        if (knownOf(lost) === "asked") {
-            useStore.getState().noteStarted(place, { known: "missing", words });
-        }
+        useStore.getState().noteStarted(place, { known: "missing", words });
         watched(api);
     }
     return true;
@@ -288,14 +286,13 @@ function lookedAtAgain(api: Api, lost: Lost) {
     const { place } = lost.press;
     const state = useStore.getState();
     const known = knownOf(lost);
-    if (known === "asked") {
+    if (known === "asked" || known === "gone") {
         // Its own read is still to come.
         return;
     }
     // The Mac itself says what came of one it is asked about, and nothing comes of one it never got:
     // a task of the same name is another then.
-    const mayCome = known === "missing" || known === "gone";
-    const session = mayCome ? startedIn(state.projects, lost) : undefined;
+    const session = known === "missing" ? startedIn(state.projects, lost) : undefined;
     if (session !== undefined) {
         void isThere(api, lost, session);
     } else if (isEmpty(wordsAt(state, place))) {

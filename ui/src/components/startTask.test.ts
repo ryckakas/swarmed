@@ -94,11 +94,10 @@ describe("starting a task", () => {
         api.remote = undefined;
     });
 
-    it("counts as started where the Mac got it and knows no more, and that is said", async () => {
+    it("does not count as started where the Mac got it and knows no more", async () => {
         api.taskStart.mockRejectedValueOnce(new AnswerGone());
-        expect(await startTask(startOf({ ...typed, draft: NO_DRAFT }, HOW), true)).toBe(true);
-        expect(refresh).toHaveBeenCalledOnce();
+        const started = startTask(startOf({ ...typed, draft: NO_DRAFT }, HOW), true);
+        await expect(started).rejects.toBeInstanceOf(AnswerGone);
         expect(open).not.toHaveBeenCalled();
-        expect(useStore.getState().problem).toBe(String(new AnswerGone()));
     });
 });

@@ -53,9 +53,9 @@ export const NO_CHOICES: NewChoices = {
 export type NewStarted =
     /**
      * Its answer was lost, sent with `words` (`lostStarts.ts`). The Mac is asked what came of it
-     * (`sought`), and says that it got nothing (`not_done`), or that it got it and no longer
-     * knows more (`gone`). Or it cannot say, and the tree tells: not read again so far (`asked`), or without
-     * it as it was, which it may all the same come to (`missing`).
+     * (`sought`), and says that it got nothing (`not_done`). Or the tree tells: it was not read again
+     * so far, as the Mac cannot say (`asked`), or got it and no longer knows more (`gone`); or it was
+     * without it, which it may all the same come to (`missing`).
      */
     | { known: "sought" | "not_done" | "gone" | "asked" | "missing"; words: Draft }
     /** It is there: its first session, whether the answer was `lost`, and if so the words `unsent`. */

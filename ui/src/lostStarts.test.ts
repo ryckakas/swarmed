@@ -11,7 +11,7 @@ import { sampleProjects } from "./api/mock";
 import type { Project, Session, Task } from "./api/types";
 import { CHATS } from "./chats";
 import { type Press, startLost, startsAnew, WRITTEN_WITHIN, wordsLeave } from "./lostStarts";
-import { type NewPlace, NO_CHOICES, placeKey } from "./phoneNew";
+import { type NewPlace, NO_CHOICES, placeKey, startHeld } from "./phoneNew";
 import { NO_DRAFT } from "./sending";
 import { useStore } from "./store";
 
@@ -339,13 +339,50 @@ describe("a start the Mac is asked about", () => {
         expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
     });
 
-    it("is never offered again where the Mac got it and knows no more of it", async () => {
-        asked(HOME, throwing(new AnswerGone()));
-        await later(WRITTEN_WITHIN * 3);
-        expect(said(HOME)).toEqual({ known: "gone", words: words("Fix it") });
-        useStore.setState({ projects: withTask("fix-it") });
-        await later();
-        expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
+    describe("that got it and knows no more of it", () => {
+        /** The Mac's word comes a minute after the press, or right with it. */
+        const gone = (place: NewPlace, ago = 60_000) => {
+            const { task } = place;
+            const going = task === undefined ? { name: "fix-it", at: Date.now() - ago } : null;
+            void startLost(api, pressed(place), going, new AnswerGone());
+        };
+
+        it.each([
+            ["a task", HOME, () => withTask("fix-it"), 901],
+            ["a session in a task", IN_TASK, () => withSession(session(950)), 950],
+        ])("is there where the tree has %s", async (_, place, made, id) => {
+            tree = made();
+            gone(place);
+            expect(said(place)?.known).toBe("gone");
+            await later();
+            expect(said(place)).toMatchObject({ known: "there", session: id, lost: true });
+            expect(boxOf(place)).toBeUndefined();
+        });
+
+        it.each([
+            ["a task", HOME],
+            ["a session in a task", IN_TASK],
+        ])("is offered again by hand where %s was refused, with its words", async (_, place) => {
+            gone(place);
+            await later();
+            expect(api.overview).toHaveBeenCalledOnce();
+            expect(said(place)).toEqual({ known: "missing", words: words("Fix it") });
+            expect(startHeld(store(), place)).toBe(false);
+            expect(boxOf(place)?.text).toBe("Fix it");
+        });
+
+        it("is held for as long as it may be on its way, and still found once offered", async () => {
+            gone(HOME, 0);
+            await later(WRITTEN_WITHIN - 1);
+            expect(said(HOME)?.known).toBe("gone");
+            expect(startHeld(store(), HOME)).toBe(true);
+            await later(3000);
+            expect(said(HOME)?.known).toBe("missing");
+            useStore.setState({ projects: withTask("fix-it") });
+            await later();
+            expect(said(HOME)).toMatchObject({ known: "there", session: 901 });
+            expect(boxOf(HOME)).toBeUndefined();
+        });
     });
 
     it("says why the Mac had refused it, with its words still there", async () => {

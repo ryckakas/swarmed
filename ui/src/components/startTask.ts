@@ -1,5 +1,4 @@
 import { api } from "../api";
-import { AnswerGone } from "../api/client";
 import type {
     AccountChoice,
     EnvironmentChoice,
@@ -151,24 +150,16 @@ export function taskStarted(start: Start): Promise<TaskStarted> {
 
 /**
  * Starts the task (`taskStarted`), and opens its session if asked to. Resolves to whether that was
- * found out late, its answer lost, so that nothing more is to be started after it. One the Mac
- * started and knows no more of is started all the same: that is said, and the tree shows it.
+ * found out late, its answer lost, so that nothing more is to be started after it. Rejects too where
+ * the Mac got it and no longer knows what came of it (`AnswerGone`), as it may have refused it: its
+ * words are still needed then.
  */
 export async function startTask(start: Start, show: boolean): Promise<boolean> {
-    const { refresh, open, report } = useStore.getState();
-    try {
-        const { answer, late } = await andLate(api, taskStarted(start));
-        await refresh(api);
-        if (show) {
-            await open(api, answer.session.id);
-        }
-        return late;
-    } catch (error) {
-        if (!(error instanceof AnswerGone)) {
-            throw error;
-        }
-        report(error);
-        await refresh(api);
-        return true;
+    const { refresh, open } = useStore.getState();
+    const { answer, late } = await andLate(api, taskStarted(start));
+    await refresh(api);
+    if (show) {
+        await open(api, answer.session.id);
     }
+    return late;
 }

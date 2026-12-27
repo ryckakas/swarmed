@@ -301,7 +301,7 @@ describe("a press on New's Start", () => {
             expect(store().problem).toContain("No room on the disk");
         });
 
-        it("is not offered again where the Mac says right away that it got it before", async () => {
+        it("is held at first where the Mac says right away that it got it before", async () => {
             api.taskStart.mockRejectedValueOnce(new AnswerGone());
             pressStart(HOME, HOW);
             await settled();
