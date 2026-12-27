@@ -1,0 +1,536 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HELLO, type Script, TestApp, testPage } from "../testApp";
+import { appPort, bridgeTransport, pageAround } from "./bridge";
+import { PIECE, UNDER_WAY } from "./bridgeMessages";
+
+const FINGERPRINT = "bb".repeat(32);
+const NAMED = { "Swarmed-Press": "7788".repeat(8), "Swarmed-Run": "9900".repeat(4) };
+const PRESS = { method: "POST", headers: NAMED, body: "{}" };
+
+/** A page in an app that answers by `script`. */
+function inApp(script?: Script) {
+    const app = new TestApp(script);
+    const { page, show, opened } = testPage();
+    return { app, show, opened, transport: bridgeTransport(app, page) };
+}
+
+/** Lets everything happen that waits for nothing but its turn. */
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+/** The same once the app has said its first word. */
+async function greeted(script?: Script) {
+    const one = inApp(script);
+    await settle();
+    return one;
+}
+
+/** `asked`, with a rejection noted at once, as an assertion after a while would come too late. */
+function noted<T>(asked: Promise<T>): Promise<T> {
+    asked.catch(() => undefined);
+    return asked;
+}
+
+describe("the first word", () => {
+    it("is all the page says until the app has answered it", async () => {
+        const { app, transport } = inApp({ hello: null });
+        void transport.fetch("/api");
+        void transport.fetch("/api/events");
+        transport.app?.layers(1);
+        transport.app?.layers(2);
+        await settle();
+        expect(app.told).toEqual([{ type: "hello", speaks: [1] }]);
+        app.says(HELLO);
+        expect(app.told.slice(1)).toEqual([
+            { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
+            { type: "layers", open: 2 },
+            { type: "ask", id: 1, method: "GET", path: "/api", headers: {}, pieces: 0 },
+            { type: "ask", id: 2, method: "GET", path: "/api/events", headers: {}, pieces: 0 },
+        ]);
+    });
+
+    it("never has sent what was given up before it", async () => {
+        const { app, transport } = inApp({ hello: null });
+        const given = new AbortController();
+        const asked = noted(transport.fetch("/api/events", { signal: given.signal }));
+        given.abort();
+        await expect(asked).rejects.toBe(given.signal.reason);
+        await expect(transport.fetch("/api", { signal: given.signal })).rejects.toBeDefined();
+        app.says(HELLO);
+        await settle();
+        expect(app.toldOf("ask")).toEqual([]);
+        expect(app.toldOf("stop")).toEqual([]);
+    });
+
+    it.each([null, 2, 0])(
+        "has every ask fail and nothing more said with %s picked",
+        async (picked) => {
+            const { app, transport } = inApp({ hello: { ...HELLO, picked } });
+            const before = noted(transport.fetch("/api"));
+            transport.app?.layers(1);
+            await expect(before).rejects.toBeInstanceOf(TypeError);
+            await expect(transport.fetch("/api")).rejects.toBeInstanceOf(TypeError);
+            transport.app?.layers(2);
+            app.says({ type: "piece", id: 1, text: "", last: true });
+            expect(app.told).toEqual([{ type: "hello", speaks: [1] }]);
+        },
+    );
+
+    it("counts once", async () => {
+        const { app, transport } = await greeted();
+        app.says({ ...HELLO, host: { name: "Another", colour: "green" }, offers: ["views"] });
+        expect(transport.app?.host()).toEqual(HELLO.host);
+        expect(transport.app?.offers("views")).toBe(false);
+        expect(app.toldOf("newer")).toHaveLength(1);
+    });
+});
+
+describe("an ask", () => {
+    it("names its headers in lower case, and comes with its body in pieces", async () => {
+        const { app, transport } = await greeted();
+        const body = JSON.stringify({ text: "🌹".repeat(PIECE) });
+        const headers = { "Content-Type": "application/json", ...NAMED };
+        void transport.fetch("/api/call/session_send", { method: "POST", headers, body });
+        expect(app.toldOf("ask")).toEqual([
+            {
+                type: "ask",
+                id: 1,
+                method: "POST",
+                path: "/api/call/session_send",
+                headers: {
+                    "content-type": "application/json",
+                    "swarmed-press": NAMED["Swarmed-Press"],
+                    "swarmed-run": NAMED["Swarmed-Run"],
+                },
+                pieces: 3,
+            },
+        ]);
+        expect(app.toldOf("piece").map(({ last }) => last)).toEqual([false, false, true]);
+        expect(app.asked[0]?.body).toBe(body);
+    });
+
+    it("has the answer with its status, its headers and its body", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api");
+        app.answers(1, 422, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        app.sends(1, ['{"error":"no ', 'roses 🌹"', "}", ""], true);
+        const response = await asked;
+        expect(response.status).toBe(422);
+        expect(response.headers.get("content-type")).toBe("application/json");
+        expect(await response.json()).toEqual({ error: "no roses 🌹" });
+    });
+
+    it("may have a body of nothing, or no body", async () => {
+        const { app, transport } = await greeted();
+        const empty = transport.fetch("/api");
+        app.answers(1);
+        app.sends(1, [""], true);
+        expect(await (await empty).text()).toBe("");
+        const none = transport.fetch("/api");
+        app.answers(2, 204);
+        app.sends(2, [""], true);
+        expect((await none).body).toBeNull();
+        expect(app.toldOf("took")).toEqual([
+            { type: "took", id: 1, pieces: 1 },
+            { type: "took", id: 2, pieces: 1 },
+        ]);
+    });
+
+    it("keeps to its own answer, whatever comes in between", async () => {
+        const { app, transport } = await greeted();
+        const first = transport.fetch("/api");
+        const second = transport.fetch("/api");
+        app.answers(2);
+        app.sends(2, ["two, "]);
+        app.answers(1);
+        app.sends(1, ["one, "]);
+        app.sends(2, ["two"], true);
+        app.sends(1, ["one"], true);
+        expect(await (await first).text()).toBe("one, one");
+        expect(await (await second).text()).toBe("two, two");
+    });
+
+    it("goes by the first head of its answer", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api");
+        app.answers(1);
+        const response = await asked;
+        const text = noted(response.text());
+        // It is being read by now, and goes on.
+        app.answers(1, 500);
+        app.sends(1, ["whole"], true);
+        expect(response.status).toBe(200);
+        expect(await text).toBe("whole");
+    });
+});
+
+describe("the pieces under way", () => {
+    const twenty = Array.from({ length: 20 }, (_, at) => `${at} `);
+
+    it("are taken one by one, as they are read", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api/events");
+        app.answers(1);
+        app.sends(1, twenty);
+        const reader = (await asked).body?.getReader();
+        await settle();
+        expect(app.toldOf("took")).toEqual([]);
+        expect(app.waiting(1)).toBe(20 - UNDER_WAY);
+        const texts: string[] = [];
+        for (const read of [1, 2, 3]) {
+            const { value } = (await reader?.read()) ?? {};
+            texts.push(new TextDecoder().decode(value));
+            await settle();
+            expect(app.toldOf("took")).toHaveLength(read);
+            expect(app.waiting(1)).toBe(20 - UNDER_WAY - read);
+        }
+        expect(texts).toEqual(["0 ", "1 ", "2 "]);
+    });
+
+    it("hold up no other answer where one is not read", async () => {
+        const { app, transport } = await greeted();
+        void transport.fetch("/api/events");
+        const other = transport.fetch("/api");
+        app.answers(1);
+        app.sends(1, twenty);
+        app.answers(2);
+        app.sends(2, twenty, true);
+        expect(await (await other).text()).toBe(twenty.join(""));
+        expect(app.waiting(1)).toBe(20 - UNDER_WAY);
+    });
+
+    it("reach a reader who was there first", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api/events");
+        app.answers(1);
+        const reader = (await asked).body?.getReader();
+        const read = reader?.read();
+        await settle();
+        app.sends(1, ["at last"]);
+        expect(new TextDecoder().decode((await read)?.value)).toBe("at last");
+    });
+});
+
+describe("an ask that is given up", () => {
+    it("is stopped once, and rejects", async () => {
+        const { app, transport } = await greeted();
+        const given = new AbortController();
+        const asked = noted(transport.fetch("/api/events", { signal: given.signal }));
+        given.abort();
+        given.abort();
+        await expect(asked).rejects.toBe(given.signal.reason);
+        app.answers(1);
+        expect(app.toldOf("stop")).toEqual([{ type: "stop", id: 1 }]);
+    });
+
+    it("has a reader fail that is still at it, and takes what nobody reads", async () => {
+        const { app, transport } = await greeted();
+        const given = new AbortController();
+        const asked = transport.fetch("/api/events", { signal: given.signal });
+        app.answers(1);
+        app.sends(
+            1,
+            Array.from({ length: 20 }, () => "more"),
+        );
+        const reader = (await asked).body?.getReader();
+        await reader?.read();
+        await settle();
+        given.abort();
+        await expect(reader?.read()).rejects.toBe(given.signal.reason);
+        expect(app.toldOf("stop")).toHaveLength(1);
+        // An app that was not done with it yet holds nothing for good.
+        await vi.waitFor(() => expect(app.waiting(1)).toBe(0));
+        expect(app.toldOf("took")).toHaveLength(20);
+    });
+
+    it("is stopped too as its reader leaves", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api/events");
+        app.answers(1);
+        app.sends(1, ["one", "two"]);
+        await (await asked).body?.cancel();
+        expect(app.toldOf("stop")).toEqual([{ type: "stop", id: 1 }]);
+        expect(app.toldOf("took")).toHaveLength(2);
+    });
+
+    it("is not stopped any more once all of it was read", async () => {
+        const { app, transport } = await greeted();
+        const given = new AbortController();
+        const asked = transport.fetch("/api", { signal: given.signal });
+        app.answers(1);
+        app.sends(1, ["all"], true);
+        expect(await (await asked).text()).toBe("all");
+        given.abort();
+        expect(app.toldOf("stop")).toEqual([]);
+    });
+
+    it("is never stopped if it is a press, before its answer or in it", async () => {
+        const { app, transport } = await greeted();
+        const given = new AbortController();
+        const init = { ...PRESS, signal: given.signal };
+        const first = noted(transport.fetch("/api/call/session_send", init));
+        const second = transport.fetch("/api/call/session_send", init);
+        app.answers(2);
+        app.sends(2, ["nu"]);
+        const text = noted((await second).text());
+        given.abort();
+        await expect(first).rejects.toBe(given.signal.reason);
+        await expect(text).rejects.toBe(given.signal.reason);
+        expect(app.toldOf("stop")).toEqual([]);
+        // The app has the answers all the same, and gets rid of them.
+        app.answers(1);
+        app.sends(1, ["null"], true);
+        app.sends(2, ["ll"], true);
+        expect(app.toldOf("took").map(({ id }) => id)).toEqual([2, 1, 2]);
+    });
+
+    it.each([
+        ["the question after a press", "/api/press", PRESS],
+        ["a call without a name", "/api/call/session_mark_read", { method: "POST", body: "{}" }],
+    ])("is stopped if it is %s", async (_, path, init) => {
+        const { app, transport } = await greeted();
+        const given = new AbortController();
+        const asked = noted(transport.fetch(path, { ...init, signal: given.signal }));
+        given.abort();
+        await expect(asked).rejects.toBeDefined();
+        expect(app.toldOf("stop")).toEqual([{ type: "stop", id: 1 }]);
+    });
+});
+
+describe("an ask that fails", () => {
+    it("rejects before its answer", async () => {
+        const { app, transport } = await greeted();
+        const asked = noted(transport.fetch("/api"));
+        app.says({ type: "failed", id: 1 });
+        await expect(asked).rejects.toBeInstanceOf(TypeError);
+        app.sends(1, ["late"], true);
+        expect(app.toldOf("took")).toHaveLength(1);
+    });
+
+    it("breaks its body off after that", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api");
+        app.answers(1);
+        app.sends(1, ["half"]);
+        const text = noted((await asked).text());
+        app.says({ type: "failed", id: 1 });
+        await expect(text).rejects.toBeInstanceOf(TypeError);
+        expect(app.toldOf("stop")).toEqual([]);
+    });
+
+    it.each([
+        ["no status", { type: "answer", id: 1, headers: {} }],
+        ["a status below any", { type: "answer", id: 1, status: 101, headers: {} }],
+        ["a status above any", { type: "answer", id: 1, status: 600, headers: {} }],
+        ["a header of two lines", { type: "answer", id: 1, status: 200, headers: { a: "b\nc" } }],
+        ["a header without a name", { type: "answer", id: 1, status: 200, headers: { "": "b" } }],
+    ])("does so on an answer with %s", async (_, answer) => {
+        const { app, transport } = await greeted();
+        const asked = noted(transport.fetch("/api"));
+        const other = transport.fetch("/api");
+        expect(() => app.says(answer)).not.toThrow();
+        await expect(asked).rejects.toBeInstanceOf(TypeError);
+        app.sends(1, ["the rest"], true);
+        expect(app.toldOf("took")).toHaveLength(1);
+        app.answers(2);
+        app.sends(2, ["whole"], true);
+        expect(await (await other).text()).toBe("whole");
+    });
+
+    it("does so on a broken piece, and on nothing that names no ask", async () => {
+        const { app, transport } = await greeted();
+        const asked = transport.fetch("/api");
+        app.answers(1);
+        for (const said of [
+            null,
+            7,
+            { type: "dance", id: 1 },
+            { type: "piece", text: "" },
+            { type: "failed", id: 9 },
+            { type: "answer", id: 9, status: 200, headers: {} },
+        ]) {
+            app.says(said);
+        }
+        const text = noted((await asked).text());
+        app.says({ type: "piece", id: 1, text: 7, last: true });
+        await expect(text).rejects.toBeInstanceOf(TypeError);
+    });
+});
+
+describe("how the app's link stands", () => {
+    it("names a cause only where the app says that the phone is offline", async () => {
+        const { app, transport } = await greeted();
+        const causes = [
+            null,
+            { up: false, cause: "offline" },
+            { up: false, cause: "silent" },
+            { up: false },
+            { up: true },
+        ].map((standing) => {
+            if (standing !== null) {
+                app.says({ type: "standing", ...standing });
+            }
+            return transport.cause?.();
+        });
+        expect(causes).toEqual([null, "offline", null, null, null]);
+    });
+
+    it("has the link looked at with each change, but not with the first word of it", async () => {
+        const { app, transport } = await greeted();
+        const doubted = vi.fn();
+        const stop = transport.onDoubt?.(doubted);
+        app.says({ type: "standing", up: false });
+        app.says({ type: "standing", up: false });
+        expect(doubted).not.toHaveBeenCalled();
+        app.says({ type: "standing", up: true });
+        app.says({ type: "standing", up: true });
+        expect(doubted).toHaveBeenCalledTimes(1);
+        app.says({ type: "standing", up: false, cause: "silent" });
+        app.says({ type: "standing", up: false, cause: "offline" });
+        expect(doubted).toHaveBeenCalledTimes(3);
+        stop?.();
+        app.says({ type: "standing", up: true });
+        expect(doubted).toHaveBeenCalledTimes(3);
+    });
+
+    it("has it looked at as the page comes back into view", async () => {
+        const { show, transport } = await greeted();
+        const doubted = vi.fn();
+        const stop = transport.onDoubt?.(doubted);
+        show();
+        expect(doubted).toHaveBeenCalledTimes(1);
+        stop?.();
+        show();
+        expect(doubted).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a newer UI", () => {
+    const newer = { type: "ui", fingerprint: FINGERPRINT };
+
+    it("is told once, and never of the page's own", async () => {
+        const { app, transport } = await greeted();
+        const told = vi.fn();
+        transport.onUiChanged?.(told);
+        app.says({ type: "ui", fingerprint: HELLO.ui });
+        expect(told).not.toHaveBeenCalled();
+        app.says(newer);
+        app.says(newer);
+        app.says({ type: "ui", fingerprint: "cc".repeat(32) });
+        expect(told).toHaveBeenCalledTimes(1);
+    });
+
+    it("is kept for who listens later, and told to nobody who stopped", async () => {
+        const { app, transport } = await greeted();
+        const stopped = vi.fn();
+        transport.onUiChanged?.(stopped)();
+        app.says(newer);
+        const told = vi.fn();
+        transport.onUiChanged?.(told);
+        expect(told).toHaveBeenCalledTimes(1);
+        expect(stopped).not.toHaveBeenCalled();
+    });
+
+    it("counts too where the app named it before its first word", async () => {
+        const { app, transport } = inApp({ hello: null });
+        const told = vi.fn();
+        transport.onUiChanged?.(told);
+        app.says(newer);
+        expect(told).not.toHaveBeenCalled();
+        app.says(HELLO);
+        expect(told).toHaveBeenCalledTimes(1);
+    });
+
+    it("is none where the app does not say which the page has, as that would go round", async () => {
+        const { app, transport } = await greeted({ hello: { ...HELLO, ui: null } });
+        const told = vi.fn();
+        transport.onUiChanged?.(told);
+        app.says(newer);
+        expect(told).not.toHaveBeenCalled();
+    });
+});
+
+describe("what the app is beside the link", () => {
+    it("is known from its first word on, and told then", async () => {
+        const { app, transport } = inApp({ hello: null });
+        const phone = transport.app;
+        const said = vi.fn(() => phone?.host()?.name);
+        phone?.onSaid(said);
+        phone?.onSaid(vi.fn())();
+        expect(phone?.host()).toBeNull();
+        expect(phone?.offers("photos")).toBe(false);
+        app.says({ ...HELLO, offers: ["photos"] });
+        expect(said).toHaveReturnedWith("Studio");
+        expect(phone?.offers("photos")).toBe(true);
+        expect(phone?.offers("views")).toBe(false);
+        expect(phone?.host()).toBe(phone?.host());
+    });
+
+    it.each([
+        [["photos"], [{ type: "newer", text: "Agents' views and MCP apps" }]],
+        [["photos", "views", "wings"], []],
+    ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
+        const { app } = await greeted({ hello: { ...HELLO, offers } });
+        expect(app.toldOf("newer")).toEqual(newer);
+    });
+
+    it("hears of every change of the layers, and hands on each Back", async () => {
+        const { app, transport } = await greeted();
+        const back = vi.fn();
+        const stop = transport.app?.onBack(back);
+        expect(app.toldOf("layers")).toEqual([]);
+        transport.app?.layers(1);
+        transport.app?.layers(1);
+        transport.app?.layers(0);
+        expect(app.toldOf("layers").map(({ open }) => open)).toEqual([1, 1, 0]);
+        app.says({ type: "back" });
+        app.says({ type: "back" });
+        expect(back).toHaveBeenCalledTimes(2);
+        stop?.();
+        app.says({ type: "back" });
+        expect(back).toHaveBeenCalledTimes(2);
+    });
+
+    it("opens a link as the page does", async () => {
+        const { opened, transport } = await greeted();
+        transport.open?.("https://example.com/");
+        expect(opened).toEqual(["https://example.com/"]);
+    });
+});
+
+describe("pageAround", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("says that the page is back in view, and not that it goes", () => {
+        const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+        vi.stubGlobal("window", { location: { hostname: "app.swarmed.invalid" } });
+        vi.stubGlobal("document", page);
+        const shown = vi.fn();
+        const stop = pageAround().onShown(shown);
+        const turns = (state: string) => {
+            page.visibilityState = state;
+            page.dispatchEvent(new Event("visibilitychange"));
+        };
+        turns("hidden");
+        expect(shown).not.toHaveBeenCalled();
+        turns("visible");
+        expect(shown).toHaveBeenCalledTimes(1);
+        stop();
+        turns("visible");
+        expect(shown).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("appPort", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("is the object the app put into the page", () => {
+        const port = { postMessage: vi.fn(), onmessage: null };
+        vi.stubGlobal("swarmedApp", port);
+        expect(appPort()).toBe(port);
+    });
+
+    it.each([undefined, null, "app", {}, { postMessage: "no" }])("is none for %j", (port) => {
+        vi.stubGlobal("swarmedApp", port);
+        expect(appPort()).toBeNull();
+    });
+});

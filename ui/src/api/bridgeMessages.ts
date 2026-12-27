@@ -23,6 +23,12 @@ export const SPOKEN: readonly number[] = [1];
  */
 export const PIECE = 256 * 1024;
 
+/**
+ * The most pieces of one answer that are under way, taken by no reader yet. It is the app that
+ * keeps to it: the page only says what was taken.
+ */
+export const UNDER_WAY = 8;
+
 /** A piece of a body, of an ask's or of an answer's. */
 interface Piece {
     type: "piece";
