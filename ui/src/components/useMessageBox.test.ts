@@ -246,11 +246,15 @@ describe("a message the Mac is asked after", () => {
     });
 
     it("stays where it was written on meanwhile, and is said to be there", async () => {
-        await sought("Keep me.");
-        useStore.getState().editDraft(ID, { text: "Keep me, please." });
-        settle.done();
-        await soon();
-        expect([held(), known()]).toEqual(["Keep me, please.", "there"]);
+        for (const now of ["Keep me, please.", "Something else."]) {
+            vi.mocked(api.sessionSend).mockClear();
+            await sought("Keep me.");
+            useStore.getState().editDraft(ID, { text: now });
+            settle.done();
+            await soon();
+            expect([held(), known()]).toEqual([now, "there"]);
+            expect(api.sessionSend).toHaveBeenCalledTimes(1);
+        }
     });
 
     it("leaves what was written beside it", async () => {
