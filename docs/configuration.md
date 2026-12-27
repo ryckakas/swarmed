@@ -2272,7 +2272,10 @@ more.
 
 - **While they show, you cannot pair with another Mac yet.** The way to that is on the app's own
   screen, which is there after a start until the Mac is reached.
-- **Back** closes what is open on top, one thing at a time, and then leaves the app.
+- **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
+  is still there when you come back by the app's icon. But on Android 10 and 11, and where something
+  else than the home screen opened the app, such as the installer, Back ends it, and what you had
+  not sent is lost.
 - **Turning the phone, dark mode and Android's text size** change how they look, and nothing that
   you typed is lost.
 - **If Android ends the app or its screens to free memory,** what you had not sent is lost.
