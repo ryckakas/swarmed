@@ -2275,6 +2275,12 @@ remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
 - **An address** begins with `https://` and is at most 200 bytes long. It has no user name and no
   password in it, since every phone is told it.
 - **Eight count at most,** the first eight that can be used.
+- **This Mac is at one relay of the list at a time,** the one that answers fastest, and Settings
+  marks it. It chooses anew when the list changes. So an old relay that you leave in the list does
+  not keep this Mac reachable there.
+- **Name only relays that work.** This Mac may choose one that answers but turns it away, for
+  example one behind a proxy that does not pass WebSockets on. No phone finds this Mac then, until
+  you take that address out. Settings says so, and names the relay.
 - **One that cannot be used costs only itself.** It is left out and named with the reason, as in
   [What Swarmed cannot understand](#what-swarmed-cannot-understand), and stays in the file as you
   wrote it.
@@ -2299,9 +2305,13 @@ this order:
    on. They stay connected, and what they had asked for goes on.
 4. **This Mac leaves the old relays** ten seconds later.
 
-**A phone that was away meanwhile** knows only the old relays, and may not find this Mac any more.
-It is still paired: [show it a new code](#pairing-a-phone-app). It then only takes over the relays,
-and you are not asked again.
+**A phone that is not connected then** knows only the old relays, and may not find this Mac any
+more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone in the list: it
+only takes over the relays, and you are not asked again.
+
+**To change relays without scanning again,** open the app on every phone, and see in Settings →
+Remote access that each one is connected. Then change the list, and leave the app open until
+Settings lists the new relays and marks one of them as in use.
 
 #### A relay of your own
 
