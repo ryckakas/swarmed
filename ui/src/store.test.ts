@@ -1195,9 +1195,9 @@ describe("what is read once, as a window elsewhere connects", () => {
             },
             overview: linked(mock.overview),
             settings: vi.fn(linked(mock.settings)),
-            customLayout: linked(mock.customLayout),
-            stylesheet: linked(mock.stylesheet),
-            templates: linked(mock.templates),
+            customLayout: vi.fn(linked(mock.customLayout)),
+            stylesheet: vi.fn(linked(mock.stylesheet)),
+            templates: vi.fn(linked(mock.templates)),
             version: vi.fn(linked(mock.version)),
         } satisfies Api;
         const stands = async (now: LinkStanding) => {
@@ -1225,14 +1225,18 @@ describe("what is read once, as a window elsewhere connects", () => {
 
     it("is not read again by a window that has it, however often its link comes back", async () => {
         const { api, stands } = elsewhere(LINK_UP);
+        const { settings, customLayout, stylesheet, templates, version } = api;
+        const times = () =>
+            [settings, customLayout, stylesheet, templates, version].map(
+                (read) => read.mock.calls.length,
+            );
         const disconnect = connect(api);
         await settled();
-        expect(store().settings).not.toBeNull();
+        expect(times()).toEqual([1, 1, 1, 1, 1]);
         await stands(DOWN);
         await stands(LINK_UP);
         expect(store().link).toEqual(LINK_UP);
-        expect(api.settings).toHaveBeenCalledTimes(1);
-        expect(api.version).toHaveBeenCalledTimes(1);
+        expect(times()).toEqual([1, 1, 1, 1, 1]);
         disconnect();
     });
 });

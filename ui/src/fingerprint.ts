@@ -6,8 +6,8 @@
  * and never one of their own (`Assets::fingerprint` in `crates/serve/src/lib.rs` says why).
  *
  * That one value says that something changed, not what. So the build also leaves `files.txt`, the
- * SHA-256 of each file by itself (`fileList`): the phone app keeps its host's files, and knows by it
- * whether one of them is the file the host has. The fingerprint does not cover that list, which says
+ * SHA-256 of each file by itself (`fileList`): the phone app fetches a version's files and checks
+ * each against its line before it keeps it. The fingerprint does not cover that list, which says
  * nothing that the files themselves do not.
  */
 
