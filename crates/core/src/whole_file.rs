@@ -18,8 +18,13 @@
 //!   whoever made it read-only meant that. The folder alone decides whether it can be swapped, so
 //!   [`replace()`] does not ask, and goes through where a plain write would not.
 //!
-//! One thing does not stay: a file with several names (hard links) is swapped under this one alone,
-//! and the others keep the old text.
+//! The rest does not stay, since it is a new file that has the name from then on:
+//!
+//! - A file with several names (hard links) is swapped under this one alone, and the others keep
+//!   the old text.
+//! - An access list of the file's own, extended attributes such as Finder's tags, and flags
+//!   (`chflags`) are gone.
+//! - The time it was made is that of the save.
 //!
 //! **Where a file cannot be swapped it is written in place**, as `std::fs::write` does, since a
 //! save must not fail for the way it is done: in a folder where nothing can be made, for a file
@@ -34,6 +39,7 @@ use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
 use std::path::{Path, PathBuf};
 
+use rustix::io::Errno;
 use tempfile::NamedTempFile;
 
 /// How many links are followed, one after the other: as many as Linux does, and more than macOS.
@@ -41,6 +47,10 @@ const MOST_LINKS: usize = 40;
 
 /// What any new file may be, before the umask takes from it.
 const NEW_FILE: u32 = 0o666;
+
+/// How a disk may say that it does not know a request. The standard library has no kind of error
+/// for it.
+const REQUEST_NOT_KNOWN: i32 = Errno::NOTTY.raw_os_error();
 
 /// Puts `text` into the file at `path`, whole or not at all, unless the file is there and may not
 /// be written. Its folder has to be there.
@@ -90,7 +100,7 @@ fn replace_with(
 /// Where `path` leads by its links, which need not be there yet.
 fn followed(path: &Path) -> io::Result<PathBuf> {
     let mut target = path.to_path_buf();
-    for _ in 0..MOST_LINKS {
+    for _ in 0..=MOST_LINKS {
         match std::fs::read_link(&target) {
             Ok(to) => {
                 target.pop();
@@ -129,20 +139,22 @@ fn new_beside(target: &Path, old: Option<&Metadata>) -> io::Result<NamedTempFile
 }
 
 /// Has the disk take what is in `file`, before that gets its name: after a crash the name could
-/// otherwise lead to an empty file. A disk that cannot be asked for it, as some on the network,
-/// is no reason to save nothing.
+/// otherwise lead to an empty file. A disk that cannot be asked for it is no reason to save
+/// nothing.
 fn on_the_disk(file: &File) -> io::Result<()> {
     match file.sync_all() {
-        Err(error)
-            if matches!(
-                error.kind(),
-                ErrorKind::Unsupported | ErrorKind::InvalidInput
-            ) =>
-        {
-            Ok(())
-        }
+        Err(error) if cannot_be_asked(&error) => Ok(()),
         done => done,
     }
+}
+
+/// Whether `error` says that a disk does not know what it was asked for. Any other stays an error:
+/// a disk on the network may say only then that it could not take the text.
+fn cannot_be_asked(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::Unsupported | ErrorKind::InvalidInput
+    ) || error.raw_os_error() == Some(REQUEST_NOT_KNOWN)
 }
 
 /// What a step of the swap gave, or nothing if the file cannot be swapped where it is but may well
@@ -163,7 +175,8 @@ fn unless_unswappable<T>(step: io::Result<T>) -> io::Result<Option<T>> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use std::io::Read;
+    use std::os::unix::fs::{FileTypeExt, symlink};
 
     use tempfile::TempDir;
 
@@ -308,14 +321,48 @@ mod tests {
         assert_eq!(same, holds, "written in place only where it has to be");
     }
 
+    /// A pipe in a folder where it could be swapped, so that only a look at what it is keeps it.
     #[test]
     fn what_is_no_file_is_written_to_and_not_replaced() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let link = dir.path().join("settings.toml");
-        symlink("/dev/null", &link).expect("links");
-        write(&link, NEW).expect("saves");
-        assert!(link.is_symlink());
-        assert!(!Path::new("/dev/null").metadata().expect("there").is_file());
+        let pipe = dir.path().join("settings.toml");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.expect("runs").success());
+        // Open at both ends, or writing would wait for a reader.
+        let mut held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&pipe)
+            .expect("opens");
+        write(&pipe, NEW).expect("saves");
+        let kind = pipe.symlink_metadata().expect("is there").file_type();
+        assert!(kind.is_fifo(), "{kind:?}");
+        let mut arrived = vec![0; NEW.len()];
+        held.read_exact(&mut arrived).expect("reads");
+        assert_eq!(arrived, NEW.as_bytes());
+    }
+
+    #[test]
+    fn only_a_disk_that_does_not_know_the_request_is_passed_over() {
+        let asked = |errno: Errno| cannot_be_asked(&errno.into());
+        for errno in [Errno::NOTSUP, Errno::NOSYS, Errno::INVAL, Errno::NOTTY] {
+            assert!(asked(errno), "{errno:?}");
+        }
+        for errno in [Errno::IO, Errno::NOSPC, Errno::DQUOT, Errno::STALE] {
+            assert!(!asked(errno), "{errno:?}");
+        }
+    }
+
+    /// As many links as are allowed, and one more.
+    #[test]
+    fn as_many_links_are_followed_as_promised() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = |number: usize| dir.path().join(number.to_string());
+        for number in 0..=MOST_LINKS {
+            symlink(at(number), at(number + 1)).expect("links");
+        }
+        assert_eq!(followed(&at(MOST_LINKS)).expect("ends"), at(0));
+        followed(&at(MOST_LINKS + 1)).expect_err("too many");
     }
 
     #[test]

@@ -195,8 +195,8 @@ notice adds its line under Unreleased.
 - **A task's browser you stop from a paired browser stays stopped if the link drops just then.** It
   was started again as soon as the Mac could be reached.
 - **Saving a setting no longer cuts off a paired device now and then.** While a setting was saved,
-  the file with all of them was empty for an instant. If Swarmed looked at it just then, it took
-  remote access for turned off, and a paired device could lose its connection. And if the disk was
+  the file with all of them was empty for an instant. If Swarmed looked just then, it took remote
+  access for turned off, and could cut off a paired device. It could also be that, with the disk
   full, all your settings were lost. The file now changes in one step, and if it cannot be saved, it
   stays as it was. So do the files of your agents, MCP servers, actions and saved prompts, of the
   skills you keep back, of your custom layout and the terminal, and `style.css`.
