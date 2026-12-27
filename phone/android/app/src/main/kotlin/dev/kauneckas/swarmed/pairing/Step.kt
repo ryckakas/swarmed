@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.kauneckas.swarmed.hosts.KnownHost
-import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.hosts.isFinal
 import dev.kauneckas.swarmed.rust.PairFailed
 
 /**
@@ -91,22 +91,3 @@ sealed interface Ending {
         ) : NoScan
     }
 }
-
-/** Whether only a new code pairs after this. */
-private fun PairFailed.isFinal(): Boolean =
-    when (this) {
-        is PairFailed.Used,
-        is PairFailed.Expired,
-        is PairFailed.Unanswered,
-        is PairFailed.Refused,
-        is PairFailed.Ended,
-        -> true
-
-        is PairFailed.NotKnown,
-        is PairFailed.VersionsDoNotFit,
-        is PairFailed.NotReached,
-        is PairFailed.TryAgain,
-        is PairFailed.Stopped,
-        is Broke,
-        -> false
-    }

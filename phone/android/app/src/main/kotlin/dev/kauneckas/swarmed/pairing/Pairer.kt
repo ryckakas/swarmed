@@ -50,12 +50,19 @@ class Pairer internal constructor(
 ) {
     private val stands = MutableStateFlow<Step?>(null)
     private val opens = MutableStateFlow(false)
+    private val none = MutableStateFlow(false)
 
     /** Where the pairing stands, or null if there is none. */
     val step: StateFlow<Step?> = stands.asStateFlow()
 
     /** Whether the camera is being opened, which takes a moment, or is open. */
     val opening: StateFlow<Boolean> = opens.asStateFlow()
+
+    /**
+     * Whether the last scan ended without a code. The user may have left the camera, or Google's
+     * scanner may have failed: it says the same for both.
+     */
+    val nothingScanned: StateFlow<Boolean> = none.asStateFlow()
 
     /** What the phone calls itself when a host asks its user about it. */
     var phoneName by mutableStateOf(model)
@@ -75,6 +82,7 @@ class Pairer internal constructor(
 
     /** Shows where a code is scanned or pasted, though the phone has a host. */
     fun start() {
+        none.value = false
         stands.value = Step.Start
     }
 
@@ -89,12 +97,30 @@ class Pairer internal constructor(
                 }
             opens.value = false
             when (scanned) {
-                is Scanned.Text -> read(scanned.text)
-                is Scanned.GivenUp -> stands.value = before
-                is Scanned.NotThere -> over(Ending.NoScan.DidNotCome)
-                is Scanned.NoPlayServices -> over(Ending.NoScan.NoPlayServices)
-                is Scanned.NoCamera -> over(Ending.NoScan.NoCamera)
-                is Scanned.Failed -> over(Ending.NoScan.Failed(scanned.number))
+                is Scanned.Text -> {
+                    read(scanned.text)
+                }
+
+                is Scanned.GivenUp -> {
+                    stands.value = before
+                    none.value = true
+                }
+
+                is Scanned.NotThere -> {
+                    over(Ending.NoScan.DidNotCome)
+                }
+
+                is Scanned.NoPlayServices -> {
+                    over(Ending.NoScan.NoPlayServices)
+                }
+
+                is Scanned.NoCamera -> {
+                    over(Ending.NoScan.NoCamera)
+                }
+
+                is Scanned.Failed -> {
+                    over(Ending.NoScan.Failed(scanned.number))
+                }
             }
         }
     }
@@ -131,6 +157,7 @@ class Pairer internal constructor(
         if (asking?.end() == true) return
         work?.cancel()
         opens.value = false
+        none.value = false
         stands.value =
             when (stands.value) {
                 is Step.Calling, is Step.Number, is Step.WaitingForScanner -> before
@@ -144,6 +171,7 @@ class Pairer internal constructor(
     ) {
         work?.cancel()
         opens.value = false
+        none.value = false
         val here = stands.value
         if (here !is Step.WaitingForScanner) before = here
         // Before the rest, which may begin at once and get on far.

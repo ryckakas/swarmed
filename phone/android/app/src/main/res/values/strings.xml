@@ -1,12 +1,146 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- What the host says of the same things is in crates/core/src/phone_words.rs: use its words. -->
 <resources>
     <string name="app_name" translatable="false">Swarmed</string>
-    <string name="no_host_heading">No host is paired</string>
-    <string name="no_host_body">This build of the phone app cannot pair with a host yet.</string>
-    <!-- One below the other. The three for Rust take turns: while it loads, then one of the other
-         two. Each has to fit on one line, or the screen moves when the next one comes. -->
+
+    <!-- Side by side. The three for Rust take turns: while it loads, then one of the other two. Each
+         has to fit beside the first, or the screen moves when the next one comes. -->
     <string name="app_version">App %1$s</string>
     <string name="rust_loading">Rust …</string>
     <string name="rust_version">Rust %1$s</string>
     <string name="rust_failed">Rust did not load</string>
+
+    <string name="opening_heading">Opening</string>
+    <string name="failed_heading">The phone app cannot start</string>
+    <string name="failed_body">A part of it did not load. Close the app and open it again. If that does not help, install it again.</string>
+
+    <!-- Where a code is scanned or pasted. -->
+    <string name="start_heading">Pair with a host</string>
+    <!-- %1$s is a command for a terminal. -->
+    <string name="start_body">A host is a computer that runs Swarmed. Press “Pair the phone app” there, in Settings under Remote access. In a terminal, run %1$s. Either shows a code for this phone.</string>
+    <string name="phone_name">This phone\'s name</string>
+    <string name="phone_name_hint">The host shows it when it asks about this phone.</string>
+    <string name="scan">Scan a code</string>
+    <string name="scan_opening">Opening the camera</string>
+    <string name="paste">Paste a code</string>
+    <!-- Also when Google's scanner failed and does not say so. On one line, right above the two. -->
+    <string name="nothing_scanned">No code was scanned.</string>
+    <string name="same_code">Try the same code</string>
+    <string name="stop">Stop</string>
+
+    <!-- While a pairing goes on. -->
+    <string name="scanner_heading">Waiting for Google\'s scanner</string>
+    <string name="scanner_body">The scanner is part of Google Play services and is not on this phone yet. It is being downloaded, and the camera opens by itself once it is there. That can take a few minutes. Pasting the code\'s text works without it.</string>
+    <string name="calling_heading">Calling the host</string>
+    <string name="calling_body">A number to compare appears here in a moment.</string>
+    <string name="number_heading">Compare the number</string>
+    <!-- Read out digit by digit, as in "Number 4, 8, 1, 5". -->
+    <string name="number_spoken">Number %1$s</string>
+    <string name="number_host">The host calls itself “%1$s”. Go by the number alone, not by the name.</string>
+    <string name="number_host_unnamed">The host has no name. Go by the number alone.</string>
+    <string name="number_body">The host shows a number too. Say yes there if it is the same one. If it is another, or if there is none, say no there: then somebody else has used the code.</string>
+    <string name="number_waits">This phone waits for your answer on the host.</string>
+
+    <!-- After the yes. -->
+    <string name="naming_heading">This phone is paired</string>
+    <string name="naming_body">Choose a name and a colour that you know the host by.</string>
+    <string name="host_name">The host\'s name</string>
+    <string name="host_name_hint">Only this phone shows it.</string>
+    <string name="host_name_not_kept">It was not kept. Try again.</string>
+    <string name="host_colour">The host\'s colour</string>
+    <string name="done">Done</string>
+    <string name="host_without_name">A host without a name</string>
+    <string name="colour_blue">Blue</string>
+    <string name="colour_green">Green</string>
+    <string name="colour_violet">Violet</string>
+    <string name="colour_berry">Berry</string>
+    <string name="colour_grey">Grey</string>
+
+    <!-- Endings that only a new code mends. -->
+    <string name="used_heading">The code was used already</string>
+    <string name="used_body">Another phone used this code first. If it was not yours, say no on the host. Then make a new code there.</string>
+    <string name="expired_heading">The code\'s time is over</string>
+    <string name="expired_body">No phone used it in time. Make a new code on the host.</string>
+    <string name="unanswered_heading">Nobody said yes in time</string>
+    <string name="unanswered_body">The host showed the number, and nobody answered there in time. Make a new code on the host.</string>
+    <string name="refused_heading">The host said no</string>
+    <string name="refused_body">Somebody said no there, so this phone was refused. The code is used up. To try once more, make a new code on the host.</string>
+    <string name="ended_heading">The pairing was ended on the host</string>
+    <string name="ended_body">The code pairs nobody any more. That also happens when another pairing is started there: only the newest code counts.</string>
+
+    <!-- Endings after which the same code may still pair. None of them says that the code is bad. -->
+    <string name="not_known_heading">The host did not take the call</string>
+    <string name="not_known_body">It may be busy for a moment, or not know this code any more. Try the same code first. If it stays like this, make a new one on the host.</string>
+    <string name="no_connection_heading">This phone has no connection</string>
+    <string name="no_connection_body">It could not reach any network. Check its Wi-Fi or mobile data, then try the same code again.</string>
+    <string name="no_answer_heading">The host did not answer</string>
+    <string name="no_answer_body">No relay led to it, or nothing answered there. Check that Swarmed is open on the host and that it is online, then try the same code again.</string>
+    <string name="not_taken_heading">The host does not take this phone now</string>
+    <string name="not_taken_body">It is there, and turned the call away. Try the same code again in a moment.</string>
+    <string name="silent_heading">The host fell silent</string>
+    <string name="silent_body">It took the call and then said nothing. Try the same code again.</string>
+    <string name="try_again_heading">The host cannot answer now</string>
+    <string name="try_again_body">Try the same code again in a moment.</string>
+    <string name="yes_found_out">If you said yes on the host meanwhile, trying again finds that out.</string>
+    <string name="app_too_old_heading">Update this app</string>
+    <string name="app_too_old_body">The host runs Swarmed %1$s, and this app is too old for it. After the update the same code works, if its time is not over.</string>
+    <string name="host_too_old_heading">Update Swarmed on the host</string>
+    <string name="host_too_old_body">The host runs Swarmed %1$s, which is too old for this app. After the update try the same code again, if its time is not over.</string>
+    <string name="stopped_heading">You stopped the pairing</string>
+    <string name="stopped_body">The same code still works, if its time is not over.</string>
+    <string name="stopped_after_number_body">The host may still ask about this phone: say no there. If you want to pair after all, try the same code again.</string>
+    <string name="broke_heading">Something in the app broke</string>
+    <string name="broke_body">That is a mistake in the app, at %1$s, and not in the code. Try the same code again.</string>
+    <string name="key_not_kept_heading">This phone could not keep its key</string>
+    <string name="key_not_kept_body">So it called nobody, and the code is not used yet. Check that the phone has free storage, then try the same code again.</string>
+    <string name="key_not_kept_more">If it stays like this, remove the app, install it again, and pair again.</string>
+    <string name="yes_not_kept_heading">This phone could not keep the pairing</string>
+    <string name="yes_not_kept_body">The host said yes. Check that the phone has free storage, then try the same code again: that finishes it, and nobody is asked once more.</string>
+
+    <!-- What was scanned or pasted is no code that the phone app pairs by. -->
+    <string name="code_newer_heading">The code is from a newer Swarmed</string>
+    <string name="code_newer_body">Update this app, then scan or paste the code again.</string>
+    <string name="code_browser_heading">This code is for a browser</string>
+    <string name="code_browser_body">The phone app has a code of its own. Press “Pair the phone app” on the host, and take the code that it shows then.</string>
+    <string name="code_none_heading">This is no pairing code</string>
+    <string name="code_none_body">It is something else, or a part of it is missing. Take the code that “Pair the phone app” shows on the host. If you paste it, copy all of its text.</string>
+    <string name="paste_empty_heading">There is nothing to paste</string>
+    <string name="paste_empty_body">The clipboard of this phone is empty. Copy the code\'s text on this phone first.</string>
+    <string name="paste_no_text_heading">There is no text to paste</string>
+    <string name="paste_no_text_body">The clipboard of this phone holds something else, such as a picture. Copy the code\'s text on this phone first.</string>
+
+    <!-- Nothing was scanned. -->
+    <string name="no_scanner_heading">Google\'s scanner did not come</string>
+    <string name="no_scanner_body">This phone waited three minutes for it. The download needs the internet and some free storage. Try again, or paste the code\'s text.</string>
+    <string name="no_play_heading">This phone has no scanner</string>
+    <string name="no_play_body">The scanner is part of Google Play services, which are missing on this phone, turned off or too old. Paste the code\'s text instead.</string>
+    <string name="no_camera_heading">The scanner may not use the camera</string>
+    <string name="no_camera_body">Allow the camera for Google Play services in this phone\'s settings, or paste the code\'s text.</string>
+    <string name="scan_failed_heading">Google\'s scanner broke off</string>
+    <string name="scan_failed_body">Its number for that is %1$d. Try again, or paste the code\'s text.</string>
+
+    <!-- The host that the phone is paired with. The two ways are said as the host says them. -->
+    <string name="link_connecting">Connecting to the host</string>
+    <string name="link_direct">Connected directly</string>
+    <string name="link_relay">Connected through a relay</string>
+    <string name="link_version">The host runs Swarmed %1$s.</string>
+    <string name="link_no_connection">This phone has no connection. It tries again by itself.</string>
+    <string name="link_no_answer">The host does not answer. Check that Swarmed is open there and that it is online. The phone tries again by itself.</string>
+    <string name="link_not_taken">The host is there and does not take this phone now. The phone tries again by itself. If it stays like this, pair again.</string>
+    <string name="link_silent">The host took the call and then said nothing. The phone tries again by itself.</string>
+    <string name="link_try_again">The host cannot answer now. The phone tries again by itself.</string>
+    <string name="link_app_too_old">The host runs Swarmed %1$s, and this app is too old for it.</string>
+    <string name="link_host_too_old">The host runs Swarmed %1$s, which is too old for this app.</string>
+    <string name="link_not_paired">This phone is not paired any more</string>
+    <string name="link_not_paired_body">The host says so: somebody revoked this phone there. If that was a mistake, pair again with a new code. Nothing was deleted on this phone.</string>
+    <string name="link_given_up">The host cannot be reached</string>
+    <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
+    <string name="link_stopped">Not connected</string>
+    <string name="link_stopped_body">The app itself ended the connection.</string>
+    <string name="link_broke_body">That is a mistake in the app, at %1$s. Close the app and open it again.</string>
+    <string name="key_unreadable">This phone cannot read its key for this host</string>
+    <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>
+    <string name="try_again">Try again</string>
+    <string name="pair_again">Pair again</string>
+    <string name="another_code">Scan or paste a code</string>
 </resources>

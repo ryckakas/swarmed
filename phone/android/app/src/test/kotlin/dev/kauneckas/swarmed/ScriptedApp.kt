@@ -1,0 +1,89 @@
+package dev.kauneckas.swarmed
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.rules.ActivityScenarioRule
+import dev.kauneckas.swarmed.hosts.MadeUpCode
+import dev.kauneckas.swarmed.pairing.ScriptedHosts
+import dev.kauneckas.swarmed.pairing.ScriptedRust
+import dev.kauneckas.swarmed.pairing.ScriptedScanner
+import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Loaded
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+
+/** What the app's Rust side reads as a code, and nothing else. */
+const val A_CODE = "a made-up code"
+
+/** The app as it is, over a Rust side, hosts and a camera that do what a test says. */
+class ScriptedApp(
+    val hosts: ScriptedHosts = ScriptedHosts(),
+    val scanner: ScriptedScanner = ScriptedScanner(),
+    atOnce: CoroutineDispatcher = Dispatchers.Unconfined,
+) : SwarmedApp(
+        load = {
+            val code = CodeRead.Read(MadeUpCode(7))
+            Loaded.Ready(ScriptedRust { text -> if (text == A_CODE) code else CodeRead.NotOne })
+        },
+        besideTheScreen = atOnce,
+        hosts = { _, _ -> hosts },
+        scanner = { scanner },
+    ) {
+    val pairer get() = checkNotNull(running.value).pairer
+}
+
+typealias AppRule = AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
+
+val AppRule.app get() = activity.application as ScriptedApp
+
+val AppRule.clipboard: ClipboardManager
+    get() = activity.getSystemService(ClipboardManager::class.java)
+
+fun AppRule.assertOn(heading: String) {
+    onNode(isHeading() and hasText(heading)).assertIsDisplayed()
+}
+
+fun AppRule.press(button: String) {
+    onNodeWithText(button).performClick()
+    waitForIdle()
+}
+
+fun AppRule.paste(text: String) {
+    clipboard.setPrimaryClip(ClipData.newPlainText("", text))
+    press("Paste a code")
+}
+
+/** Back as the system says it, by its button or its gesture. */
+fun AppRule.back() {
+    runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+    waitForIdle()
+}
+
+/** What can be pressed, from the top to the bottom. */
+fun AppRule.buttons(): List<SemanticsNodeInteraction> {
+    val all = onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    val nodes = all.fetchSemanticsNodes()
+    return nodes.indices.sortedBy { nodes[it].positionInRoot.y }.map { all[it] }
+}
+
+fun SemanticsNodeInteraction.text(): String =
+    fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+
+/** Shows [content] alone, in place of what the app would. */
+fun AppRule.draw(content: @Composable () -> Unit) {
+    runOnUiThread { activity.setContent { SwarmedTheme { Surface { content() } } } }
+    waitForIdle()
+}

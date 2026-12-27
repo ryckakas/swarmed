@@ -240,18 +240,25 @@ class PairerTest {
     }
 
     @Test
-    fun `a scan that the user gives up leads back to where they were`() {
+    fun `a scan without a code leads back to where the user was, and says so until they go on`() {
+        assertFalse(pairer.nothingScanned.value)
         scan(Scanned.GivenUp)
         assertNull(pairer.step.value)
+        assertTrue(pairer.nothingScanned.value)
 
         pairer.start()
+        assertFalse(pairer.nothingScanned.value)
         scan(Scanned.GivenUp)
         assertSame(Step.Start, pairer.step.value)
+        pairer.back()
+        assertFalse(pairer.nothingScanned.value)
 
         pairer.paste(Pasted.Empty)
         val over = pairer.step.value
+        assertFalse(pairer.nothingScanned.value)
         scan(Scanned.GivenUp)
         assertSame(over, pairer.step.value)
+        assertTrue(pairer.nothingScanned.value)
     }
 
     @Test
