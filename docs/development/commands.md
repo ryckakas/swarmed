@@ -106,7 +106,9 @@ none needs a host:
 - the Rust part loads, and the screen shows its version;
 - a panic in it breaks one call and not the app, and a cancelled call ends in it;
 - a link to a host that is not there is tried again until it is ended;
-- Android lets the app look up a name, and says when there is none.
+- Android lets the app look up a name, and says when there is none;
+- the phone's key for a host is in none of the app's files but encrypted, opens again after a new
+  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with.
 
 The command builds the test build and its tests, installs both on the device that you name, an
 emulator or a phone, and runs them there:
@@ -237,14 +239,39 @@ Without it `cargo test -p swarmed-phone` runs none of them, and passes. The comm
 cargo test -p swarmed-phone --features loopback
 ```
 
-To see a pairing of the phone app over the relays it really uses, there is a test program that does
-the phone's part. It asks for the text under the QR code that `swarmed device pair --app` shows:
+### Trying a pairing
+
+Two programs do one side each of a pairing, over the relays the phone app really uses.
+
+**The phone's side,** against your own Swarmed. It asks for the text under the QR code that `swarmed
+device pair --app` shows:
 
 ```sh
 cargo run -p swarmed-phone --example pair
 ```
 
-Both are for a person, against their own Swarmed: an agent runs neither. Leave out `--all-features`:
-with `loopback` on, the program takes a code's relays only if they are on this computer. It is
-called "Test program for pairing" in the question and in the list of devices. Its key is written
-nowhere, so all that is left to do afterwards is to revoke it, with `swarmed device revoke ID`.
+Both commands are for a person: an agent runs neither against the user's Swarmed. Leave out
+`--all-features`: with `loopback` on, the program takes a code's relays only if they are on this
+computer. It is called "Test program for pairing" in the question and in the list of devices. Its
+key is written nowhere, so all that is left to do afterwards is to revoke it, with `swarmed device
+revoke ID`.
+
+**The host's side,** for the app on an emulator or a phone, and for agents too. This stand-in host
+has nothing of a Swarmed: it reads no data directory, offers nothing of this computer, and its key
+is gone once it ends.
+
+```sh
+cargo run -p swarmed-phone --example host
+```
+
+It prints a code as text, to paste into the app, and takes these words, each with Enter:
+
+| Word | Does |
+| --- | --- |
+| `yes`, `no` | answers for the phone that asks, after you compared the number |
+| `unpair` | tells every paired phone that it is not paired any more |
+| `code` | shows another code, in place of the one before |
+
+It says of each phone whether it is connected directly or through a relay, and when it is gone.
+Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
+ends it for good: what was paired with it stays without a host.

@@ -11,6 +11,21 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-27
+
+**New APK worth installing**: the app pairs with a host.
+
+- **Pair by a code.** Scan the one that "Pair the phone app" shows in Swarmed's Settings, or paste
+  its text. Compare the number on both sides, say yes on the host, and give the host a name and a
+  colour.
+- **Stay connected.** While it is open, the app keeps a connection to the host, makes it again by
+  itself after the network was gone, and says whether it goes directly or through a relay. If you
+  revoke the phone, the app says so and offers to pair again.
+- **Google learns that you scanned,** since Google Play services does the scanning. From pasting it
+  learns nothing. More is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+It shows nothing of your sessions yet.
+
 ## 2026-12-26
 
 **New APK worth installing**, though there is little to see yet. The app now has its Rust part in

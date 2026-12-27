@@ -13,7 +13,9 @@ How to build, check and install it is in
 
 - **`phone/android/`** is the Android app: a Gradle project in Kotlin, its screens drawn with
   Jetpack Compose. It has four modules:
-  - **`:app`** is the app itself: its screens, and what decides anything in Kotlin.
+  - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
+    `hosts` keeps the hosts and the phone's keys for them, and `pairing` takes a pairing from the
+    code to the host's name.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -25,8 +27,8 @@ How to build, check and install it is in
   recorded example of each message.
 - **`crates/phone`** is the app's side of reaching a host, of pairing with it and of asking it for
   what the page needs, in Rust. It knows nothing of Kotlin, so that the server's tests can use it,
-  and an app for iOS could. The app has it in it and does not pair with it yet; only tests do, and
-  [a test program](commands.md#tests) that pairs as the app will.
+  and an app for iOS could. Two programs in its `examples` are for [trying things
+  out](commands.md#trying-a-pairing): one pairs as the app does, and one stands in for a host.
 - **`crates/phone-ffi`** is the way from Kotlin to that, by
   [UniFFI](https://mozilla.github.io/uniffi-rs/), and **`crates/phone-bindgen`** is the program that
   writes the Kotlin code for it. It is a crate here so that `Cargo.lock` holds both to one version.
@@ -69,6 +71,19 @@ How the crates fit together with the core and the server is in
   in, and never the desk or a command.
 - **By iroh a phone is its key, and nothing else says who asks.** `crates/phone` sends none of the
   page's headers, and the host refuses a request that brings an origin, a cookie or a token.
+- **A new key is on the phone's disk before the code is used,** and no try to pair that fails
+  changes a host that is paired (`KeptHosts.kt`). So a yes the app never heard of is found out by
+  the next code of that host, and nobody loses a pairing by trying for another.
+- **What the app keeps of a host only gets more fields.** The app writes back those it does not know
+  (`Entry.kt`). A new format number is for a change that an older app would misread.
+- **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
+  that starts it, and the provider that would do it with the app is out of the manifest. Its
+  uploader stays, [since Google's terms ask for that](../../phone/README.md#googles-scanner). What
+  it sends and when is told in [SECURITY.md](../../SECURITY.md#the-phone-app-not-released), by a
+  trial of the version that is in the app: a new version, or another option of the scanner's, needs
+  a new look.
+- **An agent tries the app out with [the stand-in host](commands.md#trying-a-pairing),** never with
+  the user's own Swarmed.
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
@@ -146,11 +161,13 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Remote access**: letting devices in from elsewhere, and the setting for it (`remote_access`).
   [Browsers](../configuration.md#remote-access) need no other; the phone app
   [has one more](../configuration.md#turning-it-on), `remote_phone`, which counts only with it.
+- **Stand-in host**: a program for trials that pairs and keeps a link as a host does, and has
+  nothing of a Swarmed.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
-- **Not paired**: what a phone that the user revoked hears, and no other. The app then deletes what
-  it holds of that host, so a host says it only when it is sure. Otherwise it says "try again", and
-  the phone keeps everything.
+- **Not paired**: what a phone that the user revoked hears, and no other. The app is to delete then
+  what it holds of that host, which it does not do yet, so a host says it only when it is sure.
+  Otherwise it says "try again", and the phone keeps everything.
 - **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
   pair by. A browser's is another: eight letters, or an address with them in it.
 - **The code's key**: the key a phone calls with to use the code up, whose seed is in the code. It
