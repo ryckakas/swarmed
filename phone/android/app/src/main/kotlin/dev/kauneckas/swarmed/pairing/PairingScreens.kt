@@ -1,7 +1,6 @@
 package dev.kauneckas.swarmed.pairing
 
 import android.content.ClipboardManager
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -123,18 +122,17 @@ private fun Number(number: String) {
     // By itself TalkBack would say "four thousand eight hundred and fifteen".
     val spoken = stringResource(R.string.number_spoken, number.toList().joinToString(", "))
     val largest = MaterialTheme.typography.displayLarge
-    Row(modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }) {
-        Text(
-            text = number,
-            // Smaller only where it would not fit: a host may choose a longer one some day.
-            autoSize = TextAutoSize.StepBased(SMALLEST_NUMBER, largest.fontSize),
-            letterSpacing = 0.1.em,
-            maxLines = 1,
-            // A line height of its own size: a fixed one grows otherwise than the text does with the
-            // user's font size, and would leave the number less room the larger it is to be.
-            style = largest.copy(lineHeight = 1.15.em, fontFeatureSettings = "tnum"),
-        )
-    }
+    Text(
+        text = number,
+        modifier = Modifier.semantics { contentDescription = spoken },
+        // Smaller only where it would not fit: a host may choose a longer one some day.
+        autoSize = TextAutoSize.StepBased(SMALLEST_NUMBER, largest.fontSize),
+        letterSpacing = 0.1.em,
+        maxLines = 1,
+        // A line height of its own size: a fixed one grows otherwise than the text does with the
+        // user's font size, and would leave the number less room the larger it is to be.
+        style = largest.copy(lineHeight = 1.15.em, fontFeatureSettings = "tnum"),
+    )
 }
 
 /** Sixteen characters, the most there can be, fit in it on a small phone with the largest text. */

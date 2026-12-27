@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -238,7 +239,11 @@ class PairingScreensTest {
     fun `TalkBack reads the number digit by digit`() {
         compose.paste(A_CODE)
         asked()
-        compose.onNodeWithContentDescription("Number 4, 8, 1, 5").assertIsDisplayed()
+        // On the text itself: around it, TalkBack could come to the text as well.
+        compose
+            .onNodeWithContentDescription("Number 4, 8, 1, 5", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("4815")
     }
 
     @Test
