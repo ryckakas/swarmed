@@ -126,8 +126,12 @@ export interface Transport {
      * headers that name it (`presses.ts`), and answers with that, or rejects where it could not. One
      * the Mac got, and no longer knows whether it did or refused it, is answered as the Mac refuses
      * such a call (`PRESS_REFUSED`, `answer_gone`): it was got, and is not told as done.
-     * The page then asks nothing after such a loss, and leaves a press it no longer waits for to
-     * `fetch`, for twice as long as it would ask itself.
+     * The page then asks nothing by itself after such a loss, and leaves a press it no longer waits
+     * for to `fetch`, for twice as long as it would ask itself. What was rejected can still be asked
+     * after (`AnswerLost.ask`), as New does for a start until it is known: that goes out as any
+     * request here, `POST /api/press` with the two headers, which `fetch` has to pass on and answer
+     * as the Mac does. Asked after, a key the Mac did not get yet is void there, and so is the call
+     * that `fetch` may still hold: it does nothing once it arrives.
      */
     findsOut?: boolean;
 }
