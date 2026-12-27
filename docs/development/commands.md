@@ -108,7 +108,15 @@ none needs a host:
 - a link to a host that is not there is tried again until it is ended;
 - Android lets the app look up a name, and says when there is none;
 - the phone's key for a host is in none of the app's files but encrypted, opens again after a new
-  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with.
+  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with;
+- the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
+  what it sends to another address does not leave the app, only the page itself is heard, links lead
+  out only after a touch, Back closes its layers, it is there again after its renderer ended, and
+  nothing that it showed is on the disk or in the log.
+
+What a page may do depends on the device's WebView, so the tests of the page print its version.
+Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
+own listener on the device: a test that sends nothing at all would pass otherwise.
 
 The command builds the test build and its tests, installs both on the device that you name, an
 emulator or a phone, and runs them there:
