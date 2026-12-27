@@ -16,6 +16,12 @@
 //!
 //! What iroh logs, the host's ID and addresses among it, is compiled out.
 //!
+//! **A second endpoint is opened here too,** for a moment, while other relays have to be proven
+//! (`moving.rs`, [`open_to_prove`]). It is opened as the host's own is and leaves out the same. It has
+//! a key made for it alone, since a relay passes what comes for a key to the endpoint that came with
+//! it last: with the host's it would cut the host off. It sends nothing over IP, so it can only be
+//! connected to a relay, and it takes no call.
+//!
 //! A caller has proven nothing until its handshake is through, so a connection starts with what
 //! anybody may have: no stream and no datagram of its own, and a window that holds the answer to a
 //! welcome twice. Only a phone that is in gets more (`requests/`). How much may be on its way to
@@ -23,15 +29,16 @@
 //! later.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::dns::{DnsResolver, NameserverConfig};
 use iroh::endpoint::{BindError, Builder, PortmapperConfig, QuicTransportConfig, VarInt, presets};
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
+use iroh::{Endpoint, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
+use swarmed_core::{PHONE_RELAYS, PhoneHostKey};
 use swarmed_protocol::ALPN;
 
-use super::Wanted;
 use super::requests::RequestLimits;
 
 /// A build in which either of the two could still log does not compile. A dependency that brings a
@@ -51,8 +58,11 @@ pub(super) const WINDOW: u32 = 8 * 1024;
 /// Swarmed does, and nothing outside this crate can name this.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Ways {
-    /// The relays, in place of the core's, with the port each has for address discovery.
+    /// The relays that stand in for the default ones, with the port each has for address discovery.
     pub(crate) relays: Option<RelayMap>,
+    /// Relays that may be named in the settings, for the port each has for address discovery. One
+    /// that is not among them has it at iroh's own.
+    pub(crate) known: Option<RelayMap>,
     /// Which certificates of a relay are trusted, in place of those Mozilla trusts.
     pub(crate) trusted: Option<CaTlsConfig>,
     /// The one address to listen on, in place of every interface at a port the system picks.
@@ -109,6 +119,17 @@ pub(crate) struct Limits {
     /// How often it is noted again that a phone is connected. A note counts for
     /// `swarmed_core::CONNECTED_FOR`.
     pub(crate) noted_every: Duration,
+    /// How long the relays that went from the list stay after phones were told of the new ones: for
+    /// one that calls just then, by what it knew.
+    pub(crate) relays_overlap: Duration,
+    /// How long the second endpoint has to connect to one of the new relays.
+    pub(crate) proving: Duration,
+    /// How long it is until the next one tries, which doubles with each up to `longest_pause`.
+    pub(crate) pause: Duration,
+    pub(crate) longest_pause: Duration,
+    /// How long what reads or writes the store may hold the phones up once Swarmed quits. The core
+    /// waits a second for all of it.
+    pub(crate) leaving: Duration,
 }
 
 impl Default for Limits {
@@ -127,41 +148,108 @@ impl Default for Limits {
             closing: Duration::from_secs(3),
             way_holds: Duration::from_secs(2),
             noted_every: Duration::from_mins(1),
+            relays_overlap: Duration::from_secs(10),
+            proving: Duration::from_secs(10),
+            pause: Duration::from_secs(5),
+            longest_pause: Duration::from_mins(5),
+            leaving: Duration::from_millis(300),
         }
     }
 }
 
-/// Opens the endpoint. If it cannot, why, in words for the user that name no address.
-pub(crate) async fn open(wanted: &Wanted, ways: &Ways) -> Result<Endpoint, String> {
-    let relays = match &ways.relays {
-        Some(relays) => relays.clone(),
-        None => relay_map(&wanted.relays)?,
-    };
+/// Opens the endpoint, which phones know by `key`. If it cannot, why, in words for the user that name
+/// no address.
+pub(crate) async fn open(
+    key: &PhoneHostKey,
+    relays: &RelayMap,
+    ways: &Ways,
+) -> Result<Endpoint, String> {
+    let key = SecretKey::from_bytes(key.bytes());
+    let host = configured(key, relays, ways)?.alpns(vec![ALPN.to_vec()]);
+    bound(host).await
+}
+
+/// Opens the endpoint that finds out whether one of `relays` takes this Mac.
+pub(crate) async fn open_to_prove(relays: &RelayMap, ways: &Ways) -> Result<Endpoint, String> {
+    let proves = configured(SecretKey::generate(), relays, ways)?;
+    bound(proves.clear_ip_transports()).await
+}
+
+/// An endpoint with this key and `relays`, without what iroh does by itself and nobody asked for.
+fn configured(key: SecretKey, relays: &RelayMap, ways: &Ways) -> Result<Builder, String> {
     let mut report = NetReportConfig::default();
     report.captive_portal_check = false;
     let builder = Endpoint::builder(presets::Minimal)
-        .secret_key(SecretKey::from_bytes(wanted.key.bytes()))
-        .alpns(vec![ALPN.to_vec()])
-        .relay_mode(RelayMode::Custom(relays))
+        .secret_key(key)
+        .relay_mode(RelayMode::Custom(copy_of(relays)))
         .transport_config(for_anybody(&ways.requests))
         .dns_resolver(names(ways.nameservers.as_ref()))
         .portmapper_config(PortmapperConfig::Disabled)
         .net_report_config(report);
+    changed(builder, ways)
+}
+
+async fn bound(builder: Builder) -> Result<Endpoint, String> {
     #[expect(
         clippy::disallowed_methods,
-        reason = "the one place that opens the host's endpoint"
+        reason = "the one place that opens an endpoint of the host's"
     )]
-    let opened = changed(builder, ways)?.bind().await;
+    let opened = builder.bind().await;
     opened.map_err(|error| could_not_open(&error))
 }
 
-/// The relays at `addresses`, each with address discovery at iroh's own port for it.
-fn relay_map(addresses: &[String]) -> Result<RelayMap, String> {
+/// The same relays in a map of its own. A clone of a map is the same one, and an endpoint changes the
+/// one it was given as relays come and go.
+pub(super) fn copy_of(relays: &RelayMap) -> RelayMap {
+    relays.relays()
+}
+
+/// The relays at `addresses`, as the core lists them.
+pub(crate) fn relay_map(addresses: &[String], ways: &Ways) -> Result<RelayMap, String> {
+    let relays = match &ways.relays {
+        Some(stand_in) if addresses == PHONE_RELAYS => copy_of(stand_in),
+        _ => named(addresses, ways)?,
+    };
+    if relays
+        .urls::<Vec<_>>()
+        .iter()
+        .all(|relay| allowed(relay, ways))
+    {
+        Ok(relays)
+    } else {
+        Err("a test may only name relays on this computer".to_string())
+    }
+}
+
+/// The relays at `addresses`, each with address discovery at iroh's own port for it, unless a test
+/// knows another.
+fn named(addresses: &[String], ways: &Ways) -> Result<RelayMap, String> {
     let relays = addresses.iter().map(|address| {
-        let relay = address.parse::<RelayUrl>();
-        relay.map_err(|_| format!("`{address}` is not the address of a relay"))
+        let relay: RelayUrl = address
+            .parse()
+            .map_err(|_| "an address in the list is not that of a relay".to_string())?;
+        let known = ways.known.as_ref().and_then(|known| known.get(&relay));
+        Ok(known.unwrap_or_else(|| Arc::new(RelayConfig::from(relay))))
     });
     relays.collect()
+}
+
+/// Whether the endpoint may go to `relay`, as far as this build goes.
+#[cfg(not(test))]
+const fn allowed(_relay: &RelayUrl, _ways: &Ways) -> bool {
+    true
+}
+
+/// No test reaches a real relay, also when it forgets to say where its own are. A name under `.test`
+/// belongs to nobody, and is looked up only where the test has a nameserver for it.
+#[cfg(test)]
+fn allowed(relay: &RelayUrl, ways: &Ways) -> bool {
+    let Some(host) = relay.host_str() else {
+        return false;
+    };
+    let address = host.parse::<std::net::IpAddr>();
+    let of_nobody = host.rsplit('.').next() == Some("test");
+    address.is_ok_and(|address| address.is_loopback()) || (ways.nameservers.is_some() && of_nobody)
 }
 
 /// What a connection may do before the host knows whose it is, and how much may be on its way at

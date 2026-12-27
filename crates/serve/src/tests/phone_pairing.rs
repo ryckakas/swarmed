@@ -15,8 +15,8 @@ use tokio::time::timeout;
 
 use super::phone_world::{
     Ending, PATIENCE, REFUSED, Relay, Running, Valve, World, behind, closed_with, ending_of,
-    limited, no_checks, opened, phone, raw, reached_soon, relay, through, until, until_told, world,
-    world_with,
+    framed_body, limited, no_checks, opened, phone, raw, reached_soon, relay, through, until,
+    until_told, world, world_with,
 };
 use crate::phone::Limits;
 
@@ -205,14 +205,7 @@ impl Called {
 
     /// The body of what the host says next.
     async fn body(&mut self) -> Vec<u8> {
-        let body = async {
-            let mut prefix = [0; frame::PREFIX];
-            self.from_host.read_exact(&mut prefix).await.expect("reads");
-            let length = frame::body_length(prefix, frame::FIRST_MESSAGE);
-            let mut body = vec![0; length.expect("within the limit")];
-            self.from_host.read_exact(&mut body).await.expect("reads");
-            body
-        };
+        let body = framed_body(&mut self.from_host, frame::FIRST_MESSAGE);
         timeout(PATIENCE, body).await.expect("in time")
     }
 
