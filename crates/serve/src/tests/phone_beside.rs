@@ -1,7 +1,8 @@
 //! The two ways in do not wait for each other or end each other: browsers over HTTP, phones over
 //! iroh, both from `follow_remote`. Beside them it keeps the Mac awake for the phone app, here with
 //! a stand-in, since no test may keep the machine it runs on awake. And a Swarmed that quits says so
-//! to its phones, which then find another one on the same data.
+//! to its phones, which then find another one on the same data. Until then that one leaves the first
+//! one's pairings alone.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use swarmed_core::PhoneConnection;
+use swarmed_core::{PhoneConnection, PhonePairingStage};
 use swarmed_phone::{PhoneKey, Request, Standing};
 use swarmed_protocol::CloseCode;
 
@@ -18,8 +19,8 @@ use super::client::{Asked, Lines, Next};
 use super::phone_listens::{happened, heard};
 use super::phone_raw::RawPhone;
 use super::phone_world::{
-    Ending, Relay, Running, Ui, World, closed_with, core_on, ending_of, free_port, held_port,
-    phone, relay, run, until, ways, world,
+    Ending, Relay, Running, Ui, World, beside, closed_with, core_on, ending_of, free_port,
+    held_port, name_relays, phone, relay, run, until, ways, world,
 };
 use super::shell::ended;
 use crate::LOOK_EVERY;
@@ -343,4 +344,40 @@ async fn quitting_waits_for_no_phones_where_nothing_is_open_for_them() {
     let _again = host.follow(ways(&relay.map));
     tokio::time::sleep(LOOK_EVERY).await;
     assert_eq!(host.core.phone_connection(), PhoneConnection::Off);
+}
+
+/// Every Swarmed on the data looks at the list. One the system slows down may find a change long after
+/// it was made, with a code open by then that names the new relays.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_swarmed_that_keeps_house_ends_a_pairing_as_the_relays_change() {
+    let a_look = LOOK_EVERY + Duration::from_millis(500);
+    let (old, new) = (relay().await, relay().await);
+    let host = world();
+    let other = Arc::new(core_on(&host.paths));
+    other.arrive().expect("arrives");
+    assert!(!other.house_here());
+    let desk = Arc::new(Desk::new(Arc::downgrade(&other), Arc::new(Ui)));
+    let _up = run(crate::phone::follow(desk, beside(&old.map, &[&new.map])));
+    tokio::time::sleep(a_look).await;
+    host.name_relays(&[new.url.as_str()]);
+    let shown = host.core.phone_pairing_start().expect("starts").id;
+    let stage = || other.phone_pairing_look(shown).expect("looks");
+    tokio::time::sleep(a_look).await;
+    assert_eq!(stage(), PhonePairingStage::Unheard);
+
+    // It keeps house from now on, and goes by the list it noted.
+    let World { core, .. } = host;
+    drop(core);
+    other.arrive().expect("arrives");
+    assert!(other.house_here());
+    let waits = |now: &PhonePairingStage| matches!(now, PhonePairingStage::Waits { .. });
+    until("the code to wait", || waits(&stage()).then_some(())).await;
+    tokio::time::sleep(a_look).await;
+    assert!(waits(&stage()), "{:?}", stage());
+
+    name_relays(&other, &[]);
+    until("the code to be over", || {
+        (stage() == PhonePairingStage::RelaysChanged).then_some(())
+    })
+    .await;
 }

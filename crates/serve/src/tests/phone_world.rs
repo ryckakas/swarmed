@@ -131,9 +131,7 @@ impl World {
 
     /// Has the user name these addresses as the relays, or none.
     pub(super) fn name_relays(&self, addresses: &[&str]) {
-        let mut settings = self.core.settings().expect("reads");
-        settings.remote_relays = addresses.iter().map(ToString::to_string).collect();
-        self.core.set_settings(&settings).expect("saves");
+        name_relays(&self.core, addresses);
     }
 
     /// Pairs the phone with this key, and gives the device's id.
@@ -241,6 +239,13 @@ impl World {
         self.connected().await;
         running
     }
+}
+
+/// Has the user name these addresses as the relays, or none, by this core.
+pub(super) fn name_relays(core: &Core, addresses: &[&str]) {
+    let mut settings = core.settings().expect("reads");
+    settings.remote_relays = addresses.iter().map(ToString::to_string).collect();
+    core.set_settings(&settings).expect("saves");
 }
 
 fn id_of(core: &Core) -> iroh::EndpointId {

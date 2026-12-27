@@ -17,7 +17,8 @@
 //!   not stays closed and says why, since the default relays do not stand in for the user's.
 //! - **A new list ends the pairing that is open** ([`followed`]), since its code names the old one. So
 //!   the list is looked at each time, also while nothing is open: compared only at the next opening,
-//!   it would end a pairing whose code names the new one already.
+//!   it would end a pairing whose code names the new one already. Every Swarmed on the data looks, and
+//!   only the one that keeps house ends it.
 //! - **Opened in one place** (`endpoint.rs`), which turns off what iroh does by itself and
 //!   Swarmed never asked for. What a test needs otherwise is in [`Ways`], which nothing outside
 //!   this crate can name.
@@ -137,19 +138,24 @@ fn wanted(core: &Core, relays: Vec<String>) -> Result<Option<Wanted>, Error> {
 /// Ends the pairing that is open if `relays` are others than those `known`, and gives those known from
 /// now on. Blocks on the store.
 ///
+/// Only the Swarmed that keeps house ends it. One beside it only notes the list, which it goes by
+/// should it keep house later: it may look long after the change, as while the system slows it down,
+/// and the pairing open by then names the new list.
+///
 /// The first look of a process has nothing to compare with, and only notes them. No relay at all is no
 /// other list: the code still leads to where the endpoint stays. Where the pairing cannot be ended,
 /// the next look tries again.
 ///
 /// A pairing started after the change and before the look that finds it names the new list, and is
-/// ended all the same. That can only be within `LOOK_EVERY`, and the user is told to start again.
+/// ended all the same. That can only be within `LOOK_EVERY`, or longer where that look comes late, and
+/// the user is told to start again.
 fn followed(core: &Core, relays: &[String], known: Followed) -> Followed {
     if relays.is_empty() {
         return known;
     }
     let relays = relays.iter().cloned().collect();
     let changed = known.as_ref().is_some_and(|known| *known != relays);
-    if changed && core.phone_pairing_relays_changed().is_err() {
+    if changed && core.house_here() && core.phone_pairing_relays_changed().is_err() {
         return known;
     }
     Some(relays)
