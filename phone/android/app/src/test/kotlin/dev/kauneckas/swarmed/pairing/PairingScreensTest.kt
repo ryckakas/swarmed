@@ -34,12 +34,14 @@ import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.app
 import dev.kauneckas.swarmed.assertOn
 import dev.kauneckas.swarmed.back
+import dev.kauneckas.swarmed.buttons
 import dev.kauneckas.swarmed.clipboard
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.paste
 import dev.kauneckas.swarmed.press
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Paired
+import dev.kauneckas.swarmed.text
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +86,19 @@ class PairingScreensTest {
         assertEquals("Attic", hosts.described?.name)
         assertEquals(HostColour.Green, hosts.described?.colour)
         compose.assertOn("Pair with a host")
+    }
+
+    @Test
+    fun `the number says what to do if the host shows another one, and what if it shows none`() {
+        compose.paste(A_CODE)
+        asked()
+        for (told in listOf(
+            "If it shows another, say no there: then somebody else has used the code.",
+            "If it shows none, press Stop here: then this phone called another host.",
+        )) {
+            compose.onNodeWithText(told, substring = true).assertExists()
+        }
+        assertEquals(listOf("Stop"), compose.buttons().map { it.text() })
     }
 
     @Test

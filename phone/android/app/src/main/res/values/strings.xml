@@ -38,7 +38,7 @@
     <string name="number_spoken">Number %1$s</string>
     <string name="number_host">The host calls itself “%1$s”. Go by the number alone, not by the name.</string>
     <string name="number_host_unnamed">The host has no name. Go by the number alone.</string>
-    <string name="number_body">The host shows a number too. Say yes there if it is the same one. If it is another, or if there is none, say no there: then somebody else has used the code.</string>
+    <string name="number_body">The host shows a number too. Say yes there if it is the same one. If it shows another, say no there: then somebody else has used the code. If it shows none, press Stop here: then this phone called another host.</string>
     <string name="number_waits">This phone waits for your answer on the host.</string>
 
     <!-- After the yes. -->
@@ -60,7 +60,7 @@
     <string name="used_heading">The code was used already</string>
     <string name="used_body">Another phone used this code first. If it was not yours, say no on the host. Then make a new code there.</string>
     <string name="expired_heading">The code\'s time is over</string>
-    <string name="expired_body">No phone used it in time. Make a new code on the host.</string>
+    <string name="expired_body">A code can be used for a few minutes only. Make a new code on the host.</string>
     <string name="unanswered_heading">Nobody said yes in time</string>
     <string name="unanswered_body">The host showed the number, and nobody answered there in time. Make a new code on the host.</string>
     <string name="refused_heading">The host said no</string>
@@ -84,8 +84,10 @@
     <string name="yes_found_out">If you said yes on the host meanwhile, trying again finds that out.</string>
     <string name="app_too_old_heading">Update this app</string>
     <string name="app_too_old_body">The host runs Swarmed %1$s, and this app is too old for it. After the update the same code works, if its time is not over.</string>
+    <string name="app_too_old_no_version_body">This app is too old for the Swarmed on the host. After the update the same code works, if its time is not over.</string>
     <string name="host_too_old_heading">Update Swarmed on the host</string>
     <string name="host_too_old_body">The host runs Swarmed %1$s, which is too old for this app. After the update try the same code again, if its time is not over.</string>
+    <string name="host_too_old_no_version_body">The Swarmed on the host is too old for this app. After the update try the same code again, if its time is not over.</string>
     <string name="stopped_heading">You stopped the pairing</string>
     <string name="stopped_body">The same code still works, if its time is not over.</string>
     <string name="stopped_after_number_body">The host may still ask about this phone: say no there. If you want to pair after all, try the same code again.</string>
@@ -130,14 +132,14 @@
     <string name="link_silent">The host took the call and then said nothing. The phone tries again by itself.</string>
     <string name="link_try_again">The host cannot answer now. The phone tries again by itself.</string>
     <string name="link_app_too_old">The host runs Swarmed %1$s, and this app is too old for it.</string>
+    <string name="link_app_too_old_no_version">This app is too old for the Swarmed on the host.</string>
     <string name="link_host_too_old">The host runs Swarmed %1$s, which is too old for this app.</string>
+    <string name="link_host_too_old_no_version">The Swarmed on the host is too old for this app.</string>
     <string name="link_not_paired">This phone is not paired any more</string>
     <string name="link_not_paired_body">The host says so: somebody revoked this phone there. If that was a mistake, pair again with a new code. Nothing was deleted on this phone.</string>
     <string name="link_given_up">The host cannot be reached</string>
     <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
-    <string name="link_stopped">Not connected</string>
-    <string name="link_stopped_body">The app itself ended the connection.</string>
-    <string name="link_broke_body">That is a mistake in the app, at %1$s. Close the app and open it again.</string>
+    <string name="link_broke_body">That is a mistake in the app, at %1$s. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>
     <string name="key_unreadable">This phone cannot read its key for this host</string>
     <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>
     <string name="try_again">Try again</string>

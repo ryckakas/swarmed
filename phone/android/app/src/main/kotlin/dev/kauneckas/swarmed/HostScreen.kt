@@ -18,31 +18,37 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Shown
-import dev.kauneckas.swarmed.rust.Broke
-import dev.kauneckas.swarmed.rust.ReachFailed
-import dev.kauneckas.swarmed.rust.Side
-import dev.kauneckas.swarmed.rust.Standing
-import dev.kauneckas.swarmed.rust.Unreached
-import dev.kauneckas.swarmed.rust.Way
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The host that the phone is paired with, and how the link to it stands. */
 @Composable
 internal fun HostScreen(
     shown: Shown.OnHost,
+    onTry: suspend () -> Unit,
     onPair: () -> Unit,
 ) {
     val standing by shown.link.collectAsState()
     val link = standing.words()
+    val tries = rememberTries(onTry)
     Page(
         heading = shownHostName(shown.host.name),
-        picture = { HostPicture(shown.host.colour, works = link.works) },
+        picture = { HostPicture(shown.host.colour, works = link.works || tries.goOn) },
         actions = {
-            // One takes the place of the other, so that nothing moves.
-            if (link.pairAgain) {
-                MainButton(stringResource(R.string.pair_again), onPair)
-            } else {
-                QuietButton(stringResource(R.string.another_code), onPair)
+            // The last of them has one place, so that nothing moves.
+            when (link.helps) {
+                Helps.Nothing -> {
+                    QuietButton(stringResource(R.string.another_code), onPair)
+                }
+
+                Helps.Trying -> {
+                    MainButton(stringResource(R.string.try_again), tries::start)
+                    QuietButton(stringResource(R.string.another_code), onPair)
+                }
+
+                Helps.PairingAgain -> {
+                    MainButton(stringResource(R.string.pair_again), onPair)
+                }
             }
         },
     ) {
@@ -57,27 +63,44 @@ internal fun KeyUnreadableScreen(
     onTry: suspend () -> Unit,
     onPair: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var tries by remember { mutableStateOf(false) }
+    val tries = rememberTries(onTry)
     Page(
         heading = shownHostName(shown.host.name),
-        picture = { HostPicture(shown.host.colour, works = tries) },
+        picture = { HostPicture(shown.host.colour, works = tries.goOn) },
         actions = {
-            MainButton(
-                text = stringResource(R.string.try_again),
-                onClick = {
-                    scope.launch {
-                        tries = true
-                        onTry()
-                        tries = false
-                    }
-                },
-            )
+            MainButton(stringResource(R.string.try_again), tries::start)
             SecondButton(stringResource(R.string.pair_again), onPair)
         },
     ) {
         Told(stringResource(R.string.key_unreadable), stringResource(R.string.key_unreadable_body))
     }
+}
+
+/** The tries that the user asks for, one at a time. */
+private class Tries(
+    private val scope: CoroutineScope,
+    private val onTry: suspend () -> Unit,
+) {
+    var goOn by mutableStateOf(false)
+        private set
+
+    fun start() {
+        if (goOn) return
+        goOn = true
+        scope.launch {
+            try {
+                onTry()
+            } finally {
+                goOn = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberTries(onTry: suspend () -> Unit): Tries {
+    val scope = rememberCoroutineScope()
+    return remember(scope, onTry) { Tries(scope, onTry) }
 }
 
 /** TalkBack says it anew when it changes, as it does by itself. */
@@ -95,110 +118,3 @@ private fun Told(
         Body(more)
     }
 }
-
-/** What is said of a link. */
-private class LinkWords(
-    val state: String,
-    val more: String = "",
-    /** Whether the phone is at it. */
-    val works: Boolean = false,
-    /** Whether only pairing again helps. */
-    val pairAgain: Boolean = false,
-)
-
-@Composable
-private fun Standing?.words(): LinkWords =
-    when (this) {
-        null -> {
-            connecting("")
-        }
-
-        is Standing.Reaching -> {
-            connecting(why?.words().orEmpty())
-        }
-
-        is Standing.Up -> {
-            LinkWords(way.words(), stringResource(R.string.link_version, welcome.version))
-        }
-
-        is Standing.Over -> {
-            over(why)
-        }
-
-        is Standing.Stopped -> {
-            LinkWords(
-                stringResource(R.string.link_stopped),
-                stringResource(R.string.link_stopped_body),
-            )
-        }
-
-        is Broke -> {
-            LinkWords(
-                stringResource(R.string.broke_heading),
-                stringResource(R.string.link_broke_body, place),
-            )
-        }
-    }
-
-@Composable
-private fun connecting(more: String) =
-    LinkWords(stringResource(R.string.link_connecting), more, works = true)
-
-@Composable
-private fun Way.words(): String =
-    when (this) {
-        Way.Direct -> stringResource(R.string.link_direct)
-        Way.Relay -> stringResource(R.string.link_relay)
-    }
-
-/** Why the last try failed, while the phone tries on. */
-@Composable
-private fun ReachFailed.words(): String =
-    when (this) {
-        is ReachFailed.NotPaired -> stringResource(R.string.link_not_paired_body)
-        is ReachFailed.TryAgain -> stringResource(R.string.link_try_again)
-        is ReachFailed.VersionsDoNotFit -> words()
-        is ReachFailed.NotReached -> how.words()
-    }
-
-@Composable
-private fun ReachFailed.VersionsDoNotFit.words(): String =
-    when (older) {
-        Side.App -> stringResource(R.string.link_app_too_old, hostVersion)
-        Side.Host -> stringResource(R.string.link_host_too_old, hostVersion)
-    }
-
-@Composable
-private fun Unreached.words(): String =
-    when (this) {
-        Unreached.Phone -> stringResource(R.string.link_no_connection)
-        Unreached.NoAnswer -> stringResource(R.string.link_no_answer)
-        Unreached.Refused -> stringResource(R.string.link_not_taken)
-        Unreached.Silent -> stringResource(R.string.link_silent)
-    }
-
-/** The phone tries no more. */
-@Composable
-private fun over(why: ReachFailed): LinkWords =
-    when (why) {
-        is ReachFailed.NotPaired -> {
-            LinkWords(stringResource(R.string.link_not_paired), why.words(), pairAgain = true)
-        }
-
-        is ReachFailed.VersionsDoNotFit -> {
-            val update =
-                when (why.older) {
-                    Side.App -> R.string.app_too_old_heading
-                    Side.Host -> R.string.host_too_old_heading
-                }
-            LinkWords(stringResource(update), why.words())
-        }
-
-        is ReachFailed.TryAgain, is ReachFailed.NotReached -> {
-            LinkWords(
-                stringResource(R.string.link_given_up),
-                stringResource(R.string.link_given_up_body),
-                pairAgain = true,
-            )
-        }
-    }

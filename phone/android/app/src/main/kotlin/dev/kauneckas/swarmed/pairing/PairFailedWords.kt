@@ -7,6 +7,7 @@ import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.withHostVersion
 
 /** The words for a pairing that the host ended, or that did not reach it. */
 @Composable
@@ -31,14 +32,22 @@ private fun PairFailed.VersionsDoNotFit.words(): EndingWords =
         Side.App -> {
             say(
                 R.string.app_too_old_heading,
-                stringResource(R.string.app_too_old_body, hostVersion),
+                withHostVersion(
+                    hostVersion,
+                    with = R.string.app_too_old_body,
+                    without = R.string.app_too_old_no_version_body,
+                ),
             )
         }
 
         Side.Host -> {
             say(
                 R.string.host_too_old_heading,
-                stringResource(R.string.host_too_old_body, hostVersion),
+                withHostVersion(
+                    hostVersion,
+                    with = R.string.host_too_old_body,
+                    without = R.string.host_too_old_no_version_body,
+                ),
             )
         }
     }

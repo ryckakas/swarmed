@@ -82,7 +82,7 @@ class SmallPhoneTest {
         val host = ScriptedHosts.host("Studio")
         for (standing in standings) {
             val shown = Shown.OnHost(host, MutableStateFlow(standing))
-            assertBegins("$standing") { HostScreen(shown, onPair = {}) }
+            assertBegins("$standing") { HostScreen(shown, onTry = {}, onPair = {}) }
         }
         val shown = Shown.KeyUnreadable(host)
         assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }

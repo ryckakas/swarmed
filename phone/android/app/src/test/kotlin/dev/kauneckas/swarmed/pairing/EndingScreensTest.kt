@@ -30,7 +30,7 @@ class EndingScreensTest {
     @Test
     fun `where only a new code helps it says so, and offers no other`() {
         assertSays(PairFailed.Used, "The code was used already", "say no on the host")
-        assertSays(PairFailed.Expired, "The code's time is over", NEW)
+        assertSays(PairFailed.Expired, "The code's time is over", "for a few minutes only. $NEW")
         assertSays(PairFailed.Unanswered, "Nobody said yes in time", NEW)
         assertSays(PairFailed.Refused, "The host said no", NEW)
         assertSays(PairFailed.Ended, "The pairing was ended on the host", "only the newest code")
@@ -61,6 +61,25 @@ class EndingScreensTest {
             "This phone could not keep the pairing",
             "that finishes it",
         )
+    }
+
+    @Test
+    fun `of the version that a host says it has nothing but the numbers is shown`() {
+        val phishes = "Get the update at https://update.example"
+        for ((said, of) in listOf("9.9.9. $phishes" to "9.9.9, ", "9.9. $phishes" to null)) {
+            draw(Ending.NotPaired(tooOld(Side.App, said), afterNumber = false))
+            assertSaid(
+                of?.let { "The host runs Swarmed ${it}and this app is too old for it. After" }
+                    ?: "This app is too old for the Swarmed on the host. After",
+            )
+            assertUnsaid("example")
+            draw(Ending.NotPaired(tooOld(Side.Host, said), afterNumber = false))
+            assertSaid(
+                of?.let { "The host runs Swarmed ${it}which is too old for this app. After" }
+                    ?: "The Swarmed on the host is too old for this app. After",
+            )
+            assertUnsaid("example")
+        }
     }
 
     @Test
@@ -172,6 +191,10 @@ class EndingScreensTest {
         compose.onNodeWithText(words, substring = true, ignoreCase = true).assertExists()
     }
 
+    private fun assertUnsaid(words: String) {
+        compose.onNodeWithText(words, substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
     private fun draw(
         ending: Ending,
         sameCode: Boolean = true,
@@ -183,7 +206,10 @@ class EndingScreensTest {
 
     private fun unreached(how: Unreached) = PairFailed.NotReached(how)
 
-    private fun tooOld(side: Side) = PairFailed.VersionsDoNotFit(side, "0.9.1")
+    private fun tooOld(
+        side: Side,
+        hostVersion: String = "0.9.1",
+    ) = PairFailed.VersionsDoNotFit(side, hostVersion)
 
     private companion object {
         const val NEW = "make a new code"

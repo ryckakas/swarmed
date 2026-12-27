@@ -52,7 +52,7 @@ private fun HostsScreen(
     when (val now = shown) {
         is Shown.Loading -> OpeningScreen()
         is Shown.Nobody -> PairingScreen(Step.Start, pairer)
-        is Shown.OnHost -> HostScreen(now, pairer::start)
+        is Shown.OnHost -> HostScreen(now, hosts::tryAgain, pairer::start)
         is Shown.KeyUnreadable -> KeyUnreadableScreen(now, hosts::tryAgain, pairer::start)
     }
 }

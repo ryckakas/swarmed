@@ -15,6 +15,7 @@ import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -47,7 +48,7 @@ class LinkAfterPairingTest {
             pairer.nameHost()
             assertTrue("${hosts.shown.value}", hosts.shown.value is Shown.OnHost)
 
-            rust.hears = PairFailed.NotKnown
+            rust.hears = CompletableDeferred(PairFailed.NotKnown)
             pairer.paste(Pasted.Text("a code"))
             assertTrue((pairer.step.value as Step.Over).canTryAgain)
 
@@ -55,13 +56,43 @@ class LinkAfterPairingTest {
             made.links.single().says(up)
             assertEquals(up, (hosts.shown.value as Shown.OnHost).link.value)
         }
+
+    /** What the host's screen says of [Standing.Stopped] hangs on this: that it never lasts. */
+    @Test
+    fun `a link is stopped only until a try with its host has let go of the phone`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val rust = HearsWhatIsSaid(MadeUpRust())
+            val hosts = KeptHosts(folder.root, MadeUpSafe(), rust, "1", { 0 }, backgroundScope)
+            val inFront = MutableStateFlow(true)
+            val pairer =
+                Pairer(rust, hosts, ScriptedScanner(), inFront, "Pixel 9", backgroundScope)
+            pairer.paste(Pasted.Text("a code"))
+            pairer.nameHost()
+
+            // The user leaves while the host is called, or it ends in one of the ways it can.
+            for (heard in listOf(null, PairFailed.Used, PairFailed.NotKnown, Pair.Known)) {
+                val closed = CompletableDeferred<Unit>()
+                rust.closed = closed
+                rust.hears = CompletableDeferred()
+                pairer.paste(Pasted.Text("a code"))
+                assertEquals(Standing.Stopped, (hosts.shown.value as Shown.OnHost).link.value)
+                if (heard == null) pairer.back() else rust.hears.complete(heard)
+                closed.complete(Unit)
+                val now = (hosts.shown.value as Shown.OnHost).link.value
+                assertEquals("$heard", Standing.Reaching(null), now)
+                pairer.back()
+            }
+        }
 }
 
 /** Reads every text as the code of one host, from which each phone hears what a test says. */
 private class HearsWhatIsSaid(
     private val made: MadeUpRust,
 ) : Rust by made {
-    var hears: Pair = Pair.Known
+    var hears = CompletableDeferred<Pair>(Pair.Known)
+
+    /** Whether a phone that is closed has told its host. */
+    var closed = CompletableDeferred(Unit)
 
     override fun code(text: String) = CodeRead.Read(MadeUpCode(1))
 
@@ -76,7 +107,12 @@ private class HearsWhatIsSaid(
                 name: String,
             ): Pair {
                 phone.pair(code, name)
-                return hears
+                return hears.await()
+            }
+
+            override suspend fun close() {
+                phone.close()
+                closed.await()
             }
         }
     }

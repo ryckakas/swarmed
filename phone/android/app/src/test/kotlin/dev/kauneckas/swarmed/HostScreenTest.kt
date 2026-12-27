@@ -1,6 +1,8 @@
 package dev.kauneckas.swarmed
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,6 +18,7 @@ import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -44,6 +47,31 @@ class HostScreenTest {
         assertSays(up(Way.Relay), "Connected through a relay", "The host runs Swarmed 0.4.40.")
     }
 
+    /** The link stands so for a moment, after a pairing with the same host that the user left. */
+    @Test
+    fun `a link that is about to be made anew is said to be connecting`() {
+        show()
+        assertSays(Standing.Stopped, "Connecting to the host")
+        assertEquals(listOf("Scan or paste a code"), compose.buttons().map { it.text() })
+    }
+
+    @Test
+    fun `of the version that a host says it has nothing but the numbers is shown`() {
+        show()
+        val phishes = "Get the update at https://update.example"
+        val numbered = "9.9.9. $phishes"
+        val not = "9.9. $phishes"
+        for (stands in listOf(::over, ::stillReaching)) {
+            assertSaysNoMore(stands(tooOld(Side.App, numbered)), "$RUNS 9.9.9, and this app is")
+            assertSaysNoMore(stands(tooOld(Side.App, not)), "This app is too old for the Swarmed")
+            assertSaysNoMore(stands(tooOld(Side.Host, numbered)), "$RUNS 9.9.9, which is too old")
+            assertSaysNoMore(stands(tooOld(Side.Host, not)), "The Swarmed on the host is too old")
+        }
+        assertSaysNoMore(up(Way.Direct, numbered), "$RUNS 9.9.9.")
+        assertSaysNoMore(up(Way.Direct, not), "Connected directly")
+        compose.onNodeWithText(RUNS, substring = true).assertDoesNotExist()
+    }
+
     @Test
     fun `says why it does not reach the host, while it tries on`() {
         show()
@@ -67,11 +95,58 @@ class HostScreenTest {
         show()
         assertSays(over(tooOld(Side.App)), "Update this app", "this app is too old for it")
         assertSays(over(tooOld(Side.Host)), "Update Swarmed on the host", "too old for this app")
-        assertSays(Standing.Stopped, "Not connected", "The app itself ended")
-        assertSays(Broke("link.rs"), "Something in the app broke", "at link.rs.")
+        assertSays(Broke("link.rs"), "Something in the app broke", "at link.rs. Try again. If it")
+        assertSays(Broke("link.rs"), "Something in the app broke", "in the list of recent apps")
         assertSays(over(ReachFailed.TryAgain), "The host cannot be reached", NEW)
         val gone = over(ReachFailed.NotReached(Unreached.Silent))
         assertSays(gone, "The host cannot be reached", NEW)
+    }
+
+    @Test
+    fun `a link that an update or a new try may bring back is tried again when the user says so`() {
+        show()
+        val ended = listOf(over(tooOld(Side.App)), over(tooOld(Side.Host)), Broke("link.rs"))
+        for (standing in ended) {
+            link.value = standing
+            compose.waitForIdle()
+            val offered = compose.buttons().map { it.text() }
+            assertEquals("$standing", listOf("Try again", "Scan or paste a code"), offered)
+            compose.press("Try again")
+        }
+        assertEquals(ended.map { "try again" }, compose.app.hosts.log)
+        compose.press("Scan or paste a code")
+        compose.assertOn("Pair with a host")
+    }
+
+    @Test
+    fun `while it is tried again the ring turns, and a second press begins no second try`() {
+        show()
+        link.value = over(tooOld(Side.Host))
+        val hosts = compose.app.hosts
+        hosts.triedAgain = CompletableDeferred()
+        val turning = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        compose.onNode(turning, useUnmergedTree = true).assertDoesNotExist()
+        compose.press("Try again")
+        compose.onNode(turning, useUnmergedTree = true).assertExists()
+        compose.press("Try again")
+        assertEquals(listOf("try again"), hosts.log)
+
+        hosts.triedAgain.complete(Unit)
+        compose.waitForIdle()
+        compose.onNode(turning, useUnmergedTree = true).assertDoesNotExist()
+        compose.press("Try again")
+        assertEquals(2, hosts.log.size)
+    }
+
+    @Test
+    fun `where only pairing again helps nothing else is offered`() {
+        show()
+        val gone = ReachFailed.NotReached(Unreached.NoAnswer)
+        for (why in listOf(ReachFailed.NotPaired, ReachFailed.TryAgain, gone)) {
+            link.value = over(why)
+            compose.waitForIdle()
+            assertEquals("$why", listOf("Pair again"), compose.buttons().map { it.text() })
+        }
     }
 
     @Test
@@ -91,7 +166,13 @@ class HostScreenTest {
     fun `nothing moves as the link changes`() {
         show()
         val before = places()
-        val all = listOf(up(Way.Relay), reaching(Unreached.Phone), over(ReachFailed.NotPaired))
+        val all =
+            listOf(
+                up(Way.Relay),
+                reaching(Unreached.Phone),
+                over(ReachFailed.NotPaired),
+                over(tooOld(Side.Host)),
+            )
         for (standing in all) {
             link.value = standing
             compose.waitForIdle()
@@ -114,7 +195,7 @@ class HostScreenTest {
         compose.onNodeWithText("This phone cannot read its key for this host").assertExists()
         assertEquals(listOf("Try again", "Pair again"), compose.buttons().map { it.text() })
         compose.press("Try again")
-        assertEquals(listOf("try the key again"), compose.app.hosts.log)
+        assertEquals(listOf("try again"), compose.app.hosts.log)
         compose.press("Pair again")
         compose.assertOn("Pair with a host")
     }
@@ -135,21 +216,38 @@ class HostScreenTest {
         more?.let { compose.onNodeWithText(it, substring = true).assertExists() }
     }
 
-    /** Of the heading, the only button and the version. */
-    private fun places(): List<Offset> {
-        val rest = listOf(compose.onNode(isHeading()), compose.onNodeWithText("Rust 1.2.3"))
-        return (rest + compose.buttons()).map { it.fetchSemanticsNode().positionInRoot }
+    private fun assertSaysNoMore(
+        standing: Standing,
+        said: String,
+    ) {
+        assertSays(standing, said)
+        compose.onNodeWithText("example", substring = true).assertDoesNotExist()
     }
 
-    private fun up(way: Way) = Standing.Up(Welcome("0.4.40", null), way)
+    /** Of the heading, the last button and the version. */
+    private fun places(): List<Offset> {
+        val rest = listOf(compose.onNode(isHeading()), compose.onNodeWithText("Rust 1.2.3"))
+        return (rest + compose.buttons().last()).map { it.fetchSemanticsNode().positionInRoot }
+    }
+
+    private fun up(
+        way: Way,
+        version: String = "0.4.40",
+    ) = Standing.Up(Welcome(version, null), way)
 
     private fun reaching(how: Unreached) = Standing.Reaching(ReachFailed.NotReached(how))
 
-    private fun over(why: ReachFailed) = Standing.Over(why)
+    private fun stillReaching(why: ReachFailed): Standing = Standing.Reaching(why)
 
-    private fun tooOld(side: Side) = ReachFailed.VersionsDoNotFit(side, "0.9.1")
+    private fun over(why: ReachFailed): Standing = Standing.Over(why)
+
+    private fun tooOld(
+        side: Side,
+        hostVersion: String = "0.9.1",
+    ) = ReachFailed.VersionsDoNotFit(side, hostVersion)
 
     private companion object {
         const val NEW = "Pair again with a new code"
+        const val RUNS = "The host runs Swarmed"
     }
 }
