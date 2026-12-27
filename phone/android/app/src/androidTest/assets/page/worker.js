@@ -8,4 +8,7 @@ onmessage = ({ data }) => {
     if (data.socket) {
         new WebSocket(`wss://${data.socket}/`);
     }
+    if (data.transport) {
+        new WebTransport(`https://${data.transport}/`).ready.catch(() => {});
+    }
 };

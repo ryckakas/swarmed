@@ -3,9 +3,15 @@
 // `wss`, since the app allows nothing else anyway. No listener there has a certificate, and none
 // needs one: that a call came is all it notes.
 //
-// Those that leave the page where it is are tried in a frame of its own address, `ways.html`. It has no
-// policy, as the page has one, so that this shows what the app does beside that.
+// Those that leave the page where it is are tried in the page and in a frame of its own address,
+// `ways.html`, which goes by its own headers.
 "use strict";
+
+/** How often the policy that this document came with has refused something. */
+let refusals = 0;
+addEventListener("securitypolicyviolation", () => {
+    refusals += 1;
+});
 
 /** A document that asks for something as soon as it is shown. */
 const askingFor = (at) =>
@@ -34,6 +40,7 @@ const staying = {
     transport: ({ udp }) => new WebTransport(`https://${udp}/`).ready,
     fetchOfAWorker: ({ at }) => new Worker("/worker.js").postMessage({ fetch: at }),
     socketOfAWorker: ({ at }) => new Worker("/worker.js").postMessage({ socket: at }),
+    transportOfAWorker: ({ udp }) => new Worker("/worker.js").postMessage({ transport: udp }),
     serviceWorker: async ({ at }) => {
         await navigator.serviceWorker.register("/service.js");
         (await navigator.serviceWorker.ready).active.postMessage({ fetch: at });
@@ -88,6 +95,11 @@ function tryWays(to) {
             .then(way)
             .catch(() => {});
     }
+}
+
+/** Has the page make way for one with nothing in it, from here or from a frame. */
+function goBlank() {
+    top.location.assign("about:blank");
 }
 
 /** Puts the frame here that the ways are tried in. It is there once it has `tryWays`. */
