@@ -9,6 +9,7 @@ import {
     SPOKEN,
     written,
 } from "./bridgeMessages";
+import { takeLines } from "./http";
 
 /** The recorded examples, as text, by their file's name without its ending. */
 const recorded = new Map(
@@ -101,20 +102,27 @@ const SESSION = {
     },
 };
 
+const WATERED = { type: "text", text: "The roses are watered. 🌹" };
+/** A line of the events, which comes in two pieces. */
+const LATER = `${JSON.stringify({ session: { ...SESSION.session, event_id: 3482, event: WATERED } })}\n`;
+
 /** The last piece of the answer to ask `id`. */
 function answered(id: number, body: unknown): AppSays {
     return { type: "piece", id, text: JSON.stringify(body), last: true };
 }
 
+const HELLO = {
+    type: "hello",
+    picked: 1,
+    version: "0.1.0",
+    ui: "5f1d7a84db00d2fce00b31a7fc73224f".repeat(2),
+    offers: [],
+    host: { name: "Studio", colour: "blue" },
+} satisfies AppSays;
+
 const BY_APP: Record<string, AppSays> = {
-    "app-hello": {
-        type: "hello",
-        picked: 1,
-        version: "0.1.0",
-        ui: "5f1d7a84db00d2fce00b31a7fc73224f".repeat(2),
-        offers: [],
-        host: { name: "Studio", colour: "blue" },
-    },
+    "app-hello": HELLO,
+    "app-hello-without-a-number": { ...HELLO, picked: null },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -126,8 +134,21 @@ const BY_APP: Record<string, AppSays> = {
         text: `${JSON.stringify(PING)}\n${JSON.stringify(SESSION)}\n`,
         last: false,
     },
+    "app-piece-events-begun": {
+        type: "piece",
+        id: 3,
+        text: LATER.slice(0, LATER.indexOf("ses are")),
+        last: false,
+    },
+    "app-piece-events-rest": {
+        type: "piece",
+        id: 3,
+        text: LATER.slice(LATER.indexOf("ses are")),
+        last: false,
+    },
     "app-failed": { type: "failed", id: 2 },
     "app-standing-up": { type: "standing", up: true },
+    "app-standing-down": { type: "standing", up: false, cause: null },
     "app-standing-offline": { type: "standing", up: false, cause: "offline" },
     "app-standing-silent": { type: "standing", up: false, cause: "silent" },
     "app-back": { type: "back" },
@@ -166,6 +187,20 @@ describe("the recorded examples of the bridge", () => {
             expect(read({ ...newer, ...later, ...host })).toEqual(said);
         },
     );
+});
+
+describe("a line of the events in two pieces", () => {
+    it("is read as one", () => {
+        const texts = ["app-piece-events-begun", "app-piece-events-rest"].map((name) => {
+            const piece = readApp(example(name));
+            return piece?.type === "piece" ? piece.text : "";
+        });
+        const begun = takeLines("", texts[0] ?? "");
+        expect(begun.lines).toEqual([]);
+        const { lines, rest } = takeLines(begun.rest, texts[1] ?? "");
+        expect(rest).toBe("");
+        expect(lines.map((line) => JSON.parse(line).session.event)).toEqual([WATERED]);
+    });
 });
 
 describe("SPOKEN", () => {
@@ -235,10 +270,10 @@ describe("readApp", () => {
         }
     });
 
-    it("takes a cause nobody knows for a host that does not answer", () => {
-        for (const cause of ["asleep", undefined]) {
+    it("takes a cause nobody knows for none", () => {
+        for (const cause of ["asleep", "constructor", 3, null, undefined]) {
             const said = { type: "standing", up: false, cause };
-            expect(read(said)).toEqual({ type: "standing", up: false, cause: "silent" });
+            expect(read(said)).toEqual({ type: "standing", up: false, cause: null });
         }
     });
 });
@@ -269,13 +304,13 @@ describe("cut", () => {
         expect(cut("\ud83c\ud83c\udf39\udf39", 2)).toEqual(["\ud83c", "\ud83c\udf39", "\udf39"]);
     });
 
-    it.each(["中", "🌹", '"', "\\", "\n", "\u0001", "\u007f"])(
-        "keeps a message of nothing but %j under 1 MB",
+    it.each(['"', "\\", "\n", "\u0001", "\u007f", "\ud83c", "中", "🌹"])(
+        "keeps a message of nothing but %j short enough for the app",
         (character) => {
             const body = JSON.stringify({ text: character.repeat(2 * PIECE) });
             for (const text of cut(body)) {
                 const message = written({ type: "piece", id: 123_456, text, last: false });
-                expect(new TextEncoder().encode(message).length).toBeLessThan(1024 * 1024);
+                expect(message.length).toBeLessThanOrEqual(1_048_576);
             }
         },
     );

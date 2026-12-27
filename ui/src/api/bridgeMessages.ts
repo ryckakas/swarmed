@@ -17,9 +17,9 @@ import type { AppHost, HostColour, LinkCause } from "./client";
 export const SPOKEN: readonly number[] = [1];
 
 /**
- * The most a piece of a body holds, in UTF-16 units. The app takes messages up to 1 MB. A body is
- * JSON, whose control characters are escaped already, so that written into a message a unit takes
- * three bytes at most.
+ * The most a piece of a body holds, in UTF-16 units. The app reads no message longer than 1,048,576
+ * of them. Written into one, a piece is at most twice as long, as a body is JSON and has no bare
+ * control characters.
  */
 export const PIECE = 256 * 1024;
 
@@ -70,7 +70,8 @@ export type AppSays =
     /** No answer comes, or no more of it. */
     | { type: "failed"; id: number }
     | { type: "standing"; up: true }
-    | { type: "standing"; up: false; cause: LinkCause }
+    /** With no `cause` the app has nothing to name: the link is only being made, or just lost. */
+    | { type: "standing"; up: false; cause: LinkCause | null }
     | { type: "back" }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
     | { type: "ui"; fingerprint: string };
@@ -165,14 +166,16 @@ function readHost({ name, colour }: Fields): AppHost | null {
     return typeof name === "string" ? { name, colour: known } : null;
 }
 
-/** A cause that a newer app names reads as the host not answering, which is true of each. */
+const CAUSES: readonly LinkCause[] = ["offline", "silent"];
+
+/** A cause that only a newer app names is one this page has no words for: as good as none. */
 function readStanding({ up, cause }: Fields): AppSays | null {
     if (typeof up !== "boolean") {
         return null;
     }
     return up
         ? { type: "standing", up }
-        : { type: "standing", up, cause: cause === "offline" ? cause : "silent" };
+        : { type: "standing", up, cause: CAUSES.find((one) => one === cause) ?? null };
 }
 
 function readUi({ fingerprint }: Fields): AppSays | null {
