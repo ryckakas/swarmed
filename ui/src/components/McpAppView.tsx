@@ -27,6 +27,7 @@ import {
     stillRunning,
     teardown,
 } from "../mcpApps";
+import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
 import { useFullView } from "./fullView";
@@ -506,24 +507,36 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * its server declared, and speaks to Swarmed only through the messages `mcpApps.ts` decides on.
  * One that reaches the network loads only once the user says so. In a window elsewhere it loads
  * from the Mac's port for agents' documents, an origin of its own there too (`http.ts`); one
- * whose Mac does not serve apps only says it shows on the Mac. On the phone screens it stands at one
- * height, in which it scrolls by itself, and can fill the screen (`fullView.ts`).
+ * whose Mac does not serve apps only says it shows on the Mac, and so does one inside a phone app
+ * that does not bring them yet. On the phone screens it stands at one height, in which it scrolls by
+ * itself, and can fill the screen (`fullView.ts`).
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
+    const offered = useOffered("views");
     if (onMacOnly("app_put")) {
+        return <AppOnTheMac item={item} said="This app shows in Swarmed on the Mac." />;
+    }
+    if (!offered) {
         return (
-            <div className="html-view mcp-app">
-                <div className="html-view-head">
-                    <span className="html-view-name">App from the {item.server} server</span>
-                </div>
-                <OnTheMac
-                    said="This app shows in Swarmed on the Mac."
-                    className="view-on-the-mac"
-                />
-            </div>
+            <AppOnTheMac
+                item={item}
+                said="This app comes with the next version of the phone app. For now it shows in Swarmed on the Mac."
+            />
         );
     }
     return <AppHere item={item} sessionId={sessionId} />;
+}
+
+/** An MCP app in a window elsewhere that cannot show it: its head, and where it shows (`said`). */
+function AppOnTheMac({ item, said }: { item: AppItem; said: string }) {
+    return (
+        <div className="html-view mcp-app">
+            <div className="html-view-head">
+                <span className="html-view-name">App from the {item.server} server</span>
+            </div>
+            <OnTheMac said={said} className="view-on-the-mac" />
+        </div>
+    );
 }
 
 /** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */

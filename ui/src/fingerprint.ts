@@ -4,7 +4,18 @@
  * The build works it out over everything it leaves in `ui/dist` and writes it beside them as
  * `fingerprint.txt` (`vite.config.ts`); the app and `swarmed serve` hand out that file's value
  * and never one of their own (`Assets::fingerprint` in `crates/serve/src/lib.rs` says why).
+ *
+ * That one value says that something changed, not what. So the build also leaves `files.txt`, the
+ * SHA-256 of each file by itself (`fileList`): the phone app fetches a version's files and checks
+ * each against its line before it keeps it. The fingerprint does not cover that list, which says
+ * nothing that the files themselves do not.
  */
+
+/**
+ * The page itself, which Tauri rewrites as it embeds it: the app would serve other bytes than were
+ * built.
+ */
+export const PAGE = "index.html";
 
 /** A file of the UI: its path under `ui/dist`, and its bytes. */
 export interface BuiltFile {
@@ -22,11 +33,34 @@ export interface BuiltFile {
  */
 export async function fingerprint(files: readonly BuiltFile[]): Promise<string> {
     const encoder = new TextEncoder();
-    const sorted = [...files].sort((one, other) => (one.name < other.name ? -1 : 1));
-    const parts = sorted.flatMap(({ name, content }) => {
+    const parts = byName(files).flatMap(({ name, content }) => {
         const named = encoder.encode(name);
         return [lengthOf(named), named, lengthOf(content), content];
     });
+    return sha256(parts);
+}
+
+/**
+ * What `files.txt` holds: for each of `files` its SHA-256 as 64 lowercase hex characters, a space
+ * and its name, sorted as for the fingerprint, each line ended by a line feed, the last one too.
+ *
+ * `PAGE` is left out, as its bytes are not the same wherever it is served from. The phone app reads
+ * exactly this form.
+ */
+export async function fileList(files: readonly BuiltFile[]): Promise<string> {
+    const listed = byName(files).filter(({ name }) => name !== PAGE);
+    const lines = await Promise.all(
+        listed.map(async ({ name, content }) => `${await sha256([content])} ${name}\n`),
+    );
+    return lines.join("");
+}
+
+function byName(files: readonly BuiltFile[]): BuiltFile[] {
+    return [...files].sort((one, other) => (one.name < other.name ? -1 : 1));
+}
+
+/** The SHA-256 of `parts` one after the other, as 64 lowercase hex characters. */
+async function sha256(parts: readonly Uint8Array[]): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", joined(parts));
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
         "",

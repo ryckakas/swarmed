@@ -32,3 +32,51 @@ the same, so that it can refuse it.
 
 `crates/protocol/tests/recorded.rs` reads every file as it is, and again with unknown fields and
 kinds added. The tests of the UI and of the app read the same files.
+
+## The phone app's bridge
+
+`1/bridge/` holds what goes back and forth within the phone app: between the page, which is the
+host's own UI in a WebView, and the app around it, through which alone that page reaches the host.
+The name says who sends it. It goes by the same protocol numbers. Rust neither sends nor reads any
+of it, so `recorded.rs` leaves the folder out, and the tests of the UI and of the app read it.
+
+Each message is JSON text with a `type`. The examples are of one page. Its ask 1 reads a
+conversation, 2 is a press, 3 listens to the events, and 4 asks what came of the press. Both
+`app-piece-not-done.json` and `app-piece-answer-gone.json` follow the head in
+`app-answer-refused.json`: one says that the host did not do the press, the other that it got it and
+knows no more. `app-piece-events-begun.json` and `app-piece-events-rest.json` are one line of the
+events.
+
+Both sides keep to these rules:
+
+- **The page says only `hello` until the app has answered it.** The app's `hello` names the number
+  it `picked`. Where none fits it names none, the page says nothing more, and the app shows a screen
+  of its own.
+- **Each `hello` is a new page,** whose asks count from 1 again, and which has no layer open until it
+  says `layers`. What the page before it read ends, and so do its events. A press of that page goes
+  on to its end. The new page is told nothing of all that.
+- **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
+  no body. An answer has at least one, with an empty `text` if there is nothing to say.
+- **A piece never ends inside a character.** It may end inside a line of the events, which can be
+  longer than any piece.
+- **The app reads no message longer than 1,048,576 UTF-16 units,** the `length` of its text in Kotlin
+  and in JavaScript. So a piece of the page's has at most 262,144. Written into a message it is at
+  most twice as long, since a body is JSON and has no bare control characters.
+- **The page sends the pieces of a body at once,** and gets no `took` for them. An ask past a limit
+  of the app's is answered as not done if it names a press (409, `void`), else with `failed`.
+- **At most 8 pieces of one answer are under way.** The page says `took` as its reader takes one.
+- **An ask that is over holds nothing up.** The page says `took` at once for a piece of one, also
+  after it counted a broken piece as failed, so that the app never holds the rest for good. It also
+  says `stop` for an ask whose answer it could not read, unless that is a press: the app cannot know
+  of it, and would go on. The app passes over a `took` or a `stop` for an ask that it no longer has.
+- **A press is never stopped.** That is an ask of `/api/call/…` with the header `swarmed-press`,
+  which the page only stops waiting for. `/api/press` has the same header and is a question, so it
+  may be stopped.
+- **`failed` says that no answer comes,** or, after an `answer`, that the rest of it does not.
+- **`standing` follows the app's `hello`,** and comes again with each change. Down without a `cause`,
+  the link is only being made, or was just lost.
+- **`ui` names a newer UI only once a new page would get that one,** or the page would load again
+  and again.
+- **What cannot be read breaks nothing.** An `ask`, an `answer` or a `piece` with an `id` and a
+  broken rest counts as failed. Anything else that is unknown or broken is passed over. The names of
+  headers count in upper and lower case alike.

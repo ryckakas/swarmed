@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bridgeTransport } from "./api/bridge";
 import type { RemoteLink } from "./api/client";
-import { CallsUnderWay } from "./api/http";
+import { CallsUnderWay, createHttpApi } from "./api/http";
 import { followNewerUi, reloadPage } from "./newerUi";
 import { typeOwn, unanswered } from "./questions";
 import { NO_DRAFT } from "./sending";
 import { useStore } from "./store";
+import { TestApp, testPage } from "./testApp";
 
 const QUESTIONS = [{ question: "Which?", header: "", options: [], multi: false }];
 const store = () => useStore.getState();
@@ -169,6 +171,21 @@ describe("followNewerUi", () => {
         await settle();
         store().editDraft(4, { text: "written on the train" });
         back();
+        await settle();
+        expect(load).not.toHaveBeenCalled();
+        store().editDraft(4, { text: "" });
+        await settle();
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it("holds a draft in the phone app too, which says itself that a newer UI is there", async () => {
+        const app = new TestApp({ serve: () => ({ body: { version: "0.9.0", commands: [] } }) });
+        const { remote } = createHttpApi(bridgeTransport(app, testPage().page));
+        stop = remote ? followNewerUi(remote, load) : stop;
+        await settle();
+        store().editDraft(4, { text: "half a thought" });
+        app.says({ type: "ui", fingerprint: "bb".repeat(32) });
+        expect(store().uiNewer).toBe(true);
         await settle();
         expect(load).not.toHaveBeenCalled();
         store().editDraft(4, { text: "" });

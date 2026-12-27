@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import type { Words } from "../wording";
 import { Menu } from "./Menu";
+import { OnceRead } from "./Opening";
 import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
 import { useBackInView } from "./useBackInView";
@@ -34,7 +35,9 @@ export function WaitingList() {
                 </span>
                 <Menu />
             </ScreenHead>
-            <Entries key={list.round} list={list} />
+            <OnceRead>
+                <Entries key={list.round} list={list} />
+            </OnceRead>
         </main>
     );
 }

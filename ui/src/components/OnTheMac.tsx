@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { inPhoneApp } from "../phoneApp";
 import { inertProps, leftToMac, shellsServed } from "../remoteAccess";
 import { useTouch } from "./touch";
 
@@ -24,14 +25,15 @@ export function shellsShown(): boolean {
 /**
  * Where to find what the phone screens never show and `command` opens, such as a terminal, to say
  * it in a line in its place: the full window, for what the Mac serves this browser, else Swarmed
- * on the Mac. `null` in every other window, which shows it, or an inert control (`macOnly`).
+ * on the Mac, as always inside the phone app, which has no full window. `null` in every other
+ * window, which shows it, or an inert control (`macOnly`).
  */
 export function useElsewhere(command: string): string | null {
     const touch = useTouch();
     if (!touch) {
         return null;
     }
-    return onMacOnly(command) ? "Swarmed on the Mac" : "the full window";
+    return onMacOnly(command) || inPhoneApp() ? "Swarmed on the Mac" : "the full window";
 }
 
 /**

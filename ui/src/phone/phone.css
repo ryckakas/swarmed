@@ -202,6 +202,16 @@
     overscroll-behavior: contain;
 }
 
+/* Whom the page waits for before its first listing: one line, however long the host's name is. */
+.phone-opening {
+    padding: var(--space-3) var(--space-2) var(--space-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* A round button that is only an icon: as large as a thumb, though its icon is not. */
 .phone-icon-button {
     flex: none;

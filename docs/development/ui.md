@@ -31,8 +31,8 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 
 A narrow browser elsewhere shows screens of its own in place of the window: a list, and a
 conversation that fills the screen (`ui/src/phone/`). `phoneScreens.ts` decides which window gets
-them, unless the user chose the full window there; with its `always`, for the phone app, they are
-all there is, at any width.
+them, unless the user chose the full window there. Inside the phone app they are all there is, at
+any width.
 
 - **Another layout over the same store, `Api` and parts**, never a second app: what is said and how
   it is drawn is shared, so that a new kind of message shows in both. Only the screens' own frame,
@@ -56,7 +56,7 @@ all there is, at any width.
   (`takeBack.ts`).
 - **What only the Mac does says so in words** (`components/OnTheMac.tsx`): `macOnly(command)` marks
   an inert control, and where a control or a screen is left out, `useElsewhere(command)` gives the
-  place to name.
+  place to name. Inside the phone app that is always the Mac, as there is no full window.
 - **A finger's pan and the glide after it are the reader's move** (`panned` and `glided` in
   `scrollSpot.ts`): a reply being written does not pull the conversation back.
 - **A tab is an entry in `TABS`** (`phone/tabs.tsx`): the first is home, and the bar is there with a
@@ -164,9 +164,11 @@ all there is, at any width.
   it stands at the far end. Measure it at 360 px too, and with large text (the layout Senior).
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
-  and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,
-  and neither is going from one conversation straight to another, as `NextStrip` does: what comes up
-  by itself close to a request, as that strip does, stands in `SafePresses` too.
+  and the open conversation do, and nothing else touches the page's history. Inside the phone app
+  the layers are counted in memory (`historyInApp`), as Back is the app's there: it is told how many
+  are open, and with none it closes itself. Tabs are no such layer, and neither is going from one
+  conversation straight to another, as `NextStrip` does: what comes up by itself close to a request,
+  as that strip does, stands in `SafePresses` too.
 - **What lies drawn under something else starts its guard again as it is uncovered**, however that
   came about: a conversation also goes by itself, as its session is closed on the Mac. Whatever lies
   over a part of the screens that stays drawn says so to it with `Covered` (`components/touch.ts`),
@@ -249,6 +251,21 @@ all there is, at any width.
   into `phoneShows`, or into that one condition.
 - **They run in an Android WebView from Chrome 111 on**, without an address bar: nothing newer than
   that is relied on, and nothing reaches the host but through `Api` and `RemoteLink`.
+- **The phone app is known by `api.remote.app` alone** (`inPhoneApp` in `phoneApp.ts`), never by the
+  address, the width or the browser's name. What they say there names no browser, no pairing and no
+  full window.
+- **What needs more of the app than the link to the host is asked for by name** (`useOffered`, an
+  `AppOffer`), as the app and the host are updated apart from each other. What it does not offer is
+  left out, and its place says where it is to be had; a control that is only one of several ways
+  goes without a word, as the plus for photos does.
+- **Nothing is drawn, nor read of the host, before the app's first word** (`InApp` in
+  `components/PairScreen.tsx`). That says what the screens are drawn with, and what is drawn before
+  it would change under the user's eyes. It is a message within the phone, so the page is empty for
+  moments only.
+- **Inside the app they stand before there is a listing** (`phone/Opening.tsx`), as the link can
+  take a while: the head of the tab and the bar of tabs in their places, and rows still to come
+  between them. So what a tab has under its head goes into `OnceRead`, with the hooks that read the
+  listing or keep something of it. A browser shows its screens only once there is one.
 - **They follow what can be seen of the page** (`phone/visible.ts`), so that the keyboard covers
   nothing: size by their own height, never by the window's (`vh`).
 - **Whether the on-screen keyboard is open is told there too** (`data-keyboard` on their root), by
@@ -327,7 +344,9 @@ it. The README's screenshot and GIF are of this sample data, never of anyone's r
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
-them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while. What
+them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while.
+`?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
+seconds; `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What
 gives way to the on-screen keyboard shows as the page is made lower with a field focused: from 770
 to 477 px at 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and
 the phone's largest text need a phone or an emulator.

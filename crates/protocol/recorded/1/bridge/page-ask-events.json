@@ -1,0 +1,8 @@
+{
+  "type": "ask",
+  "id": 3,
+  "method": "GET",
+  "path": "/api/events",
+  "headers": {},
+  "pieces": 0
+}

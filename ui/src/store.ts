@@ -4088,6 +4088,10 @@ function readConfiguration(api: Api) {
     });
 }
 
+function readVersion(api: Api) {
+    void reporting(async () => useStore.setState({ version: await api.version() }));
+}
+
 /** Every answer about the user's stylesheet, taken in the order asked (`answersInOrder`). */
 const stylesheetAnswers = answersInOrder();
 
@@ -4982,8 +4986,15 @@ function linkFollowed(api: Api): () => void {
 /**
  * Reads what is on screen and was not read as the link came up, or failed to be since: all else
  * was read again as the link was made (`reloaded`). What someone saw while it was down is read now.
+ *
+ * So is what a window reads once, as it connects: one that opened without the link would else stay
+ * without its theme, its wording and the kept prompts for as long as it is open.
  */
 function readOnceUp(api: Api) {
+    if (useStore.getState().settings === null) {
+        readConfiguration(api);
+        readVersion(api);
+    }
     for (const sessionId of useStore.getState().panes) {
         void historyRead(api, sessionId);
     }
@@ -5140,7 +5151,7 @@ function connected(api: Api): () => void {
     void refresh(api);
     problemsSaid = "";
     readConfiguration(api);
-    void reporting(async () => useStore.setState({ version: await api.version() }));
+    readVersion(api);
     void reporting(async () => useStore.setState({ update: await api.updateState() }));
     readAccountUsage(api);
     // A run of voice input this window started before it was loaded again has no box here to

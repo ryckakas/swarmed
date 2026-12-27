@@ -11,6 +11,7 @@ import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
 import { withImages } from "../images";
 import { isGot, type Known, knownOf, useLostMessages } from "../lostMessages";
+import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
@@ -66,6 +67,7 @@ export function MessageBox({ session, asked }: Props) {
     const lost = useLostMessages((all) => knownOf(all[session.id]));
     const notes = useLostMessages((all) => (isGot(all[session.id]) ? GOT_NOTES : LOST_NOTES));
     const looking = lost === "sought" || lost === "asked";
+    const photos = useOffered("photos");
     const whyOff =
         asked || looking ? null : (
             <WhyOff className="phone-box-note">
@@ -119,7 +121,7 @@ export function MessageBox({ session, asked }: Props) {
                     />
                     <PhotosSaid draft={draft} />
                     <div className="phone-box-row">
-                        <AddPhotos place={place} />
+                        {photos && <AddPhotos place={place} />}
                         <Words session={session} box={box} input={input} place={place} />
                         <Acts box={box} looking={looking} />
                     </div>

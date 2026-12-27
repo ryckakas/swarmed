@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type BuiltFile, fingerprint } from "./fingerprint";
+import { type BuiltFile, fileList, fingerprint } from "./fingerprint";
 
 const file = (name: string, content: string): BuiltFile => ({
     name,
@@ -60,5 +60,38 @@ describe("fingerprint", () => {
         const value = await fingerprint([file("a", "xy"), file("b", "z")]);
         expect(await fingerprint([file("a", "x"), file("b", "yz")])).not.toBe(value);
         expect(await fingerprint([file("a", "xybz")])).not.toBe(value);
+    });
+});
+
+describe("fileList", () => {
+    // The digests of "abc" and of nothing, as the standard gives them (FIPS 180-2).
+    const ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const NOTHING = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    it("has a line for each file, by code unit, each ended by a line feed", async () => {
+        // A locale would put "a" before "B".
+        const list = await fileList([file("assets/a.js", "abc"), file("assets/B.css", "")]);
+        expect(list).toBe(`${NOTHING} assets/B.css\n${ABC} assets/a.js\n`);
+    });
+
+    it("does not depend on the order the files come in", async () => {
+        const list = await fileList(FILES);
+        expect(await fileList([STYLE, PAGE, SCRIPT])).toBe(list);
+        expect(await fileList([SCRIPT, STYLE, PAGE])).toBe(list);
+    });
+
+    it("leaves out the page itself, and no other page", async () => {
+        const other = file("assets/index.html", "abc");
+        expect(await fileList([PAGE, other])).toBe(`${ABC} assets/index.html\n`);
+        expect(await fileList([PAGE])).toBe("");
+    });
+
+    it("has other lines for changed files alone", async () => {
+        const before = (await fileList(FILES)).split("\n");
+        const after = (await fileList([PAGE, SCRIPT, file(STYLE.name, "body { }")])).split("\n");
+        expect(after).toHaveLength(before.length);
+        expect(after.filter((line) => !before.includes(line))).toEqual([
+            expect.stringMatching(/^[0-9a-f]{64} assets\/index\.css$/),
+        ]);
     });
 });

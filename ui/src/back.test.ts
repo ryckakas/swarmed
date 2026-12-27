@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     type ByKey,
     closedByGoing,
     depthOf,
+    historyInApp,
     historyOf,
     keysUnder,
     type Layer,
@@ -632,5 +633,151 @@ describe("historyOf", () => {
         historyOf(page).byKey?.goTo("list", refused);
         await new Promise((done) => setTimeout(done));
         expect(refused.mock.calls).toEqual([[crossed]]);
+    });
+});
+
+describe("historyInApp", () => {
+    const settled = () => new Promise((done) => setTimeout(done));
+
+    /** A page inside the phone app, which hears `told`, none as the page begins, and presses Back. */
+    function inApp() {
+        const told: number[] = [];
+        let press: () => void = () => undefined;
+        const history = historyInApp({
+            layers: (open) => told.push(open),
+            onBack: (listener) => {
+                press = listener;
+            },
+        });
+        // As in the page: what is due runs as a microtask.
+        const layers = new Layers(history);
+        const closed: string[] = [];
+        const open = (name: string, { stays = false } = {}) => {
+            const close = layers.add({
+                place: layers.nextPlace(),
+                close: () => {
+                    closed.push(name);
+                    if (!stays) {
+                        close();
+                    }
+                },
+            });
+            return close;
+        };
+        const back = async () => {
+            press();
+            await settled();
+        };
+        return { told, layers, open, closed, back, press: () => press() };
+    }
+
+    beforeEach(() => {
+        // The browser's own history: whatever asks for anything of it fails.
+        const untouched = (name: string) =>
+            new Proxy(
+                {},
+                {
+                    get: (_, asked) => {
+                        throw new Error(`${name}.${String(asked)} was touched`);
+                    },
+                },
+            );
+        const page = {
+            history: untouched("history"),
+            navigation: untouched("navigation"),
+            addEventListener: (event: string) => {
+                throw new Error(`${event} was listened to`);
+            },
+        };
+        vi.stubGlobal("window", page);
+        vi.stubGlobal("history", page.history);
+        vi.stubGlobal("navigation", page.navigation);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("closes layer by layer, and tells the app each time how many are left", async () => {
+        const { told, open, closed, back } = inApp();
+        for (const name of ["conversation", "file", "comment"]) {
+            open(name);
+            await settled();
+        }
+        expect(told).toEqual([0, 1, 2, 3]);
+        await back();
+        expect(closed).toEqual(["comment"]);
+        await back();
+        expect(closed).toEqual(["comment", "file"]);
+        await back();
+        expect(closed).toEqual(["comment", "file", "conversation"]);
+        expect(told).toEqual([0, 1, 2, 3, 2, 1, 0]);
+    });
+
+    it("tells the app once of what opens or closes at once", async () => {
+        const { told, open } = inApp();
+        const closes = [open("conversation"), open("sheet")];
+        await settled();
+        expect(told).toEqual([0, 2]);
+        for (const close of closes) {
+            close();
+        }
+        await settled();
+        expect(told).toEqual([0, 2, 0]);
+    });
+
+    it("tells the app of a layer closed by a button, and closes nothing for it", async () => {
+        const { told, open, closed, back } = inApp();
+        open("conversation");
+        const close = open("sheet");
+        await settled();
+        close();
+        await settled();
+        expect(told).toEqual([0, 2, 1]);
+        expect(closed).toEqual([]);
+        await back();
+        expect(closed).toEqual(["conversation"]);
+    });
+
+    it("gives a layer that stays its entry again, says so, and never that none is open", async () => {
+        const { told, open, closed, back } = inApp();
+        open("dialog", { stays: true });
+        await settled();
+        await back();
+        expect(told).toEqual([0, 1, 1]);
+        await back();
+        expect(closed).toEqual(["dialog", "dialog"]);
+        expect(told).toEqual([0, 1, 1, 1]);
+    });
+
+    it("begins with none, for an app that still counts those of the page before", async () => {
+        const { told, layers } = inApp();
+        layers.settleSoon();
+        await settled();
+        expect(told).toEqual([0]);
+    });
+
+    it("closes nothing for a Back that comes with nothing open any more, and says so", async () => {
+        const { told, open, closed, back } = inApp();
+        const close = open("sheet");
+        await settled();
+        close();
+        await settled();
+        await back();
+        expect(closed).toEqual([]);
+        expect(told).toEqual([0, 1, 0, 0]);
+        open("another");
+        await settled();
+        await back();
+        expect(closed).toEqual(["another"]);
+    });
+
+    it("closes two layers for two Backs pressed before anything settled", async () => {
+        const { told, open, closed, press } = inApp();
+        open("conversation");
+        open("sheet");
+        await settled();
+        press();
+        press();
+        await settled();
+        expect(closed).toEqual(["sheet", "conversation"]);
+        expect(told).toEqual([0, 2, 0]);
     });
 });

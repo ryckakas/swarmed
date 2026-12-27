@@ -1,0 +1,10 @@
+{
+  "type": "ask",
+  "id": 1,
+  "method": "POST",
+  "path": "/api/call/session_events",
+  "headers": {
+    "content-type": "application/json"
+  },
+  "pieces": 1
+}
