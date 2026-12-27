@@ -2341,7 +2341,8 @@ this order:
    which appears once a new relay has answered.
 2. **This Mac finds out whether one of the new relays answers,** over a second, short connection
    where it is not at one of them already. Until one does, it stays at the old relay, your phones
-   are told nothing, and Settings says so. So a typing mistake cuts nobody off.
+   are told nothing, and Settings says so. So a typing mistake cuts nobody off, as long as Swarmed
+   runs and both remote access and the phone app stay on.
 3. **The phones that are connected are told the new relays,** and look for this Mac there from then
    on. They stay connected, and what they had asked for goes on.
 4. **This Mac leaves the old relays** ten seconds later.
@@ -2354,6 +2355,12 @@ only takes over the relays, and you are not asked again.
 open until Settings → Remote access marks a relay of the new list as in use. Phones that are
 connected are told the new ones. A phone that is paired with several Macs hears it only from the one
 it shows.
+
+**Until a new relay has answered,** do not quit Swarmed, and turn off neither remote access nor the
+phone app. If the list is wrong, correct it instead. Swarmed looks for no old relay when it starts,
+nor when they are turned on again: it opens the way in with the new list, whether a relay there
+answers or not, and phones that know only the old ones do not find this Mac. If that has happened,
+put an old relay into the list in place of the new ones, and your phones find this Mac there again.
 
 #### A relay of your own
 

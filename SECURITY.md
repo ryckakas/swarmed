@@ -425,8 +425,9 @@ server that passes on what it cannot read, where it does not.
 Where you name some and none can be used, it does not go to n0's in their place. After you change
 the list, it finds out first whether one of the new relays answers. For that it opens a second,
 short connection to them, with a key made for that alone. Until one answers it stays at the old
-relay and tells your phones nothing. Then it tells the new list to the phones that are connected,
-and leaves the old relays ten seconds later.
+relay and tells your phones nothing. That holds while Swarmed runs and the phone app stays on: when
+it opens the way in anew, it goes to the new list at once. Once a new relay has answered, it tells
+the new list to the phones that are connected, and leaves the old relays ten seconds later.
 [Projects and configuration](docs/configuration.md#the-relays) says how to name them, and how to run
 one of your own.
 
