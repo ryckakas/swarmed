@@ -669,8 +669,13 @@ too. So it treats the page as somebody else's code:
   Mac offers, a command, what happens in your sessions, and what came of a press. The app passes on
   no other. This Mac looks at each as at any from that phone, so the page can do there what a paired
   phone can, as told above, and nothing more.
-- **What it loads** are its own files, which the app gives it from the phone. The app gives it
-  nothing from any other address, and refuses a request for one.
+- **What it loads** are its own files, which the app gives it from the phone. The page reaches no
+  address but its own, whatever way a script in it tries. Three things hold that: the app answers
+  each request itself, and refuses one for another address; what WebView would ask the network by
+  itself, the app sends to nowhere; and the app gives WebView a list of what the page may connect
+  to, which WebView goes by from version 152 on (for a test build, read
+  [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
+  touch, as told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
   which version of the page it is and which version the app has. The app never hands it the phone's
   key, the host ID, the relays or anything of another host. What a page keeps on the phone itself,
