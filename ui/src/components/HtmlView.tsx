@@ -20,6 +20,7 @@ import {
     viewHeading,
     withBuilt,
 } from "../htmlview";
+import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { type FullView, useFullView, VIEW_HEIGHT } from "./fullView";
@@ -228,21 +229,31 @@ interface ViewProps {
  * where its script redraws it; new HTML loads beside the frame shown and takes its place once
  * it has loaded, keeping its height until the new one says its own. In a window elsewhere it
  * loads from the Mac's port for agents' documents, sandboxed into an origin of its own there
- * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac. On the phone
- * screens it stands at one height, cut where it is higher, and can fill the screen (`fullView.ts`).
+ * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac, and so does one
+ * inside a phone app that does not bring them yet. On the phone screens it stands at one height, cut
+ * where it is higher, and can fill the screen (`fullView.ts`).
  */
 export function HtmlView(props: ViewProps) {
+    const offered = useOffered("views");
     if (onMacOnly("view_put")) {
-        return <ViewOnTheMac {...props} />;
+        return <ViewOnTheMac {...props} said="This view shows in Swarmed on the Mac." />;
+    }
+    if (!offered) {
+        return (
+            <ViewOnTheMac
+                {...props}
+                said="This view comes with the next version of the app. For now it shows in Swarmed on the Mac."
+            />
+        );
     }
     return <ViewHere {...props} />;
 }
 
 /**
- * A view in a window elsewhere whose Mac does not serve views: its head, then, in the room a
- * view starts with, where it shows.
+ * A view in a window elsewhere that cannot show it: its head, then, in the room a view starts with,
+ * where it does (`said`).
  */
-function ViewOnTheMac({ label, title = null }: ViewProps) {
+function ViewOnTheMac({ label, title = null, said }: ViewProps & { said: string }) {
     const words = useWords();
     return (
         <div className="html-view">
@@ -251,7 +262,7 @@ function ViewOnTheMac({ label, title = null }: ViewProps) {
                     {viewHeading(label, title, words.terms.agent)}
                 </span>
             </div>
-            <OnTheMac said="This view shows in Swarmed on the Mac." className="view-on-the-mac" />
+            <OnTheMac said={said} className="view-on-the-mac" />
         </div>
     );
 }

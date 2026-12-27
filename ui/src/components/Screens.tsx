@@ -19,7 +19,7 @@ function MissingPhone(part: MissingPart) {
 const LoadedPhone = lazyPart(async () => (await import("../phone")).PhoneScreens, MissingPhone);
 
 interface Props {
-    /** Whether the phone screens are all it shows, as inside the phone app (`phoneScreens.ts`). */
+    /** Whether the phone screens are all it shows, inside the phone app (`phoneScreens.ts`). */
     always?: boolean;
 }
 
@@ -38,11 +38,9 @@ export function Screens({ always = false }: Props) {
     }
     return (
         <Suspense
-            fallback={
-                <div className="screens-waiting">
-                    <Splash />
-                </div>
-            }
+            // The phone app had a screen of its own until now, and the next is there in a moment: a
+            // picture between the two would only flicker. The page is in the screens' colour already.
+            fallback={<div className="screens-waiting">{!always && <Splash />}</div>}
         >
             <LoadedPhone always={always} />
         </Suspense>

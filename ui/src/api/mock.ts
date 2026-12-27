@@ -22,6 +22,7 @@ import {
 } from "./mockAccounts";
 import { MockActionRuns, placeOf } from "./mockActionRuns";
 import { CURSOR_MODELS, MORE_AGENTS, MockClaudeModels, plainAgent } from "./mockAgents";
+import { inMockApp } from "./mockApp";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
 import { askLaterCalls, mockAskLater } from "./mockAskLater";
@@ -673,6 +674,9 @@ import type {
 //   notes` finds a closed session both ways, `shop-142` a task with none open and `dark-mode` one
 //   that was put away. The three dots lead to the full window, whose sidebar's foot leads back; the
 //   browser keeps the choice (`swarmed.full-window` in its storage).
+// - The phone screens inside the phone app (`mockApp.ts`): `?remote&app`, at any width, in an app that
+//   brings no photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
+//   at the screens without it. `pressBack()` in the console is the phone's Back.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
@@ -6350,7 +6354,7 @@ function claudeTerminalsApi(
 
 /**
  * The sample, as the address `search` asks for it: `?remote` makes it a window in a browser
- * elsewhere (`mockPairing.ts`).
+ * elsewhere (`mockPairing.ts`), and `?remote&app` one inside the phone app (`mockApp.ts`).
  */
 export function createMockApi(search = ""): Api {
     const agent = new MockAgent();
@@ -6863,5 +6867,5 @@ export function createMockApi(search = ""): Api {
         onMenu: async () => () => undefined,
         ...windowsApi(),
     };
-    return asRemote(sample, search, pairing, agent);
+    return inMockApp(asRemote(sample, search, pairing, agent), search);
 }

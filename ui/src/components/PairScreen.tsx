@@ -17,13 +17,29 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
  * drafts, stays. When the Mac has a newer UI, the page loads itself again (`newerUi.ts`). A
  * `#pair=` code in the address is taken out of it as the window opens, paired or not, so that it
  * is kept in neither the address bar nor the history.
+ *
+ * Inside the phone app the page is paired by itself, and there is nothing to ask for (`InApp`).
  */
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
     if (link === undefined) {
         return children;
     }
+    if (link.app !== undefined) {
+        return <InApp link={link}>{children}</InApp>;
+    }
     return <Linked link={link}>{children}</Linked>;
+}
+
+/**
+ * The window inside the phone app, drawn from the start: it says itself what it waits for, as a link
+ * from there can take a while. What the Mac serves is known by the time anything of it is shown, since
+ * every call waits for that. A newer UI is followed at once, as the app may bring an older one that it
+ * kept.
+ */
+function InApp({ link, children }: { link: RemoteLink; children: ReactNode }) {
+    useEffect(() => followNewerUi(link), [link]);
+    return <Fragment key={useOffersVersion(link)}>{children}</Fragment>;
 }
 
 function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {

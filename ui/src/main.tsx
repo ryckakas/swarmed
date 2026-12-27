@@ -15,6 +15,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RemoteGate } from "./components/PairScreen";
 import { Screens } from "./components/Screens";
+import { inPhoneApp } from "./phoneApp";
 import { SessionWindow } from "./SessionWindow";
 import { sessionOfWindow } from "./windows";
 
@@ -23,12 +24,16 @@ if (!root) {
     throw new Error("index.html has no #root element");
 }
 // A session's own window loads the same page, with its session in the address. A window in a
-// browser elsewhere is paired with the Mac first (`RemoteGate`).
+// browser elsewhere is paired with the Mac first (`RemoteGate`); the phone app shows its screens alone.
 const windowOf = sessionOfWindow(window.location.search);
 createRoot(root).render(
     <StrictMode>
         <RemoteGate>
-            {windowOf === null ? <Screens /> : <SessionWindow sessionId={windowOf} />}
+            {windowOf === null ? (
+                <Screens always={inPhoneApp()} />
+            ) : (
+                <SessionWindow sessionId={windowOf} />
+            )}
         </RemoteGate>
     </StrictMode>,
 );

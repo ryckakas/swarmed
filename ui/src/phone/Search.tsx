@@ -38,6 +38,7 @@ import { type StatusKind, statusKind } from "../wording";
 import { SEARCH, useInFront } from "./inFront";
 import { keepFocus } from "./keepFocus";
 import { Menu } from "./Menu";
+import { OnceRead } from "./Opening";
 import { goFrom } from "./searchGoing";
 import { useHold, useMovedBy, useStopsOnly } from "./useHold";
 import { useSearched } from "./useSearched";
@@ -60,7 +61,9 @@ export function Search() {
                 <Field />
                 <Menu />
             </header>
-            <Results />
+            <OnceRead>
+                <Results />
+            </OnceRead>
         </main>
     );
 }
