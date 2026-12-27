@@ -63,9 +63,17 @@ impl Core {
     /// that a window has open (`phone_settings.rs`). The agents' navigations it holds fail first,
     /// which Chrome would let through once its connections go (`browser/hold.rs`). Before any of it
     /// goes what keeps this Mac awake (`keep_awake.rs`), so that nothing slow after it does so for
-    /// longer.
+    /// longer. The phones are told right after that (`remote_access.rs`), and that is waited for
+    /// beside all the rest, for a second at most.
     pub async fn leave(&self) {
         self.keep_awake.leave();
+        // Begun before the rest, some of which holds this thread up.
+        let phones_told = self.phones_leave();
+        tokio::join!(phones_told, self.leave_nothing_behind());
+    }
+
+    /// Ends what [`Core::leave`] says.
+    async fn leave_nothing_behind(&self) {
         lock(&self.session_tools).take();
         lock(&self.git_hooks).take();
         self.browsers_hold_leave().await;

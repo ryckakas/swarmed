@@ -72,6 +72,11 @@ pub const CLOSED: &str = "The phone app is on. Its way in is closed until a phon
 /// How the way in stands while it is being opened.
 pub const OPENING: &str = "The way in for the phone app is being opened: it connects to a relay.";
 
+/// Why there is no relay to go to, for [`PhoneConnection::CouldNotOpen`]: the user names some, and
+/// none of them can be used. Which and why is among the problems of the settings.
+pub const NO_USABLE_RELAY: &str = "none of the addresses in remote_relays can be used, and the \
+                                   default relays do not stand in for them";
+
 /// Why nobody answers phones, without what to do about it and the full stop.
 #[must_use]
 pub const fn unserved(why: PhoneUnserved) -> &'static str {
@@ -114,6 +119,29 @@ pub fn way_in(stands: &PhoneConnection) -> String {
         return format!("Phones reach this Mac from any network, by the relay {relay}");
     }
     no_way_in(stands).unwrap_or_else(|| OPENING.to_string())
+}
+
+/// How the way in stands that is at `relay`, which is not in the list any more.
+#[must_use]
+pub fn still_at(relay: &str) -> String {
+    format!(
+        "This Mac is still at the relay {relay}, which is not in the list. It stays there until one \
+         of the relays in the list answers, and only then tells your phones of them."
+    )
+}
+
+/// How the way in stands while the user names relays and none can be used.
+#[must_use]
+pub fn no_usable_relay(stands: &PhoneConnection) -> String {
+    match stands {
+        PhoneConnection::Relay { relay } => format!(
+            "Nothing has changed for your phones, since {NO_USABLE_RELAY}: they reach this Mac by \
+             the relay {relay}, as before."
+        ),
+        // Nobody gets in at any relay.
+        PhoneConnection::HostKey(_) => way_in(stands),
+        _ => format!("No phone can connect: {NO_USABLE_RELAY}."),
+    }
 }
 
 /// How a phone that is connected is connected.
@@ -161,6 +189,9 @@ pub fn why_none(ended: &PhonePairingStage, front_end: &str) -> String {
         PhonePairingStage::Replaced => {
             "another pairing was started, which ended this one: only the newest code counts"
                 .to_string()
+        }
+        PhonePairingStage::RelaysChanged => {
+            "the list of relays was changed, and the code names the old ones".to_string()
         }
         _ => format!(
             "the pairing is over. This Mac probably slept, or {front_end} was paused, for about half \
@@ -250,14 +281,23 @@ pub(crate) mod window {
         }
     }
 
+    /// Why a pairing paired nobody, and what to do about it where that is not plain.
+    fn why(ended: &PhonePairingStage) -> String {
+        let why = why_none(ended, "Swarmed");
+        match ended {
+            PhonePairingStage::RelaysChanged => format!("{why}. Start again for a new code."),
+            _ => format!("{why}."),
+        }
+    }
+
     /// That no phone was paired, and why.
     pub(crate) fn over(ended: &PhonePairingStage) -> String {
-        format!("No phone was paired: {}.", why_none(ended, "Swarmed"))
+        format!("No phone was paired: {}", why(ended))
     }
 
     /// That a yes was too late, and why.
     pub(crate) fn too_late(ended: &PhonePairingStage) -> String {
-        format!("Your yes came too late: {}.", why_none(ended, "Swarmed"))
+        format!("Your yes came too late: {}", why(ended))
     }
 
     /// That the window ended the pairing itself.
@@ -364,6 +404,7 @@ mod tests {
             PhonePairingStage::Expired,
             unanswered,
             PhonePairingStage::Replaced,
+            PhonePairingStage::RelaysChanged,
             PhonePairingStage::Ended,
         ];
         let late = late.iter().map(window::too_late);
@@ -394,6 +435,7 @@ mod tests {
             PhonePairingStage::Refused,
             PhonePairingStage::Expired,
             PhonePairingStage::Replaced,
+            PhonePairingStage::RelaysChanged,
             PhonePairingStage::Ended,
         ] {
             let said = format!("{} {}", window::over(&ended), window::too_late(&ended));

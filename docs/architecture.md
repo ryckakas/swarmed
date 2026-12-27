@@ -262,6 +262,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | --- | --- |
 | `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, and the keys of revoked ones |
 | `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
+| `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
 | `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself for the phone app, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |

@@ -427,6 +427,11 @@ fn every_end_has_a_wording_of_its_own() {
              newest code counts",
         ),
         (
+            Stage::RelaysChanged,
+            "no phone was paired: the list of relays was changed, and the code names the old ones. \
+             Run swarmed device pair --app for a new code.",
+        ),
+        (
             Stage::Ended,
             "no phone was paired: the pairing is over. This Mac probably slept, or this command \
              was paused, for about half a minute or longer. It can also be that this Mac's host key \

@@ -9,9 +9,10 @@
 //! - **On is not yet connected.** [`Core::phone_endpoint_wanted`] is the one decision to open the
 //!   endpoint, which connects out and listens beyond Tailscale: both settings on, this process
 //!   keeping house (`presence.rs`), and a phone that is paired or a pairing code that waits, or
-//!   did until two minutes ago (`phone_pairing.rs`). Settings that cannot be read
-//!   are off, as they are for browsers. A host key or a store that cannot be read is an error and
-//!   never a yes, so that nothing opens on a guess.
+//!   did until two minutes ago (`phone_pairing.rs`). Settings that cannot be read are off, as
+//!   they are for browsers, and a Swarmed that quits opens nothing any more. A host key or a
+//!   store that cannot be read is an error and never a yes, so that nothing opens on a guess.
+//!   Which relays the endpoint goes to is in `phone_relays.rs`.
 //! - **A phone is known by its key and by nothing else.** The connection proves it, so there is
 //!   no token, and [`Core::phone_app`] finds the phone by it, as [`Core::paired_device`] finds a
 //!   browser by its token. The two never meet: a key is no token and a token no key, so neither
@@ -88,18 +89,6 @@ use crate::{Core, Settings, lock};
 
 /// How many bytes the host key has, and a phone's public key.
 pub const KEY_BYTES: usize = 32;
-
-/// The relays phones look for this host at, and it connects to, unless the user names others:
-/// iroh's own default ones, run by n0.
-///
-/// Written out here since the core knows nothing of iroh. A test in `swarmed-serve` holds them
-/// to iroh's own list, so that an update of iroh which moves them does not go unseen.
-pub const PHONE_RELAYS: [&str; 4] = [
-    "https://use1-1.relay.n0.iroh.link./",
-    "https://usw1-1.relay.n0.iroh.link./",
-    "https://euc1-1.relay.n0.iroh.link./",
-    "https://aps1-1.relay.n0.iroh.link./",
-];
 
 /// How long, in seconds, a phone counts as connected after the host last noted that it is: a minute
 /// until the next note, and half of one more for a host that is late with it.
@@ -676,15 +665,15 @@ impl Core {
     /// to ask at each look.
     ///
     /// Only while the user has both `remote_access` and `remote_phone` on, this process keeps
-    /// house, and a phone is paired or a pairing is known: its code waits, its phone waits for the
-    /// yes, or it ended a moment ago (`phone_pairing.rs`). While any of the first three is not so,
-    /// neither the host key nor the store is read. Settings that cannot be read are no, since
-    /// nobody can say that the user has them on. An error is for the host key and the store alone,
-    /// and is no yes: an endpoint that is not open stays closed.
+    /// house and is not leaving, and a phone is paired or a pairing is known: its code waits, its
+    /// phone waits for the yes, or it ended a moment ago (`phone_pairing.rs`). While any of the
+    /// first four is not so, neither the host key nor the store is read. Settings that cannot be
+    /// read are no, since nobody can say that the user has them on. An error is for the host key
+    /// and the store alone, and is no yes: an endpoint that is not open stays closed.
     ///
     /// Pairings that have been over for longer are deleted here, as the endpoint looks.
     pub fn phone_endpoint_wanted(&self) -> Result<bool> {
-        if !self.house_here() {
+        if !self.house_here() || self.phones_left() {
             return Ok(false);
         }
         let on = |settings: Settings| settings.remote_access && settings.remote_phone;
@@ -698,13 +687,6 @@ impl Core {
         let store = self.store();
         store.phone_pairings_forget(now)?;
         Ok(!store.phone_apps(Some(&host))?.is_empty() || store.phone_pairing_known(&host, now)?)
-    }
-
-    /// The addresses of the relays the endpoint connects to and phones look for it at.
-    // #861: the user's own list (`remote_relays`), when there is one.
-    #[must_use]
-    pub fn phone_relays(&self) -> Vec<String> {
-        PHONE_RELAYS.map(String::from).to_vec()
     }
 
     /// Whether front ends show anything of the phone app: only while the user turned it on

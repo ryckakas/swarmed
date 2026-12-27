@@ -2,6 +2,7 @@
 //! it, how each is connected, when the way in for them is wanted, and how it stands.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
@@ -702,9 +703,113 @@ fn how_the_way_in_stands_is_told_once_for_each_change() {
 }
 
 #[test]
-fn the_relays_are_irohs_own_four() {
+fn the_relays_are_irohs_own_four_unless_the_user_names_others() {
     let fx = fixture();
-    let relays = core_on(&fx).phone_relays();
+    let core = core_on(&fx);
+    let relays = core.phone_relays();
     assert_eq!(relays, PHONE_RELAYS);
     assert!(relays.iter().all(|relay| relay.starts_with("https://")));
+
+    let named = |written: &str| {
+        let file = fx.paths.settings();
+        std::fs::write(file, format!("remote_relays = {written}\n")).expect("writes");
+        (
+            core.phone_relays(),
+            core.config_problems().expect("reads").len(),
+        )
+    };
+    // The one that cannot be used leaves the others in use.
+    let (relays, problems) = named(
+        r#"["https://b.example", "http://c.example", "https://A.example/", "https://b.example/"]"#,
+    );
+    assert_eq!(relays, ["https://b.example/", "https://a.example/"]);
+    assert_eq!(problems, 1);
+    assert_eq!(named("[]"), (PHONE_RELAYS.map(String::from).to_vec(), 0));
+    // The default ones never stand in for a list of which nothing can be used.
+    for unusable in [r#"["http://c.example"]"#, "[7]"] {
+        assert_eq!(named(unusable), (Vec::new(), 2), "{unusable}");
+    }
+    // Nor for one that nobody can read.
+    std::fs::remove_file(fx.paths.settings()).expect("removes");
+    std::fs::create_dir(fx.paths.settings()).expect("makes");
+    assert_eq!(core.phone_relays(), [""; 0]);
+}
+
+/// How long `core` takes to leave.
+async fn left(core: &Core) -> Duration {
+    let began = Instant::now();
+    core.leave().await;
+    began.elapsed()
+}
+
+/// Longer than leaving ever takes here but for the phones, also on a busy computer.
+const LONG: Duration = Duration::from_secs(30);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leaving_waits_a_second_for_the_phones_at_most_and_only_while_an_endpoint_is_open() {
+    let second = Duration::from_secs(1);
+    // The quickest of a few, since a busy computer takes its time for the rest of leaving.
+    let mut quickest = LONG;
+    for _ in 0..5 {
+        let fx = fixture();
+        quickest = quickest.min(left(&core_on(&fx)).await);
+        // One that was closed again is none either.
+        let core = core_on(&fx);
+        assert!(core.phone_endpoint_opens());
+        core.phones_told();
+        quickest = quickest.min(left(&core).await);
+    }
+    assert!(quickest < second, "{quickest:?}");
+
+    // One that is open and never says a word, whatever the way in is said to stand at.
+    let fx = fixture();
+    let core = core_on(&fx);
+    assert!(core.phone_endpoint_opens());
+    core.phone_connection_set(PhoneConnection::HostKey("it is gone".to_string()));
+    let took = left(&core).await;
+    assert!(second <= took && took < LONG, "{took:?}");
+}
+
+/// What the endpoint does once it is `leaving`, and when it was done.
+async fn tells_its_phones(leaving: impl Future<Output = ()>, core: Arc<Core>) -> Instant {
+    leaving.await;
+    // The phones are told, which takes a moment.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let told_by = Instant::now();
+    core.phones_told();
+    told_by
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_swarmed_that_leaves_has_its_phones_told_first_and_opens_nothing_any_more() {
+    let fx = fixture();
+    let core = Arc::new(core_on(&fx));
+    core.arrive().expect("arrives");
+    set(&core, true, true);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    assert!(core.phone_endpoint_wanted().expect("asks"));
+    assert!(core.phone_endpoint_opens());
+
+    let endpoint = tokio::spawn(tells_its_phones(core.phones_leaving(), Arc::clone(&core)));
+    // Nobody is told of it before.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!endpoint.is_finished());
+    core.leave().await;
+    let left_by = Instant::now();
+    assert!(endpoint.await.expect("was told") <= left_by);
+
+    // One who asks late hears it too, and nothing opens for phones from now on.
+    core.phones_leaving().await;
+    assert!(!core.phone_endpoint_opens());
+    assert!(!core.phone_endpoint_wanted().expect("asks"));
+}
+
+/// Whoever waits for it does not keep the core, and is not left waiting for good.
+#[tokio::test]
+async fn waiting_for_a_swarmed_to_leave_ends_with_the_core() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let leaving = core.phones_leaving();
+    drop(core);
+    tokio::time::timeout(LONG, leaving).await.expect("ends");
 }
