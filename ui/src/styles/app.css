@@ -18774,20 +18774,54 @@ span.device-badge:hover {
 }
 
 /*
- * How phones reach this Mac: the room of its longest words is kept, as they change by themselves,
- * and they breathe while a relay is being reached.
+ * How phones reach this Mac: the words, which breathe while a relay is being reached and whose room
+ * `PhoneReach` keeps, then the relays, each with room for its mark, and where they are changed.
  */
+.settings-row:has(> .phone-reach) {
+    align-items: flex-start;
+}
+
 .settings .phone-reach {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     width: 60%;
-    min-height: 4lh;
     flex: none;
     text-align: right;
     overflow-wrap: anywhere;
     user-select: text;
 }
 
-.phone-reach[aria-busy="true"] {
+.phone-reach-said[aria-busy="true"] {
     animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+
+.phone-relays {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    list-style: none;
+}
+
+.phone-relay {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.phone-relay-address {
+    min-width: 0;
+}
+
+.phone-relay-mark {
+    flex: none;
+    color: var(--moss);
+    font-size: var(--text-xs);
+}
+
+.phone-relay-mark[data-in-use="false"] {
+    visibility: hidden;
 }
 
 /*
@@ -18945,7 +18979,7 @@ span.device-badge:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .phone-reach[aria-busy="true"],
+    .phone-reach-said[aria-busy="true"],
     .phone-pairing-answers > .request-safe {
         animation: none;
     }

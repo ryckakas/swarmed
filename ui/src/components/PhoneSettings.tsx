@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { Settings } from "../api/types";
-import { keepAwakeLocked, PHONE_LABELS, phonePairLocked, phoneSwitchLocked } from "../remoteAccess";
+import type { PhoneRelay, Settings } from "../api/types";
+import {
+    keepAwakeLocked,
+    PHONE_LABELS,
+    phonePairLocked,
+    phoneSwitchLocked,
+    reachLines,
+    relaysSaid,
+} from "../remoteAccess";
 import { useStore } from "../store";
 import { PhonePairingDialog } from "./PhonePairingDialog";
 import { ChangesRow, Row } from "./SettingsRow";
@@ -23,13 +30,14 @@ export function PhoneSwitch({ settings }: { settings: Settings }) {
             label={PHONE_LABELS.app}
             said="Lets Swarmed's own app on your phone reach this Mac from any network, without Tailscale, once paired with a code from here and while remote access is on."
             changes={[
-                "While a phone is paired or being paired, and for two minutes after a pairing has ended, this Mac connects out to public relays on the internet. They are run by n0, who make iroh, which this is built on. A relay cannot read what it passes on, but sees IP addresses, and when and how much is sent. Where the network allows it, the phone and this Mac also connect directly.",
+                "While a phone is paired or being paired, and for two minutes after a pairing has ended, this Mac connects out to the relays listed below: n0's four public ones, unless you name others. n0 make iroh, which this is built on. A relay cannot read what it passes on, but sees IP addresses, and when and how much is sent. Where the network allows it, the phone and this Mac also connect directly.",
+                "After you change that list, this Mac opens a second, short connection to the new relays, with a key made for that alone, to see whether one of them answers. Only then are your phones told of them.",
                 "Meanwhile it listens on two UDP ports, one for IPv4 and one for IPv6, on every network interface, the local network's among them. Only a phone you paired gets in.",
                 "A paired phone reads and searches every conversation, sends messages, starts tasks, answers what agents ask and changes how much they may do without asking.",
                 "It never gets a shell itself, but can have an agent run commands on this Mac, as you: treat a paired phone as you would this Mac's unlocked screen.",
                 "Turning it off cuts every phone off and revokes none: they stay paired.",
             ]}
-            after="Agents cannot turn it on, nor pair or revoke a phone."
+            after="Agents cannot turn it on, change its relays, nor pair or revoke a phone."
         >
             <Switch
                 label={PHONE_LABELS.app}
@@ -44,23 +52,55 @@ export function PhoneSwitch({ settings }: { settings: Settings }) {
 
 /**
  * How phones reach this Mac now, or since when none can and why, in the app's words. Said here
- * alone: no notice and no icon tells of it. Its room is kept, as the words come and go by themselves.
+ * alone: no notice and no icon tells of it. Under it the relays they look for it at, with a mark at
+ * the one it is at. The words and the mark come and go by themselves, so the room of both is kept.
  */
 export function PhoneReach() {
     const phone = useStore((state) => state.phone);
+    const lines = useMostSoFar(phone === null ? 0 : reachLines(phone));
     return (
         <Row
             label={PHONE_LABELS.reach}
             hint="By a relay on the internet, where every connection begins, and directly from then on where the network allows it."
         >
-            <p
-                className="settings-hint phone-reach"
-                role="status"
-                aria-busy={phone?.connection === "connecting"}
-            >
-                {phone?.said}
-            </p>
+            <div className="phone-reach">
+                <p
+                    className="settings-hint phone-reach-said"
+                    style={{ minHeight: `${lines}lh` }}
+                    role="status"
+                    aria-busy={phone?.connection === "connecting"}
+                >
+                    {phone?.said}
+                </p>
+                {phone !== null && phone.relays.length > 0 && <Relays relays={phone.relays} />}
+                {phone !== null && <p className="settings-hint">{relaysSaid(phone)}</p>}
+            </div>
         </Row>
+    );
+}
+
+/** The largest `count` since this was first drawn: room once taken is not given back by itself. */
+function useMostSoFar(count: number): number {
+    const [most, setMost] = useState(count);
+    if (count > most) {
+        setMost(count);
+    }
+    return Math.max(count, most);
+}
+
+/** The relays in the user's order. The mark's room is there at each, so that no address moves. */
+function Relays({ relays }: { relays: PhoneRelay[] }) {
+    return (
+        <ul className="phone-relays">
+            {relays.map(({ address, in_use }) => (
+                <li key={address} className="phone-relay">
+                    <span className="phone-relay-mark" data-in-use={in_use}>
+                        In use
+                    </span>
+                    <span className="mono phone-relay-address">{address}</span>
+                </li>
+            ))}
+        </ul>
     );
 }
 

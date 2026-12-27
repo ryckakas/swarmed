@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LINK_UP, ON_THE_MAC, type RemoteLink } from "./api/client";
-import type { PairedDevice, RemoteStatus } from "./api/types";
+import type { PairedDevice, PhoneStatus, RemoteStatus } from "./api/types";
 import {
     countdown,
     deviceNameGuess,
@@ -17,7 +17,9 @@ import {
     phoneSwitchLocked,
     qrModules,
     qrWidth,
+    reachLines,
     reachSaid,
+    relaysSaid,
     revokingSaid,
     secondsLeft,
     shellSwitchLocked,
@@ -208,6 +210,44 @@ describe("deviceSaid", () => {
         expect(deviceSaid({ ...seen, connected: "relay" }, now, true)).toMatch(
             /^Phone app · Paired .* · Connected through a relay$/,
         );
+    });
+});
+
+describe("the relays of the phone app", () => {
+    const at = (address: string) => ({ address, in_use: false });
+    const phone: PhoneStatus = {
+        shown: true,
+        connection: "off",
+        said: "",
+        relays: [at("https://use1-1.relay.n0.iroh.link./")],
+        relays_named: false,
+        settings_file: "/data/settings.toml",
+    };
+
+    it("are said to be n0's or the user's own, and always where they are changed", () => {
+        expect(relaysSaid(phone)).toMatch(/default relays, run by n0/);
+        const own = relaysSaid({ ...phone, relays_named: true });
+        expect(own).toMatch(/^You named these relays/);
+        const none = relaysSaid({ ...phone, relays_named: true, relays: [] });
+        expect(none).not.toMatch(/these/i);
+        for (const said of [relaysSaid(phone), own, none]) {
+            expect(said).toContain("under remote_relays in /data/settings.toml.");
+        }
+    });
+
+    it("keep room for the words by the longest address, whichever of them is in use", () => {
+        const long = "x".repeat(200);
+        expect(reachLines(phone)).toBe(4);
+        expect(reachLines({ ...phone, relays: [] })).toBe(4);
+        const listed = { ...phone, relays: [...phone.relays, at(long)] };
+        expect(reachLines(listed)).toBe(7);
+        const inUse = {
+            ...listed,
+            connection: { relay: { relay: phone.relays[0]?.address ?? "" } },
+        };
+        expect(reachLines(inUse)).toBe(7);
+        // It may be at one that is not in the list any more.
+        expect(reachLines({ ...phone, connection: { relay: { relay: long } } })).toBe(7);
     });
 });
 

@@ -1,5 +1,5 @@
 import type { RemoteLink } from "./api/client";
-import type { PairedDevice, RemoteStatus, Settings } from "./api/types";
+import type { PairedDevice, PhoneStatus, RemoteStatus, Settings } from "./api/types";
 import { whenSaid } from "./schedules";
 
 // Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
@@ -162,6 +162,35 @@ export const PHONE_LABELS = {
     pair: "Pair the phone app",
     awake: "Keep this Mac awake for the phone app",
 } as const;
+
+/** Whose the relays listed are, and where they are changed, which is in that file alone. */
+export function relaysSaid(phone: PhoneStatus): string {
+    const where = `under remote_relays in ${phone.settings_file}`;
+    if (phone.relays.length === 0) {
+        return `Relays of your own are named ${where}.`;
+    }
+    return phone.relays_named
+        ? `You named these relays, ${where}.`
+        : `These are the default relays, run by n0. To use others, name them ${where}.`;
+}
+
+/** The lines that how phones reach this Mac takes at most with a relay's address as long as n0's. */
+const REACH_LINES = 4;
+
+/** How long such an address is, and how much of a longer one fits a line, in characters. */
+const SHORT_ADDRESS = 40;
+const ADDRESS_LINE = 70;
+
+/**
+ * How many lines to keep for the words on how phones reach this Mac, which name whichever relay it
+ * is at: as many as the longest address needs, so that nothing moves as it goes to another.
+ */
+export function reachLines({ connection, relays }: PhoneStatus): number {
+    const at =
+        typeof connection === "object" && "relay" in connection ? connection.relay.relay : "";
+    const longest = Math.max(at.length, ...relays.map(({ address }) => address.length));
+    return REACH_LINES + Math.ceil(Math.max(0, longest - SHORT_ADDRESS) / ADDRESS_LINE);
+}
 
 /** What pairing a browser is called: beside "Pair the phone app" it says which of the two it is. */
 export function pairBrowserLabel(phoneApp: boolean): string {

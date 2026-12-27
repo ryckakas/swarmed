@@ -353,6 +353,7 @@ mod tests {
             PhonePairingStage::Unanswered {
                 name: String::new(),
             },
+            PhonePairingStage::RelaysChanged,
         ];
         let whole = [
             CLOSED,
@@ -369,6 +370,9 @@ mod tests {
             window::waits(),
             window::asks(),
             window::stopped(),
+            still_at(GAP),
+            no_usable_relay(&PhoneConnection::Off),
+            Error::PhoneRelaysUnusable(GAP.into()).to_string(),
         ];
         let at = clock(since);
         let stands = stands.iter().map(|stands| way_in(stands).replace(&at, GAP));
