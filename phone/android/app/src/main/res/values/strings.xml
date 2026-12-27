@@ -30,7 +30,7 @@
 
     <!-- While a pairing goes on. -->
     <string name="scanner_heading">Waiting for Google\'s scanner</string>
-    <string name="scanner_body">The scanner is part of Google Play services and is not on this phone yet. It is being downloaded, and the camera opens by itself once it is there. That can take a few minutes. Pasting the code\'s text works without it.</string>
+    <string name="scanner_body">The scanner is part of Google Play services and is not on this phone yet. Google Play services downloads it once this phone is online, and then the camera opens by itself. That can take a few minutes. Pasting the code\'s text works without it.</string>
     <string name="calling_heading">Calling the host</string>
     <string name="calling_body">A number to compare appears here in a moment.</string>
     <string name="number_heading">Compare the number</string>
@@ -74,7 +74,7 @@
     <string name="no_connection_heading">This phone has no connection</string>
     <string name="no_connection_body">It could not reach any network. Check its Wi-Fi or mobile data, then try the same code again.</string>
     <string name="no_answer_heading">The host did not answer</string>
-    <string name="no_answer_body">No relay led to it, or nothing answered there. Check that Swarmed is open on the host and that it is online, then try the same code again.</string>
+    <string name="no_answer_body">No relay led to it, or nothing answered there. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. Then try the same code again.</string>
     <string name="not_taken_heading">The host does not take this phone now</string>
     <string name="not_taken_body">It is there, and turned the call away. Try the same code again in a moment.</string>
     <string name="silent_heading">The host fell silent</string>
@@ -125,7 +125,7 @@
     <string name="link_relay">Connected through a relay</string>
     <string name="link_version">The host runs Swarmed %1$s.</string>
     <string name="link_no_connection">This phone has no connection. It tries again by itself.</string>
-    <string name="link_no_answer">The host does not answer. Check that Swarmed is open there and that it is online. The phone tries again by itself.</string>
+    <string name="link_no_answer">The host does not answer. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. The phone tries again by itself.</string>
     <string name="link_not_taken">The host is there and does not take this phone now. The phone tries again by itself. If it stays like this, pair again.</string>
     <string name="link_silent">The host took the call and then said nothing. The phone tries again by itself.</string>
     <string name="link_try_again">The host cannot answer now. The phone tries again by itself.</string>

@@ -40,7 +40,7 @@ class EndingScreensTest {
     fun `where the same code may still pair it is offered first`() {
         assertSays(PairFailed.NotKnown, "The host did not take the call", "the same code first")
         assertSays(unreached(Unreached.Phone), "This phone has no connection", "Wi-Fi")
-        assertSays(unreached(Unreached.NoAnswer), "The host did not answer", "it is online")
+        assertSays(unreached(Unreached.NoAnswer), "The host did not answer", ONLINE_FIRST)
         assertSays(unreached(Unreached.Refused), "The host does not take this phone now", SAME)
         assertSays(unreached(Unreached.Silent), "The host fell silent", SAME)
         assertSays(PairFailed.TryAgain, "The host cannot answer now", SAME)
@@ -187,6 +187,7 @@ class EndingScreensTest {
 
     private companion object {
         const val NEW = "make a new code"
+        const val ONLINE_FIRST = "Check first that this phone is online"
         const val SAME = "the same code again"
         val FIRST_SAME = listOf("Try the same code", "Scan a code", "Paste a code")
         val FIRST_SCAN = listOf("Scan a code", "Paste a code")

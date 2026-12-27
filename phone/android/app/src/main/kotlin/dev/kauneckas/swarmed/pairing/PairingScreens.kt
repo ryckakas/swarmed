@@ -74,6 +74,8 @@ private fun WaitingForScannerScreen(pairer: Pairer) {
     Page(
         heading = stringResource(R.string.scanner_heading),
         picture = { WorkingPicture() },
+        // The camera opens by itself, and only while the user has the app before them.
+        staysOn = true,
         actions = {
             PasteButton(pairer, first = true)
             StopButton(pairer)
@@ -103,6 +105,9 @@ private fun NumberScreen(
     Page(
         heading = stringResource(R.string.number_heading),
         picture = { Number(step.number) },
+        // Android cuts an app off from the network once the screen is dark, and the yes would come
+        // late.
+        staysOn = true,
         actions = { StopButton(pairer) },
     ) {
         Body(stringResource(R.string.number_body))

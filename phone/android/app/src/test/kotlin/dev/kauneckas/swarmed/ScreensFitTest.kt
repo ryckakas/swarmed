@@ -3,8 +3,10 @@ package dev.kauneckas.swarmed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -56,6 +58,36 @@ class ScreensFitTest {
     @Config(qualifiers = "w320dp-h568dp-port")
     fun `on a small phone`() = assertFits(NORMAL, LARGE)
 
+    /** What a small phone leaves of its 568 dp to a page between its bars and over the versions. */
+    @Test
+    @Config(qualifiers = "w320dp-h428dp-port")
+    fun `buttons that would take half of the page follow the words, which begin in sight`() {
+        textAt(LARGE)
+        compose.draw { steps.first { (words, _) -> words == "If you said yes" }.second.Drawn() }
+        val page = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        assertTrue("the whole heading", compose.onNode(isHeading()).isWhole())
+        val body = compose.onNodeWithText("No relay led to it", substring = true)
+        val begins = body.fetchSemanticsNode().positionInRoot.y
+        assertTrue("$begins of ${page.bottom}: two lines of it", page.bottom - begins > 96)
+
+        val (first, second, last) = compose.buttons()
+        assertTrue(first.fetchSemanticsNode().positionInRoot.y >= page.bottom)
+        for (button in listOf(last, second, first)) {
+            assertTrue(button.text(), button.performScrollTo().isWhole())
+        }
+    }
+
+    /** As above, and here the versions are there. */
+    @Test
+    @Config(qualifiers = "w320dp-h496dp-port")
+    fun `buttons that leave the words enough room stay in sight, however long the words are`() {
+        textAt(LARGE)
+        compose.app.hosts.shown.value = Shown.Nobody
+        compose.waitForIdle()
+        compose.onNodeWithText("The host shows it", substring = true).assertIsNotDisplayed()
+        compose.buttons().forEach { assertTrue(it.text(), it.isWhole()) }
+    }
+
     @Test
     @Config(qualifiers = "w568dp-h320dp-land")
     fun `on a small phone on its side`() = assertFits(NORMAL, LARGE)
@@ -102,6 +134,12 @@ class ScreensFitTest {
         }
     }
 
+    /** Whether nothing of it is out of sight. */
+    private fun SemanticsNodeInteraction.isWhole(): Boolean {
+        val node = fetchSemanticsNode()
+        return node.boundsInRoot == Rect(node.positionInRoot, node.size.toSize())
+    }
+
     private fun textAt(scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
         compose.activityRule.scenario.recreate()
@@ -115,15 +153,11 @@ class ScreensFitTest {
         compose.waitForIdle()
         // A host's page stays where the user scrolled it as its link changes.
         compose.onNode(isHeading()).performScrollTo().assertIsDisplayed()
-        val page = compose.onRoot().fetchSemanticsNode().boundsInRoot
         val buttons = compose.buttons()
         assertTrue(screen, buttons.isNotEmpty())
         for (button in buttons) {
             button.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-            val seen = button.fetchSemanticsNode()
-            val whole = Rect(seen.positionInRoot, seen.size.toSize())
-            assertEquals("$screen: ${button.text()}", whole, whole.intersect(page))
-            assertEquals("$screen: ${button.text()}", whole, seen.boundsInRoot)
+            assertTrue("$screen: ${button.text()}", button.isWhole())
         }
         compose.onNodeWithText(last, substring = true).performScrollTo().assertIsDisplayed()
     }

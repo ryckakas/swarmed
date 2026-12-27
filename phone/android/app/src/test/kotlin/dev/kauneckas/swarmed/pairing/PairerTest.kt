@@ -333,13 +333,18 @@ class PairerTest {
     }
 
     @Test
-    fun `Back after the yes loses nothing but the choice`() {
-        paste()
-        hosts.asks().answer.complete(Paired.Yes)
-        assertTrue(pairer.step.value is Step.Naming)
-        pairer.back()
-        assertNull(pairer.step.value)
-        assertNull(hosts.described)
+    fun `Back after the yes keeps the choice, and leaves also when it cannot`() {
+        for (keeps in listOf(true, false)) {
+            hosts.hears = CompletableDeferred()
+            hosts.keeps = true
+            paste()
+            hosts.asks().answer.complete(Paired.Yes)
+            (pairer.step.value as Step.Naming).name = "Attic, $keeps"
+            hosts.keeps = keeps
+            pairer.back()
+            assertNull(pairer.step.value)
+            assertEquals("the last that was kept", "Attic, true", hosts.described?.name)
+        }
     }
 
     @Test

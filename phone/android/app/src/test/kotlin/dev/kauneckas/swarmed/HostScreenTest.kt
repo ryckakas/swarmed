@@ -49,7 +49,11 @@ class HostScreenTest {
         show()
         val connecting = "Connecting to the host"
         assertSays(reaching(Unreached.Phone), connecting, "This phone has no connection.")
-        assertSays(reaching(Unreached.NoAnswer), connecting, "The host does not answer.")
+        assertSays(
+            reaching(Unreached.NoAnswer),
+            connecting,
+            "The host does not answer. Check first that this phone is online",
+        )
         assertSays(reaching(Unreached.Refused), connecting, "does not take this phone now")
         assertSays(reaching(Unreached.Silent), connecting, "said nothing")
         assertSays(Standing.Reaching(ReachFailed.TryAgain), connecting, "cannot answer now")
