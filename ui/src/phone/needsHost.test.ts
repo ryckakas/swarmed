@@ -1,7 +1,8 @@
 import { createElement, type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_UP, type LinkStanding } from "../api/client";
+import { api } from "../api";
+import { LINK_UP, type LinkStanding, type RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { AgentEvent, Session } from "../api/types";
 import { MessageQueue } from "../components/MessageQueue";
@@ -409,6 +410,74 @@ describe("the phone screens while the Mac cannot be reached", () => {
         // Another request of the session says nothing of it.
         initial.lostAnswers = { [SESSION]: ["other"] };
         expect(drawn(request, LINK_UP)).not.toContain("did not say");
+    });
+
+    describe("while the Mac is asked what came of an answer", () => {
+        beforeEach(() => {
+            api.remote = {} as RemoteLink;
+        });
+        afterEach(() => {
+            delete api.remote;
+        });
+        const SITE: AgentEvent[] = [
+            {
+                type: "site_asked",
+                request_id: "site-1",
+                host: "docs.example",
+                url: "https://docs.example/",
+                tab: "t",
+                local: false,
+            },
+        ];
+        const RULE: AgentEvent[] = [
+            { type: "config_proposed", request_id: "rule-1", title: "Keep a rule?", detail: "" },
+        ];
+        /** What the button that was pressed says, of the words it has the room of. */
+        const says = (html: string) =>
+            [...html.matchAll(/data-on="(true|false)">([^<]*…)</g)].map(([, on, words]) => [
+                words,
+                on === "true",
+            ]);
+
+        it.each([
+            [ASKS, "r", "allow", "Allowing…"],
+            [ASKS, "r", "deny", "Denying…"],
+            [CHOOSES, "model-1", "send", "Sending…"],
+            [WONDERS, "ask-1", "send", "Sending…"],
+            [WANTS_SECRET, "secret-1", true, "Keeping…"],
+            [RULE, "rule-1", false, "Declining…"],
+            [SITE, "site-1", "refuse", "Refusing…"],
+            [SITE, "site-1", "repository", "Allowing…"],
+        ] as const)(
+            "a request drawn anew says so and takes no press, %#",
+            (asks, id, pressed, going) => {
+                initial.events = { [SESSION]: [...asks] };
+                initial.asked = { [SESSION]: { events: [...asks], upto: 1 } };
+                for (const onCard of [false, true]) {
+                    const request = requestOf([...asks], onCard);
+                    const drawnAs = (is: "sent" | "sought" | "done", link = LINK_UP) => {
+                        initial.answersGoing = { [SESSION]: { [id]: { pressed, is } } };
+                        return drawn(request, link);
+                    };
+                    expect(says(drawnAs("sent"))).toEqual([
+                        [going, true],
+                        ["Finding out…", false],
+                    ]);
+                    expect(says(drawnAs("sought"))).toEqual([
+                        [going, false],
+                        ["Finding out…", true],
+                    ]);
+                    expect(pressable(drawnAs("sent"))).toEqual([]);
+                    expect(pressable(drawnAs("sought"))).toEqual([]);
+                    expect(pressable(drawnAs("done"))).toEqual([]);
+                    // It was answered: when it can be is not what is to be said of it.
+                    expect(drawnAs("sought", DOWN)).not.toContain("You can answer");
+                    initial.answersGoing = {};
+                    expect(drawn(request, DOWN)).toContain("You can answer");
+                    expect(pressable(drawn(request, LINK_UP)).length).toBeGreaterThan(0);
+                }
+            },
+        );
     });
 
     it("say of a message that came back what is known of it, and send none while it is looked up", () => {

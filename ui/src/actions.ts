@@ -24,7 +24,7 @@ import {
 } from "./ordering";
 import { takenInto } from "./outside";
 import { firstOpen } from "./palette";
-import { type PlanRevision, revisionPending } from "./pending";
+import { type AnswerGoing, type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
@@ -122,21 +122,35 @@ const NOTHING_TO_FOLLOW: ReadonlySet<RequestAnswer["kind"]> = new Set([
  *
  * Every way to answer a request goes through here (`actions.test.ts` holds the rest of the UI to
  * it), so that each asks for the latest, and each that the Mac did not say whether it got is noted
- * (`State.answerLost`): pressed again on what was read before, it would answer twice. Rejects as
- * the call does: each caller keeps its own handling.
+ * (`State.answerLost`): pressed again on what was read before, it would answer twice. For the same
+ * reason a browser elsewhere notes each from the press on (`State.answersGoing`), with the button
+ * it was `pressed` by: a second for the same request, by a key or where else that is drawn, does
+ * nothing until the first is known not to be done. Rejects as the call does: each caller keeps its
+ * own handling.
  */
 export async function answerRequest(
     id: number,
     requestId: string,
     answer: RequestAnswer,
+    pressed: AnswerGoing["pressed"],
 ): Promise<void> {
-    const { askLatest, answerLost } = useStore.getState();
+    const { answersGoing, askLatest, answerGoes, answerStands, answerLost } = useStore.getState();
+    if (answersGoing[id]?.[requestId] !== undefined) {
+        return;
+    }
     if (!NOTHING_TO_FOLLOW.has(answer.kind)) {
         askLatest(scrollKey(id));
     }
+    if (api.remote) {
+        answerGoes(id, requestId, pressed);
+    }
     try {
-        await answered(id, requestId, answer);
+        const call = answered(id, requestId, answer);
+        api.remote?.whenSought(call, () => answerStands(id, requestId, "sought"));
+        await call;
+        answerStands(id, requestId, "done");
     } catch (error) {
+        answerStands(id, requestId, null);
         if (error instanceof AnswerLost) {
             answerLost(api, id, requestId);
         }
@@ -144,6 +158,7 @@ export async function answerRequest(
     }
 }
 
+/** The very promise of the call, by which `whenSought` knows it. */
 function answered(id: number, requestId: string, answer: RequestAnswer): Promise<void> {
     switch (answer.kind) {
         case "allow":

@@ -25,6 +25,7 @@ import { GoOnButton } from "./GoOnButton";
 import { HighlightDot } from "./Highlight";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
+import { PressSaid } from "./PressSaid";
 import { StatusMark } from "./StatusMark";
 
 /** What the keyboard moves among: the Open buttons of the cards, and the rows that open. */
@@ -290,16 +291,17 @@ function said(error: unknown): string {
  */
 function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnswered(): void }) {
     const { item, waiting, onAnswered } = props;
-    const [allowing, setAllowing] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
     const request = waiting?.allow ?? null;
+    const [allowing, setAllowing] = useState(false);
+    const going = useStore(({ answersGoing }) => answersGoing[item.session.id]?.[request ?? ""]);
+    const [problem, setProblem] = useState<string | null>(null);
     const allow = () => {
         if (request === null) {
             return;
         }
         setAllowing(true);
         setProblem(null);
-        answerRequest(item.session.id, request, { kind: "allow" })
+        answerRequest(item.session.id, request, { kind: "allow" }, "allow")
             .then(onAnswered)
             .catch((error: unknown) => setProblem(said(error)))
             .finally(() => setAllowing(false));
@@ -319,10 +321,14 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
                     <button
                         type="button"
                         className="button button-primary inbox-allow"
-                        disabled={allowing}
+                        disabled={allowing || going !== undefined}
                         onClick={allow}
                     >
-                        {allowing ? "Allowing…" : "Allow"}
+                        {allowing || going?.pressed === "allow" ? (
+                            <PressSaid going="Allowing…" sought={going?.is === "sought"} />
+                        ) : (
+                            "Allow"
+                        )}
                     </button>
                 )}
                 <OpenButton item={item} />

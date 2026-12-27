@@ -7980,6 +7980,20 @@ button.diff-author:focus-visible {
     gap: var(--space-2);
 }
 
+/* What a pressed button says, and what it may come to say, one over the other (`PressSaid.tsx`). */
+.press-said {
+    display: inline-grid;
+    justify-items: center;
+}
+
+.press-said > * {
+    grid-area: 1 / 1;
+}
+
+.press-said > [data-on="false"] {
+    visibility: hidden;
+}
+
 .permission-key {
     padding: 0 var(--space-1);
     border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);

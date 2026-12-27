@@ -138,6 +138,11 @@ all there is, at any width.
   (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
   own: they say that it is not known, and find out (`lostMessages.ts`). What tries again by itself
   waits for the link (`tries.ts`), not for a timer alone.
+- **A request takes one press, wherever it is drawn**, until the Mac said what came of that. A
+  browser elsewhere notes the button pressed in the store (`answersGoing`), never what was typed,
+  so that a card, the conversation and the keys all know. A new way to draw a request answers
+  through `useAnswer` and says how it stands with `PressSaid`, which has the room of both its words
+  from the press on: nothing moves as they change.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,

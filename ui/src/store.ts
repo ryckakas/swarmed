@@ -128,10 +128,15 @@ import {
     withoutSessions,
 } from "./panes";
 import {
+    type AnswerGoing,
+    type AnswersGoing,
     answerHeld,
     answersAfter,
     answersWaiting,
+    askedRead,
     eventsWaiting,
+    goingAfterRead,
+    goingStands,
     type HalfAnswers,
     type PlanRevision,
     revisionPending,
@@ -391,6 +396,16 @@ interface State {
      * until what the session asks was read again, which has them no more or has them wait still.
      */
     lostAnswers: Record<number, string[]>;
+    /**
+     * The answers sent from here in a browser elsewhere whose request is not known to be settled,
+     * by session and by the request. Kept here and not where the request is drawn, so that it
+     * takes no second press wherever that is, also after leaving the conversation and coming back.
+     */
+    answersGoing: AnswersGoing;
+    /** Notes that `pressed` was pressed on request `requestId` of session `sessionId`. */
+    answerGoes(sessionId: number, requestId: string, pressed: AnswerGoing["pressed"]): void;
+    /** Notes how such an answer stands, or with `null` that its request can be pressed again. */
+    answerStands(sessionId: number, requestId: string, is: AnswerGoing["is"] | null): void;
     /** Notes that no answer came to the one sent to request `requestId`, and has it looked up. */
     answerLost(api: Api, sessionId: number, requestId: string): void;
     /**
@@ -1944,6 +1959,7 @@ function withoutUnsent(state: State, sessionIds: number[], taskIds: number[]): P
         sideChats: without(state.sideChats, sessionIds),
         halfAnswers: without(state.halfAnswers, sessionIds),
         lostAnswers: without(state.lostAnswers, sessionIds),
+        answersGoing: without(state.answersGoing, sessionIds),
         queueEdits: without(state.queueEdits, sessionIds),
         titleDrafts: without(state.titleDrafts, sessionIds),
         commitDrafts: without(state.commitDrafts, taskIds),
@@ -2961,6 +2977,7 @@ async function historyRead(api: Api, sessionId: number) {
             subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(events) },
             halfAnswers: answersWaiting(state.halfAnswers, sessionId, events),
             lostAnswers: without(state.lostAnswers, [sessionId]),
+            answersGoing: goingAfterRead(state.answersGoing, sessionId, events),
         }));
     } catch (error) {
         useStore.getState().report(error);
@@ -3015,6 +3032,7 @@ async function askedTaken(api: Api, sessionId: number, read: AskedRead) {
         asked: { ...state.asked, [sessionId]: known },
         halfAnswers: answersWaiting(state.halfAnswers, sessionId, known.events),
         lostAnswers: without(state.lostAnswers, [sessionId]),
+        answersGoing: goingAfterRead(state.answersGoing, sessionId, known.events),
     }));
 }
 
@@ -3272,6 +3290,18 @@ export const useStore = create<State>((set, get) => ({
     holdAnswer: (sessionId, requestId, asking) =>
         set((state) => ({
             halfAnswers: answerHeld(state.halfAnswers, sessionId, requestId, asking),
+        })),
+    answersGoing: {},
+    answerGoes: (sessionId, requestId, pressed) =>
+        set(({ answersGoing }) => ({
+            answersGoing: {
+                ...answersGoing,
+                [sessionId]: { ...answersGoing[sessionId], [requestId]: { pressed, is: "sent" } },
+            },
+        })),
+    answerStands: (sessionId, requestId, is) =>
+        set((state) => ({
+            answersGoing: goingStands(state.answersGoing, sessionId, requestId, is),
         })),
     lostAnswers: {},
     answerLost: (api, sessionId, requestId) => {
@@ -3925,7 +3955,12 @@ export const useStore = create<State>((set, get) => ({
             ),
             halfAnswers: answersAfter(
                 state.halfAnswers,
-                state.events[published.session_id] ?? state.asked[published.session_id]?.events,
+                askedRead(state, published.session_id),
+                published,
+            ),
+            answersGoing: answersAfter(
+                state.answersGoing,
+                askedRead(state, published.session_id),
                 published,
             ),
             edits: countEdit(state, published),

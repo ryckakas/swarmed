@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "./api/types";
 import {
+    type AnswersGoing,
     answerHeld,
     answersAfter,
     answersWaiting,
     eventsWaiting,
+    goingAfterRead,
+    goingStands,
     openRequests,
     revisionPending,
     shortcutRequest,
@@ -227,4 +230,59 @@ describe("answers half given", () => {
             answersAfter(held, undefined, { session_id: 4, status: null, event: answered }),
         ).toBe(held);
     });
+});
+
+describe("answers on their way", () => {
+    const site: AgentEvent = {
+        type: "site_asked",
+        request_id: "s1",
+        host: "docs.example",
+        url: "https://docs.example/",
+        tab: "t",
+        local: false,
+    };
+    const rule: AgentEvent = {
+        type: "config_proposed",
+        request_id: "c1",
+        title: "Keep a rule?",
+        detail: "",
+    };
+    const going: AnswersGoing = {
+        4: {
+            r1: { pressed: "allow", is: "sought" },
+            s1: { pressed: "once", is: "sent" },
+            c1: { pressed: true, is: "sent" },
+        },
+        5: { r9: { pressed: "deny", is: "sent" } },
+    };
+
+    it("stay while their request waits, whichever kind it is", () => {
+        expect(goingAfterRead(going, 4, [push, site, rule])).toBe(going);
+        expect(answersAfter(going, [push, site, rule], said(question))).toBe(going);
+    });
+
+    it("go with their request, read anew or heard of", () => {
+        const answered: AgentEvent = { type: "site_answered", request_id: "s1", answer: "once" };
+        const left = { ...going, 4: { r1: going[4]?.r1, c1: going[4]?.c1 } };
+        expect(goingAfterRead(going, 4, [push, rule])).toEqual(left);
+        expect(answersAfter(going, [push, site, rule], said(answered))).toEqual(left);
+    });
+
+    it("go once done where the request waits all the same, so that it can be answered", () => {
+        const done = goingStands(going, 4, "r1", "done");
+        expect(done[4]?.r1).toEqual({ pressed: "allow", is: "done" });
+        expect(goingAfterRead(done, 4, [push, site, rule])[4]).not.toHaveProperty("r1");
+        // What was read before knows no better.
+        expect(answersAfter(done, [push, site, rule], said(question))).toBe(done);
+    });
+
+    it("stay gone once they went, whatever comes of them", () => {
+        expect(goingStands(going, 4, "gone", "sought")).toBe(going);
+        expect(goingStands(going, 7, "r1", "done")).toBe(going);
+        expect(goingStands(going, 5, "r9", null)).toEqual({ 4: going[4] });
+    });
+
+    function said(event: AgentEvent) {
+        return { session_id: 4, status: null, event };
+    }
 });

@@ -4,6 +4,7 @@ import { SITE_WAIT_MINUTES, siteAnswerSaid, siteChoiceSaid } from "../browserSit
 import type { SiteItem } from "../transcript";
 import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
+import { PressSaid } from "./PressSaid";
 import { useAnswer } from "./useAnswer";
 
 /**
@@ -24,11 +25,11 @@ export function SiteAsked({ sessionId, item }: { sessionId: number; item: SiteIt
 function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }) {
     const words = useWords();
     const needYou = words.status.waiting[0] ?? "Needs you";
-    const { sent, answer } = useAnswer<SiteChoice>(sessionId, item.requestId);
+    const { sent, sought, answer } = useAnswer<SiteChoice>(sessionId, item.requestId);
     const choose = (choice: SiteChoice) => answer(choice, { kind: "site", choice });
     const said = (choice: SiteChoice) => {
         const { label, sending } = siteChoiceSaid(choice, words);
-        return sent === choice ? sending : label;
+        return sent === choice ? <PressSaid going={sending} sought={sought} /> : label;
     };
     const { agent, task } = words.terms;
     return (
@@ -70,7 +71,7 @@ function SiteQuestion({ sessionId, item }: { sessionId: number; item: SiteItem }
                 >
                     {said("task")}
                 </button>
-                <AlwaysMenu sent={sent} onChoose={choose} />
+                <AlwaysMenu sent={sent} sought={sought} onChoose={choose} />
                 <button
                     type="button"
                     className="button permission-deny"
@@ -93,9 +94,11 @@ const ALWAYS: SiteChoice[] = ["repository", "everywhere"];
  */
 function AlwaysMenu({
     sent,
+    sought,
     onChoose,
 }: {
     sent: SiteChoice | null;
+    sought: boolean;
     onChoose(choice: SiteChoice): void;
 }) {
     const words = useWords();
@@ -139,7 +142,7 @@ function AlwaysMenu({
                 onClick={() => setOpen(!open)}
                 disabled={sent !== null}
             >
-                {sending ? "Allowing…" : "Always"}
+                {sending ? <PressSaid going="Allowing…" sought={sought} /> : "Always"}
                 <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M4.5 6.5 8 10l3.5-3.5" />
                 </svg>

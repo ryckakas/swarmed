@@ -11,6 +11,7 @@ import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { ArchitectLine } from "./ArchitectLine";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
+import { PressSaid } from "./PressSaid";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { useTouch } from "./touch";
 import { useAnswer } from "./useAnswer";
@@ -50,7 +51,7 @@ export function PermissionPrompt(props: Props) {
 function ToolPrompt(props: Props) {
     const proposePlanChanges = useStore((state) => state.proposePlanChanges);
     const { sessionId, requestId, toolName, input, description } = props;
-    const { sent, answer } = useAnswer<"allow" | "deny">(sessionId, requestId);
+    const { sent, sought, answer } = useAnswer<"allow" | "deny">(sessionId, requestId);
     const words = usePromptWords(toolName, sessionId);
     const needYou = useWords().status.waiting[0] ?? "Needs you";
     const details = permissionDetails(input);
@@ -99,7 +100,11 @@ function ToolPrompt(props: Props) {
                     onClick={() => answer("allow", { kind: "allow" })}
                     disabled={sent !== null}
                 >
-                    {sent === "allow" ? words.allowing : words.allow}
+                    {sent === "allow" ? (
+                        <PressSaid going={words.allowing} sought={sought} />
+                    ) : (
+                        words.allow
+                    )}
                     <kbd className="permission-key">{writtenHotkey("allow")}</kbd>
                 </button>
                 {/* Second, so that Tab then Enter denies; at the far end when nothing follows it. */}
@@ -109,7 +114,11 @@ function ToolPrompt(props: Props) {
                     onClick={() => answer("deny", { kind: "deny", refusal: words.refusal })}
                     disabled={sent !== null}
                 >
-                    {sent === "deny" ? words.denying : words.deny}
+                    {sent === "deny" ? (
+                        <PressSaid going={words.denying} sought={sought} />
+                    ) : (
+                        words.deny
+                    )}
                     <kbd className="permission-key">{writtenHotkey("deny")}</kbd>
                 </button>
                 {toolName === PLAN_TOOL && (

@@ -63,7 +63,8 @@ function hasField(item: RequestItem): boolean {
  * then it is what was asked before the last one was lost, and may have been answered elsewhere
  * since. A conversation goes by its own events, whatever a card of the same session has read by
  * then. Or it was answered here, where the Mac did not say whether it got that: this it says at
- * once, and whatever the height, as nothing else does.
+ * once, and whatever the height, as nothing else does. While that is still being found out, its
+ * button says so and nothing is said here of when it can be answered: it was.
  */
 function Guarded({
     item: { requestId },
@@ -72,6 +73,7 @@ function Guarded({
     children,
 }: Required<Props> & { children: ReactNode }) {
     const lost = useStore(({ lostAnswers }) => lostAnswers[sessionId]?.includes(requestId));
+    const going = useStore(({ answersGoing }) => answersGoing[sessionId]?.[requestId]);
     const up = useStore((state) => state.link.up);
     const unread = useStore(
         (state) => (onCard ? askedRead(state, sessionId) : state.events[sessionId]) === undefined,
@@ -85,7 +87,11 @@ function Guarded({
                     {LOST_SAID}
                 </p>
             ) : (
-                <WhyOff className="request-off">You can answer when the Mac can be reached.</WhyOff>
+                going === undefined && (
+                    <WhyOff className="request-off">
+                        You can answer when the Mac can be reached.
+                    </WhyOff>
+                )
             )}
             <HostUnread value={unread}>{children}</HostUnread>
         </SafePresses>

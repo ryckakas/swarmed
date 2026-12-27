@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { NeedsHost, useHostOff } from "./NeedsHost";
+import { PressSaid } from "./PressSaid";
 import { useAnswer } from "./useAnswer";
 
 interface Props {
@@ -61,7 +62,7 @@ function Answered({
 }
 
 function Proposed({ sessionId, requestId, title, detail }: Asked) {
-    const { sent, answer: send } = useAnswer<boolean>(sessionId, requestId);
+    const { sent, sought, answer: send } = useAnswer<boolean>(sessionId, requestId);
     const answer = (accepted: boolean) => send(accepted, { kind: "proposal", accepted });
     return (
         <section className="permission" aria-label="Proposed change" aria-busy={sent !== null}>
@@ -78,7 +79,7 @@ function Proposed({ sessionId, requestId, title, detail }: Asked) {
                     onClick={() => answer(true)}
                     disabled={sent !== null}
                 >
-                    {sent === true ? "Accepting…" : "Accept"}
+                    {sent === true ? <PressSaid going="Accepting…" sought={sought} /> : "Accept"}
                 </button>
                 <button
                     type="button"
@@ -86,7 +87,7 @@ function Proposed({ sessionId, requestId, title, detail }: Asked) {
                     onClick={() => answer(false)}
                     disabled={sent !== null}
                 >
-                    {sent === false ? "Declining…" : "Decline"}
+                    {sent === false ? <PressSaid going="Declining…" sought={sought} /> : "Decline"}
                 </button>
             </div>
         </section>
@@ -104,7 +105,7 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
     // text in a message box it is never put in the store's drafts, recall or the inbox: each is
     // one more place it could be read from or carried on, and a secret goes to the keychain only.
     const [value, setValue] = useState("");
-    const { sent, answer } = useAnswer<boolean>(sessionId, requestId);
+    const { sent, sought, answer } = useAnswer<boolean>(sessionId, requestId);
     const off = useHostOff();
     const keep = (event: FormEvent) => {
         event.preventDefault();
@@ -148,7 +149,7 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
                         className="button button-primary"
                         disabled={sent !== null || value.trim() === ""}
                     >
-                        {sent === true ? "Keeping…" : "Keep"}
+                        {sent === true ? <PressSaid going="Keeping…" sought={sought} /> : "Keep"}
                     </button>
                     <button
                         type="button"
@@ -156,7 +157,11 @@ function SecretAsked({ sessionId, requestId, title, detail, name }: Asked & { na
                         onClick={decline}
                         disabled={sent !== null}
                     >
-                        {sent === false ? "Declining…" : "Decline"}
+                        {sent === false ? (
+                            <PressSaid going="Declining…" sought={sought} />
+                        ) : (
+                            "Decline"
+                        )}
                     </button>
                 </div>
             </NeedsHost>
