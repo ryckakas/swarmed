@@ -12,7 +12,11 @@ class PageFile(
     val body: InputStream,
 ) {
     /** What kind of file it is, as the host's header says it, such as `text/html; charset=utf-8`. */
-    val type: String? = headers.entries.find { it.key.equals("Content-Type", true) }?.value
+    val type: String? = typeIn(headers)
 
     override fun toString(): String = "PageFile($status)"
 }
+
+/** What kind of file it is that a host sends with these [headers]. */
+internal fun typeIn(headers: Map<String, String>): String? =
+    headers.entries.find { it.key.equals("Content-Type", ignoreCase = true) }?.value

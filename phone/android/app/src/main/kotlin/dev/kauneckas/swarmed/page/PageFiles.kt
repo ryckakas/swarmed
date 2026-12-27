@@ -11,8 +11,8 @@ import java.io.File
  *
  * There may be only one of these in a process, since nobody else may change the folder meanwhile.
  *
- * **A host's folder is named by a hash of its ID,** as its file is (`HostFiles`), since a path stands
- * in the texts of exceptions and in Android's own logs.
+ * **A host's folder is named by a hash of its ID** ([nameOf]), since a path stands in the texts of
+ * exceptions and in Android's own logs.
  */
 class PageFiles(
     private val folder: File,
@@ -43,5 +43,11 @@ class PageFiles(
                 .forEach(::deleteAll)
         }
 
-    private fun nameOf(host: HostId): String = sha256(host.bytes())
+    companion object {
+        /**
+         * The name of whatever the app keeps for [host] alone: its folder here, and its file in
+         * package `hosts`. It does not say which host it is.
+         */
+        fun nameOf(host: HostId): String = sha256(host.bytes())
+    }
 }

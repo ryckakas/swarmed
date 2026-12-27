@@ -179,7 +179,7 @@ enum class Latest {
     Whole,
 
     /**
-     * It cannot be shown: the host has no UI, or none whose files it lists as this app needs it.
+     * It cannot be shown: the host has no UI, no list of its files, or files that are too large.
      * Another Swarmed on the host mends that.
      */
     CannotShow,

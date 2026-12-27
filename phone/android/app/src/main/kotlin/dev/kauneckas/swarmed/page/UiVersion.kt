@@ -27,9 +27,6 @@ internal class UiVersion(
     @Volatile
     var number: Long? = null
 
-    /** How many pages use it. */
-    var pages = 0
-
     /** The list, once the version is settled. */
     val list: FileList? get() = stands.value.list
 

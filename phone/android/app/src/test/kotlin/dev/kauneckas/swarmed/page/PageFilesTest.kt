@@ -1,5 +1,7 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.hosts.Entry
+import dev.kauneckas.swarmed.hosts.HostFiles
 import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -296,6 +298,29 @@ class PageFilesTest {
             app.files.keepOnly(emptyList())
             assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
             app.files.keepOnly(emptyList())
+        }
+
+    @Test
+    fun `a host's folder has the name that its file has in package hosts`() =
+        runTest {
+            keeps(one)
+            val name = PageFiles.nameOf(StartedApp.HOST)
+            assertEquals(listOf(name), folder.list().orEmpty().toList())
+            val hosts = File(temporary.root, "hosts")
+            val asked =
+                Entry
+                    .of(
+                        StartedApp.HOST,
+                    ).asked(ByteArray(1), listOf("https://a.example"), 1)
+            HostFiles(hosts).write(asked)
+            assertEquals(
+                name,
+                hosts
+                    .listFiles()
+                    .orEmpty()
+                    .single()
+                    .nameWithoutExtension,
+            )
         }
 
     @Test

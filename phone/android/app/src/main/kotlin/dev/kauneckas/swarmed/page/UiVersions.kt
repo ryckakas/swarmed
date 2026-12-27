@@ -45,11 +45,8 @@ internal class UiVersions(
     }
 
     fun open(): OpenPage? =
-        synchronized(shelf) {
-            shelf.forNewPage()?.let {
-                it.pages++
-                OpenPage(it, shelf.newest, ::lacks, ::gone)
-            }
+        change {
+            forNewPage()?.let { OpenPage(it, ::lacks, ::gone).also(pages::add) }
         }
 
     /** The host has the version [fingerprint] from now on, until it has another or is [unnamed]. */
@@ -65,7 +62,7 @@ internal class UiVersions(
                 }
             }
         // The host went back to one that is still here.
-        if (version.number != null && version !== shelf.newest.value) becomesNewest(version)
+        if (version.number != null && version !== shelf.newest) becomesNewest(version)
         tidy()
         return version
     }
@@ -88,14 +85,14 @@ internal class UiVersions(
 
     /** Notes that all of [version] is here. False if the phone could not write that. */
     suspend fun becomesNewest(version: UiVersion): Boolean {
-        val number = (shelf.newest.value?.number ?: 0) + 1
+        val number = (shelf.newest?.number ?: 0) + 1
         val written = version.list?.let { version.folder.markWhole(it, number) } == true
         // One that was whole before stays so: only the next start may take another for the newest.
         val stays = written || version.number != null
         if (stays) {
             change {
                 version.number = number
-                newest.value = version
+                newest = version
             }
             tidy()
         }
@@ -117,14 +114,19 @@ internal class UiVersions(
         lacking()
     }
 
-    private fun gone(version: UiVersion) {
-        change { version.pages-- }
+    private fun gone(page: OpenPage) {
+        change { pages -= page }
         scope.launch { tidy() }
     }
 
+    /** Does it, and then has everybody know how things stand who wants to. */
     private fun <T> change(does: Shelf.() -> T): T =
         synchronized(shelf) {
-            shelf.does().also { canOpen.value = shelf.forNewPage() != null }
+            shelf.does().also {
+                canOpen.value = shelf.forNewPage() != null
+                // A copy, since who hears of it may open or close a page at once.
+                shelf.pages.toList().forEach { page -> page.look(shelf.newest) }
+            }
         }
 }
 
@@ -132,19 +134,21 @@ internal class UiVersions(
 private class Shelf {
     val all = mutableMapOf<Fingerprint, UiVersion>()
 
+    /** The pages that are shown, each of which has all of its version stay. */
+    val pages = mutableSetOf<OpenPage>()
+
     /** The version that the host has, as long as there is a link. */
     var named: UiVersion? = null
 
     /** The whole version that the host was last known to have. */
-    val newest = MutableStateFlow<UiVersion?>(null)
+    var newest: UiVersion? = null
 
     fun findNewest() {
-        newest.value =
-            all.values.filter { it.number != null }.maxByOrNull { it.number ?: 0 }
+        newest = all.values.filter { it.number != null }.maxByOrNull { it.number ?: 0 }
     }
 
     /** Files of a version that is not whole come only from the host that has it. */
-    fun forNewPage(): UiVersion? = newest.value ?: named?.takeIf { it.list != null && !it.over }
+    fun forNewPage(): UiVersion? = newest ?: named?.takeIf { it.list != null && !it.over }
 
     /**
      * Takes out what is of no use any more. What is here of half a version is of use until the host
@@ -152,7 +156,7 @@ private class Shelf {
      */
     fun takeUseless(): List<UiVersion> =
         all.values
-            .filter { it.pages == 0 && it !== named && it !== newest.value }
+            .filter { it !== named && it !== newest && pages.none { page -> page.version === it } }
             .filter { it.number != null || named != null }
             .onEach { all.remove(it.fingerprint) }
 }

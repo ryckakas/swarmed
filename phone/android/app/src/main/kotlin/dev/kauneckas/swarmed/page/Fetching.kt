@@ -53,7 +53,6 @@ internal class Fetching(
             Came.Unsettled.takeIf { Fingerprint.read(String(answer.body)) != version.fingerprint }
         }
 
-    /** The desktop app answers with its root page for a file it does not have, which is no list. */
     private suspend fun readList(): Came? {
         val came =
             get(LIST_FILE) { answer ->
@@ -61,8 +60,8 @@ internal class Fetching(
                 if (read != null) list = read
                 Came.Unsettled.takeIf { read == null }
             }
-        // Only of a host that was not just updated does that say anything.
-        return if (came == Came.Unsettled) saysTheSame() ?: Came.NoPage else came
+        // Of a host that was just updated it says nothing that there is no list.
+        return if (came == Came.NoPage) saysTheSame() ?: came else came
     }
 
     private suspend fun readRoot(): Came? =
@@ -132,7 +131,7 @@ internal class Fetching(
     ): Came? =
         when (val asked = host.file("/$name")) {
             is Asked.Answered -> {
-                refused(asked.answer) ?: use(asked.answer)
+                refusal(name, asked.answer) ?: use(asked.answer)
             }
 
             is AskFailed.NotSent,
@@ -153,20 +152,6 @@ internal class Fetching(
             }
         }
 
-    private fun refused(answer: Answer): Came? =
-        when {
-            answer.status >= SERVER_ERROR -> Came.Lost
-            answer.status != OK || !answer.headers.all { it.canBeSent() } -> Came.Unsettled
-            else -> null
-        }
-
-    /**
-     * Whether a page can be given the header as it is. A file with one that is broken is refused
-     * whole, since the page's policy could be the one that is lost otherwise.
-     */
-    private fun Map.Entry<String, String>.canBeSent(): Boolean =
-        HEADER_NAME.matches(key) && value.all { it in ' '..'~' }
-
     companion object {
         /**
          * How many files are asked for at once. A host answers 16 requests of a phone at a time, and
@@ -179,10 +164,6 @@ internal class Fetching(
          * This is 14 times as much, and little enough for a phone to keep a few of them.
          */
         const val MOST_BYTES = 50L * 1024 * 1024
-
-        private const val OK = 200
-        private const val SERVER_ERROR = 500
-        private val HEADER_NAME = Regex("[A-Za-z0-9-]+")
     }
 }
 
@@ -194,10 +175,10 @@ internal enum class Came {
     /** The link was lost, or the host cannot answer now. */
     Lost,
 
-    /** A file is not what the list says, or the host has another version by now. */
+    /** The list is broken, a file is not what it says, or the host has another version by now. */
     Unsettled,
 
-    /** The host has no list, or one that cannot be used: no try will get a page out of it. */
+    /** The host has no list, or more than a phone has room for: no other try would change that. */
     NoPage,
 
     /** The phone could not write a file. */
