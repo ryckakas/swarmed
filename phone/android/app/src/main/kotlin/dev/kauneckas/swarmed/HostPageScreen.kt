@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,8 @@ private fun InView(
     val background = MaterialTheme.colorScheme.background.toArgb()
     AndroidView(
         factory = { now.view.view },
-        modifier = Modifier.fillMaxSize(),
+        // A WebView can paint its first frame over all of the window, the system's bars too.
+        modifier = Modifier.fillMaxSize().clipToBounds(),
         update = {
             now.view.looks(fontScale, background)
             it.importantForAccessibility = if (isSeen) READ_OUT else NOT_READ_OUT
