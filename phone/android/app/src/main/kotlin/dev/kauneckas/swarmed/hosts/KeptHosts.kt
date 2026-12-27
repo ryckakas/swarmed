@@ -1,0 +1,222 @@
+package dev.kauneckas.swarmed.hosts
+
+import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.Code
+import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.Rust
+import dev.kauneckas.swarmed.rust.Standing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The hosts, kept on the phone's disk.
+ *
+ * - **A key is on the disk before a code is used.** So whatever becomes of the app while the host's
+ *   user is asked, the next code of that host finds out whether they said yes.
+ * - **No failed pairing loses a host.** Until a yes, a try leaves all that is kept of the host as it
+ *   is, and has its key beside the old one if that cannot be read.
+ * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
+ *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
+ * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes.
+ *
+ * There may be only one of these in a process, since it has the one [Phone] for each host.
+ */
+class KeptHosts(
+    /** Where the files are: in the folder that Android leaves out of backups. */
+    directory: File,
+    safe: KeySafe,
+    rust: Rust,
+    appVersion: String,
+    /** The time, in milliseconds since 1970. */
+    private val clock: () -> Long,
+    /** Lives as long as the app. It has to outlive a failure, and may read the disk. */
+    private val scope: CoroutineScope,
+) : Hosts {
+    private val entries = Entries(HostFiles(directory))
+    private val phones = Phones(rust, safe, appVersion)
+    private val screen: ShownHost = ShownHost(rust, phones, scope, ::notPaired)
+
+    /** The last try with each host, until it has ended. */
+    private val tries = mutableMapOf<HostId, Try>()
+    private val one = Mutex()
+
+    override val shown: StateFlow<Shown> = screen.now
+
+    // The last of all, since it uses the others at once.
+    private val started =
+        scope.launch {
+            one.withLock {
+                entries.load(clock())
+                screen.show(entries.lastShown())
+            }
+        }
+
+    override suspend fun ready(code: Code): Ready =
+        alone {
+            val id = HostId(code.host.id)
+            when (val found = phoneFor(id, code.host.relays)) {
+                is PhoneFor.One -> {
+                    val next = Try(id, found, code.host.relays)
+                    tries[id] = next
+                    Ready.Go(next)
+                }
+
+                is PhoneFor.None -> {
+                    Ready.KeyNotKept
+                }
+
+                is PhoneFor.Bug -> {
+                    Ready.Bug(found.broke)
+                }
+            }
+        }
+
+    override suspend fun tryKeyAgain() =
+        alone {
+            val id = screen.id
+            // The phone of a try has another key, and would be closed.
+            if (shown.value is Shown.KeyUnreadable && id != null && id !in tries) {
+                screen.show(entries[id])
+            }
+        }
+
+    override suspend fun describe(
+        host: HostId,
+        name: String,
+        colour: HostColour,
+    ): Saved =
+        alone {
+            val entry = entries.known(host)?.described(shownName(name), colour)
+            if (entry == null || !entries.save(entry)) return@alone Saved.Not
+            screen.describe(entry.known())
+            Saved.Yes(entry.known())
+        }
+
+    /** The phone by the key that the host knows, by that of an earlier try, or by a new one. */
+    private suspend fun phoneFor(
+        id: HostId,
+        relays: List<String>,
+    ): PhoneFor {
+        val entry = entries[id] ?: Entry.of(id)
+        val keep = { sealed: ByteArray -> entries.save(entry.asked(sealed, relays, clock())) }
+
+        val known = phones.by(id, entry.key)
+        if (known !is PhoneFor.None) return known
+
+        val asked = phones.by(id, entry.askedKey)
+        // That it cannot be noted when this try began takes nothing from the key, which is kept.
+        if (asked is PhoneFor.One) keep(asked.sealed)
+        return if (asked is PhoneFor.None) phones.new(id, keep) else asked
+    }
+
+    /** The host said so. It stays as it is but for that, until the user decides. */
+    private suspend fun notPaired(link: StateFlow<Standing?>): Unit =
+        alone {
+            val entry = screen.id?.let(entries::known)
+            if (entry != null && screen.shows(link)) {
+                val unpaired = entry.unpaired()
+                // If this fails, the host says it again at the next start.
+                entries.save(unpaired)
+                screen.show(unpaired)
+            }
+        }
+
+    /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
+    private fun rest(id: HostId) {
+        scope.launch {
+            alone { if (id !in tries && !screen.isLinkedTo(id)) phones.rest(id) }
+        }
+    }
+
+    private suspend fun <T> alone(does: suspend () -> T): T {
+        started.join()
+        return withContext(scope.coroutineContext + NonCancellable) { one.withLock { does() } }
+    }
+
+    private inner class Try(
+        private val id: HostId,
+        private val by: PhoneFor.One,
+        private val relays: List<String>,
+    ) : Attempt {
+        private var hostName: String? = null
+
+        override val phone: Phone = by.phone
+
+        override val known: KnownHost? = entries.known(id)?.known()
+
+        override suspend fun numberCame(hostName: String) =
+            alone {
+                this.hostName = shownName(hostName)
+                val entry = entries[id]
+                // For a later start of the app, which may find out about the yes.
+                if (entry?.stands == EntryStands.Asked) entries.save(named(entry))
+            }
+
+        override suspend fun paired(): Saved =
+            alone {
+                val before = screen.id
+                val entry = entries[id] ?: Entry.of(id)
+                val described = if (entry.stands == EntryStands.Asked) named(entry) else entry
+                val paired = described.paired(by.sealed, relays, entries.nextShown())
+                tries.remove(id, this)
+                if (entries.save(paired)) {
+                    screen.show(paired)
+                    before?.let(::rest)
+                    Saved.Yes(paired.known())
+                } else {
+                    after()
+                    Saved.Not
+                }
+            }
+
+        override suspend fun failed(why: PairFailed) =
+            alone {
+                // A later try with the same host uses the same phone and key, and goes on.
+                if (tries.remove(id, this)) {
+                    if (why.isFinal()) entries.endTry(id)
+                    after()
+                }
+            }
+
+        /** With the host's own name, and with a colour as if it was paired by now. */
+        private fun named(entry: Entry): Entry =
+            entry.described(hostName ?: entry.name, entries.freeColour())
+
+        /** Has everything go on as before the try. */
+        private suspend fun after() {
+            if (id == screen.id) {
+                screen.show(entries[id])
+            } else if (entries[id] == null) {
+                phones.forget(id)
+            } else {
+                rest(id)
+            }
+        }
+    }
+}
+
+/** Whether no yes can come of a try any more that ended like this, so that its key is of no use. */
+internal fun PairFailed.isFinal(): Boolean =
+    when (this) {
+        is PairFailed.Used,
+        is PairFailed.Expired,
+        is PairFailed.Unanswered,
+        is PairFailed.Refused,
+        is PairFailed.Ended,
+        -> true
+
+        is PairFailed.NotKnown,
+        is PairFailed.VersionsDoNotFit,
+        is PairFailed.NotReached,
+        is PairFailed.TryAgain,
+        is PairFailed.Stopped,
+        is Broke,
+        -> false
+    }

@@ -2081,11 +2081,12 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
-released and not supported, and **the app itself cannot pair yet, so there is nothing to do with it
-so far**: only a test program in Swarmed's source can. What is here already is the Mac's side: its
-way in, off and shown nowhere until it is turned on by hand, and pairing a phone, in Settings or
-with a command. What the way in connects to and listens on, what others can see, and what a paired
-phone can do, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+released and not supported, and **so far it can pair and connect, and nothing more**: it shows no
+session yet. There is no download of it, only its source, to
+[build yourself](../phone/README.md). What is in every release is the Mac's side: its way in, off
+and shown nowhere until it is turned on by hand, and pairing a phone, in Settings or with a command.
+What the way in connects to and listens on, what others can see, what a paired phone can do, and
+what the app keeps and sends, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
@@ -2138,7 +2139,8 @@ macOS may ask again after an update.
 ### Pairing a phone app
 
 In Settings, or with a command, as where no window is open. Both show a code for the phone to scan,
-then ask you to compare a number, and pair the phone only on your yes.
+then ask you to compare a number, and pair the phone only on your yes. What to do on the phone
+meanwhile is under [In the app](#in-the-app).
 
 **In Settings:** press **Pair the phone app** in Settings → Remote access. It is there once the
 phone app is [turned on](#turning-it-on).
@@ -2212,6 +2214,29 @@ each device whether it is a browser or a phone app. For a phone app that is conn
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+### In the app
+
+1. **Press Scan a code, or Paste a code.** If the app shows a host already, **Scan or paste a code**
+   leads there. Google Play services does the scanning, and downloads its scanner first if the phone
+   does not have it. Without Play services, copy the code as text, get it to the phone and paste it.
+   What Google learns from a scan, and that pasting tells it nothing, is in
+   [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+2. **Compare the number** in the app with the one on this Mac, and answer on the Mac.
+3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
+
+After that the app stays connected to that Mac while it is open, and says whether it is directly or
+through a relay.
+
+**If the pairing broke off** after the number was there, as when the phone lost its network, your
+yes may have come without the app hearing of it. Try again, or use another code of the same Mac
+within a week: if you did say yes, the phone is paired at once.
+
+**A new phone pairs again.** Nothing that the app keeps moves to another phone, neither with a
+backup nor as you set the new one up. Revoke the old one.
+
+**If the app keeps saying that it cannot keep its key,** remove it, install it again and pair again:
+the phone's own store for keys does not work for it any more.
 
 ### What a paired phone app can do
 

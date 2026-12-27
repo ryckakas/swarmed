@@ -385,8 +385,9 @@ remote access.
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
-for whoever never turns it on and for whoever does. The app itself cannot pair yet: so far only a
-test program in Swarmed's source can.
+for whoever never turns it on and for whoever does. The app itself is in no release: there is only
+its source, to [build yourself](phone/README.md). What it keeps on the phone, and what Google's
+scanner in it sends, is at the end of this section.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has
@@ -547,13 +548,14 @@ though its IP address may. Swarmed keeps the public half in `swarmed.db`, which 
 reads it. The key is looked up at every connection, and again for every request: once all of the
 request is there, and right before anything is done or given.
 
-At the words "not paired" the app deletes what it holds of this Mac, so Swarmed says them only to a
-phone that you revoked, and only when it is sure. While it cannot read its list of phones, or the
-host key they were paired under is not in its file, it tells paired phones "try again", lets nobody
-in, does nothing they ask for and ends the connections there are. The phones keep their pairing. One
-that is neither paired nor revoked here, as after an older copy of the data directory was put back,
-hears "try again" if it is connected, and is refused like a stranger after that. Nothing tells it to
-delete anything.
+At the words "not paired" the app is to delete what it holds of this Mac, so Swarmed says them only
+to a phone that you revoked, and only when it is sure. So far the app deletes nothing then: it says
+that it is not paired any more, and offers to pair again. While it cannot read its list of phones,
+or the host key they were paired under is not in its file, it tells paired phones "try again", lets
+nobody in, does nothing they ask for and ends the connections there are. The phones keep their
+pairing. One that is neither paired nor revoked here, as after an older copy of the data directory
+was put back, hears "try again" if it is connected, and is refused like a stranger after that.
+Nothing tells it to delete anything.
 
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
@@ -651,8 +653,60 @@ directly or through a relay, and until when this counts, which is 90 seconds at 
 noted anew. `swarmed device list` shows it. It is taken back as the phone goes, and what stays is
 when the phone was last seen. No address is kept, neither the phone's nor this Mac's.
 
-**Nothing is logged:** no key, no pairing code, no number, no address and nothing of what passes, be
-it a request, its answer or the name it was given.
+**Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
+address and nothing of what passes, be it a request, its answer or the name it was given.
+
+**What the app keeps on the phone.** For each host one small file, in the app's own folder, where no
+other app can read it. Backups leave it out, and so does moving to a new phone. In it are the host
+ID, the relays, the host's name and colour, and the phone's key for that host. The key is the one
+secret among them, and it is encrypted, with another key that is in the Android Keystore and that
+Android gives out to nobody, the app included. So whoever has a copy of the files gets in nowhere
+with it. It is no protection from whoever holds the phone unlocked, nor from what has taken over the
+phone itself: the app may use its keys without asking for an unlock.
+
+A new key is kept from right before the app calls with a code, since a yes could come that the app
+does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
+it ended, the app deletes the key when it next starts after a week. Removing the app deletes
+everything it holds, and tells this Mac nothing: revoke the phone here.
+
+**Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
+a code**, Google Play services, which most Android phones have, shows a camera of its own and gives
+the app the text of the code, never the picture. So the code passes through Google's software on
+your phone. Google [says](https://developers.google.com/ml-kit/vision/barcode-scanning/code-scanner)
+that all of this happens on the phone, and that it stores neither the picture nor what was scanned.
+Swarmed cannot check that. If somebody did learn the code that way, the number and your yes protect
+you, as whenever somebody else has seen it. If the scanner is not on the phone yet, Play services
+downloads it from Google.
+
+**What Google learns from that.** The part of Google's scanner that is in the app sends Google
+figures about its use. The app leaves that part in, since
+[Google's terms](https://developers.google.com/terms) do not let an app prevent it.
+
+- **What is in them,** by Google's own
+  [list](https://developers.google.com/ml-kit/android-data-disclosure): the phone's maker and model,
+  its Android, the app's ID and version, identifiers of the phone or of this installation, how long
+  things took, how large they were, and errors. In a trial there were the language, the country, the
+  time zone, the mobile network's code and the kind of network too.
+- **What is not,** [as Google says](https://developers.google.com/ml-kit/terms): the picture, and
+  what was scanned. In the trial the scanned text was not to be found in them, nor in the phone's
+  log.
+- **When.** Nothing of it runs before you press **Scan a code** for the first time, not even when
+  the app starts. From then on it keeps a random ID and a list of what is to be sent in the app's
+  folder. Android sends the list later: a day later at the earliest, when the phone is idle and on a
+  network without a data limit. So it can go out long after you scanned, also if you never scan
+  again.
+- **Play services itself** is Google's program on your phone, not a part of the app. What it sends
+  of its own is not known here.
+
+**Pasting does without all of that.** The app also takes the code as text, by **Paste a code**. Then
+nothing of Google's scanner is started, nothing is kept for Google and nothing is sent. The text has
+to get to the phone somehow, and whatever carries it there, such as a message to yourself, can read
+it. What protects you then is once more the number, and your yes.
+
+**The clipboard.** The app reads it only when you press **Paste a code**, and takes nothing from it
+but text. Newer versions of Android tell you each time an app does that. The app puts nothing on the
+clipboard, and does not clear it: the code stays there until something else is copied or Android
+clears it. By then it is used up, or it is void within minutes.
 
 ## What counts
 
@@ -674,6 +728,9 @@ Anything that breaks one of the promises above is in scope, for example:
 - A paired phone reaching a terminal, a Claude Code screen, a task's browser or its devices,
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
   app handed to a phone reaching another device; or a phone's address being kept.
+- The phone app keeping a key where a copy of its files gives it away, logging a key, a pairing code
+  or an address, reading the clipboard before you press **Paste a code**, or starting anything of
+  Google's scanner before you press **Scan a code**.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

@@ -32,6 +32,11 @@ untrue updates it. These are the rules that keep the promises.
   a press of the user's copies the code. From then on it lies on the clipboard, which other apps can
   read, clipboard managers keep and the user's other devices may share. What protects then is the
   number and the yes.
+- **The phone's key for a host** is on the phone alone (`hosts/` in the phone app): encrypted by the
+  Android Keystore before it is written, in the folder that Android leaves out of backups, and bound
+  to that host. No key, code, address or relay is in a log, a `toString`, a saved screen state or a
+  file's name there. The app takes a code from the clipboard only as the user presses the button for
+  it, and shows it in no text field.
 - **A line of a file git ignores is never quoted to an agent**: such a file may hold secrets, as a
   `.env` does. A comment on one goes with the file and the line's number, without its text
   (`unquoted` in `ui/src/review.ts`). The core says which files these are as it hands over their

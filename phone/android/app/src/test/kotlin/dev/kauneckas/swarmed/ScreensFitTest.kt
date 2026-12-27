@@ -1,0 +1,161 @@
+package dev.kauneckas.swarmed
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.pairing.Ending
+import dev.kauneckas.swarmed.pairing.PairingScreen
+import dev.kauneckas.swarmed.pairing.ScriptedHosts
+import dev.kauneckas.swarmed.pairing.Step
+import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unreached
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * What can be pressed is in sight at every size, and every word can be scrolled to: on a small phone,
+ * on its side, and with the text at twice its size.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = ScriptedApp::class)
+class ScreensFitTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port")
+    fun `on a phone`() = assertFits(LARGE)
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land")
+    fun `on its side`() = assertFits(LARGE)
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-port")
+    fun `on a small phone`() = assertFits(NORMAL, LARGE)
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land")
+    fun `on a small phone on its side`() = assertFits(NORMAL, LARGE)
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-port")
+    fun `the number is on one line, and no smaller where the text is larger`() {
+        val normal = sizeOf("4815", NORMAL)
+        assertTrue("$normal", sizeOf("4815", LARGE) >= normal)
+        // As long as a number can be. It has to fit, and may be smaller for it.
+        assertTrue(sizeOf("4815162342481516", LARGE) > 0)
+    }
+
+    /** How high the line with the number is. */
+    private fun sizeOf(
+        number: String,
+        scale: Float,
+    ): Float {
+        textAt(scale)
+        compose.draw { Step.Number(number, "Studio").Drawn() }
+        val laid = mutableListOf<TextLayoutResult>()
+        compose
+            .onNodeWithText(number)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+        assertFalse(laid.single().hasVisualOverflow)
+        assertEquals(1, laid.single().lineCount)
+        return laid.single().getLineBottom(0) - laid.single().getLineTop(0)
+    }
+
+    private fun assertFits(vararg scales: Float) {
+        for (scale in scales) {
+            textAt(scale)
+            assertAllInSight("the start", last = "The host shows it when it asks")
+            for ((words, shown) in hosts) {
+                compose.app.hosts.shown.value = shown
+                assertAllInSight("a host", words)
+            }
+            for ((words, step) in steps) {
+                compose.draw { step.Drawn() }
+                assertAllInSight("$step", words)
+            }
+            compose.app.hosts.shown.value = Shown.Nobody
+        }
+    }
+
+    private fun textAt(scale: Float) {
+        RuntimeEnvironment.setFontScale(scale)
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+    }
+
+    private fun assertAllInSight(
+        screen: String,
+        last: String,
+    ) {
+        compose.waitForIdle()
+        // A host's page stays where the user scrolled it as its link changes.
+        compose.onNode(isHeading()).performScrollTo().assertIsDisplayed()
+        val page = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val buttons = compose.buttons()
+        assertTrue(screen, buttons.isNotEmpty())
+        for (button in buttons) {
+            button.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            val seen = button.fetchSemanticsNode()
+            val whole = Rect(seen.positionInRoot, seen.size.toSize())
+            assertEquals("$screen: ${button.text()}", whole, whole.intersect(page))
+            assertEquals("$screen: ${button.text()}", whole, seen.boundsInRoot)
+        }
+        compose.onNodeWithText(last, substring = true).performScrollTo().assertIsDisplayed()
+    }
+
+    @Composable
+    private fun Step.Drawn() = PairingScreen(this, compose.app.pairer)
+
+    private val hosts =
+        listOf(
+            "Nothing was deleted" to
+                on(Standing.Over(ReachFailed.NotPaired)),
+            "The phone tries again" to
+                on(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))),
+            "Nothing was deleted" to Shown.KeyUnreadable(ScriptedHosts.host("Studio")),
+        )
+
+    private val steps =
+        listOf(
+            "Pasting the code's text" to Step.WaitingForScanner,
+            "A number to compare" to Step.Calling,
+            "This phone waits" to Step.Number("4815", "Studio"),
+            "If you said yes" to
+                Step.Over(Ending.NotPaired(PairFailed.NotReached(Unreached.NoAnswer), true)) {},
+            "Take the code that" to Step.Over(Ending.BadCode.NotOne, null),
+            "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
+        )
+
+    private fun on(standing: Standing) =
+        Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(standing))
+
+    private companion object {
+        const val NORMAL = 1f
+        const val LARGE = 2f
+    }
+}

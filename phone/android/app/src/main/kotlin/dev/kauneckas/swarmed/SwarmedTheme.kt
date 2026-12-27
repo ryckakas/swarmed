@@ -20,6 +20,7 @@ fun SwarmedTheme(content: @Composable () -> Unit) {
         colorScheme =
             material.copy(
                 primary = colorResource(R.color.focus),
+                onPrimary = colorResource(R.color.dusk),
                 background = colorResource(R.color.dusk),
                 onBackground = colorResource(R.color.text),
                 surface = colorResource(R.color.panel),
@@ -27,6 +28,7 @@ fun SwarmedTheme(content: @Composable () -> Unit) {
                 surfaceVariant = colorResource(R.color.raised),
                 onSurfaceVariant = colorResource(R.color.muted),
                 outline = colorResource(R.color.line),
+                outlineVariant = colorResource(R.color.line),
             ),
         content = content,
     )
