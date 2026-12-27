@@ -203,7 +203,7 @@ class KeptHosts(
 }
 
 /** Whether no yes can come of a try any more that ended like this, so that its key is of no use. */
-private fun PairFailed.isFinal(): Boolean =
+internal fun PairFailed.isFinal(): Boolean =
     when (this) {
         is PairFailed.Used,
         is PairFailed.Expired,
