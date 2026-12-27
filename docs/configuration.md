@@ -2286,6 +2286,14 @@ more.
 | The host's screens did not come whole | press **Try again**. If it stays like this, start Swarmed on the Mac again |
 | This phone could not keep the host's screens | free some storage, then press **Try again** |
 | The host's screens closed again and again | the phone has too little memory: close other apps, then press **Try again** |
+| The host's screens do not open | they are on the phone and show nothing: press **Try again**. If it stays like this, update the app and the Swarmed on the Mac |
+| The host's screens stay closed | the app could not set what keeps them apart from the internet, and does not show them without it: press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
+| Connecting to the host | the app tries again by itself, and says why it is not there yet. Check that the phone and the Mac are online and that Swarmed is open on the Mac. If it says that the host does not take this phone, and it stays like this, pair again |
+| This phone is not paired any more | somebody revoked it on the Mac. If that was a mistake, press **Pair again** and use a new code |
+| The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
+| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
+| Something in the app broke | press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
+| The phone app cannot start | close the app and open it again. If that does not help, install it again |
 
 #### If something goes wrong
 
