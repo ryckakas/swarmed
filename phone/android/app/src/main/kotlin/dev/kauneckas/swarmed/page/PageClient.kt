@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -104,7 +106,12 @@ internal class LinksOut(
         }
 }
 
-/** Refuses all that a page could ask of the phone, and keeps what it prints out of Android's log. */
+/**
+ * Refuses all that a page could ask of the phone, and keeps what it prints out of Android's log.
+ *
+ * **A page has no dialog of the system's.** It would have the page's words in it, and one that comes
+ * again and again would hold the user in the app.
+ */
 internal class RefusesAll : WebChromeClient() {
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
@@ -123,4 +130,42 @@ internal class RefusesAll : WebChromeClient() {
     }
 
     override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
+
+    override fun onJsAlert(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean = cancels(answer)
+
+    override fun onJsConfirm(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean = cancels(answer)
+
+    override fun onJsPrompt(
+        view: WebView,
+        address: String?,
+        words: String?,
+        filledIn: String?,
+        answer: JsPromptResult,
+    ): Boolean = cancels(answer)
+
+    /** Asked whether a page may go that would rather stay. It may. */
+    override fun onJsBeforeUnload(
+        view: WebView,
+        address: String?,
+        words: String?,
+        answer: JsResult,
+    ): Boolean {
+        answer.confirm()
+        return true
+    }
+
+    private fun cancels(answer: JsResult): Boolean {
+        answer.cancel()
+        return true
+    }
 }

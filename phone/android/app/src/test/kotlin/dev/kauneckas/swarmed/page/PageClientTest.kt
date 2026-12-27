@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -26,8 +28,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowJsResult
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowToast
+import java.lang.reflect.Proxy
 
 /** What the WebView is told when it asks, wherever the page or something in it wants to go. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -163,6 +168,24 @@ class PageClientTest : StartsPages() {
         assertTrue(refuses.onConsoleMessage(printed))
     }
 
+    @Test
+    fun `a dialog of the page's is cancelled without a look, and none keeps a page that goes`() {
+        val refuses = RefusesAll()
+        val words = "Sure?"
+        val alert = Answer(JsResult::class.java)
+        assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))
+        assertEquals("cancelled", alert.said)
+        val confirm = Answer(JsResult::class.java)
+        assertTrue(refuses.onJsConfirm(view, PAGE_ADDRESS, words, confirm.given))
+        assertEquals("cancelled", confirm.said)
+        val prompt = Answer(JsPromptResult::class.java)
+        assertTrue(refuses.onJsPrompt(view, PAGE_ADDRESS, words, null, prompt.given))
+        assertEquals("cancelled", prompt.said)
+        val goes = Answer(JsResult::class.java)
+        assertTrue(refuses.onJsBeforeUnload(view, PAGE_ADDRESS, words, goes.given))
+        assertEquals("confirmed", goes.said)
+    }
+
     private fun assertSaysSo(
         address: String,
         links: LinksOut,
@@ -243,6 +266,28 @@ class PageClientTest : StartsPages() {
         override fun getFilenameHint(): String? = null
 
         override fun createIntent(): Intent = Intent()
+    }
+
+    /** What a dialog is answered with. Only WebView makes one, so Android hides how. */
+    private class Answer<T : JsResult>(
+        kind: Class<T>,
+    ) {
+        private var isConfirmed = false
+        private val hears = JsResult::class.java.declaredClasses.single()
+        private val receiver =
+            Proxy.newProxyInstance(hears.classLoader, arrayOf(hears)) { _, _, _ ->
+                isConfirmed = true
+                null
+            }
+        val given: T = kind.getDeclaredConstructor(hears).newInstance(receiver)
+
+        val said: String
+            get() =
+                when {
+                    Shadow.extract<ShadowJsResult>(given).wasCancelled() -> "cancelled"
+                    isConfirmed -> "confirmed"
+                    else -> "nothing"
+                }
     }
 
     private class Asks : PermissionRequest() {
