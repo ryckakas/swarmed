@@ -114,6 +114,7 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.compose.material3)
     implementation(libs.coroutines.core)
+    implementation(libs.webkit)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
