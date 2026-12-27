@@ -232,7 +232,9 @@ describe("the relays of the phone app", () => {
         expect(none).not.toMatch(/these/i);
         for (const said of [relaysSaid(phone), own, none]) {
             expect(said).toContain("under remote_relays in /data/settings.toml.");
-            expect(said).toMatch(/see that every phone is connected.* scan a new code\.$/);
+            expect(said).toMatch(
+                / Have the app open .* only phones that are connected are told\.$/,
+            );
         }
     });
 

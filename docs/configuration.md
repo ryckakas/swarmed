@@ -2309,9 +2309,9 @@ this order:
 more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone in the list: it
 only takes over the relays, and you are not asked again.
 
-**To change relays without scanning again,** open the app on every phone, and see in Settings →
-Remote access that each one is connected. Then change the list, and leave the app open until
-Settings lists the new relays and marks one of them as in use.
+**To spare yourself that,** open the app on every phone before you change the list, and leave it
+open until Settings → Remote access marks a relay of the new list as in use. Phones that are
+connected are told the new ones.
 
 #### A relay of your own
 

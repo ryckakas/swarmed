@@ -164,15 +164,15 @@ export const PHONE_LABELS = {
 } as const;
 
 /**
- * What to do before the relays are changed: only phones that are connected are told the new ones.
- * An old relay that is left in the list helps no other phone, as this Mac is at one at a time.
+ * What to do as the relays are changed, so that no phone has to scan a new code. An old relay that
+ * is left in the list helps no phone that is away, as this Mac is at one at a time.
  */
-const BEFORE_A_CHANGE =
-    "Before you change them, see that every phone is connected: any other may have to scan a new code.";
+const FOR_A_CHANGE =
+    "Have the app open on your phones as you change them: only phones that are connected are told.";
 
 /** Whose the relays listed are, and how they are changed, which is in that file alone. */
 export function relaysSaid(phone: PhoneStatus): string {
-    return `${whoseRelays(phone)} ${BEFORE_A_CHANGE}`;
+    return `${whoseRelays(phone)} ${FOR_A_CHANGE}`;
 }
 
 function whoseRelays(phone: PhoneStatus): string {
