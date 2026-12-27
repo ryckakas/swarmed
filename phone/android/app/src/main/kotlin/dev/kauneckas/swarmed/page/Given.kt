@@ -55,7 +55,10 @@ private fun ofRootPage(headers: Map<String, String>): Map<String, String> {
 /** The page speaks to nobody but the app, whatever the host's policy leaves open. */
 internal const val OWN_POLICY = "connect-src 'self'"
 
-/** The page's own address and the views': a page does not get what it has no use for. */
+/**
+ * What the page may connect to: its own address, and the one that #867 loads from. So it reaches no
+ * other, whatever way a script tries. WebView goes by it from `R.integer.lowest_webview` on.
+ */
 internal const val OWN_LIST = """(response-origin "$VIEWS_ADDRESS/*")"""
 
 private const val POLICY_HEADER = "Content-Security-Policy"

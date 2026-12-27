@@ -3,9 +3,8 @@
 // `wss`, since the app allows nothing else anyway. No listener there has a certificate, and none
 // needs one: that a call came is all it notes.
 //
-// Those that leave the page where it is are tried in a frame of its own address, `ways.html`. The app
-// gives the page a policy, which would stop many of them, and so hide a hole in what else it does.
-// The frame has none.
+// Those that leave the page where it is are tried in a frame of its own address, `ways.html`. It has no
+// policy, as the page has one, so that this shows what the app does beside that.
 "use strict";
 
 /** A document that asks for something as soon as it is shown. */
