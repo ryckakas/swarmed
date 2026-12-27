@@ -490,7 +490,10 @@ function sampleLink(
     pairing: MockPairing,
     paired: boolean,
     served: readonly string[],
-): Omit<RemoteLink, "onUiChanged" | "settled" | "standing" | "onStanding" | "retry"> {
+): Omit<
+    RemoteLink,
+    "onUiChanged" | "settled" | "standing" | "onStanding" | "retry" | "whenSought"
+> {
     let holds = paired;
     const listeners = new Set<(paired: boolean) => void>();
     return {

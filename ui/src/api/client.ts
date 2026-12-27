@@ -191,10 +191,28 @@ export class NotSent extends LinkError {
     }
 }
 
-/** What changes something was sent, and no answer came: it may be done, or not. */
+/**
+ * What changes something was sent, and no answer came: it may be done, or not. Where the Mac may
+ * still say which, `ask` asks it again, for as long as the call itself did: it answers and rejects
+ * as the call would have, or with another of these. It never makes the call again.
+ */
 export class AnswerLost extends LinkError {
-    constructor() {
+    constructor(readonly ask?: (() => Promise<unknown>) | undefined) {
         super("The Mac did not say whether it got this.");
+    }
+}
+
+/**
+ * What changes something was done, and what the Mac answered is no longer known. No `LinkError`: it
+ * says how the thing stands, however the link does, and whoever needs the answer has to say so.
+ */
+export class AnswerGone extends Error {
+    constructor() {
+        super("This was done, but the Mac no longer knows what came of it.");
+    }
+
+    override toString(): string {
+        return this.message;
     }
 }
 
@@ -253,6 +271,12 @@ export interface RemoteLink {
     onStanding(listener: () => void): Unsubscribe;
     /** Tries the link at once, however long it would wait for its next try; nothing while it is up. */
     retry(): void;
+    /**
+     * Calls `told` once the answer to `call` was lost and the Mac is being asked what came of it,
+     * which `call` then waits for: at once where it is already, and never for one that is not asked
+     * after. `call` is the very promise a method of `Api` returned, not one made of it.
+     */
+    whenSought(call: Promise<unknown>, told: () => void): void;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

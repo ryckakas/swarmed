@@ -38,6 +38,10 @@ export interface LinkLimits {
     recent: number;
     /** A try at least this old is taken for one that hangs, not for the one just asked for. */
     hangs: number;
+    /** Finding out what came of a press, from when its answer was lost. */
+    foundOut: number;
+    /** From one question about a press that was not answered to the next. */
+    askAgain: number;
 }
 
 export const LIMITS: LinkLimits = {
@@ -47,6 +51,8 @@ export const LIMITS: LinkLimits = {
     ping: 20_000,
     recent: 20_000,
     hangs: 2000,
+    foundOut: 60_000,
+    askAgain: 1000,
 };
 
 /**

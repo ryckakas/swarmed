@@ -125,11 +125,19 @@ all there is, at any width.
 - **Nothing is sent late, and what was not answered is neither done nor undone.** While the link is
   lost a call that changes something rejects with `NotSent`; one whose answer was lost with it
   rejects with `AnswerLost` (`api/client.ts`). A command counts as a change unless `HARMLESS`
-  (`api/linkStanding.ts`) names it. Both are reported for what someone pressed, and what is sent
-  without a press goes through `reportUnasked` (`store.ts`). So a request is answered through
-  `useAnswer` (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a
-  call of their own: they say that it is not known, and find out (`lostMessages.ts`). What tries
-  again by itself waits for the link (`tries.ts`), not for a timer alone.
+  (`api/linkStanding.ts`) names it. One that someone pressed has a name of its own, and before it
+  settles the Mac is asked for up to a minute what came of it (`api/presses.ts`): it may be done
+  after all, or be known not to be. A new command is a press unless `UNNAMED` there says why not.
+- **A press is never sent again, and what follows it never goes out late.** A call that was found
+  done answers up to a minute after it was pressed. So whatever makes a second change after a first
+  has `RemoteLink.whenSought` say that the first is being looked for, with the very promise `api`
+  returned, and does not go on then. `AnswerGone` says that it was done and only its answer is
+  gone: nothing is offered again after it.
+- **Whoever pressed is told of `NotSent` and `AnswerLost`**, while what is sent without a press goes
+  through `reportUnasked` (`store.ts`). So a request is answered through `useAnswer`
+  (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
+  own: they say that it is not known, and find out (`lostMessages.ts`). What tries again by itself
+  waits for the link (`tries.ts`), not for a timer alone.
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
   and the open conversation do, and nothing else touches the page's history. Tabs are no such layer,

@@ -59,7 +59,7 @@ export class MockLink {
     private readonly lagged = new Set<() => void>();
 
     /** The part of `RemoteLink` that says how the link stands. */
-    readonly standing: Pick<RemoteLink, "standing" | "onStanding" | "retry"> = {
+    readonly standing: Pick<RemoteLink, "standing" | "onStanding" | "retry" | "whenSought"> = {
         standing: () => this.now,
         onStanding: (listener) => {
             this.listeners.add(listener);
@@ -70,6 +70,8 @@ export class MockLink {
                 this.attempt();
             }
         },
+        // The sample's Mac is asked after no press.
+        whenSought: () => undefined,
     };
 
     /** Loses it for good a little after the page was opened, where the address says so. */
