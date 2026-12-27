@@ -242,7 +242,7 @@ export function HtmlView(props: ViewProps) {
         return (
             <ViewOnTheMac
                 {...props}
-                said="This view comes with the next version of the app. For now it shows in Swarmed on the Mac."
+                said="This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac."
             />
         );
     }

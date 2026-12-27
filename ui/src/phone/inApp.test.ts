@@ -10,6 +10,7 @@ import { McpAppView } from "../components/McpAppView";
 import { useElsewhere } from "../components/OnTheMac";
 import { RemoteGate } from "../components/PairScreen";
 import { Touch } from "../components/touch";
+import { UpdatedNotice } from "../components/UpdatedNotice";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { Conversation } from "./Conversation";
@@ -37,6 +38,8 @@ const { remote } = api;
 const DOWN: LinkStanding = { up: false, kind: "offline", since: 1000, trying: false };
 /** The sample's session that waits with a request. */
 const SESSION = 1;
+/** A newer version is there, and something typed and not sent keeps it waiting. */
+const UPDATED = { uiNewer: true, compactKeeps: { [SESSION]: "the plan" } };
 
 const screens = () => renderToStaticMarkup(createElement(PhoneScreens, { always: true }));
 const touched = (children: ReactNode) =>
@@ -178,10 +181,36 @@ describe("the page inside the phone app", () => {
     });
 });
 
+describe("a newer version that waits for what is unsent", () => {
+    // React keeps apart, by an empty comment, what it put a word into.
+    const said = () =>
+        renderToStaticMarkup(createElement(UpdatedNotice)).replaceAll("<!-- -->", "");
+
+    beforeEach(() => {
+        Object.assign(initial, UPDATED);
+    });
+
+    it("loads by itself in the app, where nobody knows of a page", () => {
+        expect(said()).toContain(
+            "<p>Swarmed was updated. The new version loads by itself once what you typed is sent or cleared. Reloading now loses it.</p>",
+        );
+        expect(said()).toContain(">Reload</button>");
+    });
+
+    it("is a page that loads again in a browser", () => {
+        const { app: _, ...browser } = remote as RemoteLink;
+        api.remote = browser;
+        expect(said()).toContain(
+            "<p>Swarmed was updated. This page loads again by itself once what you typed is sent or cleared. Reloading now loses it.</p>",
+        );
+        expect(said()).toContain(">Reload</button>");
+    });
+});
+
 describe("what this app does not bring", () => {
     const VIEW: AgentEvent = { type: "view", id: "v", title: "Chart", html: "<p>Hi</p>", data: 1 };
     const VIEW_SAID =
-        "This view comes with the next version of the app. For now it shows in Swarmed on the Mac.";
+        "This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
     const APP_SAID =
         "This app comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
 
@@ -242,9 +271,9 @@ describe("what this app does not bring", () => {
         expect(where()).toBe("the full window");
     });
 
-    it("is not named on any screen, nor is a browser, a pairing or a menu", () => {
-        const names = /\bbrowser|\bpair(ed|ing)?\b|full window|aria-label="Menu"/i;
-        initial.load = "ready";
+    it("is not named on any screen, nor is a browser, a page, a pairing or a menu", () => {
+        const names = /\bbrowser|\bpair(ed|ing)?\b|this page|full window|aria-label="Menu"/i;
+        Object.assign(initial, { ...UPDATED, load: "ready" });
         // Its tasks have browsers of their own, whose marks are not about this page.
         initial.projects = sampleProjects().map((project) => ({
             ...project,
@@ -263,6 +292,7 @@ describe("what this app does not bring", () => {
         for (const html of [...all, screens()]) {
             expect(html).not.toMatch(names);
         }
+        expect(all[0]).toContain("Swarmed was updated.");
         expect(all.at(-1)).toContain(VIEW_SAID);
     });
 });
