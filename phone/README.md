@@ -33,11 +33,32 @@ commands to build a test build and to install it over `adb`, are in
 
 When a new build is needed or worth installing is in the [app's changelog](CHANGELOG.md).
 
+## The relays it needs
+
+A phone finds Swarmed only at a relay, a server on the internet that passes on what it cannot read.
+**This project runs none, for anyone.** Unless you name others, the app and Swarmed use four public
+ones run by n0, who make [iroh](https://www.iroh.computer), which both are built on. They cost
+nothing and need no account.
+[n0's terms](https://docs.iroh.computer/iroh-services/relays/public) for them, in short:
+
+- They are for development and hobby use alone.
+- Nobody promises that they are up, and how much passes through them is limited.
+- Only the newest iroh is supported. n0 may end support for an older one at any time, and the app
+  and Swarmed then reach nothing there until they are updated.
+- They cannot read what passes, but see the IP addresses of both sides, when they are connected and
+  how much they send. n0 advise against them for sensitive or confidential data.
+- n0 watch them for abuse, and may block addresses or users.
+
+To use others, or one of your own, name them in Swarmed's settings, as `remote_relays`:
+[The relays](../docs/configuration.md#the-relays) says how. The app needs no setting for it: it
+learns them from the pairing code, and from Swarmed while it is connected.
+
 ## Before this project gives it to anyone
 
 None of this is done yet, and all of it is due first:
 
-- **Who runs the relay**, the server that passes encrypted data between the phone and Swarmed.
+- **Which relays it uses unless told otherwise**, since n0's public ones are for development and
+  hobby use alone.
 - **How the app is handed out**, and how people verify that it is the real one.
 - **The licence notices** of its libraries, the push library's among them (LGPL) once it has one.
 

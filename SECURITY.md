@@ -369,16 +369,17 @@ paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`), the phone app
-(`remote_phone`) or keeping the Mac awake for it (`remote_keep_awake`), or pair a device, not even as
-a proposal, and `swarmed device pair`, `revoke` and `swarmed serve` refuse to run in an agent's
-shell. The yes that lets a phone app in is pressed in
-Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A device an
-agent paired would answer that agent's own permission requests. These are rails, not walls: Swarmed
-does not sandbox agents, and a program running as you, an agent included, can do with Swarmed's
-files what you can. It can find a browser's waiting code from its hash in `swarmed.db` and pair with
-it, or turn `remote_access`, `remote_shell` and `remote_phone` on in `settings.toml`, add a device
-of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust Swarmed places in
-agents everywhere else: what runs as you can already act as you on this Mac, without remote access.
+(`remote_phone`) or keeping the Mac awake for it (`remote_keep_awake`), choose the relays phones
+find it at (`remote_relays`), or pair a device, not even as a proposal, and `swarmed device pair`,
+`revoke` and `swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is
+pressed in Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A
+device an agent paired would answer that agent's own permission requests. These are rails, not
+walls: Swarmed does not sandbox agents, and a program running as you, an agent included, can do with
+Swarmed's files what you can. It can find a browser's waiting code from its hash in `swarmed.db` and
+pair with it, or turn `remote_access`, `remote_shell` and `remote_phone` on in `settings.toml`, add
+a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust Swarmed
+places in agents everywhere else: what runs as you can already act as you on this Mac, without
+remote access.
 
 ## The phone app (not released)
 
@@ -413,10 +414,20 @@ server that passes on what it cannot read, where it does not.
 
 | What | To whom | For |
 | --- | --- | --- |
-| HTTPS and a WebSocket, TCP port 443 | four public relays run by n0, who make iroh | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
+| HTTPS and a WebSocket, TCP port 443, or the one an address of yours names | the relays in the list: four public ones run by n0, who make iroh, unless you name others | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
 | Name lookups | the name servers your system uses | the relays' addresses |
 | UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
+
+**Which relays.** Those that Settings → Remote access lists: n0's four, or the ones you name in
+`settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses alone.
+Where you name some and none can be used, it does not go to n0's in their place. After you change
+the list, it finds out first whether one of the new relays answers. For that it opens a second,
+short connection to them, with a key made for that alone. Until one answers it stays at the old
+relay and tells your phones nothing. Then it tells the new list to the phones that are connected,
+and leaves the old relays ten seconds later.
+[Projects and configuration](docs/configuration.md#the-relays) says how to name them, and how to run
+one of your own.
 
 **What it listens on.** A UDP port for IPv4 and one for IPv6, which the system picks at random, on
 every network interface, the local network's among them: a direct connection needs them. Whoever
@@ -490,8 +501,9 @@ holds the key.
 window is told afterwards, of how its pairing goes, never has the code in it, and no other window is
 told anything. Only the window that shows the code can answer. **Pair** is there only while a
 phone's number is shown, and takes no press in its first moment. The code a window shows is void as
-soon as you close the dialog, close the window, which puts Swarmed away, start another pairing or
-quit Swarmed. No paired device can start a pairing, answer one or end one.
+soon as you close the dialog, close the window, which puts Swarmed away, start another pairing,
+change the list of relays or quit Swarmed. No paired device can start a pairing, answer one or end
+one.
 
 **The code can be copied,** by the button beside its text or from the terminal, for a phone that
 cannot scan it. Only you do that, never Swarmed. What you copied lies on the clipboard, which other

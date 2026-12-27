@@ -2102,7 +2102,7 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | Row | What it is for |
 | --- | --- |
 | Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
-| How phones reach this Mac | the relay they reach it by, or since when none can and why |
+| How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
@@ -2126,7 +2126,7 @@ Agents cannot turn it on: `configure` refuses it, and does not propose it either
 begins at one, and goes on directly where the network allows it. While no relay answers, no phone
 gets in, not even at home on the same network. A phone that is already connected directly stays
 connected when the relay goes away, but cannot connect anew until one answers. Swarmed tries again
-by itself.
+by itself. Which relays these are is [yours to choose](#the-relays).
 
 **macOS may ask** whether Swarmed may reach devices on your local network, the first time it
 connects directly to a phone there. The same question comes when something you run in Swarmed
@@ -2156,8 +2156,8 @@ phone app is [turned on](#turning-it-on).
 While no phone can reach this Mac, the dialog says why, and goes on by itself once one can. A
 pairing that ended without a phone says why too, and **New code** starts another.
 
-Closing the dialog ends the pairing, and so do closing the window, quitting Swarmed and starting
-another pairing: the code pairs nobody any more.
+Closing the dialog ends the pairing, and so do closing the window, quitting Swarmed, starting
+another pairing and [naming other relays](#what-a-change-does): the code pairs nobody any more.
 
 **With the command:**
 
@@ -2199,6 +2199,7 @@ other end pairs nobody and says why, with exit code 1:
 | No phone used the code in time, or nobody said yes in time | run it again. A yes that comes after that does not count, and the command says so |
 | This Mac slept, or the command was paused, for about half a minute or longer | run it again: the code pairs nobody any more |
 | Another pairing was started, in Settings or in another terminal | go on there: only the newest code counts |
+| The list of relays was [changed](#what-a-change-does) | run it again: the code names the old ones |
 | Ctrl-C, or closing the terminal | nothing: the code pairs nobody any more |
 
 **A phone that is paired already** only takes over the relays the code names. Nothing is asked then,
@@ -2252,6 +2253,112 @@ stay as they are, and `pmset -g assertions` in a terminal lists it while it runs
 
 The setting is `remote_keep_awake`. Swarmed does not write it into `settings.toml` while it is off.
 Agents cannot turn it on: `configure` refuses it, and does not propose it either.
+
+### The relays
+
+A phone finds this Mac only at a relay it knows. Unless you name others, these are four public ones
+run by n0, who make iroh, which the way in is built on. n0
+[offer them](https://docs.iroh.computer/iroh-services/relays/public) for development and hobby use
+alone. They promise no uptime, limit how much passes, and advise against them for sensitive or
+confidential data. What a relay sees, and what it cannot, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+**To use others,** name them in `settings.toml`, in the [data directory](#where-things-are), above
+the first line that begins with a square bracket:
+
+```toml
+remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
+```
+
+- **Your list takes the place of the default one.** To keep one of n0's relays beside your own, name
+  it too: Settings → Remote access lists them.
+- **An address** begins with `https://` and is at most 200 bytes long. It has no user name and no
+  password in it, since every phone is told it.
+- **Eight count at most,** the first eight that can be used.
+- **One that cannot be used costs only itself.** It is left out and named with the reason, as in
+  [What Swarmed cannot understand](#what-swarmed-cannot-understand), and stays in the file as you
+  wrote it.
+- **If none can be used, the default ones do not stand in.** This Mac stays at the relay it is at,
+  or at none, and no pairing can be started until you correct the list or take it out.
+
+It is changed in the file alone. Swarmed does not write it there while you name none. Agents cannot
+change it: `configure` refuses it, and does not propose it either.
+
+#### What a change does
+
+Swarmed notices it within a few seconds, with no restart. While the way in is open, this follows, in
+this order:
+
+1. **A pairing that is open ends,** since its code names the old relays. Start again for a new code,
+   which appears once a new relay has answered.
+2. **This Mac finds out whether one of the new relays answers,** over a second, short connection
+   where it is not at one of them already. Until one does, it stays at the old relay, your phones
+   are told nothing, and Settings says so. So a typing mistake cuts nobody off.
+3. **The phones that are connected are told the new relays,** and look for this Mac there from then
+   on. They stay connected, and what they had asked for goes on.
+4. **This Mac leaves the old relays** ten seconds later.
+
+**A phone that was away meanwhile** knows only the old relays, and may not find this Mac any more.
+It is still paired: [show it a new code](#pairing-a-phone-app). It then only takes over the relays,
+and you are not asked again.
+
+#### A relay of your own
+
+This project runs no relay for anyone. The program is `iroh-relay`, which n0 publish with iroh. You
+need a computer that phones can reach from the internet, and a name for it in the DNS.
+
+1. **Get the program** from [iroh's releases](https://github.com/n0-computer/iroh/releases), in the
+   version Swarmed is built with, which [Cargo.toml](../Cargo.toml) names at `iroh`.
+2. **Write its configuration,** such as `/etc/iroh-relay/config.toml`:
+
+   ```toml
+   enable_quic_addr_discovery = true
+   enable_metrics = false
+
+   [tls]
+   hostname = "relay.example.com"
+   cert_mode = "LetsEncrypt"
+   contact = "you@example.com"
+   cert_dir = "/var/lib/iroh-relay/certs"
+   ```
+
+   The first line lets this Mac and your phones learn their own public addresses there, which they
+   need to connect directly from different networks. It is off by default. The second keeps the
+   relay's figures from being served to everyone on port 9090. The rest has it get its certificate
+   from Let's Encrypt by itself, and renew it.
+3. **Open TCP port 443 and UDP port 7842** to the internet. It listens on port 80 too, which Swarmed
+   does not use.
+4. **Start it.** It runs until you end it, so have the system start it with the computer. On Linux,
+   ports below 1024 need root, or the right to use them.
+
+   ```sh
+   iroh-relay --config-path /etc/iroh-relay/config.toml
+   ```
+
+5. **See whether it answers** from another network, then name it in `remote_relays`:
+
+   ```sh
+   curl --fail https://relay.example.com/healthz
+   ```
+
+What to know about it:
+
+- **Its certificate has to be from an authority that browsers trust.** Neither this Mac nor a phone
+  takes one that you signed yourself. For one you have already, set `cert_mode = "Reloading"`, with
+  `manual_cert_path` and `manual_key_path`: it reads both files again once a day.
+- **Whoever knows its address can send their own traffic through it.** `bytes_per_second` under
+  `[limits.client.rx]` limits how much each may send. Leave out `access`, by which a relay lets in
+  only certain keys or whoever has a token. Swarmed has no token to show, and each pairing and each
+  phone comes with a new key.
+- **One inside your home network** is found by a phone only while that is at home too, and needs a
+  name and a certificate all the same. Once the phone app is built for Android 17, it will also need
+  a [permission of its own](https://developer.android.com/privacy-and-security/local-network-permission)
+  on the phone for that, `ACCESS_LOCAL_NETWORK`. Today it does not.
+
+n0's own words on it are in the
+[guide to self-hosting](https://docs.iroh.computer/iroh-services/relays/self-hosted), which its
+readers maintain, and in the
+[README of `iroh-relay`](https://github.com/n0-computer/iroh/tree/main/iroh-relay).
 
 ### The host key
 
