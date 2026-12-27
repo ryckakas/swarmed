@@ -2345,7 +2345,12 @@ this order:
    runs and both remote access and the phone app stay on.
 3. **The phones that are connected are told the new relays,** and look for this Mac there from then
    on. They stay connected, and what they had asked for goes on.
-4. **This Mac leaves the old relays** ten seconds later.
+4. **This Mac gives up the old relays** ten seconds later. A connection to one that is still open
+   ends once nothing was sent over it for about a minute, so a phone that uses one keeps it. An old
+   relay that takes connections but never answers may be tried again now and then, until the way in
+   closes. To be sure that this Mac has nothing to do with an old relay any more, turn the phone app
+   off and on again, or quit Swarmed, but only once Settings marks a relay of the new list as in
+   use.
 
 **A phone that is not connected then** knows only the old relays, and may not find this Mac any
 more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone in the list: it

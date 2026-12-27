@@ -316,10 +316,14 @@ impl Relay {
 pub(super) async fn relay() -> Relay {
     let (map, url, server) = run_relay_server().await.expect("a relay on loopback");
     let (running, stop) = oneshot::channel::<()>();
-    // Dropping iroh's server alone would leave those that are connected to it connected.
+    let service = server.relay_service().expect("it serves").clone();
+    // Dropping iroh's server alone would leave those that are connected to it connected. Its
+    // `shutdown` leaves them too now and then (iroh-relay 1.7.0): once the part for address discovery
+    // has ended, it cuts off the task that ends them, begun or not. So they are ended here as well.
     let stopped = tokio::spawn(async move {
         stop.await.ok();
         server.shutdown().await.ok();
+        service.shutdown().await;
     });
     Relay {
         map,
