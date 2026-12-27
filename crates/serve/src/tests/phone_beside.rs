@@ -283,8 +283,11 @@ async fn a_phone_whose_swarmed_quits_hears_it_and_gets_in_at_the_next_one_by_its
     host.pair(&key);
     let app = phone(&key);
     let kept = app.keep(&host.host(&[&relay.url]));
-    let is_up = |now: &Standing| matches!(now, Standing::Up { .. });
-    until("a link", || is_up(&kept.standing()).then_some(())).await;
+    let is_up = |up: bool| {
+        let now = kept.standing();
+        (matches!(now, Standing::Up { .. }) == up).then_some(())
+    };
+    until("a link", || is_up(true)).await;
 
     let ending = ending_of(&in_it.connection);
     let first = kept.events().await.expect("listens");
@@ -292,16 +295,16 @@ async fn a_phone_whose_swarmed_quits_hears_it_and_gets_in_at_the_next_one_by_its
     assert_eq!(closed_with(ending).await, CloseCode::Going);
     until("its loop to end", || up.has_ended().then_some(())).await;
     super::phone_cut_off::all_heard(first).await;
+    // Its events end a moment before the link is seen to go. Nobody takes the phone until the next one
+    // keeps house.
+    until("the link to go", || is_up(false)).await;
     // The house is let go of as its process ends.
     let World { core, .. } = host;
     assert_eq!(Arc::strong_count(&core), 1);
     drop(core);
     next.arrive().expect("arrives");
     assert!(next.house_here());
-    until("a link to the next one", || {
-        is_up(&kept.standing()).then_some(())
-    })
-    .await;
+    until("a link to the next one", || is_up(true)).await;
     let answer = kept.ask(&Request::call("overview", "{}")).await;
     assert_eq!(answer.expect("an answer").status, 200);
 }
