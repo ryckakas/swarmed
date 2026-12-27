@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
- * That a page reaches nothing but the app, whatever it tries.
+ * That none of the ways that the page of these tests tries leads out of the app.
  *
  * Each way out is tried twice: in a bare WebView, where it has to reach its listener, and in the app.
  * So a try that this phone's WebView would not even make does not count as one that is shut.
