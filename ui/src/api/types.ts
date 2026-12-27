@@ -2111,7 +2111,8 @@ export interface Settings {
     remote_keep_awake?: boolean;
     /**
      * The relays the phone app finds this Mac at in place of the default ones, as the user wrote
-     * them in the file, the only place they are changed. Left out while there are none.
+     * them in the file, the only place they are changed. Left out while there are none, and always
+     * for a paired device.
      */
     remote_relays?: string[];
 }

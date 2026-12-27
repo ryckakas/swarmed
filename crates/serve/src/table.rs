@@ -716,7 +716,7 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "roles", run: Run::Ordered(|_, a| answer(a, |_: Nothing| Ok(ROLES.to_vec()))) },
     Command { name: "accounts", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.accounts())) },
     Command { name: "account_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.account_default(&a.project))) },
-    Command { name: "settings", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.settings())) },
+    Command { name: "settings", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.settings().map(kept::without_relays))) },
     Command { name: "config_problems", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.config_problems())) },
     Command { name: "custom_layout", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.custom_layout())) },
     Command { name: "stylesheet", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.stylesheet())) },

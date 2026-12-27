@@ -1,15 +1,16 @@
 //! What stays on the Mac never reaches the wire: Claude Code's screens while `remote_shell` is
 //! off, as the server starts, in what `session_events` answers and in the event stream (whole
 //! with it on: `shell.rs`), whether the whole history is asked for or only what waits, and an
-//! environment's variable values, always.
+//! environment's variable values and the relays the user names, always.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use swarmed_core::Environment;
+use swarmed_core::{Core, Environment};
 
 use super::client::{Asked, Next};
+use super::phone_world::name_relays;
 use super::served;
 
 /// The server's commands.
@@ -162,4 +163,29 @@ fn an_environment_reaches_a_browser_with_its_variables_named_and_their_values_em
         !said.contains("kept on the Mac") && !said.contains("eu-north"),
         "{said}"
     );
+}
+
+/// The user's own relays as they may be in the file: one that is used, and one that is left out for
+/// the password in it.
+pub(super) const RELAYS: [&str; 2] = ["https://relay.example", "https://me:hunter2@relay.example"];
+
+/// `answered`, the settings a paired device was given, are `core`'s but for [`RELAYS`].
+pub(super) fn assert_without_relays(answered: &Value, core: &Core) {
+    let mut kept = serde_json::to_value(core.settings().expect("settings")).expect("JSON");
+    let relays = kept.as_object_mut().expect("an object");
+    assert_eq!(relays.remove("remote_relays"), Some(json!(RELAYS)));
+    assert_eq!(*answered, kept);
+}
+
+#[test]
+fn the_settings_reach_a_browser_without_the_relays_the_user_names() {
+    let served = served();
+    let token = served.paired();
+    name_relays(&served.core, &RELAYS);
+    let settings = served.ok(&token, "settings", json!({}));
+    assert_without_relays(&settings, &served.core);
+    // Which one is left out is said, and nothing of what is in it.
+    let problems = served.ok(&token, "config_problems", json!({})).to_string();
+    assert!(problems.contains("address 2 is left out"), "{problems}");
+    assert!(!problems.contains("hunter2"), "{problems}");
 }

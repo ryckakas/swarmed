@@ -11,11 +11,14 @@
 //! - **An environment's variable values** (`Environment::env`): no agent is ever told them,
 //!   only their names, and a browser choosing an environment for a task needs no more than
 //!   that either. Each value is sent empty, whatever the settings.
+//! - **The user's own relays** (`Settings::remote_relays`), which are there as the user wrote them:
+//!   one with a password in it is left out of every use, and is still in the list. Nothing here
+//!   shows them, and settings read here are never written back.
 
 use std::collections::BTreeMap;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Environment, SessionHistory};
+use swarmed_core::{Environment, SessionHistory, Settings};
 
 /// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
 /// `shell` (`remote_shell`), else with every screen in it blanked.
@@ -60,6 +63,14 @@ pub(crate) fn without_values(
         .flat_map(|environment| environment.env.values_mut());
     values.for_each(String::clear);
     environments
+}
+
+/// `settings` without the relays the user names, as if they named none.
+pub(crate) fn without_relays(settings: Settings) -> Settings {
+    Settings {
+        remote_relays: Vec::new(),
+        ..settings
+    }
 }
 
 #[cfg(test)]

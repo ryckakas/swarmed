@@ -2174,6 +2174,30 @@ mod tests {
         }
     }
 
+    /// The problems reach paired devices, and agents by what the command prints.
+    #[test]
+    fn a_password_is_not_said_either_where_the_list_cannot_be_read_as_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        for written in [
+            r#"remote_relays = "https://me:hunter2@relay.example""#,
+            r#"remote_relays = { at = "https://me:hunter2@relay.example" }"#,
+            r#"remote_relays = [["https://me:hunter2@relay.example"]]"#,
+            r#"remote_relays = [{ at = "https://me:hunter2@relay.example" }]"#,
+            r#"remote_relay = ["https://me:hunter2@relay.example"]"#,
+            r#"remote_relays = ["https://me:hunter2@relay.example""#,
+            r#"remote_relays = ["https://me:hunter2@relay.example]"#,
+            "remote_relays = https://me:hunter2@relay.example",
+            "remote_relays = [https://me:hunter2@relay.example]",
+            r#"remote_relays "https://me:hunter2@relay.example""#,
+        ] {
+            std::fs::write(&path, format!("{written}\n")).expect("writes");
+            let (_, problems) = Settings::read(&path).expect("reads");
+            assert!(!problems.is_empty(), "{written}");
+            assert!(!problems.concat().contains("hunter2"), "{problems:?}");
+        }
+    }
+
     #[test]
     fn relays_that_are_no_list_are_a_list_of_which_nothing_can_be_used() {
         let dir = tempfile::tempdir().expect("temp dir");
