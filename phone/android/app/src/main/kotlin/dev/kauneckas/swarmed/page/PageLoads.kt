@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * - **What the page before had stays until the new one speaks,** since it is on the screen and may
  *   still say something, such as a press. Its files stay longer than that, so that none goes which
  *   the new one needs.
+ * - **Once a load has begun, every file is of that one,** also for the page before while it is still
+ *   there: no request says which document asks, and a page that stops its own load harms only itself.
  */
 class PageLoads(
     /** Gives what a page is loaded from, or null if there is nothing. */
@@ -52,7 +54,7 @@ class PageLoads(
         return root
     }
 
-    /** One of the page's other files. It may block as [root] may. */
+    /** One of the other files, of the load that began last. It may block as [root] may. */
     fun file(path: String): PageFile? = files.value?.file(path)
 
     /**

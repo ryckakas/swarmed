@@ -144,8 +144,9 @@ rules:
 - **What was typed is lost with its WebView.** So there is a new one only when the last can show
   nothing more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
   settings that the manifest names for it (`MainActivity.kt`).
-- **A page never gets files of two versions,** and half a version never passes for a whole one: what
-  says that it is whole is written last and deleted first (`HostUi.kt`, `VersionFolder.kt`).
+- **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half
+  a version never passes for a whole one: what says that it is whole is written last and deleted
+  first (`HostUi.kt`, `VersionFolder.kt`).
 - **No name of a file that a host gives becomes a path on the phone** (`VersionFolder.kt`), and no
   path says which host it is for (`PageFiles.nameOf`), since paths stand in the texts of exceptions
   and in Android's own logs.

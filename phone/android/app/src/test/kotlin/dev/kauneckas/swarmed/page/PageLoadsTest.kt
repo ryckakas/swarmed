@@ -74,6 +74,21 @@ class PageLoadsTest : StartsPages() {
             assertEquals(listOf("second"), web.log.map { (way, _) -> way })
         }
 
+    /** Nothing in a request says which document asks. */
+    @Test
+    fun `a page that stops its own load gets the files of that load from then on`() =
+        loading { web, host ->
+            web.root()
+            web.says(HELLO, "first")
+            val first = web.loads.speaking.value
+            host.comes(two)
+            runCurrent()
+            web.root()
+            web.says(layers(1), "first")
+            assertSame("it is still there", first, web.loads.speaking.value)
+            assertEquals("assets/main.js of two", web.loads.file("/assets/main.js")?.text())
+        }
+
     @Test
     fun `the files of the page before stay until the new one speaks`() =
         loading { web, host ->

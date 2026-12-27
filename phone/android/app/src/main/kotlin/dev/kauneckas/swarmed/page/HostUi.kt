@@ -25,7 +25,8 @@ import kotlin.time.Duration.Companion.seconds
  * The UI of one host, as the phone keeps it: fetched while there is a link, and there at once the
  * next time, also without one.
  *
- * - **No page ever gets files of two versions.** [open] binds it to one for its life.
+ * - **No page gets files of two versions** before it loads itself again: see [PageLoads]. [open]
+ *   binds it to one for its life.
  * - **A new page gets the newest whole version,** which is the one that the host was last known to
  *   have. Only while there is no whole one at all does it get the version that is being fetched, each
  *   file as it arrives.

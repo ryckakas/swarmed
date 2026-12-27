@@ -334,7 +334,7 @@ a newer one there brings newer screens without a new app.
   fetched by its `files.txt`, and each file has to hash to what that says. No hash holds the root
   page, which Tauri rewrites, nor the list itself: so both count only if the host says the same
   fingerprint before and after them (`Fetching.kt`).
-- **A page gets the files of one version,** for as long as it is there. A new page gets the newest
+- **A page gets the files of one version,** until it loads itself again. A new page gets the newest
   version of which all files are on the phone. Only where there is none yet does it get the one that
   is on its way, each file as it arrives (`HostUi`).
 - **A page hears of a newer UI from the app,** once all of that is on the phone, and not from the
