@@ -33,6 +33,15 @@ class HostColoursTest {
     @Config(qualifiers = "night")
     fun `stand out from every background in dark`() = assertStandOut()
 
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `do not look black in light`() {
+        for (colour in HostColour.entries) {
+            val (lightness) = oklab(light(colour.resource))
+            assertTrue("$colour: $lightness", lightness >= 0.42)
+        }
+    }
+
     private fun assertApart() {
         val colours = HostColour.entries
         for ((sight, seen) in sights) {
