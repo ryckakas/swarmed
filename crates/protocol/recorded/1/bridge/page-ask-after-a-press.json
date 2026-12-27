@@ -1,0 +1,11 @@
+{
+  "type": "ask",
+  "id": 4,
+  "method": "POST",
+  "path": "/api/press",
+  "headers": {
+    "swarmed-press": "77887788778877887788778877887788",
+    "swarmed-run": "9900990099009900"
+  },
+  "pieces": 0
+}
