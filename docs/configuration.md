@@ -1968,15 +1968,23 @@ Mac answers, and **Try again** beside the line tries at once.
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.
 - **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
-  The request then says "The Mac did not say whether it got this." and takes no second press until
-  the session was read again: then it is gone, or can be pressed once more. A message comes back
-  into the box with the same note. If the Mac turns out to have it, it leaves the box again. A Mac
-  that fell asleep may still do, as it wakes, what you pressed just before it stopped answering.
-- **So can the answer to a start.** New then says "The Mac did not say whether it started this.",
-  and looks once the Mac answers: "The Mac started it.", with **Open**, or "It is not in Tasks so
-  far, and may still come.", with **Start it again**. For a task it offers that only half a minute
-  after the start went out, as the Mac fetches the repository before it lists the task. If the link
-  goes while the Mac still thinks of a name for the task, nothing is started, and your words stay.
+  The phone then asks the Mac what came of it, for up to a minute, and sends nothing a second time.
+  The button of a request says "Finding out…" meanwhile, and takes no second press. Then the
+  request is answered, or it says "Not sent: the Mac did not get this." and can be pressed once
+  more.
+- **A message comes back into the box at once**, with "Finding out whether the Mac got this…" over
+  it. If the Mac has it, it leaves the box again. If not, that is said, and you can send it.
+- **For a start, New says "Finding out whether the Mac started this…"** and asks until it knows, or
+  until you empty the box. Then it says "The Mac started it.", with **Open**, or "The Mac did not
+  get this, so nothing was started.", with **Start it again**. The words for another session in a
+  task then wait in that session's message box, for you to send. If the link goes while the Mac
+  still thinks of a name for the task, nothing is started, and your words stay.
+- **Sometimes the Mac cannot say it either**, as when Swarmed was started again there. A request or
+  a message then says "The Mac did not say whether it got this.", as it does after that minute,
+  until the session was read again. New looks in Tasks for what it started: if it is not there, it
+  says "It is not in Tasks so far, and may still come.", with **Start it again**. For a task it
+  offers that only half a minute after the start went out, as the Mac fetches the repository before
+  it lists the task.
 - **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
   stays; a closed session among it can be reopened once the Mac is back.
 
