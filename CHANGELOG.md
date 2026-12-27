@@ -145,6 +145,10 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **Back works after you followed a link inside an agent's view.** On the phone screens, when you had
+  pressed a link that leads to another place in the same view and then closed the view, or the
+  conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari
+  before 26.2 and Firefox before 147 it can still take one press more.
 - **A view in a conversation stays as you left it when the connection comes back.** On the phone
   screens, an agent's view or an app loaded again once the link to the Mac was back, and what you had
   typed in it was gone. It no longer does, and the place you read at stays too.
