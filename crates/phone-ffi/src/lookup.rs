@@ -6,11 +6,24 @@
 //! - **What Kotlin gives is checked.** An address that is none makes the lookup fail, and no more.
 //! - **Kotlin's object lives as long as its phone,** since UniFFI keeps it from being collected
 //!   while Rust holds it. It holds no phone itself, so the two do not keep each other.
+//! - **The first answer of all crosses alone** ([`Engine::first_answer`](crate::Engine::first_answer)),
+//!   before there is a phone. An answer, whether it found something or not, is a struct that Kotlin
+//!   passes by value through JNA. JNA keeps one description of each kind of struct, and up to 5.19.1
+//!   it leaves the size in it to be filled in by the first call that needs it, in place and without
+//!   a lock ([its issue 1752](https://github.com/java-native-access/jna/issues/1752)). Where two
+//!   first answers meet, one can be copied with a wrong size: Rust then reads and frees what is none
+//!   of its own, and the app is gone. The wrong size can also stay for as long as the process lives.
 
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use swarmed_phone::{LookUp, Names, NotFound};
+use tokio::time::timeout;
+
+/// How long [`Engine::first_answer`](crate::Engine::first_answer) waits, which the app's start does
+/// with it. Kotlin answers at once, so this counts only should it never answer.
+pub(crate) const FIRST_ANSWER: Duration = Duration::from_secs(5);
 
 /// What looks up names for a [`Phone`](crate::Phone), implemented in Kotlin.
 #[uniffi::export(foreign)]
@@ -54,6 +67,13 @@ impl From<swarmed_phone::Family> for Family {
             swarmed_phone::Family::V6 => Self::V6,
         }
     }
+}
+
+/// Waits until `lookup` has answered once, whatever it says, and no longer than `limit`. Says
+/// whether an answer came. Without one the app is no worse off than it would be had nobody asked.
+pub(crate) async fn one_answer(lookup: Arc<dyn Lookup>, limit: Duration) -> bool {
+    let answer = timeout(limit, lookup.addresses(String::new(), Family::V4)).await;
+    answer.is_ok()
 }
 
 /// Kotlin's lookup as `crates/phone` asks it.

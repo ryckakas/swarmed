@@ -43,6 +43,8 @@ Photos in a message, agents' views and MCP servers' apps are still to come.
   connected, it goes over to them without a new scan, and still knows them at its next start.
 - **Be back when Swarmed quits.** The app hears of it and tries again at once. If another Swarmed is
   open on the same data, the app is connected to that one within seconds.
+- **No more closing by itself at the first look for a relay.** The app could do that when it looked
+  up several names at once.
 - **Google learns that you scanned,** since Google Play services does the scanning. From pasting it
   learns nothing. More is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
