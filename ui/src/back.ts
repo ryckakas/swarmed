@@ -16,13 +16,14 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 // behind it any more, is left again.
 //
 // The list of entries is not the page's alone. A frame in it, as an agent's view or an app is, adds
-// one for each link to a place in itself that is pressed, on top of the page's own, and the page is
-// not told as the browser goes over it. Back goes back in the frame first then, as in any page.
-// But so many entries back, counted by layers, is not far enough with a frame's among them: the page
-// would wait for an arrival that never comes, and take the user's next Back for that. So it goes
-// back to an entry of its own by that one's key (`ByKey`). The keys are in the entries since a page
-// that is loaded again finds them there; what an older page wrote has none. Without a key, or in a
-// browser that knows none, it goes by the count, which is right unless a frame added something.
+// one each time it goes to another place in itself, by its own script or by a link, on top of the
+// page's own, and the page is not told as the browser goes over it. Back goes back in the frame
+// first then, as in any page. But so many entries back, counted by layers, is not far enough with a
+// frame's among them: the page would wait for an arrival that never comes, and take the user's next
+// Back for that. So it goes back to an entry of its own by that one's key (`ByKey`). The keys are in
+// the entries since a page that is loaded again finds them there; what an older page wrote has none.
+// Without a key, or in a browser that knows none, it goes by the count, which is right unless a
+// frame added something.
 //
 // Chrome's Back button passes over all entries of a page that added one with nobody having touched
 // it since it was loaded, or since the last Back. The next touch heals that, for all of them at

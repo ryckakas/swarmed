@@ -116,8 +116,8 @@ class FakeHistory implements PageHistory {
     onArrived(listener: () => void) {
         this.listener = listener;
     }
-    /** A link to a place in the page of a frame is pressed: the page is told nothing. */
-    pressAnchor() {
+    /** A frame goes to another place in itself: the page is told nothing. */
+    moveInFrame() {
         this.add(this.here());
     }
     /** How deep each entry is, a frame's as deep as the page's own under it. */
@@ -418,11 +418,11 @@ describe("Back over the entries of a frame", () => {
     }
 
     it.each([1, 2])(
-        "closes the conversation at once, after a view with %i links pressed",
-        (links) => {
+        "closes the conversation at once, however often its view moved in itself: %i",
+        (moves) => {
             const { history, closeView, settle, closed, back } = withView();
-            for (let pressed = 0; pressed < links; pressed += 1) {
-                history.pressAnchor();
+            for (let moved = 0; moved < moves; moved += 1) {
+                history.moveInFrame();
             }
             closeView();
             settle();
@@ -436,7 +436,7 @@ describe("Back over the entries of a frame", () => {
 
     it("goes back in the view first, then closes it, then the conversation", () => {
         const { history, closed, back } = withView();
-        history.pressAnchor();
+        history.moveInFrame();
         back();
         expect(closed).toEqual([]);
         back();
@@ -450,9 +450,9 @@ describe("Back over the entries of a frame", () => {
         const { history, closeView, closeConversation, open, settle, closed, back } = withView();
         closeView();
         settle();
-        // Pressed where the view stands in the conversation.
-        history.pressAnchor();
-        history.pressAnchor();
+        // The view moves where it stands in the conversation, no longer over the full screen.
+        history.moveInFrame();
+        history.moveInFrame();
         closeConversation();
         settle();
         expect(history.at).toBe(0);
@@ -466,7 +466,7 @@ describe("Back over the entries of a frame", () => {
 
     it("takes one step where the view and its conversation close at once", () => {
         const { history, closeView, closeConversation, settle, closed } = withView();
-        history.pressAnchor();
+        history.moveInFrame();
         closeView();
         closeConversation();
         settle();
@@ -476,7 +476,7 @@ describe("Back over the entries of a frame", () => {
 
     it("finds its own entries again in a page loaded again", () => {
         const { history } = withView();
-        history.pressAnchor();
+        history.moveInFrame();
         const { layers, open, settle, closed, back } = page(history);
         open("conversation");
         layers.settleSoon();
@@ -493,7 +493,7 @@ describe("Back over the entries of a frame", () => {
         const closeConversation = open("conversation");
         const closeView = open("view");
         settle();
-        history.pressAnchor();
+        history.moveInFrame();
         closeView();
         settle();
         expect(history.at).toBe(1);
@@ -511,7 +511,7 @@ describe("Back over the entries of a frame", () => {
         const { history, closeView, settle, closed, back } = withView(
             new FakeHistory([null], { keyed: false }),
         );
-        history.pressAnchor();
+        history.moveInFrame();
         closeView();
         settle();
         back();
