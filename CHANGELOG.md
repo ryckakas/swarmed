@@ -86,8 +86,8 @@ notice adds its line under Unreleased.
   something, answer a question, send a message or start a task from a paired phone or browser, it
   asks the Mac what came of that as soon as the Mac can be reached. The button says "Finding out…"
   and takes no second press meanwhile. Then it is done, or you are told that the Mac did not get it,
-  and can press again. A start is offered again only once the Mac said that it began nothing, or
-  does not know. See [On a phone](docs/configuration.md#on-a-phone).
+  and can press again. Where the Mac no longer knows, Swarmed looks whether it is there, and what you
+  wrote stays until it is. See [On a phone](docs/configuration.md#on-a-phone).
 - **A page open in a paired browser loads itself again once Swarmed was updated on the Mac.** It
   comes back in the sessions that were on screen. While something you typed there is not sent, it
   waits and says where that is, with a **Reload** button for loading it at once. A question's

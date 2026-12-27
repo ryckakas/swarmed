@@ -123,7 +123,9 @@ export interface Transport {
     open?(url: string): void;
     /**
      * Whether `fetch` finds out by itself what came of a press whose answer was lost, by the
-     * headers that name it (`presses.ts`), and answers with that, or rejects where it could not.
+     * headers that name it (`presses.ts`), and answers with that, or rejects where it could not. One
+     * the Mac got, and no longer knows whether it did or refused it, is answered as the Mac refuses
+     * such a call (`PRESS_REFUSED`, `answer_gone`): it was got, and is not told as done.
      * The page then asks nothing after such a loss, and leaves a press it no longer waits for to
      * `fetch`, for twice as long as it would ask itself.
      */

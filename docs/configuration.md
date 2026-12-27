@@ -1986,6 +1986,10 @@ Mac answers, and **Try again** beside the line tries at once.
   says "It is not in Tasks so far, and may still come.", with **Start it again**. For a task it
   offers that only half a minute after the start went out, as the Mac fetches the repository before
   it lists the task.
+- **After about ten minutes the Mac may only know that it got it**, and no longer whether it did or
+  refused it. That is said then, and Swarmed looks at what is there: a message in the conversation
+  and among those that wait, a start in Tasks, and whether a request still waits. What is there is
+  taken for done; what is not can be pressed again, with your words still in the box.
 - **A search waits**, says so, and is asked by itself once the Mac answers. What was found before
   stays; a closed session among it can be reopened once the Mac is back.
 

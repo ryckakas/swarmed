@@ -132,16 +132,23 @@ all there is, at any width.
 - **A press is never sent again, and what follows it never goes out late.** A call that was found
   done answers up to a minute after it was pressed. So whatever makes a second change after a first
   hands the first to `orLost` or `andLate` (`foundLate.ts`), the very promise `api` returned, and
-  does not go on where its answer was lost. `AnswerGone` says that the Mac got it and only its answer
-  is gone: nothing is offered again after it.
+  does not go on where its answer was lost.
+- **Got is not done.** `AnswerGone` says that the Mac got a press and no longer knows whether it did
+  or refused it. So nothing says after it that it was done, and no typed word goes: what is there is
+  read again and tells, the conversation and the queue for a message, the tree for a start, the
+  request itself for its answer. What is not there can be pressed again, by hand. A command goes
+  into `ANSWER_UNUSED` (`api/presses.ts`), which spares its callers all that, only if it takes no
+  message or title along, nothing is said or done after it, and the screens show by themselves how
+  it stands.
 - **A message whose answer was lost is in its box again at once** (`lostMessages.ts`), which says
   that it is being found out, and Send waits for that. The conversation and the queue are searched
-  for it only where the Mac cannot say: before that they would call one missing that is on its way.
-- **Whoever pressed is told of `NotSent` and `AnswerLost`**, while what is sent without a press goes
-  through `reportUnasked` (`store.ts`). So a request is answered through `useAnswer`
-  (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a call of their
-  own: they say that it is not known, and find out (`lostMessages.ts`). What tries again by itself
-  waits for the link (`tries.ts`), not for a timer alone.
+  for it only where the Mac cannot say, or got it and knows no more: before that they would call one
+  missing that is on its way.
+- **Whoever pressed is told of `NotSent`, `AnswerLost` and `AnswerGone`**, while what is sent
+  without a press goes through `reportUnasked` (`store.ts`). So a request is answered through
+  `useAnswer` (`components/useAnswer.ts`) and a message sent through `useMessageBox`, never by a
+  call of their own: they say that it is not known, and find out (`lostMessages.ts`). What tries
+  again by itself waits for the link (`tries.ts`), not for a timer alone.
 - **A request takes one press, wherever it is drawn**, until the Mac said what came of that. A
   browser elsewhere notes the button pressed in the store (`answersGoing`), never what was typed,
   so that a card, the conversation and the keys all know. A new way to draw a request answers
