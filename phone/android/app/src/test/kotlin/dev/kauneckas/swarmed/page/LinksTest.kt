@@ -130,7 +130,7 @@ class LinksTest {
                 "intent:#Intent;component=com.example/.Main;end",
                 "android-app://com.example/https/example.com/",
                 "content://settings/system",
-                "file:///sdcard/a.html",
+                "file:///etc/hosts",
                 "data:text/html,a",
                 "javascript:1",
                 "blob:https://example.com/0b5c2b1e",

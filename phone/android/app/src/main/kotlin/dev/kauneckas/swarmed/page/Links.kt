@@ -1,7 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 
 /** What becomes of a link that somebody pressed, or of a page that goes elsewhere by itself. */
 internal sealed interface Leads {
@@ -61,7 +61,7 @@ private fun outward(address: String): OutwardLink? =
 
 /** A website is one that is neither the page's nor the views', in whatever way that is written. */
 private fun siteOf(address: String): OutwardLink.Site? {
-    val host = Uri.parse(address).host.orEmpty()
+    val host = address.toUri().host.orEmpty()
     val plain = host.lowercase().trimEnd('.')
     return if (plain.isEmpty() || plain in OWN) null else OutwardLink.Site(address)
 }
@@ -72,12 +72,12 @@ internal fun OutwardLink.intent(): Intent =
         // With the category that a browser itself asks for, only what is made to be opened by a link
         // of a page takes it.
         is OutwardLink.Site -> {
-            Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
+            Intent(Intent.ACTION_VIEW, address.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
         }
 
         // By this action only mail apps take it.
         is OutwardLink.Mail -> {
-            Intent(Intent.ACTION_SENDTO, Uri.parse(address))
+            Intent(Intent.ACTION_SENDTO, address.toUri())
         }
     }
 

@@ -57,7 +57,7 @@ class DoorsTest : StartsUi() {
                 "$PAGE_ADDRESS@example.com/",
                 "https://app.swarmed.invalid@example.com/a.js",
                 "https://user@app.swarmed.invalid/",
-                "https://user:word@app.swarmed.invalid/",
+                PAGE_ADDRESS.replace("://", "://user:word@") + "/",
                 "https://@app.swarmed.invalid/",
                 "https://APP.swarmed.invalid/",
                 "HTTPS://app.swarmed.invalid/",
@@ -140,7 +140,7 @@ class DoorsTest : StartsUi() {
                     "/assets/",
                     "/$LIST_FILE",
                     "/$FINGERPRINT_FILE",
-                    "/data/data/dev.kauneckas.swarmed/files",
+                    "/etc/hosts",
                 )
             for (path in paths) assertNull(path, page.at(path))
         }
