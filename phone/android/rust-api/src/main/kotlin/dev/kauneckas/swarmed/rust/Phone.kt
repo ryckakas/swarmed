@@ -43,6 +43,20 @@ interface Kept {
     val standing: Flow<Standing>
 
     /**
+     * That the host is found at other relays from now on, each time it says so. **The app keeps this
+     * host's relays in place of those it has,** as after a scan of a host it knows. The link needs
+     * nothing for it: it goes on as it is, and uses them from its next try on.
+     *
+     * The host that [Phone.keep] was given is no news, so nothing comes as long as its relays stay.
+     * What the host said before anybody collected this comes at once, and of several changes in
+     * between only the last. It ends when [standing] does.
+     *
+     * The app collects it once, for as long as the link is kept. Who collects anew begins with the
+     * host that [Phone.keep] was given, and is told nothing if the host is back at its relays.
+     */
+    val relays: Flow<RelaysTold>
+
+    /**
      * Asks the host for something. A refusal is an [Answer] too, whose status says so.
      *
      * What only reads waits up to half a minute for a link. A call is [AskFailed.NotSent] at once
@@ -106,6 +120,14 @@ sealed interface Standing {
 
     /** The app itself has ended it. */
     data object Stopped : Standing
+}
+
+/** What a host says of where it is found. After [Broke] nothing more of it comes. */
+sealed interface RelaysTold {
+    /** It is the same host, with the relays it named: never without one, and each on `https`. */
+    class Changed(
+        val host: Host,
+    ) : RelaysTold
 }
 
 /** Which way a link to a host goes. */

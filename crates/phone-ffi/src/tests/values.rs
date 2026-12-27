@@ -5,10 +5,11 @@ use std::fmt::Debug;
 
 use swarmed_phone as phone;
 
+use crate::kept::at_the_end;
 use crate::values::came_of;
 use crate::{
-    Answer, AskError, BadCode, BadHost, CameOf, CameOfError, PairError, Press, ReachError, Request,
-    Side, Standing, Unreached, Way, Welcome,
+    Answer, AskError, BadCode, BadHost, CameOf, CameOfError, PairError, Press, ReachError,
+    RelaysTold, Request, Side, Standing, Unreached, Way, Welcome,
 };
 
 /// Every one of `theirs` has the same name here.
@@ -224,4 +225,18 @@ fn a_request_is_the_one_that_was_meant() {
         run: press.run.clone(),
     };
     assert_eq!(call.with(Some(press)), meant.with_press(named));
+}
+
+/// The link says why it is over. Of its relays there is only more to say if a bug ended it.
+#[test]
+fn the_relays_of_a_link_end_with_it_and_break_with_it() {
+    let over = phone::Standing::Over(phone::ReachError::NotPaired);
+    for ended in [over, phone::Standing::Stopped] {
+        assert!(at_the_end(&ended).is_none(), "{ended:?}");
+    }
+    let broke = at_the_end(&phone::Standing::Broke);
+    let Some(RelaysTold::Broke { place }) = broke else {
+        panic!("it says so: {broke:?}");
+    };
+    assert_eq!(place, "kept.rs");
 }

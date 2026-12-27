@@ -67,7 +67,7 @@ impl Phone {
     pub fn keep(&self, host: &Host) -> Arc<Kept> {
         let runs = &self.0.runs;
         let kept = runs.within(|| self.0.it().keep(&host.0));
-        Arc::new(Kept::new(runs.clone(), kept))
+        Arc::new(Kept::new(runs.clone(), kept, host.0.clone()))
     }
 
     /// Ends the connection and closes the endpoint, and waits until the host has heard of it or a

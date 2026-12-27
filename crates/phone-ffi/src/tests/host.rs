@@ -11,8 +11,8 @@ use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, NetReportConfig, RelayMode, RelayUrl, SecretKey};
 use swarmed_protocol::{
-    ALPN, AnswerHead, CloseCode, Hello, Numbers, PairingCode, PairingWord, RequestHead, Welcome,
-    frame,
+    ALPN, AnswerHead, CloseCode, Hello, HostWord, Numbers, PairingCode, PairingWord, RequestHead,
+    Welcome, frame,
 };
 
 use tokio::task::JoinSet;
@@ -88,12 +88,17 @@ impl SmallHost {
 
     /// Takes the phone's next connection and welcomes it.
     pub(super) async fn welcomes(&self) -> Connection {
+        self.lets_in().await.connection
+    }
+
+    /// The same, with the stream on which it says more.
+    pub(super) async fn lets_in(&self) -> Met {
         let welcome = Welcome {
             version: "0.4.40".into(),
             speaks: vec![1],
             ui: None,
         };
-        self.says(&Hello::Welcome(welcome)).await.connection
+        self.says(&Hello::Welcome(welcome)).await
     }
 
     /// Takes a phone it does not know up to where both show the number.
@@ -166,6 +171,17 @@ impl Met {
     pub(super) async fn word(&mut self, word: &PairingWord) {
         let word = word.framed().expect("a short word");
         self.to_phone.write_all(&word).await.expect("a phone");
+    }
+
+    /// Says that the host is found at `relay` from now on, and nowhere else.
+    pub(super) async fn moves_to(&mut self, relay: &str) {
+        let relays = vec![relay.into()];
+        let word = HostWord::Relays { relays }.framed().expect("a short word");
+        self.to_phone.write_all(&word).await.expect("a phone");
+    }
+
+    pub(super) fn revokes(&self) {
+        revokes(&self.connection);
     }
 }
 

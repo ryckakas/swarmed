@@ -4,15 +4,21 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::calls::{Broken, Held, Place, Runs};
+use crate::places::Host;
 use crate::values::{self, Answer, AskError, CameOf, CameOfError, Press, Request, Standing};
 
 /// A link to a host that is kept up by itself, from [`Phone::keep`](crate::Phone::keep) to
-/// [`Kept::end`], or until the same phone is asked for something else. It ends too once Kotlin has
-/// let go of this and of its [`Standings`].
+/// [`Kept::end`], or until the same phone is asked for something else.
+///
+/// It ends too once Kotlin has let go of this, of its [`Standings`] and of its [`Relays`].
 ///
 /// What is asked after that still gets its answer: [`AskError::NotSent`].
 #[derive(uniffi::Object)]
-pub struct Kept(Held<swarmed_phone::Kept>);
+pub struct Kept {
+    kept: Held<swarmed_phone::Kept>,
+    /// The host as [`Phone::keep`](crate::Phone::keep) was given it.
+    given: swarmed_phone::Host,
+}
 
 /// How a [`Kept`] link stands, from [`Kept::standings`] on.
 #[derive(uniffi::Object)]
@@ -25,13 +31,48 @@ pub struct Standings {
 /// What was told, or where that broke off.
 type Told = Result<swarmed_phone::Standing, Place>;
 
+/// Where the host of a [`Kept`] link is found, each time it says so, from [`Kept::relays`] on.
+#[derive(uniffi::Object)]
+pub struct Relays {
+    kept: Held<swarmed_phone::Kept>,
+    /// The host as the app knows it: as it was given, and then as it was told last. None once
+    /// nothing more comes.
+    known: Mutex<Option<swarmed_phone::Host>>,
+}
+
+/// What [`Relays`] tells.
+#[derive(Debug, uniffi::Enum)]
+pub enum RelaysTold {
+    /// The host is found at other relays from now on. The app keeps this [`Host`] in place of the one
+    /// it had. The link goes by it already, from its next try on.
+    Changed {
+        /// The same host, with the relays it named.
+        host: Arc<Host>,
+    },
+    /// A bug has ended the link, or finding out where the host is broke off with one. Nothing comes
+    /// after this.
+    Broke {
+        /// The file and the line, such as `kept.rs:88`. The file alone if it was the link: that is
+        /// kept up by itself, with no call to note the line.
+        place: String,
+    },
+}
+
 /// What happens on a host, line by line, from [`Kept::events`].
 #[derive(uniffi::Object)]
 pub struct Events(Held<tokio::sync::Mutex<swarmed_phone::Events>>);
 
 impl Kept {
-    pub(crate) fn new(runs: Runs, kept: swarmed_phone::Kept) -> Self {
-        Self(Held::new(runs, Arc::new(kept)))
+    pub(crate) fn new(runs: Runs, kept: swarmed_phone::Kept, given: swarmed_phone::Host) -> Self {
+        Self {
+            kept: Held::new(runs, Arc::new(kept)),
+            given,
+        }
+    }
+
+    /// A share in the link for something that tells of it.
+    fn share(&self) -> Held<swarmed_phone::Kept> {
+        Held::new(self.kept.runs.clone(), Arc::clone(self.kept.it()))
     }
 }
 
@@ -41,8 +82,18 @@ impl Kept {
     #[must_use]
     pub fn standings(&self) -> Arc<Standings> {
         Arc::new(Standings {
-            kept: Held::new(self.0.runs.clone(), Arc::clone(self.0.it())),
+            kept: self.share(),
             told: Mutex::new(None),
+        })
+    }
+
+    /// Where the host is found, whenever that is elsewhere than [`Phone::keep`](crate::Phone::keep)
+    /// was told.
+    #[must_use]
+    pub fn relays(&self) -> Arc<Relays> {
+        Arc::new(Relays {
+            kept: self.share(),
+            known: Mutex::new(Some(self.given.clone())),
         })
     }
 
@@ -54,7 +105,7 @@ impl Kept {
     /// asks after it for up to a minute.
     pub async fn ask(&self, request: Request, press: Option<Press>) -> Result<Answer, AskError> {
         let request = request.with(press);
-        let answer = self.0.call(async move |kept| kept.ask(&request).await);
+        let answer = self.kept.call(async move |kept| kept.ask(&request).await);
         Ok(answer.await??.into())
     }
 
@@ -62,8 +113,8 @@ impl Kept {
     ///
     /// A host has one such stream for each phone: a second one ends the first.
     pub async fn events(&self) -> Result<Arc<Events>, AskError> {
-        let runs = self.0.runs.clone();
-        let events = self.0.call(async move |kept| {
+        let runs = self.kept.runs.clone();
+        let events = self.kept.call(async move |kept| {
             let events = kept.events().await;
             events.map(|events| Events(Held::new(runs, Arc::new(events.into()))))
         });
@@ -73,7 +124,7 @@ impl Kept {
     /// Asks what came of `press`, however long ago it was. That never starts it.
     pub async fn came_of(&self, press: Press) -> Result<CameOf, CameOfError> {
         let press = press.into();
-        let came = self.0.call(async move |kept| kept.came_of(&press).await);
+        let came = self.kept.call(async move |kept| kept.came_of(&press).await);
         values::came_of(came.await?)
     }
 
@@ -83,12 +134,12 @@ impl Kept {
     ///
     /// That it broke is for the app's log.
     pub fn try_now(&self) -> Result<(), Broken> {
-        self.0.tells(swarmed_phone::Kept::try_now)
+        self.kept.tells(swarmed_phone::Kept::try_now)
     }
 
     /// Ends the link and keeps none up any more. That it broke is for the app's log.
     pub fn end(&self) -> Result<(), Broken> {
-        self.0.tells(swarmed_phone::Kept::end)
+        self.kept.tells(swarmed_phone::Kept::end)
     }
 }
 
@@ -119,6 +170,57 @@ impl Standings {
 impl Standings {
     fn told(&self) -> std::sync::MutexGuard<'_, Option<Told>> {
         self.told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[uniffi::export]
+impl Relays {
+    /// Waits until the host is found elsewhere than the app knows, and says where: at once if it
+    /// said so before anybody asked. None once the link is over, as [`Standings::next`] tells it.
+    ///
+    /// It may be given up and asked again, by one at a time. Of several changes in between only the
+    /// last is told.
+    pub async fn next(&self) -> Option<RelaysTold> {
+        let known = self.known().clone()?;
+        let told = self.kept.call(async move |kept| {
+            let host = kept.host_after(&known).await;
+            host.ok_or_else(|| kept.standing())
+        });
+        let told = told.await;
+        let host = told.as_ref().ok().and_then(|told| told.as_ref().ok());
+        *self.known() = host.cloned();
+        match told {
+            Ok(Ok(host)) => Some(RelaysTold::Changed {
+                host: Arc::new(Host(host)),
+            }),
+            Ok(Err(over)) => at_the_end(&over),
+            Err(place) => Some(place.into()),
+        }
+    }
+}
+
+impl Relays {
+    fn known(&self) -> std::sync::MutexGuard<'_, Option<swarmed_phone::Host>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What is left to tell of the relays of a link that is over.
+pub(crate) fn at_the_end(over: &swarmed_phone::Standing) -> Option<RelaysTold> {
+    match over {
+        swarmed_phone::Standing::Broke => Some(RelaysTold::Broke {
+            place: "kept.rs".into(),
+        }),
+        swarmed_phone::Standing::Reaching(_)
+        | swarmed_phone::Standing::Up { .. }
+        | swarmed_phone::Standing::Over(_)
+        | swarmed_phone::Standing::Stopped => None,
+    }
+}
+
+impl From<Place> for RelaysTold {
+    fn from(Place(place): Place) -> Self {
+        Self::Broke { place }
     }
 }
 
@@ -156,6 +258,12 @@ impl fmt::Debug for Kept {
 impl fmt::Debug for Standings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Standings").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Relays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Relays").finish_non_exhaustive()
     }
 }
 
