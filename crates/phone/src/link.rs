@@ -8,6 +8,7 @@ use swarmed_protocol::{CloseCode, Welcome};
 use tokio::sync::watch;
 
 use crate::call::Limits;
+use crate::words::Words;
 
 /// A connection to a host that knows the phone, from its welcome to its end.
 ///
@@ -22,6 +23,9 @@ pub struct Link {
     welcome: Welcome,
     number: u32,
     pub(crate) limits: Arc<Limits>,
+    /// Where the host says more, until somebody listens. It is kept all the same: without it the
+    /// host would hear that this phone takes no words.
+    words: Option<Words>,
     /// Why it ended first. iroh's own word on that changes: as the endpoint shuts down, "the
     /// driver was dropped" takes the place of what ended the connection before.
     end: watch::Receiver<Option<Ended>>,
@@ -49,6 +53,7 @@ impl Link {
         welcome: Welcome,
         number: u32,
         limits: Arc<Limits>,
+        words: Words,
     ) -> Self {
         let (ends, end) = watch::channel(None);
         let closed = connection.weak_handle().closed();
@@ -61,6 +66,7 @@ impl Link {
             welcome,
             number,
             limits,
+            words: Some(words),
             end,
         }
     }
@@ -81,6 +87,11 @@ impl Link {
     #[must_use]
     pub const fn number(&self) -> u32 {
         self.number
+    }
+
+    /// What the host says from its welcome on, for the one who listens.
+    pub(crate) const fn words(&mut self) -> Option<Words> {
+        self.words.take()
     }
 
     /// Waits for the connection to end, and says why.

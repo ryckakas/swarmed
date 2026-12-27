@@ -8,6 +8,7 @@ import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
@@ -19,13 +20,17 @@ import dev.kauneckas.swarmed.rust.generated.BadHost
 import dev.kauneckas.swarmed.rust.generated.BadKey
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.CameOfException
+import dev.kauneckas.swarmed.rust.generated.NoHandle
 import dev.kauneckas.swarmed.rust.generated.PairException
 import dev.kauneckas.swarmed.rust.generated.ReachError
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import dev.kauneckas.swarmed.rust.generated.Answer as RustAnswer
 import dev.kauneckas.swarmed.rust.generated.CameOf as RustCameOf
+import dev.kauneckas.swarmed.rust.generated.Host as RustHost
+import dev.kauneckas.swarmed.rust.generated.RelaysTold as RustRelaysTold
 import dev.kauneckas.swarmed.rust.generated.Side as RustSide
 import dev.kauneckas.swarmed.rust.generated.Standing as RustStanding
 import dev.kauneckas.swarmed.rust.generated.Unreached as RustUnreached
@@ -86,6 +91,20 @@ class ToldTest {
             RustStanding.Stopped to Standing.Stopped,
             RustStanding.Broke(PLACE) to Broke(PLACE),
         ) { it.told() }
+
+    @Test
+    fun `where a host is found from now on`() {
+        val changed = RustRelaysTold.Changed(FoundElsewhere)
+        everyCaseOf(
+            changed to RelaysTold.Changed::class,
+            RustRelaysTold.Broke(PLACE) to Broke::class,
+        ) { it.told()::class }
+        assertEquals(Broke(PLACE), RustRelaysTold.Broke(PLACE).told())
+        val told = changed.told() as RelaysTold.Changed
+        assertArrayEquals(FoundElsewhere.id(), told.host.id)
+        assertEquals(FoundElsewhere.relays(), told.host.relays)
+        assertFalse("$told", RELAY in "$told ${told.host}")
+    }
 
     @Test
     fun `why a host was not reached`() {
@@ -172,7 +191,15 @@ class ToldTest {
         assertEquals(all.toSet(), cases.map { (from, _) -> from::class.java }.toSet())
     }
 
+    /** A host of Rust's without Rust, which this test does not load. */
+    private object FoundElsewhere : RustHost(NoHandle) {
+        override fun id() = byteArrayOf(1, 2)
+
+        override fun relays() = listOf(RELAY)
+    }
+
     private companion object {
+        const val RELAY = "https://relay.example/"
         const val PLACE = "kept.rs:88"
         const val WORDS = "The host's words for the user"
     }

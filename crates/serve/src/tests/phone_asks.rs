@@ -6,6 +6,7 @@ use swarmed_core::VIEW_POLICY;
 use swarmed_phone::{Answer, Door, Link, Method, Phone, PhoneKey, Request};
 use swarmed_protocol::{PAGE_ADDRESS, Press, VIEWS_ADDRESS, frame};
 
+use super::kept::{RELAYS, assert_without_relays, write_relays};
 use super::phone_raw::{RawPhone, framed, get, header, press, pressed};
 use super::phone_world::{Relay, Running, UI, Ui, World, phone, relay, ways, world};
 use super::views::DOCUMENT;
@@ -101,6 +102,16 @@ async fn the_listing_says_what_is_served_to_a_phone_and_where_agents_documents_a
     let named = |name: &str| commands.iter().any(|command| command["name"] == name);
     assert_eq!(commands.len(), SERVED.len());
     assert!(SERVED.iter().all(|command| named(command.name)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_reach_a_phone_without_the_relays_whatever_the_user_wrote() {
+    let asked = Asked::new().await;
+    for written in RELAYS {
+        write_relays(&asked.host.core, written);
+        let settings = asked.ok("settings", &json!({})).await;
+        assert_without_relays(&settings, &asked.host.core);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

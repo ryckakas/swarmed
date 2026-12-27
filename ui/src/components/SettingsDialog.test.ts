@@ -36,7 +36,16 @@ const before = { ...initial };
 /** Whatever could tell of the phone app: its name, its rows, what reaches it and how it is paired. */
 const OF_THE_PHONE_APP = /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake/i;
 
-const SHOWN: PhoneStatus = { shown: true, connection: "off", said: "How it stands." };
+const RELAYS = ["https://one.example/", "https://two.example/"];
+
+const SHOWN: PhoneStatus = {
+    shown: true,
+    connection: "off",
+    said: "How it stands.",
+    relays: RELAYS.map((address) => ({ address, in_use: false })),
+    relays_named: false,
+    settings_file: "/data/settings.toml",
+};
 
 function drawn(part: typeof SettingsDialog): string {
     parts.drawn = [];
@@ -205,13 +214,58 @@ describe("once the phone app is on or a phone is paired", () => {
     ] satisfies [string, PhoneStatus["connection"], string][])(
         "says in the app's words how phones reach this Mac: %s",
         (_, connection, said) => {
-            initial.phone = { shown: true, connection, said };
+            initial.phone = { ...SHOWN, connection, said };
             const html = opened("remote");
             const [, row = ""] = html.split("How phones reach this Mac");
             const busy = connection === "connecting";
             expect(row).toContain(`role="status" aria-busy="${busy}">${said}</p>`);
         },
     );
+
+    /** The row on how phones reach this Mac, as drawn. */
+    const reach = (html: string) =>
+        html.split("How phones reach this Mac")[1]?.split('<p class="settings-label"')[0] ?? "";
+
+    /** What stands at each relay in it, its mark and then its address. */
+    const relays = (row: string) =>
+        [...row.matchAll(/<li.*?data-in-use="(\w+)">(.*?)<\/span><span[^>]*>(.*?)<\/span>/g)].map(
+            ([, on, mark, address]) => [on, mark, address],
+        );
+
+    it("lists the relays with a mark at the one in use, which has its room at each of them", () => {
+        const at = (relay: string | null): PhoneStatus => ({
+            ...SHOWN,
+            relays: RELAYS.map((address) => ({ address, in_use: address === relay })),
+        });
+        initial.phone = at(null);
+        const none = reach(opened("remote"));
+        expect(relays(none)).toEqual(RELAYS.map((address) => ["false", "In use", address]));
+        initial.phone = at("https://two.example/");
+        const second = reach(drawn(SettingsDialog));
+        expect(relays(second).map(([on]) => on)).toEqual(["false", "true"]);
+        // Nothing but the mark's own state is another, so nothing can move.
+        expect(second.replaceAll('"true"', '"false"')).toBe(none.replaceAll('"true"', '"false"'));
+        expect(second).toContain("These are the default relays, run by n0.");
+    });
+
+    it("keeps the room the words once needed, as this Mac leaves a relay with a long address", () => {
+        const long = `https://${"long.".repeat(30)}example/`;
+        const room = (html: string) => /style="min-height:(\d+)lh" role="status"/.exec(html)?.[1];
+        initial.phone = SHOWN;
+        expect(room(opened("remote"))).toBe("4");
+        initial.phone = { ...SHOWN, connection: { relay: { relay: long } } };
+        const needed = room(opened("remote"));
+        expect(Number(needed)).toBeGreaterThan(4);
+        initial.phone = { ...SHOWN, connection: { relay: { relay: RELAYS[0] ?? "" } } };
+        expect(room(drawn(SettingsDialog))).toBe(needed);
+    });
+
+    it("lists none where none can be used, and says where they are named all the same", () => {
+        initial.phone = { ...SHOWN, relays: [], relays_named: true };
+        const row = reach(opened("remote"));
+        expect(relays(row)).toEqual([]);
+        expect(row).toContain("remote_relays in /data/settings.toml");
+    });
 
     it("turns it on only with remote access, off at any time, and pairs only with both", () => {
         const stands = (remote_access: boolean, remote_phone: boolean) => {

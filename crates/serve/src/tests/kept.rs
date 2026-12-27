@@ -1,13 +1,13 @@
 //! What stays on the Mac never reaches the wire: Claude Code's screens while `remote_shell` is
 //! off, as the server starts, in what `session_events` answers and in the event stream (whole
 //! with it on: `shell.rs`), whether the whole history is asked for or only what waits, and an
-//! environment's variable values, always.
+//! environment's variable values and the relays the user names, always.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use swarmed_core::Environment;
+use swarmed_core::{Core, Environment};
 
 use super::client::{Asked, Next};
 use super::served;
@@ -162,4 +162,58 @@ fn an_environment_reaches_a_browser_with_its_variables_named_and_their_values_em
         !said.contains("kept on the Mac") && !said.contains("eu-north"),
         "{said}"
     );
+}
+
+/// What the user may have written for the relays: ones that are used, ones that are left out, and
+/// what is no list. Wherever a password is, it is `hunter2`.
+pub(super) const RELAYS: [&str; 5] = [
+    r#"["https://relay.example"]"#,
+    r#"["https://relay.example", "https://me:hunter2@relay.example", 7]"#,
+    r#"["https://me:hunter2@relay.example"]"#,
+    r#""https://me:hunter2@relay.example""#,
+    r#"{ at = "https://me:hunter2@relay.example" }"#,
+];
+
+/// Has `written` as the relays in the settings of `core`, where paired devices may reach it.
+pub(super) fn write_relays(core: &Core, written: &str) {
+    let settings =
+        format!("remote_access = true\nremote_phone = true\nremote_relays = {written}\n");
+    std::fs::write(core.paths().settings(), settings).expect("writes");
+}
+
+/// `answered`, the settings a paired device was given, are those of `core` without the relays,
+/// which are among them there.
+pub(super) fn assert_without_relays(answered: &Value, core: &Core) {
+    let mut kept = serde_json::to_value(core.settings().expect("settings")).expect("JSON");
+    let relays = kept.as_object_mut().expect("an object");
+    let relays = relays.remove("remote_relays").expect("are there");
+    assert!(relays.to_string().contains("relay.example"), "{relays}");
+    assert_eq!(*answered, kept);
+    assert!(!answered.to_string().contains("relay"), "{answered}");
+}
+
+#[test]
+fn the_settings_reach_a_browser_without_the_relays_whatever_the_user_wrote() {
+    let served = served();
+    let token = served.paired();
+    for written in RELAYS {
+        write_relays(&served.core, written);
+        let settings = served.ok(&token, "settings", json!({}));
+        assert_without_relays(&settings, &served.core);
+        // What cannot be used is said, and no password with it.
+        let problems = served.ok(&token, "config_problems", json!({})).to_string();
+        assert!(!problems.contains("hunter2"), "{problems}");
+    }
+}
+
+/// Whichever command reads the settings for a paired device, they leave through what takes the
+/// relays out.
+#[test]
+fn whatever_is_served_of_the_settings_leaves_without_the_relays() {
+    let read = TABLE_RS.matches("core.settings()").count();
+    let filtered = TABLE_RS
+        .matches("core.settings().map(kept::without_relays)")
+        .count();
+    assert_ne!(read, 0);
+    assert_eq!(read, filtered);
 }

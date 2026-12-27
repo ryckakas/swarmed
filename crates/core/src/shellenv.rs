@@ -8,7 +8,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -44,20 +44,16 @@ fn joined(first: &OsStr, second: &OsStr) -> OsString {
     std::env::join_paths(dirs).unwrap_or_else(|_| first.to_os_string())
 }
 
-/// Asks the user's shell, started the way a terminal starts it, what its `PATH` is. `None`
-/// if it cannot be started, takes too long or says nothing usable.
-fn ask_shell() -> Option<String> {
-    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-    // `printenv` and not `$PATH`: not every shell writes that as one colon-separated line.
-    let script = format!("echo {MARK}; printenv PATH; echo {MARK}");
-    let mut child = Command::new(shell)
-        .args(["-l", "-i", "-c", &script])
+/// What `program` prints and how it ends, or none if it cannot be started or is not done within
+/// `limit`: it is killed then. It is given nothing to read. Blocks, and spawns nothing with Tokio.
+pub(crate) fn output_within(program: &mut Command, limit: Duration) -> Option<Output> {
+    let mut child = program
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let until = Instant::now() + SHELL_TIMEOUT;
+    let until = Instant::now() + limit;
     while matches!(child.try_wait(), Ok(None)) {
         if Instant::now() >= until {
             child.kill().ok();
@@ -66,7 +62,18 @@ fn ask_shell() -> Option<String> {
         }
         std::thread::sleep(POLL);
     }
-    let output = child.wait_with_output().ok()?;
+    child.wait_with_output().ok()
+}
+
+/// Asks the user's shell, started the way a terminal starts it, what its `PATH` is. `None`
+/// if it cannot be started, takes too long or says nothing usable.
+fn ask_shell() -> Option<String> {
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    // `printenv` and not `$PATH`: not every shell writes that as one colon-separated line.
+    let script = format!("echo {MARK}; printenv PATH; echo {MARK}");
+    let mut asking = Command::new(shell);
+    asking.args(["-l", "-i", "-c", &script]);
+    let output = output_within(&mut asking, SHELL_TIMEOUT)?;
     let printed = String::from_utf8_lossy(&output.stdout);
     path_in(&printed).map(String::from)
 }

@@ -73,6 +73,9 @@ internal class Entry private constructor(
             endTry()
         }
 
+    /** Found at [relays] from now on, as the host itself said. */
+    fun foundAt(relays: List<String>): Entry = with { put(RELAYS, JSONArray(relays)) }
+
     fun unpaired(): Entry = with { put(STANDS, EntryStands.Unpaired.word) }
 
     fun described(

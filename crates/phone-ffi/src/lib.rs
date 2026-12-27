@@ -32,7 +32,7 @@ mod tests;
 mod values;
 
 pub use calls::{Broken, Engine, StartError, Trial};
-pub use kept::{Events, Kept, Standings};
+pub use kept::{Events, Kept, Relays, RelaysTold, Standings};
 pub use lookup::{Family, Lookup, LookupError};
 pub use phone::{Pair, Pairing, Phone};
 pub use places::{BadCode, BadHost, BadKey, Code, Host, PhoneKey};

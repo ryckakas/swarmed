@@ -21,6 +21,10 @@ Swarmed it was built from. Each entry begins with one of these:
 - **Stay connected.** While it is open, the app keeps a connection to the host, makes it again by
   itself after the network was gone, and says whether it goes directly or through a relay. If you
   revoke the phone, the app says so and offers to pair again.
+- **Follow the host to other relays.** When you name others in Swarmed's settings while the app is
+  connected, it goes over to them without a new scan, and still knows them at its next start.
+- **Be back when Swarmed quits.** The app hears of it and tries again at once. If another Swarmed is
+  open on the same data, the app is connected to that one within seconds.
 - **Google learns that you scanned,** since Google Play services does the scanning. From pasting it
   learns nothing. More is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 

@@ -96,13 +96,13 @@ impl Paired {
 }
 
 /// A call that hands out a document, as the press `press`.
-fn view(press: &Press) -> Request {
+pub(super) fn view(press: &Press) -> Request {
     let document = json!({ "document": DOCUMENT }).to_string();
     Request::call("view_put", document).with_press(press.clone())
 }
 
 /// Reads `events` to their end.
-async fn all_heard(mut events: Events) {
+pub(super) async fn all_heard(mut events: Events) {
     let end = async { while events.next().await.is_some() {} };
     timeout(PATIENCE, end).await.expect("they end");
 }

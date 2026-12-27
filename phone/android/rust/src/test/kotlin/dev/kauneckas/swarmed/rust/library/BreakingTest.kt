@@ -4,6 +4,9 @@ import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.InternalException
 import dev.kauneckas.swarmed.rust.generated.StartException
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -19,6 +22,18 @@ class BreakingTest {
     fun `a call with a case for it gives that`() {
         assertEquals(Broke("Kept.ask"), orBroke("Kept.ask", { it }) { throw broken() })
     }
+
+    @Test
+    fun `what goes on telling says as the last that it broke`() =
+        runBlocking {
+            val tells =
+                flow {
+                    emit(Broke("the first"))
+                    throw broken()
+                }
+            val told = tells.orBroke("Kept.relays") { it }.toList()
+            assertEquals(listOf(Broke("the first"), Broke("Kept.relays")), told)
+        }
 
     @Test
     fun `a call that has to give something throws without the exception`() {

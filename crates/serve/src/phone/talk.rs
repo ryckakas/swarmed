@@ -1,5 +1,6 @@
 //! The one stream a host and a phone say their first messages on. The host opens it, since it
-//! speaks first, and a caller may open none.
+//! speaks first, and a caller may open none. Its own side of it stays open for a phone that is in,
+//! to say more on (`telling.rs`).
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use swarmed_protocol::{Answer, Hello, frame};
@@ -25,6 +26,11 @@ impl Talk {
         let mut talk = Self::begun(connection, hello).await?;
         talk.all_said();
         Some(talk)
+    }
+
+    /// The host's side of it, to say more on. The app has said all it says here.
+    pub(super) fn into_more(self) -> SendStream {
+        self.to_app
     }
 
     /// Says one message more.

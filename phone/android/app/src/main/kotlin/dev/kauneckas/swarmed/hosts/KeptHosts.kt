@@ -7,13 +7,17 @@ import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The hosts, kept on the phone's disk.
@@ -24,6 +28,9 @@ import java.io.File
  *   is, and has its key beside the old one if that cannot be read.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
+ * - **A host is looked for where it said last,** whether by a code or over a link. What it names over
+ *   a link counts at once, and is on the disk as soon as that takes it, for the next start. The link
+ *   itself goes by it already.
  * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes.
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
@@ -41,10 +48,16 @@ class KeptHosts(
 ) : Hosts {
     private val entries = Entries(HostFiles(directory))
     private val phones = Phones(rust, safe, appVersion)
-    private val screen: ShownHost = ShownHost(rust, phones, scope, ::notPaired)
+    private val screen: ShownHost = ShownHost(rust, phones, scope, ::notPaired, ::keepsRelays)
 
     /** The last try with each host, until it has ended. */
     private val tries = mutableMapOf<HostId, Try>()
+
+    /** How often the phone was paired with each host by a code, since the app started. */
+    private val codesUsed = mutableMapOf<HostId, Int>()
+
+    /** Tries again and again to save what the disk did not take. */
+    private var savesHeld: Job? = null
     private val one = Mutex()
 
     override val shown: StateFlow<Shown> = screen.now
@@ -128,6 +141,40 @@ class KeptHosts(
             }
         }
 
+    /**
+     * What keeps the relays that the host names over a link which begins now.
+     *
+     * They may come once that link is over, and are true all the same. But not if a code was used
+     * since: it names a newer list, which the host does not name again to a link that has it.
+     *
+     * The host names a list once, and is soon gone from the relays before. So one that the disk does
+     * not take is held and saved later: with only the old one the next start would find nobody.
+     */
+    private fun keepsRelays(id: HostId): suspend (List<String>) -> Unit {
+        val before = codesUsed[id]
+        return { relays ->
+            alone {
+                val entry = entries.known(id)
+                if (entry != null && codesUsed[id] == before) {
+                    if (!entries.hold(entry.foundAt(relays))) saveHeldLater()
+                }
+            }
+        }
+    }
+
+    /** One that waits already begins anew: it may just have found that nothing was left to save. */
+    private fun saveHeldLater() {
+        savesHeld?.cancel()
+        savesHeld =
+            scope.launch {
+                var pause = FIRST_PAUSE
+                do {
+                    delay(pause)
+                    pause = minOf(pause * 2, LONGEST_PAUSE)
+                } while (!alone { entries.saveHeld() })
+            }
+    }
+
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {
         scope.launch {
@@ -167,6 +214,7 @@ class KeptHosts(
                 val paired = described.paired(by.sealed, relays, entries.nextShown())
                 tries.remove(id, this)
                 if (entries.save(paired)) {
+                    codesUsed.merge(id, 1, Int::plus)
                     screen.show(paired)
                     before?.let(::rest)
                     Saved.Yes(paired.known())
@@ -201,6 +249,10 @@ class KeptHosts(
         }
     }
 }
+
+/** Until the first try to save what the disk did not take. Each pause after it is twice as long. */
+private val FIRST_PAUSE = 1.seconds
+private val LONGEST_PAUSE = 1.minutes
 
 /** Whether no yes can come of a try any more that ended like this, so that its key is of no use. */
 internal fun PairFailed.isFinal(): Boolean =

@@ -71,6 +71,12 @@ How the crates fit together with the core and the server is in
   in, and never the desk or a command.
 - **By iroh a phone is its key, and nothing else says who asks.** `crates/phone` sends none of the
   page's headers, and the host refuses a request that brings an origin, a cookie or a token.
+- **A phone listens only to its own host about where that is found,** over a link that is kept, whose
+  other end has proven to be the paired one. What the host names is data all the same: `https` alone,
+  eight relays at most, and never another host (`crates/phone/src/host.rs`).
+- **A phone never ends up without a relay.** A list that is empty, or of which nothing can be used,
+  changes nothing. A phone without a relay would find its host never again, and its user would have
+  to scan a new code.
 - **A new key is on the phone's disk before the code is used,** and no try to pair that fails
   changes a host that is paired (`KeptHosts.kt`), nor the file of one that this version cannot read:
   the try sets that aside and puts it back (`HostFile.kt`). So a yes the app never heard of is
@@ -123,6 +129,9 @@ in the comments there. The rules:
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
+- **The app keeps the relays it is given.** `Kept.relays` gives the same host with those it named, and
+  the app keeps them at once in place of the ones it had. Rust goes by them already, but only for as
+  long as this link is kept: the next `Phone.keep` knows what the app knows.
 - **The key crosses as bytes only to be kept:** out once when it is new, for the app to keep it
   encrypted, and in once at each start. In between Kotlin holds an object, and nobody asks that for
   its bytes again: the copies made on the way are not wiped from memory.
@@ -182,6 +191,12 @@ Use these in code, pages and messages, and no others for the same thing.
   phone that gets one keeps everything too.
 - **Relay**: a server on the internet that passes on what it cannot read. Every connection from a
   phone begins at one, and goes on directly where the network allows it.
+- **Word**: what a host says by itself to a phone that is connected, on the stream of the first
+  messages. There is one so far: the relays the host is found at from now on. A phone skips a word it
+  does not know.
+- **Going**: how a host ends its connections as it quits, and also when the phone app is turned off
+  or the host key becomes another one. The phone then tries again at once, since another Swarmed on
+  the same data may take over.
 - **Host key**: the secret key [phones know a host by](../configuration.md#the-host-key), in
   `phone-host.key` in the data directory.
 - **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in

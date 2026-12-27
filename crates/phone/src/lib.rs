@@ -27,6 +27,8 @@
 //!   it.
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
 //!   that asks after a press by itself ([`Kept`], `kept.rs`).
+//! - **A host may say where it is found from now on** (`words.rs`). A kept link goes by that from its
+//!   next try on, and the app keeps it ([`Kept::host_after`]).
 //! - **What leaves the phone:** a connection to the relays the host named, address discovery there,
 //!   lookups of their names (`names.rs`), and packets to the host's own addresses. `endpoint.rs`
 //!   turns off the rest of what iroh does by itself. Nothing here logs, and iroh's own logging is
@@ -59,6 +61,7 @@ mod request;
 #[cfg(all(test, feature = "loopback"))]
 mod tests;
 mod way;
+mod words;
 
 pub use answer::Answer;
 pub use asking::AskError;
