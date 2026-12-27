@@ -121,12 +121,12 @@ private const val BAD_GATEWAY = 502
 private val HEADERS = mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
 
 private const val NOT_DONE =
-    "This did not reach the Mac, so it was not done. Do it again if you still want it."
+    "This did not reach the host, so it was not done. Do it again if you still want it."
 private const val NO_ROOM =
     "Too much is under way in the app, so this was not sent. Do it again if you still want it."
 private const val ANSWER_GONE =
-    "This was done already. What the Mac answered then is no longer kept."
+    "This was done already. What the host answered then is no longer kept."
 private const val TOO_LARGE =
-    "This was done already. What the Mac answered is more than this phone has room for."
+    "This was done already. What the host answered is more than this phone has room for."
 private const val NOT_UNDERSTOOD =
-    "This version of the app cannot read what the Mac says of this."
+    "This version of the app cannot read what the host says of this."
