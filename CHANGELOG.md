@@ -160,6 +160,8 @@ notice adds its line under Unreleased.
   typed in it was gone. It no longer does, and the place you read at stays too.
 - **What you open just as the link to the Mac returns is no longer refused.** In a paired browser it
   could say "The Mac did not answer." though the Mac was back and about to answer.
+- **A page opened just as the link to the Mac dropped gets its theme and wording once the link is
+  back.** In a paired browser it kept the default ones until you loaded the page again.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.

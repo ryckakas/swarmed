@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
-import { AnswerGone, AnswerLost, type Api } from "./api/client";
+import {
+    AnswerGone,
+    AnswerLost,
+    type Api,
+    LINK_UP,
+    LinkError,
+    type LinkStanding,
+} from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
@@ -1140,6 +1147,92 @@ describe("what is unsent while the link is down", () => {
         await linkedAgain();
         expect(Object.keys(store().drafts)).toEqual(["3"]);
         expect(store().halfAnswers).toEqual({});
+        disconnect();
+    });
+});
+
+describe("what is read once, as a window elsewhere connects", () => {
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const store = () => useStore.getState();
+    const DOWN: LinkStanding = { up: false, kind: "silent", since: 1000, trying: false };
+    const NEVER_READ = {
+        settings: null,
+        customLayout: null,
+        stylesheet: null,
+        templates: [],
+        version: null,
+        problem: null,
+    };
+    beforeEach(() => useStore.setState(NEVER_READ));
+    afterEach(() => useStore.setState({ ...NEVER_READ, link: LINK_UP }));
+
+    /** The sample in a browser elsewhere, whose reads all fail while its link is down. */
+    const elsewhere = (standing: LinkStanding) => {
+        const mock = createMockApi("?remote");
+        const { remote } = mock;
+        if (remote === undefined) {
+            throw new Error("the sample has no link");
+        }
+        const link = { standing };
+        let changed: () => void = () => undefined;
+        const linked =
+            <Read>(read: () => Promise<Read>) =>
+            async () => {
+                if (!link.standing.up) {
+                    throw new LinkError();
+                }
+                return await read();
+            };
+        const api = {
+            ...mock,
+            remote: {
+                ...remote,
+                standing: () => link.standing,
+                onStanding: (listener: () => void) => {
+                    changed = listener;
+                    return () => undefined;
+                },
+            },
+            overview: linked(mock.overview),
+            settings: vi.fn(linked(mock.settings)),
+            customLayout: linked(mock.customLayout),
+            stylesheet: linked(mock.stylesheet),
+            templates: linked(mock.templates),
+            version: vi.fn(linked(mock.version)),
+        } satisfies Api;
+        const stands = async (now: LinkStanding) => {
+            link.standing = now;
+            changed();
+            await settled();
+        };
+        return { api, stands };
+    };
+
+    it("is read as the link comes, where the window opened without it", async () => {
+        const { api, stands } = elsewhere(DOWN);
+        const disconnect = connect(api);
+        await settled();
+        expect(store()).toMatchObject({ settings: null, version: null });
+        await stands(LINK_UP);
+        expect(store().link).toEqual(LINK_UP);
+        expect(store().settings).toEqual(await api.settings());
+        expect(store().customLayout).toEqual(await api.customLayout());
+        expect(store().stylesheet).toEqual(await api.stylesheet());
+        expect(store().templates).toEqual(await api.templates());
+        expect(store().version).toBe(await api.version());
+        disconnect();
+    });
+
+    it("is not read again by a window that has it, however often its link comes back", async () => {
+        const { api, stands } = elsewhere(LINK_UP);
+        const disconnect = connect(api);
+        await settled();
+        expect(store().settings).not.toBeNull();
+        await stands(DOWN);
+        await stands(LINK_UP);
+        expect(store().link).toEqual(LINK_UP);
+        expect(api.settings).toHaveBeenCalledTimes(1);
+        expect(api.version).toHaveBeenCalledTimes(1);
         disconnect();
     });
 });
