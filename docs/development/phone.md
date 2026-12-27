@@ -150,9 +150,11 @@ rules:
   and in Android's own logs.
 - **A press that is told wrongly is done twice.** So the page hears "not done" only where that is
   certain, and no answer where nobody knows (`Answers.kt`).
-- **The oldest WebView is one number,** in `res/values/webview.xml`. The page is built for it
-  (`build.target` in `vite.config.ts`), and `phone/check-apk.sh` holds the real app to it: change
-  all three.
+- **The oldest WebView is one number,** in `res/values/webview.xml`, and `phone/check-apk.sh` holds
+  the real app to it: change both. It is the first that goes itself by the app's list of what the
+  page may connect to (`Given.kt`), so it never goes below that. A test build has a lower one, in
+  `src/debug/res`, so that an emulator will do. What the page is built for (`build.target` in
+  `vite.config.ts`) is not tied to it.
 
 ## Between Rust and Kotlin
 

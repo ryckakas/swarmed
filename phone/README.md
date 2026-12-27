@@ -19,10 +19,14 @@ You can build it yourself from this repository, as a test build. That is not sup
 
 ## Build it and install it
 
-You need a phone with Android 10 or newer, or an emulator. Its Android System WebView, the part of
-Android that shows the page, has to be version 111 or newer. It is updated as an app is. What your
-computer needs, and the commands to build a test build and to install it over `adb`, are in
+You need a phone with Android 10 or newer, or an emulator. What your computer needs, and the
+commands to build a test build and to install it over `adb`, are in
 [Building, running and checking](../docs/development/commands.md#the-phone-app).
+
+**The app needs Android System WebView 152 or newer.** That is the part of Android that shows the
+page, and it is updated as an app is. From that version on it goes itself by the app's list of what
+the page may connect to. A test build also shows the page in an older one, so that an emulator will
+do: whoever puts a test build on a phone needs 152 there for the same protection.
 
 - **Its ID is `dev.kauneckas.swarmed.dev`** and its name is "Swarmed Dev". The real app has another
   ID, so a test build sits beside it and never replaces it.

@@ -29,7 +29,9 @@ Swarmed it was built from. Each entry begins with one of these:
   Back closes what is open, one thing at a time, and then leaves the app.
 - **They stay while the connection is lost,** and say so. As the app starts, they come once it has
   reached the host.
-- **Android System WebView 111 or newer is needed.** It is updated as an app is.
+- **Android System WebView 152 or newer is needed.** It is updated as an app is. From that version
+  on it goes itself by the app's list of what the page may connect to. What a test build does with
+  an older one is in [the README](README.md#build-it-and-install-it).
 
 Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
 with another host while one's screens show.
