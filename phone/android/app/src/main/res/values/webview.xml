@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The oldest WebView that a host's page is shown in, by the first number of its version. The
+         page is built for this one, by build.target in vite.config.ts, and an older one would draw
+         it wrong or not at all. phone/check-apk.sh holds the real app to the number: change both. -->
+    <integer name="lowest_webview">111</integer>
+</resources>
