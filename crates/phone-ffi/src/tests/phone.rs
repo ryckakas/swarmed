@@ -233,6 +233,51 @@ async fn the_app_is_given_where_the_host_is_found_from_now_on_until_the_link_is_
     assert!(soon(late.next()).await.is_none());
 }
 
+/// It has told nothing, and still waits.
+async fn has_nothing_to_tell(relays: &Relays) {
+    let told = timeout(Duration::from_millis(200), relays.next()).await;
+    assert!(told.is_err(), "{told:?}");
+}
+
+/// Whoever listened before may be gone, and the app may have kept what it heard or not.
+#[tokio::test]
+async fn whoever_listens_anew_hears_where_the_host_is_now_once_it_has_moved() {
+    let small = SmallHost::new().await;
+    let phone = phone(&engine());
+    let given = small.found();
+    let kept = phone.keep(&given);
+    let mut met = soon(small.lets_in()).await;
+    for _ in 0..2 {
+        has_nothing_to_tell(&kept.relays()).await;
+    }
+
+    let listens = kept.relays();
+    let elsewhere = "https://127.0.0.1:1/";
+    met.moves_to(elsewhere).await;
+    // Given up right after it was told.
+    assert_eq!(moved(&kept.relays()).await, [elsewhere]);
+    assert_eq!(moved(&kept.relays()).await, [elsewhere]);
+
+    // Back to where the app knew it to be at first.
+    assert_eq!(moved(&listens).await, [elsewhere]);
+    let [back] = given.relays().try_into().expect("one relay");
+    met.moves_to(&back).await;
+    assert_eq!(moved(&listens).await, [back.as_str()]);
+    let anew = kept.relays();
+    assert_eq!(moved(&anew).await, [back.as_str()]);
+    has_nothing_to_tell(&anew).await;
+
+    met.revokes();
+    assert!(soon(anew.next()).await.is_none());
+    let late = kept.relays();
+    assert_eq!(
+        moved(&late).await,
+        [back.as_str()],
+        "once, and then the end"
+    );
+    assert!(soon(late.next()).await.is_none());
+}
+
 #[tokio::test]
 async fn a_host_that_knows_the_phone_pairs_it_without_asking_and_the_link_ends() {
     let small = SmallHost::new().await;

@@ -73,10 +73,12 @@ async fn a_told_list_is_used_from_the_next_try_on_and_given_to_the_app_once() {
     let kept = phone().with_limits(quick()).keep(&host);
     let mut seen = takes(&endpoint, welcomes()).await;
     let up = stands_up(&kept).await;
+    assert_eq!(kept.host(), host);
 
     seen.says(&word(&addresses(&[&new.url]))).await;
     let moved = moves(&kept, &host).await.expect("it is told");
     assert_eq!(moved, found_at(&endpoint, &[&new]));
+    assert_eq!(kept.host(), moved);
     assert_eq!(moves(&kept, &host).await, Some(moved.clone()), "asked late");
     is_told_nothing(&kept, &moved).await;
     assert_eq!(kept.standing(), up, "the link stays as it is");

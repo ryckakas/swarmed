@@ -165,6 +165,12 @@ impl Kept {
         other.map_or(Standing::Stopped, |state| state.standing())
     }
 
+    /// Where the host is found now: as the app gave it to [`Phone::keep`], or as it said last.
+    #[must_use]
+    pub fn host(&self) -> Host {
+        self.keeping.host.borrow().clone()
+    }
+
     /// Waits until the host is found elsewhere than `known` says, and gives where: it is the same
     /// host, with the relays it named over a link of this one. None once this link is over and there
     /// is nothing else to give, since nothing comes after that.

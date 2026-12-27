@@ -51,8 +51,8 @@ interface Kept {
      * What the host said before anybody collected this comes at once, and of several changes in
      * between only the last. It ends when [standing] does.
      *
-     * The app collects it once, for as long as the link is kept. Who collects anew begins with the
-     * host that [Phone.keep] was given, and is told nothing if the host is back at its relays.
+     * It may be collected anew at any time. Once a change was told, whoever does so first hears where
+     * the host is now, which the app may have already. To keep that again does no harm.
      */
     val relays: Flow<RelaysTold>
 
