@@ -1,0 +1,82 @@
+package dev.kauneckas.swarmed.hosts
+
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Way
+import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.time.Duration.Companion.days
+
+/** What the tests of [KeptHosts] share: a folder, some hosts, and the app from start to start. */
+@OptIn(ExperimentalCoroutinesApi::class)
+open class StartsHosts {
+    @get:Rule
+    val temporary = TemporaryFolder()
+
+    internal val folder get() = File(temporary.root, "hosts")
+    internal val safe = MadeUpSafe()
+    internal var now = 1_000.days.inWholeMilliseconds
+    internal val studio = MadeUpCode(1)
+    internal val mac = MadeUpCode(2)
+    internal val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
+    internal val revoked = Standing.Over(ReachFailed.NotPaired)
+
+    /** The app from one start to the next, with a Rust side of its own. */
+    internal inner class Started(
+        private val test: TestScope,
+    ) {
+        val rust = MadeUpRust()
+        val hosts =
+            KeptHosts(folder, safe, rust, appVersion = "1", { now }, test.backgroundScope)
+
+        init {
+            test.runCurrent()
+        }
+
+        val shown: Shown
+            get() {
+                test.runCurrent()
+                return hosts.shown.value
+            }
+
+        val onHost get() = shown as Shown.OnHost
+
+        suspend fun tries(code: MadeUpCode): Attempt {
+            val ready = hosts.ready(code)
+            return (ready as Ready.Go).attempt
+        }
+
+        /** Pairs with the host as [name], from the code to the yes. */
+        suspend fun pairs(
+            code: MadeUpCode,
+            name: String = "Studio",
+        ): KnownHost {
+            val attempt = tries(code)
+            attempt.phone.pair(code, "a phone")
+            attempt.numberCame(name)
+            return (attempt.paired() as Saved.Yes).host
+        }
+    }
+
+    internal fun started(does: suspend TestScope.(Started) -> Unit) =
+        runTest { does(Started(this)) }
+
+    internal fun entries(): List<Entry> = HostFiles(folder).read()
+
+    internal fun MadeUpCode.kept(): Entry? = entries().find { it.id == HostId(host.id) }
+
+    internal fun Attempt.key(): ByteArray = (phone as MadeUpPhone).key
+
+    internal fun Entry.opens(sealed: ByteArray?): ByteArray? = safe.open(checkNotNull(sealed), id)
+
+    internal fun MadeUpCode.forget() = HostFiles(folder).delete(HostId(host.id))
+
+    internal fun File.fileOf(code: MadeUpCode): String =
+        listFiles().orEmpty().single { Entry.read(it.readText()).id == HostId(code.host.id) }.name
+}

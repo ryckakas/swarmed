@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.hosts
 
 import android.app.Application
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -66,6 +67,14 @@ class HostFilesTest {
     }
 
     @Test
+    fun `a host that is found elsewhere is the same but for its relays`() {
+        val before = paired.asked(other, relays, at = 5)
+        val moved = listOf("https://new.example")
+        val after = JSONObject(before.written()).put("relays", JSONArray(moved))
+        assertEquals(after.toString(), before.foundAt(moved).written())
+    }
+
+    @Test
     fun `a host that is only asked is kept without a key that is its own`() {
         files.write(Entry.of(id).asked(key, relays, at = 5))
         val read = read()
@@ -115,7 +124,7 @@ class HostFilesTest {
         assertEquals(EntryStands.Unpaired, read().stands)
     }
 
-    /** #861 adds relays to a host, and an older app must not lose them. */
+    /** A later app may add a field, and one that is older must not lose it. */
     @Test
     fun `what this version does not know stays through every change`() {
         val more = JSONObject("""{"next": ["https://three.example"], "at": 9}""")
@@ -127,6 +136,7 @@ class HostFilesTest {
                 { it.withoutTry() },
                 { it.described("Mac", HostColour.Green) },
                 { it.unpaired() },
+                { it.foundAt(relays) },
                 { it.paired(other, relays, shown = 9) },
             )
         for (change in changes) {

@@ -17,8 +17,10 @@ import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
 import kotlin.random.Random
 
@@ -114,11 +116,26 @@ class MadeUpLink(
             it is Standing.Reaching || it is Standing.Up
         }
 
+    private val told = Channel<RelaysTold>(Channel.UNLIMITED)
+
+    /** Gives what was told before the end also after it, and then ends, as Rust does. */
+    override val relays: Flow<RelaysTold> = told.receiveAsFlow()
+
     fun says(standing: Standing) {
         stands.value = standing
     }
 
+    fun tells(what: RelaysTold) {
+        told.trySend(what).getOrThrow()
+    }
+
+    /** The host says that it is found at [relays] from now on. */
+    fun names(vararg relays: String) {
+        tells(RelaysTold.Changed(MadeUpHost(host.id, relays.toList())))
+    }
+
     fun stop() {
+        told.close()
         if (stands.value !is Standing.Over) stands.value = Standing.Stopped
         ended()
     }
@@ -126,8 +143,6 @@ class MadeUpLink(
     override fun end() = stop()
 
     override suspend fun ask(request: Request): Asked = error(NOT_HERE)
-
-    override val relays: Flow<RelaysTold> get() = error(NOT_HERE)
 
     override val events: Flow<Heard> get() = error(NOT_HERE)
 
