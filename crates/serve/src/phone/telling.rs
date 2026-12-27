@@ -29,6 +29,8 @@ pub(super) async fn tells(mut holds: watch::Receiver<RelayMap>, mut to_app: Send
     }
 }
 
+/// They come in the order of iroh's map and not in the user's. Nothing depends on it, since a phone
+/// compares them as a set.
 fn addresses(relays: &RelayMap) -> Vec<String> {
     let relays = relays.urls::<Vec<_>>();
     relays.iter().map(ToString::to_string).collect()

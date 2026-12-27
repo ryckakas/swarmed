@@ -1,16 +1,24 @@
 //! Going over to other relays while phones are connected (#861). It is one task, which lives and ends
 //! with the open endpoint and is given each new list.
 //!
-//! In this order, which a further change begins again with the newest list:
+//! In this order, which a further change begins again with the newest list. Once phones were told, the
+//! last step comes before that:
 //!
 //! 1. **Prove the list.** Nothing else happens until one of its relays has taken this Mac. An address
 //!    can be a good one and lead nowhere, as after a typing mistake: told of that list, every phone
 //!    would swap one that works for one that does not, and would have to scan a code again.
 //! 2. **Put in the relays that are new.**
 //! 3. **Tell the phones** ([`Moving::holds`], which `telling.rs` goes by).
-//! 4. **Wait a moment** (`Limits::relays_overlap`), for a phone that calls just then by what it knew.
+//! 4. **Wait a moment** (`Limits::relays_overlap`), for a phone that calls just then by what it knew,
+//!    or until there is a newer list.
 //! 5. **Take out every relay that is not in the list,** whichever list it came from. A phone that is
 //!    connected through one stays: iroh ends no connection for this.
+//!
+//! **While a list waits to be proven, the endpoint has only the relays of the list that holds,** which
+//! is the one phones were told. The wait lasts for as long as the new list leads nowhere. With a relay
+//! of an earlier list still there, iroh could keep the host at that one all the while, where no phone
+//! looks for it any more. So a newer list cuts the moment of step 4 short, and never step 5. A phone
+//! that calls just then by what it knew has less time for it.
 //!
 //! **How a list is proven.** By the host's own endpoint, if the relay it is at is in the new list.
 //! Otherwise by a second one that knows the new list alone (`endpoint.rs`). Both are watched at once.
@@ -103,16 +111,17 @@ impl Moving {
         if gone.is_empty() {
             return Some(());
         }
-        tokio::select! {
+        let there = tokio::select! {
             biased;
-            () = newer(&mut self.newest) => return None,
-            () = sleep(self.ways.limits.relays_overlap) => {}
-        }
+            () = newer(&mut self.newest) => None,
+            () = sleep(self.ways.limits.relays_overlap) => Some(()),
+        };
+        // Also before a newer list, which may wait to be proven for ever.
         for relay in gone {
             self.endpoint.remove_relay(&relay).await;
             self.has.remove(&relay);
         }
-        Some(())
+        there
     }
 
     async fn puts_in(&self, list: &RelayMap) {

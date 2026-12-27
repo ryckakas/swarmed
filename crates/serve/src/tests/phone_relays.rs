@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iroh::{RelayMap, SecretKey};
+use iroh::{RelayConfig, RelayMap, SecretKey};
 use swarmed_core::phone_words::NO_USABLE_RELAY;
 use swarmed_core::{PHONE_RELAYS, PhoneConnection};
 use swarmed_phone::{Code, Host, Kept, Pair, Phone, PhoneKey, Request, Standing, Way};
@@ -22,6 +22,10 @@ use crate::phone::{Limits, Serving, Wanted, Ways};
 
 /// Long enough for the host to have looked at its settings again.
 const A_LOOK: Duration = LOOK_EVERY.saturating_add(Duration::from_millis(500));
+
+/// Long enough for iroh to have gone over to another relay, had it a reason to: it did within three
+/// seconds.
+const GOES_OVER: Duration = Duration::from_secs(4);
 
 /// A host with a phone of `key` paired.
 fn paired(key: &PhoneKey) -> World {
@@ -301,6 +305,67 @@ async fn a_list_that_leads_nowhere_is_told_to_nobody_and_the_corrected_one_is() 
     moves.has_only().await;
 }
 
+/// Ways in which relays that went from the list go only as there is a newer one: the moment they stay
+/// lasts longer than a test does. The relay the host opens with is the nearest, so the host is there
+/// for as long as the endpoint has it: iroh measures how far the others are by a request over HTTPS
+/// alone, which takes longer than address discovery does.
+fn no_end_to_the_overlap(ways: Ways) -> Ways {
+    let known = ways.known.as_ref().map(|known| {
+        let relays = known.urls::<Vec<_>>().into_iter();
+        relays.map(|url| RelayConfig::new(url, None)).collect()
+    });
+    Ways {
+        known,
+        limits: Limits {
+            relays_overlap: Duration::from_secs(3600),
+            ..ways.limits
+        },
+        ..ways
+    }
+}
+
+/// The relays of the first list are still there as the third one comes, which is never proven. Were
+/// they to stay, the host would be where no phone looks for it, for as long as the user does not see
+/// what is wrong with the third.
+#[tokio::test(flavor = "multi_thread")]
+async fn while_a_list_leads_nowhere_the_host_is_where_phones_were_told_whatever_was_before() {
+    let (nowhere, right) = (StandIn::new().await, relay().await);
+    let moves = Moves::with(&[&nowhere.map, &right.map], no_end_to_the_overlap).await;
+    let (_app, kept) = moves.kept().await;
+    moves.go_over();
+    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    moves.host.name_relays(&[nowhere.url().as_str()]);
+    tried_again(&nowhere).await;
+    moves.is_at(&moves.new).await;
+    let away = PhoneKey::generate();
+    moves.host.pair(&away);
+    let app = phone(&away);
+    app.reach(&moves.after()).await.expect("gets in");
+    assert_eq!(kept.host(), moves.after());
+
+    moves.host.name_relays(&[right.url.as_str()]);
+    let corrected = moves.host.host(&[&right.url]);
+    assert_eq!(told(&kept, &moves.after()).await, corrected);
+    no_longer_tried(&nowhere).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_user_who_takes_a_change_back_at_once_has_the_host_where_it_was() {
+    let moves = Moves::with(&[], no_end_to_the_overlap).await;
+    let (_app, kept) = moves.kept().await;
+    moves.go_over();
+    assert_eq!(told(&kept, &moves.before()).await, moves.after());
+    moves.host.name_relays(&[moves.old.url.as_str()]);
+    assert_eq!(told(&kept, &moves.after()).await, moves.before());
+    // For a while the host would say so without that relay, too.
+    sleep(GOES_OVER).await;
+    moves.is_at(&moves.old).await;
+    let away = PhoneKey::generate();
+    moves.host.pair(&away);
+    let app = phone(&away);
+    app.reach(&moves.before()).await.expect("gets in");
+}
+
 /// Waits until an endpoint has come to `nowhere`, has gone, and another one has come.
 async fn tried_again(nowhere: &StandIn) {
     let tried = |open: bool| move || ((nowhere.open() > 0) == open).then_some(());
@@ -462,8 +527,7 @@ async fn a_relay_that_only_answers_does_not_take_the_host_off_the_one_it_is_at()
             .count()
     };
     until("the bad one to be tried", || (tried() > 1).then_some(())).await;
-    // iroh went over within three seconds where it was given the address at once.
-    sleep(Duration::from_secs(4)).await;
+    sleep(GOES_OVER).await;
     assert!(is_there(&serving.stands()), "{:?}", serving.stands());
     assert_eq!(kept.host(), known, "the phone was told");
     serving.stop().await;

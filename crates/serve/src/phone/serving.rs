@@ -28,6 +28,9 @@
 //!   `Limits::leaving` ([`Host::unless_leaving`]), and the phones are told whatever came of it. One
 //!   that was revoked at just that moment may so hear that the host goes. It tries again, and hears
 //!   there that it is not paired.
+//! - **Whoever is still in hears that the host goes,** also when the phone app was turned off, or the
+//!   host key is another one now. A phone tries again at once then, for a Swarmed that takes over.
+//!   Where none does, that is one try more, and no harm.
 //! - **A phone that is connected directly can miss why it was closed** while the relay it began at no
 //!   longer runs. iroh says it over one way of the connection alone, and that may be the one through
 //!   the relay. The phone then notices that the host is gone after half a minute.
