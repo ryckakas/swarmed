@@ -67,9 +67,9 @@ class WaysOutTest : ShowsThePage() {
 
     @Test
     fun the_page_does_not_make_way_for_a_blank_one() {
-        val froms = listOf("self", "ways.contentWindow")
+        val places = listOf("self", "ways.contentWindow")
         val bare = Tries(showBare())
-        for (from in froms) {
+        for (from in places) {
             bare.loadWithFrame()
             bare.web.says("$from.goBlank()")
             bare.web.until("location.href === 'about:blank'")
@@ -78,7 +78,7 @@ class WaysOutTest : ShowsThePage() {
 
         showPage()
         val tries = Tries(web)
-        for (from in froms) {
+        for (from in places) {
             tries.loadWithFrame()
             web.says("globalThis.isTheSame = true")
             web.says("$from.goBlank()")
@@ -157,11 +157,11 @@ class WaysOutTest : ShowsThePage() {
         /** Tries all of them. After those that one page can try, [wait] holds up the next page. */
         fun all(wait: (List<String>) -> Unit) {
             loadWithFrame()
-            val froms = listOf("self", "ways.contentWindow")
+            val places = listOf("self", "ways.contentWindow")
             val staying = names("staying")
-            val tried = froms.flatMap { from -> tryFrom(from, staying) }
+            val tried = places.flatMap { from -> tryFrom(from, staying) }
             wait(tried)
-            refusals = froms.map { web.says("$it.eval('refusals')").toInt() }
+            refusals = places.map { web.says("$it.eval('refusals')").toInt() }
             web.says("forgetServiceWorkers()")
             web.until("serviceWorkers === 0")
             for (name in names("leaving")) {
