@@ -5,7 +5,9 @@
 //!   "not paired" and versions that do not fit end it, or the app itself.
 //! - **A host that says it is going is tried again at once,** and the pauses start over: another
 //!   Swarmed on its data may take over. That one can answer only once the first has gone, which may
-//!   take some seconds, so a try that fails then waits as after any other.
+//!   take some seconds, so a try that fails then waits as after any other. A link that lasted no
+//!   longer than the first pause gives no such reason: a host that lets the phone in only to go, over
+//!   and over, would otherwise be called without end.
 //! - **A link can look open long after it died:** about 30 seconds, and longer when the system had
 //!   put the app to sleep, since its clock stood still then. So an app that comes back to the front,
 //!   or whose network changed, says so ([`Kept::try_now`]). A link that then does not answer at once
@@ -460,6 +462,7 @@ impl Keeping {
 
     /// Stays with `link` until it has ended, and gives how it stands then.
     async fn stays(&self, mut link: Link) -> State {
+        let since = Instant::now();
         let words = link.words();
         let link = Arc::new(link);
         tokio::select! {
@@ -467,13 +470,13 @@ impl Keeping {
             never = self.follows(&link) => match never {},
             never = self.hears(words) => match never {},
         }
-        match link.ended().await {
+        let ended = link.ended().await;
+        if ended == Ended::Going && since.elapsed() > self.caller.limits.pause {
+            self.wanted.notify_one();
+        }
+        match ended {
             Ended::NotPaired => State::Over(ReachError::NotPaired),
-            Ended::Going => {
-                self.wanted.notify_one();
-                State::Reaching(None)
-            }
-            Ended::ByHost | Ended::ByPhone | Ended::Lost => State::Reaching(None),
+            Ended::Going | Ended::ByHost | Ended::ByPhone | Ended::Lost => State::Reaching(None),
         }
     }
 

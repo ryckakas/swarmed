@@ -6,7 +6,7 @@ use std::time::Duration;
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, SecretKey};
 use swarmed_protocol::{CloseCode, Hello, PRESS_PATH};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::served::{asked, begun, both, closes, head, json, press};
 use super::{
@@ -475,7 +475,7 @@ async fn a_link_that_goes_another_way_is_told_as_that_and_nothing_else_happens()
 async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
     let world = world(patient()).await;
     let (kept, seen) = world.up().await;
-    closes(&seen.connection, CloseCode::NotUnderstood);
+    closes(&seen.connection, CloseCode::Going);
     stands(&kept, &Standing::Reaching(None)).await;
     world.is_left_alone().await;
     kept.try_now();
@@ -489,7 +489,7 @@ async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_onc
     let (kept, seen) = world.up().await;
     kept.try_now();
     let _looks = asked(&seen.connection).await;
-    closes(&seen.connection, CloseCode::NotUnderstood);
+    closes(&seen.connection, CloseCode::Going);
     let _again = world.takes().await;
     stands_up(&kept).await;
 }
@@ -497,16 +497,36 @@ async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_onc
 /// The one that takes over answers only once the first has gone, so a second try waits.
 #[tokio::test]
 async fn a_host_that_is_going_is_tried_again_at_once_and_then_after_a_pause() {
-    let world = world(patient()).await;
+    // Many times what a call takes here, so that one within it did not wait for it.
+    let pause = Duration::from_secs(2);
+    let world = world(Limits { pause, ..quick() }).await;
     let (kept, seen) = world.up().await;
+    sleep(pause + Duration::from_millis(100)).await;
     closes(&seen.connection, CloseCode::Going);
-    let again = world.takes().await;
-    stands_up(&kept).await;
-
-    closes(&again.connection, CloseCode::Going);
-    takes(&world.endpoint, Does::Closes(CloseCode::TryAgain.number())).await;
+    let refuses = takes(&world.endpoint, Does::Closes(CloseCode::TryAgain.number()));
+    let called = timeout(pause, refuses).await;
+    assert!(called.is_ok(), "the phone waited out the pause");
     stands(&kept, &Standing::Reaching(Some(ReachError::TryAgain))).await;
     world.is_left_alone().await;
+}
+
+#[tokio::test]
+async fn a_host_that_goes_right_after_its_welcome_is_called_no_more_often_than_the_pauses_allow() {
+    // Much longer than a link lasts here that ends right away.
+    let pause = Duration::from_millis(500);
+    let world = world(Limits { pause, ..quick() }).await;
+    let _kept = world.phone.keep(&world.host);
+    let mut seen = world.takes().await;
+    let since = Instant::now();
+    for _ in 0..2 {
+        closes(&seen.connection, CloseCode::Going);
+        seen = world.takes().await;
+    }
+    assert!(
+        since.elapsed() >= pause + pause * 2,
+        "{:?}",
+        since.elapsed()
+    );
 }
 
 /// The app came back to the front, and all is well.
