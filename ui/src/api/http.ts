@@ -20,6 +20,7 @@ import {
 } from "./linkStanding";
 import {
     type Asks,
+    afterRunning,
     type Came,
     cameOf,
     findOut,
@@ -906,13 +907,14 @@ class Link implements Host {
             }
         }
         sought();
-        const limit = setTimeout(() => own.abort(), 2 * this.limits.foundOut);
+        const { foundOut, askAgain } = this.limits;
+        const stop = afterRunning(2 * foundOut, askAgain, () => own.abort());
         try {
             return await unlessAborted(sent.answer, own.signal);
         } catch (error) {
             throw isMacsWord(error) ? error : new AnswerLost();
         } finally {
-            clearTimeout(limit);
+            stop();
         }
     }
 
@@ -940,6 +942,7 @@ class Link implements Host {
         const stop = this.remote.onPaired(end);
         signal?.addEventListener("abort", end);
         const asks: Asks = {
+            isUp: () => this.keeper.standing.now().up,
             untilUp: (over) => this.untilUp(over),
             ask: (over) => this.askedAfter(press, over),
             limits: this.limits,

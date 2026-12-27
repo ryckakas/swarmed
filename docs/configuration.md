@@ -1968,7 +1968,8 @@ Mac answers, and **Try again** beside the line tries at once.
   line says "The Mac answers again." and keeps its room until you go to another screen, so that
   Allow does not move under your thumb.
 - **An answer from the Mac can get lost with the link**, when it may have taken what you pressed.
-  The phone then asks the Mac what came of it, for up to a minute, and sends nothing a second time.
+  The phone then asks the Mac what came of it, for about a minute, and sends nothing a second time.
+  The time it is locked does not count: it goes on asking once you are back.
   The button of a request says "Finding out…" meanwhile, and takes no second press. Then the
   request is answered, or it says "Not sent: the Mac did not get this." and can be pressed once
   more.

@@ -127,7 +127,7 @@ all there is, at any width.
   lost a call that changes something rejects with `NotSent`; one whose answer was lost with it
   rejects with `AnswerLost` (`api/client.ts`). A command counts as a change unless `HARMLESS`
   (`api/linkStanding.ts`) names it. One that someone pressed has a name of its own, and before it
-  settles the Mac is asked for up to a minute what came of it (`api/presses.ts`): it may be done
+  settles the Mac is asked for about a minute what came of it (`api/presses.ts`): it may be done
   after all, or be known not to be. A new command is a press unless `UNNAMED` there says why not.
 - **A press is never sent again, and what follows it never goes out late.** A call that was found
   done answers up to a minute after it was pressed. So whatever makes a second change after a first

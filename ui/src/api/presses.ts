@@ -1,5 +1,5 @@
 import { AnswerGone, AnswerLost, NotSent } from "./client";
-import { changes } from "./linkStanding";
+import { changes, type LinkLimits } from "./linkStanding";
 
 // A press: what the user pressed in a window elsewhere, which the Mac does once and never twice
 // (`swarmed-protocol`'s `press.rs`, `swarmed-serve`'s `presses.rs`). Which calls are one, how each
@@ -98,12 +98,14 @@ export function cameOf(body: unknown): Came {
 
 /**
  * What the Mac's refusal of a call (`PRESS_REFUSED`) says of its press; `null` where the refusal is
- * about something else, whose words then stand. So they do for a key used for another call before:
- * this one was not run.
+ * about something else, whose words then stand. Another run of the Mac's Swarmed did nothing now,
+ * but that does not say that nothing was done: a browser may send a request a second time by
+ * itself, where the connection it had kept open turns out to be closed, and the run before may
+ * have taken the first. A key used for another call (`not_this`) is no less unknown.
  */
 export function refusedPress(body: unknown): Came | null {
     const word = field(body, "press");
-    if (word === undefined || word === null || word === "not_this") {
+    if (word === undefined || word === null) {
         return null;
     }
     if (word === "void") {
@@ -127,24 +129,36 @@ export function namedBy(press: Press | null): Record<string, string> {
 
 /** What asking after one press needs of the link to the Mac. */
 export interface Asks {
-    /** Resolves once the link is up, or `over` has ended. */
+    /** Whether the link is up. */
+    isUp(): boolean;
+    /** Resolves once it is, or `over` has ended. */
     untilUp(over: AbortSignal): Promise<void>;
     /** What the Mac says of the press now; `null` where it is to be asked again. */
     ask(over: AbortSignal): Promise<Came | null>;
-    /** How long to go on asking, and to wait after a question without an answer. */
-    limits: { foundOut: number; askAgain: number };
+    /** How long to go on asking, to wait after a question without an answer, and for a link. */
+    limits: Pick<LinkLimits, "foundOut" | "askAgain" | "attempt" | "answer">;
 }
 
 /**
  * Asks what came of a press, again and again until the Mac says it, it can say nothing of it any
  * more (`ended`), or the limit is over: `null` then, as it may still say it later. A question the
- * Mac holds open is no failure, as it does while the press still runs. The limit is the page's own
- * count and not the clock's, so that one asleep meanwhile still asks once it is awake.
+ * Mac holds open is no failure, as it does while the press still runs.
+ *
+ * The limit's end alone settles nothing while there is no link, which may be coming back just then
+ * with the page. So the call has as long again as it takes at most to look at the link there was,
+ * to make a new one and to be answered over it. With no link by then it ends all the same.
  */
 export async function findOut(asks: Asks, ended: AbortSignal): Promise<Came | null> {
+    const { foundOut, askAgain, attempt, answer } = asks.limits;
     const over = new AbortController();
     const end = () => over.abort();
-    const limit = setTimeout(end, asks.limits.foundOut);
+    let stop = afterRunning(foundOut, askAgain, () => {
+        if (asks.isUp()) {
+            end();
+        } else {
+            stop = afterRunning(answer + attempt + answer, askAgain, end);
+        }
+    });
     ended.addEventListener("abort", end);
     try {
         while (!(ended.aborted || over.signal.aborted)) {
@@ -153,13 +167,31 @@ export async function findOut(asks: Asks, ended: AbortSignal): Promise<Came | nu
             if (came !== null) {
                 return came;
             }
-            await pause(asks.limits.askAgain, over.signal);
+            await pause(askAgain, over.signal);
         }
         return ended.aborted ? UNKNOWN : null;
     } finally {
-        clearTimeout(limit);
+        stop();
         ended.removeEventListener("abort", end);
     }
+}
+
+/**
+ * Calls `over` once the page has run for `ms`, unless what it returns is called before. It counts
+ * steps of a timer and never looks at the clock: a page that is frozen, as on a locked phone,
+ * counts none, and a browser that ends a timer at once as the page wakes takes one step, not the
+ * rest.
+ */
+export function afterRunning(ms: number, step: number, over: () => void): () => void {
+    let left = Math.ceil(ms / step);
+    const steps = setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+            clearInterval(steps);
+            over();
+        }
+    }, step);
+    return () => clearInterval(steps);
 }
 
 /** Waits `ms` milliseconds, or until `over` ends. */

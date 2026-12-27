@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerGone, AnswerLost, LinkError, NotSent } from "./client";
-import { changes } from "./linkStanding";
+import { changes, LIMITS } from "./linkStanding";
 import { SERVED, SHELL } from "./mockPairing";
 import {
     ANSWER_UNUSED,
@@ -188,14 +188,14 @@ describe("what the Mac says came of a press", () => {
         expect(word("void")).toEqual({ press: "not_done" });
         expect(word("answer_gone")).toEqual({ press: "answer_gone" });
         expect(word("another_run")).toEqual(UNKNOWN);
+        expect(word("not_this")).toEqual(UNKNOWN);
         expect(word("later")).toEqual(UNKNOWN);
         expect(word(7)).toEqual(UNKNOWN);
     });
 
-    it("leaves a refusal its own words that is about something else, or did not run this one", () => {
+    it("leaves a refusal its own words that is about something else", () => {
         expect(refusedPress({ error: "No." })).toBeNull();
         expect(refusedPress({ error: "No.", press: null })).toBeNull();
-        expect(refusedPress({ error: "No.", press: "not_this" })).toBeNull();
         expect(refusedPress(null)).toBeNull();
     });
 });
@@ -247,10 +247,31 @@ describe("asking what came of a press", () => {
     /** A link that is up, over which the Mac says `answers` one after the other, then nothing. */
     function asking(...answers: (Came | null)[]) {
         const ask = vi.fn(async () => answers.shift() ?? null);
-        const limits = { foundOut: 60_000, askAgain: 1000 };
-        const asks: Asks = { untilUp: async () => undefined, ask, limits };
+        const asks: Asks = {
+            isUp: () => true,
+            untilUp: async () => undefined,
+            ask,
+            limits: LIMITS,
+        };
         const ended = new AbortController();
         return { asks, ask, ended, found: () => findOut(asks, ended.signal) };
+    }
+
+    /** The same with no link, until `back` is called. */
+    function away(...answers: (Came | null)[]) {
+        const { asks, ask, ended } = asking(...answers);
+        let up = false;
+        let back = () => undefined as undefined;
+        asks.isUp = () => up;
+        asks.untilUp = (over) =>
+            new Promise((goOn) => {
+                back = () => {
+                    up = true;
+                    return void goOn();
+                };
+                over.addEventListener("abort", () => goOn());
+            });
+        return { ask, back: () => back(), found: () => findOut(asks, ended.signal) };
     }
 
     it("is asked again a second after no answer", async () => {
@@ -264,16 +285,62 @@ describe("asking what came of a press", () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("ends a minute after the loss, the time without a link included", async () => {
-        const { asks, ask, ended } = asking();
-        const untilUp = (over: AbortSignal) =>
-            new Promise<void>((done) => over.addEventListener("abort", () => done()));
-        const came = findOut({ ...asks, untilUp }, ended.signal);
+    it("ends a minute after the loss where the Mac can be asked and does not say", async () => {
+        const { ask, found } = asking();
+        const settled = vi.fn();
+        void found().then(settled);
         await vi.advanceTimersByTimeAsync(59_999);
-        expect(vi.getTimerCount()).toBe(1);
+        expect(settled).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
-        await expect(came).resolves.toBeNull();
+        expect(settled).toHaveBeenCalledWith(null);
+        expect(ask).toHaveBeenCalledTimes(60);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("ends without a link too, once one that was coming back would be there", async () => {
+        const { ask, found } = away();
+        const settled = vi.fn();
+        void found().then(settled);
+        await vi.advanceTimersByTimeAsync(84_999);
+        expect(settled).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(settled).toHaveBeenCalledWith(null);
         expect(ask).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("counts the time the page runs, not the clock's, which goes on over a locked phone", async () => {
+        const { ask, back, found } = away(DONE);
+        const came = found();
+        await vi.advanceTimersByTimeAsync(5000);
+        // The clock goes on, and no timer does. Then the link takes its time, longer than a call
+        // is given whose time is over.
+        vi.setSystemTime(Date.now() + 10 * 60_000);
+        await vi.advanceTimersByTimeAsync(50_000);
+        expect(ask).not.toHaveBeenCalled();
+        back();
+        await expect(came).resolves.toEqual(DONE);
+        expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it("still asks once over the new link where its timer ends as the page wakes", async () => {
+        // Early on that takes one step of the count, and at its very end the count is over.
+        for (const ran of [5000, 59_000]) {
+            const { ask, back, found } = away(DONE);
+            const settled = vi.fn();
+            const came = found();
+            void came.then(settled);
+            await vi.advanceTimersByTimeAsync(ran);
+            vi.setSystemTime(Date.now() + 10 * 60_000);
+            await vi.advanceTimersToNextTimerAsync();
+            // The old link is looked at, and a new one made.
+            await vi.advanceTimersByTimeAsync(LIMITS.answer + LIMITS.attempt);
+            expect(settled).not.toHaveBeenCalled();
+            back();
+            await expect(came).resolves.toEqual(DONE);
+            expect(ask).toHaveBeenCalledTimes(1);
+            expect(vi.getTimerCount()).toBe(0);
+        }
     });
 
     it("ends a question the Mac holds open with it, and no earlier", async () => {

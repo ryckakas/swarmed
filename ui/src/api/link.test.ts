@@ -904,6 +904,20 @@ describe("a press whose answer was lost", () => {
         expect(one.mac.got).toEqual(["session_send"]);
     });
 
+    it("is asked after over a link that comes back only as its time is over", async () => {
+        const one = await pressing({ limits: { ...SHORT, foundOut: 20, attempt: 1000 } });
+        one.mac.cuts.add("session_send");
+        one.mac.unsaid.push(() => void one.mac.stop());
+        const call = one.api.sessionSend(1, "hi");
+        const told = soughtFor(one, call);
+        await vi.waitFor(() => expect(told).toHaveBeenCalled());
+        await vi.waitFor(() => expect(one.now().up).toBe(false));
+        await new Promise((done) => setTimeout(done, 60));
+        await one.mac.start();
+        await expect(call).resolves.toBeNull();
+        expect(one.mac.got).toEqual(["session_send"]);
+    });
+
     it("has a question held open for as long as the press runs", async () => {
         const one = await pressing({ limits: { ...SHORT, foundOut: 5000 } });
         one.mac.holds.add("session_send");
@@ -1040,7 +1054,7 @@ describe("a press whose answer was lost", () => {
         expect(other).toBeInstanceOf(AnswerLost);
         expect((other as AnswerLost).ask).toBeUndefined();
         expect(await says("half_done")).toBeInstanceOf(AnswerLost);
-        expect(await says("not_this")).toBe("In its words.");
+        expect(await says("not_this")).toBeInstanceOf(AnswerLost);
         expect(one.mac.questions).toEqual([]);
     });
 });
