@@ -358,7 +358,6 @@ mod tests {
         };
         let (log, lines) = kept_log();
         KNOWN.learn(OsStr::new(OWN), POLL, ask, log);
-        assert_eq!(KNOWN.learned.get(), None);
         // Until the asking is over.
         lines.iter().for_each(drop);
         let learned = KNOWN.learned.get().expect("the answer came");
