@@ -19,6 +19,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,12 +81,14 @@ class Bridged(
     val ui: OpenPage,
     private val files: HostUi,
     heap: Long = LARGE_HEAP,
+    copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
 ) {
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
     val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
     val network = MutableStateFlow<Network>(Network.There(1))
-    private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler), network, heap)
+    private val bridge =
+        madeUpBridge(StandardTestDispatcher(test.testScheduler), network, heap, copies)
 
     /** How often a page asked for the app's own screen. */
     var left = 0
@@ -235,12 +238,14 @@ fun Any?.plain(): Any? =
 open class StartsPages : StartsUi() {
     fun bridged(
         heap: Long = LARGE_HEAP,
+        copies: CoroutineDispatcher? = null,
         does: suspend TestScope.(Bridged) -> Unit,
     ) = started { app ->
         val host = ScriptedUiHost(one)
         app.follows(host)
         host.comes()
         runCurrent()
-        does(Bridged(this, app.opens(), app.ui, heap))
+        val copying = copies ?: StandardTestDispatcher(testScheduler)
+        does(Bridged(this, app.opens(), app.ui, heap, copying))
     }
 }

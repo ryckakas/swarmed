@@ -1,15 +1,22 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.AskFailed
+import dev.kauneckas.swarmed.rust.Asked
+import dev.kauneckas.swarmed.rust.CameOf
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * How much the pages of the app may ask for at once. All of them share it, since the presses of a page
- * that is gone still take their part. It is for one thread at a time.
+ * that is gone still take their part. But for what [copies] do it is for one thread at a time.
  *
  * A host has 24 streams for a phone, and iroh may count three as taken for a while. The app's share of
  * the other 21 is below: 12 calls, 4 files, 2 questions after presses, the listing and the events. So
@@ -18,17 +25,23 @@ import kotlin.time.Duration.Companion.seconds
  * What an answer has is the app's memory from when Rust hands it over. So each is asked for with what
  * is [left] by then, and a larger one ends in Rust. Of several that are asked for at once each may
  * have all of that. So what came is looked at once more, and may still be too much then.
+ *
+ * **There is never more in memory than fits in here, and one answer.** The thread of the pages may be
+ * busy while many answers come. So it is not what counts them: each is counted, or dropped, right
+ * where it was copied, before the next one is.
  */
 internal class Room(
     /** How many bytes the bodies and the answers that wait may have together: see [mostHeld]. */
     private val most: Long,
+    /** Where the link copies what came, one at a time. */
+    private val copies: CoroutineDispatcher,
 ) {
     private val calls = Semaphore(CALLS)
     private val questions = Semaphore(QUESTIONS)
     private val listing = Mutex()
     private val events = Mutex()
     private var asks = 0
-    private var bytes = 0L
+    private val bytes = AtomicLong()
 
     /** A share for one ask, or null if there are too many. */
     fun share(): Share? = if (asks < MOST_ASKS) Share() else null
@@ -49,48 +62,85 @@ internal class Room(
             if (over) return
             over = true
             asks--
-            bytes -= held
+            bytes.addAndGet(-held)
         }
     }
 
     /**
-     * Has [does] deal with [size] bytes of an answer, or gives false if there is no room for them. For
-     * a [SMALL] one there always is.
+     * What one answer holds, from when it is copied until the page has it. To be ended by whoever
+     * wants the answer. It may still come after that, as a press goes on without its page: then it is
+     * dropped.
      */
-    suspend fun holding(
-        size: Int,
-        does: suspend () -> Unit,
-    ): Boolean {
-        if (size <= SMALL) {
-            bytes += size
-        } else if (!takes(size)) {
-            return false
+    inner class Place {
+        private var held = 0L
+        private var over = false
+
+        /** Runs what asks the host, with how many bytes the answer may have. */
+        suspend fun ask(asks: suspend (atMost: Long) -> Asked): Asked =
+            withContext(copies) {
+                val asked = asks(left())
+                val fits = asked !is Asked.Answered || holds(asked.answer.body.size)
+                if (fits) asked else AskFailed.TooLarge
+            }
+
+        /**
+         * Runs what asks after a press, and gives what the page gets for it. That is written in here,
+         * since it has the whole answer once more.
+         */
+        suspend fun cameOf(asks: suspend () -> CameOf): Answer? =
+            withContext(copies) {
+                val came = asks()
+                when {
+                    came is CameOf.Done && !holds(came.answer.body.size) -> {
+                        answerTo(CameOf.TooLarge)
+                    }
+
+                    // Not as too large, which would say that the press was done.
+                    came is CameOf.Refused && !holds(came.error.length) -> {
+                        null
+                    }
+
+                    else -> {
+                        answerTo(came)
+                    }
+                }
+            }
+
+        @Synchronized
+        fun ends() {
+            over = true
+            bytes.addAndGet(-held)
+            held = 0
         }
-        try {
-            does()
-        } finally {
-            bytes -= size
+
+        /** Whether there is room for [size] bytes. For a [SMALL] answer there always is. */
+        @Synchronized
+        private fun holds(size: Int): Boolean {
+            val fits = !over && takes(size, anyway = size <= SMALL)
+            if (fits) held += size
+            return fits
         }
-        return true
     }
 
-    private fun takes(more: Int): Boolean {
-        val fits = bytes + more <= most
-        if (fits) bytes += more
-        return fits
+    private fun takes(
+        more: Int,
+        anyway: Boolean = false,
+    ): Boolean {
+        val before = bytes.getAndUpdate { if (anyway || it + more <= most) it + more else it }
+        return anyway || before + more <= most
     }
 
     /** How many bytes an answer may have that is asked for now. */
-    private fun left(): Long = maxOf(most - bytes, SMALL)
+    private fun left(): Long = maxOf(most - bytes.get(), SMALL)
 
-    /** Runs a call that is no press, once it is its turn, with how many bytes its answer may have. */
-    suspend fun <T> call(does: suspend (atMost: Long) -> T): T = calls.withPermit { does(left()) }
+    /** Runs a call that is no press, once it is its turn. */
+    suspend fun <T> call(does: suspend () -> T): T = calls.withPermit { does() }
 
     /**
      * Runs a press once it is its turn, as [call] does. If that takes too long it is never run, since
      * the user no longer expects it then, and this gives null.
      */
-    suspend fun <T : Any> press(does: suspend (atMost: Long) -> T): T? {
+    suspend fun <T : Any> press(does: suspend () -> T): T? {
         var turn = false
         try {
             // Noted in there, since the time can be over just as the turn comes.
@@ -98,7 +148,7 @@ internal class Room(
                 calls.acquire()
                 turn = true
             }
-            return if (turn) does(left()) else null
+            return if (turn) does() else null
         } finally {
             if (turn) calls.release()
         }
@@ -107,9 +157,8 @@ internal class Room(
     /** Asks after a press, once it is its turn. The host may hold such a question for minutes. */
     suspend fun <T> question(does: suspend () -> T): T = questions.withPermit { does() }
 
-    /** Runs what asks for the listing, one at a time, with how many bytes its answer may have. */
-    suspend fun <T> listing(does: suspend (atMost: Long) -> T): T =
-        listing.withLock { does(left()) }
+    /** Runs what asks for the listing, one at a time. */
+    suspend fun <T> listing(does: suspend () -> T): T = listing.withLock { does() }
 
     /** Listens once nobody else does: a host has one stream of events for each phone. */
     suspend fun listening(does: suspend () -> Unit) = events.withLock { does() }

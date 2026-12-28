@@ -23,4 +23,5 @@ fun madeUpBridge(
     beside: CoroutineDispatcher,
     network: StateFlow<Network> = MutableStateFlow(Network.There(1)),
     heap: Long = LARGE_HEAP,
-) = Bridge("0.1.0", network, beside, heap)
+    copies: CoroutineDispatcher = beside,
+) = Bridge("0.1.0", network, beside, heap, copies)

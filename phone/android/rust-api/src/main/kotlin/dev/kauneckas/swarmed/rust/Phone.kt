@@ -62,6 +62,8 @@ interface Kept {
      * What only reads waits up to half a minute for a link. A call is [AskFailed.NotSent] at once
      * without one, so that nothing is done late. If a call that names a press gets no answer, this
      * asks after it for up to a minute.
+     *
+     * The answer is copied in [copiesOneByOne], and so is that of [cameOf].
      */
     suspend fun ask(request: Request): Asked
 

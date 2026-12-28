@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.rust.copiesOneByOne
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,9 +23,11 @@ class Bridge(
     beside: CoroutineDispatcher = Dispatchers.Default,
     /** How much memory Android gives the app, in bytes. */
     heap: Long = Runtime.getRuntime().maxMemory(),
+    /** Where the link copies what came, one at a time. */
+    copies: CoroutineDispatcher = copiesOneByOne,
 ) {
     private val around = PageCalls.Around(appVersion, network, PageCalls.mostWaiting(heap))
-    private val room = Room(Room.mostHeld(heap))
+    private val room = Room(Room.mostHeld(heap), copies)
     private val scope = CoroutineScope(SupervisorJob() + beside.limitedParallelism(1))
 
     /**

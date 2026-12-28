@@ -1,5 +1,22 @@
 package dev.kauneckas.swarmed.rust
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+
+/**
+ * Where what a host answered is copied out of Rust, into the app's own memory: one answer at a time,
+ * since each may have many megabytes.
+ *
+ * [Kept.ask] and [Kept.cameOf] see to that themselves, and only the copying waits for its turn: any
+ * number of asks may wait for their host. **Whoever has a limit for all answers together calls them
+ * from in here, and counts what came before it leaves.** Then no second answer is copied before the
+ * first is counted or dropped, since a call that is in here already goes on without a new turn.
+ */
+val copiesOneByOne: CoroutineDispatcher = oneByOne()
+
+private fun oneByOne(beside: CoroutineDispatcher = Dispatchers.Default): CoroutineDispatcher =
+    beside.limitedParallelism(1)
+
 /** What the app asks of a host. It has none of the headers of the page that wanted it. */
 class Request private constructor(
     val what: What,

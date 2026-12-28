@@ -10,12 +10,11 @@ import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.copiesOneByOne
 import dev.kauneckas.swarmed.rust.generated.AskException
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.CameOfException
 import dev.kauneckas.swarmed.rust.generated.InternalException
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
@@ -28,8 +27,6 @@ import dev.kauneckas.swarmed.rust.generated.Kept as RustKept
  */
 internal class UniffiKept(
     private val kept: RustKept,
-    /** Where an answer is copied out of Rust, which may be megabytes. */
-    private val copies: CoroutineDispatcher = Dispatchers.Default,
 ) : Kept {
     override val standing: Flow<Standing> =
         flow {
@@ -46,7 +43,7 @@ internal class UniffiKept(
         }.orBroke("Kept.relays") { it }
 
     override suspend fun ask(request: Request): Asked =
-        withContext(copies) {
+        withContext(copiesOneByOne) {
             orBroke("Kept.ask", { it }) {
                 try {
                     val most = request.atMost?.toULong()
@@ -67,7 +64,7 @@ internal class UniffiKept(
         }.catch { error -> emit(whyNoEvents(error)) }
 
     override suspend fun cameOf(press: Press): CameOf =
-        withContext(copies) {
+        withContext(copiesOneByOne) {
             orBroke("Kept.cameOf", { it }) {
                 try {
                     kept.cameOf(press.asked()).told()

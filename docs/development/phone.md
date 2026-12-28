@@ -241,6 +241,10 @@ in the comments there. The rules:
 - **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
   way share one room, and whatever reads one goes through `Body` (`answer.rs`). What the app asks
   for by itself has a smaller limit, with `Request.atMost` (`Fetching.kt`).
+- **What leaves Rust is counted before the next answer does.** Kotlin has a copy of its own, in the
+  little memory that Android gives an app. So answers are copied one at a time (`copiesOneByOne`), and
+  what counts them for the pages does it in there (`Room.Place`). Whatever else takes in large answers
+  does the same, or has a small limit for each and for how many come at once.
 - **The app keeps the relays it is given.** `Kept.relays` gives the same host with those it named, and
   the app keeps them at once in place of the ones it had. Rust goes by them already, but only for as
   long as this link is kept: the next `Phone.keep` knows what the app knows.

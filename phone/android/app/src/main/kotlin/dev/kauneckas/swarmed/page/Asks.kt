@@ -3,7 +3,6 @@ package dev.kauneckas.swarmed.page
 import dev.kauneckas.swarmed.hosts.MayAsk
 import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.AskFailed
-import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Request
 import kotlinx.coroutines.CoroutineScope
@@ -139,25 +138,30 @@ internal class Asks(
             }
 
             is Wants.Listing -> {
-                val asked = room.listing { host().ask(Request.listing().atMost(it)) }
-                gives(ask, answerTo(asked, named = false))
+                gives(ask) { place ->
+                    val asked =
+                        room.listing { place.ask { host().ask(Request.listing().atMost(it)) } }
+                    answerTo(asked, named = false)
+                }
             }
 
             is Wants.CameOf -> {
-                val came = room.question { host().cameOf(wants.press) }
-                gives(ask, answerTo(came))
+                gives(ask) { place ->
+                    room.question { place.cameOf { host().cameOf(wants.press) } }
+                }
             }
 
             is Wants.Call -> {
                 val call = Request.call(wants.command, ask.body.taken())
                 val press = wants.press
-                val answer =
+                gives(ask) { place ->
                     if (press == null) {
-                        answerTo(room.call { host().ask(call.atMost(it)) }, named = false)
+                        val asked = room.call { place.ask { host().ask(call.atMost(it)) } }
+                        answerTo(asked, named = false)
                     } else {
-                        presses(ask, call.withPress(press))
+                        presses(ask, call.withPress(press), place)
                     }
-                gives(ask, answer)
+                }
             }
         }
 
@@ -165,11 +169,12 @@ internal class Asks(
     private suspend fun presses(
         ask: Open,
         call: Request,
+        place: Room.Place,
     ): Answer? {
         val pressed =
             app.async(start = UNDISPATCHED) {
                 try {
-                    room.press { host().ask(call.atMost(it)) }
+                    room.press { place.ask { host().ask(call.atMost(it)) } }
                 } finally {
                     ask.share.ends()
                 }
@@ -179,20 +184,18 @@ internal class Asks(
         return answerTo(asked, named = true)
     }
 
-    /** Has the page get [answer], or hear that there is none. */
+    /** Has the page get what [comes] to its place, or hear that there is none. */
     private suspend fun gives(
         ask: Open,
-        answer: Answer?,
+        comes: suspend (Room.Place) -> Answer?,
     ) {
-        if (answer == null) return ask.delivery.fails()
-        val fits = room.holding(answer.body.size) { ask.delivery.whole(answer) }
-        if (fits) return
-        val instead =
-            when (ask.wants) {
-                is Wants.CameOf -> answerTo(CameOf.TooLarge)
-                else -> answerTo(AskFailed.TooLarge, named = ask.wants.press != null)
-            }
-        if (instead == null) ask.delivery.fails() else ask.delivery.whole(instead)
+        val place = room.Place()
+        try {
+            val answer = comes(place)
+            if (answer == null) ask.delivery.fails() else ask.delivery.whole(answer)
+        } finally {
+            place.ends()
+        }
     }
 
     /** The host tells its events once, so whoever listened on this page before hears no more. */
