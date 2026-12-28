@@ -86,10 +86,19 @@ function holds(role: string | null, agent: string, defaults: Defaults): Supervis
 const heldFrom = new Map<number, Supervision>();
 
 /**
+ * The sample session that the user set to never ask on the Mac: "Review the export while the dev
+ * server runs".
+ */
+export const SAMPLE_NEVER_ASKS = 8;
+
+/**
  * The supervision sample session `id` on `agent` starts in: its role's, if it holds one, else
- * asking. The sample starts with no Role defaults.
+ * asking, but for the one that never does. The sample starts with no Role defaults.
  */
 export function sampleSupervision(id: number, agent: string): Supervision {
+    if (id === SAMPLE_NEVER_ASKS) {
+        return "bypass";
+    }
     const held = holds(SAMPLE_ROLES[id] ?? null, agent, undefined);
     if (held === null) {
         return "ask";

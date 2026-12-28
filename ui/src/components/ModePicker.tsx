@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Supervision } from "../api/types";
-import { SUPERVISION_LABELS, supervisionChoices } from "./options";
+import { remoteWindow } from "./OnTheMac";
+import { supervisionChoices, supervisionName } from "./options";
 
 interface Props {
     value: Supervision;
@@ -17,7 +18,8 @@ interface Props {
  * Its name is the tooltip, or why it cannot be changed while a role holds it.
  */
 export function ModePicker({ value, onChange, agentId, held = null }: Props) {
-    const label = SUPERVISION_LABELS[value];
+    const elsewhere = remoteWindow();
+    const label = supervisionName(value, elsewhere);
     return (
         <span
             className="icon-picker"
@@ -41,7 +43,7 @@ export function ModePicker({ value, onChange, agentId, held = null }: Props) {
                 disabled={held !== null}
                 onChange={(event) => onChange(event.target.value as Supervision)}
             >
-                {supervisionChoices(value, agentId).map(([choice, name]) => (
+                {supervisionChoices(value, agentId, elsewhere).map(([choice, name]) => (
                     <option key={choice} value={choice}>
                         {name}
                     </option>

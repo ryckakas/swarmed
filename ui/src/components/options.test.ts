@@ -69,6 +69,14 @@ describe("supervisionChoices", () => {
         expect(offered("codex", "plan")).toEqual(["ask", "auto", "plan"]);
         expect(offered("cursor", "bypass")).toEqual(["ask", "auto", "plan", "bypass"]);
     });
+
+    it("says in a window elsewhere that never asking is set only on the Mac", () => {
+        const names = (elsewhere: boolean) =>
+            supervisionChoices("bypass", "claude", elsewhere).map(([, name]) => name);
+        expect(names(false).at(-1)).toBe("Never ask");
+        expect(names(true).at(-1)).toBe("Never ask (set only on the Mac)");
+        expect(names(true).slice(0, -1)).toEqual(names(false).slice(0, -1));
+    });
 });
 
 describe("WORKER_CHOICES", () => {

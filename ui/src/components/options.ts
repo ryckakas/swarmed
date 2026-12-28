@@ -31,6 +31,16 @@ export const SUPERVISION_LABELS: Record<Supervision, string> = {
     plan: "Plan mode",
 };
 
+/**
+ * How a supervision is named. In a window `elsewhere`, paired with the Mac, never asking says that
+ * it is chosen only there: the Mac refuses it from any other device (`from_device.rs` in the core),
+ * so a session taken out of it from here is not put back from here.
+ */
+export function supervisionName(supervision: Supervision, elsewhere: boolean): string {
+    const name = SUPERVISION_LABELS[supervision];
+    return elsewhere && supervision === "bypass" ? `${name} (set only on the Mac)` : name;
+}
+
 /** What a new session can be given. Never asking is deliberately not offered here. */
 export const SUPERVISION_CHOICES: Supervision[] = ["ask", "auto", "plan"];
 
@@ -87,10 +97,15 @@ export function takesPlan(agentId: string): boolean {
 }
 
 /**
- * The supervision choices as menu options, with the current one even if it is not offered.
- * Plan mode is left out for an agent that has none (`takesPlan`).
+ * The supervision choices as menu options, with the current one even if it is not offered, named
+ * as in a window `elsewhere` or one of the Mac's own (`supervisionName`). Plan mode is left out for
+ * an agent that has none (`takesPlan`).
  */
-export function supervisionChoices(current?: Supervision, agentId: string = CLAUDE) {
+export function supervisionChoices(
+    current?: Supervision,
+    agentId: string = CLAUDE,
+    elsewhere = false,
+) {
     const plans = takesPlan(agentId);
     const offered = new Set<Supervision>(
         SUPERVISION_CHOICES.filter((choice) => plans || choice !== "plan"),
@@ -98,7 +113,10 @@ export function supervisionChoices(current?: Supervision, agentId: string = CLAU
     if (current) {
         offered.add(current);
     }
-    return [...offered].map((choice): [string, string] => [choice, SUPERVISION_LABELS[choice]]);
+    return [...offered].map((choice): [string, string] => [
+        choice,
+        supervisionName(choice, elsewhere),
+    ]);
 }
 
 /**
