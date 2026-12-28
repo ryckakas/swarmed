@@ -328,7 +328,12 @@ a newer one there brings newer screens without a new app.
 
 - **It shows from the first time that the link is up,** and then for as long as the phone tries to
   reach the host (`HostPages`). A screen of the app's own is there until then, and lies over the
-  page until that has drawn something. Where the page does not come, it says why (`PageOnScreen`).
+  page until that says that its screens are drawn. Where the page does not come, it says why
+  (`PageOnScreen`).
+- **It starts in the user's own look,** before it has heard anything of the host. The page hands the
+  app the look that the host said (`ui/src/keptLook.ts`), which keeps it beside the files of that
+  host (`KeptLook`) and gives it to the next page with its first word. What the host says since then
+  takes its place, part by part. The app has the page's colour around it, behind the system's bars.
 - **The files are kept on the phone,** in a folder for each host and version (`PageFiles`). As the
   link comes up, the host says the fingerprint of its UI. A version that is not there yet is
   fetched by its `files.txt`, and each file has to hash to what that says. No hash holds the root

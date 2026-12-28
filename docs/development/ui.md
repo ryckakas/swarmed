@@ -264,6 +264,11 @@ any width.
   `components/PairScreen.tsx`). That says what the screens are drawn with, and what is drawn before
   it would change under the user's eyes. It is a message within the phone, so the page is empty for
   moments only.
+- **Inside the app they start in the look that the app kept** (`keptLook.ts`), as the host's word can
+  take a while. The app shows the page at the first `layers`, so that is said once the screens are
+  drawn in the look (`historyInApp` in `back.ts`), and never waits for the host: without a kept look a
+  second at most. A page that shows something else in their place says it too, as `MissingPhone` in
+  `components/Screens.tsx` does.
 - **Inside the app they stand before there is a listing** (`phone/Opening.tsx`), as the link can
   take a while: the head of the tab and the bar of tabs in their places, and rows still to come
   between them. So what a tab has under its head goes into `OnceRead`, with the hooks that read the
@@ -280,6 +285,12 @@ any width.
 
 - **Size things with the tokens**, so every layout follows; a new fixed-size icon goes into the
   `zoom` lists of `ui/src/styles/layouts.css`.
+- **Who draws by the user's look asks `look.ts`** (`styleOf` and those beside it), never
+  `state.settings` alone: in the phone app a kept look stands in for each part that the host has not
+  said yet. It is a thing of its own in the store and never goes into `settings`, which are written
+  back to the host as a whole. Each part is out of use once the host has said it, also where it says
+  that there is none. What the app is given to keep is the host's word alone (`lookOf`). A new part of
+  the look goes into `Look`, with a default for a text that does not have it.
 - **Nothing shown moves when the pointer comes** (the user's rule). What shows only under the
   pointer or with the keyboard is laid over what is there, or takes its room from text that gives
   way, never from beside something that shows anyway. Hover changes colour and opacity; only what
@@ -348,7 +359,8 @@ The phone screens are at `?remote` in a window at most 640 px wide; look at them
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
 them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
-seconds; `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What
-gives way to the on-screen keyboard shows as the page is made lower with a field focused: from 770
-to 477 px at 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and
-the phone's largest text need a phone or an emulator.
+seconds; with `&look` they start in a look that the app kept, until the host says the sample's own.
+`pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
+the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at
+412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and the phone's
+largest text need a phone or an emulator.

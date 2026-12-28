@@ -59,10 +59,13 @@ Both sides keep to these rules:
   on to its end. The new page is told nothing of all that.
 - **The first `layers` says that the page's screens are drawn.** The app's own screen stays over the
   page until then, so the page says it once they are drawn in the user's look. Where the app offers
-  `look` and has none, the page waits for the host's word, for a second at most.
+  `look` and has none, the page waits for the host's word, for a second at most. The app has to know
+  it at once, so it looks for it only in messages of 64 letters at most: `layers` gets no long field.
 - **A `look` is the user's look as the host said it,** for the app to keep and to give to the next
   page of this host in its `hello`, so that this one is drawn in it at once. It goes out only to an
-  app that offers `look`, once the page is drawn, and again as the look or the background changes.
+  app that offers `look`, once the page is drawn and the host has said all of the look, and again as
+  that changes. The background may change without it, as when the phone goes dark: then the page says
+  the `text` that the app has already, with the new `background`.
 - **The `text` of a look is the page's own.** The app keeps it as it is and never reads it. The page
   that gets it may be another version than the one that wrote it: it takes what it knows, field by
   field. It has at most 262,144 UTF-16 units. A longer one goes without the user's stylesheet, and is
