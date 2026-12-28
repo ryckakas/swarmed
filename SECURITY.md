@@ -686,12 +686,12 @@ too. So it treats the page as somebody else's code:
   to, which WebView goes by from version 152 on (for a test build, read
   [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
   touch, as told below.
-- **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
-  which version of the page it is and which version the app has. The app never hands it the phone's
-  key, the host ID, the relays or anything of another host. What a page keeps on the phone itself,
-  as it does in a browser, is apart for each host, so no host's page can read what another's left
-  there. Swarmed's page keeps numbers there and no names, such as those of the repositories and
-  tasks you folded and, while it loads itself again, of the sessions on screen.
+- **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
+  and if not, why, which version of the page it is and which version the app has. The app never
+  hands it the phone's key, the host ID, the relays or anything of another host. What a page keeps
+  on the phone itself, as it does in a browser, is apart for each host, so no host's page can read
+  what another's left there. Swarmed's page keeps numbers there and no names, such as those of the
+  repositories and tasks you folded and, while it loads itself again, of the sessions on screen.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
   them. The app also refuses a page that wants you to pick a file.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
@@ -707,9 +707,11 @@ too. So it treats the page as somebody else's code:
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
 loads the others: that and the list itself the app takes only if this Mac names the same version
 before and after them. It refuses a list of which one line cannot be right, and a page of more than
-1,000 files or 50 MB. It never makes a page of files from two versions. If what comes does not fit
-together three times in a row, the app stops fetching until it connects anew or is told to try
-again, and goes on with the last version it has all of, if there is one.
+1,000 files or 50 MB. It takes in no file of more than 8 MB, and no more than 64 MB of all that this
+Mac answers at the same time, so that nothing from here fills the phone's memory. It never makes a
+page of files from two versions. If what comes does not fit together three times in a row, the app
+stops fetching until it connects anew or is told to try again, and goes on with the last version it
+has all of, if there is one.
 
 **WebView's own reports to Google are turned off,** as Android lets an app do: looking up the
 addresses it opens (Safe Browsing), and figures about its use.
@@ -726,11 +728,12 @@ each app, for its list of recent apps, and so of this one too. The app does not 
 
 **What the app keeps on the phone beside them.** For each host one small file, in the app's own
 folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In
-it are the host ID, the relays, the host's name and colour, and the phone's key for that host. The
-key is the one secret among them, and it is encrypted, with another key that is in the Android
-Keystore and that Android gives out to nobody, the app included. So whoever has a copy of the files
-gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor from what
-has taken over the phone itself: the app may use its keys without asking for an unlock.
+it are the host ID, the relays, the host's name and colour, when it last answered, names made up at
+random for the places in WebView that its pages keep something in, and the phone's key for that
+host. The key is the one secret among them, and it is encrypted, with another key that is in the
+Android Keystore and that Android gives out to nobody, the app included. So whoever has a copy of
+the files gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor
+from what has taken over the phone itself: the app may use its keys without asking for an unlock.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
@@ -748,9 +751,9 @@ when the versions do not fit.
   does not let an app delete it before.
 - **What stays** is the host ID, the name and the colour you gave this Mac, and that it is not
   paired any more, so that the app can say which Mac it was and knows it again if you pair anew.
-  Beside these it notes what is still to be deleted. If the phone is asking this Mac to pair just
-  then, the new key for that stays too, since you may be saying yes to it. Removing the app deletes
-  the rest.
+  Beside these it notes what is still to be deleted. If the phone has asked this Mac to pair anew,
+  and has not heard yet what became of it, the key for that stays too, since you may have said yes:
+  for a week, as told above. Removing the app deletes the rest.
 
 If the app is ended in the middle of this, it does what is left when it next starts. If the phone's
 storage takes nothing just then, the app tries again until it does.

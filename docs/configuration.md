@@ -2237,11 +2237,10 @@ What the number protects you from, who can do what with a code, and what is kept
 ### In the app
 
 1. **Press Scan a code, or Paste a code.** If the app has a host already, **Scan or paste a code**
-   leads there, for as long as [that Mac's screens](#when-the-macs-screens-show) do not show. Google
-   Play services does the scanning, and downloads its scanner first if the phone does not have it.
-   Without Play services, copy the code as text, get it to the phone and paste it. What Google
-   learns from a scan, and that pasting tells it nothing, is in
-   [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+   on [the app's own screen](#when-the-macs-screens-show) leads there. Google Play services does the
+   scanning, and downloads its scanner first if the phone does not have it. Without Play services,
+   copy the code as text, get it to the phone and paste it. What Google learns from a scan, and that
+   pasting tells it nothing, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 2. **Compare the number** in the app with the one on this Mac, and answer on the Mac. If the Mac
    shows none, press **Stop** in the app: then the phone called another host.
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
@@ -2252,8 +2251,8 @@ the Mac's screens as soon as they are there.
 **It is connected while you have it in front of you.** A few seconds after you leave it the
 connection ends, as Android would cut it off soon anyway, and once you are back the app connects
 anew at once. It also tries at once when the phone gets a network or goes to another one. What
-agents do goes on without it, since they run on the Mac. A pairing goes on too while you look at
-another app.
+agents do goes on without it, since they run on the Mac. The app does not end a pairing while you
+look at another app, and asks for the Mac's answer at once when you are back.
 
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
@@ -2264,8 +2263,8 @@ different in the app:
 - **Photos cannot be added yet,** so there is no plus beside the message box.
 - **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
 - **There is no full window.** What the phone screens do not have is on the Mac.
-- **It does not say yet that the phone is offline.** Then too it says "No answer from the Mac since
-  14:02.", which can take half a minute.
+- **The line about a lost connection says more,** and has a second button, **Phone app**:
+  [what it says](#when-the-mac-is-not-there).
 
 **To speak instead of typing, use your keyboard's own voice input,** such as the microphone key of
 Google's keyboard. It writes into the message box as your typing does. The app has no microphone
@@ -2274,41 +2273,90 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 #### When the Mac's screens show
 
-**Each time the app starts, they come once it has reached the Mac.** Until then the app has a screen
-of its own, which says how the connection stands. If the connection is lost later on, the Mac's
-screens stay, with what you typed, and [say that the Mac does not answer](#on-a-phone). They go when
-the phone is not paired any more, or when the app and the Swarmed on the Mac do not fit together any
-more.
+**They stay on the phone, so after a start they are there at once,** before the Mac is reached.
+Until then their places are empty, and they say "Connecting to Studio…", with the name you gave the
+Mac: nothing of your conversations is kept on the phone.
 
-- **While they show, you cannot pair with another Mac yet.** The way to that is on the app's own
-  screen, which is there after a start until the Mac is reached.
+**The app also has a screen of its own,** which says how the connection stands, what that may come
+from and what helps. It takes the place of the Mac's screens:
+
+- when the phone is offline as the app starts;
+- when the Mac was not reached within ten seconds after a start;
+- until the Mac's screens are there for the first time, as right after pairing;
+- when the Mac's screens [cannot be shown](#when-the-macs-screens-do-not-open).
+
+In the first three cases the Mac's screens come by themselves as soon as the Mac is reached.
+
+**Once the Mac was reached, its screens stay,** with what you typed, also when the connection is
+lost. A line at the top then says so. They go only when the phone is not paired any more, when the
+app and the Swarmed on the Mac do not fit together any more, or when you press **Phone app** in that
+line.
+
+- **To pair with another Mac you need the app's own screen,** and while the Mac answers nothing
+  leads there yet. **Phone app** does while the connection is lost.
 - **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
-  is still there when you come back by the app's icon. But on Android 10 and 11, and where something
-  else than the home screen opened the app, such as the installer, Back ends it, and what you had
-  not sent is lost.
+  is still there when you come back by the app's icon. But where something else than the home screen
+  opened the app, such as the installer, Back may end it, and what you had not sent is lost.
 - **Turning the phone, dark mode and Android's text size** change how they look, and nothing that
   you typed is lost.
 - **If Android ends the app or its screens to free memory,** what you had not sent is lost.
 
-**If they do not come,** the app says why, and what helps:
+#### When the Mac is not there
+
+Unless it says otherwise below, the app tries again by itself for as long as you have it in front of
+you: first after a second, then more and more rarely, down to every half a minute. **Try again**
+tries at once. Only when the phone is not paired any more does the app delete anything.
+
+**In the Mac's screens** a line at the top says why:
+
+| It says | What it means |
+| --- | --- |
+| Connecting to the Mac. | the app is making the connection. If it stays like this, **Phone app** says more |
+| The phone is offline. | the phone has no network. The app connects by itself as soon as it has one |
+| The phone reaches no relay. | every connection begins at a [relay](#the-relays), and the phone reaches none. That says nothing of the Mac |
+| This app is too old for the relay. Update it. | build a newer one and install it over the old one. If the relay is your own, it may be the older one |
+| No answer from the Mac since 14:02. | the Mac may be asleep, turned off or offline, or Swarmed is closed there |
+
+**Phone app** beside it opens the app's own screen, which says more, and from which you can pair
+again or with another Mac. **To the host's screens** there, or Back, leads back, and what you typed
+is still there.
+
+**On the app's own screen** it says:
+
+| It says | What it means, and what helps |
+| --- | --- |
+| Connecting to the host | the app is at its first try. If that takes longer than ten seconds, it says why |
+| This phone is offline | Android says that there is no network. Turn on Wi-Fi or mobile data, or turn off flight mode. There is nothing to press: the app connects by itself as soon as there is a network |
+| This network wants a sign-in | as in many hotels and trains. Sign in by Android's notification or in the phone's Wi-Fi settings. The app connects by itself after that |
+| This phone reaches no relay | the network may not lead to the internet, or it keeps [relays](#the-relays) out, or the relays are down. Another network may help. That says nothing of the Mac |
+| The host does not answer | the Mac may be asleep, turned off or offline, or Swarmed is closed there, or remote access or the phone app is turned off in its settings. It also says when the Mac last answered. If the Mac is on and this stays, update the app and the Swarmed on the Mac |
+| The host does not take this phone now | the Mac turned the call away, which may pass. If it stays like this, pair again with a new code |
+| The host fell silent | the Mac took the call and then said nothing. If it stays like this, start Swarmed on the Mac again |
+| The host cannot answer now | the Mac is there and asks the phone to try again later, which the app does |
+| This phone has no connection | the app could not open a connection of any kind: check the phone's Wi-Fi or mobile data |
+| Update this app | it is too old for the Swarmed on the Mac, or for the relay. Both versions are named. Build a newer one and install it over the old one. If the relay is your own, that may be the older one |
+| Update Swarmed on the host | it is too old for this app: update the Swarmed on the Mac. The app then connects as you come back to it, or when you press **Try again** |
+| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) its key for that Mac and the Mac's screens. If that was a mistake, press **Pair again** and use a new code |
+| The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
+| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
+| Something in the app broke | a mistake in the app, which tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again |
+| The phone app cannot start | close the app and open it again. If that does not help, install it again |
+
+#### When the Mac's screens do not open
+
+The Mac is there then, and the app's own screen says why its screens are not, and what helps:
 
 | It says | What helps |
 | --- | --- |
 | This phone's WebView is too old | update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. WebView is the part of Android that shows the screens. The app names the version it needs, 152 or newer, and the one that the phone has |
 | This phone cannot show the host's screens | the phone has no WebView, or it is turned off, or the app cannot read its version, or it lacks something that the app needs: the app says which. Turn on or update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. If a version that is new enough lacks something, an update may not help |
-| Update Swarmed on the host | update the Swarmed on the Mac. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
+| Update Swarmed on the host | the Swarmed on the Mac has no screens for this app, or none that fit it: update it. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
 | Update this app | build a newer one and install it over the old one |
 | The host's screens did not come whole | press **Try again**. If it stays like this, start Swarmed on the Mac again |
 | This phone could not keep the host's screens | free some storage, then press **Try again** |
 | The host's screens closed again and again | the phone has too little memory: close other apps, then press **Try again** |
 | The host's screens do not open | they are on the phone and show nothing: press **Try again**. If it stays like this, update the app and the Swarmed on the Mac |
 | The host's screens stay closed | the app could not set what keeps them apart from the internet, and does not show them without it: press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
-| Connecting to the host | the app tries again by itself, and says why it is not there yet. Check that the phone and the Mac are online and that Swarmed is open on the Mac. If it says that the host does not take this phone, and it stays like this, pair again |
-| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) what it kept of that Mac, all but its name and colour. If that was a mistake, press **Pair again** and use a new code |
-| The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
-| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
-| Something in the app broke | press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
-| The phone app cannot start | close the app and open it again. If that does not help, install it again |
 
 #### If something goes wrong
 

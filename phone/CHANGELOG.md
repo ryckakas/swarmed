@@ -13,6 +13,30 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-28
 
+**New APK worth installing**: the app is connected again at once, and says what is wrong when it is
+not.
+
+- **Back at once.** When you come back to the app, when the phone gets a network or goes to another
+  one, and when you said yes on the host while you looked elsewhere, the app no longer waits for its
+  next try. That could take half a minute.
+- **It says why there is no connection:** the phone is offline, the network wants a sign-in, no
+  relay is reached, the host does not answer and since when, or one of the two has to be updated.
+  With it stands what that may come from and what helps. It no longer blames the host for a network
+  that leads nowhere.
+- **The host's screens are there as the app starts,** before the host is reached. If that takes
+  longer than ten seconds, or the phone is offline, the app's own screen takes their place until the
+  host is there.
+- **"Phone app"** stands beside "Try again" in the line about a lost connection. It leads to the
+  app's own screen, from which you can pair again or with another host, and back to what you typed.
+  The host needs a Swarmed that has this button.
+- **A phone that you revoke deletes what it holds of the host:** its key, the relays, the host's
+  screens and what they kept. Only a host that says "not paired" has the app do that. If yours heard
+  it with an older APK, this one deletes it as it first starts.
+- **No connection in the background.** It ends a few seconds after you leave the app.
+- **On Android 10 and 11 Back keeps what you typed,** as it does on newer ones: it leaves the app
+  and does not end it.
+- **No host can fill the phone's memory** with what it sends.
+
 **New APK worth installing**: the app shows your sessions.
 
 - **Swarmed's phone screens, in the app.** Read a conversation as it goes, answer what agents ask,

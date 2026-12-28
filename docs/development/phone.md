@@ -100,7 +100,9 @@ How the crates fit together with the core and the server is in
   lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
   another app to compare the number.
 - **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
-  app this old, is a cause of its own (`Unreached`), and its words say nothing of the host.
+  app this old, is a cause of its own (`Unreached`), and its words say nothing of the host. That the
+  phone is offline is Android's to say, and no failed try's. Which of several things is said first
+  is in one place (`LinkWords.kt`).
 - **A version that the other side names is read as its three numbers** and nothing else
   (`shown::version` in `crates/protocol`). The app names it in sentences of its own, where a host's
   words behind the numbers would read as the app's advice.
@@ -165,11 +167,17 @@ rules:
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
   emptied once its page is closed, and deleted at the next start, before any page is shown. Until
   WebView has it no more, its name stays in the host's file (`Web.kt`).
+- **Whether the user sees the page or the app's own screen is one pure function,** `Sight.next`, and
+  nothing else decides it. A failed try changes neither: at a start the two change places twice at
+  most, and once a link was up only the host's "not paired", versions that do not fit or the user's
+  press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
+  the keyboard.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
 - **What was typed is lost with its WebView.** So there is a new one only when the last can show
   nothing more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
-  settings that the manifest names for it (`MainActivity.kt`).
+  settings that the manifest names for it (`MainActivity.kt`), and through Back on an Android that
+  would end it there (`Back.kt`).
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half
   a version never passes for a whole one: what says that it is whole is written last and deleted
   first (`HostUi.kt`, `VersionFolder.kt`).
@@ -216,7 +224,8 @@ in the comments there. The rules:
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
   `Keeping::in_time`, which stands still as the link rests.
 - **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
-  way share one room, and whatever reads one goes through `Body` (`answer.rs`).
+  way share one room, and whatever reads one goes through `Body` (`answer.rs`). What the app asks
+  for by itself has a smaller limit, with `Request.atMost` (`Fetching.kt`).
 - **The app keeps the relays it is given.** `Kept.relays` gives the same host with those it named, and
   the app keeps them at once in place of the ones it had. Rust goes by them already, but only for as
   long as this link is kept: the next `Phone.keep` knows what the app knows.
