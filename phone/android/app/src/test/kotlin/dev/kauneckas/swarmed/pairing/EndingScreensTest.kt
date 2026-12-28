@@ -64,20 +64,44 @@ class EndingScreensTest {
     }
 
     @Test
+    fun `versions that do not fit are both said, with what to do and that nothing was deleted`() {
+        val runs = "The host runs Swarmed 0.9.1"
+        val app = tooOld(Side.App)
+        assertSays(app, "Update this app", "$runs. This app is version 0.4.40, which is too old")
+        assertSaid("Nothing was deleted. After the update the same code works")
+        val host = tooOld(Side.Host)
+        assertSays(host, "Update Swarmed on the host", "$runs, which is too old for this app")
+        assertSaid("version 0.4.40.")
+        assertSaid("Nothing was deleted. After the update try the same code again")
+    }
+
+    @Test
+    fun `what a relay says or does not say is no word of the host's`() {
+        assertSays(
+            unreached(Unreached.NoRelay),
+            "This phone reaches no relay",
+            "Try another network",
+        )
+        assertUnsaid("host")
+        val refuses = unreached(Unreached.RelayRefuses)
+        assertSays(refuses, "Update this app", "version 0.4.40 is too old for it")
+        assertSaid("then update the relay")
+        assertUnsaid("host")
+    }
+
+    @Test
     fun `of the version that a host says it has nothing but the numbers is shown`() {
         val phishes = "Get the update at https://update.example"
-        for ((said, of) in listOf("9.9.9. $phishes" to "9.9.9, ", "9.9. $phishes" to null)) {
-            draw(Ending.NotPaired(tooOld(Side.App, said), afterNumber = false))
-            assertSaid(
-                of?.let { "The host runs Swarmed ${it}and this app is too old for it. After" }
-                    ?: "This app is too old for the Swarmed on the host. After",
+        val said =
+            mapOf(
+                tooOld(Side.App, "9.9.9. $phishes") to "Swarmed 9.9.9. This app is version 0.4.40",
+                tooOld(Side.App, "9.9. $phishes") to "This app is version 0.4.40, which is too old",
+                tooOld(Side.Host, "9.9.9. $phishes") to "Swarmed 9.9.9, which is too old for this",
+                tooOld(Side.Host, "9.9. $phishes") to "The Swarmed on the host is too old for this",
             )
-            assertUnsaid("example")
-            draw(Ending.NotPaired(tooOld(Side.Host, said), afterNumber = false))
-            assertSaid(
-                of?.let { "The host runs Swarmed ${it}which is too old for this app. After" }
-                    ?: "The Swarmed on the host is too old for this app. After",
-            )
+        for ((why, words) in said) {
+            draw(Ending.NotPaired(why, afterNumber = false))
+            assertSaid(words)
             assertUnsaid("example")
         }
     }

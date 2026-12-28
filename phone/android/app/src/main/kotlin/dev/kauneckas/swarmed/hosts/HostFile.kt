@@ -15,7 +15,9 @@ import java.nio.file.StandardOpenOption.READ
  *   the old one or the new one.
  * - **One that cannot be read is left alone,** as it may be from a newer version of the app. A try to
  *   pair with that host sets it aside, and it has its place again, as it was, once no yes can come of
- *   the try any more. Only a yes puts an end to it.
+ *   the try any more. Only a yes puts an end to it. The profile in WebView that it named stays then:
+ *   nobody can read which it is, and to delete each that no file names could hit another host whose
+ *   file is only unreadable for now.
  */
 internal class HostFile(
     private val file: File,

@@ -5,6 +5,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,6 +18,7 @@ import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.page.LIST_FILE
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageOnScreen
@@ -76,7 +79,7 @@ class HostPageScreenTest {
         compose.assertOn("Studio")
         compose.onNodeWithText("The host's screens are loading.", substring = true).assertExists()
         assertTrue("it can draw beneath", page.view.isAttachedToWindow)
-        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, readOut())
+        assertEquals(NOT_READ_OUT, readOut())
 
         draws()
         assertOnPage()
@@ -105,7 +108,8 @@ class HostPageScreenTest {
             compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
             compose.waitForIdle()
         }
-        assertEquals(listOf(studio.id, mac.id, studio.id), web.opened.map { it.host })
+        val profiles = listOf(studio, mac, studio).map { it.profile }
+        assertEquals(profiles, web.opened.map { it.profile })
         assertEquals(listOf(true, true, false), web.opened.map { it.isClosed })
     }
 
@@ -149,6 +153,23 @@ class HostPageScreenTest {
     }
 
     @Test
+    fun `a page that the host names and does not hand out is tried again from there`() {
+        val none = Asked.Answered(MadeUpUi.refusal(404))
+        val has = asks.answers
+        asks.answers = {
+            val isList = (it.what as Request.What.File).path == "/$LIST_FILE"
+            if (isList) none else has(it)
+        }
+        now(ui.up)
+        val said = "The Swarmed there has no screens for this app."
+        compose.onNodeWithText(said, substring = true).assertExists()
+        asks.answers = has
+        compose.press("Try again")
+        draws()
+        assertOnPage()
+    }
+
+    @Test
     fun `a page that never has its screens there is said to show nothing, and is made anew`() {
         now(ui.up)
         page.loads()
@@ -167,13 +188,90 @@ class HostPageScreenTest {
     }
 
     @Test
-    fun `while somebody pairs there is no page, and after that it comes back`() {
-        web.shutsOff = false
+    fun `while somebody pairs the page is not seen, and after that it is there as it was`() {
         now(ui.up)
         compose.press("Scan or paste a code")
+        draws()
         compose.assertOn("Pair with a host")
-        web.shutsOff = true
+        assertEquals(NOT_READ_OUT, readOut())
         compose.back()
+        assertOnPage()
+        assertEquals(1, web.opened.size)
+    }
+
+    @Test
+    fun `the page leads to the app's own screen, from which a button and Back lead to it again`() {
+        now(ui.up)
+        draws()
+        val back = listOf<() -> Unit>({ compose.press("To the host's screens") }, compose::back)
+        for (goesBack in back) {
+            asksForTheAppsOwn()
+            compose.assertOn("Studio")
+            compose.onNodeWithText("Connected through a relay").assertExists()
+            assertEquals(NOT_READ_OUT, readOut())
+            assertFalse("nobody types into it unseen", page.view.isFocusable)
+
+            // Neither a link that goes nor one that comes takes the user away from there.
+            val lost = Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))
+            now(lost)
+            compose.onNodeWithText("The host does not answer").assertExists()
+            val offered = listOf("Try again", "To the host's screens", "Scan or paste a code")
+            assertEquals(offered, compose.buttons().map { it.text() })
+            now(ui.up)
+            compose.assertOn("Studio")
+            goesBack()
+            assertOnPage()
+            assertTrue(page.view.isFocusableInTouchMode)
+        }
+        assertEquals("with what was typed there", 1, web.opened.size)
+        assertFalse("Back leaves the app again", takesBack())
+    }
+
+    /** Whoever goes on from there to pair, and thinks better of it, has two steps back. */
+    @Test
+    fun `from the way to pair Back leads to the app's own screen, and then to the page`() {
+        now(ui.up)
+        draws()
+        asksForTheAppsOwn()
+        compose.press("Scan or paste a code")
+        compose.assertOn("Pair with a host")
+        compose.back()
+        compose.assertOn("Studio")
+        compose.back()
+        assertOnPage()
+        assertEquals(1, web.opened.size)
+    }
+
+    @Test
+    fun `what the page says that a newer app adds is the end of the app's own screen, as text`() {
+        now(ui.up)
+        draws()
+        page.says("""{"type":"newer","text":"Pictures in a message\nhttps://get.example"}""")
+        asksForTheAppsOwn()
+        val adds = compose.onNodeWithText("A newer app adds", substring = true)
+        adds.assertExists()
+        val words = adds.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
+        val lines = listOf("A newer app adds", "Pictures in a message", "https://get.example")
+        assertEquals(lines, words)
+        adds.assertHasNoClickAction()
+        val state = compose.onNodeWithText("Connected through a relay")
+        val top = state.fetchSemanticsNode().positionInRoot.y
+        assertTrue(adds.fetchSemanticsNode().positionInRoot.y > top)
+    }
+
+    /** All of it is on the phone, and only the link is not up: a link would not mend this. */
+    @Test
+    fun `a page that cannot be seen is said to be so also without a link`() {
+        now(ui.up)
+        draws()
+        now(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer)))
+        repeat(3) {
+            compose.runOnUiThread { page.gone.value = true }
+            compose.waitForIdle()
+        }
+        compose.assertOn("Studio")
+        compose.onNodeWithText("The host's screens closed again and again").assertExists()
+        compose.press("Try again")
         draws()
         assertOnPage()
     }
@@ -278,6 +376,49 @@ class HostPageScreenTest {
         assertAround(DARK, signsAreDark = false)
     }
 
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `the app's own screen has its colours on a light phone, whatever the dark page has`() =
+        takeTurns("#201828", pages = PLUM, apps = LIGHT)
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the app's own screen has its colours on a dark phone, whatever the light page has`() =
+        takeTurns("#ffffff", pages = WHITE, apps = DARK)
+
+    /** The page and each screen of the app's own that comes over it, there and back. */
+    private fun takeTurns(
+        background: String,
+        pages: Int,
+        apps: Int,
+    ) {
+        val onPage = {
+            assertOnPage()
+            assertAround(pages, signsAreDark = pages == WHITE)
+        }
+        val onTheAppsOwn = { heading: String ->
+            compose.assertOn(heading)
+            assertAround(apps, signsAreDark = apps == LIGHT)
+        }
+        now(ui.up)
+        onTheAppsOwn("Studio")
+        draws()
+        looks(background)
+        onPage()
+        asksForTheAppsOwn()
+        onTheAppsOwn("Studio")
+        // Which has the activity think again of the signs.
+        changes { RuntimeEnvironment.setFontScale(1.5f) }
+        onTheAppsOwn("Studio")
+        compose.press("Scan or paste a code")
+        onTheAppsOwn("Pair with a host")
+        compose.back()
+        onTheAppsOwn("Studio")
+        compose.back()
+        onPage()
+        assertEquals(1, web.opened.size)
+    }
+
     /** The page says that this is behind it, which the app reads on a thread of its own. */
     private fun looks(background: String) {
         page.says("""{"type":"look","text":"$background","background":"$background"}""")
@@ -340,6 +481,14 @@ class HostPageScreenTest {
         return compose.activity.onBackPressedDispatcher.hasEnabledCallbacks()
     }
 
+    private fun asksForTheAppsOwn() {
+        page.says("""{"type":"own-screen"}""")
+        compose.waitUntil {
+            compose.waitForIdle()
+            readOut() == NOT_READ_OUT
+        }
+    }
+
     private fun readOut() = page.view.importantForAccessibility
 
     private fun assertOnPage() {
@@ -349,6 +498,7 @@ class HostPageScreenTest {
     }
 
     private companion object {
+        const val NOT_READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         const val LIGHT = 0xfff1e8ee.toInt()
         const val DARK = 0xff1a1420.toInt()
         const val PLUM = 0xff201828.toInt()

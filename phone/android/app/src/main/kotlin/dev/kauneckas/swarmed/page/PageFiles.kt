@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Hosts
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -15,6 +16,10 @@ import java.io.File
  *
  * **A host's folder is named by a hash of its ID** ([nameOf]), since a path stands in the texts of
  * exceptions and in Android's own logs.
+ *
+ * **It goes with the host, and with nothing else.** That of a forgotten host is deleted at once, and
+ * at each start whatever has a name that is not in use ([Hosts.namesInUse]): so an app that was killed
+ * halfway through finishes it. A host whose file cannot be read just then keeps its folder.
  */
 class PageFiles(
     private val folder: File,
@@ -30,27 +35,27 @@ class PageFiles(
             uis.getOrPut(name) { HostUi(File(folder, name), disk) }
         }
 
+    /** Deletes the UI of [host], which the app has forgotten. A page of it gets nothing any more. */
+    suspend fun forget(host: HostId) = withContext(disk) { delete(nameOf(host)) }
+
     /**
-     * Deletes the UI of every host but [hosts], which are all that the app has. Nothing may show or
+     * Deletes the UI of every host but those with these [names], as [nameOf] gives them. Nothing may
      * follow one of the others any more.
      */
-    suspend fun keepOnly(hosts: Collection<HostId>) =
+    suspend fun keepOnly(names: Set<String>) =
         withContext(disk) {
-            val names = hosts.map(::nameOf).toSet()
-            val others = synchronized(uis) { (uis.keys - names).mapNotNull(uis::remove) }
-            others.forEach(HostUi::letGo)
-            folder
-                .listFiles()
-                .orEmpty()
-                .filter { it.name !in names }
-                .forEach(::deleteAll)
+            val there = synchronized(uis) { uis.keys.toSet() } + folder.list().orEmpty()
+            (there - names).forEach(::delete)
         }
 
+    /** The one place that deletes a host's folder, with all that is in it. */
+    private fun delete(name: String) {
+        synchronized(uis) { uis.remove(name) }?.letGo()
+        deleteAll(File(folder, name))
+    }
+
     companion object {
-        /**
-         * The name of whatever the app keeps for [host] alone: its folder here, its profile in
-         * WebView, and its file in package `hosts`. It does not say which host it is.
-         */
-        fun nameOf(host: HostId): String = sha256(host.bytes())
+        /** The name of whatever the app keeps for [host] alone: its folder here, and its file. */
+        fun nameOf(host: HostId): String = host.hashed()
     }
 }

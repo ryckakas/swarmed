@@ -28,7 +28,10 @@ object TestPage : AsksHost {
     /** How the link to that host stands. */
     val up = Standing.Up(Welcome("0.4.41", fingerprint), Way.Relay)
 
-    override suspend fun file(path: String): Asked.Answered {
+    override suspend fun file(
+        path: String,
+        atMost: Long,
+    ): Asked.Answered {
         val name = path.removePrefix("/")
         val body =
             when (name) {
@@ -42,8 +45,8 @@ object TestPage : AsksHost {
 
     /** The same page from a host that sends [headers] with each file as well. */
     fun with(headers: Map<String, String>): AsksHost =
-        AsksHost { path ->
-            val sent = file(path).answer
+        AsksHost { path, atMost ->
+            val sent = file(path, atMost).answer
             Asked.Answered(Answer(sent.status, sent.headers + headers, sent.body))
         }
 

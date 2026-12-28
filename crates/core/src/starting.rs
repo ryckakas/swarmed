@@ -15,13 +15,14 @@ use tokio::task::JoinHandle;
 use crate::agent::Auth;
 use crate::attach::Attached;
 use crate::chats::CHATS;
+use crate::commands::leaves_mode_alone;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::pasted::Pasted;
 use crate::sessions::{Origin, Session, SessionOptions};
 use crate::store::Task;
 use crate::tasks::NewTaskOptions;
-use crate::{Core, paths, with_files};
+use crate::{CLAUDE, Core, paths, with_files};
 
 /// The first session of a task started from a prompt, and what it is sent.
 #[derive(Debug, Clone, Default)]
@@ -114,8 +115,8 @@ impl Core {
     /// group it makes the group's task with its members, and the prompt goes once every member
     /// is set up (`groups.rs`).
     ///
-    /// A prompt with nothing in it, or naming a file that is not there, is refused before
-    /// anything is made. Must be called from within a tokio runtime.
+    /// A prompt with nothing in it, naming a file that is not there, or that no agent is told
+    /// ([`Error::TerminalOnly`]), is refused before anything is made. Must be called from within a tokio runtime.
     pub async fn task_start(
         self: &Arc<Self>,
         project: &str,
@@ -162,6 +163,8 @@ impl Core {
         if let Some(agent) = &first.options.agent {
             self.agents_now().backend(agent)?;
         }
+        let agent = first.options.agent.as_deref().unwrap_or(CLAUDE);
+        leaves_mode_alone(agent, origin.told(&message))?;
         if project == CHATS {
             return self.chat_start(name, &options, &first, &images, auth).await;
         }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
-use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend};
+use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto};
 use swarmed_core::{
     AgentInfo, CHATS, CLAUDE, Changes, Core, Coverage, Error, Goes, NewTaskOptions, Older,
     OutsideSession, Session, SessionEvent, SetupGoing, hooks,
@@ -1041,6 +1041,7 @@ fn scripted_agent(env: &[(&str, &str)]) -> AcpBackend {
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect(),
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     }
 }
 

@@ -52,8 +52,9 @@ use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL};
+use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL, Supervision};
 use crate::error::{Error, Result};
+use crate::from_device::supervision_from_device;
 use crate::peers::{Access, Called};
 use crate::sessions::{Session, SessionEvent, is_busy_status};
 use crate::store::Store;
@@ -87,6 +88,36 @@ impl Holder {
     /// back.
     pub(crate) fn after_put(to: i64, failed: Option<&str>) -> Self {
         failed.map_or(Self::Architect(to), |_| Self::User)
+    }
+}
+
+/// Who decides a request (`Core::decide`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum DecidedBy<'a> {
+    /// The user, on the Mac itself.
+    User,
+    /// The user, on a paired device, which has no agent go on without asking (`from_device.rs`).
+    Device,
+    /// The architect the session works for, in the user's place.
+    Architect(&'a InPlace<'a>),
+}
+
+impl<'a> DecidedBy<'a> {
+    /// The architect who decides in the user's place, if one does.
+    pub(crate) const fn in_place(self) -> Option<&'a InPlace<'a>> {
+        match self {
+            Self::Architect(by) => Some(by),
+            Self::User | Self::Device => None,
+        }
+    }
+
+    /// What a session of `agent` goes on in once its plan is approved, where `wanted` is what it
+    /// goes on in on the Mac.
+    pub(crate) fn goes_on_in(self, agent: &str, wanted: Supervision) -> Supervision {
+        match self {
+            Self::Device => supervision_from_device(agent, wanted),
+            Self::User | Self::Architect(_) => wanted,
+        }
     }
 }
 
@@ -670,7 +701,7 @@ impl Core {
         // What is said along with an approval reaches a role that hands its plan on in the same
         // answer; with anything else that is allowed there is no such place for it.
         let plan = asked.tool == PLAN_TOOL && self.approved_kept(to, None)?.is_some();
-        if !self.decide(to, command, Some(&by))? {
+        if !self.decide(to, command, DecidedBy::Architect(&by))? {
             return Err(refused(format!(
                 "request `{}` no longer waits: the user answered it first, or session {to} went \
                  on without it",

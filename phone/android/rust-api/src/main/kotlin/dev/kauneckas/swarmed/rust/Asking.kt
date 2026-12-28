@@ -1,12 +1,41 @@
 package dev.kauneckas.swarmed.rust
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+
+/**
+ * Where what a host answered is copied out of Rust, into the app's own memory: one answer at a time,
+ * since each may have many megabytes.
+ *
+ * [Kept.ask] and [Kept.cameOf] see to that themselves, and only the copying waits for its turn: any
+ * number of asks may wait for their host. **Whoever has a limit for all answers together calls them
+ * from in here, and counts what came before it leaves.** Then no second answer is copied before the
+ * first is counted or dropped, since a call that is in here already goes on without a new turn.
+ */
+val copiesOneByOne: CoroutineDispatcher = oneByOne()
+
+private fun oneByOne(beside: CoroutineDispatcher = Dispatchers.Default): CoroutineDispatcher =
+    beside.limitedParallelism(1)
+
 /** What the app asks of a host. It has none of the headers of the page that wanted it. */
 class Request private constructor(
     val what: What,
     val press: Press?,
+    /** How many bytes the answer may have, or null for as many as a phone has room for. */
+    val atMost: Long?,
 ) {
     /** The same request under the name of the press that made it, so that it is done only once. */
-    fun withPress(press: Press): Request = Request(what, press)
+    fun withPress(press: Press): Request = Request(what, press, atMost)
+
+    /**
+     * The same request, whose answer may have at most this many [bytes], unpacked. A longer one is
+     * [AskFailed.TooLarge]. What a phone has room for, for all answers that arrive together, stays the
+     * limit all the same.
+     */
+    fun atMost(bytes: Long): Request {
+        require(bytes >= 0) { "No answer has fewer than no bytes" }
+        return Request(what, press, bytes)
+    }
 
     override fun toString(): String = "Request"
 
@@ -30,19 +59,19 @@ class Request private constructor(
 
     companion object {
         /** For one of the files of the host's UI. The path begins with a slash. */
-        fun file(path: String): Request = Request(What.File(path), null)
+        fun file(path: String): Request = Request(What.File(path), null, null)
 
         /** For a document of an agent's, by the path of its address. */
-        fun view(path: String): Request = Request(What.View(path), null)
+        fun view(path: String): Request = Request(What.View(path), null, null)
 
         /** For what the host serves: its commands, its run and where agents' documents are. */
-        fun listing(): Request = Request(What.Listing, null)
+        fun listing(): Request = Request(What.Listing, null, null)
 
         /** For [command] to be run, with its [arguments] in JSON. */
         fun call(
             command: String,
             arguments: ByteArray,
-        ): Request = Request(What.Call(command, arguments), null)
+        ): Request = Request(What.Call(command, arguments), null, null)
     }
 }
 
@@ -101,7 +130,10 @@ sealed interface AskFailed :
     /** The phone was revoked. **The app forgets what it holds of the host.** */
     data object NotPaired : AskFailed
 
-    /** **Done:** the answer is larger than a phone has room for. */
+    /**
+     * **Done:** the answer is larger than a phone has room for beside the others that arrive, or than
+     * [Request.atMost].
+     */
     data object TooLarge : AskFailed
 
     /** **Done or not:** this version cannot read the answer. */

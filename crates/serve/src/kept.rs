@@ -1,4 +1,5 @@
-//! What stays on the Mac, blanked before an answer or an event leaves for a browser elsewhere.
+//! What stays on the Mac, blanked before an answer or an event leaves for a browser elsewhere, and
+//! the one setting that is another there.
 //!
 //! - **Claude Code's screens** (`AgentEvent::Screen`, such as `/usage`): what the user asked
 //!   to look at on the Mac, never handed to an agent. While the user has `remote_shell` off, a
@@ -14,11 +15,17 @@
 //! - **The user's own relays** (`Settings::remote_relays`), which are there as the user wrote them:
 //!   one with a password in it is left out of every use, and is still in the list. Nothing here
 //!   shows them, and settings read here are never written back.
+//! - **The default supervision** (`Settings::default_supervision`) is told as it counts for a paired
+//!   device: Ask where the user has Bypass, which no device can choose (`from_device.rs` in the
+//!   core, whose `supervision_from_device` says so). It is one value for all agents, as for Claude
+//!   Code, which a session runs on unless another is chosen: Auto is told as Auto, though a device
+//!   cannot choose it on every agent. A page starts sessions in the default it is told, one from
+//!   before that rule too, so they start in Ask instead of being refused.
 
 use std::collections::BTreeMap;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Environment, SessionHistory, Settings};
+use swarmed_core::{CLAUDE, Environment, SessionHistory, Settings, supervision_from_device};
 
 /// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
 /// `shell` (`remote_shell`), else with every screen in it blanked.
@@ -65,10 +72,12 @@ pub(crate) fn without_values(
     environments
 }
 
-/// `settings` without the relays the user names, as if they named none.
-pub(crate) fn without_relays(settings: Settings) -> Settings {
+/// `settings` as a paired device is given them: without the relays the user names, as if they
+/// named none, and with the default supervision that counts for a device.
+pub(crate) fn settings_passed(settings: Settings) -> Settings {
     Settings {
         remote_relays: Vec::new(),
+        default_supervision: supervision_from_device(CLAUDE, settings.default_supervision),
         ..settings
     }
 }

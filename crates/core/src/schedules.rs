@@ -375,6 +375,16 @@ pub enum ScheduleTarget {
     },
 }
 
+impl ScheduleTarget {
+    /// What the sessions its runs start run with; `None` where they go into one that is there.
+    pub(crate) const fn start(&self) -> Option<&SessionSetup> {
+        match self {
+            Self::Session { .. } => None,
+            Self::NewSession { start, .. } | Self::NewTask { start, .. } => Some(start),
+        }
+    }
+}
+
 /// A schedule as it is asked for: its prompt, when and where.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSchedule {

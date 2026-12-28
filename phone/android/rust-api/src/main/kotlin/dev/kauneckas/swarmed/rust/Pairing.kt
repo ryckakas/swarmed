@@ -58,6 +58,13 @@ interface Pairing {
     /** Waits for the yes. It may be cancelled and asked again: the answer stays. */
     suspend fun answered(): Paired
 
+    /**
+     * Has the phone call the host again now, over the network there is. The app calls it when it
+     * comes back to the front and when the network changed, as often as there is a reason to: what
+     * began a moment ago is left alone. The pairing's time stays as it is.
+     */
+    fun tryNow()
+
     /** Ends the wait. From then on [answered] gives [PairFailed.Stopped], if it had no answer. */
     fun end()
 }
@@ -100,7 +107,7 @@ sealed interface PairFailed :
     /** One side has to be updated first. The same code pairs after that, if it is still valid. */
     data class VersionsDoNotFit(
         val older: Side,
-        /** The Swarmed version of the host. */
+        /** The Swarmed version of the host, as `0.4.41`, or empty if it said none. */
         val hostVersion: String,
     ) : PairFailed
 

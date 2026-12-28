@@ -116,6 +116,12 @@ impl Pairing {
         Ok(answered.await??)
     }
 
+    /// Has the phone call the host again now. The app calls it when the network changed and when it
+    /// comes back to the front. That it broke is for the app's log.
+    pub fn try_now(&self) -> Result<(), Broken> {
+        self.0.tells(swarmed_phone::Pairing::try_now)
+    }
+
     /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
     /// That it broke is for the app's log.
     pub fn end(&self) -> Result<(), Broken> {

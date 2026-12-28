@@ -1,7 +1,7 @@
 import {
     AnswerLost,
     type Api,
-    type LinkCause,
+    type LinkDown,
     LinkError,
     NotSent,
     ON_THE_MAC,
@@ -124,9 +124,19 @@ export interface Transport {
     limits?: Partial<LinkLimits>;
     /**
      * What this device knows by itself of why the Mac is out of reach, such as having no network;
-     * `null` for nothing. Asked only once it is.
+     * `null` for nothing. Asked only once it is, unless this `holdsLink`.
      */
-    cause?(): LinkCause | null;
+    cause?(): LinkDown | null;
+    /**
+     * Whether the link that `fetch` goes over is held here, as in the phone app, which knows at once
+     * why it has none. A browser only knows of its network, without which a Mac still reaches itself.
+     */
+    holdsLink?: boolean;
+    /**
+     * The user pressed Try again while the link was down. It is for a link that is held here, which
+     * else could not tell that from the tries the page makes by itself.
+     */
+    tryNow?(): void;
     /** Calls `listener` whenever the page comes back into view and the network changes. */
     onDoubt?(listener: () => void): Unsubscribe;
     /** Ends everything: no more tries at the events. */
@@ -529,7 +539,7 @@ class Link implements Host {
         this.limits = { ...LIMITS, ...transport.limits };
         this.keeper = new LinkKeeper(
             this,
-            new Standing(() => transport.cause?.() ?? null),
+            new Standing(() => transport.cause?.() ?? null, transport.holdsLink),
             this.limits,
             transport.retryIn ?? backoff,
             transport.signal,
@@ -576,7 +586,12 @@ class Link implements Host {
         settled: () => this.calls.settled(() => this.reached()),
         standing: () => this.keeper.standing.now(),
         onStanding: (listener) => this.keeper.standing.on(listener),
-        retry: () => this.keeper.retry(),
+        retry: () => {
+            if (!this.keeper.standing.now().up) {
+                this.transport.tryNow?.();
+            }
+            this.keeper.retry();
+        },
         whenSought: (call, told) => this.sought.when(call, told),
     };
 

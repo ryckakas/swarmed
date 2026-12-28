@@ -62,6 +62,8 @@ private class UniffiPairing(
             }
         }
 
+    override fun tryNow() = orLog("Pairing.tryNow") { pairing.tryNow() }
+
     override fun end() = orLog("Pairing.end") { pairing.end() }
 }
 

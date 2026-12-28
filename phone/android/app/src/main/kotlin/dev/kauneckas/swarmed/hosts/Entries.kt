@@ -28,7 +28,7 @@ internal class Entries(
     fun known(id: HostId): Entry? = all[id]?.takeIf { it.stands != EntryStands.Asked }
 
     /** All of those. */
-    fun known(): List<HostId> = all.keys.filter { known(it) != null }
+    fun known(): List<Entry> = all.keys.mapNotNull(::known)
 
     /** Whether it is on the disk now. If not, everything is as it was. */
     fun save(entry: Entry): Boolean {
@@ -65,13 +65,13 @@ internal class Entries(
     }
 
     /** The one to show, or null if the phone is paired with none. */
-    fun lastShown(): Entry? = all.keys.mapNotNull(::known).maxByOrNull { it.shown }
+    fun lastShown(): Entry? = known().maxByOrNull { it.shown }
 
     fun nextShown(): Long = (lastShown()?.shown ?: 0) + 1
 
     /** The first colour that no host has, or that the fewest have. */
     fun freeColour(): HostColour {
-        val taken = all.keys.mapNotNull(::known).map { it.colour }
+        val taken = known().map { it.colour }
         return HostColour.entries.minBy { colour -> taken.count { it == colour } }
     }
 

@@ -7,10 +7,14 @@ import type {
     Descendant,
     MarkColour,
     OutsideSession,
+    SessionSetup,
+    Settings,
     SiteChoice,
     Task,
 } from "./api/types";
+import { CLAUDE } from "./claude";
 import { putAwayAsks } from "./closing";
+import { remoteWindow } from "./components/OnTheMac";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
 import type { RowInHand } from "./hotkeysNow";
 import {
@@ -42,6 +46,7 @@ import { compactText } from "./statusline";
 import { useStore } from "./store";
 import { messageNumber } from "./transcript";
 import { findSession, findSessionHome } from "./tree";
+import { supervisionTaken } from "./unasked";
 
 // Things the user can ask for from more than one place: a button, and a keyboard shortcut.
 
@@ -605,16 +610,18 @@ export async function rewindSession(id: number, message: number, files: boolean)
     }
 }
 
+/** What a session runs with that is started without choosing: Claude Code, as `settings` say. */
+function usualSetup(settings: Settings | null): SessionSetup {
+    const usual = settings?.default_supervision ?? "auto";
+    const supervision = supervisionTaken(usual, CLAUDE, remoteWindow());
+    return { agent: null, model: null, supervision, effort: null };
+}
+
 /** Creates a session in a task, with the defaults from the settings, and opens it. */
 export async function newSession(project: string, task: string) {
     const { refresh, open, report, settings } = useStore.getState();
     try {
-        const session = await api.sessionNew(project, task, {
-            agent: null,
-            model: null,
-            supervision: settings?.default_supervision ?? "auto",
-            effort: null,
-        });
+        const session = await api.sessionNew(project, task, usualSetup(settings));
         await refresh(api);
         await open(api, session.id);
     } catch (error) {
@@ -685,12 +692,7 @@ async function sessionOf(project: string, task: string): Promise<number> {
     if (latest !== null) {
         return latest.id;
     }
-    const made = await api.sessionNew(project, task, {
-        agent: null,
-        model: null,
-        supervision: settings?.default_supervision ?? "auto",
-        effort: null,
-    });
+    const made = await api.sessionNew(project, task, usualSetup(settings));
     await refresh(api);
     return made.id;
 }

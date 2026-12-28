@@ -81,6 +81,10 @@ impl Hello {
     /// version does not know does: nothing but the host's own word makes the app forget it.
     #[must_use]
     pub fn read(body: &[u8]) -> Self {
+        // Serde would take the list `["not_paired"]` for the word too.
+        if !body.trim_ascii_start().starts_with(b"{") {
+            return Self::TryAgain;
+        }
         serde_json::from_slice(body).unwrap_or(Self::TryAgain)
     }
 

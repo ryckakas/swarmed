@@ -53,6 +53,7 @@ import { type Draft, githubRead, NO_DRAFT } from "../sending";
 import { firstPlaceholder, sentOn } from "../slash";
 import { hookKey, useStore } from "../store";
 import { uniqueTaskName } from "../tree";
+import { supervisionTaken } from "../unasked";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
 import { AccountPicker, type Accounts, useAccounts } from "./AccountPicker";
@@ -69,7 +70,7 @@ import { type LinkNoted, LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
-import { macOnly, onMacOnly } from "./OnTheMac";
+import { macOnly, onMacOnly, remoteWindow } from "./OnTheMac";
 import {
     CLAUDE,
     SUPERVISION_LABELS,
@@ -132,11 +133,13 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // Opened by a link, the box waits to be clicked into: a link never gives the keyboard to
     // anything, or the user's next Enter would send what it brought (`linkMoved`).
     const [byLink] = useState(() => useStore.getState().linkMoved);
-    // The menu starts on the default from the settings and keeps what the user picks.
+    // The menu starts on the default from the settings and keeps what the user picks, which may come
+    // to another mode on an agent, in a window elsewhere: each start goes by its own.
     const defaultSupervision = useStore((state) => state.settings?.default_supervision);
     const [pickedSupervision, setSupervision] = useState<Supervision | null>(null);
-    const supervision = pickedSupervision ?? defaultSupervision ?? "auto";
+    const wanted = pickedSupervision ?? defaultSupervision ?? "auto";
     const [agentId, setAgentId] = useState(CLAUDE);
+    const supervision = supervisionTaken(wanted, agentId, remoteWindow());
     const [model, setModel] = useState("");
     const [effort, setEffort] = useState<Effort | null>(null);
     const [fast, setFast] = useState(false);
@@ -192,7 +195,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
         takes,
     } = mindOf({ agents, agentId, model }, accounts, home, account);
     // How each other agent's task is set up: as the first, on the account it runs on.
-    const how = { supervision, effort, role, agents, account: runsOn };
+    const how = { wanted, effort, role, agents, account: runsOn };
     const noted = useLinkedMind(
         { home, agents, agentId, account: runsOn },
         { agent: setAgentId, model: setModel },
@@ -587,7 +590,8 @@ interface Chosen {
 
 /** How each other agent's task is set up: as the first one, on the account they all run on. */
 interface VariantsHow {
-    supervision: Supervision;
+    /** The mode chosen, or the default, before what it comes to on an agent (`supervisionTaken`). */
+    wanted: Supervision;
     effort: Effort | null;
     role: string | null;
     /** Every agent, for the models each offers on `account`. */
@@ -605,7 +609,8 @@ interface VariantsHow {
 function variantSetup(variant: Variant, how: VariantsHow): SessionSetup {
     const agent = how.agents.find((candidate) => candidate.id === variant.agent);
     const mind = mindOn(agent, how.account, variant.model);
-    const { supervision, effort } = how;
+    const { wanted, effort } = how;
+    const supervision = supervisionTaken(wanted, variant.agent, remoteWindow());
     const setup = setupFor(variant.agent, mind.model, supervision, effort, false, mind.takes);
     return { ...setup, role: how.role };
 }

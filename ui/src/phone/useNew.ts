@@ -4,6 +4,7 @@ import type { Project, Task } from "../api/types";
 import { branchAsked, newTaskPlace } from "../chats";
 import { CLAUDE } from "../claude";
 import { useAccounts } from "../components/AccountPicker";
+import { remoteWindow } from "../components/OnTheMac";
 import { useAgents, useEffortDefault, useNotInstalled, useRoles } from "../components/options";
 import {
     NEW_BRANCH,
@@ -106,6 +107,7 @@ function useNewRead(choices: NewChoices, repository: Project | null, task: Task 
         roles,
         roleDefaults,
         usualMode,
+        elsewhere: remoteWindow(),
         usualEffort,
         account: runsOn,
         repository:

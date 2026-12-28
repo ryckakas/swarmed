@@ -36,6 +36,11 @@ internal class Asking(
         return true
     }
 
+    /** Has the phone call at once while it waits for the yes. Before that it is calling anyway. */
+    fun tryNow() {
+        pairing?.tryNow()
+    }
+
     suspend fun run() {
         // What it ends as when it is cancelled, or breaks off with a bug.
         var ending: Ending.NotPaired? = Ending.NotPaired(PairFailed.Stopped, afterNumber = false)

@@ -1,5 +1,7 @@
 package dev.kauneckas.swarmed.pairing
 
+import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.Watch
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.MadeUpCode
 import dev.kauneckas.swarmed.hosts.Ready
@@ -46,8 +48,10 @@ class PairerTest {
     private val rust = ScriptedRust { if (it == SECRET) CodeRead.Read(code) else CodeRead.NotOne }
     private val hosts = ScriptedHosts()
     private val scanner = ScriptedScanner()
+    private val inFront = MutableStateFlow(true)
+    private val network = MutableStateFlow<Network>(Network.There(1))
     private val pairer =
-        Pairer(rust, hosts, scanner, MutableStateFlow(true), model = "Pixel 9", scope)
+        Pairer(rust, hosts, scanner, Watch(inFront, { network }, scope), "Pixel 9", scope)
 
     @Test
     fun `a scan leads to the number, the yes, and the name of the host`() {
@@ -76,6 +80,26 @@ class PairerTest {
         assertEquals(HostColour.Green, hosts.described?.colour)
         val expected = listOf("ready", "pair as Pixel 9", "number came", "paired", "describe")
         assertEquals(expected, hosts.log)
+    }
+
+    @Test
+    fun `it calls at once whenever that may help, and never rests`() {
+        paste()
+        network.value = Network.There(2)
+        assertEquals("it is calling anyway", listOf("ready", "pair as Pixel 9"), hosts.log)
+        val pairing = hosts.asks()
+        hosts.log.clear()
+        inFront.value = false
+        time.advanceTimeBy(1.minutes)
+        assertEquals("the user is away", emptyList<String>(), hosts.log)
+        inFront.value = true
+        network.value = Network.None
+        network.value = Network.There(3)
+        assertEquals(listOf("try now", "try now"), hosts.log)
+        pairing.answer.complete(Paired.Yes)
+        hosts.log.clear()
+        network.value = Network.There(4)
+        assertEquals("it is over", emptyList<String>(), hosts.log)
     }
 
     @Test

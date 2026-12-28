@@ -26,10 +26,10 @@ use crate::browser::{self, AgentBrowser};
 use crate::builtin_mcp::RepoloreUse;
 use crate::chats;
 use crate::checkpoints;
-use crate::commands::SlashCommand;
+use crate::commands::{SlashCommand, leaves_mode_alone};
 use crate::compacting;
 use crate::continuation;
-use crate::deciding::{Holder, InPlace};
+use crate::deciding::{DecidedBy, Holder};
 use crate::devices::DeviceIds;
 use crate::devices::agents::{self as device_agents, AgentDevices};
 use crate::error::{Error, Result};
@@ -481,6 +481,15 @@ impl SessionSettings {
     }
 }
 
+/// What a session still has to be as its settings are written, for them to be written at all.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Still<'a> {
+    /// The agent it is on, which the Mac can change until it has begun.
+    pub(crate) agent: &'a str,
+    /// Whether it has to be supervised as the settings say already.
+    pub(crate) supervised: bool,
+}
+
 /// Options for [`Core::session_new`].
 #[derive(Debug, Clone, Default)]
 pub struct SessionOptions {
@@ -747,10 +756,18 @@ impl Store {
         Ok(active.collect())
     }
 
-    fn session_configure(&self, id: i64, settings: &SessionSettings) -> Result<()> {
-        self.conn.execute(
+    /// Changes a session's settings if it is as `still` says, and says whether it was: looked at
+    /// and written in one statement.
+    fn session_configure(
+        &self,
+        id: i64,
+        settings: &SessionSettings,
+        still: Option<Still<'_>>,
+    ) -> Result<bool> {
+        let changed = self.conn.execute(
             "UPDATE sessions SET model = ?2, supervision = ?3, effort = ?4, fast = ?5, \
-             compact_window = ?6 WHERE id = ?1",
+             compact_window = ?6 \
+             WHERE id = ?1 AND (?7 IS NULL OR agent = ?7) AND (NOT ?8 OR supervision = ?3)",
             params![
                 id,
                 settings.model,
@@ -759,15 +776,35 @@ impl Store {
                 settings.fast,
                 settings
                     .compact_window
-                    .and_then(|tokens| i64::try_from(tokens).ok())
+                    .and_then(|tokens| i64::try_from(tokens).ok()),
+                still.map(|still| still.agent),
+                still.is_some_and(|still| still.supervised),
             ],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Changes a session's model alone, `None` for its agent's default.
+    fn session_set_model(&self, id: i64, model: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sessions SET model = ?2 WHERE id = ?1",
+            params![id, model],
+        )?;
+        Ok(())
+    }
+
+    /// Changes a session's effort alone, `None` for its agent's default.
+    fn session_set_effort(&self, id: i64, effort: Option<Effort>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sessions SET effort = ?2 WHERE id = ?1",
+            params![id, effort.map(Effort::as_str)],
         )?;
         Ok(())
     }
 
     /// Puts a session on another agent. Its model, fast mode and compact window were that
     /// agent's own, so they go back to the default.
-    fn session_set_agent(&self, id: i64, agent: &str) -> Result<()> {
+    pub(crate) fn session_set_agent(&self, id: i64, agent: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE sessions SET agent = ?2, model = NULL, fast = 0, compact_window = NULL \
              WHERE id = ?1",
@@ -2018,7 +2055,7 @@ impl Core {
     /// Lets a pending permission request go ahead. Does nothing if it is no longer pending.
     pub fn session_allow(&self, id: i64, request_id: &str) -> Result<()> {
         let request_id = request_id.to_string();
-        self.decide(id, AgentCommand::Allow { request_id }, None)
+        self.decide(id, AgentCommand::Allow { request_id }, DecidedBy::User)
             .map(drop)
     }
 
@@ -2035,26 +2072,21 @@ impl Core {
             request_id,
             answers,
         };
-        self.decide(id, command, None).map(drop)
+        self.decide(id, command, DecidedBy::User).map(drop)
     }
 
     /// Refuses a pending permission request; the agent is shown `reason`. Does nothing if it
     /// is no longer pending.
     pub fn session_deny(&self, id: i64, request_id: &str, reason: &str) -> Result<()> {
         let (request_id, reason) = (request_id.to_string(), reason.to_string());
-        self.decide(id, AgentCommand::Deny { request_id, reason }, None)
-            .map(drop)
+        let command = AgentCommand::Deny { request_id, reason };
+        self.decide(id, command, DecidedBy::User).map(drop)
     }
 
     /// Records the decision `command` is, so every front end sees it at once, then passes it
-    /// to the agent: the user's, or with `by` that of the architect the session works for.
-    /// Says whether it counted: not where the request no longer waits.
-    pub(crate) fn decide(
-        &self,
-        id: i64,
-        command: AgentCommand,
-        by: Option<&InPlace<'_>>,
-    ) -> Result<bool> {
+    /// to the agent: the user's, on the Mac or on a paired device, or that of the architect the
+    /// session works for. Says whether it counted: not where the request no longer waits.
+    pub(crate) fn decide(&self, id: i64, command: AgentCommand, by: DecidedBy<'_>) -> Result<bool> {
         let commands = self
             .live
             .sender(id)
@@ -2073,7 +2105,7 @@ impl Core {
         let answered = AgentEvent::PermissionAnswered {
             request_id: request_id.clone(),
             allowed,
-            by_session: by.map(|by| by.architect.id),
+            by_session: by.in_place().map(|by| by.architect.id),
         };
         let plan_approved = allowed && self.is_plan_request(id, &request_id)?;
         // A role that changes no files keeps its session from that once its plan is approved
@@ -2083,7 +2115,7 @@ impl Core {
         // for the supervision its role names, so that the user is not asked about each step;
         // a reviewer held in plan mode, by the user's role defaults or its agent, stays there.
         let kept = if plan_approved {
-            self.approved_kept(id, by)?
+            self.approved_kept(id, by.in_place())?
         } else {
             None
         };
@@ -2098,10 +2130,11 @@ impl Core {
             .send(command)
             .map_err(|_| Error::SessionNotRunning(id))?;
         if leaves {
-            self.leave_plan_mode(id)?;
+            self.leave_plan_mode(id, by)?;
         }
-        if let Some(supervision) = handed_on {
-            self.supervise(id, supervision)?;
+        if let Some(wanted) = handed_on {
+            let agent = self.session(id)?.agent;
+            self.supervise(id, by.goes_on_in(&agent, wanted))?;
         }
         Ok(true)
     }
@@ -2118,17 +2151,21 @@ impl Core {
     }
 
     /// Once its plan is approved the agent carries it out, supervised the way new sessions are.
-    /// The agent is told, since by itself it would fall back to asking about everything.
-    fn leave_plan_mode(&self, id: i64) -> Result<()> {
+    /// The agent is told, since by itself it would fall back to asking about everything. Where
+    /// new sessions start in plan mode it asks, and so it does where they start in one in which it
+    /// asks nothing, once a paired device approved the plan (`from_device.rs`).
+    fn leave_plan_mode(&self, id: i64, by: DecidedBy<'_>) -> Result<()> {
         let session = self.session(id)?;
         if session.supervision != Supervision::Plan {
             return Ok(());
         }
-        let supervision = match self.settings()?.default_supervision {
+        let default = self.settings()?.default_supervision;
+        let wanted = match default {
             Supervision::Plan => Supervision::Ask,
-            other => other,
+            _ => default,
         };
-        self.supervise(id, supervision).map(drop)
+        self.supervise(id, by.goes_on_in(&session.agent, wanted))
+            .map(drop)
     }
 
     /// Puts session `id` under `supervision`, as the core does by itself (a plan approved, a
@@ -2342,10 +2379,55 @@ impl Core {
         self.configure(id, settings)
     }
 
+    /// Changes a session's settings as [`Core::session_configure`] does, but only if it is as
+    /// `still` says; `None` if it is not, with nothing changed.
+    ///
+    /// That is looked at as the settings are written, in one statement: what was changed of the
+    /// session meanwhile, here or by another process, counts, and is not put back.
+    pub(crate) fn session_configure_still(
+        &self,
+        id: i64,
+        settings: &SessionSettings,
+        still: Still<'_>,
+    ) -> Result<Option<Session>> {
+        compacting::refuse_small(settings.compact_window)?;
+        let before = self.session(id)?;
+        if !self.store().session_configure(id, settings, Some(still))? {
+            return Ok(None);
+        }
+        if before.supervision != settings.supervision {
+            self.store().session_set_supervision_before_role(id, None)?;
+        }
+        self.configured(&before, settings).map(Some)
+    }
+
+    /// Changes a session's model alone, and tells its agent as [`Core::session_configure`] does.
+    pub(crate) fn session_set_model(&self, id: i64, model: Option<&str>) -> Result<()> {
+        let session = self.session(id)?;
+        self.store().session_set_model(id, model)?;
+        self.settings_told(id, &session.agent, session.status);
+        Ok(())
+    }
+
+    /// Changes a session's effort alone, and tells its agent as [`Core::session_configure`] does.
+    pub(crate) fn session_set_effort(&self, id: i64, effort: Option<Effort>) -> Result<()> {
+        let session = self.session(id)?;
+        self.store().session_set_effort(id, effort)?;
+        self.settings_told(id, &session.agent, session.status);
+        Ok(())
+    }
+
     /// Changes a session's settings as [`Core::session_configure`] does, by whoever.
     fn configure(&self, id: i64, settings: &SessionSettings) -> Result<Session> {
         let before = self.session(id)?;
-        self.store().session_configure(id, settings)?;
+        self.store().session_configure(id, settings, None)?;
+        self.configured(&before, settings)
+    }
+
+    /// Tells the agent and the front ends that a session's settings were changed to `settings`,
+    /// where `before` is the session as it was, and gives it as it is now.
+    fn configured(&self, before: &Session, settings: &SessionSettings) -> Result<Session> {
+        let id = before.id;
         // Not running is fine: the session starts with the new settings.
         self.settings_told(id, &before.agent, before.status);
         if before.supervision != settings.supervision {
@@ -2589,6 +2671,11 @@ impl Origin {
         }
     }
 
+    /// What the agent is told of the message recorded as `text`.
+    pub(crate) fn told<'a>(&'a self, text: &'a str) -> &'a str {
+        self.filled.as_deref().unwrap_or(text)
+    }
+
     /// What another session's agent left, or the user's own for `None`.
     pub(crate) fn from_session(from_session: Option<i64>) -> Self {
         Self {
@@ -2615,7 +2702,9 @@ pub(crate) fn send_text(
     // who wrote it, is the agent's alone: what is recorded is the prompt as written, or
     // Swarmed's own line.
     let typed = text;
-    let told = origin.filled.as_deref().unwrap_or(text);
+    let told = &origin.told(text).to_string();
+    let agent = lock(store).session_by_id(id)?.agent;
+    leaves_mode_alone(&agent, told)?;
     // A message that calls a skill the agent would not know by name is sent with what the
     // skill says. Worked out before anything is recorded; what is recorded is what was typed.
     let called = skill_called(store, paths, id, told);

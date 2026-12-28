@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -97,11 +98,14 @@ class HostUi internal constructor(
     }
 
     /**
-     * The app has this host no more. To be called before its folder is deleted, by whoever does that:
-     * a page that is still there may say something yet, which would else lie in the folder of the same
-     * host paired anew. It may wait for the disk.
+     * The app has this host no more, and its folder is about to be deleted. Nothing in here may touch
+     * that any more: the same host may be paired anew, with a UI of its own there. A page that is still
+     * open may say something yet, such as its [look]. It may wait for the disk.
      */
-    fun letGo() = look.letGo()
+    internal fun letGo() {
+        scope.cancel()
+        look.letGo()
+    }
 
     private fun unlinked() {
         versions.unnamed()
@@ -156,6 +160,7 @@ class HostUi internal constructor(
             Came.All -> Latest.NotKept.takeUnless { versions.becomesNewest(version) }
             Came.Lost -> null
             Came.Unsettled -> Latest.Unsettled.takeIf { ++unsettled == TRIES }
+            Came.TooLarge -> Latest.CannotShow.takeIf { ++unsettled == TRIES }
             Came.NoPage -> Latest.CannotShow
             Came.NotKept -> Latest.NotKept
         }

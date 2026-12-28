@@ -27,6 +27,7 @@ import {
 } from "../models";
 import type { NewChoices } from "../phoneNew";
 import { heldSaid, roleAbout, roleBrings, roleHolds, roleOptions } from "../roles";
+import { supervisionTaken } from "../unasked";
 import { capitalized, uncapitalized, type Words } from "../wording";
 
 // What New can be told beside its words, as rows of its sheet and as the one line that stands for
@@ -43,6 +44,8 @@ export interface NewRead {
     roleDefaults: Record<string, RoleDefault> | undefined;
     /** The mode new sessions start in unless told otherwise. */
     usualMode: Supervision;
+    /** Whether this window is elsewhere, where an agent may be given less (`supervisionTaken`). */
+    elsewhere: boolean;
     /** What leaving the effort open came to last, on this agent and model. */
     usualEffort: string | null;
     /** The account it runs on, by its name; `null` for the main one. */
@@ -119,9 +122,13 @@ export function mindFor(
 /** What the session is made with. What is left open is left to the core, a role's own too. */
 export function setupChosen(choices: NewChoices, read: NewRead): SessionSetup {
     const { model, effort, takes } = mindFor(choices, read);
-    const supervision = choices.supervision ?? read.usualMode;
-    const setup = setupFor(choices.agent, model, supervision, effort, false, takes);
+    const setup = setupFor(choices.agent, model, modeTaken(choices, read), effort, false, takes);
     return { ...setup, role: choices.role };
+}
+
+/** The mode a start has unless its role holds one: the one chosen or the default, on its agent. */
+function modeTaken({ agent, supervision }: NewChoices, read: NewRead): Supervision {
+    return supervisionTaken(supervision ?? read.usualMode, agent, read.elsewhere);
 }
 
 /** Everything that can be chosen, in the order of the rows and of the line. */
@@ -233,13 +240,14 @@ function modeSetting(choices: NewChoices, read: NewRead, words: Words): Setting 
     const { agent, role } = choices;
     const label = (mode: Supervision) => SUPERVISION_LABELS[mode];
     const held = roleHolds(role, read.roles, read.roleDefaults, agent);
-    const mode = held ?? choices.supervision ?? read.usualMode;
+    const mode = held ?? modeTaken(choices, read);
+    const offered = supervisionChoices(mode, agent, read.elsewhere);
     return {
         id: "mode",
         label: "Permissions",
         said: label(mode),
         value: mode,
-        choices: supervisionChoices(mode, agent).map(([value, name]) => ({ value, label: name })),
+        choices: offered.map(([value, name]) => ({ value, label: name })),
         held: heldSaid(role, held, words, label),
         change: (value) => ({ supervision: value as Supervision }),
     };

@@ -48,6 +48,8 @@ knows no more. `app-piece-events-begun.json` and `app-piece-events-rest.json` ar
 events.
 `page-look.json` has the user's look for the app to keep, and `app-hello-with-a-look.json` is the
 first word of an app that kept it, to a later page of the same host.
+`app-hello-with-own-screen.json` is the first word of an app that takes `page-own-screen.json`, and
+`app-hello-with-all-offers.json` that of one that does both and has the user choose photos.
 
 Both sides keep to these rules:
 
@@ -97,7 +99,18 @@ Both sides keep to these rules:
   may be stopped.
 - **`failed` says that no answer comes,** or, after an `answer`, that the rest of it does not.
 - **`standing` follows the app's `hello`,** and comes again with each change. Down without a `cause`,
-  the link is only being made, or was just lost.
+  the link is only being made, or was just lost, and nothing more is known.
+- **A `cause` says no more than the app has found out:** the phone is `offline`; it reaches
+  `no-relay`, so that nothing is known of the host; a relay no longer takes an app this old,
+  `app-too-old`; the app itself has `stopped` trying, for a while after a mistake of its own or for
+  good; or the host was tried and is `silent`. A page that does not know a cause says that the host
+  does not answer.
+- **`try` is the user's press on "Try again",** on which the app tries at once. It goes out with
+  every such press while the page's link is down, and never by itself. The page also asks for the
+  events again and again by itself, so an ask for them is no such wish. No offer names it: an app that
+  does not know it passes it over.
+- **`own-screen` asks for the app's own screen,** as the user does with a press. It goes out only to
+  an app that offers it. The page stays behind that screen as it is.
 - **`ui` names a newer UI only once a new page would get that one,** or the page would load again
   and again.
 - **What cannot be read breaks nothing.** An `ask`, an `answer` or a `piece` with an `id` and a

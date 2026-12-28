@@ -35,7 +35,7 @@ pub enum ReachError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host did not come to say anything. It may be asleep, offline, on a major version of iroh
@@ -58,7 +58,14 @@ pub enum Side {
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay led to the host, or nothing answered there.
+    /// No relay was reached, or none was found for some seconds, so nothing is known of the host. The
+    /// phone may be on a network that leads nowhere or keeps relays out, or the relays are down.
+    NoRelay,
+    /// A relay does not take this app's version of iroh. That one of the two has to be updated says
+    /// nothing of the host.
+    RelayRefuses,
+    /// Nothing answered where the host should be. As long as it is not known whether a relay was
+    /// reached, it is this too.
     NoAnswer,
     /// The host is there and does not take this phone now. It may not know the phone, or have no
     /// room for a moment.

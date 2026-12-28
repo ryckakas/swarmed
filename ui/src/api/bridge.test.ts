@@ -427,12 +427,16 @@ describe("an ask that fails", () => {
 });
 
 describe("how the app's link stands", () => {
-    it("names a cause only where the app says that the phone is offline", async () => {
+    it("is named as the app names it, and is only being made where it names nothing", async () => {
         const { app, transport } = await greeted();
         const causes = [
             null,
             { up: false, cause: "offline" },
+            { up: false, cause: "no-relay" },
+            { up: false, cause: "app-too-old" },
+            { up: false, cause: "stopped" },
             { up: false, cause: "silent" },
+            { up: false, cause: "asleep" },
             { up: false },
             { up: true },
         ].map((standing) => {
@@ -441,7 +445,17 @@ describe("how the app's link stands", () => {
             }
             return transport.cause?.();
         });
-        expect(causes).toEqual([null, "offline", null, null, null]);
+        expect(causes).toEqual([
+            "connecting",
+            "offline",
+            "no-relay",
+            "app-too-old",
+            "stopped",
+            "silent",
+            "silent",
+            "connecting",
+            "connecting",
+        ]);
     });
 
     it("has the link looked at with each change, but not with the first word of it", async () => {
@@ -471,6 +485,39 @@ describe("how the app's link stands", () => {
         stop?.();
         show();
         expect(doubted).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a wish to try now", () => {
+    it("is told to every app that goes by a number the page speaks, whatever it offers", async () => {
+        const { app, transport } = await greeted();
+        transport.tryNow?.();
+        transport.tryNow?.();
+        expect(app.toldOf("try")).toEqual([{ type: "try" }, { type: "try" }]);
+        const other = await greeted({ hello: { ...HELLO, picked: null } });
+        other.transport.tryNow?.();
+        expect(other.app.toldOf("try")).toEqual([]);
+    });
+});
+
+describe("the app's own screen", () => {
+    const own = async (offers: string[]) => {
+        const { app, transport } = await greeted({ hello: { ...HELLO, offers } });
+        transport.app?.showOwnScreen();
+        return app;
+    };
+
+    it("is asked for where the app offers it", async () => {
+        const app = await own(["own-screen"]);
+        expect(app.toldOf("own-screen")).toEqual([{ type: "own-screen" }]);
+    });
+
+    it("is neither asked of an older app, nor told as something a newer one would add", async () => {
+        const app = await own([]);
+        expect(app.toldOf("own-screen")).toEqual([]);
+        const added = "Agents' views and MCP apps\nPhotos in a message";
+        expect(app.toldOf("newer")).toEqual([{ type: "newer", text: added }]);
+        expect((await own(["views", "photos"])).toldOf("newer")).toEqual([]);
     });
 });
 

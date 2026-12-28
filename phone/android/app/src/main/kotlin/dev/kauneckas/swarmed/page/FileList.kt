@@ -35,7 +35,7 @@ internal class FileList private constructor(
         const val LONGEST_NAME = 200
 
         /** What a list may be long. Anything longer is not even looked at. */
-        private const val LONGEST = MOST_FILES * (SHA256_DIGITS + 1 + LONGEST_NAME + 1)
+        const val LONGEST = MOST_FILES * (SHA256_DIGITS + 1L + LONGEST_NAME + 1)
 
         /** The list that [bytes] are, or null if they are none that can be used. */
         fun read(bytes: ByteArray): FileList? {

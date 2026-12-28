@@ -83,46 +83,59 @@ fi
 # print each test's result as a number: 1 as it starts, 0 when it passed, anything else when it did
 # not, one that was left out included. A 2 is no result, but something that a test has printed here.
 # A run that came to its end says INSTRUMENTATION_CODE: -1.
-began="$("${adb}" -s "${serial}" shell "date '+%m-%d %H:%M:%S.000'" </dev/null | tr -d '\r')"
-"${adb}" -s "${serial}" shell am instrument -w -r "${runner}" </dev/null 2>&1 |
-    tr -d '\r' >"${work}/said" || true
+#
+# Each run is a process of its own. The arguments are am's, such as those that name a class.
+run() {
+    local began how=0
+    began="$("${adb}" -s "${serial}" shell "date '+%m-%d %H:%M:%S.000'" </dev/null | tr -d '\r')"
+    "${adb}" -s "${serial}" shell am instrument -w -r "$@" "${runner}" </dev/null 2>&1 |
+        tr -d '\r' >"${work}/said" || true
 
-how=0
-awk '
-    /^INSTRUMENTATION_STATUS: class=/ { class = substr($0, 31) }
-    /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
-    /^INSTRUMENTATION_STATUS: numtests=/ { expected = substr($0, 34) + 0 }
-    /^INSTRUMENTATION_STATUS: said=/ { print "          " substr($0, 30) }
-    /^INSTRUMENTATION_STATUS: stack=/ { stack = "\n" substr($0, 31); in_stack = 1; next }
-    /^INSTRUMENTATION_/ { in_stack = 0 }
-    in_stack { stack = stack "\n" $0 }
-    /^INSTRUMENTATION_STATUS_CODE: 2$/ { next }
-    /^INSTRUMENTATION_STATUS_CODE: 1$/ { running = class "#" test; next }
-    /^INSTRUMENTATION_STATUS_CODE: / && class != "" {
-        result = "FAILED  "
-        if ($2 == 0) {
-            result = "passed  "
-            passed++
-        } else if ($2 == -3 || $2 == -4) {
-            result = "LEFT OUT  "
+    awk '
+        /^INSTRUMENTATION_STATUS: class=/ { class = substr($0, 31) }
+        /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
+        /^INSTRUMENTATION_STATUS: numtests=/ { expected = substr($0, 34) + 0 }
+        /^INSTRUMENTATION_STATUS: said=/ { print "          " substr($0, 30) }
+        /^INSTRUMENTATION_STATUS: stack=/ { stack = "\n" substr($0, 31); in_stack = 1; next }
+        /^INSTRUMENTATION_/ { in_stack = 0 }
+        in_stack { stack = stack "\n" $0 }
+        /^INSTRUMENTATION_STATUS_CODE: 2$/ { next }
+        /^INSTRUMENTATION_STATUS_CODE: 1$/ { running = class "#" test; next }
+        /^INSTRUMENTATION_STATUS_CODE: / && class != "" {
+            result = "FAILED  "
+            if ($2 == 0) {
+                result = "passed  "
+                passed++
+            } else if ($2 == -3 || $2 == -4) {
+                result = "LEFT OUT  "
+            }
+            print result class "#" test stack
+            running = stack = ""
         }
-        print result class "#" test stack
-        running = stack = ""
-    }
-    /^INSTRUMENTATION_CODE: -1$/ { ended = 1 }
-    END {
-        print passed + 0 " of " expected + 0 " tests passed"
-        if (!ended) {
-            print "The run broke off" (running == "" ? "" : " in " running)
-            exit 2
-        }
-        exit passed == 0 || passed != expected
-    }' "${work}/said" || how=$?
-if [ "${how}" -gt 1 ]; then
-    echo "What it said last:"
-    tail -n 20 "${work}/said"
-    echo "What Android wrote down of crashes since it began:"
-    "${adb}" -s "${serial}" logcat -d -b crash -T "${began}" </dev/null || true
-fi
-[ "${how}" -eq 0 ] || fail "not every test passed on ${serial}"
+        /^INSTRUMENTATION_CODE: -1$/ { ended = 1 }
+        END {
+            print passed + 0 " of " expected + 0 " tests passed"
+            if (!ended) {
+                print "The run broke off" (running == "" ? "" : " in " running)
+                exit 2
+            }
+            exit passed == 0 || passed != expected
+        }' "${work}/said" || how=$?
+    if [ "${how}" -gt 1 ]; then
+        echo "What it said last:"
+        tail -n 20 "${work}/said"
+        echo "What Android wrote down of crashes since it began:"
+        "${adb}" -s "${serial}" logcat -d -b crash -T "${began}" </dev/null || true
+    fi
+    [ "${how}" -eq 0 ] || fail "not every test passed on ${serial}"
+}
+
+run
+
+# WebView deletes what a forgotten host's page kept only in a process that has not used it. So this
+# class leaves something behind for a second one, which fails if it finds nothing to delete.
+again=dev.kauneckas.swarmed.page.KeptApartTest
+echo "Once more in a new process, for what goes only at the app's next start: ${again##*.}"
+run -e second_run true -e class "${again}"
+
 echo "OK: every test passed on ${serial}"

@@ -239,34 +239,58 @@ class HostUiStopsTest : StartsUi() {
     @Test
     fun `files that are too large together cannot be shown`() =
         started { app ->
-            val large = ByteArray(51 * 1024 * 1024)
-            val list = "${sha256(large)} assets/large.js\n"
+            // Each is as large as one may be.
+            val large = ByteArray(Fetching.LARGEST_FILE.toInt())
+            val list = List(7) { "${sha256(large)} assets/large-$it.js\n" }.joinToString("")
             val host = ScriptedUiHost(one).apply { comes() }
             host.instead = { path ->
-                when (path) {
-                    "/$LIST_FILE" -> {
-                        Asked.Answered(
-                            MadeUpUi.answer(list.toByteArray(), "text/plain"),
-                        )
-                    }
-
-                    "/assets/large.js" -> {
-                        Asked.Answered(MadeUpUi.answer(large, "text/javascript"))
-                    }
-
-                    else -> {
-                        null
-                    }
-                }
+                val body = if (path == "/$LIST_FILE") list.toByteArray() else large
+                val isOne = path == "/$LIST_FILE" || path.startsWith("/assets/large-")
+                Asked.Answered(MadeUpUi.answer(body, "text/plain")).takeIf { isOne }
             }
             app.follows(host)
             assertEquals(Latest.CannotShow, app.ui.latest.value)
             assertFalse(app.ui.opens.value)
-            host.instead = { path -> AskFailed.TooLarge.takeIf { path == "/assets/main.js" } }
-            host.comes(two)
-            runCurrent()
-            assertEquals(Latest.CannotShow, app.ui.latest.value)
         }
+
+    @Test
+    fun `no answer is taken that is larger than it can be`() =
+        started { app ->
+            val host = ScriptedUiHost(one).apply { comes() }
+            app.follows(host)
+            assertEquals(Latest.Whole, app.ui.latest.value)
+            val limits = host.limits.toMap()
+            assertEquals(1024L, limits["/$FINGERPRINT_FILE"])
+            assertEquals(FileList.LONGEST, limits["/$LIST_FILE"])
+            assertEquals(1024L * 1024, limits["/$ROOT_PAGE"])
+            val others = limits - setOf("/$FINGERPRINT_FILE", "/$LIST_FILE", "/$ROOT_PAGE")
+            assertEquals(one.listed.map { "/$it" }.toSet(), others.keys)
+            assertEquals(setOf(8L * 1024 * 1024), others.values.toSet())
+        }
+
+    /** The room for all answers may be full just then, so that one says nothing of the file. */
+    @Test
+    fun `an answer that there was no room for is asked for three times before it is too large`() {
+        for (path in listOf(FINGERPRINT_FILE, LIST_FILE, ROOT_PAGE, "assets/main.js")) {
+            started { app ->
+                val host = ScriptedUiHost(one).apply { comes() }
+                host.instead = { AskFailed.TooLarge.takeIf { _ -> it == "/$path" } }
+                app.follows(host)
+                assertEquals(path, Latest.Coming, app.ui.latest.value)
+                passes()
+                assertEquals(3, host.askedSince().count { it == "/$path" })
+                assertEquals(path, Latest.CannotShow, app.ui.latest.value)
+                host.instead = { null }
+                app.ui.tryAgain()
+                runCurrent()
+                assertEquals(path, Latest.Whole, app.ui.latest.value)
+            }
+            temporary.root
+                .listFiles()
+                .orEmpty()
+                .forEach { it.deleteRecursively() }
+        }
+    }
 
     /** No build does that: a page would have files by two lists all the same. */
     @Test

@@ -13,15 +13,42 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-28
 
+**New APK worth installing**: photos in a message.
+
+- **Add photos to a message,** by the plus beside the message box: from the gallery, in Android's own
+  picker, or a new one from the phone's camera app. The app asks for no permission for either. A
+  picture that you take is deleted from the app's folder within ten minutes, or as you come back to
+  the app: [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
+
+**New APK worth installing**: the app is connected again at once, and says what is wrong when it is
+not.
+
+- **Back at once.** When you come back to the app, when the phone gets a network or goes to another
+  one, and when you said yes on the host while you looked elsewhere, the app no longer waits for its
+  next try. That could take half a minute, and now takes about a second.
+- **It says why there is no connection:** the phone is offline, the network wants a sign-in, no
+  relay is reached, the host does not answer and since when, or one of the two has to be updated.
+  With it stands what that may come from and what helps. It no longer blames the host for a network
+  that leads nowhere.
+- **The host's screens are there as the app starts,** before the host is reached. If that takes
+  longer than ten seconds, or the phone is offline, the app's own screen takes their place until the
+  host is there.
+- **"Phone app"** stands beside "Try again" in the line about a lost connection. It leads to the
+  app's own screen, from which you can pair again or with another host, and back to what you typed.
+  The host needs a Swarmed that has this button.
+- **A phone that you revoke deletes what it holds of the host:** its key, the relays, the host's
+  screens and what they kept, your look too. Only a host that says "not paired" has the app do that.
+  If yours heard it with an older APK, this one deletes it as it first starts.
+- **No connection in the background.** It ends a few seconds after you leave the app.
+- **On Android 10 and 11 Back keeps what you typed,** as it does on newer ones: it leaves the app
+  and does not end it.
+- **No host can fill the phone's memory** with what it sends.
+
 **New APK worth installing**: the app shows your sessions.
 
 - **Swarmed's phone screens, in the app.** Read a conversation as it goes, answer what agents ask,
   send messages, look at what changed, and start tasks, sessions and chats, from any network. They
   are the screens that a paired browser shows on a phone.
-- **Add photos to a message,** by the plus beside the message box: from the gallery, in Android's own
-  picker, or a new one from the phone's camera app. The app asks for no permission for either. A
-  picture that you take is deleted from the app's folder within ten minutes, or as you come back to
-  the app: [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
 - **They come from the host,** so a newer Swarmed there brings newer screens without a new APK. The
   app fetches them by itself, and changes to them once nothing you typed is left unsent. The host
   needs a Swarmed that has the page for the app: an older one has to be updated first.
@@ -43,8 +70,8 @@ Swarmed it was built from. Each entry begins with one of these:
   on it goes itself by the app's list of what the page may connect to. What a test build does with
   an older one is in [the README](README.md#build-it-and-install-it).
 
-Agents' views and MCP servers' apps are still to come, and so is a way to pair with another host
-while one's screens show.
+Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
+with another host while one's screens show.
 
 ## 2026-12-27
 

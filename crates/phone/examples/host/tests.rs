@@ -11,8 +11,8 @@ use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use serde_json::{Value, json};
 use swarmed_phone::{
-    Answer, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, Phone, PhoneKey, Press, Request,
-    Standing,
+    Answer, AskError, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, PairError, Phone,
+    PhoneKey, Press, ReachError, Request, Side, Standing, Unreached,
 };
 use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
 use tokio::time::timeout;
@@ -20,7 +20,9 @@ use tokio::time::timeout;
 use crate::alike::{made_up, ui};
 use crate::lots::{AT_ONCE, past};
 use crate::made_up::MadeUp;
+use crate::moods::Mood;
 use crate::page::Page;
+use crate::reply::HUGE;
 use crate::ui::Ui;
 use crate::{StandIn, bound, endpoint_on, takes_calls};
 
@@ -77,6 +79,16 @@ impl Paired {
 
     async fn link(&self) -> Link {
         within(self.phone.reach(&self.host)).await.expect("a link")
+    }
+
+    /// Why there is no link once the stand-in has heard `word`, which ends the one that there is.
+    async fn no_link_after(&self, word: &str) -> ReachError {
+        self.stand_in.hears("usual");
+        let link = self.link().await;
+        self.stand_in.hears(word);
+        assert_eq!(within(link.ended()).await, Ended::Going, "{word}");
+        let reached = within(self.phone.reach(&self.host)).await;
+        reached.expect_err(word)
     }
 }
 
@@ -140,6 +152,72 @@ async fn without_folders_nothing_is_there() {
         assert_eq!((answer.status, answer.headers.len()), (404, 0));
         assert_eq!(answer.body, b"");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_whose_version_does_not_fit() {
+    let paired = Paired::with(None).await;
+    for (word, older, version) in [
+        ("older", Side::Host, "0.0.1"),
+        ("newer", Side::App, "99.0.0"),
+    ] {
+        let host_version = || version.to_owned();
+        let reached = paired.no_link_after(word).await;
+        let fits_not = ReachError::VersionsDoNotFit {
+            older,
+            host_version: host_version(),
+        };
+        assert_eq!(reached, fits_not);
+
+        let code = Code::read(&paired.stand_in.makes_a_code()).expect("a code");
+        let another = Phone::new(PhoneKey::generate(), "0.0.0");
+        let pairs = within(another.pair(&code, "Another phone")).await;
+        let fits_not = PairError::VersionsDoNotFit {
+            older,
+            host_version: host_version(),
+        };
+        assert_eq!(pairs.err(), Some(fits_not));
+    }
+    paired.stand_in.hears("usual");
+    paired.link().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_that_refuses_every_call_or_cannot_say_now() {
+    let paired = Paired::with(None).await;
+    let refused = ReachError::NotReached(Unreached::Refused);
+    assert_eq!(paired.no_link_after("refuse").await, refused);
+    assert_eq!(paired.no_link_after("later").await, ReachError::TryAgain);
+    paired.stand_in.hears("usual");
+    paired.link().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_whose_answers_are_huge() {
+    let paired = Paired::with(Some(page())).await;
+    let first = paired.link().await;
+    paired.stand_in.hears("huge");
+    assert_eq!(within(first.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let overview = Request::call("overview", "{}");
+    let answer = asks(&link, overview.clone()).await;
+    assert_eq!(answer.body.len(), HUGE);
+    assert!(json_of(&answer).is_array(), "it says what it always does");
+    let too_large = within(link.ask(&overview.at_most(HUGE - 1))).await;
+    assert_eq!(too_large.err(), Some(AskError::TooLarge));
+
+    let script = asks(&link, Request::file("/assets/app.js")).await;
+    assert_eq!(script.body.len(), HUGE);
+    for small in [Request::file("/"), Request::listing()] {
+        assert!(asks(&link, small).await.body.len() < 100_000);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_page_no_answer_can_be_huge() {
+    let paired = Paired::with(None).await;
+    paired.stand_in.hears("huge");
+    assert_eq!(*paired.stand_in.mood.borrow(), Mood::Usual);
 }
 
 #[tokio::test(flavor = "multi_thread")]

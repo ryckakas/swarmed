@@ -74,7 +74,8 @@ build() {
     # (bundle.externalBin in tauri.release.conf.json), so one download holds them all and they
     # are always the same version. Tauri looks for each by the target's name while building the
     # app, and by universal-apple-darwin while bundling it. The recogniser alone is built for
-    # macOS 13 (crates/dictation/build.rs); the app and the command keep Rust's default.
+    # macOS 13 (crates/dictation/build.rs), and the app for bundle.macOS.minimumSystemVersion in
+    # tauri.conf.json; the command keeps Rust's default.
     cargo build --release --locked -p swarmed -p swarmed-dictation --target "${target}"
     mkdir -p "${binaries}"
     local bin

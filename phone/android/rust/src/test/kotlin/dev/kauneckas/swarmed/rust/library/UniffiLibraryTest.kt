@@ -114,10 +114,14 @@ class UniffiLibraryTest {
             kept.standing.first { it is Standing.Reaching && it.why != null }
             assertEquals(AskFailed.NotSent, kept.ask(call))
 
+            kept.rest()
+            kept.standing.first { it == Standing.Reaching(null) }
+            assertEquals(AskFailed.NotSent, kept.ask(call))
             kept.tryNow()
             kept.end()
             kept.end()
             kept.tryNow()
+            kept.rest()
             assertEquals(listOf(Standing.Stopped), kept.standing.toList())
             assertEquals(emptyList<RelaysTold>(), kept.relays.toList())
             assertEquals(AskFailed.NotSent, kept.ask(call))

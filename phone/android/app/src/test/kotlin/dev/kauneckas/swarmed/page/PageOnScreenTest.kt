@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.page.ScriptedView.Companion.HELLO
 import dev.kauneckas.swarmed.rust.AskFailed
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -434,7 +435,7 @@ class PageOnScreenTest : StartsUi() {
         if (comes) host.comes()
         runCurrent()
         val shown = Shown.OnHost(Bridged.host("Studio"), host.link, ScriptedLink())
-        val bridge = Bridge("0.1.0", StandardTestDispatcher(testScheduler))
+        val bridge = madeUpBridge(StandardTestDispatcher(testScheduler))
         val web = ScriptedWeb().apply(before)
         val front = MutableStateFlow(inFront)
         val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, front, testTimeSource)

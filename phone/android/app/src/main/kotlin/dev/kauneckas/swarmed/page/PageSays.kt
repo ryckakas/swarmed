@@ -33,6 +33,12 @@ internal sealed interface PageSays {
         val text: String,
     ) : PageSays
 
+    /** The user asked on the page for the app's own screen. */
+    data object OwnScreen : PageSays
+
+    /** The user pressed "Try again" on the page. */
+    data object Try : PageSays
+
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
         val id: Long
@@ -89,6 +95,8 @@ internal fun readPage(text: String): PageSays? {
         "layers" -> said.layers()
         "look" -> PageLook.of(said.text("text"), said.text("background"))?.let(PageSays::Look)
         "newer" -> said.text("text")?.let(PageSays::Newer)
+        "own-screen" -> PageSays.OwnScreen
+        "try" -> PageSays.Try
         else -> said?.ofAnAsk(type)
     }
 }

@@ -4,8 +4,8 @@
 //! Linked for an older macOS, as Rust links by default, a program looks for
 //! `libswift_Concurrency` through `@rpath`, finds none and stops as it starts; linked for macOS
 //! 13, it takes the system's. Only this program is built so, through the deployment target its
-//! compiler is given here: the app and the command keep Rust's default and run on older systems,
-//! where the core never starts this one.
+//! compiler is given here: the app, built for the oldest macOS that `tauri.conf.json` names, and the
+//! command, which keeps Rust's default, run on older systems, where the core never starts this one.
 
 use std::io::{self, Write};
 

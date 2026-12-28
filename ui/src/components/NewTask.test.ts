@@ -9,6 +9,7 @@ import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
 import { losing } from "../testLost";
 import { NewTask } from "./NewTask";
+import type { PickerProps } from "./Picker";
 
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
@@ -17,7 +18,11 @@ vi.mock("react", async (original) => ({
 
 // Of the box only what stands in it is drawn, and of a list to choose from nothing: what each is
 // handed is what a press on it does.
-const box = vi.hoisted(() => ({ send: () => {}, alsoRunOn: (_key: string) => {} }));
+const box = vi.hoisted(() => ({
+    send: () => {},
+    alsoRunOn: (_key: string) => {},
+    runOn: null as ((agent: string) => void) | null,
+}));
 vi.mock("./ComposerBox", () => ({
     ComposerBox: ({ onSend, children }: { onSend: () => void; children: ReactNode }) => {
         box.send = onSend;
@@ -28,6 +33,15 @@ vi.mock("./Autocomplete", () => ({
     Autocomplete: ({ label, onChange }: { label: string; onChange: (key: string) => void }) => {
         if (label.startsWith("Also run on")) {
             box.alsoRunOn = onChange;
+        }
+        return null;
+    },
+}));
+vi.mock("./Picker", async (original) => ({
+    ...(await original<typeof import("./Picker")>()),
+    Picker: ({ options, onChange }: PickerProps) => {
+        if (options.some(([value]) => value === "opencode")) {
+            box.runOn = onChange;
         }
         return null;
     },
@@ -45,8 +59,8 @@ const before = { ...initial };
 const store = () => useStore.getState();
 const typed = () => store().newTaskDrafts[HOME]?.text;
 
-/** Types `text` for a new task of the repository, to be run on `others` too, and presses Send. */
-async function sent(text: string, others: string[] = []) {
+/** Types `text` for a new task of the repository, and gives the page it is typed in. */
+function typing(text: string) {
     const holds = {
         projects: sampleProjects(),
         draftProject: HOME,
@@ -56,12 +70,22 @@ async function sent(text: string, others: string[] = []) {
     Object.assign(initial, holds);
     const page = createElement(NewTask, { projects: holds.projects });
     drawnAgain(page);
+    return page;
+}
+
+/** Has `page` run its task on `others` too, and presses Send. */
+async function sentFrom(page: ReturnType<typeof typing>, others: string[]) {
     for (const other of others) {
         box.alsoRunOn(other);
         drawnAgain(page);
     }
     box.send();
     await vi.waitFor(() => expect(store().creating[HOME]).toBeUndefined());
+}
+
+/** Types `text` for a new task of the repository, to be run on `others` too, and presses Send. */
+async function sent(text: string, others: string[] = []) {
+    await sentFrom(typing(text), others);
 }
 
 describe("New task", () => {
@@ -122,6 +146,48 @@ describe("New task", () => {
             expect(store().problem).toBe("Only the first was started: the others would be late.");
             expect(start).toHaveBeenCalledOnce();
             expect(typed()).toBeUndefined();
+        });
+    });
+
+    describe("in Auto, on agents of which some ask nothing in it", () => {
+        const OTHERS = ["claude\n", "codex\n", "grok\n"];
+        /** The mode the page says it starts in, on the agent chosen. */
+        const said = (html: string) => /aria-label="Supervision: ([^"]*)"/.exec(html)?.[1];
+
+        /** The mode said and the one sent for each agent, with the first chosen in the menu. */
+        async function started(first: string) {
+            const made = { session: { id: 3 } } as TaskStarted;
+            const start = vi.spyOn(api, "taskStart").mockResolvedValue(made);
+            const page = typing("Show the tax");
+            await vi.waitFor(() => {
+                drawnAgain(page);
+                expect(box.runOn).not.toBeNull();
+            });
+            box.runOn?.(first);
+            const mode = said(drawnAgain(page));
+            await sentFrom(page, OTHERS);
+            await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(OTHERS.length + 1));
+            const setups = start.mock.calls.map(([, , { setup }]) => setup);
+            return { mode, sent: setups.map(({ agent, supervision }) => [agent, supervision]) };
+        }
+
+        it("has each ask from elsewhere that would not, and no other", async () => {
+            api.remote = Object.assign(losing().remote, { offers: () => true });
+            expect(await started("opencode")).toEqual({
+                mode: "Ask before commands",
+                sent: [
+                    ["opencode", "ask"],
+                    [null, "auto"],
+                    ["codex", "auto"],
+                    ["grok", "ask"],
+                ],
+            });
+        });
+
+        it("starts each in Auto from the Mac's own window", async () => {
+            const { mode, sent: setups } = await started("opencode");
+            expect(mode).toBe("Auto mode");
+            expect(setups.map(([, supervision]) => supervision)).toEqual(Array(4).fill("auto"));
         });
     });
 });

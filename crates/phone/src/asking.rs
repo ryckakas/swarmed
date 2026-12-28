@@ -10,15 +10,19 @@
 //! - **Waiting ends with the link.** An answer that has begun, and one that only has to be read, may
 //!   fall silent for `Limits::silence` at most. Until a command begins to answer there is no other
 //!   limit, since making a task may take minutes.
+//! - **A long wait casts doubt on the link,** once for each request (`Limits::unanswered`): whoever
+//!   keeps the link then looks whether the host is still there (`kept.rs`). So a host that is only
+//!   slow is waited for, and one that is gone shows soon.
 
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{RecvStream, SendStream};
 use swarmed_protocol::{AnswerHead, CameOf, CloseCode, Press, Refused, frame};
 use tokio::time::timeout;
 
-use crate::answer::{Answer, Body};
+use crate::answer::{Answer, Body, Room};
 use crate::link::{Ended, Link};
 use crate::request::Request;
 
@@ -47,7 +51,8 @@ pub enum AskError {
     /// holds of the host.
     #[error("the host no longer knows this phone")]
     NotPaired,
-    /// The answer is larger than a phone has room for. What was asked for is done all the same.
+    /// The answer is larger than a phone has room for beside the others that arrive, or than the
+    /// request allows. What was asked for is done all the same.
     #[error("the host's answer is larger than this app can take")]
     TooLarge,
     /// The answer is nothing this version can read. What was asked for may be done all the same.
@@ -82,6 +87,7 @@ pub(crate) struct Exchange {
     to_host: SendStream,
     pub(crate) from_host: RecvStream,
     pub(crate) silence: Duration,
+    room: Arc<Room>,
 }
 
 impl Drop for Exchange {
@@ -99,7 +105,8 @@ impl Link {
         let mut sent = false;
         let answer = async {
             let (mut exchange, head) = self.begun(request, &mut sent).await?;
-            let body = exchange.body(&head, self.limits.body).await?;
+            let most = request.most(self.limits.body);
+            let body = exchange.body(&head, most).await?;
             Ok(Answer {
                 status: head.status,
                 headers: head.headers,
@@ -133,7 +140,7 @@ impl Link {
             // One that is too long for a head cannot be sent.
             let head = request.head().map_err(|_| Broken::Off)?;
             let mut exchange = self.exchange().await?;
-            let head = exchange.asks(&head, request.body(), sent).await?;
+            let head = exchange.asks(self, (&head, request.body()), sent).await?;
             Ok((exchange, head))
         };
         if request.only_reads() {
@@ -151,6 +158,7 @@ impl Link {
             to_host,
             from_host,
             silence: self.limits.silence,
+            room: Arc::clone(&self.room),
         })
     }
 
@@ -170,14 +178,15 @@ impl Exchange {
     /// Writes the request, and hears the head of the answer, whichever comes first.
     async fn asks(
         &mut self,
-        head: &[u8],
-        body: &[u8],
+        link: &Link,
+        (head, body): (&[u8], &[u8]),
         sent: &mut bool,
     ) -> Result<AnswerHead, Broken> {
         let Self {
             to_host,
             from_host,
             silence,
+            ..
         } = self;
         let mut answered = pin!(heard(from_host, *silence));
         tokio::select! {
@@ -185,6 +194,11 @@ impl Exchange {
             answered = &mut answered => return answered,
             () = writes(to_host, head, body, sent) => {}
         }
+        // Only from here on: a body that is large takes its time to cross.
+        if let Ok(answered) = timeout(link.limits.unanswered, &mut answered).await {
+            return answered;
+        }
+        link.in_doubt.notify_one();
         answered.await
     }
 
@@ -196,7 +210,7 @@ impl Exchange {
         if left > most {
             return Err(Broken::TooLarge);
         }
-        let mut body = Body::new(head.coding, most);
+        let mut body = Body::new(head.coding, most, Arc::clone(&self.room));
         while left > 0 {
             let read = within(self.silence, self.from_host.read_chunk(left)).await?;
             // A stream that ends early was cut off, however it ended.

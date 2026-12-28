@@ -14,6 +14,9 @@ const JSON: &str = "application/json";
 /// The fewest bytes that are packed, as `crates/serve/src/compress.rs` has it.
 const WORTH_FROM: usize = 1024;
 
+/// Just under what a phone has room for, which is 64 MiB (`crates/phone/src/call.rs`).
+pub(crate) const HUGE: usize = 64 * 1024 * 1024 - 1024;
+
 /// The types that shrink, beside every `text/`.
 const SHRINKING: [&str; 3] = [JSON, "image/svg+xml", "application/wasm"];
 
@@ -58,11 +61,11 @@ impl Reply {
         self
     }
 
-    /// The same with its body in gzip, where that is worth it.
+    /// The same with its body in gzip, where that is worth it and not done yet.
     pub(crate) fn packed(mut self) -> Self {
         let mime = self.head.headers.get("Content-Type");
         let shrinks = mime.is_some_and(|mime| shrinks(mime));
-        if !shrinks || self.body.len() < WORTH_FROM {
+        if self.head.coding.is_some() || !shrinks || self.body.len() < WORTH_FROM {
             return self;
         }
         if let Some(packed) = gzipped(&self.body) {
@@ -70,6 +73,20 @@ impl Reply {
             self.head.coding = Some(Coding::Gzip);
         }
         self
+    }
+
+    /// The same, and `if_so` with so many spaces behind it that a phone just has room for it alone.
+    /// They change nothing in JSON, and are next to nothing until they are unpacked. What was packed
+    /// before is left out: spaces alone are as large.
+    pub(crate) fn huge_if(mut self, if_so: bool) -> Self {
+        if !if_so {
+            return self;
+        }
+        if self.head.coding.take().is_some() {
+            self.body.clear();
+        }
+        self.body.resize(HUGE, b' ');
+        self.packed()
     }
 
     pub(crate) const fn status(&self) -> u16 {

@@ -3,6 +3,10 @@
 [files]
 extend-exclude = [".plans/", "pnpm-lock.yaml"]
 
+[default]
+# macOS 11's name. The two words together, so that "sur" alone is still taken for a slip.
+extend-ignore-re = ["Big Sur"]
+
 [default.extend-words]
 # A misspelt config key, there on purpose: a test checks that unknown keys are rejected.
 patern = "patern"

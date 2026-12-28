@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Supervision } from "../api/types";
+import { CLAUDE } from "../claude";
 import type { Architect } from "../deciding";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
@@ -8,8 +9,10 @@ import { planKeptSaid } from "../roles";
 import { useStore } from "../store";
 import { PLAN_TOOL, permissionDetails } from "../transcript";
 import { findSession } from "../tree";
+import { supervisionTaken } from "../unasked";
 import { useWords } from "../useWords";
 import { ArchitectLine } from "./ArchitectLine";
+import { remoteWindow } from "./OnTheMac";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
 import { PressSaid } from "./PressSaid";
 import { QuestionPrompt } from "./QuestionPrompt";
@@ -143,9 +146,14 @@ function ToolPrompt(props: Props) {
  * whose role changes no files is handed on once approved, and the prompt says so.
  */
 function usePromptWords(toolName: string, sessionId: number) {
-    const next = useStore((state) => afterPlan(state.settings?.default_supervision));
+    const usual = useStore((state) => state.settings?.default_supervision);
     const role = useStore((state) => findSession(state.projects, sessionId)?.role ?? null);
-    const label = (supervision: Supervision) => SUPERVISION_LABELS[supervision];
+    const agent = useStore((state) => findSession(state.projects, sessionId)?.agent ?? CLAUDE);
+    const elsewhere = remoteWindow();
+    const next = afterPlan(usual, agent, elsewhere);
+    // The mode a role hands its plan on in asks too, where approving it from here has it ask.
+    const label = (supervision: Supervision) =>
+        SUPERVISION_LABELS[supervisionTaken(supervision, agent, elsewhere)];
     const kept = planKeptSaid(role, useRoles(), useWords(), label);
     if (toolName !== PLAN_TOOL) {
         return {

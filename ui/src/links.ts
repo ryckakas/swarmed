@@ -305,8 +305,7 @@ export function linkAskSaid(ask: LinkAsk, words: Words): LinkAskSaid {
 
 /** Something a link asked of New task that is not chosen: an agent not set up, a model not offered. */
 export type NotChosen =
-    | { kind: "agent"; agent: string }
-    | { kind: "model"; model: string; agent: string };
+    { kind: "agent"; agent: string } | { kind: "model"; model: string; agent: string };
 
 /** The agent and model a link chose, by the names they are shown by; `null` for none chosen. */
 export interface LinkChose {

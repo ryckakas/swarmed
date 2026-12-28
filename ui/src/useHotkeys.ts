@@ -13,6 +13,7 @@ import {
 import { api } from "./api";
 import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
+import { remoteWindow } from "./components/OnTheMac";
 import { planToggled, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { focusSide } from "./components/SideChat";
@@ -145,7 +146,8 @@ function togglePlan() {
         return;
     }
     const { settings, configure } = useStore.getState();
-    void configure(api, open.session.id, planToggled(open.session, settings?.default_supervision));
+    const usual = settings?.default_supervision;
+    void configure(api, open.session.id, planToggled(open.session, usual, remoteWindow()));
 }
 
 function resize(by: number | null) {

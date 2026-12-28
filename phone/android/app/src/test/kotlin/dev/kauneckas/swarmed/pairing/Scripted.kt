@@ -5,6 +5,7 @@ import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KnownHost
+import dev.kauneckas.swarmed.hosts.ProfilesLeft
 import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
@@ -73,10 +74,22 @@ class ScriptedHosts : Hosts {
     val codes = mutableListOf<Code>()
     var described: KnownHost? = null
 
-    /** Every host that [all] knows of. */
-    val all = mutableListOf<HostId>()
+    /** What [namesInUse] gives. */
+    var inUse: Set<String>? = emptySet()
 
-    override suspend fun all(): List<HostId> = all
+    /** What [profilesLeft] names. */
+    val left = mutableSetOf<String>()
+
+    override suspend fun namesInUse(): Set<String>? = inUse
+
+    override val profilesLeft =
+        object : ProfilesLeft {
+            override suspend fun names(): Set<String> = left.toSet()
+
+            override suspend fun areGone(names: Set<String>) {
+                left -= names
+            }
+        }
 
     override suspend fun ready(code: Code): Ready {
         log += "ready"
@@ -159,6 +172,10 @@ class ScriptedPairing(
     val answer = CompletableDeferred<Paired>()
 
     override suspend fun answered(): Paired = answer.await()
+
+    override fun tryNow() {
+        log += "try now"
+    }
 
     override fun end() {
         log += "end"

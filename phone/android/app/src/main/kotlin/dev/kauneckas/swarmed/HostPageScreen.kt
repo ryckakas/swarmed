@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
@@ -44,12 +46,14 @@ internal fun colourAround(
 private fun SignsOn(colour: Color) {
     val window = LocalActivity.current?.window ?: return
     val areDark = standsOutMore(BLACK, than = WHITE, on = colour.toArgb())
-    // With each change of Android's settings the activity has them suit the system's own theme.
-    LaunchedEffect(window, areDark, LocalConfiguration.current) {
+    // With each change of Android's settings the activity has them suit the system's own theme. It is
+    // no LaunchedEffect, which would run only after the frame with the new colour is drawn.
+    DisposableEffect(window, areDark, LocalConfiguration.current) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = areDark
             isAppearanceLightNavigationBars = areDark
         }
+        onDispose {}
     }
 }
 
@@ -60,8 +64,10 @@ private fun standsOutMore(
 ): Boolean = ColorUtils.calculateContrast(one, on) > ColorUtils.calculateContrast(than, on)
 
 /**
- * The host's page, which fills all there is. It is there before it [isSeen], so that it can draw. The
- * colour [around] it is behind it as well, where it has drawn nothing.
+ * The host's page, which fills all there is. It is there before it [isSeen], so that it can draw, and
+ * also behind the app's own screens. There it has neither TalkBack nor the keyboard: what is typed is
+ * for the screen that the user sees. The colour [around] it is behind it as well, where it has drawn
+ * nothing.
  */
 @Composable
 internal fun HostPageScreen(
@@ -94,8 +100,14 @@ private fun InView(
         update = {
             now.view.looks(fontScale, background)
             it.importantForAccessibility = if (isSeen) READ_OUT else NOT_READ_OUT
+            // One that has the focus loses it by this.
+            it.isFocusable = isSeen
+            it.isFocusableInTouchMode = isSeen
         },
     )
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Only as it goes out of sight. Before that the keyboard may be open for another screen.
+    DisposableEffect(isSeen) { onDispose { if (isSeen) keyboard?.hide() } }
 }
 
 private val never = MutableStateFlow(false)
