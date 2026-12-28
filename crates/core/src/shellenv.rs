@@ -73,15 +73,18 @@ impl Known {
         own: &OsStr,
         patience: Duration,
         ask: impl FnOnce() -> Option<String> + Send + 'static,
-        log: fn(&str),
+        log: impl Fn(&str) + Clone + Send + 'static,
     ) {
         let (tell, told) = channel();
         let before = own.to_os_string();
+        let log_after = log.clone();
+        // Counted from here and not from when the thread runs: an answer this start did not wait
+        // for is then always one that took longer than `patience`.
+        let since = Instant::now();
         let asking = move || {
-            let since = Instant::now();
             let answered = self.keep(ask(), &before);
             tell.send(answered).ok();
-            outcome(answered, since.elapsed(), patience).inspect(|line| log(line));
+            outcome(answered, since.elapsed(), patience).inspect(|line| log_after(line));
         };
         let thread = std::thread::Builder::new().name("shell path".to_string());
         let answer = match thread.spawn(asking) {
@@ -231,20 +234,22 @@ pub fn learn_shell_path() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::Receiver;
+
     use super::*;
 
     const OWN: &str = "/usr/bin:/bin";
     /// Longer than any of these tests takes, for a wait that is to end by itself.
     const LONG: Duration = Duration::from_secs(60);
 
-    /// `path` once the shell's answer is in it.
-    fn once_learned(known: &'static Known) -> OsString {
-        let until = Instant::now() + LONG;
-        while known.learned.get().is_none() {
-            assert!(Instant::now() < until, "the answer never came");
-            std::thread::sleep(POLL);
-        }
-        known.path().cloned().expect("learned")
+    /// A log, and what was written to it. The lines end once the asking is over, since nobody
+    /// holds the log then: reading all of them waits for that.
+    fn kept_log() -> (impl Fn(&str) + Clone + Send + 'static, Receiver<String>) {
+        let (write, lines) = channel();
+        let log = move |line: &str| {
+            write.send(line.to_string()).ok();
+        };
+        (log, lines)
     }
 
     fn dirs_of(path: &OsStr) -> Vec<PathBuf> {
@@ -254,41 +259,59 @@ mod tests {
     #[test]
     fn an_answer_in_time_is_what_everything_gets() {
         static KNOWN: Known = Known::new();
+        let (log, lines) = kept_log();
         let ask = || Some("/nix/bin:/usr/bin".to_string());
-        KNOWN.learn(OsStr::new(OWN), LONG, ask, |line| panic!("said: {line}"));
+        KNOWN.learn(OsStr::new(OWN), LONG, ask, log);
         assert_eq!(
             KNOWN.path(),
             Some(&OsString::from("/nix/bin:/usr/bin:/bin"))
         );
         assert_eq!(KNOWN.meanwhile.get(), None);
+        assert_eq!(lines.iter().collect::<Vec<_>>(), Vec::<String>::new());
     }
 
     #[test]
     fn a_late_answer_is_done_without_until_it_comes_and_counts_from_then_on() {
         static KNOWN: Known = Known::new();
+        let (log, lines) = kept_log();
         let (answer, answered) = channel::<()>();
         let ask = move || {
             answered.recv().ok()?;
             Some("/nix/bin:/usr/bin".to_string())
         };
-        KNOWN.learn(OsStr::new(OWN), POLL, ask, |_| ());
+        KNOWN.learn(OsStr::new(OWN), POLL, ask, log);
         let meanwhile = dirs_of(KNOWN.path().expect("something to go on with"));
         assert!(meanwhile.starts_with(&dirs_of(OsStr::new(OWN))));
         assert!(meanwhile.ends_with(&usual_dirs()));
 
         answer.send(()).expect("still asking");
-        assert_eq!(once_learned(&KNOWN), "/nix/bin:/usr/bin:/bin");
+        let said: Vec<String> = lines.iter().collect();
+        assert_eq!(
+            KNOWN.path(),
+            Some(&OsString::from("/nix/bin:/usr/bin:/bin"))
+        );
+        let [first, then] = said.as_slice() else {
+            panic!("one line as the start goes on and one with the answer: {said:?}");
+        };
+        assert!(first.contains("has not said its PATH within"), "{first}");
+        assert!(then.contains("said its PATH after"), "{then}");
     }
 
     #[test]
     fn a_shell_that_cannot_say_leaves_the_usual_folders_and_is_not_waited_for() {
         static KNOWN: Known = Known::new();
+        let (log, lines) = kept_log();
         let since = Instant::now();
-        KNOWN.learn(OsStr::new(OWN), LONG, || None, |_| ());
+        KNOWN.learn(OsStr::new(OWN), LONG, || None, log);
         assert!(since.elapsed() < LONG);
         assert_eq!(KNOWN.learned.get(), None);
         let path = KNOWN.path().expect("something to go on with");
         assert!(dirs_of(path).ends_with(&usual_dirs()));
+        let said: Vec<String> = lines.iter().collect();
+        let [line] = said.as_slice() else {
+            panic!("one line, that it was given up: {said:?}");
+        };
+        assert!(line.contains("did not say its PATH"), "{line}");
     }
 
     #[test]
@@ -313,13 +336,13 @@ mod tests {
             let printed = output_within(&mut shell, LONG)?.stdout;
             path_in(&String::from_utf8_lossy(&printed)).map(String::from)
         };
-        KNOWN.learn(OsStr::new(OWN), POLL, ask, |_| ());
+        let (log, lines) = kept_log();
+        KNOWN.learn(OsStr::new(OWN), POLL, ask, log);
         assert_eq!(KNOWN.learned.get(), None);
-        assert!(
-            once_learned(&KNOWN)
-                .to_string_lossy()
-                .starts_with("/slow/bin:")
-        );
+        // Until the asking is over.
+        lines.iter().for_each(drop);
+        let learned = KNOWN.learned.get().expect("the answer came");
+        assert!(learned.to_string_lossy().starts_with("/slow/bin:"));
     }
 
     /// Run by hand (`cargo test -p swarmed-core shell -- --ignored --nocapture`): what this
