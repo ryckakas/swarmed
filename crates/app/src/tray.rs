@@ -150,8 +150,7 @@ fn build<R: Runtime>(app: &AppHandle<R>, menu: Option<&Menu<R>>, count: u32, mis
     // One left from before goes first, so that only one is ever shown.
     drop(app.remove_tray_by_id(TRAY));
     let mut icon = TrayIconBuilder::with_id(TRAY)
-        .icon(glyph::still())
-        .icon_as_template(true)
+        .icon_templated(glyph::still())
         .show_menu_on_left_click(true);
     if let Some(title) = title_of(count) {
         icon = icon.title(title);
@@ -328,7 +327,7 @@ async fn animate<R: Runtime>(app: AppHandle<R>, mut motion: watch::Receiver<Moti
 fn drawn<R: Runtime>(app: &AppHandle<R>, frame: Image<'static>) {
     on_icon(app, move |icon| {
         // Both at once: set one after the other, the icon is drawn twice and flickers.
-        icon.set_icon_with_as_template(Some(frame), true).ok();
+        icon.set_icon_templated(Some(frame)).ok();
     });
 }
 
