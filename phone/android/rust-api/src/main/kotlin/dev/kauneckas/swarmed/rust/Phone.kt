@@ -68,7 +68,7 @@ interface Kept {
     /**
      * What happens on the host, from when it is collected until the link is lost. The app then
      * collects anew and has the page read everything again. It waits up to half a minute for a link
-     * to begin with.
+     * to begin with, and has the phone try for one at once, as [tryNow] does, unless it rests.
      *
      * A host has one such stream for each phone: a second one ends the first.
      */
@@ -79,8 +79,9 @@ interface Kept {
 
     /**
      * Has the phone look at its link now. The app calls it when it comes back to the front and when
-     * the network changed: a link that is down is tried at once, and one that is up has to answer. It
-     * is also what ends [rest].
+     * the network changed, as often as there is a reason to: a link that is down is tried at once, one
+     * that is up has to answer, and what began a moment ago is left alone. It is also what ends
+     * [rest].
      */
     fun tryNow()
 
@@ -89,7 +90,8 @@ interface Kept {
      * it has left the front, where Android soon takes its network away.
      *
      * It stands as [Standing.Reaching] without a reason then. What is asked meanwhile, or was not
-     * answered yet, waits for the link after that, but for a call: that is [AskFailed.NotSent].
+     * answered yet, waits for the link after that, and the time it rests does not count. Only a call
+     * does not wait for one: that is [AskFailed.NotSent].
      */
     fun rest()
 
@@ -187,8 +189,8 @@ enum class Unreached {
     Phone,
 
     /**
-     * No relay was reached, so nothing is known of the host. This network may not lead to the
-     * internet, or keep relays out, or the relays are down.
+     * No relay was reached, or none was found for some seconds, so nothing is known of the host. This
+     * network may not lead to the internet, or keep relays out, or the relays are down.
      */
     NoRelay,
 

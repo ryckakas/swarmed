@@ -12,7 +12,8 @@ class Request private constructor(
 
     /**
      * The same request, whose answer may have at most this many [bytes], unpacked. A longer one is
-     * [AskFailed.TooLarge]. What a phone has room for stays the limit all the same.
+     * [AskFailed.TooLarge]. What a phone has room for, for all answers that arrive together, stays the
+     * limit all the same.
      */
     fun atMost(bytes: Long): Request {
         require(bytes >= 0) { "No answer has fewer than no bytes" }
@@ -112,7 +113,10 @@ sealed interface AskFailed :
     /** The phone was revoked. **The app forgets what it holds of the host.** */
     data object NotPaired : AskFailed
 
-    /** **Done:** the answer is larger than a phone has room for, or than [Request.atMost]. */
+    /**
+     * **Done:** the answer is larger than a phone has room for beside the others that arrive, or than
+     * [Request.atMost].
+     */
     data object TooLarge : AskFailed
 
     /** **Done or not:** this version cannot read the answer. */

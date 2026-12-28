@@ -265,7 +265,7 @@ pub enum Side {
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay was reached, so nothing is known of the host.
+    /// No relay was reached, or none was found for some seconds, so nothing is known of the host.
     NoRelay,
     /// A relay does not take this app's version of iroh. That says nothing of the host.
     RelayRefuses,

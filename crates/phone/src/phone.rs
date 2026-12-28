@@ -58,8 +58,8 @@ pub enum Side {
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay was reached, so nothing is known of the host. The phone may be on a network that
-    /// leads nowhere or keeps relays out, or the relays are down.
+    /// No relay was reached, or none was found for some seconds, so nothing is known of the host. The
+    /// phone may be on a network that leads nowhere or keeps relays out, or the relays are down.
     NoRelay,
     /// A relay does not take this app's version of iroh. That one of the two has to be updated says
     /// nothing of the host.

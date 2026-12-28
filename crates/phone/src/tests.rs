@@ -3,6 +3,8 @@
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
 mod asking;
+mod coming_back;
+mod gate;
 mod kept;
 mod names;
 mod pairing;

@@ -1,15 +1,18 @@
 //! What a phone asks over a link, and what it makes of the answers.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, ReadError, ReadToEndError, VarInt};
 use swarmed_protocol::{CloseCode, Coding, Door, Method, PRESS_PATH, frame};
+use tokio::sync::Barrier;
+use tokio::task::{JoinSet, yield_now};
 use tokio::time::{sleep, timeout};
 
 use super::served::{Asked, asked, begun, both, closes, gzip, head, json, press};
 use super::{Met, PATIENCE, closed_with, framed, met_by, phone, welcomes};
 use crate::call::Limits;
-use crate::{Answer, AskError, CameOf, Events, Link, Request};
+use crate::{Answer, AskError, CameOf, Events, Link, Phone, Request};
 
 /// More than the two ends of a stream hold between them, so that the last byte of it is handed over
 /// only once the host has read most.
@@ -249,6 +252,91 @@ async fn an_answer_over_the_limit_is_given_up_packed_or_not() {
     for heard in [too_long, packed_too_long, unpacks_to_more, real] {
         assert_eq!(heard, Err(AskError::TooLarge));
     }
+}
+
+#[tokio::test]
+async fn a_request_may_allow_less_than_a_phone_has_room_for_and_never_more() {
+    let met = linked(narrow()).await;
+    let answer = json(200, &" ".repeat(1000));
+    let too_long = json(200, &" ".repeat(1001));
+    for (most, answer, heard) in [
+        (1000, &answer, Ok(1000)),
+        (999, &answer, Err(AskError::TooLarge)),
+        (2000, &too_long, Err(AskError::TooLarge)),
+    ] {
+        let request = call().at_most(most);
+        let (answer, _) = met.answers(met.link().ask(&request), answer).await;
+        assert_eq!(answer.map(|answer| answer.body.len()), heard, "{most}");
+    }
+}
+
+/// Answers with `bytes`, the second half of them once the others have come as far. The phone may give
+/// the answer up at any time, and then no more can be written.
+async fn answers_in_halves(mut asked: Asked, bytes: Vec<u8>, others: Arc<Barrier>) {
+    let (first, second) = bytes.split_at(bytes.len() / 2);
+    let _first = asked.to_phone.write_all(first).await;
+    others.wait().await;
+    let _second = asked.to_phone.write_all(second).await;
+}
+
+async fn asks_once(link: Arc<Link>) -> Result<Answer, AskError> {
+    link.ask(&call()).await
+}
+
+/// The most that the answers held together that `phone` was given meanwhile, seen at each turn that
+/// anything here takes.
+async fn most_held<T: 'static>(phone: &Phone, asks: &mut JoinSet<T>) -> (usize, Vec<T>) {
+    let mut most = 0;
+    let mut answers = Vec::new();
+    while !asks.is_empty() {
+        most = most.max(phone.caller.arriving());
+        answers.extend(asks.try_join_next().map(|answer| answer.expect("no panic")));
+        yield_now().await;
+    }
+    (most, answers)
+}
+
+/// A page asks for many things at once, each of which may be as long as a phone has room for.
+#[tokio::test]
+async fn answers_that_come_together_hold_no_more_than_the_room_and_the_link_goes_on() {
+    const ROOM: usize = 2_000_000;
+    const EACH: usize = ROOM / 10 * 9;
+    let narrow = Limits {
+        body: ROOM,
+        ..Limits::default()
+    };
+    let met = linked(narrow).await;
+    let host = met.host().clone();
+    let link = Arc::new(met.reached.expect("a welcome"));
+    let (plain, packed) = (vec![b' '; EACH], gzip(&vec![b' '; EACH]));
+    let plain = [head(200, None, Some(plain.len())), plain].concat();
+    let packed = [head(200, Some(Coding::Gzip), Some(packed.len())), packed].concat();
+
+    let (mut asks, mut answers) = (JoinSet::new(), JoinSet::new());
+    let others = Arc::new(Barrier::new(12));
+    for bytes in [plain, packed].iter().cycle().take(12) {
+        asks.spawn(asks_once(Arc::clone(&link)));
+        let asked = asked(&host).await;
+        answers.spawn(answers_in_halves(asked, bytes.clone(), Arc::clone(&others)));
+    }
+    let held = timeout(PATIENCE, most_held(&met.phone, &mut asks)).await;
+    let (most, heard) = held.expect("all of them end");
+    assert!((EACH..=ROOM).contains(&most), "{most} bytes at once");
+    let lengths = heard
+        .iter()
+        .map(|heard| heard.as_ref().map(|answer| answer.body.len()));
+    let (whole, given_up): (Vec<_>, Vec<_>) = lengths.partition(Result::is_ok);
+    assert!(whole.iter().all(|length| *length == Ok(EACH)));
+    assert!(!whole.is_empty(), "the last has all the room there is");
+    let too_large = Err(&AskError::TooLarge);
+    assert!(given_up.iter().all(|error| *error == too_large));
+    assert!(given_up.len() >= 10, "{} were given up", given_up.len());
+
+    assert_eq!(met.phone.caller.arriving(), 0, "all of it is given back");
+    let answers = async { asked(&host).await.answers(200, "{}").await };
+    let request = Request::listing();
+    let (answer, ()) = both(link.ask(&request), answers).await;
+    assert_eq!(answer.map(|answer| answer.status), Ok(200));
 }
 
 #[tokio::test]

@@ -36,7 +36,8 @@ tracing = { workspace = true }
 # What the stand-in host in `examples/host` answers, and the folders its tests make for it.
 serde_json = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+# `io-util` and `net` are for the way to the relay that the tests can shut.
+tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread"] }
 
 [[example]]
 name = "host"

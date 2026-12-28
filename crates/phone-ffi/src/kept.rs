@@ -125,7 +125,7 @@ impl Kept {
     /// asks after it for up to a minute.
     ///
     /// An answer of more than `at_most` bytes, unpacked, is [`AskError::TooLarge`]. Without a number
-    /// it may have as many as a phone has room for, and never more.
+    /// it may have as many as a phone has room for beside the others that arrive, and never more.
     pub async fn ask(
         &self,
         request: Request,
@@ -137,7 +137,8 @@ impl Kept {
         Ok(answer.await??.into())
     }
 
-    /// Listens to what happens on the host, until the link is lost.
+    /// Listens to what happens on the host, until the link is lost. Without a link it wants a try, as
+    /// [`Kept::try_now`] does, unless the link rests.
     ///
     /// A host has one such stream for each phone: a second one ends the first.
     pub async fn events(&self) -> Result<Arc<Events>, AskError> {
@@ -158,7 +159,8 @@ impl Kept {
 
     /// Has the phone look at its link now. The app calls it when the network changed and when it
     /// comes back to the front: a link that is down is tried at once, and one that is up has to
-    /// answer. It ends a [`Kept::rest`] too, and nothing else does.
+    /// answer. It ends a [`Kept::rest`] too, and nothing else does. What began a moment ago is left
+    /// alone, so it may be called for each reason there is.
     ///
     /// That it broke is for the app's log.
     pub fn try_now(&self) -> Result<(), Broken> {
@@ -166,7 +168,8 @@ impl Kept {
     }
 
     /// Ends the link and tries nothing, until [`Kept::try_now`]. The app calls it when it has left
-    /// the front. That it broke is for the app's log.
+    /// the front. What waits for a link goes on waiting, and the time it rests does not count for
+    /// that. That it broke is for the app's log.
     pub fn rest(&self) -> Result<(), Broken> {
         self.link.tells(swarmed_phone::Kept::rest)
     }

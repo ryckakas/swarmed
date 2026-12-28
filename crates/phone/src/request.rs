@@ -74,8 +74,8 @@ impl Request {
     }
 
     /// The same request, whose answer may have at most this many bytes, unpacked. A longer one is
-    /// [`AskError::TooLarge`](crate::AskError::TooLarge), as one is that a phone has no room for:
-    /// nothing raises that limit.
+    /// [`AskError::TooLarge`](crate::AskError::TooLarge), as one is that a phone has no room for
+    /// beside the others that arrive: nothing raises that limit.
     #[must_use]
     pub const fn at_most(mut self, bytes: usize) -> Self {
         self.most = Some(bytes);

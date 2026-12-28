@@ -10,8 +10,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::served::{asked, begun, both, closes, head, json, press};
 use super::{
-    Does, PATIENCE, Relay, Seen, closed_with, connection, direct, endpoint_on, found_at, hello,
-    host_on, machine, phone, reaches, relay, takes, welcome, welcomes,
+    Does, PATIENCE, Relay, Seen, closed_with, connection, direct, endpoint_on, found_at, framed,
+    hello, host_on, machine, phone, reaches, relay, takes, welcome, welcomes,
 };
 use crate::call::Limits;
 use crate::{
@@ -43,11 +43,12 @@ pub(super) fn quick() -> Limits {
     }
 }
 
-/// Reaches again only when the app wants it.
+/// Reaches again only when the app wants it, and then however short a time ago it last did.
 pub(super) fn patient() -> Limits {
     Limits {
         pause: NEVER,
         way_holds: NEVER,
+        young: Duration::ZERO,
         ..Limits::default()
     }
 }
@@ -111,7 +112,7 @@ pub(super) fn file() -> Request {
     Request::file("/index.html")
 }
 
-fn call() -> Request {
+pub(super) fn call() -> Request {
     Request::call("session_send", r#"{"text":"Go on."}"#)
 }
 
@@ -191,6 +192,33 @@ async fn only_what_is_certain_ends_it() {
         amid.is_left_alone(),
         apart.is_left_alone()
     );
+}
+
+/// "Not paired" in anything but the host's own word or code for it would have the app forget the
+/// host, and an end that nobody meant would leave the user with a page that never comes back.
+#[tokio::test]
+async fn whatever_else_a_host_says_it_is_tried_again() {
+    let world = world(quick()).await;
+    let kept = world.phone.keep(&world.host);
+    let unpaired = br#"{"hello":"no_longer_paired","version":"0.9.0","speaks":[1]}"#;
+    for does in [
+        Does::Closes(4711),
+        Does::Closes(0),
+        Does::Says(framed(unpaired)),
+        Does::Says(framed(br#"{"hello":"welcome"}"#)),
+        Does::Says(framed(br#"{"hello":"Not paired"}"#)),
+        Does::Says(vec![0xff; 64]),
+        Does::Refuses(framed(unpaired), 4711),
+    ] {
+        takes(&world.endpoint, does).await;
+        stands(&kept, &Standing::Reaching(Some(ReachError::TryAgain))).await;
+    }
+    let seen = world.takes().await;
+    stands_up(&kept).await;
+    seen.connection.close(4711_u32.into(), b"not paired");
+    stands(&kept, &Standing::Reaching(None)).await;
+    let _again = world.takes().await;
+    stands_up(&kept).await;
 }
 
 #[tokio::test]
@@ -341,6 +369,25 @@ async fn a_press_without_an_answer_is_asked_after_and_never_sent_again() {
     for unknown in [another, refused] {
         assert_eq!(unknown, Err(AskError::NoAnswer));
     }
+}
+
+/// It says how much it has room for, and gets no more by asking after its press.
+#[tokio::test]
+async fn an_answer_that_was_asked_after_is_no_longer_than_was_allowed_either() {
+    let world = world(quick()).await;
+    let (kept, seen) = world.up().await;
+    let host = async {
+        let _sent = asked(&seen.connection).await;
+        closes(&seen.connection, CloseCode::Going);
+        let again = world.takes().await;
+        let after = asked(&again.connection).await;
+        let done = r#"{"press":"done","status":200,"answer":"12345678"}"#;
+        after.answers(200, done).await;
+        again
+    };
+    let request = call().with_press(press()).at_most(9);
+    let (answer, _again) = both(kept.ask(&request), host).await;
+    assert_eq!(answer, Err(AskError::TooLarge));
 }
 
 /// The host is as sure of it then, and says so itself: a refusal is an answer like any other.

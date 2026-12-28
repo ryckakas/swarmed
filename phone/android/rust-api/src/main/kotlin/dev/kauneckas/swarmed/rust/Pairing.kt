@@ -60,7 +60,8 @@ interface Pairing {
 
     /**
      * Has the phone call the host again now, over the network there is. The app calls it when it
-     * comes back to the front and when the network changed. The pairing's time stays as it is.
+     * comes back to the front and when the network changed, as often as there is a reason to: what
+     * began a moment ago is left alone. The pairing's time stays as it is.
      */
     fun tryNow()
 

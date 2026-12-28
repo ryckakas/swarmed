@@ -14,6 +14,10 @@
 //! - **A connection lost while the user is asked is made again,** until the time is over. If the
 //!   host welcomes the phone then, the user has said yes. A host that says "try again" meanwhile,
 //!   or a word this version does not know, is called again too: it may still be asking.
+//! - **An app that comes back to the front calls again at once** ([`Pairing::try_now`]), with a new
+//!   endpoint, for the reason that `kept.rs` has. That is the usual way: the user looks at the host's
+//!   screen meanwhile, or at a page on it, and the connection may be dead by then without a word.
+//!   Refusals count as before, and so does the time.
 //! - **"Not paired" never comes out of here.** The app forgets all it holds of a host at these
 //!   words, while a phone that was revoked is just about to be let in again, with the same key.
 
@@ -22,7 +26,7 @@ use std::sync::Arc;
 use std::thread;
 
 use swarmed_protocol::{BadCode, Claim, Hello, NAME_LENGTH, PairingCode, PairingWord, Welcome};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
@@ -32,6 +36,7 @@ use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::Link;
 use crate::phone::{Phone, ReachError, Side, Unreached};
+use crate::wanted::Wanted;
 
 /// How often in a row a host has to refuse a phone that waits for the yes before that counts.
 ///
@@ -71,8 +76,7 @@ pub struct Pairing {
     host_name: String,
     answer: watch::Receiver<Answered>,
     waiting: AbortHandle,
-    /// That the app wants a call now.
-    wanted: Arc<Notify>,
+    wanted: Arc<Wanted>,
 }
 
 /// What came of the wait for the yes, or none while it goes on.
@@ -369,8 +373,7 @@ struct Waiting {
     number: String,
     /// What the app asked for as this began: once it asks for anything else, this ends.
     turn: u64,
-    /// That the app wants a call now.
-    wanted: Arc<Notify>,
+    wanted: Arc<Wanted>,
 }
 
 impl Waiting {
@@ -393,17 +396,20 @@ impl Waiting {
         answered.unwrap_or(Err(unreached))
     }
 
-    /// Waits for the word that ends the pairing, and calls again as often as the connection is lost
-    /// or the host cannot say. Why the phone does not wait on a connection at the moment stands in
-    /// `unreached`, for when the time is over.
+    /// Waits for the word that ends the pairing, and calls again as often as the connection is lost,
+    /// the host cannot say, or the app wants it. Why the phone does not wait on a connection at the
+    /// moment stands in `unreached`, for when the time is over.
     async fn wait(&self, mut call: Call, unreached: &mut PairError) -> Result<(), PairError> {
         loop {
-            *unreached = match call.word().await.map(|word| answer(&word)) {
+            let word = self.wanted.unless(self.caller.limits.young, call.word());
+            let word = word.await.and_then(Result::ok);
+            *unreached = match word.map(|word| answer(&word)) {
                 // The host may still be asking its user, whose yes would pair the phone.
-                Ok(Err(PairError::TryAgain)) => PairError::TryAgain,
+                Some(Err(PairError::TryAgain)) => PairError::TryAgain,
                 // The connection ends as `call` goes, which tells the host that its word arrived.
-                Ok(answer) => return answer,
-                Err(_lost) => PairError::NotReached(Unreached::NoAnswer),
+                Some(answer) => return answer,
+                // It is lost, or it is not waited on any more, since the app wants another call.
+                None => PairError::NotReached(Unreached::NoAnswer),
             };
             call = match self.call_again(unreached).await? {
                 Some(again) => again,
@@ -418,19 +424,31 @@ impl Waiting {
         let mut refusals = 0;
         loop {
             self.still_wanted()?;
-            let _wanted = timeout(self.caller.limits.pause, self.wanted.notified()).await;
-            let error = match self.called().await {
-                Err(error) => error,
-                called => return called,
+            self.waits().await;
+            let young = self.caller.young().await;
+            let error = match self.wanted.unless(young, self.called()).await {
+                // It was broken off, and the wish that did so is still there.
+                None => continue,
+                Some(Err(error)) => error,
+                Some(called) => return called,
             };
             refusals = refusals_after(refusals, &error).ok_or_else(|| error.clone())?;
             *unreached = error;
         }
     }
 
+    /// Waits for a moment, or until the app wants a call, which then begins with a new endpoint.
+    async fn waits(&self) {
+        let pause = timeout(self.caller.limits.pause, self.wanted.comes());
+        if pause.await.is_ok() {
+            // Where the app has asked for something else, the call finds that out.
+            let _still_ours = self.caller.begins_anew(self.turn).await;
+        }
+    }
+
     async fn called(&self) -> Result<Option<Call>, PairError> {
-        let mut earlier = self.caller.earlier.lock().await;
-        self.still_wanted()?;
+        let earlier = self.caller.held(self.turn).await;
+        let mut earlier = earlier.ok_or(PairError::Stopped)?;
         match hear(&self.caller, &mut earlier, &self.host).await? {
             (_, Heard::Welcome(_)) => Ok(None),
             (call, Heard::Word(PairingWord::Number { number, .. })) if number == self.number => {
@@ -479,8 +497,10 @@ impl Pairing {
 
     /// Has the phone call the host again now, for when the app comes back to the front or the network
     /// changed. The pairing's time stays as it is.
+    ///
+    /// It may be called as often as there is a reason to: what began a moment ago is left alone.
     pub fn try_now(&self) {
-        self.wanted.notify_one();
+        self.wanted.now();
     }
 
     /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
