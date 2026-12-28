@@ -18,6 +18,10 @@ Swarmed it was built from. Each entry begins with one of these:
 - **Swarmed's phone screens, in the app.** Read a conversation as it goes, answer what agents ask,
   send messages, look at what changed, and start tasks, sessions and chats, from any network. They
   are the screens that a paired browser shows on a phone.
+- **Add photos to a message,** by the plus beside the message box: from the gallery, in Android's own
+  picker, or a new one from the phone's camera app. The app asks for no permission for either. A
+  picture that you take is deleted from the app's folder within ten minutes, or as you come back to
+  the app: [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
 - **They come from the host,** so a newer Swarmed there brings newer screens without a new APK. The
   app fetches them by itself, and changes to them once nothing you typed is left unsent. The host
   needs a Swarmed that has the page for the app: an older one has to be updated first.
@@ -39,8 +43,8 @@ Swarmed it was built from. Each entry begins with one of these:
   on it goes itself by the app's list of what the page may connect to. What a test build does with
   an older one is in [the README](README.md#build-it-and-install-it).
 
-Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
-with another host while one's screens show.
+Agents' views and MCP servers' apps are still to come, and so is a way to pair with another host
+while one's screens show.
 
 ## 2026-12-27
 

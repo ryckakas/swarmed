@@ -687,7 +687,13 @@ too. So it treats the page as somebody else's code:
   there and no names, such as those of the repositories and tasks you folded and, while it loads
   itself again, of the sessions on screen.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
-  them. The app also refuses a page that wants you to pick a file.
+  them. Nor has it one for the photos on the phone.
+- **It gets a photo only by your hand.** After a touch the page can have the app open Android's own
+  photo picker or the phone's camera app. What you pick there, or take and confirm, goes to the page,
+  and nothing else does. So you trust this Mac with the two as you open them: the app cannot tell a
+  page that adds your photo to a message from one that does something else with it. The page gets no
+  other kind of file, no folder and no place to save something. The app also looks at what it is
+  given in answer, and passes on none of its own files, whichever app you picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
@@ -729,8 +735,35 @@ It is never in the app's log.
 
 **Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
 WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
-itself keeps is told above, numbers and no names. But Android keeps a picture of the last screen of
-each app, for its list of recent apps, and so of this one too. The app does not prevent that.
+itself keeps is told above, numbers and no names. The exceptions are a picture that you take, and
+what WebView can log of a photo that it cannot open: both are told next. And Android keeps a picture
+of the last screen of each app, for its list of recent apps, and so of this one too. The app does
+not prevent that.
+
+**A picture that you take is in the app's folder for ten minutes at most, or until you come back to
+the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
+app gives it one place in the app's own folder, under a random name. No other app can read what is
+there, and the camera app can use that one place only while it is open for it. The app deletes the
+picture
+
+- when you go back from the camera app without it;
+- when the page closes or loads itself again;
+- at the latest ten minutes after the page got it, which leaves the page the time to read it;
+- where Android holds the app still by then, or the phone sleeps: as the app comes back to the front;
+- where Android has ended the app by then: at its next start. What the camera app writes only after
+  that start goes once the page is open again.
+
+Whether the camera app keeps the picture among your photos as well is up to that app. What you pick
+from your photos is not copied.
+
+**The app writes nothing of a photo into Android's log, but WebView can.** When it cannot open one,
+such as one that was deleted meanwhile, it writes down the photo's address and what went wrong. That
+never has in it what the photo shows, but it tells something else of the photo:
+
+- of a photo from Android's photo picker, a number and the name of the app that keeps the photos;
+- of one from the file screen, which takes the picker's place on a phone that has none, possibly its
+  folder and its file's name. Another app that you pick with can have the same in its addresses;
+- of a picture that you just took, its random name.
 
 **What the app keeps on the phone beside them.** For each host one small file, in the app's own
 folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In

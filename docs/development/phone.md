@@ -16,7 +16,7 @@ How to build, check and install it is in
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
     to the host's name, and `page` is all that is around a host's page: its files on the phone, the
-    bridge to the host, and where its addresses and links lead.
+    bridge to the host, where its addresses and links lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -124,10 +124,21 @@ rules:
   from the app: each has to get on with an older one of the other.
 - **What needs a newer app goes by a name,** in the `offers` of the app's `hello`. The page leaves
   out what is not named there.
-- **What a page may have is decided in three places,** each a pure function with tests of its own:
-  what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, and where a
-  link leads in `Links.kt`. Each lists what goes, and all else does not. An address written in an
-  unusual way is another address, and is never put right first.
+- **What a page may have is decided in four places,** each a pure function with tests of its own:
+  what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, where a link
+  leads in `Links.kt`, and what it may have the user choose in `PhotosWanted.kt`. Each lists what
+  goes, and all else does not. An address written in an unusual way is another address, and is never
+  put right first.
+- **Photos come from Android's own picker and the phone's camera app,** so the app needs no
+  permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
+  place for a check of who asks: WebView does not say which frame in the page it was. WebView is
+  answered exactly once, whatever happens, and as soon as the page that asked goes. It is given no
+  address of the app's own but that of the picture that the camera just took: WebView reads whatever
+  the app can.
+- **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
+  while the phone sleeps, and is looked at again as the app comes back to the front.
+- **The app writes nothing of a picture into the log:** no name, no address, and no text of an
+  exception, which can have one in it. What WebView writes there by itself is told in `SECURITY.md`.
 - **Nothing is loaded before the proxy is set** (`shutOff` in `Web.kt`, which says what that holds).
   Only `Web.open` makes a WebView for a page, and it refuses to before that.
 - **The app answers every request of WebView's itself** (`PageClient.kt`): never with null, on which

@@ -119,6 +119,10 @@ none needs a host:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
   renderer ended, and nothing that it showed is on the disk or in the log;
+- a photo from the camera or the gallery reaches the page byte for byte, neither opens without a
+  touch, and no picture is left once the page has closed or loaded itself again. Android's own
+  screens do not open for this: the test stands in for them, with pictures that it draws. Those for
+  the gallery it puts among the device's photos, and takes them out again;
 - a page does not get what it has no use for;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
   it can keep no cookie and no service worker.

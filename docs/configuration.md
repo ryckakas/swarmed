@@ -2251,7 +2251,6 @@ After an update of Swarmed on the Mac the app fetches the new ones, and changes 
 as [a browser does](#after-swarmed-is-updated): not while something you typed is not sent. What is
 different in the app:
 
-- **Photos cannot be added yet,** so there is no plus beside the message box.
 - **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
 - **There is no full window.** What the phone screens do not have is on the Mac.
 - **It does not say yet that the phone is offline.** Then too it says "No answer from the Mac since
