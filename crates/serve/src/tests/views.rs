@@ -82,6 +82,7 @@ fn a_view_is_served_on_its_own_port_under_a_random_id_in_an_origin_of_its_own() 
         assert_eq!(answer.header("X-Content-Type-Options"), Some("nosniff"));
         assert_eq!(answer.header("Referrer-Policy"), Some("no-referrer"));
         assert_eq!(answer.header("Cache-Control"), Some("no-store"));
+        assert_eq!(answer.header("X-DNS-Prefetch-Control"), Some("off"));
         assert_eq!(answer.header("Access-Control-Allow-Origin"), None);
     }
     // At another of its names, framed by the UI's page at that name.

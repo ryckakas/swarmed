@@ -734,6 +734,11 @@ mod tests {
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
              style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">"
         ));
+        // Nothing of the conversation comes before what is said of its links.
+        let (before, _) = html
+            .split_once("<meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">")
+            .expect("says it");
+        assert!(!before.contains("title"), "{before}");
         assert!(html.contains("<title>&lt;title&gt; &amp; &quot;quotes&quot;</title>"));
         assert!(
             html.contains("&lt;b&gt;bold?&lt;/b&gt; &amp; more"),

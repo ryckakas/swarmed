@@ -3,11 +3,12 @@
 //! Its styles are one inline stylesheet, on the system's fonts, light or dark as the system
 //! is, with no `url(` and no `@import`. It has no script and no `<link>`, and a policy in a
 //! `<meta>` lets it load nothing but `data:` images, so that nothing in it could fetch an
-//! address even if something got through. Every text is escaped. What was typed is shown as
-//! typed. Replies and thinking are Markdown, drawn by `pulldown-cmark` with what could run or
-//! load taken out first: HTML written in them is shown as text, an image is a link to it, and
-//! a link stays one only to an `http`, `https` or `mailto` address. Thinking, tool calls,
-//! results and terminal output are folded in `<details>`, which folds without a script.
+//! address even if something got through. A second `<meta>` tells a browser to look up no name of a
+//! link that nobody touched. Every text is escaped. What was typed is shown as typed. Replies and
+//! thinking are Markdown, drawn by `pulldown-cmark` with what could run or load taken out first:
+//! HTML written in them is shown as text, an image is a link to it, and a link stays one only to an
+//! `http`, `https` or `mailto` address. Thinking, tool calls, results and terminal output are
+//! folded in `<details>`, which folds without a script.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -67,7 +68,8 @@ pub(super) fn written(
     let mut out = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta \
          name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta \
-         http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">\n<title>{title}</title>\n\
+         http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">\n<meta \
+         http-equiv=\"x-dns-prefetch-control\" content=\"off\">\n<title>{title}</title>\n\
          <style>{STYLE}</style>\n</head>\n<body>\n<main>\n<h1>{title}</h1>\n<p \
          class=\"byline\">{}</p>\n",
         escaped(&head.byline())

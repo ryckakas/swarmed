@@ -174,6 +174,9 @@ notice adds its line under Unreleased.
 - **Links in a view opened in the browser work.** Pressing a web or mail link there did nothing. The
   page now shows the site it leads to and the whole address, and opens it in a new tab once you press
   **Open**.
+- **Links that nobody touched are no longer looked up.** Some browsers look up the names of links
+  ahead of a press, and agents write the links in a conversation. Swarmed's page in a paired browser,
+  the views in it and a conversation exported as HTML now tell them not to.
 - **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
   gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
   conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari

@@ -23,6 +23,9 @@
 //!   kept from before asks for assets that are gone; the UI's files come under [`ui_policy`],
 //!   whose frames are only the views port's at the name the page was reached by. No CORS
 //!   header is ever sent: only the page this server served may call it.
+//! - **A browser is told to look up no name of a link that nobody touched:** agents write the
+//!   links in the UI's page and in the views port's documents, so both say
+//!   `X-DNS-Prefetch-Control: off`.
 //! - **Compressed when the request takes it** ([`compressed`], #845): the UI's files and the
 //!   answers to calls, refusals among them, go in gzip to a request whose `Accept-Encoding`
 //!   takes it, and as they are to any other. `compress.rs` says which are worth it; those say
@@ -60,7 +63,7 @@ use hyper::body::{Body as _, Bytes, Incoming};
 use hyper::header::{
     ACCEPT_ENCODING, ALLOW, AUTHORIZATION, CACHE_CONTROL, CONTENT_ENCODING,
     CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderMap, HeaderValue, REFERRER_POLICY, VARY,
-    X_CONTENT_TYPE_OPTIONS,
+    X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
 use hyper::http::request::Parts;
 use hyper::server::conn::http1;
@@ -460,6 +463,7 @@ impl Server {
         headers.insert(CONTENT_SECURITY_POLICY, policy);
         if file.mime.starts_with("text/html") {
             headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            headers.insert(X_DNS_PREFETCH_CONTROL, HeaderValue::from_static("off"));
         }
         let pack = |bytes| self.desk.files().packed(&file.path, bytes);
         compressed(response, &asked.headers, pack).await
