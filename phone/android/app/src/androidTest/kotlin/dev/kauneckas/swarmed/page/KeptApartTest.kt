@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.page
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.hosts.HostId
@@ -12,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -71,33 +73,30 @@ class KeptApartTest : ShowsThePage() {
     }
 
     /**
-     * WebView deletes no profile in the run of the app that used it. So each run of these tests leaves
-     * one behind, and deletes that of the run before: only a second one holds all of this.
+     * WebView deletes no profile in the run of the app that used it. So each run of this leaves one
+     * behind, and deletes that of the run before: only a second one holds all of it. That is why
+     * phone/device-test.sh runs this class once more, and says so to it. It fails then if there is
+     * nothing to delete. Any other run says that this was not checked.
      */
     @Test
     fun what_a_forgotten_host_s_page_kept_goes_at_once_and_its_profile_at_the_next_start() {
-        val left = File(app.noBackupFilesDir, "profile-of-a-test")
-        val webView = AndroidWeb(app)
-        if (left.exists()) {
-            val (profile, mark) = left.readLines()
-            tell("before: ${filesWith(mark).size} files had what the page kept")
-            assertTrue("there still", profile in profiles())
-            assertEquals(setOf(profile), onMain { webView.delete(setOf(profile)) })
-            assertFalse("gone", profile in profiles())
-            until("no file has it") { filesWith(mark).isEmpty() }
-            left.delete()
-        } else {
-            tell("no run before this one left a profile to delete")
+        val note = File(app.noBackupFilesDir, "profile-of-a-test")
+        val before = note.takeIf { it.exists() }?.readLines()
+        // First, so that a run that fails here does not have every later one fail too.
+        note.delete()
+        when {
+            before != null -> assertGoes(profile = before.first(), mark = before.last())
+            isSecondRun() -> fail("the run before this one left no profile to delete")
+            else -> tell("NOT CHECKED here: that the profile goes at the next start")
         }
 
         val profile = UUID.randomUUID().toString()
         val mark = mark()
-        left.writeText("$profile\n$mark")
         showPage(one, profile = profile)
         assertEquals(profile, profile())
         web.keep(mark)
         closePage()
-        onMain { webView.empty(profile) }
+        onMain { AndroidWeb(app).empty(profile) }
         until("a page finds nothing") {
             showPage(one, profile = profile)
             val found = web.found()
@@ -107,10 +106,28 @@ class KeptApartTest : ShowsThePage() {
         assertEquals(
             "not in this run",
             emptySet<String>(),
-            onMain { webView.delete(setOf(profile)) },
+            onMain { AndroidWeb(app).delete(setOf(profile)) },
         )
         assertTrue("not in this run", profile in profiles())
+        note.writeText("$profile\n$mark")
     }
+
+    /** As the app does it at its start, before any page. */
+    private fun assertGoes(
+        profile: String,
+        mark: String,
+    ) {
+        tell("${filesWith(mark).size} files still have what the page of the run before kept")
+        assertTrue("there still", profile in profiles())
+        assertEquals(setOf(profile), onMain { AndroidWeb(app).delete(setOf(profile)) })
+        assertFalse("gone", profile in profiles())
+        until("no file has it") { filesWith(mark).isEmpty() }
+        tell("Checked: the profile of the run before is gone, and no file has what it held")
+    }
+
+    /** Whether phone/device-test.sh has run this class right before, in another process. */
+    private fun isSecondRun() =
+        InstrumentationRegistry.getArguments().getString("second_run") == "true"
 
     private fun profiles(): List<String> =
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
