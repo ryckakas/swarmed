@@ -10,7 +10,7 @@ use swarmed_protocol::{CloseCode, PRESS_PATH};
 use tokio::time::{Instant, sleep, timeout};
 
 use super::gate::{Gate, refusing_relay, stays};
-use super::kept::{call, file, patient, quick, stands, stands_up, world};
+use super::kept::{World, call, file, patient, quick, stands, stands_up, world};
 use super::served::{asked, both, closes, head, press};
 use super::{PATIENCE, closed_with, host_on, phone, phones_endpoint, relay, takes, welcomes};
 use crate::call::Limits;
@@ -424,21 +424,66 @@ async fn a_host_that_answers_neither_a_press_nor_a_look_is_given_up() {
     assert!(since.elapsed() < SOON * 2, "{:?}", since.elapsed());
 }
 
-/// As "Try again" does on the host's page, which knows nothing of the phone.
-#[tokio::test]
-async fn events_that_are_asked_for_without_a_link_want_a_try() {
-    let world = world(patient()).await;
-    let (kept, seen) = world.up().await;
-    closes(&seen.connection, CloseCode::Going);
-    stands(&kept, &REACHING).await;
-    let host = async {
-        let seen = world.takes().await;
-        let mut asked = asked(&seen.connection).await;
-        asked.writes(&head(200, None, None)).await;
-        (seen, asked)
+/// What `goes_on` comes to while the events are asked for as the host's page does by itself: again
+/// and again while there are none, and at once when the link stands in another way.
+async fn beside_the_page<T>(kept: &Kept, goes_on: impl Future<Output = T>) -> T {
+    let a_while = Duration::from_millis(50);
+    let asks = async {
+        loop {
+            let known = kept.standing();
+            let _given_up = timeout(a_while, kept.events()).await;
+            let _changed = timeout(a_while, kept.standing_after(&known)).await;
+        }
     };
-    let (events, _host) = both(kept.events(), host).await;
-    assert!(events.is_ok(), "{events:?}");
+    tokio::select! {
+        came = goes_on => came,
+        never = asks => never,
+    }
+}
+
+/// Lets the phone's next call in only to close it, and gives when that was.
+async fn lets_in_only_to_close(world: &World) -> Instant {
+    let seen = world.takes().await;
+    let came = Instant::now();
+    closes(&seen.connection, CloseCode::Going);
+    came
+}
+
+#[tokio::test]
+async fn a_host_that_lets_in_only_to_close_is_called_less_and_less_however_often_the_page_asks() {
+    let pause = Duration::from_millis(500);
+    let world = world(Limits { pause, ..quick() }).await;
+    let kept = world.phone.keep(&world.host);
+    let calls = async {
+        [
+            lets_in_only_to_close(&world).await,
+            lets_in_only_to_close(&world).await,
+            lets_in_only_to_close(&world).await,
+            lets_in_only_to_close(&world).await,
+        ]
+    };
+    let [first, second, third, fourth] = beside_the_page(&kept, calls).await;
+    let apart = [second - first, third - second, fourth - third];
+    let mut least = apart.iter().zip([pause, pause * 2, pause * 4]);
+    assert!(least.all(|(apart, least)| *apart >= least), "{apart:?}");
+    assert_eq!(world.phone.caller.endpoints(), 1);
+}
+
+/// A pause starts over only together with a new endpoint, so there is none.
+#[tokio::test]
+async fn no_pause_starts_over_because_the_page_asks_while_the_host_is_gone() {
+    let world = world(Limits {
+        connect: Duration::from_millis(200),
+        ..quick()
+    });
+    let world = world.await;
+    world.endpoint.close().await;
+    let kept = world.phone.keep(&world.host);
+    let gone = Standing::Reaching(Some(ReachError::NotReached(Unreached::NoAnswer)));
+    stands(&kept, &gone).await;
+    beside_the_page(&kept, sleep(SOON)).await;
+    assert_eq!(world.phone.caller.endpoints(), 1);
+    assert_eq!(kept.standing(), gone);
 }
 
 /// What the phone hears of a host it finds behind `gate`, where nobody is.

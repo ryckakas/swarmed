@@ -230,8 +230,11 @@ in the comments there. The rules:
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
-- **The app may ask for a try for every reason there is,** and as often as it likes: Rust leaves
-  alone what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
+- **Only the user and the phone's network are a reason for a try at once** (`Kept.tryNow`): the app
+  is back before the user, they pressed Try again, or the network changed. The page never is by
+  itself, and no request of its is one: it asks for the events again and again, and would keep the
+  pauses from growing. The app tells of each reason as often as it likes, since Rust leaves alone
+  what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
   one may wait half a minute before it dials its relay again. The old one is gone by then: two with
   one key take the relay from each other. So no other place makes room for a new one than
   `Caller::begins_anew`.

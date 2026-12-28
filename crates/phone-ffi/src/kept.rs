@@ -137,8 +137,8 @@ impl Kept {
         Ok(answer.await??.into())
     }
 
-    /// Listens to what happens on the host, until the link is lost. Without a link it wants a try, as
-    /// [`Kept::try_now`] does, unless the link rests.
+    /// Listens to what happens on the host, until the link is lost. Without a link it waits for one
+    /// up to half a minute, and is no wish for a try: only [`Kept::try_now`] is.
     ///
     /// A host has one such stream for each phone: a second one ends the first.
     pub async fn events(&self) -> Result<Arc<Events>, AskError> {

@@ -11,6 +11,10 @@
 //!   (`Caller::begins_anew`). A try that goes on over an old endpoint is broken off for it. One that
 //!   itself began with a new endpoint a moment ago is left alone (`wanted.rs`), and if it fails the
 //!   next follows at once.
+//! - **What is asked is no such wish,** the events least of all: the host's page asks for them by
+//!   itself, again and again and at each change of how the link stands. With each a wish, no pause
+//!   would grow, and a host that is gone, or lets the phone in only to close, would be called
+//!   without end, each time over a new endpoint.
 //! - **A host that says it is going is tried again at once,** and the pauses start over: another
 //!   Swarmed on its data may take over. That one can answer only once the first has gone, which may
 //!   take some seconds, so a try that fails then waits as after any other. A link that lasted no
@@ -267,10 +271,8 @@ impl Kept {
     }
 
     /// Listens to what happens on the host, as [`Link::events`] does, once there is a link. It
-    /// waits for one up to half a minute, and wants a try now, as [`Kept::try_now`] does: a page that
-    /// asks for them has none, or its user wants them again. A link that rests goes on resting.
+    /// waits for one up to half a minute, and is no wish for a try: only [`Kept::try_now`] is.
     pub async fn events(&self) -> Result<Events, AskError> {
-        self.keeping.wants_a_link();
         let link = self.keeping.link(self.limits().link).await?;
         link.events().await
     }
@@ -445,15 +447,6 @@ impl Keeping {
         match self.in_time(limit, settles).await {
             Some(Ok(state)) => state.link(),
             _ => Err(AskError::NotSent),
-        }
-    }
-
-    /// Wants a try if there is no link. That alone wakes nothing that rests.
-    fn wants_a_link(&self) {
-        let link = self.state.borrow().link();
-        let is_up = link.is_ok_and(|link| link.has_ended().is_none());
-        if !is_up {
-            self.wanted.now();
         }
     }
 
