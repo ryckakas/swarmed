@@ -809,6 +809,9 @@ never has in it what the photo shows, but it tells something else of the photo:
   folder and its file's name. Another app that you pick with can have the same in its addresses;
 - of a picture that you just took, its random name.
 
+Android itself can write down a photo's folder and its file's name as the photo is read, also when
+nothing goes wrong.
+
 Of the other apps only those that came with the phone can read that log, and one that somebody gave
 the permission to from a computer, over USB debugging. The computer itself can read it that way too,
 once somebody has unlocked the phone and agreed to that computer. And it is in each bug report that
