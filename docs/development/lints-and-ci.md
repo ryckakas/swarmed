@@ -61,6 +61,15 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 - **iroh is pinned exactly, and each move is a change of its own**, in which someone reads again
   what iroh does by default. A major version is moved by hand alone; any other may be proposed by
   Dependabot. The comment at `iroh` in `Cargo.toml` says why.
+- **A Tauri crate and its npm package move together:** `tauri` with `@tauri-apps/api`, and a
+  `tauri-plugin-…` with its `@tauri-apps/plugin-…`. `tauri build` refuses a pair whose major or
+  minor versions differ, and no check of a pull request runs it, so CI runs
+  `scripts/check-tauri-versions.sh`, which compares them. Dependabot opens one pull request for
+  Tauri's crates and one for its npm packages, never both sides in one. So the first to come fails
+  the check until someone moves the other side by hand on its branch. If one side does not come at
+  all, five pull requests may be open already for the crates, or for the npm packages: Dependabot
+  then proposes nothing more there, and says so only in its own log, under Insights > Dependency
+  graph > Dependabot.
 
 ### Gradle
 

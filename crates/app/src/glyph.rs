@@ -1,8 +1,13 @@
 //! The menu bar icon's frames (#699): the sac, alone while nothing runs, and with the brood
 //! circling it while anything does, as the sidebar draws them (`StatusMark.tsx`).
 //!
-//! - **Drawn here, in code,** as 36×36 RGBA, 18 points at twice the pixels, so the app carries
-//!   no image file for the icon and links no image crate.
+//! - **Drawn here, in code,** as RGBA, so the app carries no image file for the icon and links no
+//!   image crate.
+//! - **36 pixels wide and 44 high, with the drawing in the middle 36 rows,** to be shown 18 points
+//!   wide at two pixels per point. Tauri's `Image` cannot say how many pixels it has per point, and
+//!   the menu bar gives an icon one point per pixel, but scales one down to 22 points that is
+//!   taller (`MAX_ICON_HEIGHT` in tray-icon). At 44 high that halves it exactly. Without the empty
+//!   rows it would be shown 22 points wide, larger than it is meant and with softer edges.
 //! - **Black with alpha only:** the menu bar takes each frame as a template and draws it in its
 //!   own colour, light or dark, and inverted while the menu is open.
 //! - **Smooth edges at any scale:** a pixel's alpha is how much of it a shape covers, judged by
@@ -17,14 +22,15 @@ use std::sync::OnceLock;
 
 use tauri::image::Image;
 
-/// How wide and tall each frame is, in pixels.
-pub(crate) const SIZE: u32 = 36;
+/// How wide and how tall each frame is, in pixels: twice the points it is shown at.
+const WIDTH: u16 = 36;
+const HEIGHT: u16 = 44;
 
 /// How many frames a whole turn of the brood takes.
 pub(crate) const TURN: usize = 12;
 
-/// The frames' centre, in pixels from the top left.
-const CENTRE: f32 = 18.0;
+/// The frames' centre, in pixels from the left and from the top.
+const CENTRE: (f32, f32) = (18.0, 22.0);
 
 /// The sac: the radius of its ring's middle, and half the ring's width, in pixels.
 const SAC_RADIUS: f32 = 8.0;
@@ -80,12 +86,17 @@ fn frames() -> &'static Frames {
 
 /// The frame for while nothing runs: the sac alone.
 pub(crate) fn still() -> Image<'static> {
-    Image::new(&frames().still, SIZE, SIZE)
+    image(&frames().still)
 }
 
 /// The frame `step` twelfths of a turn into the brood's circling, counted from any step.
 pub(crate) fn turning(step: usize) -> Image<'static> {
-    Image::new(&frames().turning[step % TURN], SIZE, SIZE)
+    image(&frames().turning[step % TURN])
+}
+
+/// A frame's pixels as Tauri takes them.
+fn image(rgba: &'static [u8]) -> Image<'static> {
+    Image::new(rgba, WIDTH.into(), HEIGHT.into())
 }
 
 /// How far round the first bead is at `step`, in turns.
@@ -98,10 +109,9 @@ fn turn_at(step: usize) -> f32 {
 /// A frame: the sac, and the brood with its first bead `turn` round from the top, clockwise,
 /// where there is one.
 fn drawn(turn: Option<f32>) -> Vec<u8> {
-    let side = u16::try_from(SIZE).unwrap_or(u16::MAX);
     let mut rgba = Vec::new();
-    for y in 0..side {
-        for x in 0..side {
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
             let at = (f32::from(x) + 0.5, f32::from(y) + 0.5);
             let shown = covered_by_sac(at).max(turn.map_or(0.0, |turn| covered_by_brood(at, turn)));
             rgba.extend_from_slice(&[0, 0, 0, alpha(shown)]);
@@ -112,7 +122,7 @@ fn drawn(turn: Option<f32>) -> Vec<u8> {
 
 /// How much of the pixel centred `at` the sac's ring covers, from 0 to 1.
 fn covered_by_sac(at: (f32, f32)) -> f32 {
-    let from_centre = (at.0 - CENTRE).hypot(at.1 - CENTRE);
+    let from_centre = (at.0 - CENTRE.0).hypot(at.1 - CENTRE.1);
     covered((from_centre - SAC_RADIUS).abs() - SAC_HALF_WIDTH)
 }
 
@@ -123,7 +133,10 @@ fn covered_by_brood(at: (f32, f32), turn: f32) -> f32 {
         .iter()
         .map(|bead| {
             let angle = (turn - bead.behind) * TAU;
-            let centre = (CENTRE + ORBIT * angle.sin(), CENTRE - ORBIT * angle.cos());
+            let centre = (
+                CENTRE.0 + ORBIT * angle.sin(),
+                CENTRE.1 - ORBIT * angle.cos(),
+            );
             let from_centre = (at.0 - centre.0).hypot(at.1 - centre.1);
             covered(from_centre - bead.radius) * bead.strength
         })
@@ -161,10 +174,21 @@ mod tests {
     }
 
     #[test]
-    fn every_frame_is_36_pixels_square_in_rgba() {
+    fn every_frame_is_twice_as_high_as_the_menu_bar_shows_an_icon_so_it_is_halved_exactly() {
         for frame in std::iter::once(still()).chain((0..TURN).map(turning)) {
-            assert_eq!((frame.width(), frame.height()), (36, 36));
-            assert_eq!(frame.rgba().len(), 36 * 36 * 4);
+            // 22 points is the tallest the menu bar shows an icon. At any other height than 44 the
+            // icon would be shown at another size than 18 points wide.
+            assert_eq!((frame.width(), frame.height()), (36, 2 * 22));
+            assert_eq!(frame.rgba().len(), 36 * 44 * 4);
+        }
+    }
+
+    #[test]
+    fn the_rows_above_and_below_the_drawing_are_empty_in_every_frame() {
+        for frame in std::iter::once(still()).chain((0..TURN).map(turning)) {
+            let alphas = alphas(&frame);
+            let (above, below) = (&alphas[..4 * 36], &alphas[40 * 36..]);
+            assert!(above.iter().chain(below).all(|alpha| *alpha == 0));
         }
     }
 
@@ -180,9 +204,9 @@ mod tests {
     fn the_sac_is_a_ring_with_smooth_edges() {
         let frame = still();
         // On the ring, inside it and outside it, along the middle row.
-        assert_eq!(alpha_at(&frame, 26, 18), 255);
-        assert_eq!(alpha_at(&frame, 18, 18), 0);
-        assert_eq!(alpha_at(&frame, 34, 18), 0);
+        assert_eq!(alpha_at(&frame, 26, 22), 255);
+        assert_eq!(alpha_at(&frame, 18, 22), 0);
+        assert_eq!(alpha_at(&frame, 34, 22), 0);
         let edges = alphas(&frame)
             .iter()
             .filter(|a| **a > 0 && **a < 255)
@@ -196,10 +220,10 @@ mod tests {
     #[test]
     fn the_still_frame_has_no_brood() {
         let still = alphas(&still());
-        let beyond_the_sac = (0..36 * 36_usize)
+        let beyond_the_sac = (0..36 * 44_usize)
             .filter(|i| {
                 let (x, y) = (i % 36, i / 36);
-                let (dx, dy) = (x.abs_diff(18), y.abs_diff(18));
+                let (dx, dy) = (x.abs_diff(18), y.abs_diff(22));
                 dx * dx + dy * dy > 12 * 12
             })
             .any(|i| still[i] > 0);
@@ -211,9 +235,9 @@ mod tests {
         let still = still();
         let first = turning(0);
         // The first bead stands straight above the centre, on the orbit, clear of the sac.
-        assert_eq!(alpha_at(&first, 18, 3), 255);
-        assert_eq!(alpha_at(&still, 18, 3), 0);
-        assert_eq!(alpha_at(&first, 18, 6), 0, "a gap between brood and sac");
+        assert_eq!(alpha_at(&first, 18, 7), 255);
+        assert_eq!(alpha_at(&still, 18, 7), 0);
+        assert_eq!(alpha_at(&first, 18, 10), 0, "a gap between brood and sac");
         let frames: Vec<Vec<u8>> = (0..TURN).map(|step| alphas(&turning(step))).collect();
         for (step, frame) in frames.iter().enumerate() {
             assert_ne!(*frame, alphas(&still), "frame {step} has a brood");

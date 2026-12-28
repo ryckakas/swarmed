@@ -248,6 +248,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # `tauri build` refuses a Tauri crate and its npm package whose major or minor versions
+      # differ. No job here runs it, so without this the first to notice would be a release.
+      - name: Tauri's crates and npm packages match
+        run: |
+          scripts/check-tauri-versions.test.sh
+          scripts/check-tauri-versions.sh
+
       - name: Install Rust
         run: rustup toolchain install --no-self-update
 
