@@ -118,6 +118,8 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **The app needs macOS 11 (Big Sur) or later.** A library it is built with uses a part of macOS
+  that older versions do not have.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
   box, and emptying it takes the comment away. What is still half written counts among the comments
   and is sent with them. This holds for a task's changes, a file read in the panel and the review of

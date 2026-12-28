@@ -70,6 +70,8 @@ that scripts it all. See **[Features](docs/features.md)**.
 
 ## Install
 
+The app needs macOS 11 (Big Sur) or later.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ryckakas/swarmed/main/install.sh | sh
 ```

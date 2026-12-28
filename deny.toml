@@ -15,11 +15,6 @@ targets = [
 
 [advisories]
 yanked = "deny"
-ignore = [
-    # A build-time macro helper in the GTK bindings Tauri uses on Linux. It is unmaintained, not
-    # vulnerable, and only Tauri can replace it.
-    { id = "RUSTSEC-2024-0370", reason = "transitive through Tauri's Linux GTK bindings" },
-]
 
 [licenses]
 # What the dependency tree uses today. A dependency under anything else fails until it is added.

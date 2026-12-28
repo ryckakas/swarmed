@@ -36,6 +36,7 @@
         ],
         "category": "DeveloperTool",
         "macOS": {
+            "minimumSystemVersion": "11.0",
             "signingIdentity": "-",
             "entitlements": "Entitlements.plist"
         }
