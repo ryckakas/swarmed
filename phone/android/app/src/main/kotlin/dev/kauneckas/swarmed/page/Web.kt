@@ -58,7 +58,10 @@ interface HostView : AutoCloseable {
     /** The last load that has drawn something, as [PageLoads.begun] counts them, and 0 for none. */
     val drew: StateFlow<Int>
 
-    /** Whether its renderer is gone. It shows nothing any more then, and never will. */
+    /**
+     * Whether it is of no use any more. Its renderer is gone, so that it never shows anything again. Or
+     * its page loaded anew while the user chose photos, so that it never has any chosen again.
+     */
     val gone: StateFlow<Boolean>
 
     /**

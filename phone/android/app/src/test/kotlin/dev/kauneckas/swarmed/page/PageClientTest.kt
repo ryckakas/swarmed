@@ -181,6 +181,19 @@ class PageClientTest : StartsPages() {
             assertFalse(chosen.isOver)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
             assertNull(chosen.got)
+            assertEquals("in this WebView nothing could be chosen any more", 1, gone)
+        }
+
+    @Test
+    fun `a load anew with nothing being chosen keeps the WebView, the first load too`() =
+        with { client, _ ->
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            val asked = Files(accepts = arrayOf("image/*"))
+            val chosen = Waits().also { RefusesAll(photos).onShowFileChooser(view, it, asked) }
+            screens.ends(Activity.RESULT_CANCELED)
+            assertNull(chosen.got)
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            assertEquals(0, gone)
         }
 
     @Test

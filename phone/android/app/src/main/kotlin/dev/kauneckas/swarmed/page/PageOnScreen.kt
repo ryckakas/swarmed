@@ -31,7 +31,7 @@ import kotlin.time.TimeSource
  * - **The app's own screen stays over it until the page says that its screens are drawn,** and says
  *   why if it does not. So nobody ever looks at an empty page, and the page comes once.
  * - **A new WebView has a new page in it,** without what was typed into the last one. So there is one
- *   only when the last can show nothing more.
+ *   only when the last is of no use any more.
  */
 internal class PageOnScreen(
     private val page: HostPage,

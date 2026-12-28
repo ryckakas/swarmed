@@ -161,9 +161,10 @@ rules:
 - **Photos come from Android's own picker and the phone's camera app,** so the app needs no
   permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
   place for a check of who asks: WebView does not say which frame in the page it was. WebView is
-  answered exactly once, whatever happens, and as soon as the page that asked goes. It is given no
-  address of the app's own but that of the picture that the camera just took: WebView reads whatever
-  the app can.
+  answered exactly once, whatever happens, and as soon as the page that asked goes. Where that page
+  loads itself anew the answer comes too late for WebView, which would then open nothing any more: so
+  the page gets another WebView. It is given no address of the app's own but that of the picture that
+  the camera just took: WebView reads whatever the app can.
 - **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
   while the phone sleeps, and is looked at again as the app comes back to the front.
 - **The app writes nothing of a picture into the log:** no name, no address, and no text of an
@@ -206,8 +207,8 @@ rules:
   page's own only while the page is seen, and the app's own behind each screen of the app's.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
-- **What was typed is lost with its WebView.** So there is a new one only when the last can show
-  nothing more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
+- **What was typed is lost with its WebView.** So there is a new one only when the last is of no use
+  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
   settings that the manifest names for it (`MainActivity.kt`), and through Back on an Android that
   would end it there (`Back.kt`).
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half

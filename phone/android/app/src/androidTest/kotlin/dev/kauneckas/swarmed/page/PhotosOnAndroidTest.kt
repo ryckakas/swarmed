@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.app.Activity
 import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
@@ -10,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,8 +26,9 @@ import kotlin.random.Random
 
 /**
  * That a photo reaches the page as it is, though the page may read no address of the phone's by itself,
- * and that nothing of it stays. Android's picker and the camera app do not open here: the test does
- * what the user would do there, with pictures that it draws.
+ * and that nothing of it stays. Android's picker and the camera app do not open here, but for one
+ * test that needs the picker open. The others do what the user would do there, with pictures that they
+ * draw.
  */
 @RunWith(AndroidJUnit4::class)
 class PhotosOnAndroidTest : ShowsThePage() {
@@ -37,13 +40,13 @@ class PhotosOnAndroidTest : ShowsThePage() {
     /** Which of Android's screens were asked for, in order. */
     private val opened = Collections.synchronizedList(mutableListOf<String?>())
 
-    /** What comes of the one that is asked for next. */
+    /** What comes of the one that is asked for next, or null for it to open. */
     @Volatile
-    private var user: (Intent) -> ActivityResult = { GOES_BACK }
+    private var user: (Intent) -> ActivityResult? = { GOES_BACK }
 
     private val monitor =
         object : ActivityMonitor() {
-            override fun onStartActivity(intent: Intent): ActivityResult {
+            override fun onStartActivity(intent: Intent): ActivityResult? {
                 opened += intent.action
                 return user(intent)
             }
@@ -108,6 +111,19 @@ class PhotosOnAndroidTest : ShowsThePage() {
     }
 
     @Test
+    fun photos_can_be_chosen_again_after_a_load_anew_behind_the_open_picker() {
+        user = { null }
+        offers("several")
+        touch()
+        until("the picker is open") { rule.scenario.state != Lifecycle.State.RESUMED }
+        loadsAnew()
+        instrumentation.uiAutomation.performGlobalAction(GLOBAL_ACTION_BACK)
+        until("the app is in front") { rule.scenario.state == Lifecycle.State.RESUMED }
+        val picture = drawn()
+        assertEquals(listOf(measure(picture)), takes(picture))
+    }
+
+    @Test
     fun no_picture_is_left_once_the_page_has_loaded_anew() {
         takes(drawn())
         assertEquals(1, left().size)
@@ -131,6 +147,17 @@ class PhotosOnAndroidTest : ShowsThePage() {
         assertEquals(1, left().size)
         closePage()
         until("the picture is gone") { left().isEmpty() }
+    }
+
+    /** Has the page load itself anew, and waits until it is there, in the same WebView or another. */
+    private fun loadsAnew() {
+        val before = web
+        onMain { before.reload() }
+        until("the page has loaded anew") {
+            val now = onMain { runCatching { web }.getOrNull() }
+            now != null && (now != before || drew() > 1)
+        }
+        untilSeen()
     }
 
     /** Has the camera write [picture], and gives what the page then has. */

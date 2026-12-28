@@ -24,6 +24,7 @@ internal class PageClient(
     private val loads: PageLoads,
     private val links: LinksOut,
     private val photos: PhotoChooser,
+    /** This WebView is of no use any more: see [HostView.gone]. */
     private val gone: () -> Unit,
 ) : WebViewClient() {
     /**
@@ -64,12 +65,17 @@ internal class PageClient(
         !request.isForMainFrame ||
             !links.follow(request.url.toString(), touched = request.hasGesture())
 
-    /** Of a new load alone, never of a frame. The page before it waits for nothing any more. */
+    /**
+     * Of a new load alone, never of a frame. The page before it waits for nothing any more. If it still
+     * waited for photos, this WebView would never have any chosen again: see [PhotoChooser].
+     */
     override fun onPageStarted(
         view: WebView,
         address: String?,
         icon: Bitmap?,
-    ) = photos.pageGoes()
+    ) {
+        if (photos.pageGoes()) gone()
+    }
 
     /** Without true the app would end with it. */
     override fun onRenderProcessGone(

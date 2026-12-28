@@ -26,6 +26,11 @@ import dev.kauneckas.swarmed.R
  * - **WebView is answered exactly once,** with null where nothing comes. A second answer throws. One
  *   that comes after the page has gone would end the choice of the page after it, so it is given as
  *   the page goes ([pageGoes]).
+ * - **That answer does not always reach the page.** WebView looks for the frame that asked, and drops
+ *   the answer if a load anew has put another in its place. It then counts the choice as open for as
+ *   long as it lives, and refuses each later one without a word to the app. The refusals were seen
+ *   with WebView 149, and the reason was read in its source. So a page that loads anew while the user
+ *   chooses gets another WebView ([PageClient.onPageStarted]).
  * - **One choice is open at a time.** Whatever a page asks for meanwhile it does not get.
  * - **What comes may be for nobody.** Android can end the app while the user chooses, and the page can
  *   be loaded anew. Android keeps the result then, and hands it to whoever registers next by the same
@@ -165,15 +170,19 @@ internal class PhotoChooser(
             authority.isNotEmpty() && gives?.packageName != screen.packageName
     }
 
-    /** The page that asked is gone, or about to go, and with it all that was taken for it. */
-    fun pageGoes() {
-        if (isClosed) return
+    /**
+     * The page that asked is gone, or about to go, and with it all that was taken for it. True if the
+     * user was still choosing for it: its WebView may have nothing chosen any more then.
+     */
+    fun pageGoes(): Boolean {
+        if (isClosed) return false
         val choice = open
         open = null
         // The camera that is still open can write it after this.
         choice?.photo?.let(taken::goesLater)
         taken.allGo()
         choice?.page?.onReceiveValue(null)
+        return choice != null
     }
 
     /** To be called before the WebView is destroyed, which could not be answered any more. */
