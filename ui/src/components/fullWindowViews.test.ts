@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_APP_HEIGHT } from "../mcpApps";
 import { drawnAgain, forgotten } from "../testHooks";
 import type { AppItem } from "../transcript";
-import { learnViewRule } from "../viewRule";
 import { HtmlView } from "./HtmlView";
 import { McpAppView } from "./McpAppView";
 
@@ -13,6 +12,10 @@ import { McpAppView } from "./McpAppView";
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
     ...(await import("../testHooks")).hooks,
+}));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
 }));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
@@ -83,8 +86,7 @@ const fold = (open: boolean, name: string) =>
 const frame = (title: string, src: string, rest: string) =>
     `<iframe class="html-view-frame" title="${title}" sandbox="allow-scripts" referrerPolicy="no-referrer" src="${src}" ${rest}></iframe>`;
 
-beforeEach(async () => {
-    await learnViewRule();
+beforeEach(() => {
     forgotten();
     told.length = 0;
     vi.stubGlobal("window", page);

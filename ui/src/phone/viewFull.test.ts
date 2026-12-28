@@ -7,7 +7,6 @@ import { Touch } from "../components/touch";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
 import { findSession } from "../tree";
-import { learnViewRule } from "../viewRule";
 import { Conversation } from "./Conversation";
 
 // With effects that run and what the parts keep, as a view hears its frame in one, and closes with it.
@@ -20,6 +19,10 @@ vi.mock("./useFocusBack", () => ({ useFocusBack: () => undefined }));
 vi.mock("./Dock", () => ({ Dock: () => null }));
 vi.mock("./MessageBox", () => ({ MessageBox: () => null }));
 vi.mock("./NextStrip", () => ({ NextStrip: () => null }));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
+}));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     return { api: { ...createMockApi(""), viewUrl: async () => "view:1" } };
@@ -126,8 +129,7 @@ const fullNow = () => useStore.getState().phoneShows[SESSION]?.view ?? null;
 const frames = (html: string) => html.match(/<iframe[^>]*>/g);
 const HEAD = 'class="phone-view-head"';
 
-beforeEach(async () => {
-    await learnViewRule();
+beforeEach(() => {
     forgotten();
     open = [];
     told.length = 0;

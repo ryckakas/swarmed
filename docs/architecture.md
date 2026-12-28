@@ -17,6 +17,8 @@ crates/
 │               swarmed-phone-bindgen: writes the Kotlin code for that, never published
 ├── serve/      swarmed-serve: the server for paired browsers and the phone app's way in, published
 │               for the command
+├── webkit/     swarmed-webkit: turns two features of WebKit's off in the app's windows, never
+│               published
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
 phone/          the phone app, for Android: Kotlin, built by Gradle, with crates/phone in it
@@ -112,8 +114,14 @@ pressed in a view is shown with its address and opened only when the user says s
 Whether a view shows by itself is the core's to say, by one of three rules (`views/rule.rs`): it is
 kept off the network and does; it cannot be kept off it, and waits for a press; or there is nowhere
 to load it from, and it shows on the Mac. The page asks with `view_rule` and draws what it is told
-(`ui/src/viewRule.ts`), an MCP app by the same rule as a view. The window's is the first. How a page
-in a paired browser comes by its own is under [Remote access](#remote-access).
+(`ui/src/viewRule.ts`), an MCP app by the same rule as a view.
+
+In the window it is the first, as long as two features of WebKit's are off there: connections from
+one page to another, and connections made ahead for a link. The app turns both off in every web view
+it makes (`webkit.rs`, by `crates/webkit`), for the page and the frames in it. The switches are
+WebKit's own and may be gone in any macOS, so nobody relies on having turned them: the page looks at
+itself for both and says what it found, and unless both are off, views wait for a press there too.
+How a page in a paired browser comes by its rule is under [Remote access](#remote-access).
 
 **Open in browser** writes the view to a file among the system's temporary ones, as a page of
 Swarmed's own that holds one sandboxed frame with the view in it, both under the same policy. The

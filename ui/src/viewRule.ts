@@ -1,13 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { LinkError } from "./api/client";
-import type { PageFound, ViewRule } from "./api/types";
+import type { PageFound, ViewRule, WindowFound } from "./api/types";
 import { leftToMac } from "./remoteAccess";
 
 // Which rule this page shows agents' views and MCP apps by: whether they are kept off the network
 // here, and so show by themselves, or wait for a press each. The core decides it (`views/rule.rs`),
 // for every page alike. This one finds out what the core asks for, and draws what it is told.
 //
+// - In the app's own window that is a look at itself. The app turns two features of WebKit's off
+//   there (`crates/webkit`), in the page as in its frames, so the page sees for both whether they are.
 // - What the core asks a page elsewhere for is what the check says there: a document of Swarmed's
 //   own, loaded in a frame out of sight, that finds out whether this browser heeds what every view is
 //   sent with. It comes by the door that views come by, so it says what holds for them.
@@ -85,12 +87,25 @@ interface Heard {
 async function askedThrough(check: Check, heard: Heard): Promise<ViewRule> {
     await api.remote?.connect();
     const { word } = heard;
-    let told = await api.viewRule(word === undefined ? placeFound() : { checked: word });
+    let told = await api.viewRule(word === undefined ? atFirst() : { checked: word });
     if ("check" in told) {
         heard.word = await check(told.check);
         told = await api.viewRule({ checked: heard.word ?? null });
     }
     return "rule" in told ? told.rule : "after_press";
+}
+
+/** What this page finds out before it is asked for anything. */
+function atFirst(): PageFound | WindowFound {
+    return api.remote === undefined ? lookOfWindow() : placeFound();
+}
+
+/** Which of the features are off in this window that the app turns off. */
+function lookOfWindow(): WindowFound {
+    return {
+        peerConnectionsOff: typeof RTCPeerConnection === "undefined",
+        preconnectOff: document.createElement("link").relList.supports("preconnect") === false,
+    };
 }
 
 /** Whether this page has anywhere to load a view from. */

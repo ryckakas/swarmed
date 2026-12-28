@@ -5714,6 +5714,7 @@ dependencies = [
  "serde_json",
  "swarmed-core",
  "swarmed-serve",
+ "swarmed-webkit",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -5835,6 +5836,17 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "swarmed-webkit"
+version = "0.4.40"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+ "objc2-web-kit",
+ "tauri",
+ "toml",
 ]
 
 [[package]]

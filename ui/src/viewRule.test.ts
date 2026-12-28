@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PageFound, ViewAnswer } from "./api/types";
+import type { PageFound, ViewAnswer, WindowFound } from "./api/types";
 import { consentKey } from "./mcpApps";
 
 // Which rule a page shows agents' views by, found out with a Mac and a check that are made up here.
@@ -17,7 +17,10 @@ interface Link {
 }
 
 const { api } = vi.hoisted(() => ({
-    api: {} as { remote?: Link; viewRule: (found: PageFound) => Promise<ViewAnswer> },
+    api: {} as {
+        remote?: Link;
+        viewRule: (found: PageFound | WindowFound) => Promise<ViewAnswer>;
+    },
 }));
 vi.mock("./api", () => ({ api }));
 
@@ -42,13 +45,16 @@ const CHECK = "http://192.0.2.7:24288/0123456789abcdef0123456789abcdef";
 
 let frames: Frame[] = [];
 let page = new EventTarget();
-let asked: PageFound[] = [];
+let asked: (PageFound | WindowFound)[] = [];
 let up = true;
 let standing = new Set<() => void>();
 
 /** What the core says: the check first, and then whatever that said, as `viewRule` in the core does. */
-async function core(found: PageFound): Promise<ViewAnswer> {
+async function core(found: PageFound | WindowFound): Promise<ViewAnswer> {
     asked.push(found);
+    if (typeof found === "object" && "preconnectOff" in found) {
+        return { rule: found.peerConnectionsOff && found.preconnectOff ? "held" : "after_press" };
+    }
     if (found === "nowhere") {
         return { rule: "not_shown" };
     }
@@ -203,15 +209,6 @@ describe("which rule a page elsewhere goes by", () => {
         expect(asked).toHaveLength(2);
     });
 
-    it("needs no check where the core tells it at once, as the Mac's window is told", async () => {
-        delete api.remote;
-        api.viewRule = async () => ({ rule: "held" });
-        const at = await loaded();
-        await at.learn();
-        expect(at.rule()).toBe("held");
-        expect(frames).toEqual([]);
-    });
-
     it("is not shown where there is nowhere to load a view from, until there is", async () => {
         const link = api.remote as Link;
         api.remote = { ...link, offers: (command) => command !== "view_put" };
@@ -270,6 +267,44 @@ describe("which rule a page elsewhere goes by", () => {
         await learnt;
         expect(at.rule()).toBe("after_press");
         expect(frames).toHaveLength(1);
+    });
+});
+
+describe("which rule a page in the app's own window goes by", () => {
+    /** A window in which each of the features is as given; `null` for a WebKit that cannot say. */
+    function windowWith(peerConnections: boolean, preconnect: boolean | null) {
+        delete api.remote;
+        const supports = (what: string) => {
+            if (preconnect === null) {
+                throw new TypeError("no such list");
+            }
+            return what === "stylesheet" || (what === "preconnect" && preconnect);
+        };
+        vi.stubGlobal("document", { createElement: () => ({ relList: { supports } }) });
+        vi.stubGlobal("RTCPeerConnection", peerConnections ? class {} : undefined);
+    }
+
+    it.each([
+        [false, false, "held"],
+        [true, false, "after_press"],
+        [false, true, "after_press"],
+        [true, true, "after_press"],
+    ])("is what the core makes of a look at itself: %j, %j", async (peers, preconnect, rule) => {
+        windowWith(peers, preconnect);
+        const at = await loaded();
+        await at.learn();
+        expect(at.rule()).toBe(rule);
+        // Told at once: no check is loaded.
+        expect(asked).toEqual([{ peerConnectionsOff: !peers, preconnectOff: !preconnect }]);
+        expect(frames).toEqual([]);
+    });
+
+    it("is a press for each where it cannot look", async () => {
+        windowWith(false, null);
+        const at = await loaded();
+        await at.learn();
+        expect(at.rule()).toBe("after_press");
+        expect(asked).toEqual([]);
     });
 });
 

@@ -504,8 +504,8 @@ export function initializeResult(
 /**
  * The key a yes to load an app that reaches the network is remembered by: its server and what
  * it reaches. The same server's apps that reach the same places are shown without asking
- * again until Swarmed quits; one that reaches anywhere else asks. Kept in memory only, the
- * user's choice.
+ * again; one that reaches anywhere else asks. Kept in memory only, the user's choice: until
+ * Swarmed quits in its own window, until the page is loaded again elsewhere.
  */
 export function consentKey(server: string, reaches: readonly string[]): string {
     return JSON.stringify([server, [...reaches].sort()]);

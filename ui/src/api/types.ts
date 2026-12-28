@@ -2885,6 +2885,15 @@ export type ViewRule = "held" | "after_press" | "not_shown";
  */
 export type PageFound = "nowhere" | "somewhere" | { checked: unknown };
 
+/**
+ * What a page in the app's own window found on a look at itself instead: whether the two features of
+ * WebKit's are off there that the app turns off for its views.
+ */
+export interface WindowFound {
+    peerConnectionsOff: boolean;
+    preconnectOff: boolean;
+}
+
 /** What a page that asks for its rule is told: that, or the check to load first. */
 export type ViewAnswer = { rule: ViewRule } | { check: string };
 

@@ -17,6 +17,12 @@ The policy is in `Cargo.toml` (`[workspace.lints]`), `clippy.toml`, `biome.json`
   comment only for the "why".
 - **No `unwrap()`**; tests use `expect("…")`.
 - **No `println!`**, which panics on a closed pipe: the CLI writes through its `say` helper.
+- **`unsafe` is forbidden in every crate but `crates/webkit`**, and there it is for one thing: turning
+  two features of WebKit's off for agents' views, which takes calls that no binding has. Nothing else
+  goes into that crate, and no other crate gets an exception. `forbid` takes none, so the crate has
+  the workspace's list written out with `deny` in that one line, and a test holds the two together:
+  a lint changed in `Cargo.toml` is changed there too. Each place says why it is one, in an
+  `#[expect(unsafe_code, reason = "…")]` of its own, and why it holds, in a `// SAFETY:` comment.
 
 ### Kotlin
 
@@ -41,10 +47,10 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 
 - They are declared once in `[workspace.dependencies]` and inherited by the crates.
 - **A second version of a crate has to be chosen.** Tauri's dependency tree and cpal's Android
-  backend are exempt as a whole: one `#![allow]` in the app crate, one in `crates/dictation`, and
-  Tauri's in `deny.toml` too. Beyond them a duplicate is allowed only by name, with where it comes
-  from: in `clippy.toml`'s `allowed-duplicate-crates`, and in `deny.toml`'s `skip` where
-  `cargo deny` finds it too.
+  backend are exempt as a whole: one `#![allow]` each in the app crate, in `crates/webkit` and in
+  `crates/dictation`, and Tauri's in `deny.toml` too. Beyond them a duplicate is allowed only by
+  name, with where it comes from: in `clippy.toml`'s `allowed-duplicate-crates`, and in
+  `deny.toml`'s `skip` where `cargo deny` finds it too.
 - **`cargo deny` checks only the platforms Swarmed is built for:** macOS, Linux, and Android for the
   phone app's crate. What a dependency brings for any other is in `Cargo.lock` and never built.
 - **Some crates and calls are refused for what they do**, with the reason beside each. `deny.toml`

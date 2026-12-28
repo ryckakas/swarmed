@@ -3882,9 +3882,18 @@ fn the_ui_can_hand_over_html_for_a_frame() {
     let app = app();
     let id = app.ok("view_put", json!({ "document": "<p>hi</p>" }));
     assert_eq!(id.as_str().map(str::len), Some(16));
-    // The page asks the same in every window: here nothing that it says counts.
-    let rule = app.ok("view_rule", json!({ "found": "somewhere" }));
-    assert_eq!(rule, json!({ "rule": "held" }));
+}
+
+#[test]
+fn a_window_shows_views_by_what_its_page_finds_on_a_look_at_itself() {
+    let app = app();
+    let told = |found: Value| app.ok("view_rule", json!({ "found": found }));
+    let off = json!({ "peerConnectionsOff": true, "preconnectOff": true });
+    assert_eq!(told(off), json!({ "rule": "held" }));
+    let one = json!({ "peerConnectionsOff": true, "preconnectOff": false });
+    assert_eq!(told(one), json!({ "rule": "after_press" }));
+    // What a page elsewhere says counts for nothing here, and never has the check loaded.
+    assert_eq!(told(json!("somewhere")), json!({ "rule": "after_press" }));
 }
 
 #[test]

@@ -10,6 +10,9 @@
 //! - **The check asks in two ways only,** by a fetch and by a peer connection. That a browser which
 //!   heeds the header looks up no name and makes no connection ahead either was measured in Chrome
 //!   160, and is not asked each time.
+//! - **The page in the app's window looks at itself** for the two features that are turned off there
+//!   (`crates/webkit`). Its views are kept in only if it finds neither: a macOS that lacks a switch
+//!   for one leaves it on, and nobody but the page can tell for certain.
 //! - **The window has a function of its own** ([`Core::view_rule_in_window`]), which the server for
 //!   devices does not call. So no page elsewhere is taken for the window, whatever it says.
 
@@ -80,6 +83,16 @@ fn elsewhere(found: &PageFound) -> ViewAnswer {
     }
 }
 
+/// What a page in the app's own window is told that found `found` on a look at itself.
+fn in_window(found: &Value) -> ViewAnswer {
+    let off = json!({ "peerConnectionsOff": true, "preconnectOff": true });
+    ViewAnswer::Rule(if *found == off {
+        ViewRule::Held
+    } else {
+        ViewRule::AfterPress
+    })
+}
+
 impl Core {
     /// The rule for a page elsewhere that found `found`, or the check it has to load first.
     #[must_use]
@@ -87,10 +100,11 @@ impl Core {
         elsewhere(found)
     }
 
-    /// The rule for the app's own windows, which are never to be had from elsewhere.
+    /// The rule for a page in the app's own window, which is never to be had from elsewhere, that
+    /// found `found` on a look at itself.
     #[must_use]
-    pub const fn view_rule_in_window(&self) -> ViewAnswer {
-        ViewAnswer::Rule(ViewRule::Held)
+    pub fn view_rule_in_window(&self, found: &Value) -> ViewAnswer {
+        in_window(found)
     }
 }
 
@@ -147,8 +161,46 @@ mod tests {
     }
 
     #[test]
+    fn a_page_in_the_window_holds_a_view_only_with_both_features_off() {
+        let told = |found: Value| serde_json::to_value(in_window(&found)).expect("an answer");
+        assert_eq!(
+            told(json!({ "peerConnectionsOff": true, "preconnectOff": true })),
+            json!({ "rule": "held" })
+        );
+        for other in [
+            // One of them on, or both.
+            json!({ "peerConnectionsOff": false, "preconnectOff": true }),
+            json!({ "peerConnectionsOff": true, "preconnectOff": false }),
+            json!({ "peerConnectionsOff": false, "preconnectOff": false }),
+            // One left out, or both, or nothing said at all.
+            json!({ "peerConnectionsOff": true }),
+            json!({ "preconnectOff": true }),
+            json!({}),
+            Value::Null,
+            // More than was asked for, and what looks like it.
+            json!({ "peerConnectionsOff": true, "preconnectOff": true, "but": "not" }),
+            json!({ "peerConnectionsOff": "true", "preconnectOff": true }),
+            json!({ "peerConnectionsOff": 1, "preconnectOff": 1 }),
+            json!({ "peerConnectionsOff": null, "preconnectOff": true }),
+            json!([true, true]),
+            json!(true),
+            json!("held"),
+            // What a page elsewhere says of itself.
+            json!("somewhere"),
+            json!({ "checked": { "swarmedViewListHeld": true } }),
+        ] {
+            assert_eq!(
+                told(other.clone()),
+                json!({ "rule": "after_press" }),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn a_page_elsewhere_cannot_say_that_it_is_the_window() {
         for claimed in [
+            json!({ "peerConnectionsOff": true, "preconnectOff": true }),
             json!("window"),
             json!("held"),
             json!({ "window": true }),

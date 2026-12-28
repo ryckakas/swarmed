@@ -18,6 +18,7 @@ mod notify;
 #[cfg(target_os = "macos")]
 mod tray;
 mod update;
+mod webkit;
 mod windows;
 
 use std::borrow::Cow;
@@ -293,12 +294,13 @@ fn view_response(core: &Core, host: &str, path: &str) -> Response<Cow<'static, [
     response
 }
 
-/// Gives a Tauri app the core, the guard on where its windows may go, what the session windows
-/// hand each other, the links waiting for the window, and the scheme agents' views are served
-/// from.
+/// Gives a Tauri app the core, the guard on where its windows may go, what keeps views off the
+/// network in them, what the session windows hand each other, the links waiting for the window,
+/// and the scheme agents' views are served from.
 fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     builder
         .plugin(navigation::guard())
+        .plugin(webkit::switches())
         .manage(Arc::clone(&core))
         .manage(inbox::InboxPoke::default())
         .manage(update::Updates::default())

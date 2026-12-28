@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drawnAgain, forgotten } from "../testHooks";
 import type { AppItem } from "../transcript";
-import { learnViewRule } from "../viewRule";
 import { FullViews, type Views } from "./fullView";
 import { McpAppView } from "./McpAppView";
 import { Touch } from "./touch";
@@ -12,6 +11,10 @@ import { Touch } from "./touch";
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
     ...(await import("../testHooks")).hooks,
+}));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
 }));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
@@ -124,8 +127,7 @@ const room = (mode: string, width: number, height: number) => ({
     containerDimensions: { width, height },
 });
 
-beforeEach(async () => {
-    await learnViewRule();
+beforeEach(() => {
     forgotten();
     full = null;
     watching = new Set();

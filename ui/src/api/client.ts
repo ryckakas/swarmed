@@ -143,6 +143,7 @@ import type {
     Viewport,
     Watch,
     WindowClosed,
+    WindowFound,
 } from "./types";
 
 /** Stops a subscription. */
@@ -1333,10 +1334,10 @@ export interface Api {
     viewUrl(document: string): Promise<string>;
     /**
      * Which rule this page shows such documents by, given what it `found` out about itself
-     * (`viewRule.ts`), or the address of the check to load first. The app's own windows are told it
-     * whatever they found.
+     * (`viewRule.ts`), or the address of the check to load first. The app's own windows find out
+     * something else than a page elsewhere, and are told the rule at once.
      */
-    viewRule(found: PageFound): Promise<ViewAnswer>;
+    viewRule(found: PageFound | WindowFound): Promise<ViewAnswer>;
     /** Opens such a document in the user's browser, under the same restrictions as the frame. */
     viewOpen(document: string): Promise<void>;
     /**

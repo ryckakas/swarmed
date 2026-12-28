@@ -87,8 +87,12 @@ advisory is published with credit to you, unless you'd rather not be named.
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
   their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. A paired browser that cannot keep one off the network whole, as Firefox and Safari
-  cannot today, says so in the view's place, and loads it only after you press Show ([Remote
+  paired alike. In the window, two features of the web view macOS gives Swarmed are turned off for
+  that as well: connections from one page to another, and connections made ahead for a link. The
+  switches for them are macOS's own and undocumented, so the window looks each time whether both
+  features are off. If a version of macOS lacks a switch, it says in the view's place that this macOS
+  cannot keep one off the network, and loads it only after you press Show. So does a paired browser
+  that cannot keep one off the network whole, as Firefox and Safari cannot today ([Remote
   access](#remote-access)). A link in a view opens only when you press Open. On a phone, a view or
   an app fills the screen only when you press Full screen, and Swarmed's own line stays above it. A
   view you open in your browser stands in a sandboxed frame there too, on a page of Swarmed's own:
@@ -98,8 +102,9 @@ advisory is published with credit to you, unless you'd rather not be named.
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`
   origins only (and `wss:` for connecting), frames of other pages never. One that declares any
-  address is loaded only after you press Show, with the addresses listed; in a paired browser that
-  cannot keep an app to them, so is every app, and it says that it cannot. An app is given no
+  address is loaded only after you press Show, with the addresses listed; in a paired browser, or on
+  a version of macOS, that cannot keep an app to them, so is every app, and it says that it cannot.
+  An app is given no
   device. A link and a message to the agent each wait for you, and a message is never a
   command. Context it leaves for the agent shows above the message box and goes with your next
   message unless you take it off. A tool it calls goes through the agent, only for its own
@@ -855,8 +860,8 @@ Anything that breaks one of the promises above is in scope, for example:
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared. For a view opened in your
   browser, WebRTC and lookups of names are known, as said above, and so is that a view or an app can
-  reach the network in a paired browser that says it cannot keep it off. One that shows there
-  without your press is in scope.
+  reach the network where Swarmed says that it cannot be kept off it, in a paired browser or on a
+  version of macOS. One that shows there without your press is in scope.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude

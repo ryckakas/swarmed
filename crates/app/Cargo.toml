@@ -35,6 +35,8 @@ tokio = { workspace = true, features = ["sync", "time"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # The menu bar's icon (`tray.rs`), on a Mac alone: elsewhere the tray is never built.
 tauri = { workspace = true, features = ["tray-icon"] }
+# Turns two features of WebKit's off in every window, for the views in it (`webkit.rs`).
+swarmed-webkit = { workspace = true }
 mac-notification-sys = { workspace = true }
 mac-usernotifications = { workspace = true }
 # For asking the notification centre for the badge on the icon too, which the wrapper leaves out.

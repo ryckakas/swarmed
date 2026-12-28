@@ -174,6 +174,10 @@ notice adds its line under Unreleased.
   limits they had there did not cover every way a browser has to reach it. A view now reaches nothing
   at all, and an app only what its server declared. Swarmed checks that your Chrome keeps to this
   each time the page is loaded. See [SECURITY.md](SECURITY.md#remote-access).
+- **In Swarmed on the Mac, agents' views and MCP servers' apps are kept off the network there too.**
+  The limits they had did not cover every way either. Swarmed now also turns off two features of the
+  web view macOS gives it, and none of the ways we tried gets out any more. Should a version of macOS
+  not allow that, each view and app waits for you to press **Show**, and says why.
 - **A view you open in the browser stays in its frame.** **Open in browser** now shows an agent's view
   in a sandboxed frame on a page of Swarmed's own, so it can no longer send the page elsewhere. As in
   the window, it keeps nothing in the browser, saves no file and puts up no dialog, and when it is

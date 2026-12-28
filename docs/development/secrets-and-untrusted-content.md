@@ -122,6 +122,11 @@ untrue updates it. These are the rules that keep the promises.
   came by the same door; a new door gives out the check as it does a view. Never go by a browser's
   name, never decide it in the page, and take the check's word from its own frame alone. Where a
   press is needed, nothing of the document is loaded before it.
+- **The app's own window goes by what its page sees of itself.** Two features of WebKit's are turned
+  off in every web view the app makes (`webkit.rs`, `crates/webkit`), and the core has views show by
+  themselves only where the page says that both are off. The server never calls the window's side of
+  it (`view_rule_in_window`), so that no page elsewhere is taken for the window. Nor may the window
+  go to a document that the app does not serve (`navigation.rs`).
 - **An MCP app is a third party's HTML** (`apps.rs`, `mcpApps.ts`): every rule of a view and
   more. What it may do is decided in `mcpApps.ts`; anything else is refused.
 - **What others wrote on GitHub is anyone's.** An issue is drawn only with `UntrustedMarkdown`,

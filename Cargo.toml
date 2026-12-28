@@ -10,6 +10,7 @@ members = [
     "crates/phone-ffi",
     "crates/protocol",
     "crates/serve",
+    "crates/webkit",
 ]
 
 [workspace.package]
@@ -38,6 +39,9 @@ swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
 # crates.io must build with the one it was released with and no other. release-prep.sh moves it.
 # What must stay readable is what crosses, which its recorded examples hold.
 swarmed-protocol = { path = "crates/protocol", version = "=0.4.40" }
+# Two switches of WebKit's for the app's windows, and the one place with `unsafe` code. Never
+# published, so it is named by its path alone.
+swarmed-webkit = { path = "crates/webkit" }
 anyhow = "1.0.104"
 # For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
 # `async_trait` (`trackers/tokens.rs`).
@@ -50,6 +54,14 @@ objc2 = "0.6.5"
 objc2-foundation = "0.3.2"
 # Only to ask which keys are held as the app starts (`keys.rs`).
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSEvent"] }
+# Only for the settings of the windows' web views (`crates/webkit`). wry brings the crate anyway.
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "WKPreferences",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "objc2-app-kit",
+] }
 objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationCenter"] }
 clap = { version = "4.6.8", features = ["derive"] }
 # A phone's pairing code as text in base32 (`crates/protocol`, `code.rs`), whose capitals and digits

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { api } from "../api";
 import type { ViewRule } from "../api/types";
 import { useStore } from "../store";
 
@@ -25,9 +26,19 @@ export function useMayShow(rule: ViewRule | null, key: string) {
     };
 }
 
-/** What a browser that cannot keep `what` in says of it. */
+/**
+ * What it is that cannot keep a view in here, where one is not kept in, and until when a yes holds,
+ * be it kept in or not. Both go by where the page is: in the app's own window, or elsewhere.
+ */
+export function here(): { cannot: string; until: string } {
+    return api.remote === undefined
+        ? { cannot: "This version of macOS cannot", until: "until Swarmed quits" }
+        : { cannot: "This browser cannot", until: "until this page is loaded again" };
+}
+
+/** What is said of `what` where it cannot be kept in. */
 export function notKeptIn(what: string): string {
-    return `This browser cannot keep ${what} off the network: one that wants to can send out what is in it.`;
+    return `${here().cannot} keep ${what} off the network: one that wants to can send out what is in it.`;
 }
 
 /**

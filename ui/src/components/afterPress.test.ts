@@ -12,7 +12,7 @@ import { Touch } from "./touch";
 // How a view and an app show by the rule their page goes by (`viewRule.ts`), and what a press does.
 
 const { now, parts, asked } = vi.hoisted(() => ({
-    now: { rule: null as ViewRule | null, reaches: [] as string[] },
+    now: { rule: null as ViewRule | null, reaches: [] as string[], elsewhere: false },
     parts: [] as Record<string, unknown>[],
     asked: { views: [] as string[], apps: 0 },
 }));
@@ -31,7 +31,10 @@ vi.mock("../api", async () => {
         asked.apps += 1;
         return { id: "a", policy: "", reaches: now.reaches, refused: [], address: "app:1" };
     };
-    return { api: { ...createMockApi(""), viewUrl, appUrl } };
+    const { remote } = createMockApi("?remote");
+    const api = { ...createMockApi(""), viewUrl, appUrl };
+    Object.defineProperty(api, "remote", { get: () => (now.elsewhere ? remote : undefined) });
+    return { api };
 });
 vi.mock("react/jsx-dev-runtime", async (original) => {
     const runtime = await original<{ jsxDEV: (...given: unknown[]) => unknown }>();
@@ -104,13 +107,14 @@ const onPhone = (node: ReactNode) => {
     return createElement(Touch, { value: true }, createElement(FullViews, { value: views }, node));
 };
 
-const CANNOT = "This browser cannot keep a view off the network";
-const NO_APP = "This browser cannot keep an app off the network";
+const CANNOT = "This version of macOS cannot keep a view off the network";
+const NO_APP = "This version of macOS cannot keep an app off the network";
 
 beforeEach(() => {
     forgotten();
     now.rule = "after_press";
     now.reaches = [];
+    now.elsewhere = false;
     asked.views = [];
     asked.apps = 0;
     useStore.setState({ appsAllowed: [] });
@@ -175,7 +179,9 @@ describe("a view on a page that cannot keep it off the network", () => {
 
     it("is called a page where one is previewed", async () => {
         const page = createElement(HtmlView, { html: "<p>Hi</p>", label: "Page", preview: true });
-        expect(await drawn(page)).toContain("This browser cannot keep a page off the network");
+        expect(await drawn(page)).toContain(
+            "This version of macOS cannot keep a page off the network",
+        );
     });
 
     it("stands as high as the stylesheet says on the phone screens", async () => {
@@ -231,7 +237,10 @@ describe("an app on a page that cannot keep it off the network", () => {
         for (const address of now.reaches) {
             expect(html).toContain(`<code>${address}</code>`);
         }
-        expect(html).toContain("cannot keep an app to the addresses it names");
+        expect(html).toContain(
+            "This version of macOS cannot keep an app to the addresses it names",
+        );
+        expect(html).toContain("that name the same addresses, until Swarmed quits.");
         expect(html).not.toContain("and nothing else");
         show();
         const shown = await drawn(app());
@@ -258,6 +267,41 @@ describe("an app on a page that cannot keep it off the network", () => {
     });
 });
 
+describe("what cannot keep them in, in a paired browser", () => {
+    beforeEach(() => {
+        now.elsewhere = true;
+    });
+
+    it("is the browser, for a view and for an app", async () => {
+        expect(await drawn(view("<p>Hi</p>"))).toContain("This browser cannot keep a view off");
+        forgotten();
+        const html = await drawn(app());
+        expect(html).toContain("This browser cannot keep an app off the network");
+        expect(html).toContain("load from or connect to, until this page is loaded again.");
+        expect(html).not.toContain("macOS");
+    });
+
+    it("is the browser for an app that names addresses too", async () => {
+        now.reaches = ["https://a.example.com"];
+        const html = await drawn(app());
+        expect(html).toContain("This browser cannot keep an app to the addresses it names");
+        expect(html).toContain("that name the same addresses, until this page is loaded again.");
+        expect(html).not.toContain("macOS");
+    });
+});
+
+describe("how long a yes holds", () => {
+    it("goes by where the page is, also where an app is kept to its addresses", async () => {
+        now.rule = "held";
+        now.elsewhere = true;
+        now.reaches = ["https://a.example.com"];
+        const html = await drawn(app());
+        expect(html).toContain("lets it reach these addresses, and nothing else");
+        expect(html).toContain("that reach the same addresses, until this page is loaded again.");
+        expect(html).not.toContain("Swarmed quits");
+    });
+});
+
 describe("an app on any other page", () => {
     it("shows by itself where it is kept in, and names its addresses first if it has any", async () => {
         now.rule = "held";
@@ -266,6 +310,7 @@ describe("an app on any other page", () => {
         now.reaches = ["https://a.example.com"];
         const html = await drawn(app());
         expect(html).toContain("lets it reach these addresses, and nothing else");
+        expect(html).toContain("that reach the same addresses, until Swarmed quits.");
         expect(html).not.toContain("<iframe");
     });
 

@@ -32,7 +32,7 @@ import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
 import { useViewRule } from "../viewRule";
-import { AfterPress } from "./AfterPress";
+import { AfterPress, here } from "./AfterPress";
 import { useFullView } from "./fullView";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
@@ -475,16 +475,20 @@ function AppNotes({ item, shown }: { item: AppItem; shown: AppShown | null }) {
 }
 
 /** What Consent says of an app that this page keeps to the addresses it names. */
-const KEPT_TO_THEM =
-    "Showing it lets it reach these addresses, and nothing else. Your yes holds for this server's apps that reach the same addresses until Swarmed quits.";
+function keptToThem(): string {
+    return `Showing it lets it reach these addresses, and nothing else. Your yes holds for this server's apps that reach the same addresses, ${here().until}.`;
+}
 
 /** What it says where this page cannot. */
-const NOT_KEPT_TO_THEM =
-    "This browser cannot keep an app to the addresses it names: one that wants to can send out what is in it to others too. Your yes holds for this server's apps that name the same addresses, until this page is loaded again.";
+function notKeptToThem(): string {
+    const { cannot, until } = here();
+    return `${cannot} keep an app to the addresses it names: one that wants to can send out what is in it to others too. Your yes holds for this server's apps that name the same addresses, ${until}.`;
+}
 
 /** How far a yes to an app that names no address goes. */
-const HOLDS_FOR =
-    "Your yes holds for this server's apps that name no address they load from or connect to, until this page is loaded again.";
+function holdsFor(): string {
+    return `Your yes holds for this server's apps that name no address they load from or connect to, ${here().until}.`;
+}
 
 /**
  * Asks before an app is loaded that reaches the network, and names where it reaches; and before any
@@ -503,7 +507,7 @@ function Consent(props: {
     if (reaches.length === 0) {
         return (
             <AfterPress what="an app" height={height} onShow={show}>
-                <p className="mcp-app-consent-note">{HOLDS_FOR}</p>
+                <p className="mcp-app-consent-note">{holdsFor()}</p>
             </AfterPress>
         );
     }
@@ -523,7 +527,7 @@ function Consent(props: {
                     </li>
                 ))}
             </ul>
-            <p className="mcp-app-consent-note">{held ? KEPT_TO_THEM : NOT_KEPT_TO_THEM}</p>
+            <p className="mcp-app-consent-note">{held ? keptToThem() : notKeptToThem()}</p>
             <button type="button" className="changes-refresh" onClick={show}>
                 Show
             </button>

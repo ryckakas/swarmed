@@ -2421,10 +2421,11 @@ pub(crate) fn view_put(core: CoreState<'_>, document: String) -> String {
     core.view_put(document)
 }
 
-/// Which rule the app's own windows show agents' views and MCP apps by.
+/// Which rule the page in this window shows agents' views and MCP apps by, given what it `found`
+/// on a look at itself.
 #[tauri::command]
-pub(crate) fn view_rule(core: CoreState<'_>) -> ViewAnswer {
-    core.view_rule_in_window()
+pub(crate) fn view_rule(core: CoreState<'_>, found: Value) -> ViewAnswer {
+    core.view_rule_in_window(&found)
 }
 
 /// Opens an HTML document an agent wrote in the user's browser.

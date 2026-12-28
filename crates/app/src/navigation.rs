@@ -14,13 +14,17 @@ use tauri::{Manager, Runtime, Url};
 
 use crate::VIEW_SCHEME;
 
-/// Schemes the window's own pages and frames use.
-const OWN_SCHEMES: &[&str] = &["tauri", "about", "blob", "data", VIEW_SCHEME];
+/// Schemes the window's own pages and frames use. What they show is what the app serves, with the
+/// headers it serves it with; `about` is a frame with nothing in it yet, or with a document that
+/// the page around it wrote.
+const OWN_SCHEMES: &[&str] = &["tauri", "about", VIEW_SCHEME];
 
 /// Whether `url` is one of Swarmed's own pages: the bundled app, a view an agent wrote, or,
 /// while developing, the dev server at `dev`.
 fn is_own(url: &Url, dev: Option<&Url>) -> bool {
-    OWN_SCHEMES.contains(&url.scheme()) || dev.is_some_and(|dev| dev.origin() == url.origin())
+    // The scheme too: an address within another has the origin of the one inside.
+    let same = |dev: &Url| dev.scheme() == url.scheme() && dev.origin() == url.origin();
+    OWN_SCHEMES.contains(&url.scheme()) || dev.is_some_and(same)
 }
 
 /// Refuses to leave Swarmed's pages, and opens nothing in their place.
@@ -46,6 +50,18 @@ mod tests {
         assert!(is_own(&url("tauri://localhost/index.html"), None));
         assert!(is_own(&url("swarmed-view://localhost/3"), None));
         assert!(is_own(&url("about:blank"), None));
+        assert!(is_own(&url("about:srcdoc"), None));
+    }
+
+    #[test]
+    fn a_document_that_no_one_served_is_never_shown_in_the_window() {
+        assert!(!is_own(&url("data:text/html,<p>hi</p>"), None));
+        assert!(!is_own(&url("blob:tauri://localhost/1f0e"), None));
+        assert!(!is_own(&url("blob:null/1f0e"), None));
+        // Nor while developing, whoever's page put it together.
+        let dev = url("http://localhost:5173/");
+        assert!(!is_own(&url("data:text/html,<p>hi</p>"), Some(&dev)));
+        assert!(!is_own(&url("blob:http://localhost:5173/1f0e"), Some(&dev)));
     }
 
     #[test]

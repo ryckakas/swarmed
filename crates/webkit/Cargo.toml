@@ -1,0 +1,90 @@
+[package]
+name = "swarmed-webkit"
+description = "Turns two features of WebKit's off in the Swarmed app's windows, to keep agents' views off the network"
+# Part of the app alone, which is not published either.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri = { workspace = true }
+objc2 = { workspace = true, features = ["exception"] }
+objc2-foundation = { workspace = true }
+objc2-web-kit = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
+
+# What it reads belongs to the main thread, which Rust's own harness gives to no test.
+[[test]]
+name = "switches"
+harness = false
+
+# The workspace's list, written out: whoever takes that whole can make no exception to it.
+# `tests/lints.rs` holds the two together.
+[lints.rust]
+# The one line that differs: each place says why it is one, and `forbid` would take no exception.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+let_underscore_drop = "warn"
+meta_variable_misuse = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# Complexity is denied, not warned: restructure instead of loosening. Thresholds: clippy.toml.
+excessive_nesting = "deny"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+# From `restriction`, which is a menu rather than a group to enable. `print_stdout` is there
+# because `println!` panics on a closed pipe; `exit` would skip destructors.
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+dbg_macro = "warn"
+exit = "warn"
+format_push_string = "warn"
+get_unwrap = "warn"
+infinite_loop = "warn"
+let_underscore_must_use = "warn"
+let_underscore_untyped = "warn"
+mem_forget = "warn"
+mixed_read_write_in_expression = "warn"
+panic_in_result_fn = "warn"
+print_stdout = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+todo = "warn"
+try_err = "warn"
+unimplemented = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+verbose_file_reads = "warn"
+# From `nursery`, whose lints are too unsettled to take as a group.
+needless_collect = "warn"
+or_fun_call = "warn"
+too_long_first_doc_paragraph = "warn"

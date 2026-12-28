@@ -48,8 +48,8 @@ const INJECTED: &[&str] = &["CoreState", "State", "AppHandle", "WebviewWindow", 
 
 /// The commands that the app answers otherwise than the server, each with the one method of the core
 /// that the app calls and the one that the server does. The window's answer must not be had from
-/// elsewhere, so neither side may call the other's; and a page elsewhere says what it found, which
-/// the window is not asked for.
+/// elsewhere, so neither side may call the other's. The UI calls both by the same arguments, and
+/// what they are is each side's own: a page finds out something else in the window than elsewhere.
 const APART: &[(&str, &str, &str)] = &[("view_rule", "view_rule_in_window", "view_rule_elsewhere")];
 
 /// The attribute every argument struct of the server's has, as Tauri takes arguments in
@@ -623,18 +623,25 @@ fn apart(app: &BTreeSet<String>, served: &BTreeSet<String>) -> String {
     )
 }
 
+/// How the names of the `served` arguments differ from the `app`'s, in words.
+fn other_names(
+    app: &BTreeMap<String, String>,
+    served: &BTreeMap<String, String>,
+) -> Option<String> {
+    let names = |arguments: &BTreeMap<String, String>| arguments.keys().cloned().collect();
+    (!app.keys().eq(served.keys())).then(|| {
+        let said = apart(&names(app), &names(served));
+        format!("takes other arguments: {said}")
+    })
+}
+
 /// How the `served` arguments differ from the `app`'s, each in words: by name, then by the type
 /// of each argument both have.
 fn argument_differences(
     app: &BTreeMap<String, String>,
     served: &BTreeMap<String, String>,
 ) -> Vec<String> {
-    let mut found = Vec::new();
-    if !app.keys().eq(served.keys()) {
-        let names = |arguments: &BTreeMap<String, String>| arguments.keys().cloned().collect();
-        let said = apart(&names(app), &names(served));
-        found.push(format!("takes other arguments: {said}"));
-    }
+    let mut found = Vec::from_iter(other_names(app, served));
     for (name, typed) in app {
         if let Some(other) = served.get(name).filter(|other| *other != typed) {
             found.push(format!(
@@ -664,9 +671,7 @@ fn not_apart(app: &Shape, served: &Shape, in_app: &str, on_server: &str) -> Vec<
             found.push(format!("the {side} calls {calls:?}, not `{method}` alone"));
         }
     }
-    if !app.arguments.is_empty() {
-        found.push("the window is asked for something".to_owned());
-    }
+    found.extend(other_names(&app.arguments, &served.arguments));
     found
 }
 
@@ -1015,8 +1020,8 @@ fn every_disagreement_is_said_with_the_commands_name() {
 /// The app's side of a command of [`APART`].
 const APP_APART: &str = r"
 #[tauri::command]
-pub(crate) fn view_rule(core: CoreState<'_>) -> ViewAnswer {
-    core.view_rule_in_window()
+pub(crate) fn view_rule(core: CoreState<'_>, found: Value) -> ViewAnswer {
+    core.view_rule_in_window(&found)
 }
 ";
 
@@ -1043,17 +1048,18 @@ fn what_the_window_alone_is_told_is_called_by_neither_side_for_the_other() {
             r#"`view_rule`: the server calls {"view_rule_in_window"}, not `view_rule_elsewhere` alone"#
         ]
     );
-    let asks = APP_APART
-        .replace(
-            "core: CoreState<'_>",
-            "core: CoreState<'_>, found: PageFound",
-        )
-        .replace("in_window()", "elsewhere(&found)");
+    let elsewhere = APP_APART
+        .replace("found: Value", "found: PageFound")
+        .replace("in_window", "elsewhere");
     assert_eq!(
-        found(&asks, TABLE_APART),
+        found(&elsewhere, TABLE_APART),
+        [r#"`view_rule`: the app calls {"view_rule_elsewhere"}, not `view_rule_in_window` alone"#,]
+    );
+    let named = APP_APART.replace("found", "look");
+    assert_eq!(
+        found(&named, TABLE_APART),
         [
-            r#"`view_rule`: the app calls {"view_rule_elsewhere"}, not `view_rule_in_window` alone"#,
-            "`view_rule`: the window is asked for something",
+            r#"`view_rule`: takes other arguments: the app's alone ["look"], the server's alone ["found"]"#,
         ]
     );
 }
