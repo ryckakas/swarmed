@@ -2,8 +2,9 @@ import { type Look, lookText } from "../look";
 import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
-// one that brings nothing beyond the link to its host, which it calls "Studio": no photos, no views.
-// It does show its own screen where the page asks for that, which only `pressBack()` tells here.
+// one that brings photos, which this browser's own window for files gives, and no views. It calls its
+// host "Studio". It shows its own screen where the page asks for that, which only `pressBack()` tells
+// here.
 //
 // - `?remote&app`: the listing is there at once.
 // - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
@@ -27,6 +28,9 @@ const KEPT: Look = {
     custom_layout: null,
     stylesheet: ".phone { letter-spacing: 0.02em; }",
 };
+
+/** What the app brings whatever the address asks for. */
+const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos"]);
 
 /** How long after the page was opened a slow app says its first word, and its host lists anything. */
 const FIRST_WORD = 1000;
@@ -53,8 +57,8 @@ export class MockApp implements PhoneApp {
     }
 
     offers = (offer: AppOffer) => {
-        const keepsLooks = this.kept !== undefined;
-        return this.greeted && (offer === "own-screen" || (offer === "look" && keepsLooks));
+        const brings = offer === "look" ? this.kept !== undefined : BRINGS.has(offer);
+        return this.greeted && brings;
     };
 
     said = () => this.greeted;
