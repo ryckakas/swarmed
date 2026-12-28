@@ -749,7 +749,8 @@ picture
 - when you go back from the camera app without it;
 - when the page closes or loads itself again;
 - at the latest ten minutes after the page got it, which leaves the page the time to read it;
-- where Android holds the app still by then, or the phone sleeps: as the app comes back to the front;
+- as the app comes back to the front, where Android held the app still by then or the phone slept, or
+  where the camera app wrote the picture only after that time;
 - where Android has ended the app by then: at its next start. What the camera app writes only after
   that start goes once the page is open again.
 

@@ -102,11 +102,7 @@ class PhotoChooserTest {
         for (wanted in PhotosWanted.entries) {
             val page = asks(wanted)
             // Some camera apps write first and ask then.
-            screens.opened.last().takeIf { wanted == PhotosWanted.Taken }?.let {
-                writes(
-                    it.output(),
-                )
-            }
+            if (wanted == PhotosWanted.Taken) writes(screens.opened.last().output())
             screens.ends(Activity.RESULT_CANCELED)
             assertNull("$wanted", page.got)
             assertNothingLeft()
@@ -221,11 +217,7 @@ class PhotoChooserTest {
             val page = asks(wanted)
             chooser.pageGoes()
             assertNull(page.got)
-            screens.opened.last().takeIf { wanted == PhotosWanted.Taken }?.let {
-                writes(
-                    it.output(),
-                )
-            }
+            if (wanted == PhotosWanted.Taken) writes(screens.opened.last().output())
             screens.ends(with = Intent().setData(photo(1)))
             assertSaid(LOST)
             assertNothingLeft()

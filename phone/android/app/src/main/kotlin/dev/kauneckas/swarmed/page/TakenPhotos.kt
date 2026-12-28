@@ -51,16 +51,10 @@ internal class TakenPhotos(
 
     fun goesLater(photo: TakenPhoto) {
         ends[photo.file] = SystemClock.elapsedRealtime() + LONGEST.inWholeMilliseconds
-        later.postDelayed(
-            {
-                ends -= photo.file
-                goes(photo)
-            },
-            LONGEST.inWholeMilliseconds,
-        )
+        later.postDelayed({ goes(photo) }, LONGEST.inWholeMilliseconds)
     }
 
-    /** Deletes each whose time is over, though no message came yet. */
+    /** Deletes each whose time is over, though no message came yet or it was written after that. */
     fun overGo() {
         val now = SystemClock.elapsedRealtime()
         ends.filterValues { it <= now }.keys.forEach(File::delete)
@@ -77,6 +71,10 @@ internal class TakenPhotos(
         /**
          * When each goes, by the clock that runs on in a sleep. There is one for the whole app, as
          * there is one folder: what a page has left there outlives its chooser.
+         *
+         * None is ever taken out. A camera can be open for longer than [LONGEST] after its page has
+         * gone, and what it writes then is still to be found by [overGo]. No name comes twice, so
+         * one that stays here does no harm.
          */
         private val ends = mutableMapOf<File, Long>()
 

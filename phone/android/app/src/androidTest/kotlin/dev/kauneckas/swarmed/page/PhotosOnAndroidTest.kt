@@ -95,7 +95,13 @@ class PhotosOnAndroidTest : ShowsThePage() {
 
     @Test
     fun whoever_goes_back_can_choose_again() {
-        for (kind in KINDS + KINDS) assertEquals(listOf("no photo"), seenAfter(kind, 1))
+        val goesBack = user
+        for (kind in KINDS + KINDS) {
+            // Some camera apps write first and ask then.
+            user = if (kind == "camera") writes(drawn(), Activity.RESULT_CANCELED) else goesBack
+            assertEquals(listOf("no photo"), seenAfter(kind, 1))
+            assertEquals("nothing is left of $kind", emptyList<File>(), left())
+        }
         assertEquals(2 * KINDS.size, opened.size)
         val picture = drawn()
         assertEquals(listOf(measure(picture)), takes(picture))
@@ -121,14 +127,21 @@ class PhotosOnAndroidTest : ShowsThePage() {
 
     /** Has the camera write [picture], and gives what the page then has. */
     private fun takes(picture: ByteArray): List<String> {
-        user = { asked ->
+        user = writes(picture, Activity.RESULT_OK)
+        return seenAfter("camera", 1)
+    }
+
+    /** What a camera app does that writes [picture] and then ends with this [code]. */
+    private fun writes(
+        picture: ByteArray,
+        code: Int,
+    ): (Intent) -> ActivityResult =
+        { asked ->
             val extra = MediaStore.EXTRA_OUTPUT
             val to = checkNotNull(IntentCompat.getParcelableExtra(asked, extra, Uri::class.java))
             write(picture, to)
-            ActivityResult(Activity.RESULT_OK, null)
+            ActivityResult(code, null)
         }
-        return seenAfter("camera", 1)
-    }
 
     private fun offers(kind: String) {
         web.says("offer('photo', '$kind')")

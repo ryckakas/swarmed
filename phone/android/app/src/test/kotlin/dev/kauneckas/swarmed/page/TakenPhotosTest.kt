@@ -12,6 +12,7 @@ import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 /** How long a picture of the camera's stays, whatever Android does with the app meanwhile. */
 @RunWith(RobolectricTestRunner::class)
@@ -44,6 +45,19 @@ class TakenPhotosTest {
         sleeps(minutes = 5)
         app.screensInFront(-1)
         assertEquals("nothing is looked at as it goes", setOf("second.jpg"), left())
+        app.screensInFront(1)
+        assertEquals(emptySet<String>(), left())
+    }
+
+    /** The camera can be open for longer than that, and its page is gone by then. */
+    @Test
+    fun `one that is written after its time is over goes as the app comes back`() {
+        app.screensInFront(1)
+        val photo = TakenPhoto(File(folder, "late.jpg"), Uri.EMPTY)
+        TakenPhotos(app).goesLater(photo)
+        app.screensInFront(-1)
+        ShadowLooper.idleMainLooper(TakenPhotos.LONGEST.inWholeMinutes + 1, TimeUnit.MINUTES)
+        photo.file.writeText("a picture")
         app.screensInFront(1)
         assertEquals(emptySet<String>(), left())
     }
