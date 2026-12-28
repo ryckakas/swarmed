@@ -84,7 +84,16 @@ How the crates fit together with the core and the server is in
   the try sets that aside and puts it back (`HostFile.kt`). So a yes the app never heard of is
   found out by the next code of that host, and nobody loses a pairing by trying for another.
 - **What the app keeps of a host only gets more fields.** The app writes back those it does not know
-  (`Entry.kt`). A new format number is for a change that an older app would misread.
+  (`Entry.kt`), until it forgets the host. A new format number is for a change that an older app
+  would misread.
+- **"Not paired" has the app forget a host, and nothing else does:** no other failure, no word that
+  this app does not know, and only over the link that is kept, never as it pairs. `ForgettingTest`
+  goes through every failure there is. A new one keeps everything too.
+- **Forgetting is one write** of the host's file, which leaves what the user knows the host by and
+  what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
+  once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
+  `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
+  anywhere else has to be deleted by one of these two.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
   that starts it, and the provider that would do it with the app is out of the manifest. Its
   uploader stays, [since Google's terms ask for that](../../phone/README.md#googles-scanner). What
@@ -136,9 +145,14 @@ rules:
 - **Each load is a page of its own,** also one that the page began itself, with an `OpenPage` and a
   `PageCalls` that no other load has. A message belongs to the load whose way back it came with
   (`PageLoads.kt`).
-- **What WebView keeps, it keeps for a profile,** and each host has one of its own. `movesTo` in
-  `PageView.kt` is the one place that chooses it, before anything else is done with the WebView. What
-  the app refuses there counts in that profile alone, and WebView says nothing where it was left out.
+- **What WebView keeps, it keeps for a profile,** and each host has one of its own. One that was
+  forgotten and is paired anew has a new one, and finds nothing of before (`Entry.paired`).
+  `movesTo` in `PageView.kt` is the one place that puts a WebView into it, before anything else is
+  done with that. What the app refuses there counts in that profile alone, and WebView says nothing
+  where it was left out.
+- **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
+  emptied once its page is closed, and deleted at the next start, before any page is shown. Until
+  WebView has it no more, its name stays in the host's file (`Web.kt`).
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
 - **What was typed is lost with its WebView.** So there is a new one only when the last can show
@@ -148,8 +162,8 @@ rules:
   a version never passes for a whole one: what says that it is whole is written last and deleted
   first (`HostUi.kt`, `VersionFolder.kt`).
 - **No name of a file that a host gives becomes a path on the phone** (`VersionFolder.kt`), and no
-  path says which host it is for (`PageFiles.nameOf`), since paths stand in the texts of exceptions
-  and in Android's own logs.
+  path says which host it is for (`HostId.hashed`), since paths stand in the texts of exceptions and
+  in Android's own logs.
 - **A press that is told wrongly is done twice.** So the page hears "not done" only where that is
   certain, and no answer where nobody knows (`Answers.kt`).
 - **The oldest WebView is one number,** in `res/values/webview.xml`, and `phone/check-apk.sh` holds
@@ -172,9 +186,9 @@ in the comments there. The rules:
   yes), or by the call for a bug at the border. It never says what the panic said, which could hold
   an address. After it the app may keep or pair again. `Stopped` means only that the app itself
   ended it.
-  - **Four calls give nothing back,** and go on as if they had been done: `Phone.close`,
-    `Kept.tryNow`, `Kept.end` and `Pairing.end`. One that broke leaves one line in the app's log,
-    with the place and nothing else.
+  - **Six calls give nothing back,** and go on as if they had been done: `Phone.close`,
+    `Kept.tryNow`, `Kept.rest`, `Kept.end`, `Pairing.tryNow` and `Pairing.end`. One that broke
+    leaves one line in the app's log, with the place and nothing else.
   - **Three calls have no case for it,** since nothing in them is known to panic: `Rust.phone`,
     `Phone.keep` and `PhoneKey.bytes`. Should one break all the same, it throws, and names the call
     and never what Rust said.
@@ -238,8 +252,8 @@ Use these in code, pages and messages, and no others for the same thing.
   nothing of a Swarmed. It can hand out a build of the UI with made-up answers.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
-- **Not paired**: what a phone that the user revoked hears, and no other. The app is to delete then
-  what it holds of that host, which it does not do yet, so a host says it only when it is sure.
+- **Not paired**: what a phone that the user revoked hears, and no other. The app then deletes what
+  it holds of that host, but for what the user knows it by, so a host says it only when it is sure.
   Otherwise it says "try again", and the phone keeps everything.
 - **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
   pair by. A browser's is another: eight letters, or an address with them in it.

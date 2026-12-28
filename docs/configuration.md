@@ -2223,9 +2223,13 @@ other end pairs nobody and says why, with exit code 1:
 and the code goes on waiting: close the dialog, or press Ctrl-C.
 
 **A phone you lost,** or one you no longer use: **Revoke** in Settings → Remote access, or
-`swarmed device revoke ID`. Once a phone app is paired, Settings and `swarmed device list` say of
-each device whether it is a browser or a phone app. For a phone app that is connected they say how,
-"Connected directly" or "Connected through a relay", in place of when it was last seen.
+`swarmed device revoke ID`. It gets into nothing here from then on. The app deletes what it holds of
+this Mac as it hears of that: at once if it is connected, otherwise when it next gets through to
+this Mac, which it may never do.
+
+**In the list,** once a phone app is paired, Settings and `swarmed device list` say of each device
+whether it is a browser or a phone app. For a phone app that is connected they say how, "Connected
+directly" or "Connected through a relay", in place of when it was last seen.
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
@@ -2294,7 +2298,7 @@ more.
 | The host's screens do not open | they are on the phone and show nothing: press **Try again**. If it stays like this, update the app and the Swarmed on the Mac |
 | The host's screens stay closed | the app could not set what keeps them apart from the internet, and does not show them without it: press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
 | Connecting to the host | the app tries again by itself, and says why it is not there yet. Check that the phone and the Mac are online and that Swarmed is open on the Mac. If it says that the host does not take this phone, and it stays like this, pair again |
-| This phone is not paired any more | somebody revoked it on the Mac. If that was a mistake, press **Pair again** and use a new code |
+| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) what it kept of that Mac, all but its name and colour. If that was a mistake, press **Pair again** and use a new code |
 | The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
 | This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
 | Something in the app broke | press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |

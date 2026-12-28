@@ -552,14 +552,13 @@ though its IP address may. Swarmed keeps the public half in `swarmed.db`, which 
 reads it. The key is looked up at every connection, and again for every request: once all of the
 request is there, and right before anything is done or given.
 
-At the words "not paired" the app is to delete what it holds of this Mac, so Swarmed says them only
-to a phone that you revoked, and only when it is sure. So far the app deletes nothing then: it says
-that it is not paired any more, and offers to pair again. While it cannot read its list of phones,
-or the host key they were paired under is not in its file, it tells paired phones "try again", lets
-nobody in, does nothing they ask for and ends the connections there are. The phones keep their
-pairing. One that is neither paired nor revoked here, as after an older copy of the data directory
-was put back, hears "try again" if it is connected, and is refused like a stranger after that.
-Nothing tells it to delete anything.
+At the words "not paired" the app deletes what it holds of this Mac, as told further below, so
+Swarmed says them only to a phone that you revoked, and only when it is sure. While it cannot read
+its list of phones, or the host key they were paired under is not in its file, it tells paired
+phones "try again", lets nobody in, does nothing they ask for and ends the connections there are.
+The phones keep their pairing. One that is neither paired nor revoked here, as after an older copy
+of the data directory was put back, hears "try again" if it is connected, and is refused like a
+stranger after that. Nothing tells it to delete anything.
 
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
@@ -710,8 +709,7 @@ addresses it opens (Safe Browsing), and figures about its use.
 **The page's files stay on the phone,** so that they need not come each time. Nothing of yours is in
 them: they are the same for everybody who has that version of Swarmed. They are in the app's own
 folder, where no other app can read them, and backups leave them out. An older version goes once a
-newer one has taken its place, and the files of a host that the app does not know any more go when
-it next starts.
+newer one has taken its place, and all of them go once the app hears that it is not paired any more.
 
 **Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
 WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
@@ -730,6 +728,24 @@ A new key is kept from right before the app calls with a code, since a yes could
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
 it ended, the app deletes the key when it next starts after a week. Removing the app deletes
 everything it holds, and tells this Mac nothing: revoke the phone here.
+
+**What the app deletes when you revoke it.** It does so once it hears "not paired" from this Mac,
+and at nothing else: not when this Mac does not answer, refuses the call or says "try again", nor
+when the versions do not fit.
+
+- **At once:** the phone's key for this Mac, the relays, and the files of the page. What the page
+  itself kept goes with them, once the page is closed: if the app was not in front of you then, that
+  is when you next open it.
+- **When the app next starts:** the emptied place in WebView that the page kept that in. Android
+  does not let an app delete it before.
+- **What stays** is the host ID, the name and the colour you gave this Mac, and that it is not
+  paired any more, so that the app can say which Mac it was and knows it again if you pair anew.
+  Beside these it notes what is still to be deleted. If the phone is asking this Mac to pair just
+  then, the new key for that stays too, since you may be saying yes to it. Removing the app deletes
+  the rest.
+
+If the app is ended in the middle of this, it does what is left when it next starts. If the phone's
+storage takes nothing just then, the app tries again until it does.
 
 **Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
 a code**, Google Play services, which most Android phones have, shows a camera of its own and gives
