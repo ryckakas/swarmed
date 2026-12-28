@@ -374,6 +374,13 @@ pub enum Error {
         /// The supervision chosen, as the settings name it.
         supervision: String,
     },
+    /// A supervision in which the agent asks nothing, chosen from a paired device for a session or
+    /// for those a schedule or a watch starts: only the Mac itself may (`from_device.rs`).
+    #[error(
+        "\"Never ask\" (`bypass`), in which an agent asks nothing, can be chosen only on the Mac \
+         itself: nothing was changed"
+    )]
+    AsksNothingFromDevice,
     /// A note longer than notes may be.
     #[error("a note can hold at most {0} bytes")]
     NoteTooLong(usize),

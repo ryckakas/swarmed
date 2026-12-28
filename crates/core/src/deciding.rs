@@ -90,6 +90,27 @@ impl Holder {
     }
 }
 
+/// Who decides a request (`Core::decide`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum DecidedBy<'a> {
+    /// The user, on the Mac itself.
+    User,
+    /// The user, on a paired device, which has no agent go on without asking (`from_device.rs`).
+    Device,
+    /// The architect the session works for, in the user's place.
+    Architect(&'a InPlace<'a>),
+}
+
+impl<'a> DecidedBy<'a> {
+    /// The architect who decides in the user's place, if one does.
+    pub(crate) const fn in_place(self) -> Option<&'a InPlace<'a>> {
+        match self {
+            Self::Architect(by) => Some(by),
+            Self::User | Self::Device => None,
+        }
+    }
+}
+
 /// Who decides in the user's place, and what they say along with it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InPlace<'a> {
@@ -670,7 +691,7 @@ impl Core {
         // What is said along with an approval reaches a role that hands its plan on in the same
         // answer; with anything else that is allowed there is no such place for it.
         let plan = asked.tool == PLAN_TOOL && self.approved_kept(to, None)?.is_some();
-        if !self.decide(to, command, Some(&by))? {
+        if !self.decide(to, command, DecidedBy::Architect(&by))? {
             return Err(refused(format!(
                 "request `{}` no longer waits: the user answered it first, or session {to} went \
                  on without it",

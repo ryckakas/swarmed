@@ -15,6 +15,10 @@
 //! only the first method is read. A `core` handed on rather than called fails, as what it is
 //! handed to is not followed, but for the table's closures and its functions named after their
 //! commands. What cannot be read fails the test with the command's name: nothing is passed by.
+//!
+//! A call by way of `core.from_device()` is one of the method after it: what a paired device may
+//! ask less of is still the app's command. Which commands have to go that way, `bypass.rs` holds,
+//! with the reading here.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
@@ -30,7 +34,7 @@ const COMMANDS_RS: &str = include_str!("../../../app/src/commands.rs");
 const MAIN_RS: &str = include_str!("../../../app/src/main.rs");
 
 /// The server's commands.
-const TABLE_RS: &str = include_str!("../table.rs");
+pub(super) const TABLE_RS: &str = include_str!("../table.rs");
 
 /// The types of the parameters Tauri hands a command itself, by name: the window sends none of
 /// them. A parameter of any other type is an argument, so a new kind Tauri hands over shows up
@@ -45,7 +49,7 @@ const CAMEL_CASE: &str = "#[serde(rename_all = \"camelCase\")]";
 
 /// How a command runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Way {
+pub(super) enum Way {
     /// A plain `#[tauri::command]`: in order, on the thread with no runtime.
     Ordered,
     /// A `#[tauri::command(async)]`: on a blocking thread.
@@ -74,14 +78,29 @@ fn served_way(command: &Command) -> Way {
     }
 }
 
+/// A method of the core that is called.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Call {
+    pub(super) method: String,
+    /// Whether it is called by way of `core.from_device()`.
+    pub(super) from_device: bool,
+}
+
 /// A command as one side writes it.
 #[derive(Debug, PartialEq, Eq)]
-struct Shape {
+pub(super) struct Shape {
     way: Way,
     /// Its arguments: each one's name, in `snake_case`, and its type, without whitespace.
-    arguments: BTreeMap<String, String>,
+    pub(super) arguments: BTreeMap<String, String>,
     /// The methods of the core it calls.
-    calls: BTreeSet<String>,
+    pub(super) calls: BTreeSet<Call>,
+}
+
+impl Shape {
+    /// The names of the methods it calls, whichever way.
+    fn methods(&self) -> BTreeSet<String> {
+        self.calls.iter().map(|call| call.method.clone()).collect()
+    }
 }
 
 /// A function at the top of a file, from its `fn` line to the line `}`.
@@ -127,7 +146,7 @@ struct Written<'a> {
 }
 
 /// Whether `c` may be part of a name.
-const fn is_word(c: char) -> bool {
+pub(super) const fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
@@ -154,13 +173,14 @@ fn declared(line: &str) -> Option<(&str, bool)> {
     Some((&named[..named.find(['(', '<'])?], awaited))
 }
 
-/// Where the `)` is that closes the `(` that `text` starts with.
-fn closing(text: &str) -> Option<usize> {
+/// Where the bracket is that closes the one that `text` starts with, those of every sort inside
+/// it closed too.
+pub(super) fn closing(text: &str) -> Option<usize> {
     let mut depth = 0;
     for (at, c) in text.char_indices() {
         depth += match c {
-            '(' => 1,
-            ')' => -1,
+            '(' | '[' | '{' => 1,
+            ')' | ']' | '}' => -1,
             _ => 0,
         };
         if depth == 0 {
@@ -294,7 +314,7 @@ fn past_quote(chars: &mut Peekable<Chars<'_>>) {
 /// `code` without its comments, from `//` to the end of the line, and with nothing left between
 /// its quotes, so that neither is read as a call. A `'"'` is no quote; a raw string is read as a
 /// plain one.
-fn code_only(code: &str) -> String {
+pub(super) fn code_only(code: &str) -> String {
     let mut kept = String::with_capacity(code.len());
     let mut chars = code.chars().peekable();
     while let Some(c) = chars.next() {
@@ -314,16 +334,21 @@ fn code_only(code: &str) -> String {
     kept
 }
 
-/// The method called by what follows `core`: an optional `.inner()`, then `.method(`, with
-/// room for line breaks before each dot, as rustfmt leaves them.
-fn method_called(after: &str) -> Option<&str> {
+/// The method called by what follows `core`: an optional `.inner()`, an optional
+/// `.from_device()`, then `.method(`, with room for line breaks before each dot, as rustfmt
+/// leaves them.
+fn method_called(after: &str) -> Option<Call> {
     let after = after.trim_start();
     let after = after
         .strip_prefix(".inner()")
         .map_or(after, str::trim_start);
-    let after = after.strip_prefix('.')?;
+    let past = after.strip_prefix(".from_device()").map(str::trim_start);
+    let after = past.unwrap_or(after).strip_prefix('.')?;
     let (method, rest) = after.split_at(after.find(|c: char| !is_word(c))?);
-    (!method.is_empty() && rest.starts_with('(')).then_some(method)
+    (!method.is_empty() && rest.starts_with('(')).then(|| Call {
+        method: method.to_owned(),
+        from_device: past.is_some(),
+    })
 }
 
 /// Whether the `core` between `before` and `after` is a name of its own: not the end or start
@@ -336,7 +361,7 @@ fn stands_alone(before: &str, after: &str) -> bool {
 /// The methods of the core that `code` calls, its comments and quotes left out. A `core` that
 /// calls none is handed on, which is not followed: it fails, unless `passed` allows it by the
 /// code before and after it.
-fn core_calls(code: &str, passed: impl Fn(&str, &str) -> bool) -> Result<BTreeSet<String>, String> {
+fn core_calls(code: &str, passed: impl Fn(&str, &str) -> bool) -> Result<BTreeSet<Call>, String> {
     let code = code_only(code);
     let mut calls = BTreeSet::new();
     for (at, _) in code.match_indices("core") {
@@ -345,8 +370,8 @@ fn core_calls(code: &str, passed: impl Fn(&str, &str) -> bool) -> Result<BTreeSe
             continue;
         }
         match method_called(after) {
-            Some(method) => {
-                calls.insert(method.to_owned());
+            Some(call) => {
+                calls.insert(call);
             }
             None if passed(before, after) => {}
             None => return Err("`core` is handed on, which is not followed".to_owned()),
@@ -558,7 +583,7 @@ fn fields(table: &str, written: &str) -> Result<BTreeMap<String, String>, String
 /// The command `name` as `table` writes it, run the way `way` says: the fields of what its
 /// entry takes, and the methods of the core called by the entry and by the function of `table`
 /// named after it, if there is one.
-fn served_shape(table: &str, name: &str, way: Way) -> Result<Shape, String> {
+pub(super) fn served_shape(table: &str, name: &str, way: Way) -> Result<Shape, String> {
     let line = entry(table, name)?;
     let function = table_function(table, name)?;
     let taken = match (taken_type(line), &function) {
@@ -611,6 +636,15 @@ fn argument_differences(
     found
 }
 
+/// Every command served, `remote_shell` or not, with how the server runs it.
+pub(super) fn every_served() -> Vec<(&'static str, Way)> {
+    SERVED
+        .iter()
+        .chain(SHELL)
+        .map(|command| (command.name, served_way(command)))
+        .collect()
+}
+
 /// How `served` differs from `app`, each in words.
 fn differences(app: &Shape, served: &Shape) -> Vec<String> {
     let mut found = Vec::new();
@@ -619,10 +653,11 @@ fn differences(app: &Shape, served: &Shape) -> Vec<String> {
         found.push(format!("runs {app} in the app, {served} on the server"));
     }
     found.extend(argument_differences(&app.arguments, &served.arguments));
-    if app.calls != served.calls {
+    let (called, by_server) = (app.methods(), served.methods());
+    if called != by_server {
         found.push(format!(
             "calls the core otherwise: {}",
-            apart(&app.calls, &served.calls)
+            apart(&called, &by_server)
         ));
     }
     found
@@ -692,12 +727,7 @@ fn the_app_registers_what_it_defines_and_the_window_invokes() {
 
 #[test]
 fn every_served_command_is_the_apps_of_its_name() {
-    let served: Vec<(&str, Way)> = SERVED
-        .iter()
-        .chain(SHELL)
-        .map(|command| (command.name, served_way(command)))
-        .collect();
-    let found = disagreements(COMMANDS_RS, TABLE_RS, &served);
+    let found = disagreements(COMMANDS_RS, TABLE_RS, &every_served());
     assert!(
         found.is_empty(),
         "served otherwise than the app's command of its name:\n{}",
@@ -705,15 +735,23 @@ fn every_served_command_is_the_apps_of_its_name() {
     );
 }
 
-/// A shape as a test expects it.
+/// A shape as a test expects it: each of its `calls` written `from_device().x` if it is by way
+/// of that.
 fn expected(way: Way, arguments: &[(&str, &str)], calls: &[&str]) -> Shape {
     let arguments = arguments
         .iter()
         .map(|&(name, typed)| (name.to_owned(), typed.to_owned()));
+    let calls = calls.iter().map(|call| {
+        let past = call.strip_prefix("from_device().");
+        Call {
+            method: past.unwrap_or(call).to_owned(),
+            from_device: past.is_some(),
+        }
+    });
     Shape {
         way,
         arguments: arguments.collect(),
-        calls: calls.iter().map(|call| (*call).to_owned()).collect(),
+        calls: calls.collect(),
     }
 }
 
@@ -831,11 +869,22 @@ async fn task_new(core: Arc<Core>, hooks: Hooks, asked: NewTask) -> Answer {
     given(core.task_new(&asked.project, &asked.name, &sink).await)
 }
 
+/// Starts one.
+async fn task_start(core: Arc<Core>, hooks: Hooks, asked: NewTask) -> Answer {
+    core.settled().await;
+    let starting =
+        core.from_device()
+            .task_start(&asked.project, &asked.name);
+    given(starting.await)
+}
+
 pub(crate) static SERVED: &[Command] = &[
     Command { name: "roles", run: Run::Ordered(|_, a| answer(a, |_: Nothing| Ok(ROLES.to_vec()))) },
     Command { name: "session_queue_edit", run: Run::Ordered(|core, a| answer(a, |a: QueueEdit| core.session_queue_edit_message(a.edited.id))) },
     Command { name: "browser_mouse", run: Run::Ordered(|core, a| answer(a, |a: Input<MouseInput>| core.browser_mouse(a.task_id, &a.input))) },
     Command { name: "task_new", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_new(core, hooks, taken(a)?).await })) },
+    Command { name: "task_start", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_start(core, hooks, taken(a)?).await })) },
+    Command { name: "session_open", run: Run::Ordered(|core, a| answer(a, |a: Nothing| core.from_device().session_open(&a))) },
 ];
 "#;
 
@@ -865,6 +914,24 @@ fn the_servers_commands_are_read_as_table_rs_writes_them() {
     let task = [("name", "String"), ("project", "String")];
     let new = expected(Way::Awaited, &task, &["task_new"]);
     assert_eq!(shape("task_new", Way::Awaited), new);
+    let calls = ["settled", "from_device().task_start"];
+    let start = expected(Way::Awaited, &task, &calls);
+    assert_eq!(shape("task_start", Way::Awaited), start);
+    let open = expected(Way::Ordered, &[], &["from_device().session_open"]);
+    assert_eq!(shape("session_open", Way::Ordered), open);
+}
+
+#[test]
+fn a_call_from_a_device_is_the_apps_call_of_that_name() {
+    let same = TABLE_UNLIKE.replace("core.status_of", "core.from_device().status_line");
+    let found = on_status_line(APP_UNLIKE, &same);
+    assert!(
+        !found.iter().any(|said| said.contains("calls the core")),
+        "{found:?}"
+    );
+    let other = TABLE_UNLIKE.replace("core.status_of", "core.from_device().status_of");
+    let found = on_status_line(APP_UNLIKE, &other);
+    assert_eq!(found, on_status_line(APP_UNLIKE, TABLE_UNLIKE));
 }
 
 #[test]
@@ -928,8 +995,13 @@ fn a_core_handed_on_fails_with_the_commands_name() {
         let app = APP_UNLIKE.replace(call, body);
         assert_eq!(on_status_line(&app, TABLE_UNLIKE), handed, "{body}");
     }
-    let table = TABLE_UNLIKE.replace("core.status_of(a.id)", "status_of(&core, a.id)");
-    assert_eq!(on_status_line(APP_UNLIKE, &table), handed);
+    for body in [
+        "status_of(&core, a.id)",
+        "status_of(core.from_device(), a.id)",
+    ] {
+        let table = TABLE_UNLIKE.replace("core.status_of(a.id)", body);
+        assert_eq!(on_status_line(APP_UNLIKE, &table), handed, "{body}");
+    }
 }
 
 #[test]
