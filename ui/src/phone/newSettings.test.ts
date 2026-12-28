@@ -38,6 +38,7 @@ const READ: NewRead = {
     roles: MOCK_ROLES,
     roleDefaults: undefined,
     usualMode: "auto",
+    elsewhere: true,
     usualEffort: null,
     account: null,
     repository: REPOSITORY,
@@ -104,6 +105,41 @@ describe("the rows of the settings", () => {
         expect(setting("effort", {})?.change("")).toEqual({ effort: null });
         expect(setting("mode", {})?.change("plan")).toEqual({ supervision: "plan" });
         expect(setting("branch", {})?.change("feature/vat")).toEqual({ branch: "feature/vat" });
+    });
+});
+
+describe("a mode in which the agent would ask nothing", () => {
+    const [ask, auto] = ["Ask before commands", "Auto mode"];
+    /** What is shown of the mode, on its row and in the line, and what is sent. */
+    const mode = (change: Partial<NewChoices>, read = READ) => {
+        const said = setting("mode", change, read)?.said;
+        expect(line(change, read).split(" · ")).toContain(said);
+        return [said, setupChosen(chosen(change), read).supervision];
+    };
+
+    it("is asking, shown and sent, and is itself again on an agent that asks in it", () => {
+        for (const supervision of [null, "auto"] as const) {
+            expect(mode({ supervision })).toEqual([auto, "auto"]);
+            for (const agent of ["grok", "opencode", "antigravity", "goose"]) {
+                expect(mode({ supervision, agent })).toEqual([ask, "ask"]);
+            }
+            expect(mode({ supervision, agent: "codex" })).toEqual([auto, "auto"]);
+        }
+        const offered = setting("mode", { agent: "grok" })?.choices;
+        expect(offered?.map(({ label }) => label)).toEqual([ask]);
+    });
+
+    it("is asking where the role holds it for later too", () => {
+        const setup = setupChosen(chosen({ agent: "grok", role: "planner" }), READ);
+        expect(setup).toMatchObject({ role: "planner", supervision: "ask" });
+        expect(setting("mode", { agent: "grok", role: "planner" })?.said).toBe("Plan mode");
+    });
+
+    it("stays as it is in the Mac's own window", () => {
+        const mac = { ...READ, elsewhere: false };
+        expect(mode({ agent: "grok" }, mac)).toEqual([auto, "auto"]);
+        const offered = setting("mode", { agent: "grok" }, mac)?.choices;
+        expect(offered?.map(({ label }) => label)).toEqual([ask, auto]);
     });
 });
 

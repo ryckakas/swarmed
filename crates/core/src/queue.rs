@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentCommand, AgentEvent, Auth};
+use crate::commands::leaves_mode_alone;
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
@@ -1125,7 +1126,8 @@ impl Core {
         // What differs for the agent, such as a watch's prompt filled in, is what it is told;
         // what is recorded is what was written.
         let origin = taken.origin();
-        let filled = origin.filled.clone().unwrap_or_else(|| text.clone());
+        let filled = origin.told(&text).to_string();
+        let may_go = leaves_mode_alone(&session.agent, &filled);
         // A skill the agent would not know by name is told as what it says, like any message
         // that calls one; what is recorded is what was typed.
         let called = skill_called(&self.store, &self.paths, id, &filled);
@@ -1134,7 +1136,7 @@ impl Core {
             typed: text,
             origin,
         };
-        let told = self.live.tell(id, message);
+        let told = may_go.and_then(|()| self.live.tell(id, message));
         if told.is_err() {
             self.live.queues.put_back(id, taken);
         } else {

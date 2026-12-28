@@ -212,7 +212,7 @@ fn the_settings_reach_a_browser_without_the_relays_whatever_the_user_wrote() {
 fn whatever_is_served_of_the_settings_leaves_without_the_relays() {
     let read = TABLE_RS.matches("core.settings()").count();
     let filtered = TABLE_RS
-        .matches("core.settings().map(kept::without_relays)")
+        .matches("core.settings().map(kept::settings_passed)")
         .count();
     assert_ne!(read, 0);
     assert_eq!(read, filtered);

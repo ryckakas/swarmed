@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use swarmed_core::agent::{
-    AcpBackend, AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec,
+    AcpBackend, AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, InAuto, SessionSpec,
 };
 use swarmed_core::{
     AgentInfo, Core, HookRun, HookState, HookStop, NewTaskOptions, Paths, PublishHook, Result,
@@ -850,6 +850,7 @@ async fn with_scripted_agent(root: &Path, env: Vec<(String, String)>) -> Arc<Cor
         args: vec![agent.to_string_lossy().into_owned()],
         env,
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     };
     core.add_agent(info, Arc::new(backend));
     let core = Arc::new(core);

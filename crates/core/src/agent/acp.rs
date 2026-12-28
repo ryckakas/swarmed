@@ -53,8 +53,8 @@ use self::replay::Recording;
 use self::shells::Shells;
 use self::spend::Spend;
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, Listing, McpServerInfo, PLAN_TOOL,
-    Replay, SessionSpec, Supervision, Tokens,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, InAuto, Listing, McpServerInfo,
+    PLAN_TOOL, Replay, SessionSpec, Supervision, Tokens,
 };
 use crate::agent_models::{ANSWER_TIMEOUT, in_time};
 use crate::error::{Error, Result};
@@ -103,6 +103,9 @@ pub struct AcpBackend {
     /// What a session that leaves the model to the agent runs on, for an agent whose own
     /// default is not one to go by: `None` leaves it to the agent.
     pub default_model: Option<String>,
+    /// Whether it is known to ask in Auto: what it asks for is then shown there, whatever modes
+    /// it reports.
+    pub in_auto: InAuto,
 }
 
 fn missing_pipe() -> Error {
@@ -176,7 +179,7 @@ impl AcpBackend {
 
         let (event_tx, events) = mpsc::unbounded_channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
-        let mut session = Conversation::new(spec, self.default_model.clone(), stdin, event_tx);
+        let mut session = Conversation::new(spec, self, stdin, event_tx);
         session.hold_limit = hold_limit;
         session.recording = recording;
         // The task holds the process, which is killed when the task goes.
@@ -485,15 +488,18 @@ struct Conversation {
     options: Value,
     /// See [`AcpBackend::default_model`].
     default_model: Option<String>,
+    /// See [`AcpBackend::in_auto`].
+    in_auto: InAuto,
 }
 
 impl Conversation {
     fn new(
         mut spec: SessionSpec,
-        default_model: Option<String>,
+        backend: &AcpBackend,
         stdin: ChildStdin,
         events: mpsc::UnboundedSender<AgentEvent>,
     ) -> Self {
+        let default_model = backend.default_model.clone();
         spec.model = spec.model.or_else(|| default_model.clone());
         let spend = Spend::after(spec.cost_before);
         Self {
@@ -526,6 +532,7 @@ impl Conversation {
             carried: None,
             options: Value::Null,
             default_model,
+            in_auto: backend.in_auto,
         }
     }
 
@@ -841,10 +848,17 @@ impl Conversation {
     /// Whether what the agent asks permission for is allowed without showing it to the user.
     /// An agent with modes of its own has already let through what it finds safe, so in auto
     /// mode what still reaches Swarmed is what it wants a person to see.
+    ///
+    /// So it is for one known to ask in Auto (`agent_setup.rs`), whatever modes it reports: a
+    /// later version can name them differently or have none, and is then asked about, never
+    /// silently allowed everything. A paired device may choose Auto for it on that word.
     fn allows_unasked(&self) -> bool {
         match self.supervision() {
             Supervision::Bypass => true,
-            Supervision::Auto => agent_mode(Supervision::Auto, &self.modes).is_none(),
+            Supervision::Auto => {
+                self.in_auto == InAuto::AsksNothing
+                    && agent_mode(Supervision::Auto, &self.modes).is_none()
+            }
             Supervision::Ask | Supervision::Plan => false,
         }
     }
@@ -2618,6 +2632,7 @@ mod tests {
             args: vec![script.to_string_lossy().into_owned()],
             env: env.collect(),
             default_model: None,
+            in_auto: InAuto::AsksNothing,
         }
     }
 

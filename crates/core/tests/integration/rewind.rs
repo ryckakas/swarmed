@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend};
+use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto};
 use swarmed_core::{
     AgentInfo, Attached, CHATS, ChangeKind, Core, Error, MAX_UNTRACKED_BYTES, NewTaskOptions,
     RewindDone, SessionEvent, SessionOptions, Task, hooks,
@@ -521,6 +521,7 @@ async fn core_with_acp(fx: &common::Fixture) -> Core {
         args: vec![script.to_string_lossy().into_owned()],
         env: vec![],
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     };
     let mut core =
         Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");

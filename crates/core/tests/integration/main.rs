@@ -40,6 +40,7 @@ mod elsewhere;
 mod export;
 mod find;
 mod following;
+mod from_device;
 mod github_mentions;
 mod go_on;
 mod groups;

@@ -4,11 +4,12 @@
 //!
 //! - **By the app's names and arguments.** Each command takes the arguments
 //!   `ui/src/api/tauri.ts` sends (`commandsOver`), in camelCase as Tauri takes them, and makes
-//!   the same one call of the core as the app's command of that name. A test calls each over
-//!   HTTP as the app's tests do over IPC, and another holds every name `tauri.ts` invokes to
-//!   exactly one of the three lists here. `tests/alike.rs` holds each served command to the
-//!   app's command of its name, read from `commands.rs`: arguments of the same names and types,
-//!   the same calls of the core and the same way of running.
+//!   the same one call of the core as the app's command of that name, by way of
+//!   `Core::from_device` where a device may do less. A test calls each over HTTP as the app's
+//!   tests do over IPC, and another holds every name `tauri.ts` invokes to exactly one of the
+//!   three lists here. `tests/alike.rs` holds each served command to the app's command of its
+//!   name, read from `commands.rs`: arguments of the same names and types, the same calls of the
+//!   core and the same way of running.
 //! - **Run as the app runs it.** A plain `#[tauri::command]` runs on the app's main thread, one
 //!   at a time in the order they came, with no Tokio runtime: here on [`Ordered`]'s thread,
 //!   and `GET /api` says it is ordered, so that `http.ts` sends the next only once it is
@@ -36,6 +37,11 @@
 //!   (`events.rs`); and Claude Code's screens are blanked (`kept.rs`), in the stream and in
 //!   `session_events`, the one answer that holds them, which runs as [`Run::Screens`] to be
 //!   told whether it is on.
+//! - **No device puts a session in a mode in which its agent asks nothing,** Bypass or on some
+//!   agents Auto, whichever way `remote_shell` is. The commands that could go through
+//!   `Core::from_device` (`from_device.rs` in the core), which refuses it on the typed value and is
+//!   else the core's own command of that name. `tests/bypass.rs` finds which those are and holds
+//!   them to it, one added later too.
 //! - **`shell`, wherever it is asked for here,** is whether all that is served to whoever calls,
 //!   which `Caller::shells` alone says (`caller.rs`): as `remote_shell` stands for a paired
 //!   browser, and false for the phone app, always.
@@ -690,7 +696,9 @@ async fn task_start(core: Arc<Core>, hooks: Hooks, asked: StartTask) -> Answer {
     let (task, first) = start.split();
     let sink = hook_sink(hooks, project.clone(), name.clone());
     let options = task.options();
-    let starting = core.task_start(&project, &name, options, first, Auth::default(), &sink);
+    let starting =
+        core.from_device()
+            .task_start(&project, &name, options, first, Auth::default(), &sink);
     given(starting.await.map(|(started, _going)| started))
 }
 
@@ -716,7 +724,7 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "roles", run: Run::Ordered(|_, a| answer(a, |_: Nothing| Ok(ROLES.to_vec()))) },
     Command { name: "accounts", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.accounts())) },
     Command { name: "account_default", run: Run::Blocking(|core, a| answer(a, |a: OfProject| core.account_default(&a.project))) },
-    Command { name: "settings", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.settings().map(kept::without_relays))) },
+    Command { name: "settings", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.settings().map(kept::settings_passed))) },
     Command { name: "config_problems", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.config_problems())) },
     Command { name: "custom_layout", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.custom_layout())) },
     Command { name: "stylesheet", run: Run::Blocking(|core, a| answer(a, |_: Nothing| core.stylesheet())) },
@@ -757,17 +765,17 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "session_tell_now", run: Run::Ordered(|core, a| answer(a, |a: Queued| core.session_tell_now(a.id, a.message))) },
     Command { name: "session_mark_read", run: Run::Ordered(|core, a| answer(a, |a: OfSession| core.session_mark_read(a.id))) },
     // Permission requests and questions.
-    Command { name: "session_allow", run: Run::Ordered(|core, a| answer(a, |a: Allow| core.session_allow(a.id, &a.request_id))) },
+    Command { name: "session_allow", run: Run::Ordered(|core, a| answer(a, |a: Allow| core.from_device().session_allow(a.id, &a.request_id))) },
     Command { name: "session_deny", run: Run::Ordered(|core, a| answer(a, |a: Deny| core.session_deny(a.id, &a.request_id, &a.reason))) },
-    Command { name: "session_answer", run: Run::Ordered(|core, a| answer(a, |a: Answering| core.session_answer(a.id, &a.request_id, a.answers))) },
+    Command { name: "session_answer", run: Run::Ordered(|core, a| answer(a, |a: Answering| core.from_device().session_answer(a.id, &a.request_id, a.answers))) },
     Command { name: "session_command_answer", run: Run::Awaited(|core, _, a| awaited(a, move |a: CommandAnswers| async move { core.session_command_answer(a.id, &a.request_id, a.answers, Auth::default()) })) },
-    Command { name: "config_answer", run: Run::Ordered(|core, a| answer(a, |a: ConfigAnswer| core.config_answer(&a.request_id, a.accepted))) },
+    Command { name: "config_answer", run: Run::Ordered(|core, a| answer(a, |a: ConfigAnswer| core.from_device().config_answer(&a.request_id, a.accepted))) },
     Command { name: "browser_site_answer", run: Run::Awaited(|core, _, a| awaited(a, move |a: SiteAnswer| async move { core.browser_site_answer(a.session_id, &a.request_id, a.choice).await })) },
     // Stopping a turn, and how a session runs.
     Command { name: "session_interrupt", run: Run::Ordered(|core, a| answer(a, |a: OfSession| core.session_interrupt(a.id))) },
-    Command { name: "session_configure", run: Run::Ordered(|core, a| answer(a, |a: Configure| core.session_configure(a.id, &a.how.settings()))) },
+    Command { name: "session_configure", run: Run::Ordered(|core, a| answer(a, |a: Configure| core.from_device().session_configure(a.id, &a.how.settings()))) },
     // Starting a session or a task.
-    Command { name: "session_new", run: Run::Ordered(|core, a| answer(a, |a: NewSession| core.session_new(&a.project, &a.task, &a.how.options(a.agent, a.role)))) },
+    Command { name: "session_new", run: Run::Ordered(|core, a| answer(a, |a: NewSession| core.from_device().session_new(&a.project, &a.task, &a.how.options(a.agent, a.role)))) },
     Command { name: "task_name_for", run: Run::Awaited(|core, _, a| awaited(a, move |a: NameFor| async move { core.task_name_for(&a.project, &a.prompt, a.agent.as_deref(), &a.account.unwrap_or_default()).await })) },
     Command { name: "task_new", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_new(core, hooks, taken(a)?).await })) },
     Command { name: "task_start", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_start(core, hooks, taken(a)?).await })) },

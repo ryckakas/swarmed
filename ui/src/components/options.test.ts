@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Supervision } from "../api/types";
 import {
+    afterPlan,
     planToggled,
     supervisionChoices,
     takesEffort,
@@ -28,6 +29,7 @@ describe("takesEffort, takesFast and takesPlan", () => {
 
 describe("planToggled", () => {
     const session = {
+        agent: "claude",
         model: "opus",
         supervision: "auto" as Supervision,
         effort: "high" as const,
@@ -35,16 +37,31 @@ describe("planToggled", () => {
         compact_window: 1_000_000,
     };
 
+    const { agent: _, ...settings } = session;
+
     it("changes only the supervision, keeping fast mode and every other setting", () => {
-        expect(planToggled(session, "auto")).toEqual({ ...session, supervision: "plan" });
-        expect(planToggled({ ...session, supervision: "plan" }, "auto")).toEqual(session);
+        for (const elsewhere of [false, true]) {
+            const planning = { ...settings, supervision: "plan" as Supervision };
+            expect(planToggled(session, "auto", elsewhere)).toEqual(planning);
+            expect(planToggled({ ...session, ...planning }, "auto", elsewhere)).toEqual(settings);
+        }
     });
 
     it("leaves plan mode for the way new sessions start, or asking before commands", () => {
         const planning = { ...session, supervision: "plan" as Supervision };
-        expect(planToggled(planning, "bypass").supervision).toBe("bypass");
-        expect(planToggled(planning, "plan").supervision).toBe("ask");
-        expect(planToggled(planning, undefined).supervision).toBe("ask");
+        expect(planToggled(planning, "bypass", false).supervision).toBe("bypass");
+        expect(planToggled(planning, "plan", false).supervision).toBe("ask");
+        expect(planToggled(planning, undefined, false).supervision).toBe("ask");
+    });
+
+    it("asks after a plan elsewhere where the agent would ask nothing", () => {
+        const goesOn = (agentId: string, elsewhere: boolean) =>
+            (["auto", "bypass", "plan"] as const).map((usual) =>
+                afterPlan(usual, agentId, elsewhere),
+            );
+        expect(goesOn("claude", true)).toEqual(["auto", "ask", "ask"]);
+        expect(goesOn("goose", true)).toEqual(["ask", "ask", "ask"]);
+        expect(goesOn("goose", false)).toEqual(["auto", "bypass", "ask"]);
     });
 });
 
@@ -68,6 +85,27 @@ describe("supervisionChoices", () => {
     it("keeps the session's own choice, even one not offered", () => {
         expect(offered("codex", "plan")).toEqual(["ask", "auto", "plan"]);
         expect(offered("cursor", "bypass")).toEqual(["ask", "auto", "plan", "bypass"]);
+    });
+
+    it("says in a window elsewhere that never asking is set only on the Mac", () => {
+        const names = (elsewhere: boolean) =>
+            supervisionChoices("bypass", "claude", elsewhere).map(([, name]) => name);
+        expect(names(false).at(-1)).toBe("Never ask");
+        expect(names(true).at(-1)).toBe("Never ask (set only on the Mac)");
+        expect(names(true).slice(0, -1)).toEqual(names(false).slice(0, -1));
+    });
+
+    it("offers Auto elsewhere only on an agent that asks in it", () => {
+        const names = (agentId: string, elsewhere: boolean, current?: Supervision) =>
+            supervisionChoices(current, agentId, elsewhere).map(([, name]) => name);
+        const [ask, auto, plan] = ["Ask before commands", "Auto mode", "Plan mode"];
+        expect(names("claude", true)).toEqual([ask, auto, plan]);
+        expect(names("codex", true)).toEqual([ask, auto]);
+        for (const agentId of ["opencode", "antigravity", "grok", "goose"]) {
+            expect(names(agentId, true)).toEqual([ask]);
+            expect(names(agentId, true, "auto")).toEqual([ask, `${auto} (set only on the Mac)`]);
+            expect(names(agentId, false, "auto")).toEqual([ask, auto]);
+        }
     });
 });
 

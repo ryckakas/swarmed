@@ -1812,6 +1812,8 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
+- changing a session's model and its [supervision](coding-agents.md#supervision), but for a mode in
+  which its agent asks nothing: that is [chosen on the Mac alone](#what-stays-on-the-mac);
 - finding a repository, a task or a session by name, and a session by what was said in it;
 - reading what a task changed, in the Changes tab of its panel or, on a phone, beside its
   conversation: the whole task's changes or [one turn's](#what-a-turn-changed), a group's task's by
@@ -2004,6 +2006,18 @@ What cannot be undone stays there: deleting a session, whose conversation is gon
 removing a task, with its worktree. Closing a session and putting a task away delete neither, so a
 paired device can do those. A task or a repository is pinned and unpinned on the Mac too, and a
 session from either.
+
+A mode in which an agent asks nothing is chosen there alone, whichever way
+[Terminals and the task's browser](#terminals-and-the-tasks-browser) is: Bypass on every agent, and
+Auto on OpenCode, Grok Build, Antigravity and an agent you set up by hand
+([Supervision](coding-agents.md#supervision)). A paired device can neither start a session in one nor
+put one in it, nor accept a schedule or a watch an agent proposes whose sessions would start in one:
+that proposal waits for you on the Mac. If your `default_supervision` is one for the agent you pick,
+what you start from a device starts in Ask, as the page shows before you start it, and a plan you
+approve there goes on in Ask. A session you set to one on the Mac stays in it, named "Never ask (set
+only on the Mac)" or "Auto mode (set only on the Mac)" in a paired browser's full window. You can
+have it ask from there, but not put it back. What this does not keep anyone from is in
+[SECURITY.md](../SECURITY.md#remote-access).
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
 stays there too: opening a view, an image or a changed file on the Mac, installing a browser for the
@@ -2317,8 +2331,9 @@ the phone's own store for keys does not work for it any more.
 What [a paired browser](#what-a-paired-device-can-do) can do while
 [Terminals and the task's browser](#terminals-and-the-tasks-browser) is off: read every
 conversation, send messages, start tasks and sessions, answer what agents ask and allow what they
-want to run, and change how much a session may do without asking. So whoever holds the phone
-unlocked can have an agent run commands on this Mac.
+want to run, and change how much a session may do without asking, but for
+[a mode in which it asks nothing](#what-stays-on-the-mac). So whoever holds the phone unlocked can
+have an agent run commands on this Mac.
 
 **That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
@@ -2532,7 +2547,7 @@ kept, and shown by its value.
 | --- | --- | --- |
 | `editor` | `code` | the command that opens a folder in your editor |
 | `terminal_app` | `Terminal` | the application "Open in Terminal" uses |
-| `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings |
+| `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings. For what a paired device starts, and for a plan approved from one, `bypass` counts as `ask`, and so does `auto` on an agent that asks nothing in it (see [What stays on the Mac](#what-stays-on-the-mac)) |
 | `max_workers` | `6` | how many open sessions may work for one session, from 1 to 20, before its agent starts no more until one is closed; see [How many may work for one](coding-agents.md#how-many-may-work-for-one). Shown as Workers per session. Agents cannot change it. A number out of range is read as `6` and named as a problem |
 | `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, and the mode an architect's, a planner's and a reviewer's start in (plan mode, plan mode and Auto unless set), as a table per role (below); see [A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode). Shown as Role defaults. Agents cannot change it |
 | `architect_decides` | `true` | whether an architect answers for you what the sessions that work for it ask (plans, permissions, questions) and merges their pull requests; see [An architect decides for you](coding-agents.md#an-architect-decides-for-you). Shown as Architects decide for you. Agents cannot change it |

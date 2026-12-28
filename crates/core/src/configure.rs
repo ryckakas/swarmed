@@ -114,6 +114,7 @@ use crate::actions::Action;
 use crate::agent::AgentEvent;
 use crate::environments::Environment;
 use crate::error::Error;
+use crate::from_device::refuse_unasked;
 use crate::layouts::layout_schema;
 use crate::peers::{Access, Reach};
 use crate::schedules::time_named;
@@ -260,6 +261,31 @@ impl Change {
     /// its variables only when it starts.
     const fn restarts_asker(&self) -> bool {
         matches!(self, Self::SecretSave { .. } | Self::SecretRemove { .. })
+    }
+
+    /// What the sessions it would have started later run with, if it starts any. Every kind is
+    /// named here, so that a new one says which it is.
+    const fn starts(&self) -> Option<&SessionSetup> {
+        let target = match self {
+            Self::ScheduleAdd { schedule, .. } => &schedule.target,
+            Self::WatchAdd { watch, .. } => &watch.target,
+            Self::RuleAdd(_)
+            | Self::RuleRemove(_)
+            | Self::ActionSave { .. }
+            | Self::StatusCommand(_)
+            | Self::EnvironmentSave { .. }
+            | Self::EnvironmentRemove { .. }
+            | Self::HooksSet(_)
+            | Self::ToolCallsHidden
+            | Self::ScheduleRemove { .. }
+            | Self::WatchRemove { .. }
+            | Self::SecretSave { .. }
+            | Self::SecretRemove { .. }
+            | Self::IssueSourceSet { .. }
+            | Self::Notify(_)
+            | Self::DevicesPick(_) => return None,
+        };
+        target.start()
     }
 
     /// What the user is asked, in a line.
@@ -563,6 +589,23 @@ impl Core {
             self.apply(&change)?;
         }
         self.config_answered(request_id, from, &change, accepted)
+    }
+
+    /// The same answer, given on a paired device: a yes to a change that would start sessions
+    /// whose agent asks nothing is refused, with nothing made and the proposal still open
+    /// (`from_device.rs`).
+    pub(crate) fn config_answer_from_device(&self, request_id: &str, accepted: bool) -> Result<()> {
+        // A proposal never changes once it is made, so what is looked at here is what is made.
+        let may = lock(&self.proposals.open)
+            .get(request_id)
+            .and_then(|(_, change)| change.starts())
+            .map_or(Ok(()), |start| {
+                refuse_unasked(start.agent.as_deref(), start.supervision)
+            });
+        if accepted {
+            may?;
+        }
+        self.config_answer(request_id, accepted)
     }
 
     /// Closes proposal `request_id` of session `from`, answered: the conversation is told, and
