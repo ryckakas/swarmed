@@ -180,7 +180,7 @@ class HostScreenTest {
         assertSays(silent, "remote access or the phone app is turned off", "update this app and")
         assertUnsaid("last answered")
         answered.value = today.inMillis()
-        assertSays(silent, "It last answered at 14:02.")
+        assertSays(silent, "It last answered at about 14:02.")
         answered.value = before.inMillis()
         assertSays(silent, "It last answered on", "2024")
         assertSays(silent, "Mar", "09:41")

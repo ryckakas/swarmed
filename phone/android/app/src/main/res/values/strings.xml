@@ -145,8 +145,9 @@
     <string name="link_no_connection_do">Check the phone\'s Wi-Fi or mobile data. The app tries again by itself.</string>
     <string name="link_no_relay_do">Another network may help. The app tries again by itself.</string>
     <string name="link_no_answer">The host does not answer</string>
-    <!-- The time as the phone writes it, such as 14:02. In the second one the day too. -->
-    <string name="link_answered_at">It last answered at %1$s.</string>
+    <!-- The time as the phone writes it, such as 14:02. In the second one the day too. About, since
+         the link to a host that fell silent ends up to half a minute after its last answer. -->
+    <string name="link_answered_at">It last answered at about %1$s.</string>
     <string name="link_answered_on">It last answered on %1$s.</string>
     <string name="link_no_answer_why">It may be asleep, turned off or offline. Or Swarmed is closed there, or remote access or the phone app is turned off in its settings.</string>
     <string name="link_no_answer_do">The app tries again by itself. If the host is on and this stays, update this app and the Swarmed there.</string>
