@@ -125,6 +125,14 @@ class PhotosOnAndroidTest : ShowsThePage() {
         until("the picture is gone") { left().isEmpty() }
     }
 
+    @Test
+    fun no_picture_is_left_once_the_app_has_forgotten_the_host() {
+        takes(drawn())
+        assertEquals(1, left().size)
+        closePage()
+        until("the picture is gone") { left().isEmpty() }
+    }
+
     /** Has the camera write [picture], and gives what the page then has. */
     private fun takes(picture: ByteArray): List<String> {
         user = writes(picture, Activity.RESULT_OK)
