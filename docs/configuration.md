@@ -2247,7 +2247,13 @@ What the number protects you from, who can do what with a code, and what is kept
 3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
 
 After that the app connects to that Mac, says whether it is directly or through a relay, and shows
-the Mac's screens as soon as they are there. It stays connected while it is open.
+the Mac's screens as soon as they are there.
+
+**It is connected while you have it in front of you.** A few seconds after you leave it the
+connection ends, as Android would cut it off soon anyway, and once you are back the app connects
+anew at once. It also tries at once when the phone gets a network or goes to another one. What
+agents do goes on without it, since they run on the Mac. A pairing goes on too while you look at
+another app.
 
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.

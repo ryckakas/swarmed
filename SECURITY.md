@@ -633,9 +633,10 @@ in a header, never as part of an address, and the page keeps it only until it kn
 into nothing here from then on. One that is connected, even the only one, is cut off and hears "not
 paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
 on the same data did. One that is away hears it when it next reaches this Mac, which it can do only
-while another phone is paired or being paired, since the way in is closed otherwise. Until it hears
-it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a
-revoked phone again, [as it can a browser](#remote-access).
+while another phone is paired or being paired, since the way in is closed otherwise. A phone is away
+too while the app on it is not in front of anybody. Until it hears it, it keeps what it holds of
+this Mac. Putting back an older copy of the data directory can pair a revoked phone again,
+[as it can a browser](#remote-access).
 
 Until it is cut off, the phone still gets what was on its way to it and hears what happens in your
 sessions. It can have nothing new done: its next request is refused, and cuts it off at once. **What
@@ -659,6 +660,13 @@ when the phone was last seen. No address is kept, neither the phone's nor this M
 
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
+
+**The app is connected only while it is in front of you.** Three seconds after you leave it, it ends
+its connection and tries nothing until you come back. Only a pairing goes on meanwhile, since you
+may have to look at another app for it. While you are in the app, it hears from Android whether the
+phone has a network, when that is another one, whether it wants a sign-in, and whether Android keeps
+the app off it. It does not ask what the network is called or where you are. For this it has the
+permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
 
 **The app runs the code that this Mac sends it.** What it shows of your sessions is Swarmed's own
 page, the one that a paired browser gets. The app fetches it from this Mac, over the encrypted link,

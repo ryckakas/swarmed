@@ -94,6 +94,15 @@ How the crates fit together with the core and the server is in
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
   `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
   anywhere else has to be deleted by one of these two.
+- **There is a link only while the user has the app before them.** `Watch` in `Network.kt` is the
+  one place that says when there is to be one and when to try at once, and whatever wants a link goes
+  by that. While the user is elsewhere nothing of the app runs for it: no service, no wake lock, no
+  alarm and no callback of Android's. Only a pairing goes on, since the user may be in another app
+  to compare the number.
+- **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
+  app this old, is a cause of its own (`Unreached`), and its words say nothing of the host.
+- **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
+  the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
   that starts it, and the provider that would do it with the app is out of the manifest. Its
   uploader stays, [since Google's terms ask for that](../../phone/README.md#googles-scanner). What
@@ -195,6 +204,12 @@ in the comments there. The rules:
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
+- **The app may ask for a try for every reason there is,** and as often as it likes: Rust leaves
+  alone what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
+  one may wait half a minute before it dials its relay again. The old one is gone by then: two with
+  one key take the relay from each other (`Caller::begins_anew`).
+- **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
+  way share one room (`answer.rs`).
 - **The app keeps the relays it is given.** `Kept.relays` gives the same host with those it named, and
   the app keeps them at once in place of the ones it had. Rust goes by them already, but only for as
   long as this link is kept: the next `Phone.keep` knows what the app knows.
@@ -263,6 +278,8 @@ Use these in code, pages and messages, and no others for the same thing.
   no code: nobody types it.
 - **The yes**: the user's answer, on the host, that the two numbers are the same. Nothing else pairs
   a phone app.
+- **Rest**: what a link does while the app is not before its user. It has ended with a goodbye, and
+  nothing is tried until the app wants it again.
 - **Stranger**: whoever calls a host that knows them neither as paired nor as revoked, nor by a
   pairing. They are refused before there is a connection. A refusal says nothing of a pairing, so a
   phone that gets one keeps everything too.
