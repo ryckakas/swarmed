@@ -93,7 +93,9 @@ How the crates fit together with the core and the server is in
   what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
   `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
-  anywhere else has to be deleted by one of these two.
+  anywhere else has to be deleted by one of these two. The pictures that the camera took are no
+  host's: they go with the page that asked for them (`TakenPhotos.kt`), and a forgotten host's page
+  is closed.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
