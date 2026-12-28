@@ -46,12 +46,14 @@ internal fun colourAround(
 private fun SignsOn(colour: Color) {
     val window = LocalActivity.current?.window ?: return
     val areDark = standsOutMore(BLACK, than = WHITE, on = colour.toArgb())
-    // With each change of Android's settings the activity has them suit the system's own theme.
-    LaunchedEffect(window, areDark, LocalConfiguration.current) {
+    // With each change of Android's settings the activity has them suit the system's own theme. It is
+    // no LaunchedEffect, which would run only after the frame with the new colour is drawn.
+    DisposableEffect(window, areDark, LocalConfiguration.current) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = areDark
             isAppearanceLightNavigationBars = areDark
         }
+        onDispose {}
     }
 }
 
