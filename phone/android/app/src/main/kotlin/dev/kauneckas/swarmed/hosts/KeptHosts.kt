@@ -1,10 +1,10 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
-import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -25,6 +25,8 @@ import java.util.UUID
  *   is, and has its key beside the old one if that cannot be read.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
+ * - **There is a link only while it is [Wanted]:** it rests else, and is tried at once when something
+ *   changed that may help. One that ended is kept [Anew] where that may help by itself.
  * - **A host is looked for where it said last,** whether by a code or over a link. What it names over
  *   a link counts at once, and is on the disk as soon as that takes it, for the next start. The link
  *   itself goes by it already.
@@ -37,20 +39,20 @@ import java.util.UUID
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
  */
-class KeptHosts(
+class KeptHosts internal constructor(
     /** Where the files are: in the folder that Android leaves out of backups. */
     directory: File,
-    safe: KeySafe,
-    rust: Rust,
-    appVersion: String,
+    private val phones: Phones,
     /** The time, in milliseconds since 1970. */
     private val clock: () -> Long,
     /** Lives as long as the app. It has to outlive a failure, and may read the disk. */
     private val scope: CoroutineScope,
+    /** When there is to be a link at all, and when it is to be tried at once. */
+    private val wanted: StateFlow<Wanted>,
 ) : Hosts {
     private val entries = Entries(HostFiles(directory))
-    private val phones = Phones(rust, safe, appVersion)
-    private val screen: ShownHost = ShownHost(rust, phones, scope, ::notPaired, ::keepsRelays)
+    private val screen: ShownHost =
+        ShownHost(phones, scope, wanted, ::notPaired, ::keepsRelays)
 
     /** The last try with each host, until it has ended. */
     private val tries = mutableMapOf<HostId, Try>()
@@ -66,6 +68,18 @@ class KeptHosts(
     override val profilesLeft: ProfilesLeft = Left()
 
     override val shown: StateFlow<Shown> = screen.now
+
+    init {
+        val anew =
+            Anew(screen.now, wanted) { ended ->
+                alone {
+                    val id = screen.id
+                    val isFree = id != null && id !in tries
+                    if (isFree && screen.shows(ended)) screen.show(entries[id])
+                }
+            }
+        scope.launch { anew.run() }
+    }
 
     // The last of all, since it uses the others at once.
     private val started =
@@ -111,7 +125,7 @@ class KeptHosts(
             val id = screen.id
             // The phone of a try would be taken from it, or closed for one with the other key. After
             // the try the host is shown once more anyway.
-            if (id != null && id !in tries) screen.show(entries[id])
+            if (id != null && id !in tries && !screen.triesNow()) screen.show(entries[id])
         }
 
     override suspend fun describe(

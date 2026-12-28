@@ -152,9 +152,17 @@ class MadeUpLink(
 
     override suspend fun cameOf(press: Press): CameOf = comesOf(press)
 
-    override fun tryNow() = error(NOT_HERE)
+    /** Each [rest] and [tryNow], in order. */
+    val looks = mutableListOf<String>()
 
-    override fun rest() = error(NOT_HERE)
+    override fun tryNow() {
+        looks += "try"
+    }
+
+    override fun rest() {
+        looks += "rest"
+        stands.value = Standing.Reaching(null)
+    }
 }
 
 /** Turns every byte over and puts the host in front, so that a test sees what is bound to it. */

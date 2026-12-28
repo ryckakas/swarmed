@@ -165,10 +165,11 @@ class PairingScreensTest {
         compose.waitForIdle()
         assertStays("The host said no")
         assertEquals(listOf("ready", "pair as robolectric", "number came"), hosts.log.take(3))
+        // It calls at once each time that the user is back, and that is all.
         assertEquals(
             "one pairing, ended once",
             listOf("close", "failed: Refused"),
-            hosts.log.drop(3),
+            hosts.log.drop(3).filter { it != "try now" },
         )
     }
 

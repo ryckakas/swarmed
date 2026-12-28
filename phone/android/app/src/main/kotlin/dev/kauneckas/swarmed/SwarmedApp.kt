@@ -7,6 +7,7 @@ import android.util.Log
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
+import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.page.AndroidWeb
 import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
@@ -51,6 +52,7 @@ open class SwarmedApp(
     private val besideTheScreen: CoroutineDispatcher = Dispatchers.IO,
     private val hosts: (SwarmedApp, Rust) -> Hosts = SwarmedApp::keptHosts,
     private val scanner: (Context) -> CodeScanner = ::GoogleScanner,
+    private val networks: (Context) -> Networks = ::AndroidNetworks,
 ) : Application() {
     private val loaded = MutableStateFlow<Loaded?>(null)
     private val runs = MutableStateFlow<Running?>(null)
@@ -67,6 +69,9 @@ open class SwarmedApp(
 
     /** Whether the user has the app before them. */
     val inFront: Flow<Boolean> = screens.map { it > 0 }
+
+    /** The network, and when the app looks after its links. */
+    internal val watch: Watch by lazy { Watch(inFront, networks(this), onTheScreen()) }
 
     /** The version of the app, as Android has it. */
     val version: String by lazy {
@@ -95,9 +100,9 @@ open class SwarmedApp(
                 rust = rust,
                 hosts = kept,
                 scanner = scanner(this),
-                inFront = inFront,
+                watch = watch,
                 model = Build.MODEL,
-                scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+                scope = onTheScreen(),
             )
         return Running(kept, pairer, pagesOf(kept))
     }
@@ -109,17 +114,19 @@ open class SwarmedApp(
             files = PageFiles(File(noBackupFilesDir, "pages"), besideTheScreen),
             web = web,
             bridge = Bridge(version),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            scope = onTheScreen(),
         )
+
+    /** On Android's main thread, for as long as the app runs. */
+    private fun onTheScreen() = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private fun keptHosts(rust: Rust): Hosts =
         KeptHosts(
             // Android takes nothing of this folder into a backup or to a new phone.
             directory = File(noBackupFilesDir, "hosts"),
-            safe = AndroidKeySafe(),
-            rust = rust,
-            appVersion = version,
+            phones = Phones(rust, AndroidKeySafe(), version),
             clock = System::currentTimeMillis,
             scope = CoroutineScope(SupervisorJob() + besideTheScreen),
+            wanted = watch.wanted,
         )
 }

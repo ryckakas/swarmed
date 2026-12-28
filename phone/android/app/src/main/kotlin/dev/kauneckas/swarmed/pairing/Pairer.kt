@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.pairing
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.kauneckas.swarmed.Watch
 import dev.kauneckas.swarmed.hosts.HOST_NAME_LENGTH
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.Ready
@@ -17,10 +18,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,8 +44,11 @@ class Pairer internal constructor(
     private val rust: Rust,
     private val hosts: Hosts,
     private val scanner: CodeScanner,
-    /** Whether the user has the app before them. */
-    private val inFront: Flow<Boolean>,
+    /**
+     * Says when the phone is to call at once. A pairing never rests, unlike a link: the user may be
+     * in another app to compare the number, and its time runs on.
+     */
+    private val watch: Watch,
     /** What the phone calls itself until the user changes it, or if they leave nothing of it. */
     private val model: String,
     private val scope: CoroutineScope,
@@ -76,6 +81,15 @@ class Pairer internal constructor(
     private var asking: Asking? = null
     private val one = Mutex()
 
+    init {
+        scope.launch {
+            watch.wanted
+                .distinctUntilChangedBy { it.times }
+                .drop(1)
+                .collect { asking?.tryNow() }
+        }
+    }
+
     fun namePhone(name: String) {
         phoneName = name.take(HOST_NAME_LENGTH)
     }
@@ -91,7 +105,7 @@ class Pairer internal constructor(
         if (opens.value) return
         begin(first = { opens.value = true }) {
             val scanned =
-                scanner.scanOnceThere(inFront) {
+                scanner.scanOnceThere(watch.inFront) {
                     opens.value = false
                     stands.value = Step.WaitingForScanner
                 }

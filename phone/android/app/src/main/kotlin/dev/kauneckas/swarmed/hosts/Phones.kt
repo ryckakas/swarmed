@@ -11,7 +11,7 @@ import dev.kauneckas.swarmed.rust.Rust
  * one that was made is used again, and one by another key is closed first. It is for one at a time.
  */
 internal class Phones(
-    private val rust: Rust,
+    val rust: Rust,
     private val safe: KeySafe,
     private val appVersion: String,
 ) {

@@ -1,10 +1,12 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -22,6 +24,9 @@ open class StartsHosts {
     internal val folder get() = File(temporary.root, "hosts")
     internal val safe = MadeUpSafe()
     internal var now = 1_000.days.inWholeMilliseconds
+
+    /** That the user has the app before them, on a phone that is online. */
+    internal val wanted = MutableStateFlow(Wanted(isUp = true, times = 1, visits = 1))
     internal val studio = MadeUpCode(1)
     internal val mac = MadeUpCode(2)
     internal val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
@@ -33,7 +38,7 @@ open class StartsHosts {
     ) {
         val rust = MadeUpRust()
         val hosts =
-            KeptHosts(folder, safe, rust, appVersion = "1", { now }, test.backgroundScope)
+            KeptHosts(folder, Phones(rust, safe, "1"), { now }, test.backgroundScope, wanted)
 
         init {
             test.runCurrent()

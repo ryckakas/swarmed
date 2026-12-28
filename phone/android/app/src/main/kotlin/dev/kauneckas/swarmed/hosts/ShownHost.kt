@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.Broke
@@ -12,7 +13,6 @@ import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
-import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import kotlinx.coroutines.CoroutineScope
@@ -29,9 +29,10 @@ import kotlinx.coroutines.launch
  * But for [now] it is for one at a time.
  */
 internal class ShownHost(
-    private val rust: Rust,
     private val phones: Phones,
     private val scope: CoroutineScope,
+    /** When there is to be a link, and when it is to be looked at. */
+    private val wanted: StateFlow<Wanted>,
     /** Called when the host says over this link that the phone is not paired any more. */
     private val notPaired: suspend (StateFlow<Standing?>) -> Unit,
     /** Asked as a link to this host begins: what keeps the relays that the host names over it. */
@@ -81,6 +82,16 @@ internal class ShownHost(
             }
     }
 
+    /**
+     * Has the link that is kept be tried now, and says whether there is one. One that rests stays so:
+     * without a network there is nothing to try.
+     */
+    fun triesNow(): Boolean {
+        val kept = link?.takeIf { it.goesOn } ?: return false
+        if (wanted.value.isUp) kept.tryNow()
+        return true
+    }
+
     /** Whether the link to this host is up, or is being made. */
     fun isLinkedTo(id: HostId): Boolean = link != null && id == this.id
 
@@ -106,11 +117,11 @@ internal class ShownHost(
         entry: Entry,
         phone: Phone,
     ): Shown =
-        when (val host = rust.host(entry.id.bytes(), entry.relays)) {
+        when (val host = phones.rust.host(entry.id.bytes(), entry.relays)) {
             is HostRead.Found -> {
                 val standing = MutableStateFlow<Standing?>(null)
                 val kept = phone.keep(host.host)
-                link = Link(kept, scope.launch { follow(kept, standing) })
+                link = Link(kept, standing)
                 val keeps = keepsRelays(entry.id)
                 // No part of the link, whose end would lose what the host named right before it. It
                 // ends by itself after that.
@@ -134,16 +145,6 @@ internal class ShownHost(
         why: Standing,
     ): Shown = Shown.OnHost(entry.known(), MutableStateFlow(why))
 
-    private suspend fun follow(
-        kept: Kept,
-        standing: MutableStateFlow<Standing?>,
-    ) {
-        kept.standing.collect { now ->
-            standing.value = now
-            if (now == Standing.Over(ReachFailed.NotPaired)) notPaired(standing)
-        }
-    }
-
     private suspend fun hear(
         kept: Kept,
         keeps: suspend (List<String>) -> Unit,
@@ -158,12 +159,46 @@ internal class ShownHost(
         }
     }
 
-    private class Link(
+    private inner class Link(
         private val kept: Kept,
-        private val follows: Job,
+        private val standing: MutableStateFlow<Standing?>,
     ) {
+        private val from = wanted.value
+        private val jobs: List<Job>
+
+        init {
+            // Before it gets far. One that is kept while it is wanted tries by itself.
+            if (!from.isUp) kept.rest()
+            jobs = listOf(scope.launch { follow() }, scope.launch { goesByWanted() })
+        }
+
+        /** Whether it is kept up still. After any other standing only another link helps. */
+        val goesOn: Boolean
+            get() =
+                when (standing.value) {
+                    null, is Standing.Reaching, is Standing.Up -> true
+                    is Standing.Over, is Standing.Stopped, is Broke -> false
+                }
+
+        private suspend fun follow() =
+            kept.standing.collect { now ->
+                standing.value = now
+                if (now == Standing.Over(ReachFailed.NotPaired)) notPaired(standing)
+            }
+
+        private suspend fun goesByWanted() {
+            var before = from
+            wanted.collect { now ->
+                if (before.isUp && !now.isUp) kept.rest()
+                if (now.isUp && now.times != before.times) kept.tryNow()
+                before = now
+            }
+        }
+
+        fun tryNow() = kept.tryNow()
+
         fun end() {
-            follows.cancel()
+            jobs.forEach(Job::cancel)
             kept.end()
         }
     }

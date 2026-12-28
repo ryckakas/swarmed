@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.MadeUpLink
 import dev.kauneckas.swarmed.hosts.MadeUpRust
+import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
@@ -88,7 +89,8 @@ class ForgettingTest : StartsHosts() {
         val root get() = phone.root
         val rust = MadeUpRust()
         val web = ScriptedWeb(phone.profiles)
-        val hosts = KeptHosts(File(root, "hosts"), safe, rust, appVersion = "1", { now }, scope())
+        val hosts =
+            KeptHosts(File(root, "hosts"), Phones(rust, safe, "1"), { now }, scope(), wanted)
         val pages =
             HostPages(
                 hosts,

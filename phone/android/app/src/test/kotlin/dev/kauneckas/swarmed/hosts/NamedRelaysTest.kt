@@ -2,6 +2,9 @@ package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
+import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -67,6 +70,8 @@ class NamedRelaysTest : StartsHosts() {
         started { app ->
             app.pairs(studio)
             val old = app.rust.links.single()
+            old.ends()
+            runCurrent()
             old.namesElsewhere()
             app.hosts.tryAgain()
             val link = app.rust.links.single()
@@ -79,6 +84,8 @@ class NamedRelaysTest : StartsHosts() {
             link.names(third)
             runCurrent()
             assertEquals(listOf(third), studio.kept()?.relays)
+            link.ends()
+            runCurrent()
             app.hosts.tryAgain()
             assertEquals(
                 listOf(third),
@@ -173,6 +180,10 @@ class NamedRelaysTest : StartsHosts() {
             assertEquals(before, studio.kept()?.written())
         }
 
+    /** So that the next try is another link. */
+    private fun MadeUpLink.ends() =
+        says(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0")))
+
     /** Has the disk take nothing of the host until it is [freed]. */
     private fun MadeUpCode.blocked(): File =
         File(folder, folder.fileOf(this) + ".new/x").apply { mkdirs() }
@@ -192,6 +203,8 @@ class NamedRelaysTest : StartsHosts() {
             assertSame(shown, app.onHost)
             assertSame(link, app.rust.links.single())
             assertSame(Saved.Not, app.hosts.describe(host.id, "Mac", HostColour.Berry))
+            link.ends()
+            runCurrent()
             app.hosts.tryAgain()
             val next = app.rust.links.single()
             assertEquals(elsewhere, next.host.relays)
