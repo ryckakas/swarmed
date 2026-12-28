@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, ReadError, ReadToEndError, VarInt};
 use swarmed_protocol::{CloseCode, Coding, Door, Method, PRESS_PATH, frame};
-use tokio::sync::Barrier;
-use tokio::task::{JoinSet, yield_now};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use super::served::{Asked, asked, begun, both, closes, gzip, head, json, press};
 use super::{Met, PATIENCE, closed_with, framed, met_by, phone, welcomes};
 use crate::call::Limits;
-use crate::{Answer, AskError, CameOf, Events, Link, Phone, Request};
+use crate::{Answer, AskError, CameOf, Events, Link, Request};
 
 /// More than the two ends of a stream hold between them, so that the last byte of it is handed over
 /// only once the host has read most.
@@ -270,30 +270,25 @@ async fn a_request_may_allow_less_than_a_phone_has_room_for_and_never_more() {
     }
 }
 
-/// Answers with `bytes`, the second half of them once the others have come as far. The phone may give
-/// the answer up at any time, and then no more can be written.
-async fn answers_in_halves(mut asked: Asked, bytes: Vec<u8>, others: Arc<Barrier>) {
+/// Answers with the first half of `bytes`, and with the second once it `goes_on`. The phone may
+/// give the answer up at any time, and then no more can be written.
+async fn answers_in_halves(mut asked: Asked, bytes: Vec<u8>, mut goes_on: watch::Receiver<bool>) {
     let (first, second) = bytes.split_at(bytes.len() / 2);
     let _first = asked.to_phone.write_all(first).await;
-    others.wait().await;
-    let _second = asked.to_phone.write_all(second).await;
+    if goes_on.wait_for(|goes_on| *goes_on).await.is_ok() {
+        let _second = asked.to_phone.write_all(second).await;
+    }
 }
 
 async fn asks_once(link: Arc<Link>) -> Result<Answer, AskError> {
     link.ask(&call()).await
 }
 
-/// The most that the answers held together that `phone` was given meanwhile, seen at each turn that
-/// anything here takes.
-async fn most_held<T: 'static>(phone: &Phone, asks: &mut JoinSet<T>) -> (usize, Vec<T>) {
-    let mut most = 0;
-    let mut answers = Vec::new();
-    while !asks.is_empty() {
-        most = most.max(phone.caller.arriving());
-        answers.extend(asks.try_join_next().map(|answer| answer.expect("no panic")));
-        yield_now().await;
-    }
-    (most, answers)
+/// How long the answer is that is next to come to an end, or why there is none.
+async fn next_ends(asks: &mut JoinSet<Result<Answer, AskError>>) -> Result<usize, AskError> {
+    let ended = timeout(PATIENCE, asks.join_next()).await;
+    let ended = ended.expect("in time").expect("one that still asks");
+    ended.expect("no panic").map(|answer| answer.body.len())
 }
 
 /// A page asks for many things at once, each of which may be as long as a phone has room for.
@@ -313,26 +308,30 @@ async fn answers_that_come_together_hold_no_more_than_the_room_and_the_link_goes
     let packed = [head(200, Some(Coding::Gzip), Some(packed.len())), packed].concat();
 
     let (mut asks, mut answers) = (JoinSet::new(), JoinSet::new());
-    let others = Arc::new(Barrier::new(12));
+    let (goes_on, on) = watch::channel(false);
     for bytes in [plain, packed].iter().cycle().take(12) {
         asks.spawn(asks_once(Arc::clone(&link)));
         let asked = asked(&host).await;
-        answers.spawn(answers_in_halves(asked, bytes.clone(), Arc::clone(&others)));
+        answers.spawn(answers_in_halves(asked, bytes.clone(), on.clone()));
     }
-    let held = timeout(PATIENCE, most_held(&met.phone, &mut asks)).await;
-    let (most, heard) = held.expect("all of them end");
-    assert!((EACH..=ROOM).contains(&most), "{most} bytes at once");
-    let lengths = heard
-        .iter()
-        .map(|heard| heard.as_ref().map(|answer| answer.body.len()));
-    let (whole, given_up): (Vec<_>, Vec<_>) = lengths.partition(Result::is_ok);
-    assert!(whole.iter().all(|length| *length == Ok(EACH)));
-    assert!(!whole.is_empty(), "the last has all the room there is");
-    let too_large = Err(&AskError::TooLarge);
-    assert!(given_up.iter().all(|error| *error == too_large));
-    assert!(given_up.len() >= 10, "{} were given up", given_up.len());
+    // The halves of two fit and of three do not. As long as none goes on, none can be over before
+    // the others have come, on any machine.
+    for _ in 0..10 {
+        assert_eq!(next_ends(&mut asks).await, Err(AskError::TooLarge));
+    }
+    goes_on.send_replace(true);
+    let last = [next_ends(&mut asks).await, next_ends(&mut asks).await];
+    let (whole, too_large) = (Ok(EACH), Err(AskError::TooLarge));
+    assert!(last.contains(&whole), "one has all the room: {last:?}");
+    assert!(
+        last.iter()
+            .all(|heard| [&whole, &too_large].contains(&heard))
+    );
 
-    assert_eq!(met.phone.caller.arriving(), 0, "all of it is given back");
+    let room = met.phone.caller.room();
+    let peak = room.peak();
+    assert!((EACH..=ROOM).contains(&peak), "{peak} bytes at once");
+    assert_eq!(room.taken(), 0, "all of it is given back");
     let answers = async { asked(&host).await.answers(200, "{}").await };
     let request = Request::listing();
     let (answer, ()) = both(link.ask(&request), answers).await;

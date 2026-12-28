@@ -1,6 +1,5 @@
 //! A phone that leaves the front and comes back, or whose network goes and comes back.
 
-use std::collections::BTreeSet;
 use std::future::ready;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -239,23 +238,6 @@ async fn a_phone_whose_relay_was_away_for_long_is_through_soon_once_wanted() {
     assert!(since.elapsed() < SOON, "{:?}", since.elapsed());
 }
 
-/// The ports of all endpoints that `phone` has while it goes on, each of which has its own.
-async fn endpoints_of(phone: &Phone, goes_on: impl Future<Output = ()>) -> BTreeSet<u16> {
-    let mut ports = BTreeSet::new();
-    let looks = async {
-        loop {
-            let bound = phone.caller.bound().await;
-            ports.extend(bound.map(|address| address.port()));
-            sleep(Duration::from_millis(1)).await;
-        }
-    };
-    tokio::select! {
-        () = goes_on => {}
-        () = looks => {}
-    }
-    ports
-}
-
 /// Ten wishes, as far apart as an app gives them that comes back to the front.
 async fn wishes(kept: &Kept) {
     for _ in 0..10 {
@@ -284,19 +266,15 @@ async fn ten_wishes_in_a_row_make_one_new_endpoint_and_the_old_one_is_gone() {
     let kept = phone.keep(&gate.leads_to(&endpoint));
     let seen = takes(&endpoint, welcomes()).await;
     stands_up(&kept).await;
-    let old = phone.caller.bound().await.expect("an endpoint").port();
+    assert_eq!(phone.caller.endpoints(), 1);
     closes(&seen.connection, CloseCode::NotUnderstood);
     stands(&kept, &REACHING).await;
 
-    let comes = async {
-        let (_seen, ()) = both(takes(&endpoint, welcomes()), wishes(&kept)).await;
-        stands_up(&kept).await;
-        let settles = timeout(PATIENCE, one_goes_through(&gate)).await;
-        settles.expect("the relay sees one endpoint");
-    };
-    let mut ports = endpoints_of(&phone, comes).await;
-    ports.remove(&old);
-    assert_eq!(ports.len(), 1, "{ports:?}");
+    let (_seen, ()) = both(takes(&endpoint, welcomes()), wishes(&kept)).await;
+    stands_up(&kept).await;
+    let settles = timeout(PATIENCE, one_goes_through(&gate)).await;
+    settles.expect("the relay sees one endpoint");
+    assert_eq!(phone.caller.endpoints(), 2, "the old one and a new one");
 }
 
 #[tokio::test]
@@ -308,12 +286,10 @@ async fn a_wish_breaks_off_a_try_that_is_no_longer_young() {
     let phone = phone().with_limits(Limits { young, ..patient() });
     gate.shuts();
     let kept = phone.keep(&gate.leads_to(&endpoint));
-    let first = async {
-        sleep(young / 2).await;
-        kept.try_now();
-        sleep(young / 4).await;
-    };
-    assert_eq!(endpoints_of(&phone, first).await.len(), 1, "it is young");
+    sleep(young / 2).await;
+    kept.try_now();
+    sleep(young / 4).await;
+    assert_eq!(phone.caller.endpoints(), 1, "it is young");
 
     sleep(young).await;
     let first = phone.caller.bound().await;

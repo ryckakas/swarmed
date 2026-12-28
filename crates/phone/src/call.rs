@@ -2,6 +2,8 @@
 //! connection, the host's first word, and the app's answer.
 
 use std::sync::Arc;
+#[cfg(all(test, feature = "loopback"))]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use iroh::endpoint::{
@@ -108,6 +110,9 @@ pub(crate) struct Caller {
     room: Arc<Room>,
     /// Goes up with everything the app asks for ([`Caller::next_turn`]).
     turn: watch::Sender<u64>,
+    /// Goes up with every endpoint opened, however soon it is gone again.
+    #[cfg(all(test, feature = "loopback"))]
+    endpoints: AtomicUsize,
 }
 
 /// The endpoint while it is open, and the relays it was told of.
@@ -139,6 +144,8 @@ impl Caller {
             opened: Mutex::new(None),
             earlier: Mutex::new(None),
             turn: watch::Sender::new(0),
+            #[cfg(all(test, feature = "loopback"))]
+            endpoints: AtomicUsize::new(0),
         }
     }
 
@@ -177,10 +184,16 @@ impl Caller {
         Some(opened.as_ref()?.endpoint.home_relay_status())
     }
 
-    /// How many bytes the answers hold together that are on their way.
+    /// What the answers share that are on their way.
     #[cfg(all(test, feature = "loopback"))]
-    pub(crate) fn arriving(&self) -> usize {
-        self.room.taken()
+    pub(crate) fn room(&self) -> &Room {
+        &self.room
+    }
+
+    /// How many endpoints it has opened so far.
+    #[cfg(all(test, feature = "loopback"))]
+    pub(crate) fn endpoints(&self) -> usize {
+        self.endpoints.load(Ordering::Relaxed)
     }
 
     /// Begins something the app asked for, and gives the number it goes by. What goes on by itself,
@@ -320,6 +333,8 @@ impl Caller {
         // that calls a host would hold the room for it otherwise.
         let opening = crate::endpoint::open(&self.key, relays, &self.looks_up);
         let endpoint = Box::pin(opening).await?;
+        #[cfg(all(test, feature = "loopback"))]
+        self.endpoints.fetch_add(1, Ordering::Relaxed);
         *opened = Some(Opened {
             endpoint: endpoint.clone(),
             relays: relays.to_vec(),

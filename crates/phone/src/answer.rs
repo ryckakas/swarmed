@@ -55,6 +55,10 @@ impl fmt::Debug for Answer {
 pub(crate) struct Room {
     most: usize,
     taken: AtomicUsize,
+    /// The most that was ever taken at one moment. A test that only looks at `taken` now and then
+    /// misses what comes and is handed over within one turn of another task.
+    #[cfg(test)]
+    peak: AtomicUsize,
 }
 
 impl Room {
@@ -62,6 +66,8 @@ impl Room {
         Self {
             most,
             taken: AtomicUsize::new(0),
+            #[cfg(test)]
+            peak: AtomicUsize::new(0),
         }
     }
 
@@ -71,15 +77,24 @@ impl Room {
             let taken = taken.checked_add(bytes)?;
             (taken <= self.most).then_some(taken)
         };
-        let taken = self
+        let before = self
             .taken
             .try_update(Ordering::Relaxed, Ordering::Relaxed, fits);
-        taken.is_ok()
+        #[cfg(test)]
+        if let Ok(before) = before {
+            self.peak.fetch_max(before + bytes, Ordering::Relaxed);
+        }
+        before.is_ok()
     }
 
     #[cfg(test)]
     pub(crate) fn taken(&self) -> usize {
         self.taken.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn peak(&self) -> usize {
+        self.peak.load(Ordering::Relaxed)
     }
 
     fn gives_back(&self, bytes: usize) {
@@ -250,9 +265,10 @@ mod tests {
         assert_eq!(plain.takes(&less), Ok(()));
         // It would fit alone. It holds what it has until it is given up.
         assert_eq!(packs.takes(&packed(&less)), Err(Broken::TooLarge));
-        assert!((less.len() + 1..=MOST).contains(&room.taken()));
+        let both = room.taken();
+        assert!((less.len() + 1..=MOST).contains(&both));
         drop(packs);
-        assert_eq!(room.taken(), less.len());
+        assert_eq!((room.taken(), room.peak()), (less.len(), both));
 
         let mut fits = body(Some(Coding::Gzip));
         let rest = &most[less.len()..];
@@ -261,7 +277,7 @@ mod tests {
         assert_eq!(room.taken(), less.len(), "what is handed over is the app's");
         assert_eq!(plain.takes(rest), Ok(()));
         assert_eq!(plain.whole(), Ok(most));
-        assert_eq!(room.taken(), 0);
+        assert_eq!((room.taken(), room.peak()), (0, MOST));
     }
 
     #[test]
