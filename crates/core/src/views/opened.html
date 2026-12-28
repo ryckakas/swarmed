@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+{{rules}}
+<title>An agent's view, opened from Swarmed</title>
+<style>
+:root { color-scheme: light dark; }
+html, body { height: 100%; margin: 0; }
+iframe { display: block; width: 100%; height: 100%; border: 0; }
+#asked { position: fixed; inset: auto 0 0; display: flex; gap: 8px; align-items: center;
+    padding: 10px 14px; border-top: 1px solid GrayText; background: Canvas; color: CanvasText;
+    font: 14px/1.4 system-ui, sans-serif; }
+#asked[hidden] { display: none; }
+#asked div { flex: 1; overflow-wrap: anywhere; }
+#asked p { margin: 0; }
+/* Only the address scrolls: whose it is stays in sight above it, however long it is. */
+#asked code { display: block; max-height: 4.2em; overflow: auto; }
+#asked button { font: inherit; }
+/* So that a press begun while it waits is none on it either, however late it ends. */
+#open:disabled { pointer-events: none; }
+@media print {
+    #asked { display: none; }
+    html, body { height: auto; }
+    iframe { min-width: var(--wide, 0); height: var(--tall, 100%); }
+}
+</style>
+</head>
+<body>
+<div id="asked" hidden>
+<div>
+<p>This view asks to open <strong></strong></p>
+<code></code>
+</div>
+<button type="button" id="open">Open</button>
+<button type="button" id="dismiss">Dismiss</button>
+</div>
+<script>
+(() => {
+    // The bar comes up over the view: a press meant for that must not land on Open.
+    const READ_FIRST_MS = 600;
+    // As wide as A4 and Letter are between their margins, or a little less: a view laid out wider
+    // than it was measured is no taller.
+    const PAPER_PX = 700;
+    // More would have a view that names any size print pages without end.
+    const LARGEST_PRINTED_PX = 200000;
+    // No name that can be looked up is longer, and one without end would push the bar out of sight.
+    const LONGEST_HOST = 253;
+
+    const asked = document.getElementById("asked");
+    const open = document.getElementById("open");
+    const host = asked.querySelector("strong");
+    const shown = asked.querySelector("code");
+    const view = () => document.querySelector("iframe");
+    let waiting;
+
+    // A view can send anything here, and without a press.
+    const read = (address) => {
+        if (typeof address !== "string" || !/^(?:https?:\/\/|mailto:)\S/i.test(address)) return null;
+        try {
+            const url = new URL(address);
+            return url.hostname.length > LONGEST_HOST ? null : url;
+        } catch {
+            return null;
+        }
+    };
+    // What is shown stays until the reader answers, or the view could change it under their hand. The
+    // host is shown by itself too: what stands before it in an address can look like another one.
+    const ask = (url) => {
+        if (!url || !asked.hidden) return;
+        host.textContent = url.host;
+        shown.textContent = url.href;
+        asked.hidden = false;
+        open.disabled = true;
+        clearTimeout(waiting);
+        waiting = setTimeout(() => { open.disabled = false; }, READ_FIRST_MS);
+    };
+    // A button that was pressed holds the focus, and the keys would no longer scroll the view.
+    const answered = () => {
+        asked.hidden = true;
+        view().focus();
+    };
+    open.addEventListener("click", () => {
+        answered();
+        window.open(shown.textContent, "_blank", "noopener,noreferrer");
+    });
+    document.getElementById("dismiss").addEventListener("click", answered);
+
+    const printed = (name, size) => {
+        if (!(Number.isFinite(size) && size > 0)) return;
+        const pixels = `${Math.min(size, LARGEST_PRINTED_PX)}px`;
+        document.documentElement.style.setProperty(name, pixels);
+    };
+
+    addEventListener("message", ({ source, data }) => {
+        if (source !== view()?.contentWindow || typeof data !== "object" || data === null) return;
+        const { swarmedViewOnPaper: paper, swarmedViewLink: address } = data;
+        printed("--wide", paper?.width);
+        printed("--tall", paper?.height);
+        ask(read(address));
+    });
+    // Heard on its way down, since a frame's `load` does not come up to the document.
+    document.addEventListener("load", ({ target }) => {
+        if (target !== view()) return;
+        const does = { swarmedViewScrolls: true, swarmedViewPaper: PAPER_PX, swarmedViewMeasure: true };
+        target.contentWindow.postMessage(does, "*");
+        // A view can ask before it has loaded, and the bar is not to lose the focus under a hand.
+        if (asked.hidden) target.focus();
+    }, true);
+})();
+</script>
+<iframe sandbox="allow-scripts" title="The agent's view" srcdoc="{{view}}"></iframe>
+</body>
+</html>

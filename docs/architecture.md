@@ -109,6 +109,11 @@ from `swarmed-view://`, a scheme the app serves with a policy of its own (`VIEW_
 from `data:`. The app's own policy allows frames from that scheme and nowhere else. A link
 pressed in a view is shown with its address and opened only when the user says so.
 
+**Open in browser** writes the view to a file among the system's temporary ones, as a page of
+Swarmed's own that holds one sandboxed frame with the view in it, both under the same policy. The
+page does there what the window does here: it asks before a link is opened, and it also has the view
+scroll and print whole (`views/opened.rs`, with the page beside it).
+
 A view an agent shows with `show_html` and an `id` can be kept up to date: shown again under
 that id, its new HTML replaces it in place, and data sent alone is posted into its frame by the
 window, where the view's script hears it through `swarmed.onData`. Nothing is fetched for it,

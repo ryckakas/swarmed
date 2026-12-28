@@ -8,10 +8,14 @@
 //! again as a new document when its HTML changes. Data alone is posted into its frame by the
 //! window, where the view's script hears it through `swarmed.onData`: nothing is fetched, and
 //! [`VIEW_POLICY`] stays as it is.
+//!
+//! A view the user opens in their browser is a file, and so has no server to say what it may do:
+//! [`opened`] says how it is kept in there.
+
+mod opened;
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::error::Result;
@@ -21,41 +25,6 @@ use crate::{Core, lock, open};
 /// styles, and load nothing from anywhere.
 pub const VIEW_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; \
     script-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'";
-
-/// Where the `<!doctype …>` that `document` begins with ends, if it begins with one.
-fn after_doctype(document: &str) -> Option<usize> {
-    const DOCTYPE: &str = "<!doctype";
-    let start = document.len() - document.trim_start().len();
-    let opening = document[start..].get(..DOCTYPE.len())?;
-    if !opening.eq_ignore_ascii_case(DOCTYPE) {
-        return None;
-    }
-    Some(start + document[start..].find('>')? + 1)
-}
-
-/// `document` carrying [`VIEW_POLICY`] inside it, for when no server is there to send it as a
-/// header: a browser reading the file applies it all the same.
-///
-/// The policy goes before everything the agent wrote but a doctype, where a browser takes it
-/// into the head it makes up for a document that has not opened one yet. Nothing is looked
-/// for in the document: a `<head` found there may be a `<header>`, or sit in a comment or a
-/// script, and a policy put after it would be in the body, where browsers ignore it.
-fn with_policy(document: &str) -> String {
-    let policy = format!(r#"<meta http-equiv="Content-Security-Policy" content="{VIEW_POLICY}">"#);
-    match after_doctype(document) {
-        Some(at) => format!("{}{policy}{}", &document[..at], &document[at..]),
-        None => format!("<!doctype html>{policy}{document}"),
-    }
-}
-
-/// Writes `document`, with the policy in it, to a file a browser can open and returns it.
-fn view_file(document: &str) -> Result<PathBuf> {
-    let folder = std::env::temp_dir().join("swarmed-views");
-    std::fs::create_dir_all(&folder)?;
-    let file = folder.join(format!("{}.html", id_of(document)));
-    std::fs::write(&file, with_policy(document))?;
-    Ok(file)
-}
 
 fn id_of(document: &str) -> String {
     let mut hasher = DefaultHasher::new();
@@ -168,11 +137,11 @@ impl Core {
         lock(&self.views).put(document)
     }
 
-    /// Opens an HTML document an agent wrote in the user's browser, as a file among the
-    /// system's temporary ones. The file carries the policy the app's own frame is served
-    /// under, so there too it loads nothing from the network.
+    /// Opens an HTML document an agent wrote in the user's browser, in a page of Swarmed's own
+    /// that is a file among the system's temporary ones. There too the document is in a sandboxed
+    /// frame and under the policy it is served with in the app.
     pub fn view_open(&self, document: &str) -> Result<()> {
-        open::in_browser(&view_file(document)?.to_string_lossy())
+        open::in_browser(&opened::file(document)?.to_string_lossy())
     }
 
     /// The document kept under `id`, if it has not been dropped since.
@@ -188,54 +157,6 @@ pub(crate) type ViewStore = Mutex<Views>;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_view_for_the_browser_is_a_file_with_the_policy_in_it() {
-        let file = view_file("<p>for the browser</p>").expect("writes");
-        assert_eq!(file.extension().and_then(|e| e.to_str()), Some("html"));
-        let written = std::fs::read_to_string(&file).expect("reads");
-        assert!(written.contains(VIEW_POLICY));
-        assert!(written.ends_with("<p>for the browser</p>"));
-        // The same document goes to the same file instead of piling up copies.
-        assert_eq!(view_file("<p>for the browser</p>").expect("writes"), file);
-        std::fs::remove_file(file).expect("cleans up");
-    }
-
-    #[test]
-    fn the_policy_comes_before_everything_the_document_holds() {
-        // The policy, and what stands before and after it.
-        let split = |document: &str| {
-            let shown = with_policy(document);
-            assert_eq!(shown.matches("Content-Security-Policy").count(), 1);
-            let (before, rest) = shown
-                .split_once("<meta http-equiv")
-                .expect("has the policy");
-            let (_, after) = rest.split_once("\">").expect("the policy ends");
-            (before.to_string(), after.to_string())
-        };
-        let whole =
-            "<!DOCTYPE html>\n<HTML lang=\"en\"><Head><title>t</title></head><body></body></html>";
-        let (before, after) = split(whole);
-        assert_eq!(before, "<!DOCTYPE html>");
-        assert_eq!(format!("{before}{after}"), whole);
-        // Nothing else of the document may come first, whatever it looks like.
-        let documents = [
-            "<p>hi</p>",
-            "<header>Top</header><p>hi</p>",
-            "<!-- <head> --><p>hi</p>",
-            "<script>const s = '<head>';</script><p>hi</p>",
-            "<html><body><p>hi</p></body></html>",
-            "<!-- a comment first --><!doctype html><html><head></head></html>",
-        ];
-        for document in documents {
-            let (before, after) = split(document);
-            assert_eq!(before, "<!doctype html>", "{document}");
-            assert_eq!(after, document);
-        }
-        // Text that only starts like a doctype, or is cut off in one, is not taken for one.
-        assert_eq!(split("<!doctype").0, "<!doctype html>");
-        assert_eq!(split("é").1, "é");
-    }
 
     #[test]
     fn the_same_document_keeps_its_id_and_old_ones_make_room() {

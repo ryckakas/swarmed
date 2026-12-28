@@ -293,9 +293,20 @@ export interface ViewTheme {
 // out of sight is asked for its height once it is shown (`MeasureMessage`).
 // Test a change here in Safari with "Always show scroll bars": Chromium does not show the loop.
 //
+// Printing lays a page out anew, by the width of the paper, and leaves a view no time to say how
+// tall it is then. So a host that may be printed names a width beforehand (`swarmedViewPaper`), as
+// the page round a view opened in the browser does (`views/opened.html` in the core). It is then
+// told with each height how large the view is on paper (`swarmedViewOnPaper`): at that width, or
+// at what the view needs at least, up to twice as much. Browsers shrink a page that is wider than
+// the paper, each only so far, and what still does not fit is cut off at the edge. The view is laid
+// out like that and back at once, before anything is drawn.
+//
 // Last, a click on a web or mail link is handed to the host, which shows the address and opens
 // it in the user's browser once they agree. The frame cannot go there itself: it may not leave
-// its own origin, nor open a window.
+// its own origin, nor open a window. The link is looked for along the whole way the click came: of
+// one inside a shadow root, the event's target is only the element around it. A link to a place in
+// the view (`#…`) is left to the browser, but for a view opened there: it has no address of its own
+// in that page, so the browser would look for the place in the page round it.
 const REPORT_HEIGHT = `(() => {
     const FRAME_UNITS = /\\d\\s*(?:[sld]?vh|vmin|vmax)\\b/;
     const tame = (style) => {
@@ -315,24 +326,45 @@ const REPORT_HEIGHT = `(() => {
         for (const element of document.querySelectorAll("[style]")) tame(element.style);
     };
     const root = document.documentElement;
+    const goTo = (top) => scrollTo({ top, behavior: "instant" });
+    const tall = () => Math.ceil(root.getBoundingClientRect().height);
+    let paper = 0;
+    const onPaper = () => {
+        const { body } = document;
+        const before = root.style.width;
+        const at = scrollY;
+        root.style.width = paper + "px";
+        const needs = Math.ceil(body.getBoundingClientRect().left + scrollX) + body.scrollWidth;
+        const width = Math.min(Math.max(paper, needs), 2 * paper);
+        root.style.width = width + "px";
+        const height = tall();
+        root.style.width = before;
+        if (scrollY !== at) goTo(at);
+        return { width, height };
+    };
     const report = () => parent.postMessage(
         {
-            swarmedViewHeight:
-                Math.ceil(root.getBoundingClientRect().height) +
-                Math.max(0, innerHeight - root.clientHeight),
+            swarmedViewHeight: tall() + Math.max(0, innerHeight - root.clientHeight),
+            ...(paper > 0 && { swarmedViewOnPaper: onPaper() }),
         },
         "*",
     );
     addEventListener("click", (event) => {
-        const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-        if (!link || event.defaultPrevented || typeof link.href !== "string") return;
+        const link = event.composedPath().find((one) => one instanceof Element && one.matches("a[href]"));
+        if (!link || event.defaultPrevented) return;
+        const to = link.getAttribute("href").trim();
+        if (to.startsWith("#") && location.protocol === "about:") {
+            event.preventDefault();
+            location.assign(location.href.replace(/#.*/, "") + to);
+            return;
+        }
+        if (typeof link.href !== "string") return;
         if (!/^(?:https?|mailto):/i.test(link.href)) return;
         event.preventDefault();
         parent.postMessage({ swarmedViewLink: link.href }, "*");
     });
     root.style.overflowY = "hidden";
     let left = 0;
-    const goTo = (top) => scrollTo({ top, behavior: "instant" });
     const scrolls = (does) => {
         if (does === (root.style.overflowY === "auto")) return;
         if (!does) left = scrollY;
@@ -342,6 +374,7 @@ const REPORT_HEIGHT = `(() => {
     addEventListener("message", (event) => {
         if (event.source !== parent || !event.data) return;
         if (typeof event.data.swarmedViewScrolls === "boolean") scrolls(event.data.swarmedViewScrolls);
+        if (event.data.swarmedViewPaper > 0) paper = event.data.swarmedViewPaper;
         if (event.data.swarmedViewMeasure === true) report();
     });
     tameAll();

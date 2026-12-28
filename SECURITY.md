@@ -88,7 +88,10 @@ advisory is published with credit to you, unless you'd rather not be named.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
   their own, under a policy that lets them make no request, in the window and in a browser you
   paired alike. A link in a view opens only when you press Open. On a phone, a view or an app fills
-  the screen only when you press Full screen, and Swarmed's own line stays above it.
+  the screen only when you press Full screen, and Swarmed's own line stays above it. A view you open
+  in your browser stands in a sandboxed frame there too, on a page of Swarmed's own: it cannot send
+  that page elsewhere, and reads nothing of yours. But a file cannot have a browser keep a view off
+  the network whole: WebRTC and lookups of names can still leave from there.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`
@@ -827,7 +830,8 @@ Anything that breaks one of the promises above is in scope, for example:
 - An agent's output, a repository's content or a branch name causing code to run, or a secret
   reaching a log, a file, a notification or an agent the promises above keep it from.
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
-  the app, your files, or the network beyond what its server declared.
+  the app, your files, or the network beyond what its server declared. For a view opened in your
+  browser, WebRTC and lookups of names are known, as said above.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude

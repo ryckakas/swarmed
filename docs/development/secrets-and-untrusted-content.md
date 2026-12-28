@@ -104,7 +104,8 @@ untrue updates it. These are the rules that keep the promises.
   HTML file's preview in Changes, `versions.rs`) is shown only in a sandboxed frame from
   `swarmed-view://`, for a paired browser from `swarmed-serve`'s views port (its `views.rs`), or for
   a phone app through a door of its own (`phone/requests/view.rs` there), under its own policy
-  (`views.rs`, `view_response` in the app crate). Tauri checks no
+  (`views.rs`, `view_response` in the app crate). Opened in the user's browser it is in such a frame
+  too, inside a page of Swarmed's own (`views/opened.rs`), never a page by itself. Tauri checks no
   capability for that scheme: never show agent HTML in the app's own origin, never loosen the
   app's policy for it, never hand a frame the invoke key or the token. On the phone screens only the
   user's press has one fill the screen, under a head of the app's own that is never hidden. How

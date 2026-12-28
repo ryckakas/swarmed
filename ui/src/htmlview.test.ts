@@ -75,26 +75,62 @@ function runApi(document: string, scoped?: unknown) {
     return { view, host, post };
 }
 
+/** What stands in for an element in the script's scope: only `matches` is asked of one there. */
+class StandIn {
+    matches = (_selector: string) => false;
+}
+
+/** A link in a view, as the script finds it under a click. */
+class StandInLink extends StandIn {
+    constructor(readonly href: string) {
+        super();
+    }
+    override matches = (selector: string) => selector === "a[href]";
+    getAttribute = () => this.href;
+}
+
 /**
  * Runs the script that measures a view, in a page scrolled down to `scrolled.y`, and returns what
- * its host, or another window, tells it with.
+ * its host, or another window, tells it with, how a link in it is pressed, and what it told its
+ * host. The view is at the address `at`, and holds 1500 px of text in a frame 1000 px wide, which
+ * is taller the narrower it is laid out, and something `widest` px wide.
  */
-function runMeasure(scrolled: { y: number }) {
+function runMeasure(scrolled: { y: number }, at = "swarmed-view://localhost/1", widest = 0) {
     const listeners: Heard[] = [];
-    const host = { postMessage: () => undefined };
+    const clicks: ((event: object) => void)[] = [];
+    const told: object[] = [];
+    const host = { postMessage: (message: object) => told.push(message) };
     const root = {
-        style: { overflowY: "" },
+        style: { overflowY: "", width: "" },
         clientHeight: 240,
-        getBoundingClientRect: () => ({ height: 1500 }),
+        getBoundingClientRect: () => {
+            const width = Number.parseInt(root.style.width, 10) || 1000;
+            return { height: 1_500_000 / width };
+        },
     };
-    const page = { documentElement: root, styleSheets: [], querySelectorAll: () => [] };
+    const body = { getBoundingClientRect: () => ({ left: 0 }), scrollWidth: widest };
+    const page = { documentElement: root, body, styleSheets: [], querySelectorAll: () => [] };
+    const place = {
+        protocol: at.slice(0, at.indexOf(":") + 1),
+        href: at,
+        assign: (_to: string) => {},
+    };
+    place.assign = (to) => {
+        place.href = to;
+    };
     const own = {
         parent: host,
         document: page,
+        location: place,
+        Element: StandIn,
         innerHeight: 240,
+        scrollX: 0,
         addEventListener: (type: string, listener: Heard) => {
             if (type === "message") {
                 listeners.push(listener);
+            }
+            if (type === "click") {
+                clicks.push(listener as (event: object) => void);
             }
         },
         ResizeObserver: class {
@@ -115,7 +151,29 @@ function runMeasure(scrolled: { y: number }) {
             listener({ source, data });
         }
     };
-    return { root, tell };
+    /**
+     * Presses the words of a link to `href`, and says whether the browser was kept from following
+     * it. The event names `target`, or else those words, as what was pressed.
+     */
+    const press = (href: string, target?: object) => {
+        let kept = false;
+        const preventDefault = () => {
+            kept = true;
+        };
+        const words = new StandIn();
+        // What is no element comes by too: a shadow root, the document and the window.
+        const path = [words, new StandInLink(href), {}, target ?? new StandIn(), page, own];
+        for (const listener of clicks) {
+            listener({
+                target: target ?? words,
+                composedPath: () => path,
+                defaultPrevented: false,
+                preventDefault,
+            });
+        }
+        return kept;
+    };
+    return { root, tell, press, told, place };
 }
 
 describe("viewDocument", () => {
@@ -352,6 +410,39 @@ describe("the script that measures a view", () => {
     });
 });
 
+describe("the script that says how large a view is on paper", () => {
+    const measure = { swarmedViewMeasure: true };
+
+    it("says nothing of it until its host names a width", () => {
+        const { tell, told } = runMeasure({ y: 0 });
+        tell(measure);
+        tell({ swarmedViewPaper: 700, ...measure }, { another: "window" });
+        expect(told.at(-1)).toEqual({ swarmedViewHeight: 1500 });
+    });
+
+    it("lays the view out at that width, and leaves it as it was", () => {
+        const { root, tell, told } = runMeasure({ y: 0 });
+        tell({ swarmedViewPaper: 700, ...measure });
+        expect(told.at(-1)).toEqual({
+            swarmedViewHeight: 1500,
+            swarmedViewOnPaper: { width: 700, height: 2143 },
+        });
+        expect(root.style.width).toBe("");
+    });
+
+    it("takes the width that something wide in it needs, up to twice the paper's", () => {
+        for (const [widest, width] of [
+            [650, 700],
+            [1000, 1000],
+            [5000, 1400],
+        ]) {
+            const { tell, told } = runMeasure({ y: 0 }, undefined, widest);
+            tell({ swarmedViewPaper: 700, ...measure });
+            expect(told.at(-1)).toMatchObject({ swarmedViewOnPaper: { width } });
+        }
+    });
+});
+
 describe("the script that hands a view the agent's data", () => {
     const api = "window.swarmed = {";
 
@@ -540,6 +631,27 @@ describe("the script that hands a view's links to its host", () => {
         expect(shown).toContain('addEventListener("click"');
         expect(shown).toContain("/^(?:https?|mailto):/i.test(link.href)");
         expect(shown).toContain("parent.postMessage({ swarmedViewLink: link.href }");
+    });
+
+    it("asks for a link inside a shadow root, of which the event names only the element around", () => {
+        const { press, told } = runMeasure({ y: 0 });
+        expect(press("https://example.test/", new StandIn())).toBe(true);
+        expect(told.at(-1)).toEqual({ swarmedViewLink: "https://example.test/" });
+    });
+
+    it("leaves a link to a place in the view to the browser", () => {
+        const { press, told } = runMeasure({ y: 0 });
+        const before = told.length;
+        expect(press("#part")).toBe(false);
+        expect(told).toHaveLength(before);
+    });
+
+    it("goes to that place itself where the view has no address of its own", () => {
+        const { press, place } = runMeasure({ y: 0 }, "about:srcdoc");
+        expect(press("#part")).toBe(true);
+        expect(place.href).toBe("about:srcdoc#part");
+        press(" #another");
+        expect(place.href).toBe("about:srcdoc#another");
     });
 });
 

@@ -164,6 +164,16 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **A view you open in the browser stays in its frame.** **Open in browser** now shows an agent's view
+  in a sandboxed frame on a page of Swarmed's own, so it can no longer send the page elsewhere. As in
+  the window, it keeps nothing in the browser, saves no file and puts up no dialog, and when it is
+  printed, a very wide view can be cut at the edge of the paper. A browser cannot be told in a file
+  to keep a view off the network whole: [SECURITY.md](SECURITY.md) says what is left.
+- **A long view opened in the browser scrolls.** The wheel did nothing there. Now the wheel and the
+  keys both scroll it.
+- **Links in a view opened in the browser work.** Pressing a web or mail link there did nothing. The
+  page now shows the site it leads to and the whole address, and opens it in a new tab once you press
+  **Open**.
 - **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
   gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
   conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari
