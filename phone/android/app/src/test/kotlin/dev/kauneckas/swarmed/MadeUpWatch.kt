@@ -15,8 +15,12 @@ class MadeUpWatch(
     val watch = Watch(inFront, { network }, scope)
 }
 
-/** The bridge of an app on a phone whose [network] is this one. */
+/** What Android gives an app on a phone with much memory, in bytes. */
+const val LARGE_HEAP = 512L * 1024 * 1024
+
+/** The bridge of an app with this [heap], on a phone whose [network] is this one. */
 fun madeUpBridge(
     beside: CoroutineDispatcher,
     network: StateFlow<Network> = MutableStateFlow(Network.There(1)),
-) = Bridge("0.1.0", network, beside)
+    heap: Long = LARGE_HEAP,
+) = Bridge("0.1.0", network, beside, heap)

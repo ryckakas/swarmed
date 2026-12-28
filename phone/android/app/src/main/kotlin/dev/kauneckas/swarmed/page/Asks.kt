@@ -139,7 +139,7 @@ internal class Asks(
             }
 
             is Wants.Listing -> {
-                val asked = room.listing { host().ask(Request.listing()) }
+                val asked = room.listing { host().ask(Request.listing().atMost(it)) }
                 gives(ask, answerTo(asked, named = false))
             }
 
@@ -153,7 +153,7 @@ internal class Asks(
                 val press = wants.press
                 val answer =
                     if (press == null) {
-                        answerTo(room.call { host().ask(call) }, named = false)
+                        answerTo(room.call { host().ask(call.atMost(it)) }, named = false)
                     } else {
                         presses(ask, call.withPress(press))
                     }
@@ -169,7 +169,7 @@ internal class Asks(
         val pressed =
             app.async(start = UNDISPATCHED) {
                 try {
-                    room.press { host().ask(call) }
+                    room.press { host().ask(call.atMost(it)) }
                 } finally {
                     ask.share.ends()
                 }

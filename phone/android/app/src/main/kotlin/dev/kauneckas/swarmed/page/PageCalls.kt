@@ -71,7 +71,7 @@ class PageCalls internal constructor(
     /** The page says [text]. It is only taken here, and read later. */
     fun hears(text: String) {
         val weight = weight(text)
-        val fits = waiting.addAndGet(weight) <= MOST_WAITING
+        val fits = waiting.addAndGet(weight) <= around.mostWaiting
         if (fits) unread.trySend(text) else waiting.addAndGet(-weight)
     }
 
@@ -145,10 +145,12 @@ class PageCalls internal constructor(
         }
     }
 
-    /** What each page is told of the app and of the phone. */
+    /** What each page has from the app and from the phone. */
     internal class Around(
         val appVersion: String,
         val network: StateFlow<Network>,
+        /** How much of what a page said may wait to be read: see [PageCalls.mostWaiting]. */
+        val mostWaiting: Long,
     )
 
     /** What a page is told of the files that it was loaded from: [OpenPage.ui] and [OpenPage.newer]. */
@@ -160,12 +162,20 @@ class PageCalls internal constructor(
     )
 
     internal companion object {
+        /** Twice what the largest body has at most, as a page writes it. */
+        private const val MOST_WAITING = 32L * 1024 * 1024
+        private const val OF_THE_HEAP = 8
+
         /**
-         * How much of what a page said may wait to be read, in UTF-16 units. The largest body a page
-         * can send is half of that at most, as it is written. A page that is this far ahead is broken,
-         * and what it says beyond is passed over.
+         * How much of what a page said may wait to be read, in UTF-16 units, in an app that Android
+         * gives a [heap] of so many bytes. A page that is this far ahead is broken, and what it says
+         * beyond is passed over.
+         *
+         * Android keeps a text of ASCII alone in one byte for each unit, and any other in two. A page
+         * sends all pieces of a body at once, so the largest one has to fit. With 128 MB it does,
+         * unless nearly every letter of it has to be written as two.
          */
-        const val MOST_WAITING = 32L * 1024 * 1024
+        fun mostWaiting(heap: Long): Long = minOf(heap / OF_THE_HEAP, MOST_WAITING)
 
         /** What even the shortest message takes. */
         private const val BESIDE_ITS_LETTERS = 64L

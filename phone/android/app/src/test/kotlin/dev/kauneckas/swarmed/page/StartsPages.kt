@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.LARGE_HEAP
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
@@ -9,6 +10,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
@@ -53,9 +55,12 @@ class ScriptedLink : MayAsk {
     var comesOf: suspend (Press) -> CameOf = { CameOf.NotDone }
     var tells: Flow<Heard> = emptyFlow()
 
+    /** Of an answer that is larger than was asked for the app gets nothing, as Rust has it. */
     override suspend fun ask(request: Request): Asked {
         asked += request
-        return answers(request)
+        val came = answers(request)
+        val size = (came as? Asked.Answered)?.answer?.body?.size ?: 0
+        return if (size > (request.atMost ?: Long.MAX_VALUE)) AskFailed.TooLarge else came
     }
 
     override val events: Flow<Heard> get() = tells
@@ -73,12 +78,13 @@ class ScriptedLink : MayAsk {
 class Bridged(
     private val test: TestScope,
     val ui: OpenPage,
+    heap: Long = LARGE_HEAP,
 ) {
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
     val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
     val network = MutableStateFlow<Network>(Network.There(1))
-    private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler), network)
+    private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler), network, heap)
 
     /** How often a page asked for the app's own screen. */
     var left = 0
@@ -226,12 +232,14 @@ fun Any?.plain(): Any? =
 /** Tests over the bridge, with a UI that is really on the disk. */
 @OptIn(ExperimentalCoroutinesApi::class)
 open class StartsPages : StartsUi() {
-    fun bridged(does: suspend TestScope.(Bridged) -> Unit) =
-        started { app ->
-            val host = ScriptedUiHost(one)
-            app.follows(host)
-            host.comes()
-            runCurrent()
-            does(Bridged(this, app.opens()))
-        }
+    fun bridged(
+        heap: Long = LARGE_HEAP,
+        does: suspend TestScope.(Bridged) -> Unit,
+    ) = started { app ->
+        val host = ScriptedUiHost(one)
+        app.follows(host)
+        host.comes()
+        runCurrent()
+        does(Bridged(this, app.opens(), heap))
+    }
 }

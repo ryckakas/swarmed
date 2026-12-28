@@ -20,9 +20,11 @@ class Bridge(
     network: StateFlow<Network>,
     /** Where messages are read and written, which can take a while for a large one. */
     beside: CoroutineDispatcher = Dispatchers.Default,
+    /** How much memory Android gives the app, in bytes. */
+    heap: Long = Runtime.getRuntime().maxMemory(),
 ) {
-    private val around = PageCalls.Around(appVersion, network)
-    private val room = Room()
+    private val around = PageCalls.Around(appVersion, network, PageCalls.mostWaiting(heap))
+    private val room = Room(Room.mostHeld(heap))
     private val scope = CoroutineScope(SupervisorJob() + beside.limitedParallelism(1))
 
     /**
