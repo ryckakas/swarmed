@@ -668,6 +668,8 @@ in force throughout the discussion. Cancel in the message box leaves your draft 
 pending request in place. Keep planning declines the plan without sending feedback.
 Approving a plan moves the
 session to the default supervision from the settings, or to Ask if that default is Plan itself.
+Bypass is chosen on the Mac alone: a [paired device](configuration.md#what-stays-on-the-mac) can put
+no session in it, and a plan approved from one goes on in Ask where the default is Bypass.
 Models and effort are chosen per session, and can change mid-session.
 
 Grok Build has no modes. Swarmed starts it in its ask mode, by `GROK_AUTO_PERMISSION_MODE` in its

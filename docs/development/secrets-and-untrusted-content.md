@@ -73,6 +73,11 @@ untrue updates it. These are the rules that keep the promises.
 - **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command,
   `phone_settings.rs` for the window): no tool of an agent's gives it, `configure` does not propose
   it, no paired device can give it, and the command that asks for it is refused in an agent's shell.
+- **A supervision in which an agent asks nothing is chosen on the Mac alone** (`from_device.rs` in
+  the core): no paired device puts a session in one, whatever `remote_shell` says. A command that
+  could, and is served to devices, gets its own in `FromDevice`, which `swarmed-serve` calls in its
+  place. It decides on the typed value, never on the JSON. A test fails for a served command that
+  takes a supervision and is not held to this.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the

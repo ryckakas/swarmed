@@ -269,6 +269,23 @@ session and those its tools returned; and adds pasted images and photos to a mes
 request, kept on the Mac in the session's folder as the window keeps them. Treat a paired device as
 you would the Mac's unlocked screen.
 
+**Bypass is chosen on the Mac alone.** In Bypass, which the app calls "Never ask", an agent asks
+nothing. No paired device can put a session in it, neither a browser nor a phone app, whichever way
+`remote_shell` is. A start in it and a change to it are refused, and so is a yes to an agent's
+proposal of a schedule or a watch whose sessions would start in it. Where `default_supervision` is
+`bypass`, a device starts its sessions in Ask, and a plan approved from one goes on in Ask. So
+whoever got hold of a paired device cannot turn the questions off with it. **It does not keep them
+from having commands run here:**
+
+- they can say yes to each request themselves;
+- in a paired browser, with `remote_shell` on, they type into a shell;
+- a session you set to Bypass on the Mac stays in it, and takes messages from a device as before;
+- they can choose Auto, and an agent with neither an agent nor an auto mode of its own, such as Grok
+  Build, has every request allowed in it ([Supervision](docs/coding-agents.md#supervision));
+- what agents on the Mac start or approve by themselves follows the Mac's settings: with `bypass` as
+  the default, a plan that an architect approves for a session that works for it goes on in Bypass,
+  unless that session's role says otherwise.
+
 It also reads what each task has changed, and so does a stolen token: the list of changed files and
 each one's diff, of every task, and of every turn of its sessions whose changes are still kept. The
 diff of a new file holds all of its lines. A path that leaves the task's worktree is refused, and a
@@ -579,16 +596,17 @@ can:
 - answer what agents ask: their questions, their plans, whether they may run a command or open a
   site, and the changes they propose to Swarmed itself, such as a button that runs a command;
 - change a session's model and its supervision, which is how much the agent may do without asking.
-  That includes Bypass, in which it asks nothing.
+  Bypass, in which it asks nothing, is refused: it is chosen on the Mac alone. What that does not
+  keep anyone from is listed under [Remote access](#remote-access).
 
 It also tidies as a paired browser does, with the same consequences, sees agents' views, MCP
 servers' apps and the images of a conversation, and sends images with a message.
 
 **So a phone can have commands run on this Mac.** It never gets a shell itself. But agents run
-commands here, as you, and a phone can tell an agent what to do and allow it, or have it ask
-nothing. Through an agent it can also read and change the files you can. Swarmed asks for nothing
-more than the phone's key, neither for a password nor for a yes on this Mac. Treat a paired phone as
-you would the Mac's unlocked screen.
+commands here, as you, and a phone can tell an agent what to do and allow what it asks, or choose
+Auto, in which it asks less, and some agents nothing. Through an agent it can also read and change
+the files you can. Swarmed asks for nothing more than the phone's key, neither for a password nor
+for a yes on this Mac. Treat a paired phone as you would the Mac's unlocked screen.
 
 As it connects, a phone also learns the version of Swarmed, a fingerprint of the page it serves,
 which numbers of the phone app's protocol it speaks, and this Mac's network addresses, those on the

@@ -144,6 +144,11 @@ notice adds its line under Unreleased.
   your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
+- **"Never ask" is chosen on the Mac alone.** From a paired browser, a session can no longer be
+  started in Bypass, in which its agent asks nothing, or put in it, and a schedule or a watch that
+  starts such sessions can no longer be accepted. If your default is `bypass`, what you start from
+  there starts in Ask, and a plan you approve there goes on in Ask. A session you set to it on the
+  Mac stays in it. See [What stays on the Mac](docs/configuration.md#what-stays-on-the-mac).
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
   reach it from any network. The app is not released and cannot pair yet, and this code is off: it
   connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
@@ -167,6 +172,9 @@ notice adds its line under Unreleased.
 - **The cards on your phone's Waiting tab are as high as your text size needs, from the start.** With
   larger text set on the Mac, a card could keep the height for normal text as the page opened: what
   the agent asked was cut off, and Allow and Deny were only to be found by scrolling in the card.
+- **Changing a session's model or effort no longer undoes a change of its mode made at the same
+  moment.** Sent just as you chose another mode for the session, or fast mode, `/model` and `/effort`
+  could put the old choice back. They now change the model or the effort alone.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.
