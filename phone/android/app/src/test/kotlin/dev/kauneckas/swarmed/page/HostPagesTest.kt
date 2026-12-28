@@ -15,6 +15,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -216,6 +217,36 @@ class HostPagesTest {
         hosts.inUse = setOf(PageFiles.nameOf(stays))
         with { _ -> assertEquals(listOf(true, false), folders.map { it.exists() }) }
     }
+
+    @Test
+    fun `a press on Try again on the page tries as the app's own button does, one at a time`() =
+        with { app ->
+            fetches()
+            val loads = app.page.loads()
+            val presses = {
+                loads.hears("""{"type":"try"}""", "its way") {}
+                runCurrent()
+                hosts.log.size
+            }
+            hosts.triedAgain = CompletableDeferred()
+            loads.root()
+            loads.hears(ScriptedView.HELLO, "its way") {}
+            now(silent)
+            assertEquals(1, presses())
+            passes(1.minutes)
+            assertEquals("the first goes on", 1, presses())
+            hosts.triedAgain.complete(Unit)
+            passes(0.5.seconds)
+            assertEquals("each takes a moment", 1, presses())
+            passes(1.seconds)
+            assertEquals(2, presses())
+            assertEquals(listOf("try again", "try again"), hosts.log)
+
+            passes(2.seconds)
+            app.page.leave()
+            runCurrent()
+            assertEquals("nobody sees it", 2, presses())
+        }
 
     @Test
     fun `the profiles of forgotten hosts go at the start before any page, then their names`() {

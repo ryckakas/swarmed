@@ -21,7 +21,9 @@ class Loading(
         )
     private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler))
     val loads =
-        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, {}, post) }
+        PageLoads(ui::open) { page, post ->
+            bridge.page(host, page, ui.look, PageCalls.Wishes(), post)
+        }
 
     /** All that was said back, each with the way that it went. */
     val log = mutableListOf<Pair<Any, JSONObject>>()

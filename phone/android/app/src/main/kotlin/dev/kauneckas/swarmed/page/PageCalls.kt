@@ -103,7 +103,9 @@ class PageCalls internal constructor(
 
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
-            says is PageSays.OwnScreen -> page.leaves()
+            says is PageSays.OwnScreen -> page.wishes.leaves()
+
+            says is PageSays.Try -> page.wishes.tries()
 
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
@@ -163,8 +165,15 @@ class PageCalls internal constructor(
         val fingerprint: String,
         val newer: StateFlow<String?>,
         val look: KeptLook,
-        /** Called on a thread of the app's when the user asks on the page for the app's own screen. */
+        val wishes: Wishes = Wishes(),
+    )
+
+    /** What the user may ask of the app itself on the page. Each is called on a thread of the app's. */
+    internal class Wishes(
+        /** For the app's own screen. */
         val leaves: () -> Unit = {},
+        /** To have the link tried at once. */
+        val tries: () -> Unit = {},
     )
 
     internal companion object {

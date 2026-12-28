@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
@@ -62,11 +63,19 @@ private fun said(
     stands: Standing?,
     network: Network,
 ): String =
-    when {
-        network == Network.None -> AppSays.OFFLINE
-        stands is Standing.Up -> AppSays.UP
-        stands is Standing.Reaching -> said(stands.why)
-        else -> AppSays.DOWN
+    if (network == Network.None) {
+        AppSays.OFFLINE
+    } else {
+        when (stands) {
+            is Standing.Up -> AppSays.UP
+
+            is Standing.Reaching -> said(stands.why)
+
+            is Standing.Over, is Broke -> AppSays.STOPPED
+
+            // Each lasts a moment: a pairing with the same host has the phone, or nothing is known yet.
+            is Standing.Stopped, null -> AppSays.DOWN
+        }
     }
 
 private fun said(why: ReachFailed?): String =

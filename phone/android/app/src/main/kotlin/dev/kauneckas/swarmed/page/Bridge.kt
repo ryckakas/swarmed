@@ -34,19 +34,18 @@ class Bridge(
      * What stands behind a page that is about to be loaded from [page]. Close the one before first.
      *
      * [host] is always the same host, however it is called and over whichever link, and [look] is what
-     * the phone keeps for its pages. The page calls [leaves] when the user asks there for the app's own
-     * screen. [post] gives the page a text. Both are called on a thread of the app's, never by two at
-     * once, and must neither wait nor change the order: WebView takes a message on Android's main
-     * thread alone, so [post] hands each one over to that. It is not called before the page has said
-     * hello.
+     * the phone keeps for its pages. [wishes] are what the user asks of the app there. [post] gives the
+     * page a text. All of them are called on a thread of the app's, never by two at once, and must
+     * neither wait nor change the order: WebView takes a message on Android's main thread alone, so
+     * [post] hands each one over to that. It is not called before the page has said hello.
      */
     internal fun page(
         host: StateFlow<Shown.OnHost>,
         page: OpenPage,
         look: KeptLook,
-        leaves: () -> Unit,
+        wishes: PageCalls.Wishes,
         post: (String) -> Unit,
-    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer, look, leaves), post)
+    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer, look, wishes), post)
 
     internal fun page(
         host: StateFlow<Shown.OnHost>,

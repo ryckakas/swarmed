@@ -50,6 +50,7 @@ class RecordedMessagesTest {
                 "piece" to "piece 2 true $message",
                 "stop" to "stop 3",
                 "took" to "took 1 1",
+                "try" to "try",
             ),
             read.toSortedMap().toMap(),
         )
@@ -131,6 +132,7 @@ class RecordedMessagesTest {
                 "standing-offline" to AppSays.OFFLINE,
                 "standing-no-relay" to AppSays.NO_RELAY,
                 "standing-app-too-old" to AppSays.APP_TOO_OLD,
+                "standing-stopped" to AppSays.STOPPED,
                 "ui" to AppSays.ui(NEWER_UI),
             )
     }
@@ -150,6 +152,7 @@ class RecordedMessagesTest {
             is PageSays.Look -> "look ${look.background} ${look.text}"
             is PageSays.Newer -> "newer $text"
             is PageSays.OwnScreen -> "own-screen"
+            is PageSays.Try -> "try"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"

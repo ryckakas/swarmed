@@ -94,9 +94,14 @@ class Bridged(
     var left = 0
         private set
 
+    /** How often the user pressed "Try again" on a page. */
+    var tried = 0
+        private set
+    private val wishes = PageCalls.Wishes(leaves = { left++ }, tries = { tried++ })
+
     /** A page that has said nothing yet. */
     fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, { left++ }, post) }
+        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, wishes, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =

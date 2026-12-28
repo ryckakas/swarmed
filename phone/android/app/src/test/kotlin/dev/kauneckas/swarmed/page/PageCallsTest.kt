@@ -32,6 +32,7 @@ import org.robolectric.annotation.Config
 class PageCallsTest : StartsPages() {
     private val hello = """{"type":"hello","speaks":[1]}"""
     private val ownScreen = """{"type":"own-screen"}"""
+    private val tryAgain = """{"type":"try"}"""
 
     @Test
     fun `a hello is answered at once, without a link, and how that stands follows`() =
@@ -107,13 +108,15 @@ class PageCallsTest : StartsPages() {
                     failed(Unreached.Silent) to "silent",
                     Standing.Reaching(ReachFailed.TryAgain) to "down",
                     UP to "up",
-                    Standing.Over(ReachFailed.NotPaired) to "down",
+                    Standing.Over(ReachFailed.NotPaired) to "stopped",
                     UP to "up",
-                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "down",
+                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "stopped",
                     UP to "up",
                     Standing.Stopped to "down",
                     UP to "up",
-                    Broke("kept.rs") to "down",
+                    Broke("kept.rs") to "stopped",
+                    Standing.Over(ReachFailed.TryAgain) to null,
+                    Standing.Reaching(null) to "down",
                     UP to "up",
                     null to "down",
                 )
@@ -175,6 +178,22 @@ class PageCallsTest : StartsPages() {
                 assertEquals(times, app.left)
             }
             assertEquals("it is no ask, so it has no answer", emptyList<Any>(), page.log)
+        }
+
+    @Test
+    fun `a press on Try again on a page is the app's to make, after its hello, and no ask`() =
+        bridged { app ->
+            val page = app.loads()
+            page.says(tryAgain)
+            assertEquals(0, app.tried)
+            page.says(hello)
+            page.log.clear()
+            for (times in 1..2) {
+                page.says(tryAgain)
+                assertEquals(times, app.tried)
+            }
+            assertEquals(emptyList<Any>(), page.log)
+            assertEquals(emptyList<Any>(), app.link.asked)
         }
 
     @Test

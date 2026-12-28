@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -44,6 +45,7 @@ class HostPages(
 
     /** The host that was followed last, also while the app shows none. */
     private var page: HostPage? = null
+    private val trying = Mutex()
 
     /**
      * What there is of the page of the host that the app shows, or null without a host that the phone
@@ -101,7 +103,27 @@ class HostPages(
     private fun pageOf(now: Shown.OnHost): HostPage {
         val same = page?.takeIf { it.id == now.host.id }
         same?.isNow(now)
-        return same ?: HostPage(now, files.of(now.host.id), bridge).also { page = it }
+        return same ?: HostPage(now, files.of(now.host.id), bridge, ::tries).also { page = it }
+    }
+
+    /**
+     * Tries as the button on the app's own screen does: one at a time, each for a moment at least. So a
+     * page that says it again and again has the app try no more often than a user could.
+     */
+    private fun tries() {
+        scope.launch {
+            if (!trying.tryLock()) return@launch
+            try {
+                hosts.tryAgain()
+                delay(A_MOMENT)
+            } finally {
+                trying.unlock()
+            }
+        }
+    }
+
+    private companion object {
+        val A_MOMENT = 1.seconds
     }
 }
 
@@ -110,6 +132,8 @@ class HostPage internal constructor(
     first: Shown.OnHost,
     val ui: HostUi,
     private val bridge: Bridge,
+    /** Has the link tried at once. */
+    private val tries: () -> Unit = {},
 ) {
     /** The host as it is called now, over the link that there is now. */
     internal val host = MutableStateFlow(first)
@@ -125,13 +149,14 @@ class HostPage internal constructor(
 
     /** How many WebViews it is in. */
     private val open = MutableStateFlow(0)
+    private val wishes = PageCalls.Wishes(::leave, ::tryAgain)
 
     /** Whether the user is to see the page or the app's own screen. */
     internal val sight: StateFlow<Sight> = seen.asStateFlow()
 
     /** For a WebView that is about to show the page. */
     fun loads() =
-        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, ::leave, post) }
+        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, wishes, post) }
 
     /** The user goes back to the page from the app's own screen. */
     fun goBack() {
@@ -141,6 +166,11 @@ class HostPage internal constructor(
     /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
     internal fun leave() {
         if (sight.value.isPage) asked.value = true
+    }
+
+    /** The user pressed "Try again" on the page, which nobody does on one that is not seen. */
+    private fun tryAgain() {
+        if (sight.value.isPage) tries()
     }
 
     /** The app shows the host by [now], which may be another link, or the same under another name. */

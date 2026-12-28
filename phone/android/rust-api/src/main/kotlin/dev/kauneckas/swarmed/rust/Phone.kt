@@ -70,7 +70,7 @@ interface Kept {
     /**
      * What happens on the host, from when it is collected until the link is lost. The app then
      * collects anew and has the page read everything again. It waits up to half a minute for a link
-     * to begin with, and has the phone try for one at once, as [tryNow] does, unless it rests.
+     * to begin with, and has the phone try no sooner for that: only [tryNow] does.
      *
      * A host has one such stream for each phone: a second one ends the first.
      */

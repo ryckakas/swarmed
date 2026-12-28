@@ -30,6 +30,9 @@ internal object AppSays {
     /** That the relay does not take an app this old. */
     val APP_TOO_OLD = down("app-too-old")
 
+    /** That the app does not try, for a while after a mistake of its own or for good. */
+    val STOPPED = down("stopped")
+
     /** What a page is told of this app. */
     class ThisApp(
         val version: String,
