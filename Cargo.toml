@@ -146,9 +146,9 @@ speech = "=0.10.0"
 # it, and only on macOS; no default features, so no JACK.
 cpal = { version = "0.18.2", default-features = false }
 serde_json = "1.0.157"
-tauri = "2.12.7"
-tauri-build = "2.7.6"
-tauri-plugin-dialog = "2.8.4"
+tauri = "2.13.1"
+tauri-build = "2.8.1"
+tauri-plugin-dialog = "2.9.0"
 # Without `zip`, which is for Windows. With the system's TLS, and so the certificates macOS trusts,
 # rather than rustls, which is in the build for iroh alone.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = [

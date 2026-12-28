@@ -760,7 +760,7 @@ impl Core {
                 .is_none_or(|one| one.pid != Some(pid))
                 .then(String::new)
         };
-        let ended = || child.as_mut().map_or_else(&unwritten, ended_how);
+        let ended = || child.as_mut().map_or_else(unwritten, ended_how);
         if let Err(reason) = booted(sdk, serial, ended).await {
             let gone = end_emulator(pid, child, Duration::ZERO, &self.discovery()).await;
             return Err(self.emulator_failed(task, pid, gone, &reason));

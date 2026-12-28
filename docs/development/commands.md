@@ -216,6 +216,8 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace --all-features
 cargo deny check                # advisories, licenses, duplicates: deny.toml
 cargo shear                     # dependencies nothing uses
+scripts/check-tauri-versions.sh # a Tauri crate and its npm package: same major and minor
+scripts/check-tauri-versions.test.sh    # that this check finds a pair that differs
 typos                           # spelling: _typos.toml
 taplo fmt --check               # TOML formatting: .taplo.toml
 zizmor .github                  # workflow security
