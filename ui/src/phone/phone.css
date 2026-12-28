@@ -70,25 +70,24 @@
 }
 
 /*
- * In the phone app, text at twice its size on the smallest phones: the line's buttons lie below
- * what is seen of it. Its edge is soft for as long as there is more, and says so. They cannot be
- * brought into sight: the message box hardly has room as it is, and without the room kept for its
- * longer words the line would move them. Before Chrome 115 the edge stays as it was.
+ * In the phone app, with large text on a small phone, the line's buttons can lie below what is seen
+ * of it. Its edge is soft for as long as there is more, and says so. They cannot be brought into
+ * sight: the message box hardly has room as it is, and without the room kept for its longer words
+ * the line would move them. Where all of it is seen nothing scrolls, and so the edge stays as it
+ * was, as it does before Chrome 115.
  */
-@media (width < 360px), (width < 600px) and (orientation: landscape) {
-    .phone-top:has(.phone-link-app)::after {
-        content: "";
-        position: sticky;
-        bottom: 0;
-        display: block;
-        height: 20px;
-        margin-top: -20px;
-        background: linear-gradient(transparent, var(--dusk));
-        opacity: 0;
-        pointer-events: none;
-        animation: phone-top-goes-on linear;
-        animation-timeline: scroll();
-    }
+.phone-top:has(.phone-link-app)::after {
+    content: "";
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: 20px;
+    margin-top: -20px;
+    background: linear-gradient(transparent, var(--dusk));
+    opacity: 0;
+    pointer-events: none;
+    animation: phone-top-goes-on linear;
+    animation-timeline: scroll();
 }
 
 @keyframes phone-top-goes-on {
