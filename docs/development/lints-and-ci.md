@@ -64,8 +64,11 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 - **A Tauri crate and its npm package move together:** `tauri` with `@tauri-apps/api`, and a
   `tauri-plugin-…` with its `@tauri-apps/plugin-…`. `tauri build` refuses a pair whose major or
   minor versions differ, and no check of a pull request runs it, so CI runs
-  `scripts/check-tauri-versions.sh`, which compares them. Dependabot proposes each side alone, so
-  when only one comes along, move the other by hand on the same branch.
+  `scripts/check-tauri-versions.sh`, which compares them. Dependabot opens one pull request for
+  Tauri's crates and one for its npm packages, never both sides in one. So the first to come fails
+  the check until someone moves the other side by hand on its branch. If one side does not come at
+  all, five pull requests may be open already for the crates, or for the npm packages: Dependabot
+  then proposes nothing more there, and does not say so.
 
 ### Gradle
 

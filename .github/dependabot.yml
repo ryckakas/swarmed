@@ -10,6 +10,13 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    # Tauri's crates come as one pull request, and below its npm packages as another. Some of the
+    # crates only move together. And Dependabot works on groups before anything else, so Tauri's
+    # gets the first free place among the five: once five are open it proposes nothing more.
+    groups:
+      tauri:
+        patterns:
+          - "tauri*"
     ignore:
       # A new major version of iroh does not talk to an older one, so the phone app stops until a
       # new one is installed: it is moved by hand, together with a new APK. Any other comes from
@@ -24,6 +31,10 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      tauri:
+        patterns:
+          - "@tauri-apps/*"
 
   # The Rust that rust-toolchain.toml pins: each new stable release, once it is a week old.
   - package-ecosystem: rust-toolchain
