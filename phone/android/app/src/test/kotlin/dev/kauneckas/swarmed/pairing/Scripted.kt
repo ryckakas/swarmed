@@ -74,13 +74,13 @@ class ScriptedHosts : Hosts {
     val codes = mutableListOf<Code>()
     var described: KnownHost? = null
 
-    /** Every host that [paired] gives. */
-    val all = mutableListOf<HostId>()
+    /** What [namesInUse] gives. */
+    var inUse: Set<String>? = emptySet()
 
     /** What [profilesLeft] names. */
     val left = mutableSetOf<String>()
 
-    override suspend fun paired(): List<HostId> = all
+    override suspend fun namesInUse(): Set<String>? = inUse
 
     override val profilesLeft =
         object : ProfilesLeft {

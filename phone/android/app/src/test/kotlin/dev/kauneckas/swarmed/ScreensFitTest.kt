@@ -169,6 +169,8 @@ class ScreensFitTest {
         listOf(
             "If that was a mistake" to
                 on(Standing.Over(ReachFailed.NotPaired), Stands.NotPaired),
+            "If that was a mistake" to
+                on(Standing.Over(ReachFailed.NotPaired), Stands.AskedAnew),
             "Nothing was deleted" to
                 on(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1"))),
             "The app tries again by itself" to on(Broke("link.rs:12")),

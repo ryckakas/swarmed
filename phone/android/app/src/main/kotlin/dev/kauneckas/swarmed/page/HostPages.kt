@@ -62,7 +62,7 @@ class HostPages(
     }
 
     private suspend fun finishForgetting() {
-        files.keepOnly(hosts.paired())
+        hosts.namesInUse()?.let { files.keepOnly(it) }
         val left = hosts.profilesLeft.names()
         // WebView takes a while to load, and only this would load it here.
         if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
@@ -70,7 +70,7 @@ class HostPages(
 
     private suspend fun follow(now: Shown.OnHost) {
         page?.takeIf { it.isOver(now.host) }?.let { forget(it) }
-        if (now.host.stands == Stands.NotPaired) {
+        if (now.host.stands != Stands.Paired) {
             shows.value = null
             return
         }
@@ -189,7 +189,7 @@ class HostPage internal constructor(
      * anew by now, which another profile shows.
      */
     internal fun isOver(now: KnownHost): Boolean =
-        now.id == id && (now.stands == Stands.NotPaired || now.profile != profile)
+        now.id == id && (now.stands != Stands.Paired || now.profile != profile)
 
     internal companion object {
         /** After this long without a first link the app's own screen says what is known by then. */

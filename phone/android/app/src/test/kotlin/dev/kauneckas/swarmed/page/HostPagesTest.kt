@@ -211,7 +211,9 @@ class HostPagesTest {
             listOf(stays, HostId(ByteArray(32) { 2 })).map {
                 File(temporary.root, PageFiles.nameOf(it)).apply { mkdirs() }
             }
-        hosts.all += stays
+        hosts.inUse = null
+        with { _ -> assertEquals("nobody knows", listOf(true, true), folders.map { it.exists() }) }
+        hosts.inUse = setOf(PageFiles.nameOf(stays))
         with { _ -> assertEquals(listOf(true, false), folders.map { it.exists() }) }
     }
 
@@ -318,7 +320,7 @@ class HostPagesTest {
         network: Network = Network.There(1),
         does: suspend TestScope.(App) -> Unit,
     ) {
-        hosts.all += HostId(ByteArray(32) { 1 })
+        hosts.inUse = setOf(PageFiles.nameOf(HostId(ByteArray(32) { 1 })))
         with { fetches() }
         link.value = Standing.Reaching(null)
         with(network, does)

@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Hosts
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -16,8 +17,9 @@ import java.io.File
  * **A host's folder is named by a hash of its ID** ([nameOf]), since a path stands in the texts of
  * exceptions and in Android's own logs.
  *
- * **Only paired hosts have one.** That of a forgotten host is deleted at once, and at each start all
- * are that no paired host has: so an app that was killed halfway through finishes it.
+ * **It goes with the host, and with nothing else.** That of a forgotten host is deleted at once, and
+ * at each start whatever has a name that is not in use ([Hosts.namesInUse]): so an app that was killed
+ * halfway through finishes it. A host whose file cannot be read just then keeps its folder.
  */
 class PageFiles(
     private val folder: File,
@@ -37,12 +39,11 @@ class PageFiles(
     suspend fun forget(host: HostId) = withContext(disk) { delete(nameOf(host)) }
 
     /**
-     * Deletes the UI of every host but [hosts], which are all that the phone is paired with. Nothing
-     * may follow one of the others any more.
+     * Deletes the UI of every host but those with these [names], as [nameOf] gives them. Nothing may
+     * follow one of the others any more.
      */
-    suspend fun keepOnly(hosts: Collection<HostId>) =
+    suspend fun keepOnly(names: Set<String>) =
         withContext(disk) {
-            val names = hosts.map(::nameOf).toSet()
             val there = synchronized(uis) { uis.keys.toSet() } + folder.list().orEmpty()
             (there - names).forEach(::delete)
         }

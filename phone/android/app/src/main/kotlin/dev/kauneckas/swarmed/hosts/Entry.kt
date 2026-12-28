@@ -230,7 +230,12 @@ internal fun Entry.known(): KnownHost =
         id = id,
         name = name,
         colour = colour ?: HostColour.Grey,
-        stands = if (isForgotten) Stands.NotPaired else Stands.Paired,
+        stands =
+            when {
+                !isForgotten -> Stands.Paired
+                askedKey != null -> Stands.AskedAnew
+                else -> Stands.NotPaired
+            },
         profile = profile ?: id.hashed(),
         pairing = shown,
     )

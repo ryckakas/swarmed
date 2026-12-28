@@ -94,6 +94,10 @@ How the crates fit together with the core and the server is in
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
   `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
   anywhere else has to be deleted by one of these two.
+- **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
+  may fail just then. So a start deletes what there is of a host elsewhere only if that host was
+  forgotten or has no file at all, and nothing where the files cannot be listed
+  (`Hosts.namesInUse`).
 - **There is a link only while the user has the app before them.** `Watch` in `Network.kt` is the
   one place that says when there is to be one and when to try at once, and whatever wants a link
   goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake

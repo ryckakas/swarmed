@@ -418,7 +418,7 @@ class KeptHostsTest : StartsHosts() {
             assertEquals(emptyList<MadeUpPhone>(), next.rust.phones)
 
             val attempt = next.tries(studio)
-            assertEquals(Stands.NotPaired, attempt.known?.stands)
+            assertEquals(Stands.AskedAnew, attempt.known?.stands)
             attempt.failed(PairFailed.Refused)
             assertTrue(checkNotNull(studio.kept()).isForgotten)
             assertNull(studio.kept()?.askedKey)
@@ -437,7 +437,7 @@ class KeptHostsTest : StartsHosts() {
                 app.rust.links
                     .single()
                     .says(revoked)
-                assertEquals(Stands.NotPaired, app.onHost.host.stands)
+                assertEquals(Stands.AskedAnew, app.onHost.host.stands)
                 assertEquals(EntryStands.Unpaired, studio.kept()?.stands)
                 val phone = app.rust.phones.single()
                 assertEquals("the try has it", 0, phone.closed)
@@ -477,24 +477,35 @@ class KeptHostsTest : StartsHosts() {
         }
 
     @Test
-    fun `the hosts that are paired are those that said yes and nothing else since`() {
-        val both = listOf(studio, mac).map { HostId(it.host.id) }.toSet()
+    fun `the names in use are those of all hosts that have a file, but for the forgotten ones`() {
+        val names = listOf(studio, mac).map { HostId(it.host.id).hashed() }
         started { app ->
-            assertEquals(emptyList<HostId>(), app.hosts.paired())
+            assertEquals(emptySet<String>(), app.hosts.namesInUse())
             app.pairs(studio)
-            app.tries(mac)
-            assertEquals(listOf(both.first()), app.hosts.paired())
             app.pairs(mac)
-            assertEquals(both, app.hosts.paired().toSet())
+            assertEquals(names.toSet(), app.hosts.namesInUse())
         }
         started { app ->
-            assertEquals(both, app.hosts.paired().toSet())
             app.rust.links
                 .single()
                 .says(revoked)
             runCurrent()
-            assertEquals("the mac was shown", listOf(both.first()), app.hosts.paired())
+            assertEquals("the mac was shown", setOf(names.first()), app.hosts.namesInUse())
+            app.tries(mac)
+            assertEquals("no yes yet", setOf(names.first()), app.hosts.namesInUse())
         }
+        for (text in listOf("{\"format\":2}", "")) {
+            File(folder, folder.fileOf(studio)).writeText(text)
+            started { app ->
+                assertEquals("cannot be read", setOf(names.first()), app.hosts.namesInUse())
+                app.tries(studio).failed(PairFailed.Refused)
+                assertEquals("nor after a try", setOf(names.first()), app.hosts.namesInUse())
+                app.pairs(studio)
+            }
+        }
+        folder.renameTo(File(temporary.root, "elsewhere"))
+        folder.writeText("in the way")
+        started { app -> assertNull("nobody knows", app.hosts.namesInUse()) }
     }
 
     @Test

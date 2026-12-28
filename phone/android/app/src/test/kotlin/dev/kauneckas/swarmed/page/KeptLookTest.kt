@@ -212,7 +212,7 @@ class KeptLookTest : StartsUi() {
             gone.look.keep(dark)
             runCurrent()
             assertTrue(file.exists())
-            app.files.keepOnly(emptyList())
+            app.files.keepOnly(emptySet())
             assertFalse(hostFolder.exists())
             gone.look.keep(light)
             runCurrent()
@@ -239,7 +239,7 @@ class KeptLookTest : StartsUi() {
     fun `a host that stays keeps its look as others go`() =
         withPage { app ->
             app.ui.look.keep(dark)
-            app.files.keepOnly(listOf(StartedApp.HOST))
+            app.files.keepOnly(setOf(hostFolder.name))
             app.ui.look.keep(light)
             runCurrent()
             assertEquals(light.text to light.background, found())

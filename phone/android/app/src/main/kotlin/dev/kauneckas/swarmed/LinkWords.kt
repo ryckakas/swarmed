@@ -5,7 +5,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
 import dev.kauneckas.swarmed.hosts.Shown
-import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Standing
@@ -56,7 +55,7 @@ internal fun Shown.OnHost.words(
     val why = (now as? Standing.Reaching)?.why?.takeIf { page.sight.saysWhy }
     val missing = page.stands.missing(now)
     return when {
-        over != null -> over.atTheEnd(isForgotten = host.stands == Stands.NotPaired)
+        over != null -> over.atTheEnd(host.stands)
         missing != null -> missing
         network == Network.None -> offline()
         network.wantsSignIn() && page.sight.saysWhy && now.maySignIn() -> signIn()

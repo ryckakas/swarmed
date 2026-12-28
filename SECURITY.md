@@ -768,8 +768,9 @@ when the versions do not fit.
   in which the app last showed its hosts, and that it is not paired any more, so that the app can
   say which Mac it was and knows it again if you pair anew. Beside these it notes what is still to
   be deleted. If the phone has asked this Mac to pair anew, and has not heard yet what became of it,
-  the key for that stays too, since you may have said yes: for a week, as told above. Removing the
-  app deletes the rest.
+  the key for that stays too, since you may have said yes: for a week, as told above. It can be the
+  very key that the phone had for this Mac before, and the app then says that it keeps it. Removing
+  the app deletes the rest.
 
 If the app is ended in the middle of this, it does what is left when it next starts. If the phone's
 storage takes nothing just then, the app tries again until it does.

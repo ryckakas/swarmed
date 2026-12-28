@@ -60,6 +60,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.util.Base64
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -505,10 +506,12 @@ class ForgettingTest : StartsHosts() {
             val left = app.phone.entry()
             assertNull(left.key)
             assertNotNull(left.askedKey)
+            assertEquals("a key is still there", Stands.AskedAnew, app.onHost.host.stands)
 
             assertTrue(attempt.paired() is Saved.Yes)
             runCurrent()
             assertSame("it has the phone of before", app.rust.phones.single(), attempt.phone)
+            assertEquals(Stands.Paired, app.onHost.host.stands)
             assertTrue(old.isClosed)
             assertEquals("", app.web.profiles[old.profile])
             app.comes()
@@ -532,7 +535,10 @@ class ForgettingTest : StartsHosts() {
                 attempt.failed(failed)
                 runCurrent()
                 assertEquals(stays, app.phone.entry().askedKey != null)
+                val stands = if (stays) Stands.AskedAnew else Stands.NotPaired
+                assertEquals("$failed", stands, app.onHost.host.stands)
                 val next = start(app.phone)
+                assertEquals("$failed, at the next start", stands, next.onHost.host.stands)
                 if (!stays) next.phone.assertForgotten("$failed")
                 val again = (next.hosts.ready(studio) as Ready.Go).attempt
                 val key =
@@ -545,10 +551,81 @@ class ForgettingTest : StartsHosts() {
                         .key
                 assertEquals(stays, now.contentEquals(key))
                 again.failed(PairFailed.Refused)
+                runCurrent()
+                assertEquals("no key is left", Stands.NotPaired, next.onHost.host.stands)
                 start(next.phone).phone.assertForgotten("$failed, then refused")
             }
         }
     }
+
+    @Test
+    fun `a key that a try left is gone after a week, and is said to be`() =
+        runTest {
+            val app = paired()
+            val attempt = (app.hosts.ready(studio) as Ready.Go).attempt
+            app.says(revoked)
+            attempt.failed(PairFailed.TryAgain)
+            now += 6.days.inWholeMilliseconds
+            assertEquals(Stands.AskedAnew, start(app.phone).onHost.host.stands)
+            now += 2.days.inWholeMilliseconds
+            val next = start(app.phone)
+            assertEquals(Stands.NotPaired, next.onHost.host.stands)
+            next.phone.assertForgotten("after a week")
+        }
+
+    /** That a host is not among those that were read says nothing of its pairing. */
+    @Test
+    fun `a start that cannot read a host, or list any, deletes nothing of what there is of it`() =
+        runTest {
+            val unread: Map<String, (File) -> Unit> =
+                mapOf(
+                    "of a newer app" to
+                        { it.writeText(JSONObject(it.readText()).put("format", 2).toString()) },
+                    "broken" to { it.writeText("{") },
+                    "not to be read" to { it.inTheWay(File::mkdir) },
+                    "not to be listed" to
+                        { it.parentFile?.inTheWay { folder -> folder.writeText("in the way") } },
+                )
+            for ((what, breaks) in unread) {
+                val phone = paired(what).phone
+                val hosts = File(phone.root, "hosts")
+                val good = File(temporary.root, "$what, as it was")
+                hosts.copyRecursively(good)
+                breaks(File(hosts, "${id()}.json"))
+                val before = phone.all()
+                val start = start(phone)
+                assertSame(what, Shown.Nobody, start.hosts.shown.value)
+                assertEquals(what, before, phone.all())
+
+                hosts.deleteRecursively()
+                good.copyRecursively(hosts)
+                val next = start(phone)
+                assertEquals(what, "dark", next.look())
+                next.comes()
+                assertEquals(what, "a draft", next.web.profiles[next.view.profile])
+            }
+        }
+
+    /** Something else is where this was. */
+    private fun File.inTheWay(puts: (File) -> Unit) {
+        deleteRecursively()
+        puts(this)
+    }
+
+    @Test
+    fun `what there is of a host without a file goes at the next start`() =
+        runTest {
+            for (gone in listOf("hosts/${id()}.json", "hosts")) {
+                val phone = paired("without $gone".replace('/', ' ')).phone
+                File(phone.root, gone).deleteRecursively()
+                start(phone)
+                assertEquals(
+                    gone,
+                    emptyList<File>(),
+                    File(phone.root, "pages").listFiles()?.toList(),
+                )
+            }
+        }
 
     /** The word may be over before the screens hear it, as the yes comes right after it. */
     @Test

@@ -50,7 +50,8 @@ class KeptHosts internal constructor(
     /** When there is to be a link at all, and when it is to be tried at once. */
     private val wanted: StateFlow<Wanted>,
 ) : Hosts {
-    private val entries = Entries(HostFiles(directory))
+    private val files = HostFiles(directory)
+    private val entries = Entries(files)
     private val screen: ShownHost =
         ShownHost(phones, scope, wanted, Hears())
 
@@ -97,8 +98,11 @@ class KeptHosts internal constructor(
             }
         }
 
-    override suspend fun paired(): List<HostId> =
-        alone { entries.known().filter { it.stands == EntryStands.Paired }.map { it.id } }
+    override suspend fun namesInUse(): Set<String>? =
+        alone {
+            val unpaired = entries.known().filter { it.stands == EntryStands.Unpaired }
+            files.names()?.minus(unpaired.map { it.id.hashed() }.toSet())
+        }
 
     override suspend fun ready(code: Code): Ready =
         alone {

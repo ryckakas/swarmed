@@ -18,8 +18,12 @@ interface Hosts {
     /** What the app shows while it pairs with nobody. */
     val shown: StateFlow<Shown>
 
-    /** Every host that the phone is paired with, once what is kept has been read. */
-    suspend fun paired(): List<HostId>
+    /**
+     * The names ([HostId.hashed]) of all hosts for which the app may still keep something: of each that
+     * has a file, also one that cannot be read, but for those that said that the phone is not paired.
+     * Null if the files cannot be listed. That a host cannot be read says nothing of its pairing.
+     */
+    suspend fun namesInUse(): Set<String>?
 
     /** What WebView may still have of hosts that the phone has forgotten. */
     val profilesLeft: ProfilesLeft
@@ -101,6 +105,12 @@ enum class Stands {
      * what is in [KnownHost].
      */
     NotPaired,
+
+    /**
+     * The same, but the phone has a key for the host all the same: that of a pairing with it of which
+     * nobody knows yet what became.
+     */
+    AskedAnew,
 }
 
 /** A host's public key, by which the app tells it from others. It is shown nowhere. */

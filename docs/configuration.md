@@ -2337,7 +2337,7 @@ is still there.
 | This phone has no connection | the app could not open a connection of any kind: check the phone's Wi-Fi or mobile data |
 | Update this app | it is too old for the Swarmed on the Mac, or for the relay. Both versions are named. Build a newer one and install it over the old one. If the relay is your own, that may be the older one |
 | Update Swarmed on the host | it is too old for this app: update the Swarmed on the Mac. The app then connects as you come back to it, or when you press **Try again** |
-| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) its key for that Mac and the Mac's screens. If that was a mistake, press **Pair again** and use a new code |
+| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) its key for that Mac and the Mac's screens. If you had just tried to pair the two again, it keeps the key until it knows what became of that code, and says so. If that was a mistake, press **Pair again** and use a new code |
 | The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
 | This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
 | Something in the app broke | a mistake in the app, which tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again |

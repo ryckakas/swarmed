@@ -1,8 +1,13 @@
 package dev.kauneckas.swarmed.hosts
 
+import android.util.Log
 import dev.kauneckas.swarmed.hosts.HostFile.Companion.ASIDE
 import dev.kauneckas.swarmed.hosts.HostFile.Companion.BESIDE
 import java.io.File
+import java.io.IOException
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 
 /**
  * One [HostFile] for each host, in [folder], which has to be where no backup looks. It is named by
@@ -19,6 +24,30 @@ internal class HostFiles(
         filesOn(BESIDE).forEach(File::delete)
         filesOn(ASIDE).forEach { HostFile(File(it.path.removeSuffix(ASIDE))).putBack() }
         return filesOn(ENDING).mapNotNull { HostFile(it).read() }
+    }
+
+    /**
+     * The names of all hosts that have a file, whatever is in it, or null if they cannot be listed. One
+     * that is set aside, or was not written to its end, counts too.
+     */
+    fun names(): Set<String>? =
+        try {
+            Files.newDirectoryStream(folder.toPath()).use { files ->
+                files.map { it.fileName.toString().substringBefore('.') }.toSet()
+            }
+        } catch (_: NoSuchFileException) {
+            // Nobody was ever asked.
+            emptySet()
+        } catch (error: IOException) {
+            notListed(error)
+        } catch (error: DirectoryIteratorException) {
+            notListed(error)
+        }
+
+    /** By its kind alone, since the words of an exception may name a file. */
+    private fun notListed(why: Exception): Set<String>? {
+        Log.w("Swarmed", "The hosts' files cannot be listed: ${why.javaClass.simpleName}")
+        return null
     }
 
     /** Whether it is on the disk now. If not, what was there before still is. */

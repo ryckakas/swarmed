@@ -289,6 +289,18 @@ class HostScreenTest {
         assertEquals(emptyList<String>(), compose.app.hosts.log)
     }
 
+    /** Which it keeps for a week, since the host's user may have said yes to it. */
+    @Test
+    fun `a key that the phone still has for a code is not said to be deleted`() {
+        show(Stands.AskedAnew)
+        val not = over(ReachFailed.NotPaired)
+        assertSays(not, "This phone is not paired any more", "has deleted the host's screens")
+        assertSays(not, "It keeps its key for the host until it knows what became of the code")
+        assertUnsaid("has deleted its key")
+        assertSays(not, "If that was a mistake")
+        assertButtons("Pair again")
+    }
+
     @Test
     fun `as long as the disk does not take it nothing is said to be deleted`() {
         show()

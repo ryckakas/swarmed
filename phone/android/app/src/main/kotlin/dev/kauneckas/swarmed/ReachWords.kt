@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
@@ -18,9 +19,9 @@ internal fun ReachFailed.words(answered: Long?): LinkWords =
         is ReachFailed.TryAgain -> tried(R.string.try_again_heading, R.string.link_try_again_do)
 
         // These two end the link.
-        is ReachFailed.NotPaired -> atTheEnd(isForgotten = false)
+        is ReachFailed.NotPaired -> atTheEnd(Stands.Paired)
 
-        is ReachFailed.VersionsDoNotFit -> atTheEnd(isForgotten = false)
+        is ReachFailed.VersionsDoNotFit -> atTheEnd(Stands.Paired)
     }
 
 /**
@@ -118,14 +119,14 @@ private fun lastAnswered(at: Long): String {
     )
 }
 
-/** The phone tries no more. [isForgotten] says whether the app has deleted what it kept of the host. */
+/** The phone tries no more. How the host [stands] says what the app has deleted of it. */
 @Composable
-internal fun ReachFailed.atTheEnd(isForgotten: Boolean): LinkWords =
+internal fun ReachFailed.atTheEnd(stands: Stands): LinkWords =
     when (this) {
         is ReachFailed.NotPaired -> {
             LinkWords(
                 state = stringResource(R.string.link_not_paired),
-                more = if (isForgotten) forgotten() else notForgottenYet(),
+                more = forgotten(stands),
                 helps = Helps.PairingAgain,
             )
         }
@@ -148,12 +149,21 @@ internal fun ReachFailed.atTheEnd(isForgotten: Boolean): LinkWords =
     }
 
 @Composable
-private fun forgotten() = paragraphs(R.string.link_not_paired_why, R.string.link_not_paired_do)
+private fun forgotten(stands: Stands): List<String> =
+    when (stands) {
+        // For a moment, or for as long as the phone's disk is full.
+        Stands.Paired -> {
+            paragraphs(R.string.link_not_paired_yet_why, R.string.link_not_paired_yet_do)
+        }
 
-/** For a moment, or for as long as the phone's disk is full. */
-@Composable
-private fun notForgottenYet() =
-    paragraphs(R.string.link_not_paired_yet_why, R.string.link_not_paired_yet_do)
+        Stands.NotPaired -> {
+            paragraphs(R.string.link_not_paired_why, R.string.link_not_paired_do)
+        }
+
+        Stands.AskedAnew -> {
+            paragraphs(R.string.link_not_paired_but_asked_why, R.string.link_not_paired_do)
+        }
+    }
 
 @Composable
 private fun Side.afterTheUpdate(): String =
