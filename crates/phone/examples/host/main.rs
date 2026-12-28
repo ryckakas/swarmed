@@ -26,8 +26,9 @@
 //!   makes a conversation large (`lots.rs`).
 //! - **It can be another kind of host** (`moods.rs`), to see what the app says of it: one that is too
 //!   old or too new, that refuses every call, that cannot say now, or whose answers are huge.
-//! - **It says which commands were pressed,** and which came again and were not done twice
-//!   (`presses.rs`), but nothing of what they were called with.
+//! - **It says which commands were pressed,** which came again and were not done twice
+//!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
+//!   nothing else of what they were called with.
 //! - **Its key is made as it starts and is written nowhere.** Once it has ended nobody can answer in
 //!   its place, and a phone that is paired with it looks for it in vain.
 //! - **It is not careful, as a real host is** (`crates/serve/src/phone`): a code is good until it is
@@ -41,6 +42,7 @@ mod lots;
 mod made_up;
 mod moods;
 mod page;
+mod pictures;
 mod presses;
 mod reply;
 mod talk;

@@ -327,7 +327,8 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
 
 It says of each phone whether it is connected directly or through a relay, and when it is gone. It
-also says which commands were pressed in the app, and which came again and were not done twice.
+also says which commands were pressed in the app, which came again and were not done twice, and how
+many pictures a message had, with the bytes of each. It keeps none of them and shows none.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 
