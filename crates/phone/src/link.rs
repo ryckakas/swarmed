@@ -152,6 +152,11 @@ fn ended_by(error: &ConnectionError) -> Ended {
 }
 
 /// The code the host closed the connection with, if it is one this version knows.
+///
+/// The app deletes its pairing for good at [`CloseCode::NotPaired`], and nothing here checks who says
+/// it: iroh takes an application's close only once the host has proven its key, and no test of ours
+/// holds that. So look at it again with each new major version of iroh (`process_early_payload` in
+/// `noq-proto`).
 pub(crate) fn closed_with(error: &ConnectionError) -> Option<CloseCode> {
     match error {
         ConnectionError::ApplicationClosed(close) => {
