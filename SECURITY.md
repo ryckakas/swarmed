@@ -277,21 +277,30 @@ No paired device can put a session in one, neither a browser nor a phone app, wh
 proposal of a schedule or a watch whose sessions would start in one. What a device starts by your
 default starts in Ask instead, and a plan approved from one goes on in Ask. Auto on Claude Code,
 Codex and Cursor stays open to a device: there the agent itself decides what it asks about, and
-Cursor asks about the same as in Ask. So whoever got hold of a paired device cannot turn the
-questions off with it. **It does not keep them from having commands run here:**
+Cursor asks about the same as in Ask. **That is all this does: a device cannot choose such a mode
+for a session. It does not keep whoever has the device from having commands run here:**
 
 - they can say yes to each request themselves;
+- **a command an agent runs here can start sessions in any mode,** through `swarmed`, which counts
+  as the Mac itself in an agent's shell too, or without it. One yes to such a command is enough, and
+  in Auto the agent may run it without asking;
 - in a paired browser, with `remote_shell` on, they type into a shell;
 - a session you set to such a mode on the Mac stays in it, and takes messages from a device as
   before;
+- a session that an agent starts gets the mode of the session that starts it, and where a role holds
+  that one in another, the mode it had before. So a planner or an architect you started in Bypass on
+  the Mac is held in plan mode, but the sessions it starts run in Bypass, also when it starts them
+  because of a message from a device. The paired window shows nothing of that beforehand;
+- a plan that an architect approves for a session that works for it goes on by the Mac's settings:
+  with `bypass` as the default, in Bypass, unless that session's role says otherwise;
+- with [Remote Control](docs/coding-agents.md#remote-control-carry-on-from-your-phone) on, a
+  session's mode can be changed on claude.ai by whoever is signed in there as you, and Swarmed does
+  not show it. A device can turn it on, by sending `/rc`;
 - Ask holds only as far as the agent keeps to it. On Grok Build it does not hold on a Mac where
   Claude Code's own `defaultMode` is `auto`: there it was seen to ask Swarmed nothing. And
   Antigravity never asks while `toolPermission` is `always-proceed` in its own settings;
 - not everything is asked about in Ask either: Claude Code and Cursor change files unasked, and
-  Cursor runs what its own allowlist allows, such as `ls`;
-- what agents on the Mac start or approve by themselves follows the Mac's settings: with `bypass` as
-  the default, a plan that an architect approves for a session that works for it goes on in Bypass,
-  unless that session's role says otherwise.
+  Cursor runs what its own allowlist allows, such as `ls`.
 
 It also reads what each task has changed, and so does a stolen token: the list of changed files and
 each one's diff, of every task, and of every turn of its sessions whose changes are still kept. The

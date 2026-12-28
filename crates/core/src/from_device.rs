@@ -2,9 +2,9 @@
 //!
 //! **The rule:** no paired device puts a session in one, neither a browser nor the phone app,
 //! whatever `remote_shell` says. Only the Mac itself does, in its window or on its command line.
-//! Whoever got hold of a paired device could else have anything run on the Mac without a single
-//! question. What the user chose on the Mac holds: a session in one stays in it, and a device
-//! sends it messages as before.
+//! What the user chose there holds: a session in one stays in it, and a device sends it messages as
+//! before. That is all the rule holds: it keeps nobody who has the device from having commands run
+//! on the Mac (see below).
 //!
 //! Which supervision that is on which agent, [`asks_nothing`] alone says: Bypass on every agent, and
 //! Auto on one that has no judgement of its own there (`agent_setup::in_auto`), an agent the
@@ -26,7 +26,8 @@
 //! - **A plan approved from a device goes on in Ask where its session would go on in one**
 //!   ([`FromDevice::session_allow`]): in the default supervision, or in the one its role hands the
 //!   plan on in. An answer to it ([`FromDevice::session_answer`]) leaves the session in plan mode,
-//!   as it does on the Mac.
+//!   as it does on the Mac, but where its role hands the plan on: that session goes on as after an
+//!   approval, by the same rule.
 //! - **A schedule or a watch whose sessions start in one is not made by a device's yes**
 //!   ([`FromDevice::config_answer`]). The proposal stays open for the Mac, and a no works.
 //!
@@ -38,12 +39,17 @@
 //! **It is decided on the typed value, never on the JSON a device sent**, which writes the same
 //! value in several ways: serde also reads a struct from a list and an enum from an object.
 //!
-//! **What this does not do** is in `SECURITY.md`: a device answers each request itself and types
-//! into a shell while `remote_shell` is on, and Ask holds only as far as the agent keeps to it. And
-//! what agents start and approve by themselves follows the Mac's settings.
+//! **What this does not do** is in `SECURITY.md`. A device answers each request itself, and types
+//! into a shell while `remote_shell` is on. A command an agent runs can start sessions in any
+//! supervision: `swarmed` in its shell counts as the Mac. A session an agent starts gets what its
+//! starter was started in, without what its role holds it in (`Core::supervision_without_role`):
+//! one that the user started in Bypass as a planner is held in plan mode, and starts others in
+//! Bypass, also when a device's message has it do so. A plan an architect approves goes on by the
+//! Mac's settings. Remote Control, which a device turns on with `/rc`, lets claude.ai change a
+//! session's mode unseen. And Ask holds only as far as the agent keeps to it.
 //!
 //! A new command that puts a session in a supervision goes in here. The tests in `swarmed-serve`
-//! (`tests/bypass.rs`) hold what is served to that.
+//! (`tests/bypass.rs`) hold what is served to that, as far as they say there.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -435,8 +435,8 @@ function withinLimit(answer: Answer): Answer {
  * `?remote=pair` to start unpaired, or `?remote=shell` for a Mac that serves terminals and the
  * task's browser too): `remote` is set, what the Mac does not serve over the network is refused
  * with the words a window elsewhere says, as is never asking (`mockDeviceRule.ts`), and what only
- * the Mac's own window does answers as it does there (`AWAY`). Its Mac serves the UI of `ui`, and is reached over `link`. Otherwise the
- * sample as it is.
+ * the Mac's own window does answers as it does there (`AWAY`). Its Mac serves the UI of `ui`, and
+ * is reached over `link`. Otherwise the sample as it is.
  */
 export function asRemote(
     api: Api,
