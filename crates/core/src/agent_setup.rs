@@ -12,7 +12,10 @@
 //! while the agent still offers it. It has no key of its own, so that a Swarmed of another
 //! version sharing the data directory reads the same default from the same file.
 
+use std::ffi::OsStr;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Serialize;
 use tokio::process::Command;
@@ -23,6 +26,7 @@ use crate::agent_models;
 use crate::agents::{Agents, CLAUDE, picks_first};
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
+use crate::shellenv;
 use crate::whole_file;
 
 /// An agent Swarmed knows how to install and start.
@@ -276,16 +280,58 @@ pub(crate) fn find_program(program: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// Where programs are looked for: the `PATH`, then the places installers use that a desktop
-/// app's shorter `PATH` often lacks.
+/// Where programs are looked for: the `PATH`, then the places installers use.
 pub(crate) fn default_tool_dirs() -> Vec<PathBuf> {
-    let path = crate::shellenv::path();
-    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    if let Some(home) = std::env::home_dir() {
-        dirs.extend([".local/bin", ".opencode/bin", ".grok/bin"].map(|dir| home.join(dir)));
-    }
+    tool_dirs_on(&shellenv::path())
+}
+
+/// The folders of `path`, then the places installers use.
+fn tool_dirs_on(path: &OsStr) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+    dirs.extend(shellenv::usual_dirs());
     dirs
+}
+
+/// Where a [`Core`] looks for programs, used as the list of folders it stands for.
+#[derive(Debug)]
+pub(crate) enum ToolDirs {
+    /// These and no others.
+    Chosen(Vec<PathBuf>),
+    /// Those of [`default_tool_dirs`]. The shell may say its `PATH` only after the core was
+    /// opened (`shellenv.rs`), and what is installed in its folders is found from then on.
+    Default {
+        meanwhile: Vec<PathBuf>,
+        learned: OnceLock<Vec<PathBuf>>,
+    },
+}
+
+impl ToolDirs {
+    /// The folders, given the `PATH` the shell has said, if it has.
+    fn given(&self, said: Option<&OsStr>) -> &[PathBuf] {
+        match self {
+            Self::Chosen(dirs) => dirs,
+            Self::Default { meanwhile, learned } => {
+                said.map_or(meanwhile, |path| learned.get_or_init(|| tool_dirs_on(path)))
+            }
+        }
+    }
+}
+
+impl Default for ToolDirs {
+    fn default() -> Self {
+        Self::Default {
+            meanwhile: default_tool_dirs(),
+            learned: OnceLock::new(),
+        }
+    }
+}
+
+impl Deref for ToolDirs {
+    type Target = [PathBuf];
+
+    fn deref(&self) -> &[PathBuf] {
+        self.given(shellenv::learned())
+    }
 }
 
 /// `agents.toml` as a table; empty if there is no such file yet.
@@ -575,6 +621,20 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_are_looked_for_in_the_shells_folders_once_it_has_said_them() {
+        let said = OsStr::new("/late/bin:/usr/bin");
+        let late = Path::new("/late/bin");
+        let dirs = ToolDirs::default();
+        assert!(!dirs.given(None).iter().any(|dir| dir == late));
+        let given = dirs.given(Some(said));
+        assert_eq!(given.first().map(PathBuf::as_path), Some(late));
+        assert!(given.ends_with(&shellenv::usual_dirs()));
+        // Folders that were chosen are the only ones, whatever the shell says.
+        let chosen = ToolDirs::Chosen(vec![PathBuf::from("/chosen")]);
+        assert_eq!(chosen.given(Some(said)), [PathBuf::from("/chosen")]);
+    }
 
     #[test]
     fn a_program_is_found_in_the_first_directory_that_has_it() {

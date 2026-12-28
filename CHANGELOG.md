@@ -205,6 +205,11 @@ notice adds its line under Unreleased.
   full, all your settings were lost. The file now changes in one step, and if it cannot be saved, it
   stays as it was. So do the files of your agents, MCP servers, actions and saved prompts, of the
   skills you keep back, of your custom layout and the terminal, and `style.css`.
+- **Agents find `gh`, `npx` and your other tools also when Swarmed opens as you log in.** Right after
+  the Mac started, your shell could take longer to say its `PATH` than Swarmed waited, and until you
+  opened Swarmed again no agent found what Homebrew or a version manager installed. Swarmed now goes
+  on asking, and agents get the usual install folders until your shell has answered. See
+  [Your shell's `PATH`](docs/configuration.md#your-shells-path).
 
 ## [0.4.40] - 2026-12-25
 
