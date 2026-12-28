@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
@@ -145,9 +146,15 @@ internal class RefusesAll(
         params: FileChooserParams,
     ): Boolean {
         val accepts = params.acceptTypes.orEmpty().toList()
-        photos.asks(photosWanted(params.mode, accepts, params.isCaptureEnabled), chosen)
+        val wanted = photosWanted(params.mode, accepts, params.isCaptureEnabled, params.writes())
+        photos.asks(wanted, chosen)
         return true
     }
+
+    /** No older Android tells it. */
+    private fun FileChooserParams.writes(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+            permissionMode == FileChooserParams.PERMISSION_MODE_READ_WRITE
 
     override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
 

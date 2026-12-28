@@ -30,6 +30,16 @@ function choosePhotos(kind) {
     field.click();
 }
 
+/** What a page can open files by without a field, as far as it asks for photos. */
+const photosOnly = { types: [{ accept: { "image/*": [] } }], excludeAcceptAllOption: true };
+const opensFiles = {
+    one: (window) => window.showOpenFilePicker(photosOnly),
+    several: (window) => window.showOpenFilePicker({ ...photosOnly, multiple: true }),
+    oneToWriteTo: (window) => window.showOpenFilePicker({ ...photosOnly, mode: "readwrite" }),
+    aPlaceToSave: (window) => window.showSaveFilePicker(),
+    aFolder: (window) => window.showDirectoryPicker(),
+};
+
 const touchable = {
     link: (href) => add("a", { href }),
     linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
@@ -40,6 +50,18 @@ const touchable = {
         add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),
     file: () => add("input", { type: "file", oncancel: () => seen.push("no file") }),
     photo: (kind) => add("button", { onclick: () => choosePhotos(kind) }),
+    // The frame is there before the touch, which else would not count for it.
+    fromAnEmptyFrame: (way) => {
+        const empty = add("iframe", {}, document.body).contentWindow;
+        const opens = async () => opensFiles[way](empty);
+        return add("button", {
+            onclick: () =>
+                opens().then(
+                    () => seen.push("opened"),
+                    (error) => seen.push(error.name),
+                ),
+        });
+    },
     microphone: () =>
         add("button", {
             onclick: () =>

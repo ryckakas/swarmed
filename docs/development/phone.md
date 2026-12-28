@@ -165,6 +165,11 @@ rules:
   loads itself anew the answer comes too late for WebView, which would then open nothing any more: so
   the page gets another WebView. It is given no address of the app's own but that of the picture that
   the camera just took: WebView reads whatever the app can.
+- **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
+  write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
+- **What the app's script takes from a page is still there in a frame that has nothing loaded**
+  (`LeftOut.kt`), such as one that the page has just made: no script of the app's runs in it. So
+  nothing rests on that script alone, and what it takes away is refused in another place as well.
 - **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
   while the phone sleeps, and is looked at again as the app comes back to the front.
 - **The app writes nothing of a picture into the log:** no name, no address, and no text of an
