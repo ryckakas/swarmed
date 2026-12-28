@@ -68,7 +68,8 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
   Tauri's crates and one for its npm packages, never both sides in one. So the first to come fails
   the check until someone moves the other side by hand on its branch. If one side does not come at
   all, five pull requests may be open already for the crates, or for the npm packages: Dependabot
-  then proposes nothing more there, and does not say so.
+  then proposes nothing more there, and says so only in its own log, under Insights > Dependency
+  graph > Dependabot.
 
 ### Gradle
 

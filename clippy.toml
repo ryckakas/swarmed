@@ -37,8 +37,8 @@ allowed-duplicate-crates = [
     # Android's Java bridge, of which netdev takes an older one than the DNS resolver.
     "jni",
     "jni-sys",
-    # The macros of oauth2's thiserror, of iroh and much of what it uses, and of uniffi are written
-    # with syn 2; serde's and most others' with syn 3.
+    # The macros of Tauri, iroh, uniffi and much of what they use, and of oauth2's thiserror, are
+    # written with syn 2; serde's, tokio's and many others' with syn 3.
     "syn",
     # Windows, for which Swarmed is never built: ring, jni, and the DNS resolver's own lookup
     # (ipconfig) each take a set of their own.

@@ -27,6 +27,7 @@ fail() {
 
 check_system() {
     [ "$(uname -s)" = Darwin ] || fail "Swarmed runs on macOS only"
+    # Follows `minimumSystemVersion` in crates/app/tauri.conf.json: nothing ties the two together.
     macos=$(sw_vers -productVersion)
     [ "${macos%%.*}" -ge 11 ] || fail "Swarmed needs macOS 11 or later, and this Mac has $macos"
     for tool in curl ditto shasum; do

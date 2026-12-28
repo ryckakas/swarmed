@@ -18,9 +18,10 @@
 //! - **Menus are built where the refresher runs:** Tauri carries each menu call to the main
 //!   thread and waits for it there, and a menu may be held on any thread. So the refresher
 //!   knows whether one was built.
-//! - **Every touch of the icon is on the main thread.** An icon's handle counts its owners
-//!   without atomics: every call that touches one is made in a closure run there, which looks
-//!   the icon up by its id, and no handle is kept anywhere else. Nothing waits for those
+//! - **Every touch of the icon is on the main thread.** Tauri carries each call that changes an
+//!   icon there and waits for it, so one made elsewhere would hold its thread up. Every such
+//!   call is made in a closure run there, which looks the icon up by its id and in which the
+//!   calls keep their order, and no handle is kept anywhere else. Nothing waits for those
 //!   closures: what one finds out, the refresher learns at its next read.
 //! - **Its menu's events reach the app's one handler** (`menu::chosen`), which passes on every
 //!   id: each of this menu's starts with `inbox`, so none is one of the app menu's.

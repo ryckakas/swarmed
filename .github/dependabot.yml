@@ -12,7 +12,7 @@ updates:
       default-days: 7
     # Tauri's crates come as one pull request, and below its npm packages as another. Some of the
     # crates only move together. And Dependabot works on groups before anything else, so Tauri's
-    # gets the first free place among the five: once five are open it proposes nothing more.
+    # should get the first free place among the five: once five are open it proposes nothing more.
     groups:
       tauri:
         patterns:
