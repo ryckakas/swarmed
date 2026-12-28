@@ -35,6 +35,7 @@ class RecordedMessagesTest {
             """{"id":12,"text":"Please water the roses 🌹","files":[],"sessions":[],""" +
                 """"github":[],"elements":[]}"""
         val newer = JSONObject(messages("page-").getValue("newer")).getString("text")
+        val look = JSONObject(messages("page-").getValue("look")).getString("text")
         assertEquals(
             mapOf(
                 "ask" to "ask 1 POST /api/call/session_events 1 $body",
@@ -43,6 +44,7 @@ class RecordedMessagesTest {
                 "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
                 "hello" to "hello [1]",
                 "layers" to "layers 2",
+                "look" to "look #1a1420 $look",
                 "newer" to "newer $newer",
                 "piece" to "piece 2 true $message",
                 "stop" to "stop 3",
@@ -97,6 +99,11 @@ class RecordedMessagesTest {
         val headers =
             mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
         val texts = messages("app-").mapValues { (_, text) -> JSONObject(text).optString("text") }
+        val studio = Bridged.host("Studio")
+        // The first app of all, which the first messages are of.
+        val first = AppSays.ThisApp("0.1.0", offers = emptyList())
+        val said = readPage(messages("page-").getValue("look")) as PageSays.Look
+        val look = said.look
         val pieces =
             mapOf(
                 "piece" to (1L to true),
@@ -114,9 +121,11 @@ class RecordedMessagesTest {
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
                 "failed" to AppSays.failed(2),
-                "hello" to AppSays.hello(1, "0.1.0", ITS_UI, Bridged.host("Studio")),
+                "hello" to AppSays.hello(1, first, ITS_UI, studio, null),
                 "hello-without-a-number" to
-                    AppSays.hello(null, "0.1.0", ITS_UI, Bridged.host("Studio")),
+                    AppSays.hello(null, first, ITS_UI, studio, null),
+                "hello-with-a-look" to
+                    AppSays.hello(1, AppSays.ThisApp("0.1.0"), ITS_UI, studio, look),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,
@@ -130,6 +139,7 @@ class RecordedMessagesTest {
         when (this) {
             is PageSays.Hello -> "hello $speaks"
             is PageSays.Layers -> "layers $open"
+            is PageSays.Look -> "look ${look.background} ${look.text}"
             is PageSays.Newer -> "newer $text"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"

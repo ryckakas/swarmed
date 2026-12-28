@@ -7,7 +7,9 @@ import java.io.File
 
 /**
  * The UI of each host, which the app's page is loaded from, in [folder], which has to be where no
- * backup looks. It holds nothing of the user's: only what every Swarmed of that version has.
+ * backup looks. The page's files are nothing of the user's: only what every Swarmed of that version
+ * has. What is the user's lies beside them, and goes with them: the look that the page is drawn in
+ * ([KeptLook]).
  *
  * There may be only one of these in a process, since nobody else may change the folder meanwhile.
  *
@@ -35,7 +37,8 @@ class PageFiles(
     suspend fun keepOnly(hosts: Collection<HostId>) =
         withContext(disk) {
             val names = hosts.map(::nameOf).toSet()
-            synchronized(uis) { uis.keys.retainAll(names) }
+            val others = synchronized(uis) { (uis.keys - names).mapNotNull(uis::remove) }
+            others.forEach(HostUi::letGo)
             folder
                 .listFiles()
                 .orEmpty()

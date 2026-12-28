@@ -71,6 +71,7 @@ class ScriptedLink : MayAsk {
 class Bridged(
     private val test: TestScope,
     val ui: OpenPage,
+    private val files: HostUi,
 ) {
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
@@ -78,7 +79,8 @@ class Bridged(
     private val bridge = Bridge("0.1.0", StandardTestDispatcher(test.testScheduler))
 
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage = ScriptedPage(test) { post -> bridge.page(shown, ui, post) }
+    fun loads(): ScriptedPage =
+        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -224,6 +226,6 @@ open class StartsPages : StartsUi() {
             app.follows(host)
             host.comes()
             runCurrent()
-            does(Bridged(this, app.opens()))
+            does(Bridged(this, app.opens(), app.ui))
         }
 }

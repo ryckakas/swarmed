@@ -14,6 +14,7 @@ import {
     statusParts,
     statusPartsSaid,
 } from "../inBackground";
+import { styleOf } from "../look";
 import { useStore } from "../store";
 import { useRoll } from "../useRoll";
 import { pickWord, type StatusKind, statusKind, wordsFor } from "../wording";
@@ -38,7 +39,7 @@ export function useStatusParts(
     background: BackgroundCount = NOTHING_IN_BACKGROUND,
 ): StatusParts {
     const kind = statusKind(status, unread);
-    const style = useStore((state) => wordsFor(state.settings?.style));
+    const style = useStore((state) => wordsFor(styleOf(state)));
     const words = style.status[kind];
     const word = pickWord(words, useRoll(words.length > 1));
     const running = anyInBackground(background) ? style.inBackground(background) : null;
@@ -81,7 +82,7 @@ export function StatusMark({
     label,
 }: Props) {
     const own = useStatusLabel(status, unread, background);
-    const swarm = useStore((state) => isSwarm(state.settings?.style));
+    const swarm = useStore((state) => isSwarm(styleOf(state)));
     const kind = statusKind(status, unread);
     const hatching = useHatching(kind);
     const ring = backgroundShown(status, background) ?? undefined;
@@ -380,7 +381,7 @@ const SHAPES: Record<StatusKind, (props: ShapeProps) => React.ReactNode> = {
  * session's does; the plain style's a dot that pulses.
  */
 export function SubAgentMark() {
-    const swarm = useStore((state) => isSwarm(state.settings?.style));
+    const swarm = useStore((state) => isSwarm(styleOf(state)));
     if (!swarm) {
         return <span className="sub-agent-pulse" aria-hidden="true" />;
     }

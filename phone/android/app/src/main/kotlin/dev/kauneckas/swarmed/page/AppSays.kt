@@ -25,22 +25,41 @@ internal object AppSays {
             name("cause").value("silent")
         }
 
-    /** The answer to a page's hello: the number to go by, or none if none fits. */
+    /** What a page is told of this app. */
+    class ThisApp(
+        val version: String,
+        /** What it brings beyond the link to the host, by the names that a page asks for it by. */
+        val offers: List<String> = listOf("look"),
+    )
+
+    /**
+     * The answer to a page's hello: the number to go by, or none if none fits, and the look that an
+     * earlier page of the same host gave, if there is one.
+     */
     fun hello(
         picked: Long?,
-        appVersion: String,
+        app: ThisApp,
         ui: String,
         host: KnownHost,
+        look: PageLook?,
     ): String =
-        message("hello") {
+        message("hello", look?.text?.length ?: 0) {
             if (picked != null) name("picked").value(picked)
-            name("version").value(appVersion)
+            name("version").value(app.version)
             name("ui").value(ui)
-            name("offers").beginArray().endArray()
+            name("offers").beginArray()
+            app.offers.forEach(::value)
+            endArray()
             name("host").beginObject()
             name("name").value(host.name)
             name("colour").value(host.colour.word)
             endObject()
+            if (look != null) {
+                name("look").beginObject()
+                name("text").value(look.text)
+                if (look.background != null) name("background").value(look.background)
+                endObject()
+            }
         }
 
     /** The head of an answer, whose body follows in pieces. */

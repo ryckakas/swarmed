@@ -16,10 +16,10 @@ import type {
 
 /** The layout whose stylesheet rules apply: for a custom layout, the one it starts from. */
 export function drawnLayout(
-    settings: Settings | null,
+    chosen: Pick<Settings, "layout"> | null,
     custom: CustomLayout | null,
 ): Exclude<Layout, "custom"> {
-    const layout = settings?.layout ?? "classic";
+    const layout = chosen?.layout ?? "classic";
     if (layout !== "custom") {
         return layout;
     }

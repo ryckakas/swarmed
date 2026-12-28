@@ -48,6 +48,12 @@ describe("the first word", () => {
         ]);
     });
 
+    it("names nothing for an app that brings all, and never that one keeps no look", () => {
+        const { app } = inApp({ hello: null });
+        app.says({ ...HELLO, offers: ["views", "photos"] });
+        expect(app.toldOf("newer")).toEqual([]);
+    });
+
     it("never has sent what was given up before it", async () => {
         const { app, transport } = inApp({ hello: null });
         const given = new AbortController();
@@ -81,6 +87,40 @@ describe("the first word", () => {
         expect(transport.app?.host()).toEqual(HELLO.host);
         expect(transport.app?.offers("views")).toBe(false);
         expect(app.toldOf("newer")).toHaveLength(1);
+    });
+});
+
+describe("the look", () => {
+    const KEPT = { text: "the look", background: "#1a1420" };
+    const KEEPS = { ...HELLO, offers: ["look"] };
+
+    it("is there with the app's first word, and for those who are told of that", () => {
+        const { app, transport } = inApp({ hello: null });
+        expect(transport.app?.look()).toBeNull();
+        const seen = vi.fn(() => transport.app?.look());
+        transport.app?.onSaid(seen);
+        app.says({ ...KEEPS, look: KEPT });
+        expect(seen).toHaveReturnedWith(KEPT);
+    });
+
+    it("goes to the app only where it is another than that has", async () => {
+        const { app, transport } = await greeted({ hello: { ...KEEPS, look: KEPT } });
+        transport.app?.keepLook({ ...KEPT });
+        expect(app.toldOf("look")).toEqual([]);
+        transport.app?.keepLook({ ...KEPT, background: "#ffffff" });
+        transport.app?.keepLook({ ...KEPT, background: "#ffffff" });
+        transport.app?.keepLook({ text: "another", background: null });
+        expect(app.toldOf("look")).toEqual([
+            { type: "look", text: "the look", background: "#ffffff" },
+            { type: "look", text: "another" },
+        ]);
+    });
+
+    it("is never said to an app that does not offer to keep it", async () => {
+        const { app, transport } = await greeted();
+        transport.app?.keepLook(KEPT);
+        expect(app.toldOf("look")).toEqual([]);
+        expect(transport.app?.look()).toBeNull();
     });
 });
 

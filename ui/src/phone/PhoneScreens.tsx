@@ -14,6 +14,7 @@ import {
     withCover,
     withoutCover,
 } from "../components/touch";
+import { useLookInApp } from "../keptLook";
 import { inPhoneApp } from "../phoneApp";
 import { useStore } from "../store";
 import { findSession } from "../tree";
@@ -35,8 +36,16 @@ import { footAt } from "./visible";
 /** Nothing lies over the screens, without a new array for it. */
 const NOTHING: readonly LiesOver[] = [];
 
+/** Says that the screens were drawn, once and for as long as this page lasts. */
+let areDrawn: () => void = () => undefined;
+const drawn = new Promise<void>((done) => {
+    areDrawn = done;
+});
+
 /** What Back closes on this page, for as long as it lasts (`Layers` says why). */
-const pageLayers = new Layers(api.remote?.app ? historyInApp(api.remote.app) : historyOf(window));
+const pageLayers = new Layers(
+    api.remote?.app ? historyInApp(api.remote.app, drawn) : historyOf(window),
+);
 
 interface Props {
     /** Whether they are all this window ever shows: no way to the full window then (`Menu`). */
@@ -55,6 +64,7 @@ export function PhoneScreens({ always }: Props) {
     // Read as this is drawn, after its stylesheets were added, so that the user's own stylesheet
     // is moved behind them and still has the last word (`drawUserStylesheet`).
     useAppearance();
+    useLookInApp(api.remote?.app, areDrawn);
     useSnoozeWakes();
     const room = useVisibleRoom();
     const line = useLinkLine();

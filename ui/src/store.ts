@@ -104,6 +104,7 @@ import {
     linkWhen,
     type NewLink,
 } from "./links";
+import { hostSaidLook, type Look, styleOf } from "./look";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
 import type { OutsideScope } from "./outside";
 import {
@@ -907,6 +908,13 @@ interface State {
     saveBranchPrefix(api: Api, prefix: string): Promise<string | null>;
     /** The user's custom layout, once read; drawn when the settings choose it. */
     customLayout: CustomLayout | null;
+    /** Whether that was read: there may be none. */
+    layoutRead: boolean;
+    /**
+     * The look that the phone app kept of the host, until the host has said all of it: `look.ts` says
+     * which of the two is drawn. Never among the settings, which are written back as they are.
+     */
+    look: Look | null;
     /**
      * Has the core check `text` as the custom layout and keep it. Resolves to what is wrong
      * with it, or to nothing once it is kept and drawn.
@@ -3544,6 +3552,8 @@ export const useStore = create<State>((set, get) => ({
             },
         ),
     customLayout: null,
+    layoutRead: false,
+    look: null,
     saveCustomLayout: (api, text) =>
         kept(
             () => api.customLayoutSave(text),
@@ -4026,6 +4036,13 @@ useStore.subscribe((state, before) => {
     }
 });
 
+// Whichever part of the look the host said last: nothing is drawn from the kept one any more.
+useStore.subscribe((state) => {
+    if (state.look !== null && hostSaidLook(state)) {
+        useStore.setState({ look: null });
+    }
+});
+
 // However a title comes, by an event or with the tree: left behind, a page would wait for its draft.
 useStore.subscribe((state, before) => {
     if (state.projects === before.projects) {
@@ -4069,6 +4086,7 @@ function onceRead(api: Api): OnceRead {
                 const layout = await api.customLayout();
                 useStore.setState((state) => ({
                     customLayout: unlessSame(state.customLayout, layout),
+                    layoutRead: true,
                 }));
             },
             // Read whenever a file changed: a change of `style.css` on disk is asked about, never
@@ -4319,7 +4337,7 @@ async function startedAction(api: Api, sessionId: number, action: Action) {
     }));
     try {
         const run = await api.actionRun(sessionId, name);
-        const said = runSaid(action, run, wordsFor(useStore.getState().settings?.style));
+        const said = runSaid(action, run, wordsFor(styleOf(useStore.getState())));
         if (said !== null) {
             useStore.getState().report(said);
         }
@@ -4419,7 +4437,7 @@ function heardApart(api: Api, once: OnceRead, event: SessionEvent): boolean {
 
 /** A schedule or a watch paused by itself: said beside the problems, with why. */
 function heardOfPause(heard: Extract<AgentEvent, { type: "schedule_paused" | "watch_paused" }>) {
-    const words = wordsFor(useStore.getState().settings?.style);
+    const words = wordsFor(styleOf(useStore.getState()));
     const why = whyPaused(heard.kind, heard.why, words);
     const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
     useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));

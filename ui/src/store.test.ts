@@ -19,6 +19,7 @@ import type {
     ActionRun,
     AgentEvent,
     CleanupRun,
+    CustomLayout,
     Guide,
     HookRun,
     LinkOpened,
@@ -37,6 +38,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { appearanceOf, customLayoutOf, type Look, stylesheetOf } from "./look";
 import { NO_CHOICES } from "./phoneNew";
 import { typeOwn, unanswered } from "./questions";
 import { removalKey, removalShown } from "./removal";
@@ -1165,6 +1167,8 @@ describe("what is read once, as a window elsewhere connects", () => {
     const NEVER_READ = {
         settings: null,
         customLayout: null,
+        layoutRead: false,
+        look: null,
         stylesheet: null,
         templates: [],
         version: null,
@@ -1214,6 +1218,35 @@ describe("what is read once, as a window elsewhere connects", () => {
         };
         return { api, stands };
     };
+
+    it("puts out of use each part of a kept look by its own, though another read fails", async () => {
+        const kept: Look = {
+            theme: "dark",
+            palette: "plum",
+            style: "plain",
+            layout: "custom",
+            text_scale: 120,
+            custom_layout: { base: "senior" },
+            stylesheet: "body{}",
+        };
+        useStore.setState({ look: kept, layoutRead: false });
+        const { api } = elsewhere(LINK_UP);
+        // The sample has one, so that its type knows of nothing else.
+        api.customLayout.mockResolvedValue(null as unknown as CustomLayout);
+        api.stylesheet.mockRejectedValue(new Error("no such table"));
+        const disconnect = connect(api);
+        await settled();
+        await settled();
+        expect(store()).toMatchObject({ look: kept, layoutRead: true, stylesheet: null });
+        expect(appearanceOf(store())).toBe(store().settings);
+        expect(customLayoutOf(store())).toBeNull();
+        expect(stylesheetOf(store())).toBe("body{}");
+        const sheet = await createMockApi("?remote").stylesheet();
+        useStore.setState({ stylesheet: { ...sheet, applied: "" } });
+        expect(store().look).toBeNull();
+        expect(stylesheetOf(store())).toBe("");
+        disconnect();
+    });
 
     it("is read as the link comes, where the window opened without it", async () => {
         const { api, stands } = elsewhere(DOWN);

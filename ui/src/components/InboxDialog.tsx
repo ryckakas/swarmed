@@ -16,6 +16,7 @@ import {
     waitedSaid,
     waitingOn,
 } from "../inbox";
+import { styleOf } from "../look";
 import { holdsRequest } from "../pending";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
@@ -378,7 +379,7 @@ function ErroredCard({ item, events }: { item: InboxItem; events: AgentEvent[] }
 
 /** The answers nobody has looked at, a row each that opens its session. */
 function UnreadGroup({ items }: { items: InboxItem[] }) {
-    const heading = useStore((state) => wordsFor(state.settings?.style).unread(items.length));
+    const heading = useStore((state) => wordsFor(styleOf(state)).unread(items.length));
     const go = useGo();
     if (items.length === 0) {
         return null;

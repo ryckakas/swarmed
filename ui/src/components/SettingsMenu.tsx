@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { styleOf } from "../look";
 import {
     findSettings,
     menuGroups,
@@ -29,7 +30,7 @@ const MOST_FOUND = 8;
 export function SettingsMenu({ tab, phoneApp }: { tab: SettingsTab; phoneApp: boolean }) {
     const words = useWords();
     const showSettings = useStore((state) => state.showSettings);
-    const style = useStore((state) => state.settings?.style);
+    const style = useStore(styleOf);
     const version = useStore((state) => state.version);
     const order = shownTabs(style);
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -109,7 +110,7 @@ export function SettingsMenu({ tab, phoneApp }: { tab: SettingsTab; phoneApp: bo
  */
 function FindSetting({ phoneApp }: { phoneApp: boolean }) {
     const words = useWords();
-    const style = useStore((state) => state.settings?.style);
+    const style = useStore(styleOf);
     const [query, setQuery] = useState("");
     const all = settingsIndex(words, style, phoneApp);
     const found = findSettings(all, query, words).slice(0, MOST_FOUND);

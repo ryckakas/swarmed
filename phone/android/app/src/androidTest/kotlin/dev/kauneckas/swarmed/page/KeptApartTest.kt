@@ -57,6 +57,21 @@ class KeptApartTest : ShowsThePage() {
     }
 
     @Test
+    fun a_look_is_in_the_first_word_to_the_same_host_s_next_page_and_to_no_other_host_s() {
+        showPage(one)
+        assertEquals("null", web.says(LOOK))
+        web.says("say({ type: 'look', text: 'dark, with roses', background: '#1a1420' })")
+        // What the page asks for after it comes after it.
+        web.says("show('after_the_look')")
+        web.until("answer !== null")
+
+        showPage(other)
+        assertEquals("null", web.says(LOOK))
+        showPage(one)
+        assertEquals("dark, with roses #1a1420", web.says(LOOK))
+    }
+
+    @Test
     fun the_name_of_a_profile_is_another_for_each_host_and_does_not_say_which() {
         showPage(one)
         val name = profile()
@@ -91,5 +106,8 @@ class KeptApartTest : ShowsThePage() {
     private companion object {
         val PLACES = listOf("localStorage", "indexedDB", "caches", "files")
         val REFUSED = mapOf("cookie" to null, "serviceWorker" to null)
+
+        /** The look in the app's first word, or null. */
+        const val LOOK = "told[0].look ? told[0].look.text + ' ' + told[0].look.background : null"
     }
 }
