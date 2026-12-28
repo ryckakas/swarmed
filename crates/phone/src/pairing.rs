@@ -117,7 +117,7 @@ pub enum PairError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host did not come to say anything. After the number was shown, its user may have said

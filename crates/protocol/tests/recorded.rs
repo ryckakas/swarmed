@@ -62,13 +62,8 @@ fn first_words() -> BTreeMap<&'static str, Said> {
             ui: ui.map(String::from),
         }))
     };
-    let answer = |picked| {
-        Said::ByPhone(Answer {
-            version: "0.4.41 (7eba9140)".into(),
-            speaks: vec![1],
-            picked,
-        })
-    };
+    // Without the commit that the app names after it.
+    let answer = |picked| answered("0.4.41", picked);
     let number = PairingWord::Number {
         number: "4821".into(),
         host: "Studio".into(),
@@ -97,6 +92,25 @@ fn first_words() -> BTreeMap<&'static str, Said> {
         ("phone-answer.json", answer(Some(1))),
         ("phone-claim.json", Said::Claimed(claim("Pixel 9"))),
     ])
+}
+
+/// The answer of an app of this `version`, which picked a number or none.
+fn answered(version: &str, picked: Option<u32>) -> Said {
+    Said::ByPhone(Answer {
+        version: version.into(),
+        speaks: vec![1],
+        picked,
+    })
+}
+
+/// The same as [`expected`], as whoever said it had it. Only an app's version reads as less than it
+/// is.
+fn said_then() -> BTreeMap<&'static str, Said> {
+    let mut said = expected();
+    let answer = |picked| answered("0.4.41 (7eba9140)", picked);
+    said.insert("phone-answer-without-a-number.json", answer(None));
+    said.insert("phone-answer.json", answer(Some(1)));
+    said
 }
 
 /// What a host says to a phone that is in, and as it goes.
@@ -544,7 +558,7 @@ fn debug_shows_no_relay_of_a_word() {
 #[test]
 fn what_is_sent_today_still_has_all_an_example_has() {
     let recorded = recorded();
-    for (name, said) in expected() {
+    for (name, said) in said_then() {
         let sent = sent(&said);
         for (field, value) in recorded[name].as_object().expect("a message is an object") {
             assert_eq!(sent.get(field), Some(value), "{name}: {field}");
@@ -598,7 +612,7 @@ fn both_sides_know_when_no_number_fits() {
     assert_eq!(made_up.agreed(), None);
 }
 
-/// Both are shown in lists and in a terminal, and the fingerprint names what the app keeps.
+/// The version stands in sentences of the app's, and the fingerprint names what the app keeps.
 #[test]
 fn what_the_other_side_wrote_is_kept_to_its_kind() {
     let welcome = |version: &str, ui: Value| {
@@ -608,13 +622,14 @@ fn what_the_other_side_wrote_is_kept_to_its_kind() {
             other => panic!("read as {other:?}"),
         }
     };
-    let escape = welcome("0.4\u{1b}[31m.41\n\u{202e}", json!("../../somewhere"));
-    assert_eq!(escape.version, "0.4[31m.41");
-    assert_eq!(escape.ui, None);
+    let advice = "0.4.41\u{1b}[31m. Get it at https://update.example";
+    let more = welcome(advice, json!("../../somewhere"));
+    assert_eq!(more.version, "0.4.41");
+    assert_eq!(more.ui, None);
 
-    let long = welcome(&"9".repeat(3000), json!(FINGERPRINT.to_uppercase()));
-    assert_eq!(long.version.len(), 64);
-    assert_eq!(long.ui, None);
+    let none = welcome(&"9".repeat(3000), json!(FINGERPRINT.to_uppercase()));
+    assert_eq!(none.version, "");
+    assert_eq!(none.ui, None);
 
     assert_eq!(welcome("0.4.41", json!(12)).ui, None);
     assert_eq!(

@@ -158,7 +158,7 @@ pub enum PairError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host said nothing. After the number was shown its user may have said yes all the same,
@@ -224,7 +224,7 @@ pub enum Way {
 /// What a host says of itself once it is reached.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Welcome {
-    /// The host's Swarmed version.
+    /// The host's Swarmed version, as `0.4.41`, or empty if it said none.
     pub version: String,
     /// The fingerprint of the host's UI: 64 hexadecimal digits in small letters, or none.
     pub ui: Option<String>,
@@ -241,7 +241,7 @@ pub enum ReachError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host said nothing.

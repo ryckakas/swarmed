@@ -7,7 +7,7 @@ use swarmed_protocol::{Answer, Claim, CloseCode, Hello, Numbers, PairingCode, Pa
 use tokio::time::{Duration, Instant, sleep, timeout};
 
 use super::{
-    APP, Ending, PATIENCE, Relay, call, closed_with, connection, ending_of, endpoint_on,
+    APP, APP_READ, Ending, PATIENCE, Relay, call, closed_with, connection, ending_of, endpoint_on,
     first_through, found_at, framed, hello, reaches, relay, welcome, welcomes,
 };
 use crate::call::Limits;
@@ -317,7 +317,10 @@ async fn a_phone_pairs_by_a_code_a_number_and_a_yes() {
     assert_eq!(shown.claim.key, world.key.public());
     assert_eq!(shown.asked.caller(), world.key.public());
     let answer = shown.asked.answer.as_ref().expect("the phone's answer");
-    assert_eq!((answer.version.as_str(), answer.agreed()), (APP, Some(1)));
+    assert_eq!(
+        (answer.version.as_str(), answer.agreed()),
+        (APP_READ, Some(1))
+    );
     let done = CloseCode::Done.number();
     assert_eq!(closed_with(shown.claimed.ending).await, done);
 

@@ -153,7 +153,7 @@ enum class Way {
 
 /** What a host says of itself once it is reached. */
 data class Welcome(
-    /** The host's Swarmed version. */
+    /** The host's Swarmed version, as `0.4.41`, or empty if it said none. */
     val version: String,
     /** The fingerprint of the host's UI, or null if it has none: 64 hexadecimal digits. */
     val ui: String?,
@@ -170,7 +170,7 @@ sealed interface ReachFailed {
     /** One side has to be updated. The app keeps everything. */
     data class VersionsDoNotFit(
         val older: Side,
-        /** The Swarmed version of the host. */
+        /** The Swarmed version of the host, as `0.4.41`, or empty if it said none. */
         val hostVersion: String,
     ) : ReachFailed
 

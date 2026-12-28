@@ -107,7 +107,7 @@ sealed interface PairFailed :
     /** One side has to be updated first. The same code pairs after that, if it is still valid. */
     data class VersionsDoNotFit(
         val older: Side,
-        /** The Swarmed version of the host. */
+        /** The Swarmed version of the host, as `0.4.41`, or empty if it said none. */
         val hostVersion: String,
     ) : PairFailed
 
