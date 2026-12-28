@@ -2325,7 +2325,7 @@ is still there.
 
 | It says | What it means, and what helps |
 | --- | --- |
-| Connecting to the host | the app is at its first try. If that takes longer than ten seconds, it says why |
+| Connecting to the host | the app is at its first try. If that fails, it says why: after about a quarter of a minute where the Mac does not answer, and half a minute where the network leads nowhere |
 | This phone is offline | Android says that there is no network. Turn on Wi-Fi or mobile data, or turn off flight mode. There is nothing to press: the app connects by itself as soon as there is a network |
 | This network wants a sign-in | as in many hotels and trains. Sign in by Android's notification or in the phone's Wi-Fi settings. The app connects by itself after that |
 | This phone reaches no relay | the network may not lead to the internet, or it keeps [relays](#the-relays) out, or the relays are down. Another network may help. That says nothing of the Mac |

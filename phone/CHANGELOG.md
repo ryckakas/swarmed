@@ -18,7 +18,7 @@ not.
 
 - **Back at once.** When you come back to the app, when the phone gets a network or goes to another
   one, and when you said yes on the host while you looked elsewhere, the app no longer waits for its
-  next try. That could take half a minute.
+  next try. That could take half a minute, and now takes about a second.
 - **It says why there is no connection:** the phone is offline, the network wants a sign-in, no
   relay is reached, the host does not answer and since when, or one of the two has to be updated.
   With it stands what that may come from and what helps. It no longer blames the host for a network
