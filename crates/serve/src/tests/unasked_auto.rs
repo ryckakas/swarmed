@@ -28,7 +28,7 @@ fn on(served: &Served, token: &str, agent: &str, supervision: Supervision) -> Va
 }
 
 /// Asserts that a device starts nothing on `agent` in Auto and puts no session of it there, however
-/// it writes that, while Ask is open.
+/// it writes that.
 fn assert_never_in_auto(served: &Served, token: &str, agent: &str) {
     let id = on(served, token, agent, Supervision::Ask);
     let before = all_there_is(served, token);
@@ -40,23 +40,31 @@ fn assert_never_in_auto(served: &Served, token: &str, agent: &str) {
         assert_refused(served, token, command, &arguments);
     }
     assert_eq!(all_there_is(served, token), before);
-    let [ask, ..] = forms("ask");
-    for (command, arguments) in choosing(&json!(agent), &id, &ask) {
+}
+
+/// Has a device start and set what `agent` runs with in `supervision`, by every command that can,
+/// and returns the session it set.
+fn chosen(served: &Served, token: &str, agent: &str, supervision: &str) -> Value {
+    let id = on(served, token, agent, Supervision::Ask);
+    let [how, ..] = forms(supervision);
+    for (command, arguments) in choosing(&json!(agent), &id, &how) {
         served.ok(token, command, arguments);
     }
+    id
 }
 
 #[test]
 fn a_device_starts_and_puts_nothing_in_auto_where_the_agent_asks_nothing_in_it() {
     as_every_device(|served, token| {
+        // What is refused comes first, for every agent: the tasks and sessions started after it go
+        // on by themselves, and would change what there is in the middle of a comparison.
         for agent in UNASKED {
             assert_never_in_auto(served, token, agent);
         }
-        let id = on(served, token, "codex", Supervision::Ask);
-        let [auto, ..] = forms("auto");
-        for (command, arguments) in choosing(&json!("codex"), &id, &auto) {
-            served.ok(token, command, arguments);
+        for agent in UNASKED {
+            chosen(served, token, agent, "ask");
         }
+        let id = chosen(served, token, "codex", "auto");
         assert_eq!(supervision_of(served, &id), Supervision::Auto);
     });
 }
