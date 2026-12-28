@@ -37,10 +37,11 @@
 //!   (`events.rs`); and Claude Code's screens are blanked (`kept.rs`), in the stream and in
 //!   `session_events`, the one answer that holds them, which runs as [`Run::Screens`] to be
 //!   told whether it is on.
-//! - **No device puts a session in Bypass,** in which its agent asks nothing, whichever way
-//!   `remote_shell` is. The commands that could go through `Core::from_device` (`from_device.rs` in
-//!   the core), which refuses it on the typed value and is else the core's own command of that
-//!   name. `tests/bypass.rs` finds which those are and holds them to it, one added later too.
+//! - **No device puts a session in a mode in which its agent asks nothing,** Bypass or on some
+//!   agents Auto, whichever way `remote_shell` is. The commands that could go through
+//!   `Core::from_device` (`from_device.rs` in the core), which refuses it on the typed value and is
+//!   else the core's own command of that name. `tests/bypass.rs` finds which those are and holds
+//!   them to it, one added later too.
 //! - **`shell`, wherever it is asked for here,** is whether all that is served to whoever calls,
 //!   which `Caller::shells` alone says (`caller.rs`): as `remote_shell` stands for a paired
 //!   browser, and false for the phone app, always.

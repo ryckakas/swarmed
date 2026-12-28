@@ -1,31 +1,39 @@
+import { CLAUDE } from "../claude";
+import { agentName } from "../providerIcons";
+import { asksNothing } from "../unasked";
 import type { Api } from "./client";
-import type { Supervision } from "./types";
+import type { Session, SessionSetup, Supervision } from "./types";
 
-// What the sample's Mac takes from its own window and refuses from any other device: a session that
-// never asks (`from_device.rs` in the core, where the rule and its reasons are). The sample's
-// agents propose no schedule or watch, and its plans go on in auto mode, so neither is here.
+// What the sample's Mac takes from its own window and refuses from any other device: a session
+// whose agent asks nothing (`from_device.rs` in the core, where the rule and its reasons are). The
+// sample's agents propose no schedule or watch, and its plans go on in auto mode on Claude Code,
+// which asks in it, so neither is here.
 
-/** What the Mac says to a device that asks for it, as the core words it. */
-export const NEVER_ASKS_REFUSED =
-    '"Never ask" (`bypass`), in which an agent asks nothing, can be chosen only on the Mac itself: nothing was changed';
+/** What the Mac says to a device that asks for `supervision` on an agent, as the core words it. */
+export function unaskedRefused(agentId: string, supervision: Supervision): string {
+    const mode = supervision === "bypass" ? "Never ask" : "Auto mode";
+    return `"${mode}" (\`${supervision}\`), in which ${agentName(agentId)} asks nothing, can be chosen only on the Mac itself: nothing was changed`;
+}
 
-function refuse(supervision: Supervision) {
-    if (supervision === "bypass") {
-        throw NEVER_ASKS_REFUSED;
+function refuse(agentId: string, supervision: Supervision) {
+    if (asksNothing(agentId, supervision)) {
+        throw unaskedRefused(agentId, supervision);
     }
 }
 
-/** Whether session `id` is one that never asks, as the user set it on the Mac. */
-async function neverAsks(api: Api, id: number): Promise<boolean> {
+function refuseStart({ agent, supervision }: SessionSetup) {
+    refuse(agent ?? CLAUDE, supervision);
+}
+
+async function sessionOf(api: Api, id: number): Promise<Session | undefined> {
     const tasks = (await api.overview()).flatMap((project) => project.tasks);
-    const session = tasks.flatMap((task) => task.sessions).find((one) => one.id === id);
-    return session?.supervision === "bypass";
+    return tasks.flatMap((task) => task.sessions).find((session) => session.id === id);
 }
 
 /**
- * `api` as the Mac answers a paired device: it starts no session that never asks and puts none in
- * that, while one that is in it stays so as its model or effort changes. Where new sessions start in
- * it on the Mac, a device is told that they start asking.
+ * `api` as the Mac answers a paired device: it starts no session whose agent asks nothing and puts
+ * none in such a mode, while one that is in it stays so as its model or effort changes. Where new
+ * sessions never ask on the Mac, a device is told that they start asking.
  */
 export function toDevice(api: Api): Api {
     return {
@@ -36,16 +44,17 @@ export function toDevice(api: Api): Api {
             return { ...settings, default_supervision: usual === "bypass" ? "ask" : usual };
         },
         sessionNew: async (project, task, setup) => {
-            refuse(setup.supervision);
+            refuseStart(setup);
             return api.sessionNew(project, task, setup);
         },
         taskStart: async (project, name, start) => {
-            refuse(start.setup.supervision);
+            refuseStart(start.setup);
             return api.taskStart(project, name, start);
         },
         sessionConfigure: async (id, settings) => {
-            if (!(await neverAsks(api, id))) {
-                refuse(settings.supervision);
+            const session = await sessionOf(api, id);
+            if (session && session.supervision !== settings.supervision) {
+                refuse(session.agent, settings.supervision);
             }
             return api.sessionConfigure(id, settings);
         },

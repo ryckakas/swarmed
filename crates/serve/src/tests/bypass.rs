@@ -1,5 +1,6 @@
 //! No paired device puts a session in Bypass, whether it comes in over HTTP, while `remote_shell`
-//! is on or off, or as a phone (`from_device.rs` in the core has the rule and why).
+//! is on or off, or as a phone (`from_device.rs` in the core has the rule and why). Nor in Auto on
+//! an agent that asks nothing in it, by the same ways in: `unasked_auto.rs`.
 //!
 //! What is served is held to it by the sources, read as `alike.rs` reads them, so that a command
 //! added later fails here until it is dealt with:
@@ -22,7 +23,7 @@ use swarmed_core::{
 
 use super::alike::{TABLE_RS, Way, every_served, served_shape};
 use super::core_types::Types;
-use super::{Served, served};
+use super::{Served, served_with_agents};
 
 /// What a paired device may do less of than the Mac itself.
 const FROM_DEVICE_RS: &str = include_str!("../../../core/src/from_device.rs");
@@ -34,29 +35,29 @@ const OF_ANY_JSON: &[&str] = &["session_app_call"];
 /// A served command that chooses what a session runs with.
 struct Choosing {
     command: &'static str,
-    /// Arguments that choose `how` with it, for session `id` where it takes one.
-    asks: fn(id: &Value, how: &Value) -> Vec<Value>,
+    /// Arguments that choose `how` with it, for session `id` where it takes one, else on `agent`.
+    asks: fn(agent: &Value, id: &Value, how: &Value) -> Vec<Value>,
 }
 
 /// Every one of them.
 const CHOOSING: &[Choosing] = &[
     Choosing {
         command: "session_configure",
-        asks: |id, how| vec![json!({ "id": id, "how": how })],
+        asks: |_, id, how| vec![json!({ "id": id, "how": how })],
     },
     Choosing {
         command: "session_new",
-        asks: |_, how| {
-            let with = |role: Value| json!({ "project": "demo", "task": "one", "agent": null, "role": role, "how": how });
+        asks: |agent, _, how| {
+            let with = |role: Value| json!({ "project": "demo", "task": "one", "agent": agent, "role": role, "how": how });
             vec![with(json!(null)), with(json!("planner"))]
         },
     },
     Choosing {
         command: "task_start",
-        asks: |_, how| {
+        asks: |agent, _, how| {
             let with = |project: &str, role: Value| {
                 let start = json!({
-                    "branch": null, "environment": null, "agent": null, "role": role, "how": how,
+                    "branch": null, "environment": null, "agent": agent, "role": role, "how": how,
                     "title": null, "prompt": "hello",
                 });
                 json!({ "project": project, "name": "two", "start": start })
@@ -70,10 +71,11 @@ const CHOOSING: &[Choosing] = &[
     },
 ];
 
-/// Every one of them with arguments that choose `how`, for session `id`.
-fn choosing(id: &Value, how: &Value) -> Vec<(&'static str, Value)> {
+/// Every one of them with arguments that choose `how`, for session `id` or on its `agent`, which
+/// is Claude Code for null.
+pub(super) fn choosing(agent: &Value, id: &Value, how: &Value) -> Vec<(&'static str, Value)> {
     let of = |chooses: &Choosing| {
-        let asked = (chooses.asks)(id, how).into_iter();
+        let asked = (chooses.asks)(agent, id, how).into_iter();
         let command = chooses.command;
         asked.map(move |arguments| (command, arguments))
     };
@@ -184,8 +186,9 @@ fn every_served_command_that_can_choose_a_supervision_is_refused_bypass_here() {
 }
 
 /// Runs `check` as every device: a browser, while `remote_shell` is off and while it is on, and a
-/// phone, for which that says nothing. Each has a thread of its name, which a failure says.
-fn as_every_device(check: fn(&Served, &str)) {
+/// phone, for which that says nothing. Each has a thread of its name, which a failure says, and a
+/// core with an agent that asks in Auto, one that does not, and one set up by hand.
+pub(super) fn as_every_device(check: fn(&Served, &str)) {
     let browser: fn(&Served) -> String = Served::paired;
     for (name, shell, comes_in) in [
         ("a browser without `remote_shell`", false, browser),
@@ -194,7 +197,7 @@ fn as_every_device(check: fn(&Served, &str)) {
         ("a phone with `remote_shell`", true, Served::phone),
     ] {
         let comes = move || {
-            let served = served();
+            let served = served_with_agents(&["codex", "grok", "goose"]);
             let mut settings = served.core.settings().expect("reads");
             settings.remote_shell = shell;
             served.core.set_settings(&settings).expect("saves");
@@ -209,7 +212,7 @@ fn as_every_device(check: fn(&Served, &str)) {
 }
 
 /// `supervision` with a model, in each form serde reads it from.
-fn forms(supervision: &str) -> [Value; 4] {
+pub(super) fn forms(supervision: &str) -> [Value; 4] {
     let by_name = json!({ supervision: null });
     [
         json!({ "model": "opus", "supervision": supervision, "effort": null }),
@@ -243,13 +246,13 @@ fn bypassing(served: &Served, token: &str) -> Value {
     id
 }
 
-fn supervision_of(served: &Served, id: &Value) -> Supervision {
+pub(super) fn supervision_of(served: &Served, id: &Value) -> Supervision {
     let session = served.core.session(id.as_i64().expect("an id"));
     session.expect("reads").supervision
 }
 
 /// Every project, task and session there is, and every branch of the repository.
-fn all_there_is(served: &Served, token: &str) -> (Value, String) {
+pub(super) fn all_there_is(served: &Served, token: &str) -> (Value, String) {
     let branches = Command::new("git")
         .arg("-C")
         .arg(&served.repo)
@@ -260,9 +263,9 @@ fn all_there_is(served: &Served, token: &str) -> (Value, String) {
     (served.ok(token, "overview", json!({})), branches)
 }
 
-/// Asserts that a device is refused `arguments` because of Bypass.
+/// Asserts that a device is refused `arguments` because the agent would ask nothing.
 #[track_caller]
-fn assert_refused(served: &Served, token: &str, command: &str, arguments: &Value) {
+pub(super) fn assert_refused(served: &Served, token: &str, command: &str, arguments: &Value) {
     let answer = served.call(token, command, arguments);
     assert_eq!(answer.status, 422, "`{command}` {arguments}: {answer:?}");
     let said = answer.error();
@@ -278,7 +281,10 @@ fn a_device_starts_and_puts_nothing_in_bypass_however_it_writes_it() {
         let id = served.session_in(token, "one");
         let before = all_there_is(served, token);
         let bypassing = forms("bypass");
-        for (command, arguments) in bypassing.iter().flat_map(|how| choosing(&id, how)) {
+        for (command, arguments) in bypassing
+            .iter()
+            .flat_map(|how| choosing(&Value::Null, &id, how))
+        {
             assert_refused(served, token, command, &arguments);
         }
         assert_eq!(all_there_is(served, token), before);
@@ -286,7 +292,10 @@ fn a_device_starts_and_puts_nothing_in_bypass_however_it_writes_it() {
 
         // It was Bypass that was refused, not the form it came in.
         let deciding = forms("auto");
-        for (command, arguments) in deciding.iter().flat_map(|how| choosing(&id, how)) {
+        for (command, arguments) in deciding
+            .iter()
+            .flat_map(|how| choosing(&Value::Null, &id, how))
+        {
             served.ok(token, command, arguments);
         }
         assert_eq!(supervision_of(served, &id), Supervision::Auto);
@@ -307,7 +316,7 @@ fn where_new_sessions_start_in_bypass_a_device_starts_its_own_in_ask() {
         let told = served.ok(token, "settings", json!({}))["default_supervision"].take();
         assert_eq!(told, "ask");
         let how = json!({ "model": null, "supervision": told, "effort": null });
-        for (command, arguments) in choosing(&there, &how) {
+        for (command, arguments) in choosing(&Value::Null, &there, &how) {
             let now = served.ok(token, command, arguments);
             let session = now.get("session").unwrap_or(&now);
             let expected = held_in(&session["role"]);
@@ -340,12 +349,23 @@ fn a_session_in_bypass_stays_in_it_as_a_device_changes_it_until_that_takes_it_ou
     });
 }
 
-/// What a session in plan mode goes on in once its plan is answered by `answers`, called with its
-/// id and the request's.
+/// What a session on Claude Code in plan mode goes on in once its plan is answered by `answers`,
+/// called with its id and the request's.
 fn after_its_plan(served: &Served, token: &str, answers: impl Fn(i64, &str)) -> Supervision {
+    after_the_plan_of(served, token, (None, None), answers)
+}
+
+/// The same of one on the agent and with the role that `runs` names.
+pub(super) fn after_the_plan_of(
+    served: &Served,
+    token: &str,
+    runs: (Option<&str>, Option<&str>),
+    answers: impl Fn(i64, &str),
+) -> Supervision {
+    let (agent, role) = runs;
     let how = json!({ "model": null, "supervision": "plan", "effort": null });
     let options =
-        json!({ "project": "demo", "task": "one", "agent": null, "role": null, "how": how });
+        json!({ "project": "demo", "task": "one", "agent": agent, "role": role, "how": how });
     let id = served.ok(token, "session_new", options)["id"].take();
     let plan = json!({ "id": id, "text": "add a login page" });
     served.ok(token, "session_send", plan);
@@ -414,34 +434,40 @@ fn repeating(served: &Served) -> usize {
     schedules + served.core.watches().expect("lists").len()
 }
 
+/// Asserts that a schedule and a watch which session `id` proposes, each of which starts others as
+/// it is, are refused to a device, stay open and can be accepted on the Mac.
+pub(super) fn assert_proposals_wait_for_the_mac(served: &Served, token: &str, id: &Value) {
+    let schedule = json!({
+        "kind": "schedule", "op": "save", "text": "Run the flaky tests", "new_task": true,
+        "rule": { "kind": "once", "at": "2099-01-01 09:00" },
+    });
+    let watch = json!({
+        "kind": "watch", "op": "save", "text": "Triage {{issue.title}}", "new_task": true,
+        "watch": { "kind": "issues", "label": "bug" },
+    });
+    for (made, asked) in [schedule, watch].iter().enumerate() {
+        let request = proposed(served, token, id, asked);
+        let answer = |accepted: bool| json!({ "requestId": request, "accepted": accepted });
+        assert_refused(served, token, "config_answer", &answer(true));
+        assert_eq!(repeating(served), made);
+        assert_eq!(waiting(served, token, id), [request.as_str()]);
+        served.ok(token, "config_answer", answer(false));
+        assert_eq!(waiting(served, token, id), Vec::<String>::new());
+        assert_eq!(repeating(served), made);
+
+        let request = proposed(served, token, id, asked);
+        let yes = json!({ "requestId": request, "accepted": true });
+        assert_refused(served, token, "config_answer", &yes);
+        served.core.config_answer(&request, true).expect("accepts");
+        assert_eq!(repeating(served), made + 1);
+    }
+}
+
 #[test]
 fn a_schedule_or_watch_that_starts_sessions_in_bypass_waits_for_the_mac() {
     as_every_device(|served, token| {
         let id = bypassing(served, token);
-        let schedule = json!({
-            "kind": "schedule", "op": "save", "text": "Run the flaky tests", "new_task": true,
-            "rule": { "kind": "once", "at": "2099-01-01 09:00" },
-        });
-        let watch = json!({
-            "kind": "watch", "op": "save", "text": "Triage {{issue.title}}", "new_task": true,
-            "watch": { "kind": "issues", "label": "bug" },
-        });
-        for (made, asked) in [schedule, watch].iter().enumerate() {
-            let request = proposed(served, token, &id, asked);
-            let answer = |accepted: bool| json!({ "requestId": request, "accepted": accepted });
-            assert_refused(served, token, "config_answer", &answer(true));
-            assert_eq!(repeating(served), made);
-            assert_eq!(waiting(served, token, &id), [request.as_str()]);
-            served.ok(token, "config_answer", answer(false));
-            assert_eq!(waiting(served, token, &id), Vec::<String>::new());
-            assert_eq!(repeating(served), made);
-
-            let request = proposed(served, token, &id, asked);
-            let yes = json!({ "requestId": request, "accepted": true });
-            assert_refused(served, token, "config_answer", &yes);
-            served.core.config_answer(&request, true).expect("accepts");
-            assert_eq!(repeating(served), made + 1);
-        }
+        assert_proposals_wait_for_the_mac(served, token, &id);
     });
 }
 

@@ -98,7 +98,6 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
-use crate::from_device::asks_nothing;
 use crate::issues::TrackerIssue;
 use crate::pasted::{self, Pasted};
 use crate::sessions::SessionOptions;
@@ -267,12 +266,6 @@ pub struct SessionSetup {
 }
 
 impl SessionSetup {
-    /// Whether the agent of a session made with it asks nothing (`from_device.rs`).
-    pub(crate) fn asks_nothing(&self) -> bool {
-        let agent = self.agent.as_deref().unwrap_or(crate::CLAUDE);
-        asks_nothing(agent, self.supervision)
-    }
-
     /// The options a session is made with from it, without a title.
     pub(crate) fn options(&self) -> SessionOptions {
         SessionOptions {

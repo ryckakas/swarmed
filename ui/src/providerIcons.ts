@@ -58,9 +58,16 @@ export interface KnownAgent {
     fast: boolean;
     /**
      * Whether its sessions can be put in plan mode: the agent plans without changing anything,
-     * then asks for its plan to be approved (`ExitPlanMode`) before it builds.
+     * then asks for its plan to be approved (`ExitPlanMode`) before it builds. Mirrors `plans` in
+     * the core's `agent_setup.rs`.
      */
     plan: boolean;
+    /**
+     * Whether it asks in Auto for what it does not find safe. One that does not has every request
+     * allowed there, so a window elsewhere does not offer it Auto (`unasked.ts`). Mirrors
+     * `in_auto` in the core's `agent_setup.rs`, which says how each is known.
+     */
+    asksInAuto: boolean;
     /**
      * Whether its sessions can be given a size to compact at (`Session.compact_window`), which
      * the core passes as it starts: Claude Code's `--autocompact`. Cursor's `context` is left
@@ -81,6 +88,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: true,
         fast: false,
         plan: true,
+        asksInAuto: true,
         compactWindow: true,
     },
     codex: {
@@ -89,6 +97,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: true,
         fast: true,
         plan: false,
+        asksInAuto: true,
         compactWindow: false,
     },
     opencode: {
@@ -97,6 +106,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: false,
         fast: false,
         plan: false,
+        asksInAuto: false,
         compactWindow: false,
     },
     antigravity: {
@@ -105,6 +115,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: true,
         fast: false,
         plan: false,
+        asksInAuto: false,
         compactWindow: false,
     },
     // The plain ring until Simple Icons has an xAI or Grok mark (its requests #14927, #13852 and
@@ -115,6 +126,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: true,
         fast: false,
         plan: false,
+        asksInAuto: false,
         compactWindow: false,
     },
     // The plain ring, as for Grok Build. Its plan comes to the core as `cursor/create_plan`,
@@ -125,6 +137,7 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
         effort: true,
         fast: true,
         plan: true,
+        asksInAuto: true,
         compactWindow: false,
     },
 };
@@ -132,6 +145,11 @@ const KNOWN_AGENTS: Record<string, KnownAgent> = {
 /** What is known of the agent `id`; nothing, for one the user set up by hand. */
 export function knownAgent(id: string): KnownAgent | undefined {
     return Object.hasOwn(KNOWN_AGENTS, id) ? KNOWN_AGENTS[id] : undefined;
+}
+
+/** The ids of all of them. */
+export function knownAgents(): string[] {
+    return Object.keys(KNOWN_AGENTS);
 }
 
 /** Which mark stands for which API key, by the environment variable the key is read from. */

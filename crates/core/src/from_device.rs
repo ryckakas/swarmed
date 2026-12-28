@@ -6,8 +6,9 @@
 //! question. What the user chose on the Mac holds: a session in one stays in it, and a device
 //! sends it messages as before.
 //!
-//! Which supervision that is on which agent, [`asks_nothing`] alone says: Bypass, on every agent.
-//! Every check below goes through it.
+//! Which supervision that is on which agent, [`asks_nothing`] alone says: Bypass on every agent, and
+//! Auto on one that has no judgement of its own there (`agent_setup::asks_in_auto`), an agent the
+//! user set up by hand among them. Every check below goes through it. Ask is open on every agent.
 //!
 //! [`Core::from_device`] has the commands of the core that could put a session in one, by their
 //! own names. Each does what the core's own does, but for this:
@@ -16,26 +17,30 @@
 //!   before anything is made. What was asked counts, not what the session would start in: a role
 //!   that holds a supervision keeps the one asked for (`supervision_before_role`), and the sessions
 //!   its agent starts later get that one.
-//! - **No session is put in one** ([`FromDevice::session_configure`]). A session that is in it
-//!   keeps it while a device changes its model or its effort, and can be taken out of it, which
-//!   then holds. Whether it is in it is looked at as the change is written, in one statement: what
-//!   the user takes away on the Mac at that very moment is not put back, by this process or
-//!   another.
-//! - **A plan approved from a device goes on in Ask where new sessions start in one**
-//!   ([`FromDevice::session_allow`]), as it does where they start in plan mode. An answer to it
-//!   ([`FromDevice::session_answer`]) leaves the session in plan mode, as it does on the Mac.
+//! - **No session is put in one** ([`FromDevice::session_configure`]), nor taken from one such to
+//!   another. A session that is in it keeps it while a device changes its model or its effort, and
+//!   can be taken out of it, which then holds. Whether it is in it, and still on the agent this was
+//!   decided for, is looked at as the change is written, in one statement: what the user takes away
+//!   on the Mac at that very moment is not put back, by this process or another, and a session they
+//!   put on another agent is looked at again.
+//! - **A plan approved from a device goes on in Ask where its session would go on in one**
+//!   ([`FromDevice::session_allow`]): in the default supervision, or in the one its role hands the
+//!   plan on in. An answer to it ([`FromDevice::session_answer`]) leaves the session in plan mode,
+//!   as it does on the Mac.
 //! - **A schedule or a watch whose sessions start in one is not made by a device's yes**
 //!   ([`FromDevice::config_answer`]). The proposal stays open for the Mac, and a no works.
 //!
-//! [`default_from_device`] says what the default supervision is on a device. `swarmed-serve` gives
-//! it to one in the settings, so that what a device starts by itself starts in it.
+//! [`supervision_from_device`] says what a supervision comes to on a device. `swarmed-serve` gives
+//! it the default one in the settings, so that what a device starts by itself starts in it. That is
+//! one value for all agents, as for Claude Code: what Auto comes to on another is for the page to
+//! show (`supervisionTaken` in the UI), and what gets past it is refused here.
 //!
 //! **It is decided on the typed value, never on the JSON a device sent**, which writes the same
 //! value in several ways: serde also reads a struct from a list and an enum from an object.
 //!
-//! **What this does not do** is in `SECURITY.md`: a device answers each request itself, types into
-//! a shell while `remote_shell` is on, and can choose Auto, in which some agents ask nothing
-//! either. And what agents start and approve by themselves follows the Mac's settings.
+//! **What this does not do** is in `SECURITY.md`: a device answers each request itself and types
+//! into a shell while `remote_shell` is on, and Ask holds only as far as the agent keeps to it. And
+//! what agents start and approve by themselves follows the Mac's settings.
 //!
 //! A new command that puts a session in a supervision goes in here. The tests in `swarmed-serve`
 //! (`tests/bypass.rs`) hold what is served to that.
@@ -44,10 +49,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::agent::{AgentCommand, Auth, Supervision};
+use crate::agent_setup::{asks_in_auto, name_of};
 use crate::deciding::DecidedBy;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
-use crate::sessions::{Session, SessionOptions, SessionSettings};
+use crate::sessions::{Session, SessionOptions, SessionSettings, Still};
 use crate::starting::{FirstSession, SetupGoing, TaskStarted};
 use crate::tasks::NewTaskOptions;
 use crate::{CLAUDE, Core};
@@ -58,34 +64,51 @@ pub struct FromDevice<'a> {
     core: &'a Arc<Core>,
 }
 
-/// Whether an agent asks nothing in `supervision`, on `agent`, its id: the one place that says
-/// what falls under the rule. Bypass does on every agent, and nothing else on any.
-pub(crate) const fn asks_nothing(_agent: &str, supervision: Supervision) -> bool {
-    matches!(supervision, Supervision::Bypass)
+/// Whether `agent`, by its id, asks nothing in `supervision`: the one place that says what falls
+/// under the rule.
+pub(crate) fn asks_nothing(agent: &str, supervision: Supervision) -> bool {
+    match supervision {
+        Supervision::Bypass => true,
+        Supervision::Auto => !asks_in_auto(agent),
+        Supervision::Ask | Supervision::Plan => false,
+    }
 }
 
-/// What `default`, the supervision new sessions start in on the Mac, is on a paired device for a
-/// session of `agent`: Ask for one in which that asks nothing, else itself.
+/// What `wanted`, the supervision a session of `agent` would start or go on in on the Mac, is on a
+/// paired device: Ask for one in which that asks nothing, else itself.
 ///
 /// Ask suits every agent: one with modes of its own is put in one that reads or asks, and one
 /// without has each of its requests shown.
 #[must_use]
-pub const fn default_from_device(agent: &str, default: Supervision) -> Supervision {
-    if asks_nothing(agent, default) {
+pub fn supervision_from_device(agent: &str, wanted: Supervision) -> Supervision {
+    if asks_nothing(agent, wanted) {
         Supervision::Ask
     } else {
-        default
+        wanted
     }
 }
 
-/// Refuses a session as `options` ask for it if its agent, Claude Code if none is named, would
-/// ask nothing in it.
-fn refuse_start(options: &SessionOptions) -> Result<()> {
-    let agent = options.agent.as_deref().unwrap_or(CLAUDE);
-    if asks_nothing(agent, options.supervision) {
-        return Err(Error::AsksNothingFromDevice);
+/// Refuses `supervision` for a session on `agent`, Claude Code for `None`, if that would ask
+/// nothing in it ([`Error::AsksNothingFromDevice`]).
+pub(crate) fn refuse_unasked(agent: Option<&str>, supervision: Supervision) -> Result<()> {
+    let agent = agent.unwrap_or(CLAUDE);
+    if asks_nothing(agent, supervision) {
+        return Err(refusal(agent, supervision));
     }
     Ok(())
+}
+
+/// The refusal of `supervision`, in which `agent` asks nothing, by the names users see.
+fn refusal(agent: &str, supervision: Supervision) -> Error {
+    let mode = match supervision {
+        Supervision::Bypass => "Never ask",
+        _ => "Auto mode",
+    };
+    Error::AsksNothingFromDevice {
+        mode,
+        supervision: supervision.as_str(),
+        agent: name_of(agent).to_owned(),
+    }
 }
 
 impl Core {
@@ -106,7 +129,7 @@ impl FromDevice<'_> {
         task: &str,
         options: &SessionOptions,
     ) -> Result<Session> {
-        refuse_start(options)?;
+        refuse_unasked(options.agent.as_deref(), options.supervision)?;
         self.core.session_new(project, task, options)
     }
 
@@ -122,7 +145,8 @@ impl FromDevice<'_> {
         auth: Auth,
         sink: OutputSink<'_>,
     ) -> Result<(TaskStarted, SetupGoing)> {
-        refuse_start(&first.options)?;
+        let asked = &first.options;
+        refuse_unasked(asked.agent.as_deref(), asked.supervision)?;
         self.core
             .task_start(project, name, options, first, auth, sink)
             .await
@@ -133,15 +157,22 @@ impl FromDevice<'_> {
     /// unless the session is in it already.
     pub fn session_configure(self, id: i64, settings: &SessionSettings) -> Result<Session> {
         let agent = self.core.session(id)?.agent;
-        if !asks_nothing(&agent, settings.supervision) {
-            return self.core.session_configure(id, settings);
+        let unasked = asks_nothing(&agent, settings.supervision);
+        let still = Still {
+            agent: &agent,
+            supervised: unasked,
+        };
+        match self.core.session_configure_still(id, settings, still)? {
+            Some(changed) => Ok(changed),
+            None if unasked => Err(refusal(&agent, settings.supervision)),
+            // The Mac put it on another agent meanwhile, which may ask nothing in this one.
+            None => self.session_configure(id, settings),
         }
-        let changed = self.core.session_configure_as_supervised(id, settings)?;
-        changed.ok_or(Error::AsksNothingFromDevice)
     }
 
     /// Lets a pending permission request go ahead as [`Core::session_allow`] does. A plan approved
-    /// this way goes on in the default supervision as it is on a device ([`default_from_device`]).
+    /// this way goes on in what the Mac has it go on in as that is on a device
+    /// ([`supervision_from_device`]).
     pub fn session_allow(self, id: i64, request_id: &str) -> Result<()> {
         let request_id = request_id.to_string();
         self.decide(id, AgentCommand::Allow { request_id })
@@ -179,29 +210,87 @@ impl FromDevice<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::tests::with_a_session_in_bypass;
 
-    const AGENTS: [&str; 3] = [CLAUDE, "codex", "grok"];
+    const ALL: [Supervision; 4] = [
+        Supervision::Ask,
+        Supervision::Auto,
+        Supervision::Plan,
+        Supervision::Bypass,
+    ];
+
+    /// Those that ask in Auto, and those that do not or are not known to.
+    const ASKING: [&str; 3] = [CLAUDE, "codex", "cursor"];
+    const UNASKED: [&str; 4] = ["opencode", "antigravity", "grok", "goose"];
 
     #[test]
-    fn a_default_of_bypass_asks_on_a_device_and_any_other_is_itself_there() {
-        for agent in AGENTS {
-            let bypass = default_from_device(agent, Supervision::Bypass);
-            assert_eq!(bypass, Supervision::Ask);
-            let others = [Supervision::Ask, Supervision::Auto, Supervision::Plan];
-            assert_eq!(others.map(|it| default_from_device(agent, it)), others);
+    fn bypass_asks_nothing_on_every_agent_and_auto_on_one_not_known_to_ask_in_it() {
+        let unasked = |agent: &str| ALL.map(|supervision| asks_nothing(agent, supervision));
+        for agent in ASKING {
+            assert_eq!(unasked(agent), [false, false, false, true], "{agent}");
+        }
+        for agent in UNASKED {
+            assert_eq!(unasked(agent), [false, true, false, true], "{agent}");
         }
     }
 
     #[test]
-    fn a_device_is_told_which_mode_it_is_and_where_to_choose_it() {
-        let said = Error::AsksNothingFromDevice.to_string();
-        for part in [
-            "Never ask",
-            "`bypass`",
-            "only on the Mac",
-            "nothing was changed",
-        ] {
-            assert!(said.contains(part), "{said}");
+    fn on_a_device_one_that_asks_nothing_comes_to_ask_and_any_other_is_itself() {
+        let (ask, auto, plan) = (Supervision::Ask, Supervision::Auto, Supervision::Plan);
+        let there = |agent: &str| ALL.map(|wanted| supervision_from_device(agent, wanted));
+        for agent in ASKING {
+            assert_eq!(there(agent), [ask, auto, plan, ask], "{agent}");
         }
+        for agent in UNASKED {
+            assert_eq!(there(agent), [ask, ask, plan, ask], "{agent}");
+        }
+    }
+
+    #[test]
+    fn a_device_is_told_which_mode_it_is_on_which_agent_and_where_to_choose_it() {
+        let said = |agent: Option<&str>, supervision: Supervision| {
+            let refused = refuse_unasked(agent, supervision);
+            refused.expect_err("asks nothing").to_string()
+        };
+        assert_eq!(
+            said(None, Supervision::Bypass),
+            "\"Never ask\" (`bypass`), in which Claude Code asks nothing, can be chosen only on the \
+             Mac itself: nothing was changed"
+        );
+        assert_eq!(
+            said(Some("grok"), Supervision::Auto),
+            "\"Auto mode\" (`auto`), in which Grok Build asks nothing, can be chosen only on the \
+             Mac itself: nothing was changed"
+        );
+        let by_hand = said(Some("goose"), Supervision::Auto);
+        assert!(by_hand.contains("in which goose asks nothing"), "{by_hand}");
+        assert!(refuse_unasked(None, Supervision::Auto).is_ok());
+    }
+
+    /// The Mac can put a session that has not begun on another agent just after a device's change
+    /// was looked at: Auto, which was fine on Claude Code, is then not written.
+    #[test]
+    fn what_was_decided_for_one_agent_is_not_written_once_the_session_is_on_another() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, session) = with_a_session_in_bypass(dir.path());
+        let auto = SessionSettings {
+            supervision: Supervision::Auto,
+            ..SessionSettings::of(&session)
+        };
+        let configured = |agent: &str| {
+            let still = Still {
+                agent,
+                supervised: false,
+            };
+            let changed = core.session_configure_still(session.id, &auto, still);
+            changed.expect("asks").map(|now| now.supervision)
+        };
+        core.store()
+            .session_set_agent(session.id, "grok")
+            .expect("puts it there");
+        assert_eq!(configured(CLAUDE), None);
+        let now = core.session(session.id).expect("reads").supervision;
+        assert_eq!(now, Supervision::Bypass);
+        assert_eq!(configured("grok"), Some(Supervision::Auto));
     }
 }

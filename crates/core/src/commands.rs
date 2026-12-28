@@ -787,7 +787,7 @@ fn said_plainly(command: &str, said: String) -> AgentEvent {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
@@ -1217,7 +1217,7 @@ mod tests {
     }
 
     /// A core with one session, which is in Bypass.
-    fn with_a_session_in_bypass(dir: &Path) -> (Core, Session) {
+    pub(crate) fn with_a_session_in_bypass(dir: &Path) -> (Core, Session) {
         let paths = Paths {
             data_dir: dir.join("data"),
             worktrees_root: dir.join("worktrees"),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agentName, iconForAgent, iconForKey, knownAgent } from "./providerIcons";
+import agentSetup from "../../crates/core/src/agent_setup.rs?raw";
+import { agentName, iconForAgent, iconForKey, knownAgent, knownAgents } from "./providerIcons";
 
 describe("provider marks", () => {
     it("stand for the provider behind each agent", () => {
@@ -52,8 +53,29 @@ describe("knownAgent", () => {
             effort: true,
             fast: true,
             plan: true,
+            asksInAuto: true,
             compactWindow: false,
         });
+    });
+
+    it("has every agent the core can install, each marked as there", () => {
+        // Each entry of the core's table: its id, and the two marks this one mirrors.
+        const entry =
+            /^ {4}Known \{\n {8}id: (CLAUDE|"[a-z]+"),$[\s\S]*?^ {8}plans: (true|false),$[\s\S]*?^ {8}in_auto: InAuto::(Asks|AsksNothing),$/gm;
+        const [, table = ""] = agentSetup.split("const KNOWN: &[Known] = &[\n");
+        const [entries = ""] = table.split("\n];");
+        const core = [...entries.matchAll(entry)].map(([, id = "", plans, asks]) => ({
+            id: id === "CLAUDE" ? "claude" : id.replaceAll('"', ""),
+            plan: plans === "true",
+            asksInAuto: asks === "Asks",
+        }));
+        expect(core).toHaveLength(entries.split("    Known {\n").length - 1);
+        expect(core.length).toBeGreaterThan(5);
+        for (const { id, ...marks } of core) {
+            expect({ id, ...knownAgent(id) }).toMatchObject({ id, ...marks });
+        }
+        const ids = core.map(({ id }) => id);
+        expect(knownAgents().toSorted()).toEqual(ids.toSorted());
     });
 
     it("gives a compact window to Claude Code alone", () => {

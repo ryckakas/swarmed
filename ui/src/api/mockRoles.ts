@@ -91,13 +91,23 @@ const heldFrom = new Map<number, Supervision>();
  */
 export const SAMPLE_NEVER_ASKS = 8;
 
+/** The sample session on OpenCode, which the user set to Auto on the Mac, where it asks nothing. */
+export const SAMPLE_UNASKED_AUTO = 4;
+
+/** What the user set on the Mac for sample sessions, by id, and no other device sets. */
+const SET_ON_THE_MAC: Record<number, Supervision> = {
+    [SAMPLE_NEVER_ASKS]: "bypass",
+    [SAMPLE_UNASKED_AUTO]: "auto",
+};
+
 /**
- * The supervision sample session `id` on `agent` starts in: its role's, if it holds one, else
- * asking, but for the one that never does. The sample starts with no Role defaults.
+ * The supervision sample session `id` on `agent` starts in: what the user set, or its role's, if it
+ * holds one, else asking. The sample starts with no Role defaults.
  */
 export function sampleSupervision(id: number, agent: string): Supervision {
-    if (id === SAMPLE_NEVER_ASKS) {
-        return "bypass";
+    const set = SET_ON_THE_MAC[id];
+    if (set !== undefined) {
+        return set;
     }
     const held = holds(SAMPLE_ROLES[id] ?? null, agent, undefined);
     if (held === null) {

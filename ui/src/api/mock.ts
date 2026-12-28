@@ -659,8 +659,10 @@ import type {
 //   the next thing pressed is its start, not the naming before it, and for a message with pictures
 //   the message, not the pictures.
 // - Never asking (`mockDeviceRule.ts`): storefront's "Review the export while the dev server runs"
-//   was set to it on the Mac. Under `?remote` its picker says that it is set only there, and offers it
-//   no more once the session is taken out of it, as the Mac refuses it from any other device.
+//   was set to it on the Mac, and bonsai-lint's "Sketch a Rust language spec", on OpenCode, to Auto, in
+//   which that agent asks nothing either. Under `?remote` their pickers say that it is set only
+//   there, and offer it no more once the session is taken out of it, as the Mac refuses it from any
+//   other device. New shows Ask there once such an agent is chosen in Auto.
 // - The phone screens (`ui/src/phone`), under `?remote` in a window at most 640 px wide, or on a touch
 //   screen as small as a phone's; look at them at 412 px. They open on Waiting: storefront's
 //   "Fix the redirect loop after login" waits with a permission request, on its card and in its

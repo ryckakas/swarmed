@@ -144,11 +144,12 @@ notice adds its line under Unreleased.
   your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
-- **"Never ask" is chosen on the Mac alone.** From a paired browser, a session can no longer be
-  started in Bypass, in which its agent asks nothing, or put in it, and a schedule or a watch that
-  starts such sessions can no longer be accepted. If your default is `bypass`, what you start from
-  there starts in Ask, and a plan you approve there goes on in Ask. A session you set to it on the
-  Mac stays in it. See [What stays on the Mac](docs/configuration.md#what-stays-on-the-mac).
+- **A mode in which an agent asks nothing is chosen on the Mac alone.** That is Bypass, and Auto on
+  OpenCode, Grok Build, Antigravity and agents you set up by hand. From a paired browser, a session
+  can no longer be started in one or put in one, and a schedule or a watch that starts such sessions
+  can no longer be accepted. Where your default is one, what you start from there starts in Ask, and
+  a plan you approve there goes on in Ask. A session you set to one on the Mac stays in it. See
+  [What stays on the Mac](docs/configuration.md#what-stays-on-the-mac).
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
   reach it from any network. The app is not released and cannot pair yet, and this code is off: it
   connects to nothing and listens on nothing until you turn it on yourself to pair a phone.

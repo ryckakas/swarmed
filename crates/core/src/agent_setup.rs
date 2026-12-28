@@ -48,10 +48,23 @@ struct Known {
     /// Whether it plans before it acts when asked to, and asks for the plan to be approved
     /// (`plans_first`). The UI's `plan` flag in `providerIcons.ts` mirrors it.
     plans: bool,
+    /// What it does in Auto with what it does not find safe (`asks_in_auto`). Each entry says what
+    /// that is known from: what was seen, or what its makers say. The UI's `asksInAuto` flag in
+    /// `providerIcons.ts` mirrors it.
+    in_auto: InAuto,
     /// How the user gets it to act on their account, once it is installed.
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
     built_in: bool,
+}
+
+/// What an agent does in Auto with what it does not find safe.
+#[derive(PartialEq, Eq)]
+enum InAuto {
+    /// It asks for it.
+    Asks,
+    /// Nothing asks, or it is not known to.
+    AsksNothing,
 }
 
 /// Where the models offered for an agent come from.
@@ -114,6 +127,8 @@ const KNOWN: &[Known] = &[
         models: Models::BuiltIn,
         first_listed: false,
         plans: true,
+        // By its documentation: its auto mode decides what is safe and brings the rest to the user.
+        in_auto: InAuto::Asks,
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
                   that login and never sees it.",
         built_in: true,
@@ -129,6 +144,9 @@ const KNOWN: &[Known] = &[
         models: Models::Agent,
         first_listed: false,
         plans: false,
+        // It runs in its mode `agent`, which its adapter (codex-acp) describes as "Only ask for
+        // actions detected as potentially unsafe". That is its word: no trial has seen it ask.
+        in_auto: InAuto::Asks,
         sign_in: "To sign in, run `codex login` in a terminal once. Without the Codex CLI, \
                   `codex-acp login` does the same.",
         built_in: false,
@@ -148,6 +166,9 @@ const KNOWN: &[Known] = &[
         ]),
         first_listed: false,
         plans: false,
+        // It has no mode `agent` or `auto`, so Swarmed allows every request in Auto
+        // (`allows_unasked` in `agent/acp.rs`).
+        in_auto: InAuto::AsksNothing,
         sign_in: "It uses the API keys stored in Settings.",
         built_in: false,
     },
@@ -162,6 +183,9 @@ const KNOWN: &[Known] = &[
         models: Models::Agent,
         first_listed: false,
         plans: false,
+        // It has a mode `auto`, but was never seen to ask in it (pull request 142), and with
+        // `toolPermission` at `always-proceed` in its own settings it never does.
+        in_auto: InAuto::AsksNothing,
         sign_in: "To sign in, run `agy` in a terminal once and sign in with Google. Versions \
                   before 1.5 cannot be run from here: `agy update` brings it up to date.",
         built_in: false,
@@ -182,6 +206,8 @@ const KNOWN: &[Known] = &[
         models: Models::Agent,
         first_listed: false,
         plans: false,
+        // It has no modes at all, so Swarmed allows every request in Auto, as for OpenCode.
+        in_auto: InAuto::AsksNothing,
         sign_in: "To sign in, run `grok login` in a terminal once. An xAI API key is not \
                   enough: sessions run on that sign-in.",
         built_in: false,
@@ -201,6 +227,11 @@ const KNOWN: &[Known] = &[
         // it lists is Auto, whose id differs from one account to another.
         first_listed: true,
         plans: true,
+        // It runs in its mode `agent` in Ask and Auto alike, and Swarmed shows every request it
+        // sends. Seen live in Ask, with Cursor 2026.11.22 (pull request 590): it asks before shell
+        // commands, and its file edits go through unasked. Auto had no live run of its own, but
+        // Cursor is told the same in both.
+        in_auto: InAuto::Asks,
         sign_in: "To sign in, run `cursor-agent login` in a terminal once, or store a Cursor \
                   API key in Settings, under API keys. `agent login` may reach Grok Build's \
                   `agent` instead.",
@@ -253,6 +284,21 @@ pub(crate) fn defaults_to_first_listed(id: &str) -> bool {
     let picked =
         |agent: &&Known| agent.first_listed || matches!(agent.models, Models::OpenRouter(_));
     KNOWN.iter().filter(picked).any(|agent| agent.id == id)
+}
+
+/// Whether agent `id` asks in Auto for what it does not find safe. One that does not has every
+/// request allowed there, or sends none. An agent the user set up by hand counts as such a one:
+/// nothing is known of it.
+pub(crate) fn asks_in_auto(id: &str) -> bool {
+    KNOWN
+        .iter()
+        .any(|agent| agent.in_auto == InAuto::Asks && agent.id == id)
+}
+
+/// What agent `id` is called; its id, for one the user set up by hand.
+pub(crate) fn name_of(id: &str) -> &str {
+    let known = KNOWN.iter().find(|agent| agent.id == id);
+    known.map_or(id, |agent| agent.name)
 }
 
 /// Whether a session on agent `id` can plan before it acts, so that one forked onto it from a

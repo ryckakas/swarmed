@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Api } from "./client";
 import { createMockApi } from "./mock";
-import { NEVER_ASKS_REFUSED, toDevice } from "./mockDeviceRule";
-import { SAMPLE_NEVER_ASKS } from "./mockRoles";
+import { toDevice, unaskedRefused } from "./mockDeviceRule";
+import { SAMPLE_NEVER_ASKS, SAMPLE_UNASKED_AUTO } from "./mockRoles";
 import type { SessionSettings, Supervision, TaskStart } from "./types";
 
 const ASKING = 3;
-const setup = (supervision: Supervision) => ({
-    agent: null,
+const NEVER_ASKS_REFUSED = unaskedRefused("claude", "bypass");
+const setup = (supervision: Supervision, agent: string | null = null) => ({
+    agent,
     model: null,
     supervision,
     effort: null,
@@ -19,11 +20,11 @@ const how = (supervision: Supervision, model: string | null = null): SessionSett
     fast: false,
     compact_window: null,
 });
-const start = (supervision: Supervision): TaskStart => ({
+const start = (supervision: Supervision, agent: string | null = null): TaskStart => ({
     branch: null,
     environment: "default",
     account: "default",
-    setup: setup(supervision),
+    setup: setup(supervision, agent),
     title: null,
     prompt: "hello",
     files: [],
@@ -73,6 +74,40 @@ describe("what the sample's Mac refuses a paired device", () => {
         expect(await inIt(api, id)).toBe("ask");
     });
 
+    it("starts none in Auto on an agent that asks nothing in it, and puts none back", async () => {
+        const api = createMockApi("?remote");
+        const task = "invoice-export";
+        for (const agent of ["opencode", "goose"]) {
+            const said = unaskedRefused(agent, "auto");
+            await expect(api.sessionNew("storefront", task, setup("auto", agent))).rejects.toBe(
+                said,
+            );
+            await expect(api.taskStart("storefront", "two", start("auto", agent))).rejects.toBe(
+                said,
+            );
+        }
+        const made = await api.sessionNew("storefront", task, setup("auto", "codex"));
+        expect(made.supervision).toBe("auto");
+
+        const id = SAMPLE_UNASKED_AUTO;
+        expect((await api.sessionConfigure(id, how("auto", "x"))).supervision).toBe("auto");
+        // Not from one such mode to the other either.
+        await expect(api.sessionConfigure(id, how("bypass"))).rejects.toBe(
+            unaskedRefused("opencode", "bypass"),
+        );
+        await api.sessionConfigure(id, how("ask"));
+        await expect(api.sessionConfigure(id, how("auto"))).rejects.toBe(
+            unaskedRefused("opencode", "auto"),
+        );
+        expect(await inIt(api, id)).toBe("ask");
+    });
+
+    it("says which agent and which mode, as the core does", () => {
+        expect(unaskedRefused("grok", "auto")).toBe(
+            '"Auto mode" (`auto`), in which Grok Build asks nothing, can be chosen only on the Mac itself: nothing was changed',
+        );
+    });
+
     it("tells it that new sessions start asking where they never ask on the Mac", async () => {
         const mac = createMockApi();
         const settings = await mac.settings();
@@ -93,5 +128,11 @@ describe("what the sample's Mac refuses a paired device", () => {
         const made = await mac.sessionNew("storefront", "invoice-export", setup("bypass"));
         expect(made.supervision).toBe("bypass");
         expect((await mac.sessionConfigure(ASKING, how("bypass"))).supervision).toBe("bypass");
+        const auto = await mac.sessionNew(
+            "storefront",
+            "invoice-export",
+            setup("auto", "opencode"),
+        );
+        expect(auto.supervision).toBe("auto");
     });
 });

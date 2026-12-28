@@ -17,14 +17,15 @@
 //!   shows them, and settings read here are never written back.
 //! - **The default supervision** (`Settings::default_supervision`) is told as it counts for a paired
 //!   device: Ask where the user has Bypass, which no device can choose (`from_device.rs` in the
-//!   core, whose `default_from_device` says so), as for a session on Claude Code, which one runs on
-//!   unless another agent is chosen. A page starts sessions in the default it is told, one from
+//!   core, whose `supervision_from_device` says so). It is one value for all agents, as for Claude
+//!   Code, which a session runs on unless another is chosen: Auto is told as Auto, though a device
+//!   cannot choose it on every agent. A page starts sessions in the default it is told, one from
 //!   before that rule too, so they start in Ask instead of being refused.
 
 use std::collections::BTreeMap;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{CLAUDE, Environment, SessionHistory, Settings, default_from_device};
+use swarmed_core::{CLAUDE, Environment, SessionHistory, Settings, supervision_from_device};
 
 /// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
 /// `shell` (`remote_shell`), else with every screen in it blanked.
@@ -76,7 +77,7 @@ pub(crate) fn without_values(
 pub(crate) fn settings_passed(settings: Settings) -> Settings {
     Settings {
         remote_relays: Vec::new(),
-        default_supervision: default_from_device(CLAUDE, settings.default_supervision),
+        default_supervision: supervision_from_device(CLAUDE, settings.default_supervision),
         ..settings
     }
 }

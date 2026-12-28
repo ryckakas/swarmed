@@ -2517,6 +2517,65 @@ async fn a_cursor_plan_carried_out_at_once_is_not_asked_for_again() {
     );
 }
 
+/// Sends session `id` a command to run, and checks that its agent asks about it, and runs it only
+/// once that is allowed.
+async fn asks_before_it_runs(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    core.session_send(id, "run: ls").expect("sends");
+    let (before, asked) = until_asked(bus, id).await;
+    let AgentEvent::PermissionRequest {
+        request_id, input, ..
+    } = &asked
+    else {
+        panic!("not a request: {asked:?}");
+    };
+    assert_eq!(input, &json!({ "command": "ls" }));
+    assert!(!ran(&before), "{before:?}");
+    let status = core.session(id).expect("exists").status;
+    assert_eq!(status, SessionStatus::Waiting);
+    core.session_allow(id, request_id).expect("sends");
+    let rest = turn(bus, id).await;
+    assert!(ran(&rest), "{rest:?}");
+}
+
+/// Whether the command of `run:` ran.
+fn ran(events: &[AgentEvent]) -> bool {
+    let done =
+        |event: &AgentEvent| matches!(event, AgentEvent::ToolResult { is_error, .. } if !is_error);
+    events.iter().any(done) || events.contains(&text("ran it"))
+}
+
+/// Swarmed counts Cursor among the agents that ask in Auto (`agent_setup.rs`), and lets a paired
+/// device choose it there for that.
+#[tokio::test]
+async fn cursor_asks_before_a_command_in_auto_as_in_ask() {
+    for supervision in [Supervision::Auto, Supervision::Ask] {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], supervision).await;
+        asks_before_it_runs(&core, &mut bus, id).await;
+    }
+}
+
+#[tokio::test]
+async fn cursor_asks_before_a_command_once_its_plan_is_approved_too() {
+    for goes_on_in in [Supervision::Auto, Supervision::Ask] {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+        let settings = Settings {
+            default_supervision: goes_on_in,
+            ..core.settings().expect("reads")
+        };
+        core.set_settings(&settings).expect("saves");
+        core.session_send(id, "make a plan").expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let request = plan_request(&before, &asked);
+        core.session_allow(id, &request).expect("sends");
+        turn(&mut bus, id).await;
+        let session = core.session(id).expect("exists");
+        assert_eq!(session.supervision, goes_on_in);
+        asks_before_it_runs(&core, &mut bus, id).await;
+    }
+}
+
 #[tokio::test]
 async fn a_cursor_plan_sent_back_is_told_why_and_one_stopped_is_cancelled() {
     let fx = fixture();

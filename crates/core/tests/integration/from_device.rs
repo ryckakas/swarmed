@@ -1,6 +1,6 @@
-//! What a paired device may not choose (`Core::from_device`): it puts no session in Bypass, by a
-//! start, a change, a plan it approves or a schedule or watch it accepts, while the Mac's own
-//! calls do as ever.
+//! What a paired device may not choose (`Core::from_device`): it puts no session in Bypass, or in
+//! Auto on an agent that asks nothing in it, by a start, a change, a plan it approves or a schedule
+//! or watch it accepts, while the Mac's own calls do as ever.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, PLAN_TOOL, Supervision};
 use swarmed_core::{
-    CHATS, Core, Error, FirstSession, NewTaskOptions, Session, SessionEvent, SessionOptions,
-    SessionSettings, hooks,
+    AgentInfo, CHATS, Core, Error, FirstSession, NewTaskOptions, Session, SessionEvent,
+    SessionOptions, SessionSettings, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -17,9 +17,29 @@ use tokio::sync::broadcast::Receiver;
 
 use crate::common::{self, core_with_project, fixture, next, turn};
 
-/// A core that keeps house, with task `one` in `demo`.
+/// An agent that asks in Auto, one that does not, and one set up by hand, of which nothing is known.
+const AGENTS: [&str; 3] = ["codex", "grok", "goose"];
+
+/// Those of [`AGENTS`] that no device puts in Auto.
+const UNASKED: [&str; 2] = ["grok", "goose"];
+
+/// A core that keeps house, with task `one` in `demo`, and with each of [`AGENTS`].
 async fn house(fx: &common::Fixture) -> Arc<Core> {
-    let core = core_with_project(fx).await;
+    let mut core = core_with_project(fx).await;
+    for id in AGENTS {
+        let info = AgentInfo {
+            id: id.into(),
+            name: id.into(),
+            models: vec![],
+            model_default: None,
+            account_models: BTreeMap::new(),
+            default_model: None,
+            hears_mid_turn: false,
+            sends_to_background: false,
+            usage: None,
+        };
+        core.add_agent(info, Arc::new(FakeBackend::default()));
+    }
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
         .await
         .expect("test setup");
@@ -40,6 +60,20 @@ fn starting(role: Option<&str>, supervision: Supervision) -> SessionOptions {
         supervision,
         ..SessionOptions::default()
     }
+}
+
+/// The same on `agent`.
+fn starting_on(agent: &str, role: Option<&str>, supervision: Supervision) -> SessionOptions {
+    SessionOptions {
+        agent: Some(agent.to_string()),
+        ..starting(role, supervision)
+    }
+}
+
+/// A session of task `one` on `agent`, made on the Mac.
+fn made_on(core: &Core, agent: &str, role: Option<&str>, supervision: Supervision) -> Session {
+    core.session_new("demo", "one", &starting_on(agent, role, supervision))
+        .expect("creates")
 }
 
 /// A session of task `one`, made on the Mac.
@@ -65,14 +99,17 @@ fn supervision_of(core: &Core, id: i64) -> Supervision {
 
 fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
     let why = result.expect_err("a device may not");
-    assert!(matches!(why, Error::AsksNothingFromDevice), "{why:?}");
+    assert!(
+        matches!(why, Error::AsksNothingFromDevice { .. }),
+        "{why:?}"
+    );
 }
 
-/// Has a device start task `two` in `project`, whose first session has `role` and would be in
-/// Bypass, which is refused.
-async fn task_refused(core: &Arc<Core>, project: &str, role: Option<&str>) {
+/// Has a device start task `two` in `project`, whose first session is asked for with `options`,
+/// which is refused.
+async fn task_refused(core: &Arc<Core>, project: &str, options: SessionOptions) {
     let first = FirstSession {
-        options: starting(role, Supervision::Bypass),
+        options,
         prompt: "hello".to_string(),
         ..FirstSession::default()
     };
@@ -92,6 +129,16 @@ async fn heard<T>(bus: &mut Receiver<SessionEvent>, wanted: impl Fn(AgentEvent) 
     found.expect("just found")
 }
 
+/// Asserts that no session was made in task `one`, and no task `two`.
+#[track_caller]
+fn assert_nothing_made(core: &Core) {
+    assert_eq!(core.sessions("demo", "one").expect("lists"), []);
+    for project in ["demo", CHATS] {
+        let tasks = core.tasks(project, true).expect("lists");
+        assert!(tasks.iter().all(|task| task.name != "two"), "{tasks:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_start_in_bypass_is_refused_with_nothing_made_and_with_a_role_too() {
     let fx = fixture();
@@ -101,14 +148,10 @@ async fn a_start_in_bypass_is_refused_with_nothing_made_and_with_a_role_too() {
     for role in [None, Some("implementer"), Some("planner")] {
         let device = core.from_device();
         refused(device.session_new("demo", "one", &starting(role, bypass)));
-        task_refused(&core, "demo", role).await;
-        task_refused(&core, CHATS, role).await;
+        task_refused(&core, "demo", starting(role, bypass)).await;
+        task_refused(&core, CHATS, starting(role, bypass)).await;
     }
-    assert_eq!(core.sessions("demo", "one").expect("lists"), []);
-    for project in ["demo", CHATS] {
-        let tasks = core.tasks(project, true).expect("lists");
-        assert!(tasks.iter().all(|task| task.name != "two"), "{tasks:?}");
-    }
+    assert_nothing_made(&core);
 
     // Any other is started as ever, and so is this one on the Mac.
     for supervision in [Supervision::Ask, Supervision::Auto, Supervision::Plan] {
@@ -121,6 +164,75 @@ async fn a_start_in_bypass_is_refused_with_nothing_made_and_with_a_role_too() {
     core.session_set_role(planner.id, None)
         .expect("takes it off");
     assert_eq!(supervision_of(&core, planner.id), bypass);
+}
+
+#[tokio::test]
+async fn a_start_in_auto_is_refused_only_on_an_agent_that_asks_nothing_in_it() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let device = core.from_device();
+    let auto = Supervision::Auto;
+    let every = UNASKED.map(|agent| [None, Some("planner")].map(|role| (agent, role)));
+    for (agent, role) in every.into_iter().flatten() {
+        let options = starting_on(agent, role, auto);
+        refused(device.session_new("demo", "one", &options));
+        task_refused(&core, "demo", options.clone()).await;
+        task_refused(&core, CHATS, options).await;
+    }
+    assert_nothing_made(&core);
+
+    // Ask is open there, Auto on the others, and both on the Mac.
+    for (agent, supervision) in [
+        ("grok", Supervision::Ask),
+        ("goose", Supervision::Ask),
+        ("codex", auto),
+        ("claude", auto),
+    ] {
+        let options = starting_on(agent, None, supervision);
+        let session = device.session_new("demo", "one", &options);
+        assert_eq!(session.expect("creates").supervision, supervision);
+    }
+    for agent in UNASKED {
+        assert_eq!(made_on(&core, agent, None, auto).supervision, auto);
+    }
+}
+
+#[tokio::test]
+async fn a_session_is_put_in_auto_by_a_device_only_on_an_agent_that_asks_in_it() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let device = core.from_device();
+    let (ask, auto) = (Supervision::Ask, Supervision::Auto);
+    for agent in UNASKED {
+        let session = made_on(&core, agent, None, ask);
+        refused(device.session_configure(session.id, &changed(&session, auto, "x")));
+        assert_eq!(core.session(session.id).expect("reads"), session);
+        assert_eq!(core.session_events(session.id).expect("reads"), []);
+
+        // Set on the Mac, it is kept, left for Ask alone, and not entered again.
+        core.session_configure(session.id, &changed(&session, auto, "x"))
+            .expect("the Mac may");
+        let kept = device.session_configure(session.id, &changed(&session, auto, "y"));
+        let kept = kept.expect("changes the model");
+        assert_eq!((kept.model.as_deref(), kept.supervision), (Some("y"), auto));
+        let bypass = changed(&session, Supervision::Bypass, "z");
+        refused(device.session_configure(session.id, &bypass));
+        assert_eq!(core.session(session.id).expect("reads"), kept);
+        let out = device.session_configure(session.id, &changed(&session, ask, "y"));
+        assert_eq!(out.expect("takes it out").supervision, ask);
+        refused(device.session_configure(session.id, &changed(&session, auto, "y")));
+
+        // Nor from the one that asks nothing to the other the other way round.
+        core.session_configure(session.id, &bypass)
+            .expect("the Mac may");
+        refused(device.session_configure(session.id, &changed(&session, auto, "z")));
+        assert_eq!(supervision_of(&core, session.id), Supervision::Bypass);
+    }
+    for agent in ["claude", "codex"] {
+        let session = made_on(&core, agent, None, ask);
+        let now = device.session_configure(session.id, &changed(&session, auto, "x"));
+        assert_eq!(now.expect("asks in it").supervision, auto);
+    }
 }
 
 #[tokio::test]
@@ -197,7 +309,10 @@ fn taken_out_meanwhile(mac: &Core, core: &Arc<Core>, session: &Session) {
         let from_device = scope.spawn(|| core.from_device().session_configure(id, &model));
         let from_device = from_device.join().expect("ends");
         assert!(
-            matches!(from_device, Ok(_) | Err(Error::AsksNothingFromDevice)),
+            matches!(
+                from_device,
+                Ok(_) | Err(Error::AsksNothingFromDevice { .. })
+            ),
             "{from_device:?}"
         );
     });
@@ -221,7 +336,11 @@ async fn what_the_user_takes_away_at_that_moment_is_not_put_back() {
 
 /// A session in plan mode whose agent has presented its plan, and the request's id.
 async fn presented(core: &Core, bus: &mut Receiver<SessionEvent>) -> (i64, String) {
-    let id = made(core, None, Supervision::Plan).id;
+    presented_by(core, bus, made(core, None, Supervision::Plan).id).await
+}
+
+/// Has session `id`, which is in plan mode, present a plan, and gives it and the request's id.
+async fn presented_by(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) -> (i64, String) {
     core.session_start(id, Auth::Subscription).expect("starts");
     core.session_send(id, "add a login page").expect("sends");
     let asked = |event| match event {
@@ -295,6 +414,36 @@ async fn a_plan_approved_from_a_device_goes_on_asking_where_new_sessions_start_i
         assert_eq!(supervision_of(&core, id), supervision, "{default:?}");
         let said = told(&core, &mut bus, id).await;
         assert!(said.contains(supervision.as_str()), "{default:?}: {said}");
+    }
+}
+
+/// Where its session goes on in Auto on the Mac, by the default or as its role hands the plan on.
+#[tokio::test]
+async fn a_plan_approved_from_a_device_goes_on_asking_where_its_agent_asks_nothing_in_auto() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let mut bus = core.subscribe();
+    default_is(&core, Supervision::Auto);
+    let (ask, auto) = (Supervision::Ask, Supervision::Auto);
+    let planner = Some("planner");
+    for (agent, role, device, supervision) in [
+        ("goose", None, true, ask),
+        ("goose", planner, true, ask),
+        ("goose", None, false, auto),
+        ("goose", planner, false, auto),
+        ("grok", None, true, ask),
+        ("grok", planner, true, ask),
+        ("codex", None, true, auto),
+        ("codex", planner, true, auto),
+    ] {
+        let id = made_on(&core, agent, role, Supervision::Plan).id;
+        let (id, request) = presented_by(&core, &mut bus, id).await;
+        approve(&core, device, id, &request);
+        turn(&mut bus, id).await;
+        let what = format!("{agent}, {role:?}, from a device: {device}");
+        assert_eq!(supervision_of(&core, id), supervision, "{what}");
+        let said = told(&core, &mut bus, id).await;
+        assert!(said.contains(supervision.as_str()), "{what}: {said}");
     }
 }
 
@@ -412,6 +561,35 @@ async fn a_schedule_or_watch_that_starts_sessions_in_bypass_waits_for_the_mac() 
 }
 
 #[tokio::test]
+async fn a_schedule_or_watch_in_auto_waits_for_the_mac_where_its_agent_asks_nothing_in_it() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let device = core.from_device();
+    let place = json!({ "new_task": true });
+    let mut there = 0;
+    let every = UNASKED.map(|agent| {
+        let session = made_on(&core, agent, None, Supervision::Auto).id;
+        proposals(&place).map(|asked| (session, asked))
+    });
+    for (session, asked) in every.into_iter().flatten() {
+        let request = proposed(&core, session, asked).await;
+        refused(device.config_answer(&request, true));
+        assert_eq!(kept(&core), there, "nothing is made");
+        assert_eq!(answered(&core, session, &request), None, "still open");
+        core.config_answer(&request, true).expect("accepts");
+        there += 1;
+        assert_eq!(kept(&core), there);
+    }
+    let session = made_on(&core, "codex", None, Supervision::Auto).id;
+    for asked in proposals(&place) {
+        let request = proposed(&core, session, asked).await;
+        device.config_answer(&request, true).expect("accepts");
+        there += 1;
+        assert_eq!(kept(&core), there);
+    }
+}
+
+#[tokio::test]
 async fn a_device_accepts_every_other_change_an_agent_proposes() {
     let fx = fixture();
     let core = house(&fx).await;
@@ -442,5 +620,8 @@ async fn a_device_accepts_every_other_change_an_agent_proposes() {
             .contains("tests first")
     );
     let gone = device.config_answer(&request, true).expect_err("answered");
-    assert!(!matches!(gone, Error::AsksNothingFromDevice), "{gone}");
+    assert!(
+        !matches!(gone, Error::AsksNothingFromDevice { .. }),
+        "{gone}"
+    );
 }

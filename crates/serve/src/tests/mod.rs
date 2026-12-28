@@ -34,10 +34,11 @@ mod presses;
 mod security;
 mod shared;
 mod shell;
+mod unasked_auto;
 mod views;
 mod working;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,7 +47,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Core, Paths};
+use swarmed_core::{AgentInfo, Core, Paths};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -64,6 +65,21 @@ const WAIT_LIMIT: Duration = Duration::from_secs(10);
 /// The page the tests serve as the UI.
 const INDEX: &str =
     "<!doctype html><title>Swarmed</title><script type=module src=/app.js></script>";
+
+/// The agent `id`, of which nothing else is known.
+fn agent(id: &str) -> AgentInfo {
+    AgentInfo {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        models: vec![],
+        model_default: None,
+        account_models: BTreeMap::new(),
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    }
+}
 
 /// The UI's files, as the tests have them.
 struct Files;
@@ -139,8 +155,18 @@ fn served_remembering(limits: Limits) -> Served {
     served_from(|core| Desk::remembering(core, Arc::new(Files), limits))
 }
 
+/// The same, with `agents` to run sessions on beside Claude Code.
+fn served_with_agents(agents: &[&str]) -> Served {
+    served_made(agents, |core| Desk::new(core, Arc::new(Files)))
+}
+
 /// The same, with the desk `desk` makes over the core.
 fn served_from(desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
+    served_made(&[], desk)
+}
+
+/// The same, with `agents` and the desk `desk` makes over the core.
+fn served_made(agents: &[&str], desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
     let dir = TempDir::new().expect("temp dir");
     let root = dir.path().canonicalize().expect("temp dir resolves");
     let repo = root.join("demo");
@@ -152,7 +178,10 @@ fn served_from(desk: impl FnOnce(Weak<Core>) -> Desk) -> Served {
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "--quiet", "-m", "init"]);
     let paths = paths_in(&root);
-    let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
+    let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
+    for id in agents {
+        core.add_agent(agent(id), Arc::new(FakeBackend::default()));
+    }
     let core = Arc::new(core);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

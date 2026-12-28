@@ -269,19 +269,26 @@ session and those its tools returned; and adds pasted images and photos to a mes
 request, kept on the Mac in the session's folder as the window keeps them. Treat a paired device as
 you would the Mac's unlocked screen.
 
-**Bypass is chosen on the Mac alone.** In Bypass, which the app calls "Never ask", an agent asks
-nothing. No paired device can put a session in it, neither a browser nor a phone app, whichever way
-`remote_shell` is. A start in it and a change to it are refused, and so is a yes to an agent's
-proposal of a schedule or a watch whose sessions would start in it. Where `default_supervision` is
-`bypass`, a device starts its sessions in Ask, and a plan approved from one goes on in Ask. So
-whoever got hold of a paired device cannot turn the questions off with it. **It does not keep them
-from having commands run here:**
+**A mode in which the agent asks nothing is chosen on the Mac alone.** That is Bypass, which the app
+calls "Never ask", on every agent; and Auto on OpenCode, Grok Build, Antigravity and every agent you
+set up by hand, which are not known to ask in it ([Supervision](docs/coding-agents.md#supervision)).
+No paired device can put a session in one, neither a browser nor a phone app, whichever way
+`remote_shell` is. A start in one and a change to one are refused, and so is a yes to an agent's
+proposal of a schedule or a watch whose sessions would start in one. What a device starts by your
+default starts in Ask instead, and a plan approved from one goes on in Ask. Auto on Claude Code,
+Codex and Cursor stays open to a device: there the agent itself decides what it asks about, and
+Cursor asks about the same as in Ask. So whoever got hold of a paired device cannot turn the
+questions off with it. **It does not keep them from having commands run here:**
 
 - they can say yes to each request themselves;
 - in a paired browser, with `remote_shell` on, they type into a shell;
-- a session you set to Bypass on the Mac stays in it, and takes messages from a device as before;
-- they can choose Auto, and an agent with neither an agent nor an auto mode of its own, such as Grok
-  Build, has every request allowed in it ([Supervision](docs/coding-agents.md#supervision));
+- a session you set to such a mode on the Mac stays in it, and takes messages from a device as
+  before;
+- Ask holds only as far as the agent keeps to it. On Grok Build it does not hold on a Mac where
+  Claude Code's own `defaultMode` is `auto`: there it was seen to ask Swarmed nothing. And
+  Antigravity never asks while `toolPermission` is `always-proceed` in its own settings;
+- not everything is asked about in Ask either: Claude Code and Cursor change files unasked, and
+  Cursor runs what its own allowlist allows, such as `ls`;
 - what agents on the Mac start or approve by themselves follows the Mac's settings: with `bypass` as
   the default, a plan that an architect approves for a session that works for it goes on in Bypass,
   unless that session's role says otherwise.
@@ -596,15 +603,15 @@ can:
 - answer what agents ask: their questions, their plans, whether they may run a command or open a
   site, and the changes they propose to Swarmed itself, such as a button that runs a command;
 - change a session's model and its supervision, which is how much the agent may do without asking.
-  Bypass, in which it asks nothing, is refused: it is chosen on the Mac alone. What that does not
-  keep anyone from is listed under [Remote access](#remote-access).
+  A mode in which it asks nothing is refused: Bypass on every agent, and Auto on some. What that
+  does not keep anyone from is listed under [Remote access](#remote-access).
 
 It also tidies as a paired browser does, with the same consequences, sees agents' views, MCP
 servers' apps and the images of a conversation, and sends images with a message.
 
 **So a phone can have commands run on this Mac.** It never gets a shell itself. But agents run
-commands here, as you, and a phone can tell an agent what to do and allow what it asks, or choose
-Auto, in which it asks less, and some agents nothing. Through an agent it can also read and change
+commands here, as you, and a phone can tell an agent what to do and allow what it asks, or put
+Claude Code or Codex in Auto, in which they ask less. Through an agent it can also read and change
 the files you can. Swarmed asks for nothing more than the phone's key, neither for a password nor
 for a yes on this Mac. Treat a paired phone as you would the Mac's unlocked screen.
 

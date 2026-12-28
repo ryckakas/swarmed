@@ -114,6 +114,7 @@ use crate::actions::Action;
 use crate::agent::AgentEvent;
 use crate::environments::Environment;
 use crate::error::Error;
+use crate::from_device::refuse_unasked;
 use crate::layouts::layout_schema;
 use crate::peers::{Access, Reach};
 use crate::schedules::time_named;
@@ -595,12 +596,14 @@ impl Core {
     /// (`from_device.rs`).
     pub(crate) fn config_answer_from_device(&self, request_id: &str, accepted: bool) -> Result<()> {
         // A proposal never changes once it is made, so what is looked at here is what is made.
-        let unasked = lock(&self.proposals.open)
+        let may = lock(&self.proposals.open)
             .get(request_id)
             .and_then(|(_, change)| change.starts())
-            .is_some_and(SessionSetup::asks_nothing);
-        if accepted && unasked {
-            return Err(Error::AsksNothingFromDevice);
+            .map_or(Ok(()), |start| {
+                refuse_unasked(start.agent.as_deref(), start.supervision)
+            });
+        if accepted {
+            may?;
         }
         self.config_answer(request_id, accepted)
     }

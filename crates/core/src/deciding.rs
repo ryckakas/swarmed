@@ -52,8 +52,9 @@ use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL};
+use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL, Supervision};
 use crate::error::{Error, Result};
+use crate::from_device::supervision_from_device;
 use crate::peers::{Access, Called};
 use crate::sessions::{Session, SessionEvent, is_busy_status};
 use crate::store::Store;
@@ -107,6 +108,15 @@ impl<'a> DecidedBy<'a> {
         match self {
             Self::Architect(by) => Some(by),
             Self::User | Self::Device => None,
+        }
+    }
+
+    /// What a session of `agent` goes on in once its plan is approved, where `wanted` is what it
+    /// goes on in on the Mac.
+    pub(crate) fn goes_on_in(self, agent: &str, wanted: Supervision) -> Supervision {
+        match self {
+            Self::Device => supervision_from_device(agent, wanted),
+            Self::User | Self::Architect(_) => wanted,
         }
     }
 }

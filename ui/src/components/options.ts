@@ -19,6 +19,7 @@ import type {
 import { CLAUDE } from "../claude";
 import { knownAgent } from "../providerIcons";
 import { reportUnasked, useStore } from "../store";
+import { asksNothing, supervisionTaken } from "../unasked";
 import { usageShownOf } from "../usageShown";
 import { useLinkBack } from "../useLinkBack";
 
@@ -32,21 +33,33 @@ export const SUPERVISION_LABELS: Record<Supervision, string> = {
 };
 
 /**
- * How a supervision is named. In a window `elsewhere`, paired with the Mac, never asking says that
- * it is chosen only there: the Mac refuses it from any other device (`from_device.rs` in the core),
- * so a session taken out of it from here is not put back from here.
+ * How a supervision of a session on an agent is named. In a window `elsewhere`, paired with the
+ * Mac, one in which the agent asks nothing says that it is chosen only there (`unasked.ts`): a
+ * session taken out of it from here is not put back from here.
  */
-export function supervisionName(supervision: Supervision, elsewhere: boolean): string {
+export function supervisionName(
+    supervision: Supervision,
+    agentId: string,
+    elsewhere: boolean,
+): string {
     const name = SUPERVISION_LABELS[supervision];
-    return elsewhere && supervision === "bypass" ? `${name} (set only on the Mac)` : name;
+    return elsewhere && asksNothing(agentId, supervision) ? `${name} (set only on the Mac)` : name;
 }
 
 /** What a new session can be given. Never asking is deliberately not offered here. */
 export const SUPERVISION_CHOICES: Supervision[] = ["ask", "auto", "plan"];
 
-/** What a session goes on with once its plan is approved: the way new sessions start. */
-export function afterPlan(defaultSupervision: Supervision | undefined): Supervision {
-    return defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
+/**
+ * What a session on an agent goes on with once its plan is approved, in a window `elsewhere` or one
+ * of the Mac's own: the way new sessions start.
+ */
+export function afterPlan(
+    defaultSupervision: Supervision | undefined,
+    agentId: string,
+    elsewhere: boolean,
+): Supervision {
+    const usual = defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
+    return supervisionTaken(usual, agentId, elsewhere);
 }
 
 /**
@@ -55,11 +68,12 @@ export function afterPlan(defaultSupervision: Supervision | undefined): Supervis
  * core takes what is left out as off or the agent's default.
  */
 export function planToggled(
-    session: Pick<Session, "model" | "supervision" | "effort" | "fast" | "compact_window">,
+    session: Pick<Session, "agent" | keyof SessionSettings>,
     defaultSupervision: Supervision | undefined,
+    elsewhere: boolean,
 ): SessionSettings {
-    const { model, supervision: now, effort, fast, compact_window } = session;
-    const supervision = now === "plan" ? afterPlan(defaultSupervision) : "plan";
+    const { agent, model, supervision: now, effort, fast, compact_window } = session;
+    const supervision = now === "plan" ? afterPlan(defaultSupervision, agent, elsewhere) : "plan";
     return { model, supervision, effort, fast, compact_window };
 }
 
@@ -99,7 +113,7 @@ export function takesPlan(agentId: string): boolean {
 /**
  * The supervision choices as menu options, with the current one even if it is not offered, named
  * as in a window `elsewhere` or one of the Mac's own (`supervisionName`). Plan mode is left out for
- * an agent that has none (`takesPlan`).
+ * an agent that has none (`takesPlan`), and elsewhere so is Auto for one that asks nothing in it.
  */
 export function supervisionChoices(
     current?: Supervision,
@@ -108,14 +122,18 @@ export function supervisionChoices(
 ) {
     const plans = takesPlan(agentId);
     const offered = new Set<Supervision>(
-        SUPERVISION_CHOICES.filter((choice) => plans || choice !== "plan"),
+        SUPERVISION_CHOICES.filter(
+            (choice) =>
+                (plans || choice !== "plan") &&
+                choice === supervisionTaken(choice, agentId, elsewhere),
+        ),
     );
     if (current) {
         offered.add(current);
     }
     return [...offered].map((choice): [string, string] => [
         choice,
-        supervisionName(choice, elsewhere),
+        supervisionName(choice, agentId, elsewhere),
     ]);
 }
 

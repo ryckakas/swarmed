@@ -215,7 +215,7 @@ pub use following::{
     FIRST_BACKOFF, MAX_BACKOFF, OPEN, PullChange, QUIET, QUIET_AFTER, RUNNING, follow_pulls,
     pull_wait,
 };
-pub use from_device::{FromDevice, default_from_device};
+pub use from_device::{FromDevice, supervision_from_device};
 pub use github_mentions::{
     FRESH_EVERY, GITHUB_LISTED, GitHubItem, GitHubItems, GitHubKind, GitHubState,
     MENTIONED_ON_GITHUB, with_github,

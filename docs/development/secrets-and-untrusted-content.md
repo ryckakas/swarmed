@@ -77,7 +77,10 @@ untrue updates it. These are the rules that keep the promises.
   the core): no paired device puts a session in one, whatever `remote_shell` says. A command that
   could, and is served to devices, gets its own in `FromDevice`, which `swarmed-serve` calls in its
   place. It decides on the typed value, never on the JSON. A test fails for a served command that
-  takes a supervision and is not held to this.
+  takes a supervision and is not held to this. Which agents ask nothing in Auto is in
+  `agent_setup.rs` (`in_auto`), with what that is known from: one not known to ask counts as one
+  that does not. The UI shows and sends what a mode comes to in a paired window
+  (`supervisionTaken` in `ui/src/unasked.ts`), wherever it starts or switches a session.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the

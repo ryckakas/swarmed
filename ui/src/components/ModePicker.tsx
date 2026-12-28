@@ -6,7 +6,7 @@ import { supervisionChoices, supervisionName } from "./options";
 interface Props {
     value: Supervision;
     onChange(value: Supervision): void;
-    /** The agent the session runs on: plan mode is offered only where `takesPlan` says so. */
+    /** The agent the session runs on, by which some modes are not offered (`supervisionChoices`). */
     agentId: string;
     /** Why the menu is fixed, while a role holds the supervision; otherwise left out. */
     held?: string | null;
@@ -19,7 +19,7 @@ interface Props {
  */
 export function ModePicker({ value, onChange, agentId, held = null }: Props) {
     const elsewhere = remoteWindow();
-    const label = supervisionName(value, elsewhere);
+    const label = supervisionName(value, agentId, elsewhere);
     return (
         <span
             className="icon-picker"
