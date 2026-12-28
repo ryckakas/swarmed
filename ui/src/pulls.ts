@@ -107,9 +107,7 @@ export function checkNames(checks: Check[]): string {
  * while none failed, or one that failed was not read and none read is required.
  */
 export type FailedRule =
-    | { kind: "required"; checks: Check[] }
-    | { kind: "none"; checks: Check[] }
-    | { kind: "unknown" };
+    { kind: "required"; checks: Check[] } | { kind: "none"; checks: Check[] } | { kind: "unknown" };
 
 /** Whether a rule requires the checks that failed, as far as that was read. */
 export function failedRule(pull: Pick<Pull, "checks">): FailedRule {
@@ -419,8 +417,7 @@ export interface MatrixTile {
 
 /** What a workflow's list holds: a check on its own row, or a matrix of jobs as tiles. */
 export type CheckItem =
-    | { kind: "check"; check: Check }
-    | { kind: "matrix"; name: string; tiles: MatrixTile[] };
+    { kind: "check"; check: Check } | { kind: "matrix"; name: string; tiles: MatrixTile[] };
 
 /** A workflow's checks under its name, with how they stand; `null` for checks of none. */
 export interface CheckGroup {

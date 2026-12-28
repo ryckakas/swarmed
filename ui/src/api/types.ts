@@ -793,12 +793,7 @@ export interface MechanicalGroup {
 
 /** What kind of change needs no decision. */
 export type MechanicalKind =
-    | "rename"
-    | "formatting"
-    | "generated"
-    | "lockfile"
-    | "snapshot"
-    | "other";
+    "rename" | "formatting" | "generated" | "lockfile" | "snapshot" | "other";
 
 /**
  * A stack whose command runs is "starting" until something answers at its address: it may
