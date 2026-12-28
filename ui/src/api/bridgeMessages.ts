@@ -57,7 +57,9 @@ export type PageSays =
     /** How many layers lie open, each of which a Back closes. */
     | { type: "layers"; open: number }
     /** What a newer app would add, a line each. */
-    | { type: "newer"; text: string };
+    | { type: "newer"; text: string }
+    /** The user wants the app's own screen, which it shows over the page. */
+    | { type: "own-screen" };
 
 /** What the app says to the page. */
 export type AppSays =
@@ -77,7 +79,7 @@ export type AppSays =
     /** No answer comes, or no more of it. */
     | { type: "failed"; id: number }
     | { type: "standing"; up: true }
-    /** With no `cause` the app has nothing to name: the link is only being made, or just lost. */
+    /** With no `cause` the app has nothing to name: the link is only being made. */
     | { type: "standing"; up: false; cause: LinkCause | null }
     | { type: "back" }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
@@ -175,16 +177,23 @@ function readHost({ name, colour }: Fields): AppHost | null {
     return typeof name === "string" ? { name, colour: known } : null;
 }
 
-const CAUSES: readonly LinkCause[] = ["offline", "silent"];
+const CAUSES: readonly LinkCause[] = ["offline", "no-relay", "app-too-old", "silent"];
 
-/** A cause that only a newer app names is one this page has no words for: as good as none. */
 function readStanding({ up, cause }: Fields): AppSays | null {
     if (typeof up !== "boolean") {
         return null;
     }
-    return up
-        ? { type: "standing", up }
-        : { type: "standing", up, cause: CAUSES.find((one) => one === cause) ?? null };
+    return up ? { type: "standing", up } : { type: "standing", up, cause: readCause(cause) };
+}
+
+/**
+ * A cause that only a newer app names is one this page has no words for. The app has found out
+ * something, so it is not taken for a link that is only being made: the host does not answer.
+ */
+function readCause(cause: unknown): LinkCause | null {
+    return cause === undefined || cause === null
+        ? null
+        : (CAUSES.find((one) => one === cause) ?? "silent");
 }
 
 function readUi({ fingerprint }: Fields): AppSays | null {

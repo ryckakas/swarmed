@@ -154,10 +154,10 @@ export const ON_THE_MAC = "This is done only on the Mac itself.";
 
 /**
  * Why the Mac cannot be reached: this device itself has no network, or the Mac says nothing. The
- * phone app will know more of them (`Transport.cause`); one a screen does not know reads as the
- * second.
+ * phone app knows two more (`Transport.cause`): it reaches none of the relays that lead to the Mac,
+ * so that nothing is known of the Mac itself, or they no longer take an app as old as this one.
  */
-export type LinkCause = "offline" | "silent";
+export type LinkCause = "offline" | "no-relay" | "app-too-old" | "silent";
 
 /**
  * How the link to the Mac stands: up, or down since the Mac last gave a sign of life, `since` in

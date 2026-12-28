@@ -77,6 +77,7 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-stop": { type: "stop", id: 3 },
     "page-layers": { type: "layers", open: 2 },
     "page-newer": { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
+    "page-own-screen": { type: "own-screen" },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -123,6 +124,7 @@ const HELLO = {
 const BY_APP: Record<string, AppSays> = {
     "app-hello": HELLO,
     "app-hello-without-a-number": { ...HELLO, picked: null },
+    "app-hello-with-own-screen": { ...HELLO, offers: ["own-screen"] },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -151,6 +153,8 @@ const BY_APP: Record<string, AppSays> = {
     "app-standing-down": { type: "standing", up: false, cause: null },
     "app-standing-offline": { type: "standing", up: false, cause: "offline" },
     "app-standing-silent": { type: "standing", up: false, cause: "silent" },
+    "app-standing-no-relay": { type: "standing", up: false, cause: "no-relay" },
+    "app-standing-app-too-old": { type: "standing", up: false, cause: "app-too-old" },
     "app-back": { type: "back" },
     "app-ui": { type: "ui", fingerprint: "a4c09e6b17d2538ff1e06b94cd72385a".repeat(2) },
 };
@@ -271,10 +275,13 @@ describe("readApp", () => {
         }
     });
 
-    it("takes a cause nobody knows for none", () => {
-        for (const cause of ["asleep", "constructor", 3, null, undefined]) {
-            const said = { type: "standing", up: false, cause };
-            expect(read(said)).toEqual({ type: "standing", up: false, cause: null });
+    it("takes a cause nobody knows for a host that does not answer, and only none for none", () => {
+        const taken = (cause: unknown) => read({ type: "standing", up: false, cause });
+        for (const cause of ["asleep", "constructor", "", 3]) {
+            expect(taken(cause)).toEqual({ type: "standing", up: false, cause: "silent" });
+        }
+        for (const cause of [null, undefined]) {
+            expect(taken(cause)).toEqual({ type: "standing", up: false, cause: null });
         }
     });
 });
