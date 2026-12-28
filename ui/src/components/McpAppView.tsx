@@ -3,6 +3,7 @@ import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type { AppShown } from "../api/types";
 import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
+import { appearanceOf } from "../look";
 import {
     type AppRoom,
     type AppTheme,
@@ -272,7 +273,7 @@ function useThemeTold(
     holder: RefObject<HTMLDivElement | null>,
     kept: Kept,
 ) {
-    const settings = useStore((state) => state.settings);
+    const look = useStore(appearanceOf);
     // biome-ignore lint/correctness/useExhaustiveDependencies: told again when the theme or text size changes
     useEffect(() => {
         const element = holder.current;
@@ -283,7 +284,7 @@ function useThemeTold(
         const context = hostContext(themeOf(element), placement);
         const changed = notification("ui/notifications/host-context-changed", context);
         frame.current?.contentWindow?.postMessage(changed, "*");
-    }, [settings?.theme, settings?.text_scale, settings?.palette]);
+    }, [look?.theme, look?.text_scale, look?.palette]);
 }
 
 /**

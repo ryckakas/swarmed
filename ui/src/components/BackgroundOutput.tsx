@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { BackgroundTask, TerminalConfig } from "../api/types";
 import { readRowOutput } from "../background";
 import { type OutputNote, outputNote, outputStep } from "../backgroundOutput";
+import { appearanceOf } from "../look";
 import { useStore } from "../store";
 import { schemeOf } from "../terminalLook";
 import { built, useSystemDark } from "./TerminalBox";
@@ -83,9 +84,9 @@ function follow(
  */
 export function BackgroundOutput({ task }: { task: BackgroundTask }) {
     const holder = useRef<HTMLDivElement>(null);
-    const settings = useStore((state) => state.settings);
+    const look = useStore(appearanceOf);
     const config = useStore((state) => state.terminalConfig);
-    const scheme = schemeOf(settings?.theme, useSystemDark());
+    const scheme = schemeOf(look?.theme, useSystemDark());
     const [note, setNote] = useState<OutputNote | null>(null);
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: followed again only when what is read or how it looks changes

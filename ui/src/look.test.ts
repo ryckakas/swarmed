@@ -200,18 +200,31 @@ describe("what the window is drawn in", () => {
     });
 });
 
-describe("the style", () => {
+describe("the look", () => {
     const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"], {
         query: "?raw",
         import: "default",
         eager: true,
     });
+    const HOST_ALONE =
+        /\bsettings\s*\??\.\s*(theme|palette|style|layout|text_scale)\b|=> state\.customLayout\b/;
+    // Each has a use for what the host said, and none for what the phone app kept.
+    const MAY = [
+        // The full window, which is never in the phone app.
+        "./App.tsx",
+        // Shows the settings for the user to change.
+        "./components/AppearanceSettings.tsx",
+        // Hands the host's word to the app, to keep.
+        "./keptLook.ts",
+        // Steps the text size from the setting it writes back.
+        "./useHotkeys.ts",
+    ];
 
     it("is asked for in one place, which knows of the kept look too", () => {
         const reading = Object.entries(sources)
-            .filter(([, text]) => /\bsettings\s*\?\.\s*style\b/.test(text))
+            .filter(([, text]) => HOST_ALONE.test(text))
             .map(([path]) => path);
         expect(Object.keys(sources).length).toBeGreaterThan(300);
-        expect(reading).toEqual([]);
+        expect(reading.sort()).toEqual(MAY);
     });
 });
