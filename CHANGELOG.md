@@ -164,6 +164,9 @@ notice adds its line under Unreleased.
   back.** In a paired browser it kept the default theme and wording until you loaded the page again.
   Where the link dropped a moment later, it could be your own stylesheet, your layout or your saved
   prompts alone that stayed away.
+- **The cards on your phone's Waiting tab are as high as your text size needs, from the start.** With
+  larger text set on the Mac, a card could keep the height for normal text as the page opened: what
+  the agent asked was cut off, and Allow and Deny were only to be found by scrolling in the card.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.
