@@ -486,6 +486,39 @@ fn a_hello_nobody_knows_counts_as_try_again() {
     assert_eq!(Hello::read(&[0xff, 0xfe]), Hello::TryAgain);
 }
 
+/// The app deletes its pairing for good at this word, so nothing that only looks like it counts.
+#[test]
+fn only_the_word_itself_says_not_paired() {
+    let read = |body: &str| Hello::read(body.as_bytes());
+    for word in [
+        r#"{"hello":"not_paired"}"#,
+        " {\n\"hello\" : \"not_paired\"\n}\n",
+        r#"{"since":"a later version","hello":"not_paired"}"#,
+    ] {
+        assert_eq!(read(word), Hello::NotPaired, "{word}");
+    }
+    for other in [
+        r#"["not_paired"]"#,
+        r#"["not_paired",{}]"#,
+        r#"[{"hello":"not_paired"}]"#,
+        r#""not_paired""#,
+        r#"{"not_paired":null}"#,
+        r#"{"hello":["not_paired"]}"#,
+        r#"{"hello":{"not_paired":null}}"#,
+        r#"{"hello":2}"#,
+        r#"{"hello":"Not_Paired"}"#,
+        r#"{"hello":"not_paired "}"#,
+        r#"{"Hello":"not_paired"}"#,
+        r#"{"later":{"hello":"not_paired"}}"#,
+        r#"{"hello":"try_again","hello":"not_paired"}"#,
+        r#"{"hello":"not_paired","hello":"not_paired"}"#,
+        r#"{"hello":"not_paired"}{}"#,
+        r#"{"hello":"not_paired""#,
+    ] {
+        assert_eq!(read(other), Hello::TryAgain, "{other}");
+    }
+}
+
 /// Taken for "paired", any of these would have the app show a pairing that is none.
 #[test]
 fn a_word_nobody_knows_counts_as_try_again() {

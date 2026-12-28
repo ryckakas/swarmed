@@ -206,7 +206,7 @@ async fn whatever_else_a_host_says_it_is_tried_again() {
         Does::Closes(0),
         Does::Says(framed(unpaired)),
         Does::Says(framed(br#"{"hello":"welcome"}"#)),
-        Does::Says(framed(br#"{"hello":"Not paired"}"#)),
+        Does::Says(framed(br#"["not_paired"]"#)),
         Does::Says(vec![0xff; 64]),
         Does::Refuses(framed(unpaired), 4711),
     ] {
