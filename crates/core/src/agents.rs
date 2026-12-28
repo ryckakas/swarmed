@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::account_usage::{self, UsageShown};
 use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend};
 use crate::agent_setup::defaults_to_first_listed;
+use crate::agent_setup::in_auto;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::mcp_opencode::opencode_model;
@@ -328,6 +329,7 @@ impl Agents {
             args: entry.args,
             env: entry.env.into_iter().collect(),
             default_model,
+            in_auto: in_auto(&id),
         };
         let agent = Agent {
             info,
@@ -428,7 +430,10 @@ impl Agents {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
+    use crate::agent::{AgentCommand, AgentEvent, SessionSpec, Supervision};
 
     fn load(toml: &str) -> Result<Agents> {
         let dir = tempfile::tempdir()?;
@@ -462,6 +467,42 @@ OPENCODE_CONFIG = "/tmp/x"
         .expect("loads");
         let info = agents.infos().pop().expect("two agents");
         assert_eq!((info.name.as_str(), info.models.len()), ("OpenCode", 1));
+    }
+
+    /// Whether the user is asked about a command the agent `id` wants to run in Auto, where its
+    /// entry runs the scripted agent of the integration tests, which reports no modes.
+    async fn asked_about_in_auto(id: &str) -> bool {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_acp_agent.py");
+        let entry = format!("[{id}]\ncommand = \"python3\"\nargs = [{script:?}]\n");
+        let agents = load(&entry).expect("loads");
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            supervision: Supervision::Auto,
+            ..SessionSpec::default()
+        };
+        let backend = agents.backend(id).expect("is there");
+        let mut handle = backend.start(spec).expect("starts");
+        let run = AgentCommand::UserMessage("run: ls".into());
+        handle.commands.send(run).expect("listens");
+        let mut asked = None;
+        while asked.is_none() {
+            let next = tokio::time::timeout(Duration::from_secs(10), handle.events.recv());
+            asked = match next.await.expect("in time").expect("goes on") {
+                AgentEvent::PermissionRequest { .. } => Some(true),
+                AgentEvent::ToolResult { .. } => Some(false),
+                _ => None,
+            };
+        }
+        asked == Some(true)
+    }
+
+    /// By the id of the entry alone, whatever command it runs.
+    #[tokio::test]
+    async fn an_entry_under_the_id_of_an_agent_known_to_ask_in_auto_is_asked_about_there() {
+        assert!(asked_about_in_auto("cursor").await);
+        assert!(asked_about_in_auto("codex").await);
+        assert!(!asked_about_in_auto("opencode").await);
+        assert!(!asked_about_in_auto("goose").await);
     }
 
     #[test]

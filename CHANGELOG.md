@@ -176,6 +176,8 @@ notice adds its line under Unreleased.
 - **Changing a session's model or effort no longer undoes a change of its mode made at the same
   moment.** Sent just as you chose another mode for the session, or fast mode, `/model` and `/effort`
   could put the old choice back. They now change the model or the effort alone.
+- **Auto mode keeps showing you what Cursor and Codex ask for,** even if a later version of theirs
+  names its modes differently. Before, Swarmed would have allowed everything unasked.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.

@@ -19,6 +19,7 @@ use tokio::process::Command;
 use toml::{Table, Value};
 
 use crate::Core;
+use crate::agent::InAuto;
 use crate::agent_models;
 use crate::agents::{Agents, CLAUDE, picks_first};
 use crate::error::{Error, Result};
@@ -48,23 +49,16 @@ struct Known {
     /// Whether it plans before it acts when asked to, and asks for the plan to be approved
     /// (`plans_first`). The UI's `plan` flag in `providerIcons.ts` mirrors it.
     plans: bool,
-    /// What it does in Auto with what it does not find safe (`asks_in_auto`). Each entry says what
-    /// that is known from: what was seen, or what its makers say. The UI's `asksInAuto` flag in
-    /// `providerIcons.ts` mirrors it.
+    /// What it does in Auto with what it does not find safe ([`in_auto`]). Each entry says what that
+    /// is known from: what was seen, or what its makers say. What one that asks sends is shown in
+    /// Auto whatever modes it reports, since a later version can name them differently
+    /// (`allows_unasked` in `agent/acp.rs`): so this stays true of it. The UI's `asksInAuto` flag
+    /// in `providerIcons.ts` mirrors it.
     in_auto: InAuto,
     /// How the user gets it to act on their account, once it is installed.
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
     built_in: bool,
-}
-
-/// What an agent does in Auto with what it does not find safe.
-#[derive(PartialEq, Eq)]
-enum InAuto {
-    /// It asks for it.
-    Asks,
-    /// Nothing asks, or it is not known to.
-    AsksNothing,
 }
 
 /// Where the models offered for an agent come from.
@@ -286,13 +280,15 @@ pub(crate) fn defaults_to_first_listed(id: &str) -> bool {
     KNOWN.iter().filter(picked).any(|agent| agent.id == id)
 }
 
-/// Whether agent `id` asks in Auto for what it does not find safe. One that does not has every
-/// request allowed there, or sends none. An agent the user set up by hand counts as such a one:
-/// nothing is known of it.
-pub(crate) fn asks_in_auto(id: &str) -> bool {
-    KNOWN
-        .iter()
-        .any(|agent| agent.in_auto == InAuto::Asks && agent.id == id)
+/// What agent `id` does in Auto with what it does not find safe. An agent the user set up by hand
+/// counts as one that asks nothing: nothing is known of it.
+///
+/// Both that go by it ask here: what a paired device may choose (`from_device.rs`), and whether a
+/// request is shown in Auto (`allows_unasked` in `agent/acp.rs`). It goes by the id, so an entry of
+/// `agents.toml` that runs a command of the user's own under a known one counts as that agent.
+pub(crate) fn in_auto(id: &str) -> InAuto {
+    let known = KNOWN.iter().find(|agent| agent.id == id);
+    known.map_or(InAuto::AsksNothing, |agent| agent.in_auto)
 }
 
 /// What agent `id` is called; its id, for one the user set up by hand.

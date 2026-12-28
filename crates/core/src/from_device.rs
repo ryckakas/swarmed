@@ -7,7 +7,7 @@
 //! sends it messages as before.
 //!
 //! Which supervision that is on which agent, [`asks_nothing`] alone says: Bypass on every agent, and
-//! Auto on one that has no judgement of its own there (`agent_setup::asks_in_auto`), an agent the
+//! Auto on one that has no judgement of its own there (`agent_setup::in_auto`), an agent the
 //! user set up by hand among them. Every check below goes through it. Ask is open on every agent.
 //!
 //! [`Core::from_device`] has the commands of the core that could put a session in one, by their
@@ -48,8 +48,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::agent::{AgentCommand, Auth, Supervision};
-use crate::agent_setup::{asks_in_auto, name_of};
+use crate::agent::{AgentCommand, Auth, InAuto, Supervision};
+use crate::agent_setup::{in_auto, name_of};
 use crate::deciding::DecidedBy;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
@@ -69,7 +69,7 @@ pub struct FromDevice<'a> {
 pub(crate) fn asks_nothing(agent: &str, supervision: Supervision) -> bool {
     match supervision {
         Supervision::Bypass => true,
-        Supervision::Auto => !asks_in_auto(agent),
+        Supervision::Auto => in_auto(agent) == InAuto::AsksNothing,
         Supervision::Ask | Supervision::Plan => false,
     }
 }
