@@ -101,13 +101,14 @@ open class ShowsThePage(
 
     /**
      * Shows the page of the host with this [id], which hands it out by [files], in place of what is
-     * there, and returns once it is there to be seen.
+     * there, and returns once it is there to be seen. It is in this [profile].
      */
     protected fun showPage(
         id: HostId = HostId(ByteArray(32)),
         files: AsksHost = TestPage,
+        profile: String = PageFiles.nameOf(id),
     ) {
-        val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired)
+        val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
         val page = HostPage(Shown.OnHost(known, link, host), pageFiles.of(id), Bridge("0.1.0"))
         onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
@@ -117,6 +118,12 @@ open class ShowsThePage(
         }
         untilSeen()
         assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())
+    }
+
+    /** Closes the page, as when the app shows a screen of its own. */
+    protected fun closePage() {
+        rule.scenario.onActivity { it.setContent {} }
+        until("the page is closed") { onScreen.inView.value == null }
     }
 
     /** The name of the profile that the page is in now. */

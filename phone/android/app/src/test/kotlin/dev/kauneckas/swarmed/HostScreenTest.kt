@@ -160,10 +160,10 @@ class HostScreenTest {
     }
 
     @Test
-    fun `a revoked phone says so, deletes nothing and offers to pair again`() {
+    fun `a revoked phone says so and what was deleted, and offers to pair again`() {
         show()
         val not = over(ReachFailed.NotPaired)
-        assertSays(not, "This phone is not paired any more", "Nothing was deleted")
+        assertSays(not, "This phone is not paired any more", "The app has deleted")
         assertEquals(listOf("Pair again"), compose.buttons().map { it.text() })
         compose.press("Pair again")
         compose.assertOn("Pair with a host")

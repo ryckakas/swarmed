@@ -3,14 +3,18 @@ package dev.kauneckas.swarmed.page
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.hosts.HostId
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.UUID
 
 /** That what a page keeps on the phone is there for its own host's next page, and for no other's. */
@@ -64,6 +68,73 @@ class KeptApartTest : ShowsThePage() {
         assertFalse(name, "Studio" in name)
         showPage(other)
         assertNotEquals(name, profile())
+    }
+
+    /**
+     * WebView deletes no profile in the run of the app that used it. So each run of these tests leaves
+     * one behind, and deletes that of the run before: only a second one holds all of this.
+     */
+    @Test
+    fun what_a_forgotten_host_s_page_kept_goes_at_once_and_its_profile_at_the_next_start() {
+        val left = File(app.noBackupFilesDir, "profile-of-a-test")
+        val webView = AndroidWeb(app)
+        if (left.exists()) {
+            val (profile, mark) = left.readLines()
+            tell("before: ${filesWith(mark).size} files had what the page kept")
+            assertTrue("there still", profile in profiles())
+            assertEquals(setOf(profile), onMain { webView.delete(setOf(profile)) })
+            assertFalse("gone", profile in profiles())
+            until("no file has it") { filesWith(mark).isEmpty() }
+            left.delete()
+        } else {
+            tell("no run before this one left a profile to delete")
+        }
+
+        val profile = UUID.randomUUID().toString()
+        val mark = mark()
+        left.writeText("$profile\n$mark")
+        showPage(one, profile = profile)
+        assertEquals(profile, profile())
+        web.keep(mark)
+        closePage()
+        onMain { webView.empty(profile) }
+        until("a page finds nothing") {
+            showPage(one, profile = profile)
+            val found = web.found()
+            closePage()
+            found.values.all { it == null }
+        }
+        assertEquals(
+            "not in this run",
+            emptySet<String>(),
+            onMain { webView.delete(setOf(profile)) },
+        )
+        assertTrue("not in this run", profile in profiles())
+    }
+
+    private fun profiles(): List<String> =
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            onMain { ProfileStore.getInstance().allProfileNames }
+        } else {
+            error("this WebView has no profiles")
+        }
+
+    /** The files of the app that have [mark] in them, in either way that WebView writes a text. */
+    private fun filesWith(mark: String): List<File> {
+        val texts =
+            listOf(Charsets.ISO_8859_1, Charsets.UTF_16LE).map { charset ->
+                String(mark.toByteArray(charset), Charsets.ISO_8859_1)
+            }
+        val webViews =
+            app.dataDir
+                .listFiles()
+                .orEmpty()
+                .filter { "webview" in it.name.lowercase() }
+        return webViews.flatMap { it.walk() }.filter(File::isFile).filter { file ->
+            // One may go while this looks.
+            val has = runCatching { String(file.readBytes(), Charsets.ISO_8859_1) }.getOrDefault("")
+            texts.any { it in has }
+        }
     }
 
     private fun mark() = "mark${UUID.randomUUID()}".replace("-", "")

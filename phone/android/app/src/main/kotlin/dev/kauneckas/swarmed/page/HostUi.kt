@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -86,6 +87,12 @@ class HostUi internal constructor(
     fun tryAgain() {
         wakes.trySend(Unit)
     }
+
+    /**
+     * The app has this host no more, and its folder is about to be deleted. Nothing in here may touch
+     * that any more: the same host may be paired anew, with a UI of its own there.
+     */
+    internal fun letGo() = scope.cancel()
 
     private fun unlinked() {
         versions.unnamed()

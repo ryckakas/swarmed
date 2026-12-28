@@ -99,7 +99,8 @@ class HostPageScreenTest {
             compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
             compose.waitForIdle()
         }
-        assertEquals(listOf(studio.id, mac.id, studio.id), web.opened.map { it.host })
+        val profiles = listOf(studio, mac, studio).map { it.profile }
+        assertEquals(profiles, web.opened.map { it.profile })
         assertEquals(listOf(true, true, false), web.opened.map { it.isClosed })
     }
 

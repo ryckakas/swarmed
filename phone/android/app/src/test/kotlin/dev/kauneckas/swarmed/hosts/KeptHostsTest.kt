@@ -143,40 +143,10 @@ class KeptHostsTest : StartsHosts() {
         }
 
     /** Every way in which a try can end, and whether a yes can still come of it. */
-    private val endings: Map<PairFailed, Boolean> =
-        mapOf(
-            PairFailed.Used to false,
-            PairFailed.Expired to false,
-            PairFailed.Unanswered to false,
-            PairFailed.Refused to false,
-            PairFailed.Ended to false,
-            PairFailed.NotKnown to true,
-            PairFailed.VersionsDoNotFit(Side.App, "9.0.0") to true,
-            PairFailed.NotReached(Unreached.Silent) to true,
-            PairFailed.TryAgain to true,
-            PairFailed.Stopped to true,
-            Broke("pairing.rs:1") to true,
-        )
-
-    /** Does not compile once there is another, which [endings] then has to have as well. */
-    private fun place(ending: PairFailed): Int =
-        when (ending) {
-            is PairFailed.Used -> 0
-            is PairFailed.Expired -> 1
-            is PairFailed.Unanswered -> 2
-            is PairFailed.Refused -> 3
-            is PairFailed.Ended -> 4
-            is PairFailed.NotKnown -> 5
-            is PairFailed.VersionsDoNotFit -> 6
-            is PairFailed.NotReached -> 7
-            is PairFailed.TryAgain -> 8
-            is PairFailed.Stopped -> 9
-            is Broke -> 10
-        }
+    private val endings: Map<PairFailed, Boolean> = everyPairFailed.associateWith { it !in FINAL }
 
     @Test
     fun `a new host is kept after a failed try only while a yes may still come`() {
-        assertEquals((0..10).toList(), endings.keys.map(::place))
         for ((ending, mayCome) in endings) {
             started { app ->
                 val attempt = app.tries(studio)
@@ -426,7 +396,7 @@ class KeptHostsTest : StartsHosts() {
         }
 
     @Test
-    fun `a host that says not paired stays, and is not called at the next start`() =
+    fun `a host that says not paired stays by its name, and is not called at the next start`() =
         started { app ->
             app.pairs(studio)
             app.rust.links
@@ -440,6 +410,7 @@ class KeptHostsTest : StartsHosts() {
                     .single()
                     .closed,
             )
+            assertTrue(checkNotNull(studio.kept()).isForgotten)
 
             val next = Started(this)
             assertEquals(Stands.NotPaired, next.onHost.host.stands)
@@ -449,7 +420,8 @@ class KeptHostsTest : StartsHosts() {
             val attempt = next.tries(studio)
             assertEquals(Stands.NotPaired, attempt.known?.stands)
             attempt.failed(PairFailed.Refused)
-            assertEquals(EntryStands.Unpaired, studio.kept()?.stands)
+            assertTrue(checkNotNull(studio.kept()).isForgotten)
+            assertNull(studio.kept()?.askedKey)
             assertEquals(Stands.NotPaired, next.onHost.host.stands)
             assertEquals("Studio", next.pairs(studio, "Other").name)
             assertEquals(Stands.Paired, next.onHost.host.stands)
@@ -505,17 +477,24 @@ class KeptHostsTest : StartsHosts() {
         }
 
     @Test
-    fun `all hosts are those that said yes once, also after a new start`() {
+    fun `the hosts that are paired are those that said yes and nothing else since`() {
         val both = listOf(studio, mac).map { HostId(it.host.id) }.toSet()
         started { app ->
-            assertEquals(emptyList<HostId>(), app.hosts.all())
+            assertEquals(emptyList<HostId>(), app.hosts.paired())
             app.pairs(studio)
             app.tries(mac)
-            assertEquals(listOf(both.first()), app.hosts.all())
+            assertEquals(listOf(both.first()), app.hosts.paired())
             app.pairs(mac)
-            assertEquals(both, app.hosts.all().toSet())
+            assertEquals(both, app.hosts.paired().toSet())
         }
-        started { app -> assertEquals(both, app.hosts.all().toSet()) }
+        started { app ->
+            assertEquals(both, app.hosts.paired().toSet())
+            app.rust.links
+                .single()
+                .says(revoked)
+            runCurrent()
+            assertEquals("the mac was shown", listOf(both.first()), app.hosts.paired())
+        }
     }
 
     @Test
@@ -562,5 +541,17 @@ class KeptHostsTest : StartsHosts() {
             for (part in listOf("Studio", "relay", "example")) assertFalse(part in texts)
         }
 
-    private fun Entry.with(relays: List<String>): Entry = paired(checkNotNull(key), relays, shown)
+    private fun Entry.with(relays: List<String>): Entry =
+        paired(checkNotNull(key), relays, shown, fresh = "unused")
+
+    private companion object {
+        val FINAL =
+            setOf(
+                PairFailed.Used,
+                PairFailed.Expired,
+                PairFailed.Unanswered,
+                PairFailed.Refused,
+                PairFailed.Ended,
+            )
+    }
 }

@@ -7,17 +7,14 @@ import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
+import java.util.UUID
 
 /**
  * The hosts, kept on the phone's disk.
@@ -31,6 +28,11 @@ import kotlin.time.Duration.Companion.seconds
  * - **A host is looked for where it said last,** whether by a code or over a link. What it names over
  *   a link counts at once, and is on the disk as soon as that takes it, for the next start. The link
  *   itself goes by it already.
+ * - **"Not paired" over the link that is kept has the phone forget the host,** and nothing else does.
+ *   One write takes the key, the relays and all but [KnownHost] from the disk ([Entry.forgotten]), so
+ *   the app may be killed at any moment. The rest follows from it: the phone here goes at once, and
+ *   what the host's page left goes as `HostPages` hears of it, or at the next start. If the disk does
+ *   not take that write, nothing is forgotten yet, and it is tried again.
  * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes.
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
@@ -56,9 +58,12 @@ class KeptHosts(
     /** How often the phone was paired with each host by a code, since the app started. */
     private val codesUsed = mutableMapOf<HostId, Int>()
 
-    /** Tries again and again to save what the disk did not take. */
-    private var savesHeld: Job? = null
+    /** The hosts that said "not paired", which the disk did not let the app forget yet. */
+    private val unforgotten = mutableSetOf<HostId>()
+    private val later = Later(scope) { alone { savesTheRest() } }
     private val one = Mutex()
+
+    override val profilesLeft: ProfilesLeft = Left()
 
     override val shown: StateFlow<Shown> = screen.now
 
@@ -67,11 +72,19 @@ class KeptHosts(
         scope.launch {
             one.withLock {
                 entries.load(clock())
+                // An app from before this one forgot them has kept them whole.
+                unforgotten +=
+                    entries
+                        .known()
+                        .filter { it.stands == EntryStands.Unpaired && !it.isForgotten }
+                        .map { it.id }
+                if (!savesTheRest()) later.begins()
                 screen.show(entries.lastShown())
             }
         }
 
-    override suspend fun all(): List<HostId> = alone { entries.known() }
+    override suspend fun paired(): List<HostId> =
+        alone { entries.known().filter { it.stands == EntryStands.Paired }.map { it.id } }
 
     override suspend fun ready(code: Code): Ready =
         alone {
@@ -130,18 +143,33 @@ class KeptHosts(
         return if (asked is PhoneFor.None) phones.new(id, keep) else asked
     }
 
-    /** The host said so. It stays as it is but for that, until the user decides. */
+    /** The host said so over [link]. */
     private suspend fun notPaired(link: StateFlow<Standing?>): Unit =
         alone {
-            val entry = screen.id?.let(entries::known)
-            if (entry != null && screen.shows(link)) {
-                val unpaired = entry.unpaired()
-                // If this fails, the host says it again at the next start.
-                entries.save(unpaired)
-                // A try with the same host goes on with the phone, which rests after it.
-                screen.show(unpaired, rests = entry.id !in tries)
-            }
+            val id = screen.id
+            if (id != null && screen.shows(link) && !forgets(id)) later.begins()
         }
+
+    /** Whether the host is forgotten now. If not, everything is as it was. */
+    private suspend fun forgets(id: HostId): Boolean {
+        val tried = tries[id]
+        val forgotten = entries.known(id)?.forgotten(tried?.sealed, clock())
+        val isDone = forgotten == null || entries.save(forgotten)
+        if (isDone) unforgotten -= id else unforgotten += id
+        // A try with the same host goes on with the phone, which rests after it.
+        if (isDone && id == screen.id) {
+            screen.show(forgotten, rests = tried == null)
+        } else if (isDone && tried == null) {
+            phones.rest(id, forgotten)
+        }
+        return isDone
+    }
+
+    /** Saves what the disk did not take before, and says whether nothing of it is left. */
+    private suspend fun savesTheRest(): Boolean {
+        val forgot = unforgotten.toList().map { forgets(it) }
+        return entries.saveHeld() && false !in forgot
+    }
 
     /**
      * What keeps the relays that the host names over a link which begins now.
@@ -156,31 +184,18 @@ class KeptHosts(
         val before = codesUsed[id]
         return { relays ->
             alone {
-                val entry = entries.known(id)
+                val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
                 if (entry != null && codesUsed[id] == before) {
-                    if (!entries.hold(entry.foundAt(relays))) saveHeldLater()
+                    if (!entries.hold(entry.foundAt(relays))) later.begins()
                 }
             }
         }
     }
 
-    /** One that waits already begins anew: it may just have found that nothing was left to save. */
-    private fun saveHeldLater() {
-        savesHeld?.cancel()
-        savesHeld =
-            scope.launch {
-                var pause = FIRST_PAUSE
-                do {
-                    delay(pause)
-                    pause = minOf(pause * 2, LONGEST_PAUSE)
-                } while (!alone { entries.saveHeld() })
-            }
-    }
-
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {
         scope.launch {
-            alone { if (id !in tries && !screen.isLinkedTo(id)) phones.rest(id) }
+            alone { if (id !in tries && !screen.isLinkedTo(id)) phones.rest(id, entries[id]) }
         }
     }
 
@@ -189,12 +204,33 @@ class KeptHosts(
         return withContext(scope.coroutineContext + NonCancellable) { one.withLock { does() } }
     }
 
+    private inner class Left : ProfilesLeft {
+        // One that is in use all the same, by an older app that knew nothing of this, stays.
+        override suspend fun names(): Set<String> =
+            alone {
+                val used = entries.known().mapNotNull { it.profile }.toSet()
+                entries.known().flatMap { it.left }.toSet() - used
+            }
+
+        // What the disk does not take is said again at the next start.
+        override suspend fun areGone(names: Set<String>) =
+            alone {
+                entries
+                    .known()
+                    .filter { entry -> entry.left.any { it in names } }
+                    .forEach { entries.save(it.without(names)) }
+            }
+    }
+
     private inner class Try(
         private val id: HostId,
         private val by: PhoneFor.One,
         private val relays: List<String>,
     ) : Attempt {
         private var hostName: String? = null
+
+        /** The key of this try, encrypted. */
+        val sealed: ByteArray get() = by.sealed
 
         override val phone: Phone = by.phone
 
@@ -213,10 +249,12 @@ class KeptHosts(
                 val before = screen.id
                 val entry = entries[id] ?: Entry.of(id)
                 val described = if (entry.stands == EntryStands.Asked) named(entry) else entry
-                val paired = described.paired(by.sealed, relays, entries.nextShown())
+                val profile = UUID.randomUUID().toString()
+                val paired = described.paired(sealed, relays, entries.nextShown(), profile)
                 tries.remove(id, this)
                 if (entries.save(paired)) {
                     codesUsed.merge(id, 1, Int::plus)
+                    unforgotten -= id
                     screen.show(paired)
                     before?.let(::rest)
                     Saved.Yes(paired.known())
@@ -241,20 +279,10 @@ class KeptHosts(
 
         /** Has everything go on as before the try. */
         private suspend fun after() {
-            if (id == screen.id) {
-                screen.show(entries[id])
-            } else if (entries[id] == null) {
-                phones.forget(id)
-            } else {
-                rest(id)
-            }
+            if (id == screen.id) screen.show(entries[id]) else rest(id)
         }
     }
 }
-
-/** Until the first try to save what the disk did not take. Each pause after it is twice as long. */
-private val FIRST_PAUSE = 1.seconds
-private val LONGEST_PAUSE = 1.minutes
 
 /** Whether no yes can come of a try any more that ended like this, so that its key is of no use. */
 internal fun PairFailed.isFinal(): Boolean =

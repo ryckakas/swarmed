@@ -88,16 +88,16 @@ class NamedRelaysTest : StartsHosts() {
             )
         }
 
+    /** A forgotten host has none, or it could be asked for again. */
     @Test
-    fun `relays that are named right before the phone is not paired any more are kept`() =
+    fun `relays that are named right before the phone is not paired any more go with the rest`() =
         started { app ->
             app.pairs(studio)
             val link = app.rust.links.single()
             link.namesElsewhere()
             link.says(revoked)
             assertEquals(Stands.NotPaired, app.onHost.host.stands)
-            assertEquals(EntryStands.Unpaired, studio.kept()?.stands)
-            assertEquals(elsewhere, studio.kept()?.relays)
+            assertTrue(checkNotNull(studio.kept()).isForgotten)
         }
 
     /** Also if the code names the relays that the old link began with: the host is back there. */

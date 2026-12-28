@@ -107,6 +107,7 @@ open class SwarmedApp(
             hosts = hosts,
             // As the hosts, left out of every backup. What is in it any host hands out again.
             files = PageFiles(File(noBackupFilesDir, "pages"), besideTheScreen),
+            web = web,
             bridge = Bridge(version),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         )

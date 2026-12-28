@@ -2,7 +2,9 @@ package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.Hosts
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
@@ -12,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -19,12 +23,18 @@ import kotlinx.coroutines.launch
  *
  * There is one in the app, for as long as it runs: how things stand is no screen's, which may come
  * and go.
+ *
+ * **What a forgotten host's page left on the phone goes here:** at once its files and what it kept in
+ * WebView, and at the next start the profile that this was in. By then its key is gone already
+ * (`KeptHosts`), and what is not done when the app is killed the next start finds and does.
  */
 class HostPages(
     private val hosts: Hosts,
     private val files: PageFiles,
+    private val web: Web,
     private val bridge: Bridge,
-    scope: CoroutineScope,
+    /** On Android's main thread. */
+    private val scope: CoroutineScope,
 ) {
     private val shows = MutableStateFlow<HostPage?>(null)
 
@@ -35,15 +45,28 @@ class HostPages(
     val shown: StateFlow<HostPage?> = shows.asStateFlow()
 
     init {
-        scope.launch { files.keepOnly(hosts.all()) }
         scope.launch {
+            // Before any page: WebView deletes no profile that was used since the start.
+            finishForgetting()
             hosts.shown.collectLatest { now ->
                 if (now is Shown.OnHost) follow(now) else shows.value = null
             }
         }
     }
 
+    private suspend fun finishForgetting() {
+        files.keepOnly(hosts.paired())
+        val left = hosts.profilesLeft.names()
+        // WebView takes a while to load, and only this would load it here.
+        if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
+    }
+
     private suspend fun follow(now: Shown.OnHost) {
+        page?.takeIf { it.isOver(now.host) }?.let { forget(it) }
+        if (now.host.stands == Stands.NotPaired) {
+            shows.value = null
+            return
+        }
         coroutineScope {
             val page = pageOf(now)
             launch {
@@ -52,6 +75,18 @@ class HostPages(
             now.link.collect { standing ->
                 shows.value = page.takeIf { standing.showsPage(before = shows.value === page) }
             }
+        }
+    }
+
+    private suspend fun forget(old: HostPage) {
+        shows.value = null
+        files.forget(old.id)
+        page = null
+        // A page that is still open would keep something again. Its screen closes it, which may take
+        // until the user has the app before them. Nothing here waits for that.
+        scope.launch {
+            old.isClosed()
+            web.empty(old.profile)
         }
     }
 
@@ -71,9 +106,35 @@ class HostPage internal constructor(
     /** The host as it is called now, over the link that there is now. */
     internal val host = MutableStateFlow(first)
     internal val id: HostId = first.host.id
+    internal val profile: String = first.host.profile
+
+    /** How many WebViews it is in. */
+    private val open = MutableStateFlow(0)
 
     /** For a WebView that is about to show the page. */
     fun loads() = PageLoads(ui::open) { page, post -> bridge.page(host, page, post) }
+
+    /** Has [does] open a WebView with the page, and close it. */
+    internal suspend fun <T> inView(does: suspend () -> T): T {
+        open.update { it + 1 }
+        try {
+            return does()
+        } finally {
+            open.update { it - 1 }
+        }
+    }
+
+    /** Returns once it is in no WebView any more. */
+    internal suspend fun isClosed() {
+        open.first { it == 0 }
+    }
+
+    /**
+     * Whether it is the page of [now] from before the app forgot that host. It may have been paired
+     * anew by now, which another profile shows.
+     */
+    internal fun isOver(now: KnownHost): Boolean =
+        now.id == id && (now.stands == Stands.NotPaired || now.profile != profile)
 }
 
 /**

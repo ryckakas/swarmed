@@ -153,6 +153,8 @@ class MadeUpLink(
     override suspend fun cameOf(press: Press): CameOf = comesOf(press)
 
     override fun tryNow() = error(NOT_HERE)
+
+    override fun rest() = error(NOT_HERE)
 }
 
 /** Turns every byte over and puts the host in front, so that a test sees what is bound to it. */

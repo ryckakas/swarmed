@@ -47,6 +47,7 @@ class HostPagesTest {
     private val hosts = ScriptedHosts()
     private val link = MutableStateFlow<Standing?>(null)
     private val asks = ScriptedLink()
+    private val web = ScriptedWeb()
 
     @Test
     fun `it is to be seen from the first link on, for as long as the phone tries`() {
@@ -145,6 +146,33 @@ class HostPagesTest {
         with { _ -> assertEquals(listOf(true, false), folders.map { it.exists() }) }
     }
 
+    @Test
+    fun `the profiles of forgotten hosts go at the start before any page, then their names`() {
+        web.profiles += mapOf("old" to "a draft", "older" to "")
+        hosts.left += listOf("old", "older", "gone since")
+        shownBefore("Studio")
+        with { pages ->
+            assertEquals(emptyMap<String, String>(), web.profiles)
+            assertEquals(emptySet<String>(), hosts.left)
+            now(UP)
+            assertNotNull(pages.shown.value)
+        }
+    }
+
+    @Test
+    fun `WebView is not loaded for profiles where there is none to delete`() {
+        with { _ -> assertFalse(web.isAskedToDelete) }
+    }
+
+    private fun shownBefore(name: String) {
+        hosts.shown.value =
+            Shown.OnHost(
+                KnownHost(HostId(ByteArray(32)), name, HostColour.Blue, Stands.Paired),
+                link,
+                asks,
+            )
+    }
+
     private fun TestScope.shows(
         name: String,
         id: Byte,
@@ -164,7 +192,8 @@ class HostPagesTest {
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val files = PageFiles(temporary.root, dispatcher)
-            val pages = HostPages(hosts, files, Bridge("0.1.0", dispatcher), backgroundScope)
+            val bridge = Bridge("0.1.0", dispatcher)
+            val pages = HostPages(hosts, files, web, bridge, backgroundScope)
             runCurrent()
             does(pages)
         }

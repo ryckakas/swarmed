@@ -56,6 +56,8 @@ private fun PairFailed.VersionsDoNotFit.words(): EndingWords =
 private fun Unreached.words(): EndingWords =
     when (this) {
         Unreached.Phone -> say(R.string.no_connection_heading, R.string.no_connection_body)
+        Unreached.NoRelay -> say(R.string.no_relay_heading, R.string.no_relay_body)
+        Unreached.RelayRefuses -> say(R.string.app_too_old_heading, R.string.relay_refuses_body)
         Unreached.NoAnswer -> say(R.string.no_answer_heading, R.string.no_answer_body)
         Unreached.Refused -> say(R.string.not_taken_heading, R.string.not_taken_body)
         Unreached.Silent -> say(R.string.silent_heading, R.string.silent_body)

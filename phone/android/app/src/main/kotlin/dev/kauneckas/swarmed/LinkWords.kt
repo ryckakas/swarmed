@@ -109,6 +109,8 @@ private fun ReachFailed.VersionsDoNotFit.words(): String =
 private fun Unreached.words(): String =
     when (this) {
         Unreached.Phone -> stringResource(R.string.link_no_connection)
+        Unreached.NoRelay -> stringResource(R.string.link_no_relay)
+        Unreached.RelayRefuses -> stringResource(R.string.link_relay_refuses)
         Unreached.NoAnswer -> stringResource(R.string.link_no_answer)
         Unreached.Refused -> stringResource(R.string.link_not_taken)
         Unreached.Silent -> stringResource(R.string.link_silent)

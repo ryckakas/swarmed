@@ -73,6 +73,9 @@
     <string name="not_known_body">It may be busy for a moment, or not know this code any more. Try the same code first. If it stays like this, make a new one on the host.</string>
     <string name="no_connection_heading">This phone has no connection</string>
     <string name="no_connection_body">It could not reach any network. Check its Wi-Fi or mobile data, then try the same code again.</string>
+    <string name="no_relay_heading">This phone reaches no relay</string>
+    <string name="no_relay_body">A relay is a server on the internet where every connection begins. This network may not lead to the internet, as with Wi-Fi that wants a sign-in, or it keeps relays out, or the relays are down. Try another network, then the same code again.</string>
+    <string name="relay_refuses_body">The relay takes no app this old. After the update the same code works, if its time is not over. If the relay is your own, it may be the older one: then update the relay.</string>
     <string name="no_answer_heading">The host did not answer</string>
     <string name="no_answer_body">No relay led to it, or nothing answered there. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. Then try the same code again.</string>
     <string name="not_taken_heading">The host does not take this phone now</string>
@@ -127,6 +130,8 @@
     <string name="link_relay">Connected through a relay</string>
     <string name="link_version">The host runs Swarmed %1$s.</string>
     <string name="link_no_connection">This phone has no connection. It tries again by itself.</string>
+    <string name="link_no_relay">This phone reaches no relay. It tries again by itself.</string>
+    <string name="link_relay_refuses">The relay takes no app this old.</string>
     <string name="link_no_answer">The host does not answer. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. The phone tries again by itself.</string>
     <string name="link_not_taken">The host is there and does not take this phone now. The phone tries again by itself. If it stays like this, pair again.</string>
     <string name="link_silent">The host took the call and then said nothing. The phone tries again by itself.</string>
@@ -136,7 +141,7 @@
     <string name="link_host_too_old">The host runs Swarmed %1$s, which is too old for this app.</string>
     <string name="link_host_too_old_no_version">The Swarmed on the host is too old for this app.</string>
     <string name="link_not_paired">This phone is not paired any more</string>
-    <string name="link_not_paired_body">The host says so: somebody revoked this phone there. If that was a mistake, pair again with a new code. Nothing was deleted on this phone.</string>
+    <string name="link_not_paired_body">The host says so: somebody revoked this phone there. The app has deleted what it kept of the host, all but its name and colour. If that was a mistake, pair again with a new code.</string>
     <string name="link_given_up">The host cannot be reached</string>
     <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
     <string name="link_broke_body">That is a mistake in the app, at %1$s. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>

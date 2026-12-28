@@ -68,7 +68,7 @@ internal class ShownHost(
                 EntryStands.Unpaired -> without(entry, Standing.Over(ReachFailed.NotPaired))
             }
         // After it is shown, since this may wait a moment for the host to hear of it.
-        if (entry != null && link == null && rests) phones.rest(entry.id)
+        if (entry != null && link == null && rests) phones.rest(entry.id, entry)
     }
 
     /** Shows the host that is shown as [host] says from now on, and leaves its link alone. */

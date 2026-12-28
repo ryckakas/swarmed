@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.flow.StateFlow
+import java.security.MessageDigest
 
 /**
  * The hosts that the phone is paired with, or is being paired with, and the one whose link is up.
@@ -16,8 +17,11 @@ interface Hosts {
     /** What the app shows while it pairs with nobody. */
     val shown: StateFlow<Shown>
 
-    /** Every host that the phone is paired with or was, once what is kept has been read. */
-    suspend fun all(): List<HostId>
+    /** Every host that the phone is paired with, once what is kept has been read. */
+    suspend fun paired(): List<HostId>
+
+    /** What WebView may still have of hosts that the phone has forgotten. */
+    val profilesLeft: ProfilesLeft
 
     /** Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go]. */
     suspend fun ready(code: Code): Ready
@@ -34,6 +38,18 @@ interface Hosts {
         name: String,
         colour: HostColour,
     ): Saved
+}
+
+/**
+ * The profiles in WebView of hosts that are forgotten. Their names are kept until they are gone, since
+ * WebView deletes none in a process that has used it.
+ */
+interface ProfilesLeft {
+    /** The names of those that are still to be deleted. No host that is paired has its page in one. */
+    suspend fun names(): Set<String>
+
+    /** Notes that WebView has none of [names] any more. */
+    suspend fun areGone(names: Set<String>)
 }
 
 /** What [Hosts] has to show. */
@@ -65,12 +81,22 @@ class KnownHost(
     val name: String,
     val colour: HostColour,
     val stands: Stands,
+    /** The profile of WebView's that its page is in. A host that is paired anew has a new one. */
+    val profile: String = id.hashed(),
 ) {
     override fun toString(): String = "KnownHost($stands)"
 }
 
-/** Whether a host lets the phone in, as far as the phone has heard. */
-enum class Stands { Paired, NotPaired }
+/** How the phone has a host. */
+enum class Stands {
+    Paired,
+
+    /**
+     * The host said that the phone is not paired any more, and the phone has forgotten all of it but
+     * what is in [KnownHost].
+     */
+    NotPaired,
+}
 
 /** A host's public key, by which the app tells it from others. It is shown nowhere. */
 class HostId(
@@ -86,6 +112,13 @@ class HostId(
     override fun hashCode(): Int = bytes.contentHashCode()
 
     override fun toString(): String = "HostId"
+
+    /**
+     * The name of whatever the app keeps for this host alone. It does not say which host it is, since
+     * a path stands in the texts of exceptions and in Android's own logs.
+     */
+    internal fun hashed(): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
 
 /** What came of [Hosts.ready]. */

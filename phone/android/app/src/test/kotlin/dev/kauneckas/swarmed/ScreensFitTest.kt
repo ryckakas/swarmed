@@ -158,7 +158,7 @@ class ScreensFitTest {
 
     private val hosts =
         listOf(
-            "Nothing was deleted" to
+            "The app has deleted" to
                 on(Standing.Over(ReachFailed.NotPaired)),
             "The phone tries again" to
                 on(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))),
