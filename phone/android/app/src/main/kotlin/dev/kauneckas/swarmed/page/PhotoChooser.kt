@@ -30,7 +30,13 @@ import dev.kauneckas.swarmed.R
  * - **What comes may be for nobody.** Android can end the app while the user chooses, and the page can
  *   be loaded anew. Android keeps the result then, and hands it to whoever registers next by the same
  *   [KEY]. So there is one key, and what nobody waits for is dropped, which the user is told if there
- *   was something. The chooser before has to be closed by then, as they share the key.
+ *   was something.
+ * - **A new one closes the one before it** on the same activity. They share the key, and whichever
+ *   lets go of it takes it from both: the other then throws as it opens something. Nothing else has
+ *   the one before be closed in time. Where one host's page follows another's, the screens end the
+ *   one and begin the other in one go, and which of them is done first is not given ([PageOnScreen]).
+ * - **One that is closed does nothing any more,** though its WebView can go on for a moment. Its page
+ *   gets nothing, and what is in the folder by then is the next page's.
  * - **What comes is not trusted.** WebView reads every address that the app itself could read, and any
  *   app can be the one that the user picks with: see [isOthers].
  * - **None of it is logged,** nor the reason why something failed, which can have an address in it.
@@ -38,7 +44,7 @@ import dev.kauneckas.swarmed.R
 internal class PhotoChooser(
     /** An activity. */
     private val screen: Context,
-    registry: ActivityResultRegistry,
+    private val registry: ActivityResultRegistry,
 ) : AutoCloseable {
     /** What the user is choosing now, and who waits for it. */
     private class Choice(
@@ -50,6 +56,12 @@ internal class PhotoChooser(
 
     private val taken = TakenPhotos(screen)
     private var open: Choice? = null
+    private val isClosed get() = last[registry] !== this
+
+    init {
+        last[registry]?.close()
+        last[registry] = this
+    }
 
     // The last of these, since a result that waited already comes while this is made.
     private val launcher = registry.register(KEY, StartActivityForResult(), ::comes)
@@ -65,7 +77,7 @@ internal class PhotoChooser(
         wanted: PhotosWanted?,
         page: ValueCallback<Array<Uri>>,
     ) {
-        if (wanted == null || open != null) {
+        if (wanted == null || open != null || isClosed) {
             page.onReceiveValue(null)
             return
         }
@@ -155,6 +167,7 @@ internal class PhotoChooser(
 
     /** The page that asked is gone, or about to go, and with it all that was taken for it. */
     fun pageGoes() {
+        if (isClosed) return
         val choice = open
         open = null
         // The camera that is still open can write it after this.
@@ -165,8 +178,10 @@ internal class PhotoChooser(
 
     /** To be called before the WebView is destroyed, which could not be answered any more. */
     override fun close() {
+        if (isClosed) return
         pageGoes()
         launcher.unregister()
+        last -= registry
     }
 
     private fun says(
@@ -175,6 +190,9 @@ internal class PhotoChooser(
 
     private companion object {
         const val KEY = "photos"
+
+        /** The one of each activity that is not closed yet. It goes from here as it closes. */
+        val last = mutableMapOf<ActivityResultRegistry, PhotoChooser>()
 
         val PICTURES = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
         val ONE = PickVisualMedia()

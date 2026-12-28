@@ -272,6 +272,58 @@ class PhotoChooserTest {
     }
 
     @Test
+    fun `a page that comes before the last one has closed gets its photos`() {
+        val before = follows()
+        before.close()
+        takes()
+        val one = asks(PhotosWanted.One)
+        screens.ends(with = Intent().setData(photo(1)))
+        assertEquals(listOf(photo(1)), one.got)
+        assertSaid(null)
+    }
+
+    @Test
+    fun `what was taken for a page outlives the one before it`() {
+        val before = follows()
+        val address = takes()
+        before.pageGoes()
+        before.close()
+        val read = screen.contentResolver.openInputStream(address)?.use { it.readBytes() }
+        assertArrayEquals(PICTURE, read)
+        chooser.close()
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `the page before is answered once, and gets nothing any more`() {
+        val waits = asks(PhotosWanted.Taken)
+        val before = follows()
+        assertNull(waits.got)
+        for (wanted in PhotosWanted.entries) {
+            val late = Waits().also { before.asks(wanted, it) }
+            assertNull("$wanted", late.got)
+        }
+        before.pageGoes()
+        before.close()
+        assertNull("still the one answer", waits.got)
+        assertEquals("nothing more has opened", 1, screens.opened.size)
+        assertSaid(null)
+    }
+
+    @Test
+    fun `what the camera took for the page before never reaches the next one`() {
+        asks(PhotosWanted.Taken)
+        val address = screens.opened.single().output()
+        val before = follows()
+        writes(address)
+        screens.ends()
+        assertSaid(LOST)
+        assertNothingLeft()
+        before.close()
+        assertNotEquals(address, takes())
+    }
+
+    @Test
     fun `after Android has ended the app the result is dropped, whenever it comes`() {
         for (isLate in listOf(true, false)) {
             asks(PhotosWanted.Taken)
@@ -325,6 +377,13 @@ class PhotoChooserTest {
     }
 
     private fun asks(wanted: PhotosWanted?) = Waits().also { chooser.asks(wanted, it) }
+
+    /** Has the next page come, and gives the chooser of the one before, which nobody closed yet. */
+    private fun follows(): PhotoChooser {
+        val before = chooser
+        chooser = PhotoChooser(screen, screens)
+        return before
+    }
 
     /** Has the camera take a picture, which the page gets, and gives its address. */
     private fun takes(): Uri {
