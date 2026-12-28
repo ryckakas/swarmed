@@ -123,8 +123,16 @@ impl Kept {
     /// What only reads waits up to half a minute for a link. A call is [`AskError::NotSent`] at once
     /// without one, so that nothing is done late. If a call that names a press gets no answer, this
     /// asks after it for up to a minute.
-    pub async fn ask(&self, request: Request, press: Option<Press>) -> Result<Answer, AskError> {
-        let request = request.with(press);
+    ///
+    /// An answer of more than `at_most` bytes, unpacked, is [`AskError::TooLarge`]. Without a number
+    /// it may have as many as a phone has room for, and never more.
+    pub async fn ask(
+        &self,
+        request: Request,
+        press: Option<Press>,
+        at_most: Option<u64>,
+    ) -> Result<Answer, AskError> {
+        let request = request.with(press, at_most);
         let answer = self.link.call(async move |kept| kept.ask(&request).await);
         Ok(answer.await??.into())
     }
@@ -150,11 +158,17 @@ impl Kept {
 
     /// Has the phone look at its link now. The app calls it when the network changed and when it
     /// comes back to the front: a link that is down is tried at once, and one that is up has to
-    /// answer.
+    /// answer. It ends a [`Kept::rest`] too, and nothing else does.
     ///
     /// That it broke is for the app's log.
     pub fn try_now(&self) -> Result<(), Broken> {
         self.link.tells(swarmed_phone::Kept::try_now)
+    }
+
+    /// Ends the link and tries nothing, until [`Kept::try_now`]. The app calls it when it has left
+    /// the front. That it broke is for the app's log.
+    pub fn rest(&self) -> Result<(), Broken> {
+        self.link.tells(swarmed_phone::Kept::rest)
     }
 
     /// Ends the link and keeps none up any more. That it broke is for the app's log.

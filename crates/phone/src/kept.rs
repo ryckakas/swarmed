@@ -107,6 +107,8 @@ struct Keeping {
     state: watch::Sender<State>,
     /// That a try is wanted now: the app says so, or the last link gave a reason to.
     wanted: Notify,
+    /// Whether the app has it rest.
+    rests: watch::Sender<bool>,
 }
 
 /// What the task that keeps the link holds.
@@ -141,6 +143,7 @@ impl Phone {
             turn: self.caller.next_turn(),
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
+            rests: watch::Sender::new(false),
         });
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(async move { keeps.0.keep().await });
@@ -193,9 +196,18 @@ impl Kept {
     }
 
     /// Has the phone look at its link now, for when the app comes back to the front or the network
-    /// changed: one that is down is tried at once, and one that is up has to answer.
+    /// changed: one that is down is tried at once, and one that is up has to answer. It ends a
+    /// [`Kept::rest`] too, and nothing else does.
     pub fn try_now(&self) {
+        self.keeping.rests.send_replace(false);
         self.keeping.wanted.notify_one();
+    }
+
+    /// Ends the link and tries nothing, until [`Kept::try_now`]: for when the app leaves the front.
+    ///
+    /// It stands as [`Standing::Reaching`] without a reason then.
+    pub fn rest(&self) {
+        self.keeping.rests.send_replace(true);
     }
 
     /// Asks the host for something, as [`Link::ask`] does.
@@ -393,8 +405,29 @@ impl Keeping {
         }
     }
 
-    /// Reaches the host again and again, until it is over.
+    /// Reaches the host again and again, until it is over, and rests in between.
     async fn keep(&self) {
+        loop {
+            tokio::select! {
+                () = self.tries_on() => return,
+                () = self.comes_to_rest(true) => {}
+            }
+            // What went on is dropped by now, and the link with how it stood.
+            self.tell(State::Reaching(None));
+            self.caller.close().await;
+            self.comes_to_rest(false).await;
+        }
+    }
+
+    /// Waits until the app has this rest, or no longer.
+    async fn comes_to_rest(&self, rests: bool) {
+        let mut told = self.rests.subscribe();
+        // It fails only with what sends it gone, which this holds.
+        let _told = told.wait_for(|now| *now == rests).await;
+    }
+
+    /// Reaches the host again and again, until it is over.
+    async fn tries_on(&self) {
         let mut pause = self.caller.limits.pause;
         while self.tries(&mut pause).await {}
     }
@@ -596,6 +629,7 @@ mod tests {
             turn: 0,
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Notify::new(),
+            rests: watch::Sender::new(false),
         }
     }
 

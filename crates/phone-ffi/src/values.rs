@@ -265,7 +265,12 @@ pub enum Side {
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay led to the host, or nothing answered there.
+    /// No relay was reached, so nothing is known of the host.
+    NoRelay,
+    /// A relay does not take this app's version of iroh. That says nothing of the host.
+    RelayRefuses,
+    /// Nothing answered where the host should be. As long as it is not known whether a relay was
+    /// reached, it is this too.
     NoAnswer,
     /// The host is there and does not take this phone now. That is not "not paired", since a relay
     /// could say it too.
@@ -275,17 +280,23 @@ pub enum Unreached {
 }
 
 impl Request {
-    /// The same for `crates/phone`, under the name of `press` if there is one.
-    pub(crate) fn with(self, press: Option<Press>) -> swarmed_phone::Request {
+    /// The same for `crates/phone`, under the name of `press` if there is one, and with an answer of
+    /// `at_most` that many bytes if somebody says how many.
+    pub(crate) fn with(self, press: Option<Press>, at_most: Option<u64>) -> swarmed_phone::Request {
         let request = match self {
             Self::File { path } => swarmed_phone::Request::file(path),
             Self::View { path } => swarmed_phone::Request::view(path),
             Self::Listing => swarmed_phone::Request::listing(),
             Self::Call { command, arguments } => swarmed_phone::Request::call(&command, arguments),
         };
-        match press {
+        let request = match press {
             None => request,
             Some(press) => request.with_press(press.into()),
+        };
+        match at_most {
+            None => request,
+            // More than there can be is no limit.
+            Some(bytes) => request.at_most(usize::try_from(bytes).unwrap_or(usize::MAX)),
         }
     }
 }
@@ -456,6 +467,8 @@ impl From<swarmed_phone::Unreached> for Unreached {
     fn from(how: swarmed_phone::Unreached) -> Self {
         match how {
             swarmed_phone::Unreached::Phone => Self::Phone,
+            swarmed_phone::Unreached::NoRelay => Self::NoRelay,
+            swarmed_phone::Unreached::RelayRefuses => Self::RelayRefuses,
             swarmed_phone::Unreached::NoAnswer => Self::NoAnswer,
             swarmed_phone::Unreached::Refused => Self::Refused,
             swarmed_phone::Unreached::Silent => Self::Silent,

@@ -99,7 +99,8 @@ impl Link {
         let mut sent = false;
         let answer = async {
             let (mut exchange, head) = self.begun(request, &mut sent).await?;
-            let body = exchange.body(&head, self.limits.body).await?;
+            let most = request.most(self.limits.body);
+            let body = exchange.body(&head, most).await?;
             Ok(Answer {
                 status: head.status,
                 headers: head.headers,

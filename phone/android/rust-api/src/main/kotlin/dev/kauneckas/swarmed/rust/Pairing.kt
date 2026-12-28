@@ -58,6 +58,12 @@ interface Pairing {
     /** Waits for the yes. It may be cancelled and asked again: the answer stays. */
     suspend fun answered(): Paired
 
+    /**
+     * Has the phone call the host again now, over the network there is. The app calls it when it
+     * comes back to the front and when the network changed. The pairing's time stays as it is.
+     */
+    fun tryNow()
+
     /** Ends the wait. From then on [answered] gives [PairFailed.Stopped], if it had no answer. */
     fun end()
 }

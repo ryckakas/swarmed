@@ -4,9 +4,20 @@ package dev.kauneckas.swarmed.rust
 class Request private constructor(
     val what: What,
     val press: Press?,
+    /** How many bytes the answer may have, or null for as many as a phone has room for. */
+    val atMost: Long?,
 ) {
     /** The same request under the name of the press that made it, so that it is done only once. */
-    fun withPress(press: Press): Request = Request(what, press)
+    fun withPress(press: Press): Request = Request(what, press, atMost)
+
+    /**
+     * The same request, whose answer may have at most this many [bytes], unpacked. A longer one is
+     * [AskFailed.TooLarge]. What a phone has room for stays the limit all the same.
+     */
+    fun atMost(bytes: Long): Request {
+        require(bytes >= 0) { "No answer has fewer than no bytes" }
+        return Request(what, press, bytes)
+    }
 
     override fun toString(): String = "Request"
 
@@ -30,19 +41,19 @@ class Request private constructor(
 
     companion object {
         /** For one of the files of the host's UI. The path begins with a slash. */
-        fun file(path: String): Request = Request(What.File(path), null)
+        fun file(path: String): Request = Request(What.File(path), null, null)
 
         /** For a document of an agent's, by the path of its address. */
-        fun view(path: String): Request = Request(What.View(path), null)
+        fun view(path: String): Request = Request(What.View(path), null, null)
 
         /** For what the host serves: its commands, its run and where agents' documents are. */
-        fun listing(): Request = Request(What.Listing, null)
+        fun listing(): Request = Request(What.Listing, null, null)
 
         /** For [command] to be run, with its [arguments] in JSON. */
         fun call(
             command: String,
             arguments: ByteArray,
-        ): Request = Request(What.Call(command, arguments), null)
+        ): Request = Request(What.Call(command, arguments), null, null)
     }
 }
 
@@ -101,7 +112,7 @@ sealed interface AskFailed :
     /** The phone was revoked. **The app forgets what it holds of the host.** */
     data object NotPaired : AskFailed
 
-    /** **Done:** the answer is larger than a phone has room for. */
+    /** **Done:** the answer is larger than a phone has room for, or than [Request.atMost]. */
     data object TooLarge : AskFailed
 
     /** **Done or not:** this version cannot read the answer. */

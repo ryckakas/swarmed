@@ -79,9 +79,19 @@ interface Kept {
 
     /**
      * Has the phone look at its link now. The app calls it when it comes back to the front and when
-     * the network changed: a link that is down is tried at once, and one that is up has to answer.
+     * the network changed: a link that is down is tried at once, and one that is up has to answer. It
+     * is also what ends [rest].
      */
     fun tryNow()
+
+    /**
+     * Ends the link with a word to the host, and tries nothing until [tryNow]. The app calls it once
+     * it has left the front, where Android soon takes its network away.
+     *
+     * It stands as [Standing.Reaching] without a reason then. What is asked meanwhile, or was not
+     * answered yet, waits for the link after that, but for a call: that is [AskFailed.NotSent].
+     */
+    fun rest()
 
     /** Ends the link and keeps none up any more. */
     fun end()
@@ -176,7 +186,22 @@ enum class Unreached {
     /** The phone could not open a connection of any kind. */
     Phone,
 
-    /** No relay led to the host, or nothing answered there. */
+    /**
+     * No relay was reached, so nothing is known of the host. This network may not lead to the
+     * internet, or keep relays out, or the relays are down.
+     */
+    NoRelay,
+
+    /**
+     * A relay does not take this app's version of iroh. The app is too old for it, or with a relay of
+     * one's own that one may be the older. It says nothing of the host.
+     */
+    RelayRefuses,
+
+    /**
+     * Nothing answered where the host should be. As long as it is not known whether a relay was
+     * reached, it is this too.
+     */
     NoAnswer,
 
     /**

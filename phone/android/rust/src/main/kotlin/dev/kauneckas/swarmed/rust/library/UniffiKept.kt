@@ -49,7 +49,8 @@ internal class UniffiKept(
         withContext(copies) {
             orBroke("Kept.ask", { it }) {
                 try {
-                    val answer = kept.ask(request.what.asked(), request.press?.asked())
+                    val most = request.atMost?.toULong()
+                    val answer = kept.ask(request.what.asked(), request.press?.asked(), most)
                     Asked.Answered(answer.told())
                 } catch (error: AskException) {
                     error.told()
@@ -77,6 +78,8 @@ internal class UniffiKept(
         }
 
     override fun tryNow() = orLog("Kept.tryNow") { kept.tryNow() }
+
+    override fun rest() = orLog("Kept.rest") { kept.rest() }
 
     override fun end() = orLog("Kept.end") { kept.end() }
 }

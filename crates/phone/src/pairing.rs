@@ -22,9 +22,9 @@ use std::sync::Arc;
 use std::thread;
 
 use swarmed_protocol::{BadCode, Claim, Hello, NAME_LENGTH, PairingCode, PairingWord, Welcome};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 use crate::call::{Call, Caller};
 use crate::earlier::Earlier;
@@ -71,6 +71,8 @@ pub struct Pairing {
     host_name: String,
     answer: watch::Receiver<Answered>,
     waiting: AbortHandle,
+    /// That the app wants a call now.
+    wanted: Arc<Notify>,
 }
 
 /// What came of the wait for the yes, or none while it goes on.
@@ -246,6 +248,7 @@ impl Phone {
                     host: host.clone(),
                     number,
                     turn,
+                    wanted: Arc::default(),
                 };
                 Ok(Pair::Asked(waiting.begin(call, host_name)))
             }
@@ -366,17 +369,21 @@ struct Waiting {
     number: String,
     /// What the app asked for as this began: once it asks for anything else, this ends.
     turn: u64,
+    /// That the app wants a call now.
+    wanted: Arc<Notify>,
 }
 
 impl Waiting {
     fn begin(self, call: Call, host_name: String) -> Pairing {
         let number = self.number.clone();
+        let wanted = Arc::clone(&self.wanted);
         let (answer, waiting) = beside(self.answer(call));
         Pairing {
             number,
             host_name,
             answer,
             waiting,
+            wanted,
         }
     }
 
@@ -411,7 +418,7 @@ impl Waiting {
         let mut refusals = 0;
         loop {
             self.still_wanted()?;
-            sleep(self.caller.limits.pause).await;
+            let _wanted = timeout(self.caller.limits.pause, self.wanted.notified()).await;
             let error = match self.called().await {
                 Err(error) => error,
                 called => return called,
@@ -470,6 +477,12 @@ impl Pairing {
         answer.unwrap_or(Err(PairError::Stopped))
     }
 
+    /// Has the phone call the host again now, for when the app comes back to the front or the network
+    /// changed. The pairing's time stays as it is.
+    pub fn try_now(&self) {
+        self.wanted.notify_one();
+    }
+
     /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
     ///
     /// The host's user may still say yes, and the phone is then paired all the same:
@@ -520,6 +533,7 @@ impl fmt::Debug for Pairing {
 #[cfg(test)]
 mod tests {
     use std::future::{pending, ready};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use tokio::task::yield_now;
@@ -534,6 +548,7 @@ mod tests {
             host_name: "Studio".into(),
             answer,
             waiting,
+            wanted: Arc::default(),
         }
     }
 
