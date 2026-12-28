@@ -38,7 +38,7 @@ In the data directory:
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes, whether it was last started in the [Device pane](#the-device-pane) or a window, and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
-| `run/` | stacks' logs and what Swarmed is running |
+| `run/` | stacks' logs and what Swarmed is running; `run/shell-path.log` says when your shell was slow to say its `PATH`, or did not: see [Your shell's `PATH`](#your-shells-path) |
 
 The app and the `swarmed` command write these. The TOML and JSON files may be edited by hand
 as well, and so may `style.css`, whose change the window asks about before applying it.
@@ -74,6 +74,19 @@ file as it is.
 
 Whether the built-in repolore is turned on is kept in `swarmed.db`, not in `settings.toml`, so
 that a Swarmed older than the built-in has no key it does not know to name.
+
+### Your shell's `PATH`
+
+An app opened from the Finder, the Dock or at login gets the system's short `PATH`, without what
+your shell adds to it. So Swarmed asks your shell for its `PATH` as it starts, and gives that to
+agents, hooks and stacks.
+
+If the shell takes longer than 8 seconds, as it can right after the Mac started, Swarmed opens
+without waiting any longer and goes on asking. What it starts before the answer comes gets the
+system's `PATH` and the folders `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
+`~/.opencode/bin` and `~/.grok/bin`; what it starts afterwards gets your shell's. An agent that
+runs already keeps the `PATH` it was started with. If no answer comes at all, that stays so until
+you start Swarmed again. `run/shell-path.log` in the data directory says when either happened.
 
 ### What Swarmed cannot understand
 

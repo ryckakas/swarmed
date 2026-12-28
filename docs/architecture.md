@@ -67,7 +67,8 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
   a phone is paired or being paired: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
-  system's and miss Homebrew, Nix and version managers.
+  system's and miss Homebrew, Nix and version managers. A shell that is slow to answer holds
+  Swarmed's start up for 8 seconds at most: until it answers, the folders installers use stand in.
 - **Swarmed's own tools for agents** are an MCP server named `swarmed`, served by the same
   program started with a hidden `tool-server` argument (`toolserver.rs`). The agent starts it;
   it reaches the running Swarmed over a socket in that instance's private temporary directory.
