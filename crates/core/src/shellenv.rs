@@ -15,7 +15,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -122,21 +122,26 @@ fn outcome(answered: bool, took: Duration, patience: Duration) -> Option<String>
     })
 }
 
-/// Adds `line` with the time to the log in the data directory. Not being able to is no reason
-/// not to start.
+/// Adds `line` to the log in the data directory. Not being able to is no reason not to start.
 fn write_down(line: &str) {
-    let Ok(paths) = Paths::from_env() else {
-        return;
-    };
-    let file = std::fs::OpenOptions::new()
+    if let Ok(paths) = Paths::from_env() {
+        add_line(&paths.data_dir.join(LOG), line).ok();
+    }
+}
+
+/// Adds `line` with the time to `file`. Makes its folder too: the shell is asked before anything
+/// else of a first start has made one.
+fn add_line(file: &Path, line: &str) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(paths.data_dir.join(LOG));
-    if let Ok(mut file) = file {
-        let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
-        let now = now.strftime("%Y-%m-%d %H:%M:%S %z");
-        file.write_all(format!("{now} {line}\n").as_bytes()).ok();
-    }
+        .open(file)?;
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let now = now.strftime("%Y-%m-%d %H:%M:%S %z");
+    file.write_all(format!("{now} {line}\n").as_bytes())
 }
 
 /// The `PATH` for whatever Swarmed starts: this process's own if the shell was never asked, else
@@ -322,6 +327,21 @@ mod tests {
         assert!(said.contains("after 14 s"), "{said}");
         let said = outcome(false, soon, START_WAITS).expect("missing");
         assert!(said.contains("given up after 2 s"), "{said}");
+    }
+
+    #[test]
+    fn the_log_is_written_on_a_first_start_too_and_added_to() {
+        let data_dir = tempfile::tempdir().expect("temp dir");
+        let file = data_dir.path().join("new").join(LOG);
+        add_line(&file, "one").expect("written");
+        add_line(&file, "two").expect("written");
+        let written = std::fs::read_to_string(&file).expect("reads");
+        let lines: Vec<&str> = written.lines().collect();
+        assert_eq!(lines.len(), 2, "{written}");
+        assert!(
+            lines[0].ends_with(" one") && lines[1].ends_with(" two"),
+            "{written}"
+        );
     }
 
     /// A shell whose start-up files take longer than Swarmed's start waits, for real.
