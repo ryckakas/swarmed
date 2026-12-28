@@ -49,7 +49,7 @@ events.
 `page-look.json` has the user's look for the app to keep, and `app-hello-with-a-look.json` is the
 first word of an app that kept it, to a later page of the same host.
 `app-hello-with-own-screen.json` is the first word of an app that takes `page-own-screen.json`, and
-`app-hello-with-all-offers.json` that of one that does both.
+`app-hello-with-all-offers.json` that of one that does both and has the user choose photos.
 
 Both sides keep to these rules:
 
@@ -74,6 +74,10 @@ Both sides keep to these rules:
   never cut.
 - **The `background` of a look is the colour behind the page,** for the app to have around it. It is
   `#rrggbb`. Anything else counts as none, and the look is kept all the same.
+- **An app that offers `photos` has the user choose them for a field for files,** which no message is
+  about. It does so only where the field's `accept` is `image/*`, word for word: for one, for several
+  with `multiple`, or for one from the camera with `capture`, and never for the last two together.
+  Any other field hears that nothing was chosen.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be

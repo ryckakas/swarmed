@@ -16,7 +16,7 @@ How to build, check and install it is in
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
     to the host's name, and `page` is all that is around a host's page: its files on the phone, the
-    bridge to the host, and where its addresses and links lead.
+    bridge to the host, where its addresses and links lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -93,7 +93,9 @@ How the crates fit together with the core and the server is in
   what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
   `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
-  anywhere else has to be deleted by one of these two.
+  anywhere else has to be deleted by one of these two. The pictures that the camera took are no
+  host's: they go with the page that asked for them (`TakenPhotos.kt`), and a forgotten host's page
+  is closed.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
@@ -151,10 +153,28 @@ rules:
   from the app: each has to get on with an older one of the other.
 - **What needs a newer app goes by a name,** in the `offers` of the app's `hello`. The page leaves
   out what is not named there.
-- **What a page may have is decided in three places,** each a pure function with tests of its own:
-  what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, and where a
-  link leads in `Links.kt`. Each lists what goes, and all else does not. An address written in an
-  unusual way is another address, and is never put right first.
+- **What a page may have is decided in four places,** each a pure function with tests of its own:
+  what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, where a link
+  leads in `Links.kt`, and what it may have the user choose in `PhotosWanted.kt`. Each lists what
+  goes, and all else does not. An address written in an unusual way is another address, and is never
+  put right first.
+- **Photos come from Android's own picker and the phone's camera app,** so the app needs no
+  permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
+  place for a check of who asks: WebView does not say which frame in the page it was. WebView is
+  answered exactly once, whatever happens, and as soon as the page that asked goes. Where that page
+  loads itself anew the answer comes too late for WebView, which would then open nothing any more: so
+  the page gets another WebView. It is given no address of the app's own but that of the picture that
+  the camera just took: WebView reads whatever the app can.
+- **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
+  write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
+- **What the app's script takes from a page is still there in a frame that has nothing loaded**
+  (`LeftOut.kt`), such as one that the page has just made: no script of the app's runs in it. So
+  nothing rests on that script alone, and what it takes away is refused in another place as well.
+- **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
+  while the phone sleeps, and is looked at again as the app comes back to the front. A picture that
+  the running app knows nothing of goes then too: a camera can write long after it was asked.
+- **The app writes nothing of a picture into the log:** no name, no address, and no text of an
+  exception, which can have one in it. What WebView writes there by itself is told in `SECURITY.md`.
 - **Nothing is loaded before the proxy is set** (`shutOff` in `Web.kt`, which says what that holds).
   Only `Web.open` makes a WebView for a page, and it refuses to before that.
 - **The app answers every request of WebView's itself** (`PageClient.kt`): never with null, on which
@@ -193,8 +213,8 @@ rules:
   page's own only while the page is seen, and the app's own behind each screen of the app's.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
-- **What was typed is lost with its WebView.** So there is a new one only when the last can show
-  nothing more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
+- **What was typed is lost with its WebView.** So there is a new one only when the last is of no use
+  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
   settings that the manifest names for it (`MainActivity.kt`), and through Back on an Android that
   would end it there (`Back.kt`).
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half

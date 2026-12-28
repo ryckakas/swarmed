@@ -4,9 +4,9 @@
 
 This will be Swarmed's own app for a phone, Android first. It is at its beginning. It pairs with a
 host, a computer that runs Swarmed, by a code that you scan or paste, connects to it and shows the
-phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages and
-start work. It cannot add photos yet, nor show agents' views and MCP servers' apps. How to pair and
-what else is different from a browser is in
+phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages with
+photos and start work. It cannot show agents' views and MCP servers' apps yet. How to pair and what
+else is different from a browser is in
 [Projects and configuration](../docs/configuration.md#the-phone-app-not-released), and what the app
 runs, keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 

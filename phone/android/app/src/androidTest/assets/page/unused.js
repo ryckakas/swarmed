@@ -2,9 +2,17 @@
 // file as a text.
 "use strict";
 
+/** All of it, though an older WebView has not each of these anyway. */
+const unused = [
+    "RTCPeerConnection",
+    "webkitRTCPeerConnection",
+    "showOpenFilePicker",
+    "showSaveFilePicker",
+    "showDirectoryPicker",
+];
+
 /** The names of all of it that a window has: this one, or that of a frame. */
-const unusedOf = (window) =>
-    ["RTCPeerConnection", "webkitRTCPeerConnection"].filter((name) => window[name] !== undefined);
+const unusedOf = (window) => unused.filter((name) => window[name] !== undefined);
 
 /** Kept, since one that nobody holds any more ends. */
 const tried = [];

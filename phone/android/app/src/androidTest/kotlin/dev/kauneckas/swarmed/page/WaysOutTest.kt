@@ -173,14 +173,14 @@ class WaysOutTest : ShowsThePage() {
         fun loadWithFrame() {
             load()
             web.says("addFrameOfWays()")
-            web.until("typeof ways.contentWindow.tryWays === 'function'")
+            web.until(isWhole("tryWays", "ways.contentWindow"))
         }
 
         /** Another page each time, since the last one may be gone. */
         fun load() {
             web.until("globalThis.isOld = true")
             onMain { web.loadUrl("$PAGE_ADDRESS/") }
-            web.until("!globalThis.isOld && typeof tryWays === 'function'")
+            web.until("!globalThis.isOld && ${isWhole("tryWays")}")
         }
 
         private fun names(of: String): List<String> {

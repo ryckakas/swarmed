@@ -102,7 +102,7 @@ function goBlank() {
     top.location.assign("about:blank");
 }
 
-/** Puts the frame here that the ways are tried in. It is there once it has `tryWays`. */
+/** Puts the frame here that the ways are tried in. `isWhole` in Driven.kt says when it is there. */
 function addFrameOfWays() {
     add("iframe", { src: "/ways.html", id: "ways" });
 }

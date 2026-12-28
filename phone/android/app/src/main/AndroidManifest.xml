@@ -42,6 +42,17 @@
             </intent-filter>
         </activity>
 
+        <!-- By this a camera app writes the one picture that the app asked it for: TakenPhotos.kt. -->
+        <provider
+            android:name=".page.TakenPhotosProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/taken_photos" />
+        </provider>
+
         <!-- It would start Google's library at every start of the app. GoogleScanner does that
              instead, once somebody scans. -->
         <provider

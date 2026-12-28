@@ -36,7 +36,7 @@ internal sealed interface PageStands {
         /** All of it is on the phone, and still it draws nothing. It may yet. */
         DrawsNothing,
 
-        /** Its renderer went again and again. */
+        /** Its WebView was of no use any more again and again: see [HostView.gone]. */
         KeepsEnding,
     }
 }

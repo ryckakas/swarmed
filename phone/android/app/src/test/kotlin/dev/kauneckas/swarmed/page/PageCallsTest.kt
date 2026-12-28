@@ -45,7 +45,7 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["look","own-screen"],""" +
+                    """"offers":["look","own-screen","photos"],""" +
                     """"host":{"name":"Studio","colour":"blue"}}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))

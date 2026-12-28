@@ -13,6 +13,7 @@ import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -53,6 +54,8 @@ internal class PageView(
     private val over = MutableStateFlow(false)
     private var closed = false
     private val web = WebView(screen)
+    private val photos =
+        PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry)
 
     override val view: View get() = web
     override val drew: StateFlow<Int> = drawn.asStateFlow()
@@ -68,8 +71,8 @@ internal class PageView(
         web.hearsNoInsets()
         web.leavesOut()
         listens()
-        web.webViewClient = PageClient(loads, LinksOut(screen)) { over.value = true }
-        web.webChromeClient = RefusesAll()
+        web.webViewClient = PageClient(loads, LinksOut(screen), photos) { over.value = true }
+        web.webChromeClient = RefusesAll(photos)
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
         web.loadUrl("$PAGE_ADDRESS/")
@@ -86,6 +89,7 @@ internal class PageView(
     override fun close() {
         if (closed) return
         closed = true
+        photos.close()
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()

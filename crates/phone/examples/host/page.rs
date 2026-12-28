@@ -3,8 +3,8 @@
 //!
 //! **What a phone sends is only ever looked up,** in what was read as this started. A path at the
 //! door for files is a name among the UI's files. A command is a name among the made-up answers, or
-//! one of the few that [`Page::does`] itself, all of which change something in memory and nothing
-//! else. So nothing that a phone can ask for leads to the disk, or to a program.
+//! one of the few that [`Page::does`] itself, all of which change something in memory at most. So
+//! nothing that a phone can ask for leads to the disk, or to a program.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -27,6 +27,7 @@ use tokio::time::interval;
 use crate::life::{Life, seconds};
 use crate::made_up::MadeUp;
 use crate::moods::Mood;
+use crate::pictures;
 use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
@@ -44,14 +45,15 @@ const MOST_BODY: usize = 8 * 1024 * 1024;
 
 const PING_EVERY: Duration = Duration::from_secs(15);
 
-/// The commands that are answered from what goes on, and not from a file.
-const LIVE: [&str; 6] = [
+/// The commands that are answered from what goes on or is sent, and not from a file.
+const LIVE: [&str; 7] = [
     "overview",
     "session_events",
     "session_allow",
     "session_deny",
     "session_send",
     "session_enqueue",
+    "session_images_keep",
 ];
 
 /// The commands that a real host runs one after another (`crates/serve/src/table.rs`), so that the
@@ -268,6 +270,7 @@ impl Page {
             "session_send" => self.life.hears(id, text("text")).map(|()| Value::Null),
             // With what waits after it: nothing, since the message is in the conversation at once.
             "session_enqueue" => self.life.hears(id, text("text")).map(|()| json!([])),
+            "session_images_keep" => self.measures(id, asked),
             _ => {
                 let made_up = self.made_up.answer(command, asked);
                 made_up.unwrap_or_else(|| Err("Nothing is made up for this.".to_owned()))
@@ -277,6 +280,17 @@ impl Page {
             |refused| Reply::refused(422, &refused, None),
             |answer| Reply::json(200, &answer),
         )
+    }
+
+    /// Says how large the pictures are for a message to the session `id`, and gives where they would
+    /// be if they were kept.
+    fn measures(&self, id: i64, asked: &Value) -> Result<Value, String> {
+        let sizes = pictures::sizes(asked)?;
+        self.life.history(id, true)?;
+        if !sizes.is_empty() {
+            say(&pictures::said(&sizes));
+        }
+        Ok(json!(pictures::paths(id, sizes.len())))
     }
 }
 

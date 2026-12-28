@@ -2,7 +2,9 @@ package dev.kauneckas.swarmed.page
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
@@ -22,6 +24,8 @@ import dev.kauneckas.swarmed.R
 internal class PageClient(
     private val loads: PageLoads,
     private val links: LinksOut,
+    private val photos: PhotoChooser,
+    /** This WebView is of no use any more: see [HostView.gone]. */
     private val gone: () -> Unit,
 ) : WebViewClient() {
     /**
@@ -61,6 +65,18 @@ internal class PageClient(
     ): Boolean =
         !request.isForMainFrame ||
             !links.follow(request.url.toString(), touched = request.hasGesture())
+
+    /**
+     * Of a new load alone, never of a frame. The page before it waits for nothing any more. If it still
+     * waited for photos, this WebView would never have any chosen again: see [PhotoChooser].
+     */
+    override fun onPageStarted(
+        view: WebView,
+        address: String?,
+        icon: Bitmap?,
+    ) {
+        if (photos.pageGoes()) gone()
+    }
 
     /** Without true the app would end with it. */
     override fun onRenderProcessGone(
@@ -108,12 +124,15 @@ internal class LinksOut(
 }
 
 /**
- * Refuses all that a page could ask of the phone, and keeps what it prints out of Android's log.
+ * Refuses all that a page could ask of the phone but [photos], and keeps what it prints out of
+ * Android's log.
  *
  * **A page has no dialog of the system's.** It would have the page's words in it, and one that comes
  * again and again would hold the user in the app.
  */
-internal class RefusesAll : WebChromeClient() {
+internal class RefusesAll(
+    private val photos: PhotoChooser,
+) : WebChromeClient() {
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
     override fun onGeolocationPermissionsShowPrompt(
@@ -126,9 +145,16 @@ internal class RefusesAll : WebChromeClient() {
         chosen: ValueCallback<Array<Uri>>,
         params: FileChooserParams,
     ): Boolean {
-        chosen.onReceiveValue(null)
+        val accepts = params.acceptTypes.orEmpty().toList()
+        val wanted = photosWanted(params.mode, accepts, params.isCaptureEnabled, params.writes())
+        photos.asks(wanted, chosen)
         return true
     }
+
+    /** No older Android tells it. */
+    private fun FileChooserParams.writes(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+            permissionMode == FileChooserParams.PERMISSION_MODE_READ_WRITE
 
     override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
 

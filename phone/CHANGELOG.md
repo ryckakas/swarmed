@@ -13,6 +13,13 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-28
 
+**New APK worth installing**: photos in a message.
+
+- **Add photos to a message,** by the plus beside the message box: from the gallery, in Android's own
+  picker, or a new one from the phone's camera app. The app asks for no permission for either. A
+  picture that you take is deleted from the app's folder within ten minutes, or as you come back to
+  the app: [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
+
 **New APK worth installing**: the app is connected again at once, and says what is wrong when it is
 not.
 

@@ -142,7 +142,11 @@ const BY_APP: Record<string, AppSays> = {
     "app-hello-without-a-number": { ...HELLO, picked: null },
     "app-hello-with-a-look": { ...HELLO, offers: ["look"], look: KEPT },
     "app-hello-with-own-screen": { ...HELLO, offers: ["own-screen"] },
-    "app-hello-with-all-offers": { ...HELLO, offers: ["look", "own-screen"], look: KEPT },
+    "app-hello-with-all-offers": {
+        ...HELLO,
+        offers: ["look", "own-screen", "photos"],
+        look: KEPT,
+    },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),

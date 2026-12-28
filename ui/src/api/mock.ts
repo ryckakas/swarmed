@@ -681,7 +681,7 @@ import type {
 //   that was put away. The three dots lead to the full window, whose sidebar's foot leads back; the
 //   browser keeps the choice (`swarmed.full-window` in its storage).
 // - The phone screens inside the phone app (`mockApp.ts`): `?remote&app`, at any width, in an app that
-//   brings no photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
+//   brings photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
 //   at the screens without it, after one with nothing drawn, until the app has said its first word.
 //   `?remote&app&look` has the app give the screens a look it kept, until the host says the sample's.
 //   `pressBack()` in the console is the phone's Back, and says so where Phone app was pressed.

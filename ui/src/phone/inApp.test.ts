@@ -19,7 +19,7 @@ import { MessageBox } from "./MessageBox";
 import { PhoneScreens } from "./PhoneScreens";
 import { TABS } from "./tabs";
 
-// The phone screens inside a phone app that brings nothing beyond the link to its host.
+// The phone screens inside the sample's phone app, which brings photos and no views.
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     return { api: createMockApi("?remote&app") };
@@ -241,7 +241,7 @@ describe("the line about the link", () => {
     });
 });
 
-describe("what this app does not bring", () => {
+describe("what the app does not bring", () => {
     const VIEW: AgentEvent = { type: "view", id: "v", title: "Chart", html: "<p>Hi</p>", data: 1 };
     const VIEW_SAID =
         "This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
@@ -256,13 +256,13 @@ describe("what this app does not bring", () => {
     const box = () =>
         touched(createElement(MessageBox, { session: sampleSession(), asked: false }));
 
-    it("is no way to add photos, and no other part of the box is gone", () => {
+    it("is no way to add photos in an older one, and no other part of the box is gone", () => {
+        expect(box()).toContain('aria-label="Add photos"');
+        inAppWith({ offers: () => false });
         const without = box();
         expect(without).not.toContain("Add photos");
         expect(without).toContain('aria-label="Message"');
         expect(without).toContain("round-button-send");
-        withAll();
-        expect(box()).toContain('aria-label="Add photos"');
     });
 
     it("is a view, which says so in its place", () => {

@@ -375,6 +375,35 @@ async fn a_message_is_sent_once_for_one_press() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_pictures_of_a_message_are_taken() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    // As large as a page makes a call at most.
+    let large = "A".repeat(8 * 1024 * 1024 - 1024);
+    for pictures in [vec!["AAAA", "AAA="], vec![large.as_str()]] {
+        let paths: Vec<String> = (1..=pictures.len())
+            .map(|number| format!("/sample/attachments/{WAITS}/pasted-{number}.jpg"))
+            .collect();
+        let asked = json!({ "id": WAITS, "images": pictures });
+        let kept = calls(&link, "session_images_keep", asked).await;
+        assert_eq!(kept, (200, json!(paths)));
+    }
+    for (asked, error) in [
+        (
+            json!({ "id": WAITS, "images": ["no base64"] }),
+            "A picture is not in base64.",
+        ),
+        (
+            json!({ "id": 999, "images": ["AAAA"] }),
+            "There is no such session.",
+        ),
+    ] {
+        let refused = calls(&link, "session_images_keep", asked).await;
+        assert_eq!(refused, (422, json!({ "error": error })));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_goes_on_in_small_pieces() {
     let paired = Paired::with(Some(page())).await;
     let link = paired.link().await;
