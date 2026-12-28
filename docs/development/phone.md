@@ -171,7 +171,8 @@ rules:
   (`LeftOut.kt`), such as one that the page has just made: no script of the app's runs in it. So
   nothing rests on that script alone, and what it takes away is refused in another place as well.
 - **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
-  while the phone sleeps, and is looked at again as the app comes back to the front.
+  while the phone sleeps, and is looked at again as the app comes back to the front. A picture that
+  the running app knows nothing of goes then too: a camera can write long after it was asked.
 - **The app writes nothing of a picture into the log:** no name, no address, and no text of an
   exception, which can have one in it. What WebView writes there by itself is told in `SECURITY.md`.
 - **Nothing is loaded before the proxy is set** (`shutOff` in `Web.kt`, which says what that holds).

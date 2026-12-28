@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import dev.kauneckas.swarmed.ScriptedApp
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -20,6 +21,13 @@ import java.util.concurrent.TimeUnit
 class TakenPhotosTest {
     private val app = ApplicationProvider.getApplicationContext<ScriptedApp>()
     private val folder = File(app.cacheDir, "camera").apply { mkdirs() }
+
+    @Before
+    fun opens() {
+        // As it is made it forgets the folder of the test before, which androidx keeps for a process.
+        val own = "${app.packageName}.photos"
+        checkNotNull(app.contentResolver.acquireContentProviderClient(own)).close()
+    }
 
     /** Android can end the app while the camera is open, which then writes for nobody. */
     @Test
@@ -57,6 +65,40 @@ class TakenPhotosTest {
         TakenPhotos(app).goesLater(photo)
         app.screensInFront(-1)
         ShadowLooper.idleMainLooper(TakenPhotos.LONGEST.inWholeMinutes + 1, TimeUnit.MINUTES)
+        photo.file.writeText("a picture")
+        app.screensInFront(1)
+        assertEquals(emptySet<String>(), left())
+    }
+
+    /** Android ended the app behind the camera, and the camera wrote after the app's next start. */
+    @Test
+    fun `one that this process knows nothing of goes as the app comes back`() {
+        app.onCreate()
+        taken("late.jpg")
+        app.screensInFront(1)
+        assertEquals(emptySet<String>(), left())
+    }
+
+    /** The app is in front once more before it hears of what the camera did. */
+    @Test
+    fun `one that an open camera is to write stays, however long that takes`() {
+        val photos = TakenPhotos(app)
+        val photo = photos.next()
+        photo.file.writeText("a picture")
+        sleeps(minutes = 11)
+        app.screensInFront(1)
+        assertEquals(setOf(photo.file.name), left())
+        photos.goesLater(photo)
+        sleeps(minutes = 11)
+        app.screensInFront(1)
+        assertEquals(emptySet<String>(), left())
+    }
+
+    @Test
+    fun `one that is written after nobody wanted it goes as the app comes back`() {
+        val photos = TakenPhotos(app)
+        val photo = photos.next()
+        photos.goes(photo)
         photo.file.writeText("a picture")
         app.screensInFront(1)
         assertEquals(emptySet<String>(), left())

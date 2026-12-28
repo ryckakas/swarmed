@@ -795,7 +795,7 @@ picture
 - as the app comes back to the front, where Android held the app still by then or the phone slept, or
   where the camera app wrote the picture only after that time;
 - where Android has ended the app by then: at its next start. What the camera app writes only after
-  that start goes once the page is open again.
+  that start goes as you come back to the app.
 
 Whether the camera app keeps the picture among your photos as well is up to that app. What you pick
 from your photos is not copied.

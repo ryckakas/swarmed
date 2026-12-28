@@ -59,7 +59,8 @@ internal class PhotoChooser(
         val page: ValueCallback<Array<Uri>>,
     )
 
-    private val taken = TakenPhotos(screen)
+    // Not the activity, which a picture would hold for as long as it has.
+    private val taken = TakenPhotos(screen.applicationContext)
     private var open: Choice? = null
     private val isClosed get() = last[registry] !== this
 
