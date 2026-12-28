@@ -384,7 +384,7 @@ describe("photos the browser cannot open", () => {
         await drawing.finish();
         expect(photos(ONE)).toEqual([1, 4]);
         expect(said).toHaveBeenCalledExactlyOnceWith(
-            "2 photos were not added: this browser cannot open HEIC photos.",
+            "2 photos were not added: HEIC photos cannot be opened here.",
         );
     });
 
@@ -407,7 +407,7 @@ describe("photos that are not read in time", () => {
         expect([photos(ONE), box(ONE).making]).toEqual([[2], undefined]);
         expect(said).toHaveBeenCalledExactlyOnceWith(
             [
-                "1 photo was not added: this browser cannot open HEIC photos.",
+                "1 photo was not added: HEIC photos cannot be opened here.",
                 "2 photos were not added: they could not be read in time. If they are kept online, download them to the phone first.",
             ].join("\n"),
         );
