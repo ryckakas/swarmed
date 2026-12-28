@@ -159,7 +159,7 @@
     <string name="link_app_too_old_do">Nothing was deleted. After the update the app connects by itself.</string>
     <string name="link_host_too_old_do">Nothing was deleted. After the update the app connects as soon as you come back to it, or when you press “Try again”.</string>
     <string name="link_not_paired">This phone is not paired any more</string>
-    <string name="link_not_paired_why">The host says so: somebody revoked this phone there. The app has deleted its key for the host and the host\'s screens. Only the name and the colour are still shown.</string>
+    <string name="link_not_paired_why">The host says so: somebody revoked this phone there. The app has deleted its key for the host and the host\'s screens. Only its name is still shown.</string>
     <string name="link_not_paired_do">If that was a mistake, pair again with a new code.</string>
     <!-- For a moment, or while the phone's disk is full. -->
     <string name="link_not_paired_yet_why">The host says so: somebody revoked this phone there. The app deletes its key for the host and the host\'s screens as soon as this phone lets it.</string>
