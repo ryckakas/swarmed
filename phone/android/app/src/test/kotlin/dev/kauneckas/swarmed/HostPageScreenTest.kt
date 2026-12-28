@@ -3,9 +3,14 @@ package dev.kauneckas.swarmed
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.core.view.WindowCompat
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
@@ -13,6 +18,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.Misfit
+import dev.kauneckas.swarmed.page.PageOnScreen
 import dev.kauneckas.swarmed.page.ScriptedLink
 import dev.kauneckas.swarmed.page.ScriptedView
 import dev.kauneckas.swarmed.page.ScriptedView.Companion.layers
@@ -143,6 +149,24 @@ class HostPageScreenTest {
     }
 
     @Test
+    fun `a page that never has its screens there is said to show nothing, and is made anew`() {
+        now(ui.up)
+        page.loads()
+        page.says(ScriptedView.HELLO)
+        page.says("""{"type":"newer","text":"Photos"}""")
+        compose.assertOn("Studio")
+        compose.mainClock.advanceTimeBy(PageOnScreen.LONGEST.inWholeMilliseconds + 1000)
+        compose.waitForIdle()
+        compose.onNodeWithText("The host's screens do not open").assertExists()
+        val before = page
+        compose.press("Try again")
+        assertTrue(before.isClosed)
+        assertEquals(2, web.opened.size)
+        draws()
+        assertOnPage()
+    }
+
+    @Test
     fun `while somebody pairs there is no page, and after that it comes back`() {
         web.shutsOff = false
         now(ui.up)
@@ -216,6 +240,74 @@ class HostPageScreenTest {
         assertEquals(1, web.opened.size)
     }
 
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `a dark page on a light phone has its colour around it, only while it is seen`() {
+        now(ui.up)
+        page.loads()
+        page.says(ScriptedView.HELLO)
+        looks("#201828")
+        assertAround(LIGHT, signsAreDark = true)
+        draws("another way")
+        assertAround(PLUM, signsAreDark = false)
+
+        // Which has the activity think again of the signs.
+        changes { RuntimeEnvironment.setFontScale(1.5f) }
+        assertAround(PLUM, signsAreDark = false)
+        page.gone.value = true
+        compose.waitForIdle()
+        assertAround(LIGHT, signsAreDark = true)
+        draws()
+        assertAround(PLUM, signsAreDark = false)
+        now(Standing.Over(ReachFailed.NotPaired))
+        compose.assertOn("Studio")
+        assertAround(LIGHT, signsAreDark = true, behindPage = null)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `a page that turns light has light around it, and one without a colour has the app's`() {
+        now(ui.up)
+        draws()
+        assertAround(DARK, signsAreDark = false)
+        looks("#ffffff")
+        assertAround(WHITE, signsAreDark = true)
+        changes { RuntimeEnvironment.setQualifiers("+land") }
+        assertAround(WHITE, signsAreDark = true)
+        looks("white")
+        assertAround(DARK, signsAreDark = false)
+    }
+
+    /** The page says that this is behind it, which the app reads on a thread of its own. */
+    private fun looks(background: String) {
+        page.says("""{"type":"look","text":"$background","background":"$background"}""")
+        val pages = checkNotNull(compose.app.running.value).pages
+        compose.waitUntil {
+            pages.shown.value
+                ?.ui
+                ?.look
+                ?.now
+                ?.value
+                ?.text == background
+        }
+        compose.waitForIdle()
+    }
+
+    /** What is at the window's corner, where the system's bars are, and what the page stands on. */
+    private fun assertAround(
+        colour: Int,
+        signsAreDark: Boolean,
+        behindPage: Int? = colour,
+    ) {
+        val drawn = compose.onRoot().captureToImage().toPixelMap()[0, 0]
+        assertEquals(Color(colour), drawn)
+        if (behindPage != null) assertEquals(behindPage, page.background)
+        val window = compose.activity.window
+        val signs = WindowCompat.getInsetsController(window, window.decorView)
+        assertEquals(signsAreDark, signs.isAppearanceLightStatusBars)
+        assertEquals(signsAreDark, signs.isAppearanceLightNavigationBars)
+    }
+
     /** As Android tells an activity that the manifest has stay through a change. */
     private fun changes(how: () -> Unit) {
         compose.runOnUiThread {
@@ -233,8 +325,8 @@ class HostPageScreenTest {
         compose.waitForIdle()
     }
 
-    private fun draws() {
-        compose.runOnUiThread { page.draws() }
+    private fun draws(way: Any = page) {
+        compose.runOnUiThread { page.draws(way) }
         compose.waitForIdle()
     }
 
@@ -259,5 +351,7 @@ class HostPageScreenTest {
     private companion object {
         const val LIGHT = 0xfff1e8ee.toInt()
         const val DARK = 0xff1a1420.toInt()
+        const val PLUM = 0xff201828.toInt()
+        const val WHITE = 0xffffffff.toInt()
     }
 }

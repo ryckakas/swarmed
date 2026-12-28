@@ -125,6 +125,27 @@ class PageOnScreenTest : StartsUi() {
             assertNotSame(before, it.view)
         }
 
+    /** Such as one whose screens fail as they are drawn, with all of it here and the link up. */
+    @Test
+    fun `a page that speaks and asks but never has its screens there is said to draw nothing`() =
+        showing {
+            speaks(it, "first")
+            passes(LONGEST - 1.seconds)
+            assertEquals(PageStands.Comes, it.stands)
+            passes(2.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+            val before = it.view
+            tries(it)
+            assertTrue(before.isClosed)
+            assertNotSame(before, it.view)
+
+            draws(it, "second")
+            assertEquals(PageStands.Seen, it.stands)
+            speaks(it, "third")
+            passes(LONGEST + 1.seconds)
+            assertEquals("also when it loads itself", PageStands.Not.DrawsNothing, it.stands)
+        }
+
     @Test
     fun `it has as long as its files take, and no time runs in the background`() =
         showing(comes = false) {
@@ -273,6 +294,19 @@ class PageOnScreenTest : StartsUi() {
         way: Any = it.view,
     ) {
         it.view.draws(way)
+        runCurrent()
+    }
+
+    /** The page is loaded and lives by the app's hello, and says nothing of its screens. */
+    private fun TestScope.speaks(
+        it: Showing,
+        way: Any,
+    ) {
+        it.view.loads()
+        val ask = """{"type":"ask","id":1,"method":"GET","path":"/api","headers":{},"pieces":0}"""
+        for (said in listOf(HELLO, """{"type":"newer","text":"Photos"}""", ask)) {
+            assertNull(it.view.says(said, way))
+        }
         runCurrent()
     }
 

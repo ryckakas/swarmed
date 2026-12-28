@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed
 
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -11,29 +12,74 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.toColorInt
+import androidx.core.view.WindowCompat
+import dev.kauneckas.swarmed.page.PageLook
 import dev.kauneckas.swarmed.page.PageOnScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** The host's page, which fills all there is. It is there before it [isSeen], so that it can draw. */
+/**
+ * The colour around [page], which is behind the system's bars, too: the page's own while it [isSeen],
+ * as it may be dark on a phone that is light. Else it is the app's own, also around a page that has
+ * not said which it has. The signs in the bars are dark or light to suit it.
+ */
+@Composable
+internal fun colourAround(
+    page: PageOnScreen?,
+    isSeen: Boolean,
+): Color {
+    // From before the page is seen, so that its first frame has the colour already.
+    val look by (page?.look ?: noLook).collectAsState()
+    val pages = look?.background?.takeIf { isSeen }?.let { Color(it.toColorInt()) }
+    return (pages ?: MaterialTheme.colorScheme.background).also { SignsOn(it) }
+}
+
+@Composable
+private fun SignsOn(colour: Color) {
+    val window = LocalActivity.current?.window ?: return
+    val areDark = standsOutMore(BLACK, than = WHITE, on = colour.toArgb())
+    // With each change of Android's settings the activity has them suit the system's own theme.
+    LaunchedEffect(window, areDark, LocalConfiguration.current) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = areDark
+            isAppearanceLightNavigationBars = areDark
+        }
+    }
+}
+
+private fun standsOutMore(
+    one: Int,
+    than: Int,
+    on: Int,
+): Boolean = ColorUtils.calculateContrast(one, on) > ColorUtils.calculateContrast(than, on)
+
+/**
+ * The host's page, which fills all there is. It is there before it [isSeen], so that it can draw. The
+ * colour [around] it is behind it as well, where it has drawn nothing.
+ */
 @Composable
 internal fun HostPageScreen(
     page: PageOnScreen,
     isSeen: Boolean,
+    around: Color,
 ) {
     val screen = LocalContext.current
     LaunchedEffect(page, screen) { page.run(screen) }
     val inView by page.inView.collectAsState()
-    inView?.let { key(it) { InView(it, isSeen) } }
+    inView?.let { key(it) { InView(it, isSeen, around.toArgb()) } }
 }
 
 @Composable
 private fun InView(
     now: PageOnScreen.InView,
     isSeen: Boolean,
+    background: Int,
 ) {
     val calls by now.loads.speaking.collectAsState()
     val takesBack by (calls?.takesBack ?: never).collectAsState()
@@ -41,7 +87,6 @@ private fun InView(
     BackHandler(enabled = isSeen && takesBack) { calls?.back() }
 
     val fontScale = LocalConfiguration.current.fontScale
-    val background = MaterialTheme.colorScheme.background.toArgb()
     AndroidView(
         factory = { now.view.view },
         // A WebView can paint its first frame over all of the window, the system's bars too.
@@ -54,5 +99,8 @@ private fun InView(
 }
 
 private val never = MutableStateFlow(false)
+private val noLook = MutableStateFlow<PageLook?>(null)
+private const val BLACK = android.graphics.Color.BLACK
+private const val WHITE = android.graphics.Color.WHITE
 private const val READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
 private const val NOT_READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

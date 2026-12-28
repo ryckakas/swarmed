@@ -28,8 +28,9 @@ internal fun Screens(app: SwarmedApp) {
     val page = ready?.let { rememberPageOnScreen(app, it) }
     val stands = page?.stands?.collectAsState()?.value
     val isSeen = stands == PageStands.Seen
+    val around = colourAround(page, isSeen)
     Box {
-        if (page != null) PageFrame { HostPageScreen(page, isSeen) }
+        if (page != null) PageFrame(around) { HostPageScreen(page, isSeen, around) }
         if (!isSeen) {
             Frame(app.version, rust) {
                 when {

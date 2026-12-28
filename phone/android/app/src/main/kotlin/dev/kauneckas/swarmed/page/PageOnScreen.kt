@@ -53,6 +53,9 @@ internal class PageOnScreen(
 
     val stands: StateFlow<PageStands> = how.asStateFlow()
 
+    /** The look that the page is drawn in, once it or one before it has said that. */
+    val look: StateFlow<PageLook?> get() = page.ui.look.now
+
     /** The WebView to be shown, or null while there is none. */
     val inView: StateFlow<InView?> = views.asStateFlow()
 
