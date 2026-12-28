@@ -30,7 +30,10 @@ import dev.kauneckas.swarmed.R
  *   the answer if a load anew has put another in its place. It then counts the choice as open for as
  *   long as it lives, and refuses each later one without a word to the app. The refusals were seen
  *   with WebView 149, and the reason was read in its source. So a page that loads anew while the user
- *   chooses gets another WebView ([PageClient.onPageStarted]).
+ *   chooses gets another WebView ([PageClient.onPageStarted]). **One gap is left:** what the user picks
+ *   just as a load puts the new frame there, and before WebView tells of the page, is answered into
+ *   nothing, and nobody is choosing any more by then. In this WebView the plus then does nothing
+ *   again. It takes a pick within a few passes of the main loop.
  * - **One choice is open at a time.** Whatever a page asks for meanwhile it does not get.
  * - **What comes may be for nobody.** Android can end the app while the user chooses, and the page can
  *   be loaded anew. Android keeps the result then, and hands it to whoever registers next by the same

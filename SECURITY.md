@@ -810,7 +810,7 @@ never has in it what the photo shows, but it tells something else of the photo:
 - of a picture that you just took, its random name.
 
 Android itself can write down a photo's folder and its file's name as the photo is read, also when
-nothing goes wrong.
+nothing goes wrong. And the camera app can write down the random name of the picture that it takes.
 
 Of the other apps only those that came with the phone can read that log, and one that somebody gave
 the permission to from a computer, over USB debugging. The computer itself can read it that way too,
