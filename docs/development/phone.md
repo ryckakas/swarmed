@@ -172,6 +172,21 @@ rules:
   most, and once a link was up only the host's "not paired", versions that do not fit or the user's
   press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
   the keyboard.
+- **A page is there to be seen from its first `layers` on, and by nothing else** (`PageLoads.kt`): what
+  else it says it may say while it is still empty. One that never says it ends as `DrawsNothing`,
+  where it can be tried again (`PageOnScreen.kt`).
+- **The look that the app keeps is the user's, and the page's to read** (`KeptLook.kt`). The app knows
+  nothing of its text but how long it is, gives it to the pages of the same host alone, and has none of
+  it in a log. It lies in the host's folder and goes with that. Only `PageFiles` deletes such a folder,
+  in one function, which calls `HostUi.letGo` before: a page that is still there would else write into
+  the folder of the same host paired anew.
+- **A kept look never keeps a page from starting,** since it would do so at each start again. The
+  page goes on without one that it cannot read or draw (`takeKeptLook` in `ui/src/keptLook.ts`), and
+  the app drops it where a page ends as `DrawsNothing` or `KeepsEnding`, before it opens the next
+  (`PageOnScreen.kt`).
+- **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the colour
+  behind the page and the system's bars, and whether the signs in those are dark or light. It is the
+  page's own only while the page is seen, and the app's own behind each screen of the app's.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
 - **What was typed is lost with its WebView.** So there is a new one only when the last can show

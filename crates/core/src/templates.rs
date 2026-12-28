@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::lenient::{self, Problems};
-use crate::{Core, Result, actions, paths};
+use crate::{Core, Result, actions, paths, whole_file};
 
 /// How long a kept prompt may be, in bytes.
 const MAX_TEMPLATE_BYTES: usize = 50_000;
@@ -260,7 +260,7 @@ impl Core {
         })?;
         std::fs::create_dir_all(&self.paths.data_dir)?;
         lenient::keep_if_unreadable(&path)?;
-        std::fs::write(path, text)?;
+        whole_file::write(&path, &text)?;
         self.templates()
     }
 

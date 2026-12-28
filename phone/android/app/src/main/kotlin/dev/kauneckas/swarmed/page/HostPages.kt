@@ -130,7 +130,8 @@ class HostPage internal constructor(
     internal val sight: StateFlow<Sight> = seen.asStateFlow()
 
     /** For a WebView that is about to show the page. */
-    fun loads() = PageLoads(ui::open) { page, post -> bridge.page(host, page, ::leave, post) }
+    fun loads() =
+        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, ::leave, post) }
 
     /** The user goes back to the page from the app's own screen. */
     fun goBack() {

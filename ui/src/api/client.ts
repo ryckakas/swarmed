@@ -293,7 +293,7 @@ export interface RemoteLink {
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
  * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "own-screen";
+export type AppOffer = "views" | "photos" | "look" | "own-screen";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -302,6 +302,14 @@ export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
 export interface AppHost {
     name: string;
     colour: HostColour;
+}
+
+/** The user's look, as a page of the same host handed it to the app to keep (`look.ts`). */
+export interface AppLook {
+    /** The look itself, written by a page and read by one alone. */
+    text: string;
+    /** The colour behind the page, as `#rrggbb`; `null` where that is no plain colour. */
+    background: string | null;
 }
 
 /** The phone app around a page, past what it carries to and from the host. */
@@ -315,14 +323,19 @@ export interface PhoneApp {
      * where that named none.
      */
     host(): AppHost | null;
+    /** The look the app has kept of this host; `null` before its first word, and where it has none. */
+    look(): AppLook | null;
+    /** Has the app keep `look` for the next page, if it can keep one and has another. */
+    keepLook(look: AppLook): void;
     /**
-     * Calls `listener` once the app has said its first word, by which `offers` and `host` answer.
+     * Calls `listener` once the app has said its first word, by which `offers`, `host` and `look` answer.
      * Never where it has already: look at them after this.
      */
     onSaid(listener: () => void): Unsubscribe;
     /**
      * Tells the app how many layers lie open. With none, a Back of the system's is the app's own;
-     * else it is handed to `onBack`. Before the app's first word the last number is kept for it.
+     * else it is handed to `onBack`. Before the app's first word the last number is kept for it. The
+     * first time says that the screens are drawn, on which the app has them seen.
      */
     layers(open: number): void;
     /** Calls `listener` for each Back the app hands over, which closes the layer on top. */

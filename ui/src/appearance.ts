@@ -3,6 +3,9 @@ import { drawnLayout, layoutCss } from "./customLayout";
 
 // How the user's appearance settings reach the page. The stylesheet does the rest.
 
+/** The settings the page is drawn by. */
+export type Appearance = Pick<Settings, "theme" | "palette" | "style" | "layout" | "text_scale">;
+
 /** The root font size, in percent, for a text scale; anything unusable is the normal size. */
 export function rootFontSize(scale: number | undefined): string {
     const usable = typeof scale === "number" && scale >= 80 && scale <= 150;
@@ -41,8 +44,8 @@ export function isSwarm(style: Style | undefined): boolean {
 export const DEFAULT_LAYOUT: Layout = "classic";
 
 /** The stylesheet a custom layout is drawn with: empty unless the settings choose that layout. */
-export function customCss(settings: Settings | null, custom: CustomLayout | null): string {
-    return settings?.layout === "custom" && custom ? layoutCss(custom) : "";
+export function customCss(chosen: Appearance | null, custom: CustomLayout | null): string {
+    return chosen?.layout === "custom" && custom ? layoutCss(custom) : "";
 }
 
 /**
@@ -52,25 +55,25 @@ export function customCss(settings: Settings | null, custom: CustomLayout | null
  */
 export function applyAppearance(
     root: HTMLElement,
-    settings: Settings | null,
+    chosen: Appearance | null,
     custom: CustomLayout | null = null,
 ) {
-    const theme = settings?.theme ?? "system";
+    const theme = chosen?.theme ?? "system";
     if (theme === "system") {
         delete root.dataset.theme;
     } else {
         root.dataset.theme = theme;
     }
-    root.dataset.palette = settings?.palette ?? DEFAULT_PALETTE;
+    root.dataset.palette = chosen?.palette ?? DEFAULT_PALETTE;
     // The stylesheet knows two: the renamed tree only changes words.
-    root.dataset.style = isSwarm(settings?.style) ? "swarm" : "plain";
-    root.dataset.layout = drawnLayout(settings, custom);
-    if (settings?.layout === "custom") {
+    root.dataset.style = isSwarm(chosen?.style) ? "swarm" : "plain";
+    root.dataset.layout = drawnLayout(chosen, custom);
+    if (chosen?.layout === "custom") {
         root.dataset.custom = "";
     } else {
         delete root.dataset.custom;
     }
-    root.style.fontSize = rootFontSize(settings?.text_scale);
+    root.style.fontSize = rootFontSize(chosen?.text_scale);
 }
 
 /** Keeps one style element in `page` holding `css`, the custom layout's stylesheet. */

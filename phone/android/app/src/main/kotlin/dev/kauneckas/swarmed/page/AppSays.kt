@@ -34,17 +34,21 @@ internal object AppSays {
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("own-screen"),
+        val offers: List<String> = listOf("look", "own-screen"),
     )
 
-    /** The answer to a page's hello: the number to go by, or none if none fits. */
+    /**
+     * The answer to a page's hello: the number to go by, or none if none fits, and the look that an
+     * earlier page of the same host gave, if there is one.
+     */
     fun hello(
         picked: Long?,
         app: ThisApp,
         ui: String,
         host: KnownHost,
+        look: PageLook?,
     ): String =
-        message("hello") {
+        message("hello", look?.text?.length ?: 0) {
             if (picked != null) name("picked").value(picked)
             name("version").value(app.version)
             name("ui").value(ui)
@@ -55,6 +59,12 @@ internal object AppSays {
             name("name").value(host.name)
             name("colour").value(host.colour.word)
             endObject()
+            if (look != null) {
+                name("look").beginObject()
+                name("text").value(look.text)
+                if (look.background != null) name("background").value(look.background)
+                endObject()
+            }
         }
 
     /** The head of an answer, whose body follows in pieces. */

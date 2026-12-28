@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { styleOf } from "../look";
 import { useStore } from "../store";
 import { dictionary, searchTerms } from "../wording";
 
@@ -7,7 +8,7 @@ import { dictionary, searchTerms } from "../wording";
  * chosen: the colony's names more than the swarm's. Made from the words themselves.
  */
 export function SwarmDictionary() {
-    const style = useStore((state) => state.settings?.style);
+    const style = useStore(styleOf);
     const [query, setQuery] = useState("");
     const terms = searchTerms(dictionary(style), query);
     return (

@@ -166,6 +166,30 @@ export function roomsFor(text: number, shown: number): Rooms {
     };
 }
 
+/** A list as it stands: how wide it is, how large its text, and how many pixels of it show. */
+export interface Stands {
+    width: number;
+    text: number;
+    shown: number;
+}
+
+/** The rooms of a list, with how it stood as they were worked out. */
+export interface Fitted {
+    by: Stands;
+    rooms: Rooms;
+}
+
+/**
+ * The rooms of a list that stands as `now` says: those it `had`, unless it got wider or narrower or
+ * its text another size since. One that only shows less keeps them.
+ */
+export function fitted(had: Fitted | null, now: Stands): Fitted {
+    if (had?.by.width === now.width && had.by.text === now.text) {
+        return had;
+    }
+    return { by: now, rooms: roomsFor(now.text, now.shown) };
+}
+
 /** What is known of a session's conversation (`useAsked`). */
 export type Asked =
     | { state: "reading" }

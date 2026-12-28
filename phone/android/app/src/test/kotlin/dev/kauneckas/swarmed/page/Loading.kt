@@ -20,7 +20,8 @@ class Loading(
             Shown.OnHost(Bridged.host("Studio"), MutableStateFlow(UP), ScriptedLink()),
         )
     private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler))
-    val loads = PageLoads(ui::open) { page, post -> bridge.page(host, page, {}, post) }
+    val loads =
+        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, {}, post) }
 
     /** All that was said back, each with the way that it went. */
     val log = mutableListOf<Pair<Any, JSONObject>>()

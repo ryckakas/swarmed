@@ -35,6 +35,7 @@ class RecordedMessagesTest {
             """{"id":12,"text":"Please water the roses 🌹","files":[],"sessions":[],""" +
                 """"github":[],"elements":[]}"""
         val newer = JSONObject(messages("page-").getValue("newer")).getString("text")
+        val look = JSONObject(messages("page-").getValue("look")).getString("text")
         assertEquals(
             mapOf(
                 "ask" to "ask 1 POST /api/call/session_events 1 $body",
@@ -43,6 +44,7 @@ class RecordedMessagesTest {
                 "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
                 "hello" to "hello [1]",
                 "layers" to "layers 2",
+                "look" to "look #1a1420 $look",
                 "newer" to "newer $newer",
                 "own-screen" to "own-screen",
                 "piece" to "piece 2 true $message",
@@ -98,6 +100,9 @@ class RecordedMessagesTest {
         val headers =
             mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
         val texts = messages("app-").mapValues { (_, text) -> JSONObject(text).optString("text") }
+        // The first app of all, which the first messages are of.
+        val first = only()
+        val look = (readPage(messages("page-").getValue("look")) as PageSays.Look).look
         val pieces =
             mapOf(
                 "piece" to (1L to true),
@@ -107,10 +112,6 @@ class RecordedMessagesTest {
                 "piece-events-rest" to (3L to false),
                 "piece-not-done" to (2L to true),
             )
-        val host = Bridged.host("Studio")
-        val now = AppSays.ThisApp("0.1.0")
-        // As the first app was, which offered nothing.
-        val before = AppSays.ThisApp("0.1.0", offers = emptyList())
         return pieces.mapValues { (name, of) ->
             AppSays.piece(of.first, texts[name].orEmpty(), of.second)
         } +
@@ -119,9 +120,11 @@ class RecordedMessagesTest {
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
                 "failed" to AppSays.failed(2),
-                "hello" to AppSays.hello(1, before, ITS_UI, host),
-                "hello-with-own-screen" to AppSays.hello(1, now, ITS_UI, host),
-                "hello-without-a-number" to AppSays.hello(null, before, ITS_UI, host),
+                "hello" to first.hello(),
+                "hello-with-a-look" to only("look").hello(look = look),
+                "hello-with-own-screen" to only("own-screen").hello(),
+                "hello-with-all-offers" to AppSays.ThisApp("0.1.0").hello(look = look),
+                "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,
@@ -132,10 +135,19 @@ class RecordedMessagesTest {
             )
     }
 
+    /** An app that offers these, whatever the one of today does. */
+    private fun only(vararg offers: String) = AppSays.ThisApp("0.1.0", offers.toList())
+
+    private fun AppSays.ThisApp.hello(
+        picked: Long? = 1,
+        look: PageLook? = null,
+    ) = AppSays.hello(picked, this, ITS_UI, Bridged.host("Studio"), look)
+
     private fun PageSays.told(): String =
         when (this) {
             is PageSays.Hello -> "hello $speaks"
             is PageSays.Layers -> "layers $open"
+            is PageSays.Look -> "look ${look.background} ${look.text}"
             is PageSays.Newer -> "newer $text"
             is PageSays.OwnScreen -> "own-screen"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"

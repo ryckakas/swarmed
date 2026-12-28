@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.seconds
  *   file as it arrives.
  * - **A version stays as long as a page uses it.** Beside those there are only the newest whole one
  *   and the one that is being fetched.
+ * - **The user's [look] lies beside the versions,** for whichever of them the next page is of.
  */
 class HostUi internal constructor(
     /** Where the versions are. */
@@ -43,7 +44,15 @@ class HostUi internal constructor(
     private val wakes = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + disk)
     private val versions = UiVersions(folder, scope, lacking = ::tryAgain)
-    private val loaded = scope.launch { versions.load() }
+
+    /** What the pages of this host are drawn in before they have heard of it. */
+    internal val look = KeptLook(File(folder, "look"), scope)
+    private val loaded =
+        scope.launch {
+            // First, since a page may open as soon as there are versions.
+            look.load()
+            versions.load()
+        }
 
     /** Held for as long as a link is followed. */
     private val following = Mutex()
@@ -90,9 +99,13 @@ class HostUi internal constructor(
 
     /**
      * The app has this host no more, and its folder is about to be deleted. Nothing in here may touch
-     * that any more: the same host may be paired anew, with a UI of its own there.
+     * that any more: the same host may be paired anew, with a UI of its own there. A page that is still
+     * open may say something yet, such as its [look]. It may wait for the disk.
      */
-    internal fun letGo() = scope.cancel()
+    internal fun letGo() {
+        scope.cancel()
+        look.letGo()
+    }
 
     private fun unlinked() {
         versions.unnamed()

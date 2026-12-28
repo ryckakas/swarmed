@@ -99,6 +99,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Layers -> closes.value = says.open > 0
 
+            says is PageSays.Look -> page.look.keep(says.look)
+
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
             says is PageSays.OwnScreen -> page.leaves()
@@ -111,8 +113,8 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        val app = AppSays.ThisApp(around.appVersion)
-        post(AppSays.hello(picked, app, page.fingerprint, host.value.host))
+        val (app, look) = AppSays.ThisApp(around.appVersion) to page.look.now.value
+        post(AppSays.hello(picked, app, page.fingerprint, host.value.host, look))
         if (picked != null) life = Life()
         far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
     }
@@ -153,10 +155,14 @@ class PageCalls internal constructor(
         val mostWaiting: Long,
     )
 
-    /** What a page is told of the files that it was loaded from: [OpenPage.ui] and [OpenPage.newer]. */
+    /**
+     * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
+     * the look that lies beside them.
+     */
     internal class ItsUi(
         val fingerprint: String,
         val newer: StateFlow<String?>,
+        val look: KeptLook,
         /** Called on a thread of the app's when the user asks on the page for the app's own screen. */
         val leaves: () -> Unit = {},
     )

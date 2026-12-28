@@ -5,6 +5,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.Color
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.Profile
@@ -116,7 +117,9 @@ open class ShowsThePage(
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, files) }
         rule.scenario.onActivity {
-            it.setContent { SwarmedTheme { HostPageScreen(onScreen, isSeen = true) } }
+            it.setContent {
+                SwarmedTheme { HostPageScreen(onScreen, isSeen = true, around = Color.White) }
+            }
         }
         untilSeen()
         assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())

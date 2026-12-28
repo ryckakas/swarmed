@@ -11,7 +11,8 @@ import java.io.File
 
 /**
  * The versions of one host's UI that the phone has, each in a folder of [folder] that its fingerprint
- * names. [Shelf] says which one a new page gets, and which ones go.
+ * names. [Shelf] says which one a new page gets, and which ones go. Whatever else lies there is none of
+ * them, such as the [KeptLook].
  */
 internal class UiVersions(
     private val folder: File,

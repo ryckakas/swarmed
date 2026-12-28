@@ -145,13 +145,27 @@ class ForgettingTest : StartsHosts() {
             test.runCurrent()
         }
 
-        /** The page is on the screen, and has kept something. */
+        /** The page is on the screen, has kept something, and has the app keep the user's look. */
         fun draws() {
             view.draws()
+            view.says(look("dark"))
             web.profiles[view.profile] = "a draft"
             test.runCurrent()
         }
+
+        /** The look that the next page would have. */
+        fun look(): String? =
+            pages.shown.value
+                ?.ui
+                ?.look
+                ?.now
+                ?.value
+                ?.text
     }
+
+    private fun look(text: String) = """{"type":"look","text":"$text","background":"#1a1420"}"""
+
+    private fun Phone.look() = File(root, "pages/${id()}/look")
 
     private fun TestScope.start(
         phone: Phone = Phone(File(temporary.root, "phone"), mutableMapOf()),
@@ -288,6 +302,37 @@ class ForgettingTest : StartsHosts() {
             start(app.phone).phone.assertForgotten("after the next start", shown = 2)
         }
 
+    /** Its screen closes it only once the user has the app before them again. */
+    @Test
+    fun `a page that is still open after the word keeps no look again, also once paired anew`() =
+        runTest {
+            val app = paired()
+            val loads = checkNotNull(app.pages.shown.value).loads()
+            val says = { text: String ->
+                loads.hears(text, "its way") {}
+                runCurrent()
+            }
+            loads.root()
+            says(ScriptedView.HELLO)
+            says(look("light"))
+            assertEquals("light", app.look())
+            assertTrue("light" in app.phone.look().readText())
+
+            app.says(revoked)
+            says(look("after the word"))
+            assertFalse(File(app.root, "pages/${id()}").exists())
+            app.pairs()
+            app.comes()
+            assertTrue(File(app.root, "pages/${id()}").isDirectory)
+            says(look("after the yes"))
+            assertFalse(app.phone.look().exists())
+            assertNull(app.look())
+            app.draws()
+            says(look("later still"))
+            assertTrue("dark" in app.phone.look().readText())
+            assertEquals("dark", start(app.phone).look())
+        }
+
     @Test
     fun `an app that is killed after any step of it finishes at the next start`() =
         runTest {
@@ -306,12 +351,17 @@ class ForgettingTest : StartsHosts() {
             )
             assertTrue("first the key", File(written.first().root, "pages/${id()}").isDirectory)
 
+            assertTrue("with the look", written.first().look().isFile)
+
             val half = written.first().halfDeleted("moment")
             assertTrue("${half.size}", half.size > ui.files.size)
             for ((count, moment) in (written + half).withIndex()) {
                 val next = start(moment)
                 assertEquals(Stands.NotPaired, next.onHost.host.stands)
                 next.phone.assertForgotten("moment $count")
+                next.pairs()
+                next.comes()
+                assertNull("moment $count: the look", next.look())
             }
             // Where nothing was written yet, the host says it again.
             for ((count, moment) in before.withIndex()) {

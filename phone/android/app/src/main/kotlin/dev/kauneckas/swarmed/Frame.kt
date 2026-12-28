@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -62,11 +63,15 @@ internal fun Frame(
 
 /**
  * What a host's page stands in: all of the window but for what the system needs and the keyboard
- * takes. The page says itself what it has to say, so the app's versions are not beside it.
+ * takes, which has the colour [around] the page. The page says itself what it has to say, so the
+ * app's versions are not beside it.
  */
 @Composable
-internal fun PageFrame(page: @Composable () -> Unit) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+internal fun PageFrame(
+    around: Color,
+    page: @Composable () -> Unit,
+) {
+    Surface(modifier = Modifier.fillMaxSize(), color = around) {
         Box(modifier = Modifier.safeDrawingPadding()) { page() }
     }
 }

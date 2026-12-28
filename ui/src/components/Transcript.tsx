@@ -6,6 +6,7 @@ import { decidedSaid } from "../deciding";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
 import { groupTaskOfSession, memberPulls, pullNewsOf } from "../groups";
+import { styleOf } from "../look";
 import { memoriesRepository } from "../memories";
 import { type Mentioned, mentionedApart } from "../mentions";
 import { TYPED_OUTSIDE, takenInSaid } from "../outside";
@@ -1075,7 +1076,7 @@ function ScreenOnTheMac({ item }: { item: Extract<Item, { kind: "screen" }> }) {
 /** What the agent is doing right now, in the words of the style in use. */
 function Activity({ events }: { events: AgentEvent[] }) {
     const plain = activity(events);
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const options = activityWords(words, plain);
     return <>{pickWord(options, useRoll(options.length > 1))}…</>;
 }

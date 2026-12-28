@@ -32,9 +32,10 @@ internal fun Screens(app: SwarmedApp) {
     val behind = page?.behind() ?: PageBehind()
     val isPairing = ready?.let { isPairing(it.pairer) } ?: false
     val isSeen = behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing
+    val around = colourAround(page?.view, isSeen)
     Box {
         if (page != null && behind.sight.isLoaded) {
-            PageFrame { key(page) { HostPageScreen(page.view, isSeen) } }
+            PageFrame(around) { key(page) { HostPageScreen(page.view, isSeen, around) } }
         }
         if (!isSeen) {
             Frame(app.version, rust) {

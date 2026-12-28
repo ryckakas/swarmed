@@ -1,4 +1,5 @@
-import type { Api, AppHost, AppOffer, PhoneApp } from "./client";
+import { type Look, lookText } from "../look";
+import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
 // one that brings nothing beyond the link to its host, which it calls "Studio": no photos, no views.
@@ -8,11 +9,24 @@ import type { Api, AppHost, AppOffer, PhoneApp } from "./client";
 // - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
 //   listing a few more, to look at the screens without it. With `&link=offline` the link is gone
 //   before the listing came.
+// - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
+//   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close. The app's own screen lies over them all.
 
 const HOST: AppHost = { name: "Studio", colour: "blue" };
+
+/** A look that nobody takes for the sample's own. */
+const KEPT: Look = {
+    theme: "dark",
+    palette: "plum",
+    style: "plain",
+    layout: "senior",
+    text_scale: 120,
+    custom_layout: null,
+    stylesheet: ".phone { letter-spacing: 0.02em; }",
+};
 
 /** How long after the page was opened a slow app says its first word, and its host lists anything. */
 const FIRST_WORD = 1000;
@@ -27,18 +41,33 @@ export class MockApp implements PhoneApp {
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
 
-    constructor(saidIn = 0) {
+    /** One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. */
+    constructor(
+        saidIn = 0,
+        private kept?: AppLook | null,
+    ) {
         this.greeted = saidIn === 0;
         if (!this.greeted) {
             setTimeout(() => this.sayFirst(), saidIn);
         }
     }
 
-    offers = (offer: AppOffer) => offer === "own-screen" && this.greeted;
+    offers = (offer: AppOffer) => {
+        const keepsLooks = this.kept !== undefined;
+        return this.greeted && (offer === "own-screen" || (offer === "look" && keepsLooks));
+    };
 
     said = () => this.greeted;
 
     host = () => (this.greeted ? HOST : null);
+
+    look = () => (this.greeted ? (this.kept ?? null) : null);
+
+    keepLook = (look: AppLook) => {
+        if (this.offers("look")) {
+            this.kept = look;
+        }
+    };
 
     onSaid = (listener: () => void) => {
         this.saidTo.add(listener);
@@ -84,17 +113,29 @@ export class MockApp implements PhoneApp {
 
 /** `api` inside the phone app where the address `search` asks for that, else as it is. */
 export function inMockApp(api: Api, search: string): Api {
-    const asked = new URLSearchParams(search).get("app");
+    const words = new URLSearchParams(search);
+    const asked = words.get("app");
     if (asked === null || api.remote === undefined) {
         return api;
     }
     const slow = asked === "slow";
-    const app = new MockApp(slow ? FIRST_WORD : 0);
+    const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept);
     Object.assign(globalThis, { pressBack: app.pressBack });
-    const listed = new Promise((done) => setTimeout(done, slow ? LISTED : 0));
+    const inApp = { ...api, remote: { ...api.remote, app } };
+    if (!slow) {
+        return inApp;
+    }
+    const answers = new Promise((done) => setTimeout(done, LISTED));
+    const late =
+        <Read>(read: () => Promise<Read>) =>
+        () =>
+            answers.then(read);
     return {
-        ...api,
-        overview: slow ? () => listed.then(() => api.overview()) : api.overview,
-        remote: { ...api.remote, app },
+        ...inApp,
+        overview: late(api.overview),
+        settings: late(api.settings),
+        customLayout: late(api.customLayout),
+        stylesheet: late(api.stylesheet),
     };
 }

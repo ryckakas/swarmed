@@ -111,7 +111,8 @@ pub(crate) struct Limits {
     pub(crate) in_all: usize,
     /// How often every phone that is in is looked up again.
     pub(crate) check_every: Duration,
-    /// How long the endpoint may take to tell everyone that it closes.
+    /// How long an endpoint may take to close: the host's own, which tells everyone that it does, and
+    /// one that proves a list.
     pub(crate) closing: Duration,
     /// How long another way of a phone, directly or through a relay, has to hold before it is
     /// noted.

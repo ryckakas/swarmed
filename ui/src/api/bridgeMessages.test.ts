@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import numbers from "../../../crates/protocol/src/numbers.rs?raw";
+import { lookText } from "../look";
 import {
     type AppSays,
     cut,
@@ -37,6 +38,18 @@ const MESSAGE = {
     github: [],
     elements: [],
 };
+
+/** A look as a page writes it (`lookText`). */
+const LOOK = lookText({
+    theme: "dark",
+    palette: "plum",
+    style: "plain",
+    layout: "senior",
+    text_scale: 120,
+    custom_layout: null,
+    stylesheet: ".phone { letter-spacing: 0.01em; }\n",
+});
+const KEPT = { text: LOOK, background: "#1a1420" };
 
 const BY_PAGE: Record<string, PageSays> = {
     "page-hello": { type: "hello", speaks: SPOKEN },
@@ -77,6 +90,7 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-stop": { type: "stop", id: 3 },
     "page-layers": { type: "layers", open: 2 },
     "page-newer": { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
+    "page-look": { type: "look", ...KEPT },
     "page-own-screen": { type: "own-screen" },
 };
 
@@ -119,12 +133,15 @@ const HELLO = {
     ui: "5f1d7a84db00d2fce00b31a7fc73224f".repeat(2),
     offers: [],
     host: { name: "Studio", colour: "blue" },
+    look: null,
 } satisfies AppSays;
 
 const BY_APP: Record<string, AppSays> = {
     "app-hello": HELLO,
     "app-hello-without-a-number": { ...HELLO, picked: null },
+    "app-hello-with-a-look": { ...HELLO, offers: ["look"], look: KEPT },
     "app-hello-with-own-screen": { ...HELLO, offers: ["own-screen"] },
+    "app-hello-with-all-offers": { ...HELLO, offers: ["look", "own-screen"], look: KEPT },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -260,11 +277,23 @@ describe("readApp", () => {
 
     it("takes a hello with a broken rest, as the app has answered", () => {
         const broken = { type: "hello", picked: 1, version: 1, ui: {}, offers: "all", host: "Mac" };
-        const taken = { type: "hello", picked: 1, version: "", ui: null, offers: [], host: null };
-        expect(read(broken)).toEqual(taken);
+        const nothing = { version: "", ui: null, offers: [], host: null, look: null };
+        expect(read(broken)).toEqual({ type: "hello", picked: 1, ...nothing });
         expect(read({ ...broken, offers: ["views", 3, null] })).toMatchObject({
             offers: ["views"],
         });
+    });
+
+    it("takes a look by its text, with a background only where that is one", () => {
+        const kept = (look: unknown) => {
+            const said = read({ type: "hello", picked: 1, look });
+            return said?.type === "hello" ? said.look : undefined;
+        };
+        expect(kept({ text: "{}" })).toEqual({ text: "{}", background: null });
+        expect(kept({ text: "{}", background: 3 })).toEqual({ text: "{}", background: null });
+        for (const broken of [null, "{}", [], { background: "#1a1420" }, { text: 3 }]) {
+            expect(kept(broken)).toBeNull();
+        }
     });
 
     it("shows a host in grey whose colour only a newer app has", () => {

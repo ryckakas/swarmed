@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
-use crate::{Core, Result};
+use crate::{Core, Result, whole_file};
 
 /// How long an action's name may be, in characters.
 const MAX_NAME_CHARS: usize = 40;
@@ -208,7 +208,7 @@ impl Core {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        Ok(std::fs::write(file, text)?)
+        Ok(whole_file::write(&file, &text)?)
     }
 
     /// The actions offered in `project`: those for every repository, then its own. One of its

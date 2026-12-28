@@ -19,6 +19,7 @@ import type {
     ActionRun,
     AgentEvent,
     CleanupRun,
+    CustomLayout,
     Guide,
     HookRun,
     LinkOpened,
@@ -37,6 +38,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { appearanceOf, customLayoutOf, type Look, stylesheetOf } from "./look";
 import { NO_CHOICES } from "./phoneNew";
 import { typeOwn, unanswered } from "./questions";
 import { removalKey, removalShown } from "./removal";
@@ -1165,6 +1167,8 @@ describe("what is read once, as a window elsewhere connects", () => {
     const NEVER_READ = {
         settings: null,
         customLayout: null,
+        layoutRead: false,
+        look: null,
         stylesheet: null,
         templates: [],
         version: null,
@@ -1215,6 +1219,35 @@ describe("what is read once, as a window elsewhere connects", () => {
         return { api, stands };
     };
 
+    it("puts out of use each part of a kept look by its own, though another read fails", async () => {
+        const kept: Look = {
+            theme: "dark",
+            palette: "plum",
+            style: "plain",
+            layout: "custom",
+            text_scale: 120,
+            custom_layout: { base: "senior" },
+            stylesheet: "body{}",
+        };
+        useStore.setState({ look: kept, layoutRead: false });
+        const { api } = elsewhere(LINK_UP);
+        // The sample has one, so that its type knows of nothing else.
+        api.customLayout.mockResolvedValue(null as unknown as CustomLayout);
+        api.stylesheet.mockRejectedValue(new Error("no such table"));
+        const disconnect = connect(api);
+        await settled();
+        await settled();
+        expect(store()).toMatchObject({ look: kept, layoutRead: true, stylesheet: null });
+        expect(appearanceOf(store())).toBe(store().settings);
+        expect(customLayoutOf(store())).toBeNull();
+        expect(stylesheetOf(store())).toBe("body{}");
+        const sheet = await createMockApi("?remote").stylesheet();
+        useStore.setState({ stylesheet: { ...sheet, applied: "" } });
+        expect(store().look).toBeNull();
+        expect(stylesheetOf(store())).toBe("");
+        disconnect();
+    });
+
     it("is read as the link comes, where the window opened without it", async () => {
         const { api, stands } = elsewhere(DOWN);
         const disconnect = connect(api);
@@ -1244,6 +1277,68 @@ describe("what is read once, as a window elsewhere connects", () => {
         await stands(LINK_UP);
         expect(store().link).toEqual(LINK_UP);
         expect(times()).toEqual([1, 1, 1, 1, 1]);
+        disconnect();
+    });
+
+    it("is read again where the link was lost in the middle of it, and only what is missing", async () => {
+        const { api, stands } = elsewhere(LINK_UP);
+        const failing = [api.stylesheet, api.templates];
+        for (const read of failing) {
+            read.mockRejectedValueOnce(new LinkError());
+        }
+        const disconnect = connect(api);
+        await stands(DOWN);
+        expect(store().settings).not.toBeNull();
+        expect(store()).toMatchObject({ stylesheet: null, templates: [] });
+        await stands(LINK_UP);
+        expect(store().stylesheet).toEqual(await api.stylesheet());
+        expect(store().templates).toEqual(await api.templates());
+        expect(api.settings).toHaveBeenCalledTimes(1);
+        expect(api.customLayout).toHaveBeenCalledTimes(1);
+        expect(api.version).toHaveBeenCalledTimes(1);
+        disconnect();
+    });
+
+    it("is read again at once where it fails only after the link is back", async () => {
+        const { api, stands } = elsewhere(LINK_UP);
+        let failed: (why: unknown) => void = () => undefined;
+        api.stylesheet.mockImplementationOnce(
+            () =>
+                new Promise((_, fails) => {
+                    failed = fails;
+                }),
+        );
+        const disconnect = connect(api);
+        await stands(DOWN);
+        await stands(LINK_UP);
+        expect(api.stylesheet).toHaveBeenCalledTimes(1);
+        failed(new LinkError());
+        await settled();
+        expect(api.stylesheet).toHaveBeenCalledTimes(2);
+        expect(store().stylesheet).not.toBeNull();
+        expect(store().problem).toBeNull();
+        disconnect();
+    });
+
+    it("counts as read by the answer after a change on the Mac", async () => {
+        const { api, stands } = elsewhere(LINK_UP);
+        let heard: (event: SessionEvent) => void = () => undefined;
+        const listening = {
+            ...api,
+            onSessionEvent: (listener: (event: SessionEvent) => void) => {
+                heard = listener;
+                return Promise.resolve(() => undefined);
+            },
+        };
+        api.templates.mockRejectedValueOnce(new LinkError());
+        const disconnect = connect(listening);
+        await settled();
+        heard(published(0, { type: "config_changed", kind: "template" }));
+        await settled();
+        expect(store().templates).not.toEqual([]);
+        await stands(DOWN);
+        await stands(LINK_UP);
+        expect(api.templates).toHaveBeenCalledTimes(2);
         disconnect();
     });
 });

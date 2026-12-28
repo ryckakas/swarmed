@@ -1,4 +1,4 @@
-import type { AppHost, HostColour, LinkCause } from "./client";
+import type { AppHost, AppLook, HostColour, LinkCause } from "./client";
 
 // What the page and the phone app around it say to each other, as JSON text, each with a `type`:
 // what the page says is written here, and what the app says is read. When each is said, and why, is
@@ -58,6 +58,8 @@ export type PageSays =
     | { type: "layers"; open: number }
     /** What a newer app would add, a line each. */
     | { type: "newer"; text: string }
+    /** The user's look, for the app to keep; without a `background` where that is no plain colour. */
+    | { type: "look"; text: string; background?: string }
     /** The user wants the app's own screen, which it shows over the page. */
     | { type: "own-screen" };
 
@@ -72,6 +74,8 @@ export type AppSays =
           ui: string | null;
           offers: string[];
           host: AppHost | null;
+          /** What the app kept of the user's look; `null` for none. */
+          look: AppLook | null;
       }
     /** The head of an answer, whose body follows in pieces. */
     | { type: "answer"; id: number; status: number; headers: Record<string, string> }
@@ -158,7 +162,7 @@ function readPiece(id: number, { text, last }: Fields): AppSays | null {
 }
 
 /** Whatever else is broken in it, the app has answered: without that the page would wait for good. */
-function readHello({ picked, version, ui, offers, host }: Fields): AppSays {
+function readHello({ picked, version, ui, offers, host, look }: Fields): AppSays {
     return {
         type: "hello",
         picked: typeof picked === "number" ? picked : null,
@@ -166,6 +170,7 @@ function readHello({ picked, version, ui, offers, host }: Fields): AppSays {
         ui: typeof ui === "string" ? ui : null,
         offers: Array.isArray(offers) ? offers.filter((offer) => typeof offer === "string") : [],
         host: readHost(fieldsOf(host)),
+        look: readLook(fieldsOf(look)),
     };
 }
 
@@ -175,6 +180,11 @@ const COLOURS: readonly HostColour[] = ["blue", "green", "violet", "berry", "gre
 function readHost({ name, colour }: Fields): AppHost | null {
     const known = COLOURS.find((one) => one === colour) ?? "grey";
     return typeof name === "string" ? { name, colour: known } : null;
+}
+
+function readLook({ text, background }: Fields): AppLook | null {
+    const colour = typeof background === "string" ? background : null;
+    return typeof text === "string" ? { text, background: colour } : null;
 }
 
 const CAUSES: readonly LinkCause[] = ["offline", "no-relay", "app-too-old", "silent"];

@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.ReachFailed
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.runCurrent
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +44,8 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["own-screen"],"host":{"name":"Studio","colour":"blue"}}"""
+                    """"offers":["look","own-screen"],""" +
+                    """"host":{"name":"Studio","colour":"blue"}}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
             assertEquals(Talks.Together, page.calls.talks.value)
@@ -197,7 +200,7 @@ class PageCallsTest : StartsPages() {
             files.follows(host)
             host.comes()
             runCurrent()
-            val app = Bridged(this, files.opens())
+            val app = Bridged(this, files.opens(), files.ui)
             val page = app.opens()
             host.instead = { awaitCancellation() }
             host.comes(two)
@@ -233,6 +236,44 @@ class PageCallsTest : StartsPages() {
             page.says(hello)
             assertFalse(page.calls.takesBack.value)
             assertEquals(emptyList<String>(), page.calls.newer.value)
+        }
+
+    @Test
+    fun `a look is in the first word to the next page of the same host, and to no other host's`() =
+        started { files ->
+            val host = ScriptedUiHost(one)
+            files.follows(host)
+            host.comes()
+            runCurrent()
+            val app = Bridged(this, files.opens(), files.ui)
+            val page = app.opens()
+            page.says("""{"type":"look","text":"$LOOK","background":"#1a1420"}""")
+            assertEquals("it is answered with nothing", emptyList<Any>(), page.log)
+            page.says("""{"type":"look","text":"$LOOK, too","background":"red"}""")
+            for (next in listOf(page, app.loads())) {
+                next.says(hello)
+                val given = next.told("hello").single().getJSONObject("look")
+                assertEquals(mapOf("text" to "$LOOK, too"), given.plain())
+            }
+
+            val other = files.files.of(HostId(ByteArray(32) { 9 }))
+            val others = Bridged(this, files.opens(), other).loads()
+            others.says(hello)
+            assertFalse(others.log.first().has("look"))
+        }
+
+    @Test
+    fun `a look that is said before the hello, or by a page that is gone, is not kept`() =
+        started { files ->
+            val host = ScriptedUiHost(one)
+            files.follows(host)
+            host.comes()
+            runCurrent()
+            val app = Bridged(this, files.opens(), files.ui)
+            val look = """{"type":"look","text":"$LOOK"}"""
+            app.loads().says(look)
+            app.opens().apply { calls.close() }.says(look)
+            assertNull(files.ui.look.now.value)
         }
 
     /** A layer may stay as it is asked to close, and then as many are open as before. */
@@ -314,4 +355,9 @@ class PageCallsTest : StartsPages() {
                 assertEquals(listOf("answer", "piece"), types)
             }
         }
+
+    private companion object {
+        /** The app never reads one, so any text is as good. */
+        const val LOOK = "dark, with roses"
+    }
 }

@@ -7,7 +7,7 @@ import {
     type Unread,
     written,
 } from "./bridgeMessages";
-import type { AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
+import type { AppLook, AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
 
@@ -35,6 +35,8 @@ import { PRESS_HEADER } from "./presses";
 //   be an older one that it kept, and says `ui` once it has all of a newer one. That is kept for who
 //   listens later, and needs no timer: those of a page in the background stand still.
 // - `newer` goes out once: what this page could do with a newer app, for the app to tell its user.
+// - `look` goes out only where it is another than the app has, so that a page which draws the look it
+//   was given says nothing.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -54,7 +56,8 @@ export interface PageAround {
 
 /**
  * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
- * its own screen, which every app shows when it has to: only the way there from the page is new.
+ * the look, which is no thing to do with the app: only the page's first moments are another without.
+ * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
     views: "Agents' views and MCP apps",
@@ -285,6 +288,8 @@ class Bridge implements Carrier {
     private readonly sent = new Map<number, Ask>();
     /** The layers open, as last said before the first word. */
     private open: number | null = null;
+    /** The look the app has, by its first word or from this page since. */
+    private look: AppLook | null = null;
     private standing: AppStanding | null = null;
     /** The newest UI the app named. */
     private newest: string | null = null;
@@ -302,6 +307,8 @@ class Bridge implements Carrier {
         said: () => this.hello !== null,
         offers: (offer) => this.hello?.offers.includes(offer) ?? false,
         host: () => this.hello?.host ?? null,
+        look: () => this.look,
+        keepLook: (look) => this.keepLook(look),
         onSaid: (listener) => added(this.saidListeners, listener),
         layers: (open) => {
             this.open = open;
@@ -358,6 +365,7 @@ class Bridge implements Carrier {
             return;
         }
         this.hello = hello;
+        this.look = hello.look;
         this.agreed = hello.picked !== null && SPOKEN.includes(hello.picked);
         this.sayNewer();
         this.sayLayers();
@@ -375,6 +383,16 @@ class Bridge implements Carrier {
         if (missing.length > 0) {
             this.say({ type: "newer", text: missing.map(([, brings]) => brings).join("\n") });
         }
+    }
+
+    private keepLook(look: AppLook) {
+        const { text, background } = look;
+        const same = this.look?.text === text && this.look.background === background;
+        if (same || !this.app.offers("look")) {
+            return;
+        }
+        this.look = look;
+        this.say({ type: "look", text, ...(background === null ? {} : { background }) });
     }
 
     /** How many are open, once anybody said it: to the app none is until then. */

@@ -15,6 +15,7 @@ import {
     SCREEN_SIZE,
     takesKeyboard,
 } from "../gameLauncher";
+import { styleOf } from "../look";
 import { useStore } from "../store";
 import { IconButton, MutedIcon, ReloadIcon, SoundIcon } from "./IconButton";
 import { KeyLine } from "./KeyLine";
@@ -57,7 +58,7 @@ function reducedMotion(): boolean {
  * so and offers what a part loaded on demand does (`onDemand.ts`).
  */
 export function GameLauncher() {
-    const shown = useStore((state) => mascotShown(state.settings?.style));
+    const shown = useStore((state) => mascotShown(styleOf(state)));
     return shown ? <Launcher /> : null;
 }
 

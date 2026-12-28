@@ -40,6 +40,7 @@ import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue } from "../issues";
 import { linkedMind } from "../links";
+import { styleOf } from "../look";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { type PlaceKind, placeKind, withChosenPrompt } from "../newTask";
@@ -113,7 +114,7 @@ import { VoiceNotice, voiceDropped } from "./VoiceInput";
  */
 export function NewTask({ projects }: { projects: Project[] }) {
     const draftProject = useStore((state) => state.draftProject);
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const [chosen, setChosen] = useState<string | null>(null);
     const [branch, setBranch] = useState(NEW_BRANCH);
     // The view stays when it is opened again, for another repository or for none: what was

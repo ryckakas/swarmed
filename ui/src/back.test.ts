@@ -640,15 +640,18 @@ describe("historyInApp", () => {
     const settled = () => new Promise((done) => setTimeout(done));
 
     /** A page inside the phone app, which hears `told`, none as the page begins, and presses Back. */
-    function inApp() {
+    function inApp(drawn = Promise.resolve()) {
         const told: number[] = [];
         let press: () => void = () => undefined;
-        const history = historyInApp({
-            layers: (open) => told.push(open),
-            onBack: (listener) => {
-                press = listener;
+        const history = historyInApp(
+            {
+                layers: (open) => told.push(open),
+                onBack: (listener) => {
+                    press = listener;
+                },
             },
-        });
+            drawn,
+        );
         // As in the page: what is due runs as a microtask.
         const layers = new Layers(history);
         const closed: string[] = [];
@@ -752,6 +755,27 @@ describe("historyInApp", () => {
         layers.settleSoon();
         await settled();
         expect(told).toEqual([0]);
+    });
+
+    it("tells the app nothing before the page is drawn, and then what is open by now", async () => {
+        let isDrawn: () => void = () => undefined;
+        const { told, open } = inApp(
+            new Promise((done) => {
+                isDrawn = done;
+            }),
+        );
+        const close = open("conversation");
+        open("sheet");
+        await settled();
+        close();
+        await settled();
+        expect(told).toEqual([]);
+        isDrawn();
+        await settled();
+        expect(told).toEqual([1]);
+        open("dialog");
+        await settled();
+        expect(told).toEqual([1, 2]);
     });
 
     it("closes nothing for a Back that comes with nothing open any more, and says so", async () => {

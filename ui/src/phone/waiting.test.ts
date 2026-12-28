@@ -10,6 +10,7 @@ import {
     type CardShows,
     cardShows,
     type Entry,
+    fitted,
     followed,
     type List,
     laidOut,
@@ -287,6 +288,24 @@ describe("the room of each entry", () => {
         expect(roomsFor(10, 700).unread).toBe(56);
         expect(roomsFor(32, 40).unread).toBe(56);
         expect(roomsFor(32, 700).unread).toBeGreaterThan(100);
+    });
+
+    it("is worked out again as the text gets another size, by a small step too", () => {
+        // The user's own size comes after the list where the host says it only then.
+        const normal = fitted(null, { width: 412, text: 16, shown: 800 });
+        expect(normal.rooms).toEqual(roomsFor(16, 800));
+        const larger = fitted(normal, { width: 412, text: 24, shown: 798 });
+        expect(larger.rooms).toEqual(roomsFor(24, 798));
+        expect(larger.rooms.waiting).toBe(420);
+        const step = fitted(normal, { width: 412, text: 17.6, shown: 800 });
+        expect(step.rooms.waiting).toBe(308);
+    });
+
+    it("is worked out again as the list gets wider, and stays as it only gets lower", () => {
+        const upright = fitted(null, { width: 412, text: 24, shown: 800 });
+        expect(fitted(upright, { width: 412, text: 24, shown: 300 })).toBe(upright);
+        const turned = fitted(upright, { width: 915, text: 24, shown: 300 });
+        expect(turned.rooms.waiting).toBe(300);
     });
 });
 

@@ -8,6 +8,9 @@ import { lazyPart, type MissingPart } from "./lazyPart";
 import { ReloadOffer } from "./ReloadOffer";
 
 function MissingPhone(part: MissingPart) {
+    // The phone app has its own screen over the page until the page says how many layers are open,
+    // which the code that is missing would do: nobody could press what this offers.
+    useEffect(() => api.remote?.app?.layers(0), []);
     return (
         <div className="screens-waiting">
             <ReloadOffer said="The phone screens could not be loaded." {...part} />

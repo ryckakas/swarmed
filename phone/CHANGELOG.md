@@ -30,8 +30,8 @@ not.
   app's own screen, from which you can pair again or with another host, and back to what you typed.
   The host needs a Swarmed that has this button.
 - **A phone that you revoke deletes what it holds of the host:** its key, the relays, the host's
-  screens and what they kept. Only a host that says "not paired" has the app do that. If yours heard
-  it with an older APK, this one deletes it as it first starts.
+  screens and what they kept, your look too. Only a host that says "not paired" has the app do that.
+  If yours heard it with an older APK, this one deletes it as it first starts.
 - **No connection in the background.** It ends a few seconds after you leave the app.
 - **On Android 10 and 11 Back keeps what you typed,** as it does on newer ones: it leaves the app
   and does not end it.
@@ -52,6 +52,11 @@ not.
   link does anything.
 - **They follow the phone:** its text size, dark mode, and turning it, and what you typed stays.
   Back closes what is open, one thing at a time, and then leaves the app.
+- **They start in your own look:** the theme, the palette, the wording, the layout, the text size and
+  your own stylesheet, as you set them in Swarmed. The app keeps them for that, and has the page's
+  colour behind the system's bars too. The first time after pairing the app waits for the host to
+  say them, for a second at most. Where that takes longer, the screens start as Swarmed looks by
+  itself, and change once as the host answers.
 - **They stay while the connection is lost,** and say so. As the app starts, they come once it has
   reached the host.
 - **Android System WebView 152 or newer is needed.** It is updated as an app is. From that version

@@ -78,6 +78,7 @@ class ScriptedLink : MayAsk {
 class Bridged(
     private val test: TestScope,
     val ui: OpenPage,
+    private val files: HostUi,
     heap: Long = LARGE_HEAP,
 ) {
     val link = ScriptedLink()
@@ -92,7 +93,7 @@ class Bridged(
 
     /** A page that has said nothing yet. */
     fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> bridge.page(shown, ui, { left++ }, post) }
+        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, { left++ }, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -240,6 +241,6 @@ open class StartsPages : StartsUi() {
         app.follows(host)
         host.comes()
         runCurrent()
-        does(Bridged(this, app.opens(), heap))
+        does(Bridged(this, app.opens(), app.ui, heap))
     }
 }
