@@ -42,6 +42,8 @@ import java.lang.reflect.Proxy
 class PageClientTest : StartsPages() {
     private val screen: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val view = WebView(screen)
+    private val screens = ScriptedScreens()
+    private val photos = PhotoChooser(screen, screens)
     private var gone = 0
 
     @Test
@@ -147,7 +149,7 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `whatever a page wants of the phone is refused, and what it prints goes nowhere`() {
-        val refuses = RefusesAll()
+        val refuses = RefusesAll(photos)
         val asks = Asks()
         refuses.onPermissionRequest(asks)
         assertEquals(listOf("deny"), asks.log)
@@ -160,17 +162,30 @@ class PageClientTest : StartsPages() {
         refuses.onGeolocationPermissionsShowPrompt(PAGE_ADDRESS, place)
         assertEquals(listOf(listOf<Any>(PAGE_ADDRESS, false, false)), answers)
 
-        val chosen = mutableListOf<Array<Uri>?>()
-        assertTrue(refuses.onShowFileChooser(view, { chosen += it }, NoFiles))
-        assertEquals(listOf(null), chosen)
+        val files = Waits()
+        assertTrue(refuses.onShowFileChooser(view, files, Files(accepts = emptyArray())))
+        assertNull(files.got)
+        assertEquals(emptyList<Intent>(), screens.opened)
 
         val printed = ConsoleMessage("a word", "main.js", 1, ConsoleMessage.MessageLevel.ERROR)
         assertTrue(refuses.onConsoleMessage(printed))
     }
 
     @Test
+    fun `photos are chosen by the user, until the page loads anew`() =
+        with { client, _ ->
+            val chosen = Waits()
+            val asked = Files(accepts = arrayOf("image/*"))
+            assertTrue(RefusesAll(photos).onShowFileChooser(view, chosen, asked))
+            assertEquals(1, screens.opened.size)
+            assertFalse(chosen.isOver)
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            assertNull(chosen.got)
+        }
+
+    @Test
     fun `a dialog of the page's is cancelled without a look, and none keeps a page that goes`() {
-        val refuses = RefusesAll()
+        val refuses = RefusesAll(photos)
         val words = "Sure?"
         val alert = Answer(JsResult::class.java)
         assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))
@@ -218,7 +233,7 @@ class PageClientTest : StartsPages() {
         if (comes) host.comes()
         runCurrent()
         val loads = Loading(this, app.ui).loads
-        does(PageClient(loads, LinksOut(screen)) { gone++ }, loads)
+        does(PageClient(loads, LinksOut(screen), photos) { gone++ }, loads)
     }
 
     private fun PageClient.asks(
@@ -254,16 +269,19 @@ class PageClientTest : StartsPages() {
         override fun getRequestHeaders(): Map<String, String> = emptyMap()
     }
 
-    private object NoFiles : android.webkit.WebChromeClient.FileChooserParams() {
+    /** What a field for files asks for. Its title and its name for the file go nowhere. */
+    private class Files(
+        private val accepts: Array<String>,
+    ) : android.webkit.WebChromeClient.FileChooserParams() {
         override fun getMode(): Int = MODE_OPEN
 
-        override fun getAcceptTypes(): Array<String> = emptyArray()
+        override fun getAcceptTypes(): Array<String> = accepts
 
         override fun isCaptureEnabled(): Boolean = false
 
-        override fun getTitle(): CharSequence? = null
+        override fun getTitle(): CharSequence = "a title"
 
-        override fun getFilenameHint(): String? = null
+        override fun getFilenameHint(): String = "../a.txt"
 
         override fun createIntent(): Intent = Intent()
     }

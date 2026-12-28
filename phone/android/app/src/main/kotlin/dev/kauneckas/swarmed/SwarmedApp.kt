@@ -11,6 +11,7 @@ import dev.kauneckas.swarmed.page.AndroidWeb
 import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
 import dev.kauneckas.swarmed.page.PageFiles
+import dev.kauneckas.swarmed.page.TakenPhotos
 import dev.kauneckas.swarmed.page.Web
 import dev.kauneckas.swarmed.pairing.CodeScanner
 import dev.kauneckas.swarmed.pairing.GoogleScanner
@@ -76,6 +77,8 @@ open class SwarmedApp(
     override fun onCreate() {
         super.onCreate()
         CoroutineScope(besideTheScreen).launch {
+            // Before there is a page, which could have the user take another.
+            TakenPhotos(this@SwarmedApp).allGo()
             val came = load(this@SwarmedApp)
             when (came) {
                 is Loaded.Ready -> runs.value = run(came.rust)
@@ -86,7 +89,10 @@ open class SwarmedApp(
     }
 
     /** Told by each screen as it comes before the user, and with -1 as it goes. */
-    fun screensInFront(more: Int) = screens.update { it + more }
+    fun screensInFront(more: Int) {
+        if (more > 0) TakenPhotos(this).overGo()
+        screens.update { it + more }
+    }
 
     private fun run(rust: Rust): Running {
         val kept = hosts(this, rust)

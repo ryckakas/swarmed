@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * What the app asks Android for and what it is made of, with all that its libraries add. Each list is
@@ -26,6 +27,7 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class ManifestTest {
     private val app: Context = RuntimeEnvironment.getApplication()
+    private val authority = "${app.packageName}.photos"
 
     @Test
     fun `asks for the network and for nothing that the user would be asked about`() {
@@ -56,6 +58,7 @@ class ManifestTest {
                 "com.google.android.gms.common.api.GoogleApiActivity",
                 "com.google.mlkit.common.internal.MlKitComponentDiscoveryService",
                 "com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity",
+                PHOTOS,
             )
         assertEquals(expected, components().map { it.name }.toSet())
     }
@@ -70,6 +73,22 @@ class ManifestTest {
                 "androidx.profileinstaller.ProfileInstallReceiver" to Manifest.permission.DUMP,
             )
         assertEquals(expected, open)
+    }
+
+    /** Whoever is given one of its addresses may use that one, and nobody reaches it otherwise. */
+    @Test
+    fun `a camera app can be led to the folder for its pictures, and to no other`() {
+        val provider = checkNotNull(app.packageManager.resolveContentProvider(authority, META))
+        assertEquals(PHOTOS, provider.name)
+        assertFalse(provider.exported)
+        assertTrue(provider.grantUriPermissions)
+        val paths = provider.loadXmlMetaData(app.packageManager, PATHS)
+        val folders =
+            generateSequence { paths.next().takeIf { it != XmlPullParser.END_DOCUMENT } }
+                .filter { it == XmlPullParser.START_TAG && paths.name != "paths" }
+                .map { "${paths.name} ${paths.getAttributeValue(null, "path")}" }
+                .toList()
+        assertEquals(listOf("cache-path camera"), folders)
     }
 
     @Test
@@ -159,6 +178,9 @@ class ManifestTest {
         /** As `ActivityInfo` has it since Android 12: the user has all text made bolder. */
         const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
+        const val PHOTOS = "dev.kauneckas.swarmed.page.TakenPhotosProvider"
+        const val PATHS = "android.support.FILE_PROVIDER_PATHS"
+        const val META = PackageManager.GET_META_DATA
         const val TRANSPORT = "com.google.android.datatransport.runtime"
     }
 }

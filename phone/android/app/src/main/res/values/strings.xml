@@ -167,6 +167,12 @@
     <string name="webview_lacks">This phone has version %1$d, but without something that the app needs.</string>
     <!-- For a moment over the screens, when a link was pressed. -->
     <string name="link_not_opened">This link cannot be opened.</string>
+    <!-- The same, when photos were to be added to a message. Two short lines at most: Android cuts
+         off what is longer. -->
+    <string name="photos_no_camera">There is no camera app to take a photo with.</string>
+    <string name="photos_no_picker">There is nothing on this phone to choose photos with.</string>
+    <string name="photos_none_taken">No photo came from the camera.</string>
+    <string name="photos_lost">The screens were loaded anew, so no photo was added. Choose again.</string>
 
     <string name="key_unreadable">This phone cannot read its key for this host</string>
     <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>

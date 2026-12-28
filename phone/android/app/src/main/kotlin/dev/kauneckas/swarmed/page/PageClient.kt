@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
@@ -22,6 +23,7 @@ import dev.kauneckas.swarmed.R
 internal class PageClient(
     private val loads: PageLoads,
     private val links: LinksOut,
+    private val photos: PhotoChooser,
     private val gone: () -> Unit,
 ) : WebViewClient() {
     /**
@@ -61,6 +63,13 @@ internal class PageClient(
     ): Boolean =
         !request.isForMainFrame ||
             !links.follow(request.url.toString(), touched = request.hasGesture())
+
+    /** Of a new load alone, never of a frame. The page before it waits for nothing any more. */
+    override fun onPageStarted(
+        view: WebView,
+        address: String?,
+        icon: Bitmap?,
+    ) = photos.pageGoes()
 
     /** Without true the app would end with it. */
     override fun onRenderProcessGone(
@@ -108,12 +117,15 @@ internal class LinksOut(
 }
 
 /**
- * Refuses all that a page could ask of the phone, and keeps what it prints out of Android's log.
+ * Refuses all that a page could ask of the phone but [photos], and keeps what it prints out of
+ * Android's log.
  *
  * **A page has no dialog of the system's.** It would have the page's words in it, and one that comes
  * again and again would hold the user in the app.
  */
-internal class RefusesAll : WebChromeClient() {
+internal class RefusesAll(
+    private val photos: PhotoChooser,
+) : WebChromeClient() {
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
     override fun onGeolocationPermissionsShowPrompt(
@@ -126,7 +138,8 @@ internal class RefusesAll : WebChromeClient() {
         chosen: ValueCallback<Array<Uri>>,
         params: FileChooserParams,
     ): Boolean {
-        chosen.onReceiveValue(null)
+        val accepts = params.acceptTypes.orEmpty().toList()
+        photos.asks(photosWanted(params.mode, accepts, params.isCaptureEnabled), chosen)
         return true
     }
 

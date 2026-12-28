@@ -29,7 +29,7 @@ internal object AppSays {
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("look"),
+        val offers: List<String> = listOf("look", "photos"),
     )
 
     /**

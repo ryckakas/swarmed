@@ -10,6 +10,26 @@ addEventListener("click", () => {
 /** What a touch led to within the page. */
 const seen = [];
 
+/** Has photos chosen as the host's page does: by a field that a press makes, hides and opens. */
+function choosePhotos(kind) {
+    const field = document.createElement("input");
+    field.type = "file";
+    field.accept = "image/*";
+    field.hidden = true;
+    if (kind === "camera") {
+        field.setAttribute("capture", "environment");
+    } else {
+        field.multiple = kind === "several";
+    }
+    field.oncancel = () => seen.push("no photo");
+    field.onchange = async () => {
+        const all = [...field.files].map(async (photo) => measured(await photo.arrayBuffer()));
+        seen.push(...(await Promise.all(all)));
+    };
+    document.body.append(field);
+    field.click();
+}
+
 const touchable = {
     link: (href) => add("a", { href }),
     linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
@@ -19,6 +39,7 @@ const touchable = {
     downloadOfABlob: () =>
         add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),
     file: () => add("input", { type: "file", oncancel: () => seen.push("no file") }),
+    photo: (kind) => add("button", { onclick: () => choosePhotos(kind) }),
     microphone: () =>
         add("button", {
             onclick: () =>

@@ -102,6 +102,7 @@ class RecordedMessagesTest {
         val studio = Bridged.host("Studio")
         // The first app of all, which the first messages are of.
         val first = AppSays.ThisApp("0.1.0", offers = emptyList())
+        val withLook = AppSays.ThisApp("0.1.0", offers = listOf("look"))
         val said = readPage(messages("page-").getValue("look")) as PageSays.Look
         val look = said.look
         val pieces =
@@ -125,7 +126,7 @@ class RecordedMessagesTest {
                 "hello-without-a-number" to
                     AppSays.hello(null, first, ITS_UI, studio, null),
                 "hello-with-a-look" to
-                    AppSays.hello(1, AppSays.ThisApp("0.1.0"), ITS_UI, studio, look),
+                    AppSays.hello(1, withLook, ITS_UI, studio, look),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,

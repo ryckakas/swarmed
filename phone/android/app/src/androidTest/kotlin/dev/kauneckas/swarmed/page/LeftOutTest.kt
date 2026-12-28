@@ -20,6 +20,7 @@ class LeftOutTest : ShowsThePage() {
     fun neither_the_page_nor_a_frame_in_it_gets_what_it_has_no_use_for() {
         val bare = showBare().apply { loadPage() }
         assertTrue("the page has none of it anyway", bare.says(UNUSED) != NONE)
+        tell("What the app takes away of what this WebView has: ${bare.says(UNUSED)}")
         val had = unusedOfFrames(bare, ALL_FRAMES)
         assertTrue("a frame has none of it anyway", had.none { it.value == NONE })
         val heard = Listener()
