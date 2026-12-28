@@ -2,15 +2,20 @@
 //! is on or off, or as a phone (`from_device.rs` in the core has the rule and why). Nor in Auto on
 //! an agent that asks nothing in it, by the same ways in: `unasked_auto.rs`.
 //!
-//! What is served is held to it by the sources, read as `alike.rs` reads them, so that a command
-//! added later fails here until it is dealt with:
+//! What is served is held to it by the sources, read as `alike.rs` reads them. A command served
+//! later fails here until it is dealt with, if it is one of these:
 //!
 //! - One that calls a method [`FromDevice`](swarmed_core::FromDevice) has too calls it by way of
 //!   `core.from_device()`.
 //! - One whose arguments can hold a supervision, however deep in them (`core_types.rs`), is one
 //!   of [`CHOOSING`], each of which is called with Bypass here and refused.
+//! - None calls a method of the core that puts a session in a supervision nobody names:
+//!   [`that_carry_one`].
+//!
+//! The last is a list kept by hand, of methods read once from the core. A method the core gains,
+//! or one there that comes to do such a thing, is found only if it is put on it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::process::Command;
@@ -18,7 +23,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 use swarmed_core::agent::{Auth, Supervision};
 use swarmed_core::{
-    CHATS, FirstSession, NewTaskOptions, SessionOptions, SessionSettings, SetupStatus, hooks,
+    CHATS, Core, FirstSession, NewTaskOptions, SessionOptions, SessionSettings, SetupStatus, hooks,
 };
 
 use super::alike::{TABLE_RS, Way, every_served, served_shape};
@@ -115,6 +120,39 @@ fn past_the_rule(table: &str, served: &[(&str, Way)], methods: &BTreeSet<&str>) 
     found
 }
 
+/// The core's methods named, each with why. One the core does not have fails to build, so that
+/// none is passed over once it is renamed.
+macro_rules! of_the_core {
+    ($($method:ident: $why:literal,)*) => {{
+        $(let _ = Core::$method;)*
+        BTreeMap::from([$((stringify!($method), $why)),*])
+    }};
+}
+
+/// The methods of the core that put a session in a supervision without being told which, as one
+/// that asks nothing may be: each with where it takes it from. What a device may ask of one would
+/// have to be decided first, in `from_device.rs`.
+fn that_carry_one() -> BTreeMap<&'static str, &'static str> {
+    of_the_core! {
+        session_set_agent: "the session keeps its own on another agent, which may ask nothing in it",
+        session_set_role: "a role brings its own, and without it the one before it is back",
+        session_fork: "the new session has its source's",
+        session_fork_into: "the new session has its source's",
+        session_side_keep: "the new session has its source's",
+        session_take_in: "the new session has the settings' default",
+        session_take_in_setting_up: "the new session has the settings' default",
+        schedule_run_now: "a session it starts has the schedule's",
+        schedule_pause: "let go on, a session it starts has the schedule's",
+        schedules_due: "a session it starts has the schedule's",
+        watch_pause: "let go on, a session it starts has the watch's",
+        watches_due: "a session it starts has the watch's",
+        switch_due: "the session on the other account has its source's",
+        peer_spawn: "the new session has what its starter was started in",
+        peer_spawn_asked: "the new session has what its starter was started in",
+        peer_start_task: "the new session has what its starter was started in",
+    }
+}
+
 /// Whether an argument of the command `name`, as `table` writes it, can hold a supervision.
 fn can_choose(table: &str, name: &str, way: Way, types: &Types) -> Result<bool, String> {
     for typed in served_shape(table, name, way)?.arguments.values() {
@@ -163,6 +201,28 @@ fn what_a_device_may_do_less_of_is_served_by_way_of_from_device() {
     let past = TABLE_RS.replace("core.from_device()", "core");
     let found = past_the_rule(&past, &every_served(), &methods);
     assert_eq!(found.len(), methods.len(), "{found:?}");
+}
+
+#[test]
+fn nothing_served_puts_a_session_in_a_supervision_that_nobody_names() {
+    let carrying = that_carry_one();
+    let methods: BTreeSet<&str> = carrying.keys().copied().collect();
+    let found = past_the_rule(TABLE_RS, &every_served(), &methods);
+    assert!(
+        found.is_empty(),
+        "a paired device could put a session in a mode in which its agent asks nothing:\n{}\n\
+         where that comes from: {carrying:#?}",
+        found.join("\n")
+    );
+
+    // Called by a command that is served, whatever that is named, each one is found.
+    let renames = "core.session_rename(";
+    assert_eq!(TABLE_RS.matches(renames).count(), 1);
+    for method in methods {
+        let served = TABLE_RS.replace(renames, &format!("core.{method}("));
+        let found = past_the_rule(&served, &every_served(), &BTreeSet::from([method]));
+        assert_eq!(found, [format!("`session_rename`: `core.{method}`")]);
+    }
 }
 
 #[test]

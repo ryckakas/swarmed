@@ -122,6 +122,13 @@ fn assert_goes_on(served: &Served, token: &str, role: Option<&str>) {
     assert_eq!(unasked, Supervision::Ask, "{role:?}");
     let asking = after_the_plan_of(served, token, on("codex"), allow);
     assert_eq!(asking, Supervision::Auto, "{role:?}");
+    // Answered as a question is, it stays in plan mode, but for a role that hands its plan on.
+    let answered = after_the_plan_of(served, token, on("goose"), |id, request| {
+        let answer = json!({ "id": id, "requestId": request, "answers": {} });
+        served.ok(token, "session_answer", answer);
+    });
+    let left = role.map_or(Supervision::Plan, |_| Supervision::Ask);
+    assert_eq!(answered, left, "{role:?}");
     let mac = after_the_plan_of(served, token, on("goose"), on_the_mac);
     assert_eq!(mac, Supervision::Auto, "{role:?}");
 }
