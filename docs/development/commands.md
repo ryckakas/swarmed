@@ -121,11 +121,16 @@ none needs a host:
   renderer ended, and nothing that it showed is on the disk or in the log;
 - a page does not get what it has no use for;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
-  it can keep no cookie and no service worker.
+  it can keep no cookie and no service worker. What the page of a forgotten host kept is gone at the
+  app's next start.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
 own listener on the device: a test that sends nothing at all would pass otherwise.
+
+WebView deletes what a forgotten host's page kept only in a process that has not used it. So the
+command runs `KeptApartTest` a second time, in a new process, which fails if it finds nothing to
+delete. In the first run that test prints that this is not checked there, as it should.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets two flags for the WebView, with which an older one goes by the app's list too,

@@ -709,10 +709,11 @@ SHA-256 of each, and the app takes a file only if it fits. One file is not in th
 loads the others: that and the list itself the app takes only if this Mac names the same version
 before and after them. It refuses a list of which one line cannot be right, and a page of more than
 1,000 files or 50 MB. It takes in no file of more than 8 MB, and no more than 64 MB of all that this
-Mac answers at the same time, so that nothing from here fills the phone's memory. It never makes a
-page of files from two versions. If what comes does not fit together three times in a row, the app
-stops fetching until it connects anew or is told to try again, and goes on with the last version it
-has all of, if there is one.
+Mac answers at the same time, so that nothing from here fills the phone's memory. Of what the page
+asked for it holds less on a phone with little memory: a quarter of what Android gives the app. It
+never makes a page of files from two versions. If what comes does not fit together three times in a
+row, the app stops fetching until it connects anew or is told to try again, and goes on with the
+last version it has all of, if there is one.
 
 **WebView's own reports to Google are turned off,** as Android lets an app do: looking up the
 addresses it opens (Safe Browsing), and figures about its use.
@@ -758,16 +759,17 @@ everything it holds, and tells this Mac nothing: revoke the phone here.
 and at nothing else: not when this Mac does not answer, refuses the call or says "try again", nor
 when the versions do not fit.
 
-- **At once:** the phone's key for this Mac, the relays, the files of the page and your look. What the
-  page itself kept goes with them, once the page is closed: if the app was not in front of you then,
-  that is when you next open it.
+- **At once:** the phone's key for this Mac, the relays, the files of the page and your look. What
+  the page itself kept goes with them, once the page is closed: if the app was not in front of you
+  then, that is when you next open it.
 - **When the app next starts:** the emptied place in WebView that the page kept that in. Android
   does not let an app delete it before.
-- **What stays** is the host ID, the name and the colour you gave this Mac, and that it is not
-  paired any more, so that the app can say which Mac it was and knows it again if you pair anew.
-  Beside these it notes what is still to be deleted. If the phone has asked this Mac to pair anew,
-  and has not heard yet what became of it, the key for that stays too, since you may have said yes:
-  for a week, as told above. Removing the app deletes the rest.
+- **What stays** is the host ID, the name and the colour you gave this Mac, its place in the order
+  in which the app last showed its hosts, and that it is not paired any more, so that the app can
+  say which Mac it was and knows it again if you pair anew. Beside these it notes what is still to
+  be deleted. If the phone has asked this Mac to pair anew, and has not heard yet what became of it,
+  the key for that stays too, since you may have said yes: for a week, as told above. Removing the
+  app deletes the rest.
 
 If the app is ended in the middle of this, it does what is left when it next starts. If the phone's
 storage takes nothing just then, the app tries again until it does.
