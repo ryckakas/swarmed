@@ -30,8 +30,9 @@ Swarmed it was built from. Each entry begins with one of these:
   Back closes what is open, one thing at a time, and then leaves the app.
 - **They start in your own look:** the theme, the palette, the wording, the layout, the text size and
   your own stylesheet, as you set them in Swarmed. The app keeps them for that, and has the page's
-  colour behind the system's bars too. The first time after pairing they are there once the host has
-  said them.
+  colour behind the system's bars too. The first time after pairing the app waits for the host to
+  say them, for a second at most. Where that takes longer, the screens start as Swarmed looks by
+  itself, and change once as the host answers.
 - **They stay while the connection is lost,** and say so. As the app starts, they come once it has
   reached the host.
 - **Android System WebView 152 or newer is needed.** It is updated as an app is. From that version
