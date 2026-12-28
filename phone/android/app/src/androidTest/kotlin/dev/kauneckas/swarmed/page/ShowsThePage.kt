@@ -122,7 +122,7 @@ open class ShowsThePage(
         assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())
     }
 
-    /** Closes the page, as when the app shows a screen of its own. */
+    /** Closes the page, as when the app forgets its host. */
     protected fun closePage() {
         rule.scenario.onActivity { it.setContent {} }
         until("the page is closed") { onScreen.inView.value == null }
