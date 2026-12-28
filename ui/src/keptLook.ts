@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import type { PhoneApp } from "./api/client";
-import { type LookHeld, lookIsKnown, lookOf, lookText, readLook } from "./look";
+import type { AppLook, PhoneApp } from "./api/client";
+import { type Look, type LookHeld, lookIsKnown, lookOf, lookText, readLook } from "./look";
 import { useStore } from "./store";
 import { drawIn } from "./useAppearance";
 
@@ -11,8 +11,10 @@ import { drawIn } from "./useAppearance";
 // - The look is taken as the app's first word arrives, and drawn on the document right there, before
 //   React draws anything: what an effect of React's draws may come after a frame was painted.
 // - It is handed over once the page is drawn, since the colour behind the page goes with it, and
-//   before the page says that its screens are drawn, so that the app has the colour by then. Until the
-//   host has said all of its look, only the colour is new, beside the text the app has.
+//   before the page says that its screens are drawn, so that the app has the colour as early as can
+//   be. It may still come a frame later: the app sees at once that the screens are drawn, and reads
+//   the look on another thread. Until the host has said all of its look, only the colour is new,
+//   beside the text the app has.
 // - Without a kept look, as after a pairing, the page waits a moment for the host to say it. It does
 //   not wait for one in an app that keeps none: that never has one, and shows the page by itself.
 
@@ -28,17 +30,34 @@ export function takeKeptLook(app: PhoneApp | undefined, page: Document) {
         return;
     }
     const take = () => {
-        const kept = app.look();
-        const look = kept === null ? null : readLook(kept.text);
+        const look = drawnFrom(app.look(), page);
         if (look !== null) {
             useStore.setState({ look });
-            drawIn(page, look, look.custom_layout, look.stylesheet ?? "");
         }
     };
     app.onSaid(take);
     // In the sample it may have been said by now.
     if (app.said()) {
         take();
+    }
+}
+
+/**
+ * Draws `page` in the look that was `kept`, and gives that; `null` where there is none, or where it
+ * cannot be drawn, with `page` in the defaults. Nothing in it may stop the page: it would do so at
+ * each start again, and whoever hears of the app's first word after this never would.
+ */
+function drawnFrom(kept: AppLook | null, page: Document): Look | null {
+    try {
+        const look = kept === null ? null : readLook(kept.text);
+        if (look !== null) {
+            drawIn(page, look, look.custom_layout, look.stylesheet ?? "");
+        }
+        return look;
+    } catch {
+        // Not reported: what was thrown may have some of the look in it, which is in no log.
+        drawIn(page, null, null, "");
+        return null;
     }
 }
 

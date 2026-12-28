@@ -147,6 +147,10 @@ rules:
   it in a log. It lies in the host's folder and goes with that. Whoever deletes such a folder calls
   `HostUi.letGo` before, or a page that is still there writes into the folder of the same host paired
   anew.
+- **A kept look never keeps a page from starting,** since it would do so at each start again. The
+  page goes on without one that it cannot read or draw (`takeKeptLook` in `ui/src/keptLook.ts`), and
+  the app drops it where a page ends as `DrawsNothing` or `KeepsEnding`, before it opens the next
+  (`PageOnScreen.kt`).
 - **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the colour
   behind the page and the system's bars, and whether the signs in those are dark or light. It is the
   page's own only while the page is seen.

@@ -722,7 +722,10 @@ page hands it to the app, which never reads it and gives it to the next page of 
 It lies beside that Mac's files, in one file that is not encrypted: no other app can read it, and
 backups leave it out. So whatever you write into your stylesheet, comments too, is on the phone as
 well. What you change or turn off goes from there once a page has heard from this Mac how you want
-it all to look, and the whole file goes with the others of that Mac. It is never in the app's log.
+it all to look, and the whole file goes with the others of that Mac. It also goes before the app
+tries again after a page that showed nothing or kept ending, since the look may be why: the next
+page starts without it, and the app keeps your look again once that page has heard it from this Mac.
+It is never in the app's log.
 
 **Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
 WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page

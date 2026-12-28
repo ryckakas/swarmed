@@ -170,6 +170,31 @@ class KeptLookTest : StartsUi() {
         }
 
     @Test
+    fun `one that is forgotten is gone from the disk too, and another is kept as ever`() =
+        withPage { app ->
+            app.ui.look.keep(dark)
+            runCurrent()
+            app.ui.look.forget()
+            assertNull(app.ui.look.now.value)
+            assertFalse(file.exists())
+            assertNull(found())
+            app.ui.look.forget()
+            app.ui.look.keep(dark)
+            runCurrent()
+            assertEquals("the same one too", dark.text to dark.background, found())
+        }
+
+    @Test
+    fun `one that is forgotten before the disk had it never gets there`() =
+        withPage { app ->
+            app.ui.look.keep(dark)
+            app.ui.look.forget()
+            runCurrent()
+            assertFalse(file.exists())
+            assertNull(found())
+        }
+
+    @Test
     fun `without the folder of its host nothing is written, and none is made`() =
         started { app ->
             app.ui.look.keep(dark)
@@ -206,6 +231,7 @@ class KeptLookTest : StartsUi() {
             assertNull(found())
             back.look.keep(dark)
             runCurrent()
+            gone.look.forget()
             assertEquals(dark.text to dark.background, found())
         }
 

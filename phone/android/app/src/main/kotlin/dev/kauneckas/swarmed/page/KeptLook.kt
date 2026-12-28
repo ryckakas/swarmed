@@ -15,6 +15,9 @@ import java.io.File
  *   waits for the disk.
  * - **It goes with its host.** It is written only into a folder that is there, and never again once the
  *   host was [letGo]: the same host may be paired anew by then, with a folder of the same name.
+ * - **It goes where a page never came to be seen,** since it may be what keeps it from that, and
+ *   would do so at each start again ([forget]). The next page starts without one, and may give
+ *   another.
  * - **What cannot be read is none,** as is a half of it. The next page then says it again.
  */
 internal class KeptLook(
@@ -45,19 +48,39 @@ internal class KeptLook(
         scope.launch { write() }
     }
 
+    /** The next page has none, unless one is kept until then. It waits for the disk. */
+    suspend fun forget() {
+        given.value = null
+        scope.launch { write() }.join()
+    }
+
     /** Nothing is written any more from now on, whatever a page still says. It waits for the disk. */
     fun letGo() = synchronized(writing) { isLetGo = true }
 
-    /** Writes the last one alone, however many came since. */
+    /** Has the disk as it is now, whatever came before: the last one alone, or none. */
     private fun write() =
         synchronized(writing) {
             val look = given.value
-            val isNew = look != null && !look.isSameAs(written)
-            if (isNew && !isLetGo && file.parentFile?.isDirectory == true) {
-                val bytes = textOf(look).toByteArray()
-                if (putInPlace(file) { it.write(bytes) }) written = look
+            when {
+                // By now the file may be of the same host paired anew.
+                isLetGo -> Unit
+
+                look == null -> clear()
+
+                !look.isSameAs(written) -> put(look)
             }
         }
+
+    private fun clear() {
+        file.delete()
+        written = null
+    }
+
+    private fun put(look: PageLook) {
+        if (file.parentFile?.isDirectory != true) return
+        val bytes = textOf(look).toByteArray()
+        if (putInPlace(file) { it.write(bytes) }) written = look
+    }
 
     private fun read(): PageLook? {
         val fields = JSONObject(file.readText())

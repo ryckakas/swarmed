@@ -99,19 +99,32 @@ describe("a look as text", () => {
         expect(readLook(JSON.stringify(rest))).toEqual({ ...LOOK, theme: "system" });
     });
 
-    it("has a custom layout drawn whatever stands in it", () => {
-        const broken = {
-            base: "senior",
+    // What takes it for text without asking throws.
+    const NO_TEXT = { toString: 1 };
+    const COLOURS = { dusk: NO_TEXT, colour: NO_TEXT, background: NO_TEXT };
+
+    it.each<Record<string, unknown>>([
+        {
             text: 5,
             font: ["x"],
             sidebar: { session: 3 },
             status_line: null,
             dark: "red",
             light: { dusk: 7, text: "url(x)", "a}b": "#ffffff" },
-        };
-        const look = readLook(JSON.stringify({ ...LOOK, custom_layout: broken }));
-        expect(look?.custom_layout).toEqual(broken);
-        expect(layoutCss(look?.custom_layout as CustomLayout)).not.toMatch(/url|red|a\}b/);
+        },
+        { font: NO_TEXT },
+        { mono_font: NO_TEXT },
+        { dark: COLOURS },
+        { light: COLOURS },
+        { sidebar: { session: { size: NO_TEXT, weight: NO_TEXT, dark: COLOURS, light: COLOURS } } },
+        { status_line: { tinted: NO_TEXT, dark: COLOURS, light: COLOURS } },
+        { text: { md: NO_TEXT }, spacing: NO_TEXT, icons: NO_TEXT, row_height: NO_TEXT },
+        { control_height: NO_TEXT, line_height: NO_TEXT },
+    ])("has a custom layout drawn whatever stands in it: %j", (broken) => {
+        const layout = { base: "senior", ...broken };
+        const look = readLook(JSON.stringify({ ...LOOK, custom_layout: layout }));
+        expect(look?.custom_layout).toEqual(layout);
+        expect(layoutCss(look?.custom_layout as CustomLayout)).toBe("");
     });
 });
 

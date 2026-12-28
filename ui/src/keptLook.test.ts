@@ -10,7 +10,7 @@ import { customLayoutOf, type Look, type LookHeld, lookText, styleOf } from "./l
 import { useStore } from "./store";
 import { HELLO, TestApp, testPage } from "./testApp";
 import { drawnAgain, forgotten } from "./testHooks";
-import { useAppearance } from "./useAppearance";
+import { drawIn, useAppearance } from "./useAppearance";
 
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
@@ -180,6 +180,25 @@ describe("the look that the app kept", () => {
         takeKeptLook(undefined, blank.page);
         expect(useStore.getState().look).toBeNull();
         expect(blank.root.dataset).toEqual({});
+    });
+
+    it("is undone where it cannot be drawn, and the page starts as one without it", () => {
+        const { app, says } = appKeeping(KEPT);
+        // The first part of the look is on the page by then.
+        vi.spyOn(blank.page, "createElement").mockImplementationOnce(() => {
+            throw new TypeError("no element");
+        });
+        takeKeptLook(app, blank.page);
+        const after = vi.fn();
+        app.onSaid(after);
+        says();
+        expect(after).toHaveBeenCalledOnce();
+        expect(useStore.getState().look).toBeNull();
+        const defaults = blankPage();
+        drawIn(defaults.page, null, null, "");
+        expect(blank.root).toEqual(defaults.root);
+        expect(blank.root.dataset.palette).not.toBe(LOOK.palette);
+        expect(blank.inHead.map(({ textContent }) => textContent)).toEqual([""]);
     });
 
     it("makes way for the host's, whose last part ends it", () => {
@@ -364,6 +383,17 @@ describe("the screens count as drawn", () => {
 
     it("at once in the kept look, without a word from the host", () => {
         const { drawn, says, draw } = appKeeping(KEPT);
+        says();
+        holds({ look: LOOK });
+        draw();
+        expect(drawn).toHaveBeenCalledOnce();
+    });
+
+    it("in the kept look after the app has the colour of now, where it kept another", () => {
+        const { port, drawn, says, draw } = appKeeping(KEPT);
+        behind = "rgb(255, 255, 255)";
+        const told = { type: "look", text: KEPT.text, background: "#ffffff" };
+        drawn.mockImplementation(() => expect(port.toldOf("look")).toEqual([told]));
         says();
         holds({ look: LOOK });
         draw();

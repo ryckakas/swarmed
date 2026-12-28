@@ -17,7 +17,8 @@ vi.mock("./useVisibleRoom", async () => {
     return { FootAt: createContext(""), useVisibleRoom: () => room };
 });
 vi.mock("react-dom", () => ({ createPortal: (children: ReactNode) => children }));
-vi.mock("../useAppearance", () => ({ useAppearance: () => undefined, drawIn: () => undefined }));
+const drawIn = vi.hoisted(() => vi.fn());
+vi.mock("../useAppearance", () => ({ useAppearance: () => undefined, drawIn }));
 
 const LOOK = lookText({
     theme: "dark",
@@ -56,7 +57,7 @@ async function opened() {
         forgotten();
         disconnect();
     };
-    return { port, draw, ends, useStore };
+    return { port, app: api.remote?.app, draw, ends, useStore };
 }
 
 /** How long loading all of the screens may take, on a computer that is busy with other things too. */
@@ -76,6 +77,7 @@ beforeEach(async () => {
 }, LOADS_MS);
 afterEach(() => {
     page.ends();
+    drawIn.mockReset();
     vi.unstubAllGlobals();
     vi.useRealTimers();
 });
@@ -95,6 +97,26 @@ describe("a page whose host answers nothing", () => {
         expect(told.indexOf("look")).toBeLessThan(told.indexOf("layers"));
         expect(port.toldOf("look")).toEqual([{ type: "look", text: LOOK, background: "#1a1420" }]);
         expect(port.asked.length).toBeGreaterThan(0);
+    });
+
+    it("says so within a second where the look that the app kept cannot be drawn", async () => {
+        const { port, app, draw, useStore } = page;
+        drawIn.mockImplementation((_: Document, chosen: unknown) => {
+            if (chosen !== null) {
+                throw new TypeError("no such look");
+            }
+        });
+        const after = vi.fn();
+        app?.onSaid(after);
+        await draw();
+        port.says({ ...HELLO, offers: ["look"], look: { text: LOOK, background: null } });
+        expect(after).toHaveBeenCalledOnce();
+        expect(drawIn).toHaveBeenLastCalledWith(document, null, null, "");
+        expect(useStore.getState().look).toBeNull();
+        expect(await draw()).toContain("phone-tabs");
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(port.toldOf("layers")).toEqual([{ type: "layers", open: 0 }]);
+        expect(port.toldOf("look")).toEqual([]);
     });
 
     it("says so after a second where the app has no look yet", async () => {

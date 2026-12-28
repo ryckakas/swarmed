@@ -28,8 +28,8 @@ import kotlin.time.TimeSource
  * more, and how it stands. All of it is for Android's main thread.
  *
  * - **There is a WebView only once the page may be loaded,** and once there is something to load.
- * - **The app's own screen stays over it until the page has drawn something,** and says why if it does
- *   not. So nobody ever looks at an empty page, and the page comes once.
+ * - **The app's own screen stays over it until the page says that its screens are drawn,** and says
+ *   why if it does not. So nobody ever looks at an empty page, and the page comes once.
  * - **A new WebView has a new page in it,** without what was typed into the last one. So there is one
  *   only when the last can show nothing more.
  */
@@ -70,6 +70,7 @@ internal class PageOnScreen(
         while (true) {
             how.value = PageStands.Comes
             val why = whyNot() ?: show(screen)
+            if ((why ?: how.value) in UNSEEN) page.ui.look.forget()
             if (why != null) {
                 how.value = why
                 pressed()
@@ -211,6 +212,9 @@ internal class PageOnScreen(
     companion object {
         /** How long a page may take to draw something once all of it is on the phone. */
         val LONGEST = 15.seconds
+
+        /** Where the look that a page was given may be what keeps it from being seen. */
+        private val UNSEEN = setOf(PageStands.Not.DrawsNothing, PageStands.Not.KeepsEnding)
     }
 }
 
