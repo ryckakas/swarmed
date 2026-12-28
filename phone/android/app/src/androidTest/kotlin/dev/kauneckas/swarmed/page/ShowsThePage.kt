@@ -12,6 +12,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.HostPageScreen
 import dev.kauneckas.swarmed.MainActivity
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.SwarmedTheme
 import dev.kauneckas.swarmed.hosts.HostColour
@@ -109,7 +110,8 @@ open class ShowsThePage(
         profile: String = PageFiles.nameOf(id),
     ) {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
-        val page = HostPage(Shown.OnHost(known, link, host), pageFiles.of(id), Bridge("0.1.0"))
+        val bridge = Bridge("0.1.0", MutableStateFlow(Network.There(1)))
+        val page = HostPage(Shown.OnHost(known, link, host), pageFiles.of(id), bridge)
         onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, files) }

@@ -45,7 +45,7 @@ private const val LINE_WITH_ROOM = 1.25f
  *   the words below stay where they are. Only a [decoration] has none in a short window.
  * - **The words begin at the top, and what can be pressed stands at the bottom,** in sight. The words
  *   scroll when large text leaves too little room. With the phone on its side the buttons are beside
- *   them.
+ *   them, at the bottom too: so the last one has one place, however many come and go above it.
  * - **Buttons that would take more than half of the page follow the words instead,** and all of it
  *   scrolls. With large text and the keyboard open they would leave no line of the words.
  * - **TalkBack says the [heading]** when one of these takes the place of another.
@@ -178,7 +178,8 @@ private fun Actions(
     modifier: Modifier,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier, Arrangement.spacedBy(8.dp), content = actions)
+    // At the bottom also where they have the whole height, so that one more comes above the others.
+    Column(modifier, Arrangement.spacedBy(8.dp, Alignment.Bottom), content = actions)
 }
 
 /** High enough for a line of the largest text there is, since the number is one. */

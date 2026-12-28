@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineDispatcher
@@ -79,7 +80,7 @@ class ManyPagesTest {
     private fun onThreads(
         threads: CoroutineDispatcher = Dispatchers.Default,
         does: suspend CoroutineScope.(Bridge) -> Unit,
-    ) = runBlocking(threads) { does(Bridge("0.1.0", threads)) }
+    ) = runBlocking(threads) { does(madeUpBridge(threads)) }
 
     private suspend fun comesAndGoes() {
         while (true) {

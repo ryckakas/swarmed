@@ -44,6 +44,7 @@ class RecordedMessagesTest {
                 "hello" to "hello [1]",
                 "layers" to "layers 2",
                 "newer" to "newer $newer",
+                "own-screen" to "own-screen",
                 "piece" to "piece 2 true $message",
                 "stop" to "stop 3",
                 "took" to "took 1 1",
@@ -106,6 +107,10 @@ class RecordedMessagesTest {
                 "piece-events-rest" to (3L to false),
                 "piece-not-done" to (2L to true),
             )
+        val host = Bridged.host("Studio")
+        val now = AppSays.ThisApp("0.1.0")
+        // As the first app was, which offered nothing.
+        val before = AppSays.ThisApp("0.1.0", offers = emptyList())
         return pieces.mapValues { (name, of) ->
             AppSays.piece(of.first, texts[name].orEmpty(), of.second)
         } +
@@ -114,14 +119,15 @@ class RecordedMessagesTest {
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
                 "failed" to AppSays.failed(2),
-                "hello" to AppSays.hello(1, "0.1.0", ITS_UI, Bridged.host("Studio")),
-                "hello-without-a-number" to
-                    AppSays.hello(null, "0.1.0", ITS_UI, Bridged.host("Studio")),
+                "hello" to AppSays.hello(1, before, ITS_UI, host),
+                "hello-with-own-screen" to AppSays.hello(1, now, ITS_UI, host),
+                "hello-without-a-number" to AppSays.hello(null, before, ITS_UI, host),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,
-                // The app does not say this one yet: it cannot tell a phone without a network.
-                "standing-offline" to """{"type":"standing","up":false,"cause":"offline"}""",
+                "standing-offline" to AppSays.OFFLINE,
+                "standing-no-relay" to AppSays.NO_RELAY,
+                "standing-app-too-old" to AppSays.APP_TOO_OLD,
                 "ui" to AppSays.ui(NEWER_UI),
             )
     }
@@ -131,6 +137,7 @@ class RecordedMessagesTest {
             is PageSays.Hello -> "hello $speaks"
             is PageSays.Layers -> "layers $open"
             is PageSays.Newer -> "newer $text"
+            is PageSays.OwnScreen -> "own-screen"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"

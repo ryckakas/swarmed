@@ -147,6 +147,7 @@ class HostUi internal constructor(
             Came.All -> Latest.NotKept.takeUnless { versions.becomesNewest(version) }
             Came.Lost -> null
             Came.Unsettled -> Latest.Unsettled.takeIf { ++unsettled == TRIES }
+            Came.TooLarge -> Latest.CannotShow.takeIf { ++unsettled == TRIES }
             Came.NoPage -> Latest.CannotShow
             Came.NotKept -> Latest.NotKept
         }

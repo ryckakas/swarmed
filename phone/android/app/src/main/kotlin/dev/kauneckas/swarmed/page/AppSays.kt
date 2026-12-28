@@ -19,24 +19,38 @@ internal object AppSays {
     val DOWN = message("standing") { name("up").value(false) }
 
     /** That the host was tried and does not answer. */
-    val SILENT =
-        message("standing") {
-            name("up").value(false)
-            name("cause").value("silent")
-        }
+    val SILENT = down("silent")
+
+    /** That the phone has no network. */
+    val OFFLINE = down("offline")
+
+    /** That no relay was reached, so that nothing is known of the host. */
+    val NO_RELAY = down("no-relay")
+
+    /** That the relay does not take an app this old. */
+    val APP_TOO_OLD = down("app-too-old")
+
+    /** What a page is told of this app. */
+    class ThisApp(
+        val version: String,
+        /** What it brings beyond the link to the host, by the names that a page asks for it by. */
+        val offers: List<String> = listOf("own-screen"),
+    )
 
     /** The answer to a page's hello: the number to go by, or none if none fits. */
     fun hello(
         picked: Long?,
-        appVersion: String,
+        app: ThisApp,
         ui: String,
         host: KnownHost,
     ): String =
         message("hello") {
             if (picked != null) name("picked").value(picked)
-            name("version").value(appVersion)
+            name("version").value(app.version)
             name("ui").value(ui)
-            name("offers").beginArray().endArray()
+            name("offers").beginArray()
+            app.offers.forEach(::value)
+            endArray()
             name("host").beginObject()
             name("name").value(host.name)
             name("colour").value(host.colour.word)
@@ -73,6 +87,12 @@ internal object AppSays {
 
     /** That a new page would get a newer UI, the one with this [fingerprint]. */
     fun ui(fingerprint: String): String = message("ui") { name("fingerprint").value(fingerprint) }
+
+    private fun down(cause: String): String =
+        message("standing") {
+            name("up").value(false)
+            name("cause").value(cause)
+        }
 
     private fun message(
         type: String,

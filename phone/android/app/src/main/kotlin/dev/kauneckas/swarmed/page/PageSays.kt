@@ -28,6 +28,9 @@ internal sealed interface PageSays {
         val text: String,
     ) : PageSays
 
+    /** The user asked on the page for the app's own screen. */
+    data object OwnScreen : PageSays
+
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
         val id: Long
@@ -79,18 +82,27 @@ internal const val LONGEST_MESSAGE = 1_048_576
 /** What the page says with [text], or null for what is to be passed over. */
 internal fun readPage(text: String): PageSays? {
     val said = if (text.length > LONGEST_MESSAGE) null else Fields.read(text)
-    val id = said?.whole("id")?.takeIf { it > 0 }
-    return when (said?.text("type")) {
+    return when (val type = said?.text("type")) {
+        null -> null
         "hello" -> said.hello()
         "layers" -> said.layers()
         "newer" -> said.text("text")?.let(PageSays::Newer)
-        "ask" -> id?.let { said.ask(it) ?: PageSays.BrokenAsk(it) }
-        "piece" -> id?.let { said.piece(it) ?: PageSays.BrokenPiece(it) }
-        "took" -> id?.let { said.took(it) }
-        "stop" -> id?.let(PageSays::Stop)
-        else -> null
+        "own-screen" -> PageSays.OwnScreen
+        else -> said.whole("id")?.takeIf { it > 0 }?.let { said.ofAnAsk(type, it) }
     }
 }
+
+private fun Fields.ofAnAsk(
+    type: String,
+    id: Long,
+): PageSays? =
+    when (type) {
+        "ask" -> ask(id) ?: PageSays.BrokenAsk(id)
+        "piece" -> piece(id) ?: PageSays.BrokenPiece(id)
+        "took" -> took(id)
+        "stop" -> PageSays.Stop(id)
+        else -> null
+    }
 
 private fun Fields.hello(): PageSays? = numbers("speaks")?.let(PageSays::Hello)
 

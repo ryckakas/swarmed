@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.Shown
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -14,30 +15,35 @@ import kotlinx.coroutines.flow.StateFlow
  * gone, and all pages share the [Room] here.
  */
 class Bridge(
-    private val appVersion: String,
+    appVersion: String,
+    /** What Android says of the phone's network. */
+    network: StateFlow<Network>,
     /** Where messages are read and written, which can take a while for a large one. */
     beside: CoroutineDispatcher = Dispatchers.Default,
 ) {
+    private val around = PageCalls.Around(appVersion, network)
     private val room = Room()
     private val scope = CoroutineScope(SupervisorJob() + beside.limitedParallelism(1))
 
     /**
      * What stands behind a page that is about to be loaded from [page]. Close the one before first.
      *
-     * [host] is always the same host, however it is called and over whichever link. [post] gives the
-     * page a text. It is called on a thread of the app's, never by two at once, and must neither wait
-     * nor change the order: WebView takes a message on Android's main thread alone, so it hands each
-     * one over to that. It is not called before the page has said hello.
+     * [host] is always the same host, however it is called and over whichever link. The page calls
+     * [leaves] when the user asks there for the app's own screen. [post] gives the page a text. Both
+     * are called on a thread of the app's, never by two at once, and must neither wait nor change the
+     * order: WebView takes a message on Android's main thread alone, so [post] hands each one over to
+     * that. It is not called before the page has said hello.
      */
     fun page(
         host: StateFlow<Shown.OnHost>,
         page: OpenPage,
+        leaves: () -> Unit,
         post: (String) -> Unit,
-    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer), post)
+    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer, leaves), post)
 
     internal fun page(
         host: StateFlow<Shown.OnHost>,
         ui: PageCalls.ItsUi,
         post: (String) -> Unit,
-    ): PageCalls = PageCalls(appVersion, ui, host, room, scope, post)
+    ): PageCalls = PageCalls(around, ui, host, room, scope, post)
 }

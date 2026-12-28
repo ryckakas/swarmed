@@ -16,7 +16,6 @@ import dev.kauneckas.swarmed.hosts.everyAskFailed
 import dev.kauneckas.swarmed.hosts.everyCameOf
 import dev.kauneckas.swarmed.hosts.everyPairFailed
 import dev.kauneckas.swarmed.hosts.everyStanding
-import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.PRESS
@@ -36,7 +35,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -96,7 +97,8 @@ class ForgettingTest : StartsHosts() {
                 hosts,
                 PageFiles(File(root, "pages"), beside()),
                 web,
-                Bridge("0.1.0", StandardTestDispatcher(test.testScheduler)),
+                madeUpBridge(StandardTestDispatcher(test.testScheduler)),
+                MadeUpWatch(test.backgroundScope).watch,
                 scope(),
             )
 
@@ -105,7 +107,9 @@ class ForgettingTest : StartsHosts() {
             test.backgroundScope.launch {
                 pages.shown.collectLatest { page ->
                     val screen = RuntimeEnvironment.getApplication()
-                    if (page != null) PageOnScreen(page, web, flowOf(true)).run(screen)
+                    page?.sight?.map { it.isLoaded }?.distinctUntilChanged()?.collectLatest {
+                        if (it) PageOnScreen(page, web, flowOf(true)).run(screen)
+                    }
                 }
             }
             test.runCurrent()

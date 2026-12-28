@@ -25,6 +25,9 @@ private const val LINES_OF_A_SHORT_WINDOW = 16
 /** What a [Page] shows after its words in a short window, or null where the window is not short. */
 internal val LocalEndOfWords = compositionLocalOf<(@Composable () -> Unit)?> { null }
 
+/** The app's own version, for the words that say it beside a host's. */
+internal val LocalAppVersion = compositionLocalOf { "" }
+
 /**
  * What every [Page] stands in: over the versions, which stay in their place through all of them.
  *
@@ -42,7 +45,11 @@ internal fun Frame(
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.safeDrawingPadding()) {
             Box(modifier = Modifier.weight(1f)) {
-                CompositionLocalProvider(LocalEndOfWords provides versions.takeIf { short }, page)
+                CompositionLocalProvider(
+                    LocalEndOfWords provides versions.takeIf { short },
+                    LocalAppVersion provides appVersion,
+                    content = page,
+                )
             }
             if (!short) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = PAGE_SIDE, vertical = 8.dp)) {

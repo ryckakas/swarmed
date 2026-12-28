@@ -48,6 +48,9 @@ internal class Entry private constructor(
     /** When the last try with [askedKey] began, in milliseconds since 1970. */
     val askedAt: Long = fields.optLong(ASKED_AT)
 
+    /** When a link to the host was last seen to be up, in milliseconds since 1970, or null. */
+    val answeredAt: Long? = fields.optLong(ANSWERED_AT).takeIf { it > 0 }
+
     /**
      * Whether all is gone that [forgotten] leaves out. An app from before it was written kept the rest
      * of a host that said that the phone is not paired.
@@ -108,6 +111,9 @@ internal class Entry private constructor(
             endTry()
         }
 
+    /** With a link that was up [at] this time. */
+    fun answered(at: Long): Entry = with { put(ANSWERED_AT, at) }
+
     /** Found at [relays] from now on, as the host itself said. */
     fun foundAt(relays: List<String>): Entry = with { put(RELAYS, JSONArray(relays)) }
 
@@ -153,12 +159,6 @@ internal class Entry private constructor(
     /** Without the key of a try that is over, or null if the host was only asked. */
     fun withoutTry(): Entry? = if (stands == EntryStands.Asked) null else with { endTry() }
 
-    /** For the screens, once the phone was paired with it. */
-    fun known(): KnownHost {
-        val stands = if (isForgotten) Stands.NotPaired else Stands.Paired
-        return KnownHost(id, name, colour ?: HostColour.Grey, stands, profile ?: id.hashed())
-    }
-
     /** What its file holds. */
     fun written(): String = fields.toString()
 
@@ -179,6 +179,7 @@ internal class Entry private constructor(
         private const val KEY = "key"
         private const val ASKED_KEY = "asked_key"
         private const val ASKED_AT = "asked_at"
+        private const val ANSWERED_AT = "answered_at"
         private const val PROFILE = "profile"
         private const val LEFT = "left"
 
@@ -222,6 +223,17 @@ internal class Entry private constructor(
         private fun ByteArray.asText(): String = Base64.getEncoder().encodeToString(this)
     }
 }
+
+/** For the screens, once the phone was paired with it. */
+internal fun Entry.known(): KnownHost =
+    KnownHost(
+        id = id,
+        name = name,
+        colour = colour ?: HostColour.Grey,
+        stands = if (isForgotten) Stands.NotPaired else Stands.Paired,
+        profile = profile ?: id.hashed(),
+        pairing = shown,
+    )
 
 /** How a host stands in its file, in words that never change. */
 internal enum class EntryStands(

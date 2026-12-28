@@ -50,7 +50,7 @@ class NamedRelaysTest : StartsHosts() {
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)
             assertSame(link, app.rust.links.single())
-            before.put("relays", JSONArray(elsewhere))
+            before.put("relays", JSONArray(elsewhere)).put("answered_at", now)
             assertEquals(before.toString(), studio.kept()?.written())
             assertEquals(other, mac.kept()?.written())
 
@@ -169,10 +169,10 @@ class NamedRelaysTest : StartsHosts() {
     fun `a bug in the link's relays leaves those there were, and the link`() =
         started { app ->
             app.pairs(studio)
-            val before = studio.kept()?.written()
             val link = app.rust.links.single()
             link.says(up)
             val shown = app.onHost
+            val before = studio.kept()?.written()
             link.tells(Broke("kept.rs:1"))
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)

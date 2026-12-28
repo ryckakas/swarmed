@@ -113,7 +113,8 @@ open class SwarmedApp(
             // As the hosts, left out of every backup. What is in it any host hands out again.
             files = PageFiles(File(noBackupFilesDir, "pages"), besideTheScreen),
             web = web,
-            bridge = Bridge(version),
+            bridge = Bridge(version, watch.network),
+            watch = watch,
             scope = onTheScreen(),
         )
 

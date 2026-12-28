@@ -1,7 +1,6 @@
 package dev.kauneckas.swarmed
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -22,10 +21,7 @@ class WatchTest {
     private val inFront = MutableStateFlow(false)
     private val android = MutableSharedFlow<Network>(extraBufferCapacity = 8)
     private var watched = 0
-    private val networks =
-        object : Networks {
-            override fun watch(): Flow<Network> = android.also { watched++ }
-        }
+    private val networks = Networks { android.also { watched++ } }
 
     private fun TestScope.watch() = Watch(inFront, networks, backgroundScope).also { runCurrent() }
 

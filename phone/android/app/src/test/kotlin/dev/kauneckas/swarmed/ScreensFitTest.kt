@@ -14,12 +14,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.Step
+import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,6 +127,11 @@ class ScreensFitTest {
                 compose.app.hosts.shown.value = shown
                 assertAllInSight("a host", words)
             }
+            // The longest words there are, with all three buttons.
+            for ((words, host) in behindThePage) {
+                compose.draw { host() }
+                assertAllInSight("behind the page", words)
+            }
             for ((words, step) in steps) {
                 compose.draw { step.Drawn() }
                 assertAllInSight("$step", words)
@@ -158,12 +167,38 @@ class ScreensFitTest {
 
     private val hosts =
         listOf(
-            "The app has deleted" to
-                on(Standing.Over(ReachFailed.NotPaired)),
-            "The phone tries again" to
-                on(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))),
+            "If that was a mistake" to
+                on(Standing.Over(ReachFailed.NotPaired), Stands.NotPaired),
+            "Nothing was deleted" to
+                on(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1"))),
+            "The app tries again by itself" to on(Broke("link.rs:12")),
             "Nothing was deleted" to Shown.KeyUnreadable(ScriptedHosts.host("Studio")),
         )
+
+    private val behindThePage: List<Pair<String, @Composable () -> Unit>> =
+        listOf(
+            "The app connects by itself as soon" to { Behind(null, Network.None) },
+            "update this app and the Swarmed there" to {
+                Behind(ReachFailed.NotReached(Unreached.NoAnswer))
+            },
+            "The app tries again by itself" to {
+                Behind(
+                    ReachFailed.NotReached(Unreached.NoRelay),
+                )
+            },
+        )
+
+    @Composable
+    private fun Behind(
+        why: ReachFailed?,
+        network: Network = Network.There(1),
+    ) = HostScreen(
+        shown = on(Standing.Reaching(why)),
+        network = network,
+        page = PageBehind(Sight(leadsBack = true, saysWhy = true)),
+        onTry = {},
+        onPair = {},
+    )
 
     private val steps =
         listOf(
@@ -176,8 +211,10 @@ class ScreensFitTest {
             "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
         )
 
-    private fun on(standing: Standing) =
-        Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(standing))
+    private fun on(
+        standing: Standing,
+        stands: Stands = Stands.Paired,
+    ) = Shown.OnHost(ScriptedHosts.host("Studio", stands), MutableStateFlow(standing))
 
     private companion object {
         const val NORMAL = 1f

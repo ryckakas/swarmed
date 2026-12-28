@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.Shown
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   presses, which go on to their end.
  */
 class PageCalls internal constructor(
-    private val appVersion: String,
+    private val around: Around,
     private val page: ItsUi,
     private val host: StateFlow<Shown.OnHost>,
     private val room: Room,
@@ -100,6 +101,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
+            says is PageSays.OwnScreen -> page.leaves()
+
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
     }
@@ -108,7 +111,8 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        post(AppSays.hello(picked, appVersion, page.fingerprint, host.value.host))
+        val app = AppSays.ThisApp(around.appVersion)
+        post(AppSays.hello(picked, app, page.fingerprint, host.value.host))
         if (picked != null) life = Life()
         far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
     }
@@ -124,7 +128,7 @@ class PageCalls internal constructor(
     private inner class Life {
         private val scope =
             CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
-        private val standing = TellsStanding(host, post)
+        private val standing = TellsStanding(host, around.network, post)
         val asks = Asks({ host.value.asks }, room, scope, app, standing, post)
 
         init {
@@ -141,10 +145,18 @@ class PageCalls internal constructor(
         }
     }
 
+    /** What each page is told of the app and of the phone. */
+    internal class Around(
+        val appVersion: String,
+        val network: StateFlow<Network>,
+    )
+
     /** What a page is told of the files that it was loaded from: [OpenPage.ui] and [OpenPage.newer]. */
     internal class ItsUi(
         val fingerprint: String,
         val newer: StateFlow<String?>,
+        /** Called on a thread of the app's when the user asks on the page for the app's own screen. */
+        val leaves: () -> Unit = {},
     )
 
     internal companion object {

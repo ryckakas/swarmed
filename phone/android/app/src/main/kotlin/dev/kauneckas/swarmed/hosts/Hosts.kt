@@ -5,6 +5,7 @@ import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Standing
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
 
@@ -66,6 +67,8 @@ sealed interface Shown {
         val link: StateFlow<Standing?>,
         /** What a page may ask of the host over this link. */
         val asks: MayAsk = NoLink,
+        /** When a link to the host was last seen to be up, in milliseconds since 1970, or null. */
+        val answered: StateFlow<Long?> = MutableStateFlow(null),
     ) : Shown
 
     /** One host, whose key cannot be read. Nothing was deleted: it may be read later, or never. */
@@ -83,6 +86,8 @@ class KnownHost(
     val stands: Stands,
     /** The profile of WebView's that its page is in. A host that is paired anew has a new one. */
     val profile: String = id.hashed(),
+    /** Another number each time that the phone was paired with it. */
+    val pairing: Long = 0,
 ) {
     override fun toString(): String = "KnownHost($stands)"
 }

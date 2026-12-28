@@ -11,7 +11,11 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Asks a host for one of the files of its UI, by a path that begins with a slash. */
 fun interface AsksHost {
-    suspend fun file(path: String): Asked
+    /** The answer may have [atMost] so many bytes. A longer one is [AskFailed.TooLarge]. */
+    suspend fun file(
+        path: String,
+        atMost: Long,
+    ): Asked
 }
 
 /**
@@ -49,13 +53,13 @@ internal class Fetching(
             ?: Came.All
 
     private suspend fun saysTheSame(): Came? =
-        get(FINGERPRINT_FILE) { answer ->
+        get(FINGERPRINT_FILE, LONGEST_FINGERPRINT) { answer ->
             Came.Unsettled.takeIf { Fingerprint.read(String(answer.body)) != version.fingerprint }
         }
 
     private suspend fun readList(): Came? {
         val came =
-            get(LIST_FILE) { answer ->
+            get(LIST_FILE, FileList.LONGEST) { answer ->
                 val read = FileList.read(answer.body)
                 if (read != null) list = read
                 Came.Unsettled.takeIf { read == null }
@@ -65,7 +69,7 @@ internal class Fetching(
     }
 
     private suspend fun readRoot(): Came? =
-        get(ROOT_PAGE) {
+        get(ROOT_PAGE, LARGEST_ROOT_PAGE) {
             root = it
             null
         }
@@ -96,7 +100,7 @@ internal class Fetching(
     private suspend fun fetchEach() {
         while (ended.get() == null) {
             val name = version.next() ?: return
-            val came = get(name) { keep(name, it) }
+            val came = get(name, LARGEST_FILE) { keep(name, it) }
             if (came != null) ended.compareAndSet(null, came)
         }
     }
@@ -127,9 +131,10 @@ internal class Fetching(
     /** Asks for the file [name], and has [use] look at it if the host gave it. */
     private suspend fun get(
         name: String,
+        atMost: Long,
         use: (Answer) -> Came?,
     ): Came? =
-        when (val asked = host.file("/$name")) {
+        when (val asked = host.file("/$name", atMost)) {
             is Asked.Answered -> {
                 refusal(name, asked.answer) ?: use(asked.answer)
             }
@@ -144,7 +149,7 @@ internal class Fetching(
             }
 
             is AskFailed.TooLarge -> {
-                Came.NoPage
+                Came.TooLarge
             }
 
             is AskFailed.NotUnderstood, is AskFailed.Refused, is Broke -> {
@@ -164,6 +169,15 @@ internal class Fetching(
          * This is 14 times as much, and little enough for a phone to keep a few of them.
          */
         const val MOST_BYTES = 50L * 1024 * 1024
+
+        /**
+         * How much of each answer the phone takes in at all, so that no host fills its memory. The
+         * fingerprint has 64 letters. At the end of 2026 the root page has less than 1 KB, and the
+         * largest file 1.8 MB.
+         */
+        const val LONGEST_FINGERPRINT = 1024L
+        const val LARGEST_ROOT_PAGE = 1024L * 1024
+        const val LARGEST_FILE = 8L * 1024 * 1024
     }
 }
 
@@ -180,6 +194,12 @@ internal enum class Came {
 
     /** The host has no list, or more than a phone has room for: no other try would change that. */
     NoPage,
+
+    /**
+     * An answer was more than the phone took. The file may be too large for good, or other answers may
+     * have taken all the room there was just then: only another try tells the two apart.
+     */
+    TooLarge,
 
     /** The phone could not write a file. */
     NotKept,

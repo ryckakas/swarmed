@@ -33,10 +33,7 @@ internal class ShownHost(
     private val scope: CoroutineScope,
     /** When there is to be a link, and when it is to be looked at. */
     private val wanted: StateFlow<Wanted>,
-    /** Called when the host says over this link that the phone is not paired any more. */
-    private val notPaired: suspend (StateFlow<Standing?>) -> Unit,
-    /** Asked as a link to this host begins: what keeps the relays that the host names over it. */
-    private val keepsRelays: (HostId) -> suspend (List<String>) -> Unit,
+    private val hears: HearsOfHost,
 ) {
     private val shows = MutableStateFlow<Shown>(Shown.Loading)
     private var link: Link? = null
@@ -77,7 +74,7 @@ internal class ShownHost(
         if (host.id != id) return
         shows.value =
             when (val now = shows.value) {
-                is Shown.OnHost -> Shown.OnHost(host, now.link, now.asks)
+                is Shown.OnHost -> Shown.OnHost(host, now.link, now.asks, now.answered)
                 else -> Shown.KeyUnreadable(host)
             }
     }
@@ -121,12 +118,13 @@ internal class ShownHost(
             is HostRead.Found -> {
                 val standing = MutableStateFlow<Standing?>(null)
                 val kept = phone.keep(host.host)
-                link = Link(kept, standing)
-                val keeps = keepsRelays(entry.id)
+                val now = Link(entry, kept, standing)
+                link = now
+                val keeps = hears.keepsRelays(entry.id)
                 // No part of the link, whose end would lose what the host named right before it. It
                 // ends by itself after that.
                 scope.launch { hear(kept, keeps) }
-                Shown.OnHost(entry.known(), standing, OverLink(kept))
+                Shown.OnHost(entry.known(), standing, OverLink(kept), now.answered)
             }
 
             // It was a host once, by the rules of another version. Pairing again finds it.
@@ -143,7 +141,12 @@ internal class ShownHost(
     private fun without(
         entry: Entry,
         why: Standing,
-    ): Shown = Shown.OnHost(entry.known(), MutableStateFlow(why))
+    ): Shown =
+        Shown.OnHost(
+            host = entry.known(),
+            link = MutableStateFlow(why),
+            answered = MutableStateFlow(entry.answeredAt),
+        )
 
     private suspend fun hear(
         kept: Kept,
@@ -160,11 +163,17 @@ internal class ShownHost(
     }
 
     private inner class Link(
+        entry: Entry,
         private val kept: Kept,
         private val standing: MutableStateFlow<Standing?>,
     ) {
+        private val id = entry.id
+        private val last = MutableStateFlow(entry.answeredAt)
         private val from = wanted.value
         private val jobs: List<Job>
+
+        /** When it was last seen to be up, or one before it was. */
+        val answered: StateFlow<Long?> = last.asStateFlow()
 
         init {
             // Before it gets far. One that is kept while it is wanted tries by itself.
@@ -182,8 +191,14 @@ internal class ShownHost(
 
         private suspend fun follow() =
             kept.standing.collect { now ->
+                val wasUp = standing.value is Standing.Up
                 standing.value = now
-                if (now == Standing.Over(ReachFailed.NotPaired)) notPaired(standing)
+                if (now == Standing.Over(ReachFailed.NotPaired)) {
+                    hears.notPaired(standing)
+                } else if (wasUp != now is Standing.Up) {
+                    // As it comes and as it goes. In between the user sees that it is up.
+                    last.value = hears.answered(id)
+                }
             }
 
         private suspend fun goesByWanted() {
@@ -200,8 +215,22 @@ internal class ShownHost(
         fun end() {
             jobs.forEach(Job::cancel)
             kept.end()
+            // Later, since whoever ends it is at the host's file just now.
+            if (standing.value is Standing.Up) scope.launch { hears.answered(id) }
         }
     }
+}
+
+/** What is done about what a host says over the link that is kept to it. */
+internal interface HearsOfHost {
+    /** The host said over this [link] that the phone is not paired any more. */
+    suspend fun notPaired(link: StateFlow<Standing?>)
+
+    /** The link to this host is up, or was until now. Gives the time that is kept for that. */
+    suspend fun answered(id: HostId): Long
+
+    /** Asked as a link to this host begins: what keeps the relays that the host names over it. */
+    fun keepsRelays(id: HostId): suspend (List<String>) -> Unit
 }
 
 /**

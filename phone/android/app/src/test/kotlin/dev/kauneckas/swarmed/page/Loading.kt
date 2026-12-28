@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.madeUpBridge
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -18,8 +19,8 @@ class Loading(
         MutableStateFlow(
             Shown.OnHost(Bridged.host("Studio"), MutableStateFlow(UP), ScriptedLink()),
         )
-    private val bridge = Bridge("0.1.0", StandardTestDispatcher(test.testScheduler))
-    val loads = PageLoads(ui::open) { page, post -> bridge.page(host, page, post) }
+    private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler))
+    val loads = PageLoads(ui::open) { page, post -> bridge.page(host, page, {}, post) }
 
     /** All that was said back, each with the way that it went. */
     val log = mutableListOf<Pair<Any, JSONObject>>()

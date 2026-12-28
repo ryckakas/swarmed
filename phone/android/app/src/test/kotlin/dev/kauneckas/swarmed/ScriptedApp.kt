@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
@@ -27,6 +28,9 @@ import dev.kauneckas.swarmed.rust.Loaded
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.robolectric.Shadows.shadowOf
+import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 
 /** What the app's Rust side reads as a code, and nothing else. */
 const val A_CODE = "a made-up code"
@@ -76,6 +80,12 @@ fun AppRule.paste(text: String) {
 /** Back as the system says it, by its button or its gesture. */
 fun AppRule.back() {
     runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+    waitForIdle()
+}
+
+/** So much time goes by for the app's own clocks, beside the one that Compose draws by. */
+fun AppRule.passes(time: Duration) {
+    shadowOf(Looper.getMainLooper()).idleFor(time.toJavaDuration())
     waitForIdle()
 }
 

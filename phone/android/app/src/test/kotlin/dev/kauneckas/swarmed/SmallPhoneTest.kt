@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
+import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
@@ -39,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlin.time.Duration.Companion.days
 
 /**
  * That every screen says what it is about before anybody scrolls, on a phone of 320 by 568 dp with
@@ -81,24 +83,50 @@ class SmallPhoneTest {
 
     @Test
     fun `every state of a host`() {
-        val host = ScriptedHosts.host("Studio")
         for (standing in standings) {
-            val shown = Shown.OnHost(host, MutableStateFlow(standing))
-            assertBegins("$standing") { HostScreen(shown, onTry = {}, onPair = {}) }
+            for (leadsBack in listOf(false, true)) {
+                val sight = Sight(leadsBack = leadsBack, saysWhy = true)
+                assertBegins("$standing, back $leadsBack") {
+                    Drawn(standing, page = PageBehind(sight))
+                }
+            }
         }
-        val shown = Shown.KeyUnreadable(host)
+        val shown = Shown.KeyUnreadable(ScriptedHosts.host("Studio"))
         assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }
     }
 
     @Test
+    fun `every state of the network`() {
+        val sight = Sight(leadsBack = true, saysWhy = true)
+        for (network in listOf(Network.None, Network.There(1, wantsSignIn = true))) {
+            assertBegins("$network") {
+                Drawn(Standing.Reaching(null), network, PageBehind(sight))
+            }
+        }
+    }
+
+    @Test
     fun `every way in which a host's page does not come`() {
-        val up = Standing.Up(Welcome("0.9.1", ui = null), Way.Relay)
-        val shown = Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(up))
         val misfits = listOf(Misfit.None, Misfit.Unreadable, Misfit.Old(99), Misfit.Lacks(999))
         val unfit = misfits.map(PageStands::Unfit)
         for (stands in unfit + PageStands.Not.entries + PageStands.Comes) {
-            assertBegins("$stands") { HostScreen(shown, onTry = {}, onPair = {}, stands) }
+            for (ui in listOf(null, "a".repeat(64))) {
+                val up = Standing.Up(Welcome("0.9.1", ui), Way.Relay)
+                assertBegins("$stands") { Drawn(up, page = PageBehind(stands = stands)) }
+            }
         }
+    }
+
+    @Composable
+    private fun Drawn(
+        standing: Standing?,
+        network: Network = Network.There(1),
+        page: PageBehind,
+    ) {
+        val answered = MutableStateFlow<Long?>(1_000.days.inWholeMilliseconds)
+        val host = ScriptedHosts.host("Studio")
+        val shown = Shown.OnHost(host, MutableStateFlow(standing), answered = answered)
+        HostScreen(shown, network, page, onTry = {}, onPair = {})
     }
 
     @Test

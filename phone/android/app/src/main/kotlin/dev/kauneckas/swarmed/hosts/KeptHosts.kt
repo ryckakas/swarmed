@@ -52,7 +52,7 @@ class KeptHosts internal constructor(
 ) : Hosts {
     private val entries = Entries(HostFiles(directory))
     private val screen: ShownHost =
-        ShownHost(phones, scope, wanted, ::notPaired, ::keepsRelays)
+        ShownHost(phones, scope, wanted, Hears())
 
     /** The last try with each host, until it has ended. */
     private val tries = mutableMapOf<HostId, Try>()
@@ -157,13 +157,6 @@ class KeptHosts internal constructor(
         return if (asked is PhoneFor.None) phones.new(id, keep) else asked
     }
 
-    /** The host said so over [link]. */
-    private suspend fun notPaired(link: StateFlow<Standing?>): Unit =
-        alone {
-            val id = screen.id
-            if (id != null && screen.shows(link) && !forgets(id)) later.begins()
-        }
-
     /** Whether the host is forgotten now. If not, everything is as it was. */
     private suspend fun forgets(id: HostId): Boolean {
         val tried = tries[id]
@@ -185,27 +178,6 @@ class KeptHosts internal constructor(
         return entries.saveHeld() && false !in forgot
     }
 
-    /**
-     * What keeps the relays that the host names over a link which begins now.
-     *
-     * They may come once that link is over, and are true all the same. But not if a code was used
-     * since: it names a newer list, which the host does not name again to a link that has it.
-     *
-     * The host names a list once, and is soon gone from the relays before. So one that the disk does
-     * not take is held and saved later: with only the old one the next start would find nobody.
-     */
-    private fun keepsRelays(id: HostId): suspend (List<String>) -> Unit {
-        val before = codesUsed[id]
-        return { relays ->
-            alone {
-                val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
-                if (entry != null && codesUsed[id] == before) {
-                    if (!entries.hold(entry.foundAt(relays))) later.begins()
-                }
-            }
-        }
-    }
-
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {
         scope.launch {
@@ -216,6 +188,44 @@ class KeptHosts internal constructor(
     private suspend fun <T> alone(does: suspend () -> T): T {
         started.join()
         return withContext(scope.coroutineContext + NonCancellable) { one.withLock { does() } }
+    }
+
+    private inner class Hears : HearsOfHost {
+        override suspend fun notPaired(link: StateFlow<Standing?>): Unit =
+            alone {
+                val id = screen.id
+                if (id != null && screen.shows(link) && !forgets(id)) later.begins()
+            }
+
+        /** On the disk if that takes it. If not, only the next start knows less. */
+        override suspend fun answered(id: HostId): Long =
+            alone {
+                val now = clock()
+                val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
+                if (entry != null) entries.save(entry.answered(now))
+                now
+            }
+
+        /**
+         * What keeps the relays that the host names over a link which begins now.
+         *
+         * They may come once that link is over, and are true all the same. But not if a code was used
+         * since: it names a newer list, which the host does not name again to a link that has it.
+         *
+         * The host names a list once, and is soon gone from the relays before. So one that the disk does
+         * not take is held and saved later: with only the old one the next start would find nobody.
+         */
+        override fun keepsRelays(id: HostId): suspend (List<String>) -> Unit {
+            val before = codesUsed[id]
+            return { relays ->
+                alone {
+                    val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
+                    if (entry != null && codesUsed[id] == before) {
+                        if (!entries.hold(entry.foundAt(relays))) later.begins()
+                    }
+                }
+            }
+        }
     }
 
     private inner class Left : ProfilesLeft {

@@ -1,11 +1,13 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.MayAsk
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
@@ -75,10 +77,16 @@ class Bridged(
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
     val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
-    private val bridge = Bridge("0.1.0", StandardTestDispatcher(test.testScheduler))
+    val network = MutableStateFlow<Network>(Network.There(1))
+    private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler), network)
+
+    /** How often a page asked for the app's own screen. */
+    var left = 0
+        private set
 
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage = ScriptedPage(test) { post -> bridge.page(shown, ui, post) }
+    fun loads(): ScriptedPage =
+        ScriptedPage(test) { post -> bridge.page(shown, ui, { left++ }, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
