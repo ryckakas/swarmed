@@ -150,6 +150,10 @@ notice adds its line under Unreleased.
   can no longer be accepted. Where your default is one, what you start from there starts in Ask, and
   a plan you approve there goes on in Ask. A session you set to one on the Mac stays in it. See
   [What stays on the Mac](docs/configuration.md#what-stays-on-the-mac).
+- **`/config permissionMode=…` is no longer sent to Claude Code.** Some versions of it wrote that
+  mode into your own settings, for every Claude Code session after, also outside Swarmed. What an
+  agent may do without asking is chosen in the session's mode menu. Every other setting goes through
+  `/config` as before.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
   reach it from any network. The app is not released and cannot pair yet, and this code is off: it
   connects to nothing and listens on nothing until you turn it on yourself to pair a phone.

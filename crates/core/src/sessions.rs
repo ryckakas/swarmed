@@ -26,7 +26,7 @@ use crate::browser::{self, AgentBrowser};
 use crate::builtin_mcp::RepoloreUse;
 use crate::chats;
 use crate::checkpoints;
-use crate::commands::SlashCommand;
+use crate::commands::{SlashCommand, leaves_mode_alone};
 use crate::compacting;
 use crate::continuation;
 use crate::deciding::{DecidedBy, Holder};
@@ -2671,6 +2671,11 @@ impl Origin {
         }
     }
 
+    /// What the agent is told of the message recorded as `text`.
+    pub(crate) fn told<'a>(&'a self, text: &'a str) -> &'a str {
+        self.filled.as_deref().unwrap_or(text)
+    }
+
     /// What another session's agent left, or the user's own for `None`.
     pub(crate) fn from_session(from_session: Option<i64>) -> Self {
         Self {
@@ -2697,7 +2702,9 @@ pub(crate) fn send_text(
     // who wrote it, is the agent's alone: what is recorded is the prompt as written, or
     // Swarmed's own line.
     let typed = text;
-    let told = origin.filled.as_deref().unwrap_or(text);
+    let told = &origin.told(text).to_string();
+    let agent = lock(store).session_by_id(id)?.agent;
+    leaves_mode_alone(&agent, told)?;
     // A message that calls a skill the agent would not know by name is sent with what the
     // skill says. Worked out before anything is recorded; what is recorded is what was typed.
     let called = skill_called(store, paths, id, told);

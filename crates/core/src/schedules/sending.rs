@@ -26,6 +26,7 @@ use super::kinds::{Pause, PausedKind, Ran, RunKind};
 use super::{ScheduleTarget, SessionSetup};
 use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
+use crate::commands::leaves_mode_alone;
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::issues::TrackerIssue;
@@ -33,7 +34,7 @@ use crate::naming::name_from;
 use crate::sessions::{Origin, SessionOptions, is_busy_status, title_from};
 use crate::setups::SettingUp;
 use crate::starting::Handed;
-use crate::{Core, FirstSession, NewTaskOptions, hooks, queue};
+use crate::{CLAUDE, Core, FirstSession, NewTaskOptions, hooks, queue};
 
 /// What a task a run started is called when nothing named it and its prompt gives no words to
 /// make a name of.
@@ -205,9 +206,13 @@ impl Core {
     }
 
     /// Sends `prompt` through session `id`'s queue, from whom `origin` says, starting its agent
-    /// if it is not running. One another Swarmed runs keeps it until that run is over.
+    /// if it is not running. One another Swarmed runs keeps it until that run is over. A prompt
+    /// no agent is told ([`leaves_mode_alone`]) is refused: in the queue it would hold up what
+    /// waits behind it.
     pub(crate) fn deliver_into(&self, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
-        if self.session(id)?.title.is_empty() {
+        let session = self.session(id)?;
+        leaves_mode_alone(&session.agent, origin.told(prompt))?;
+        if session.title.is_empty() {
             self.name_later(id, prompt);
         }
         if self.runs_elsewhere(id) {
@@ -260,6 +265,10 @@ impl Core {
         origin: Origin,
     ) -> Result<Went> {
         let task = self.live_task(task_id)?;
+        let agent = options.agent.as_deref().unwrap_or(CLAUDE);
+        if let Err(error) = leaves_mode_alone(agent, origin.told(prompt)) {
+            return Ok(Went::Paused(Pause::start_failed(&error)));
+        }
         let session = self.session_for_prompt(&task, options, prompt)?;
         // Front ends learn of a session this process made only when told.
         self.live.publish_apart(AgentEvent::TreeChanged);

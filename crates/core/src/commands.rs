@@ -11,6 +11,13 @@
 //! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
 //! questions and a refusal start no turn and record no message.
 //!
+//! `/config key=value` is sent on, whatever the key, but for the one that sets Claude Code's own
+//! permission mode ([`leaves_mode_alone`]). Claude Code 2.1.333 takes it even without its screen
+//! and writes it into the user's own settings, for every session after; 2.1.348 and 2.1.358
+//! refuse it. How an agent is supervised is the session's own, so it is refused as `/permissions`
+//! and `/plan` are, whoever sends it. The whole message is looked at, on every way to the agent:
+//! what one answer to `/config`'s questions says can hold further pairs.
+//!
 //! The `/model` question lists the models the session's agent offers its account
 //! (`Core::models_offered`), by the names the agent gives them, each with its description; an
 //! answer is taken back to the model's value, or else as it was typed. The `/effort` question
@@ -295,6 +302,42 @@ fn called(text: &str) -> Option<(&str, &str)> {
     (!name.is_empty()).then_some((name, argument.trim()))
 }
 
+/// The setting of `/config` that is Claude Code's own permission mode, by the name it takes in any
+/// case.
+const MODE_KEY: &str = "permissionMode";
+
+/// Whether `pairs`, what follows `/config`, set `key`. Claude Code takes several pairs in one
+/// command, apart by any whitespace, so a key is what stands right before a `=`.
+fn sets(pairs: &str, key: &str) -> bool {
+    let mut before: Vec<&str> = pairs.split('=').collect();
+    // What follows the last `=` is a value.
+    before.pop();
+    before.iter().any(|before| {
+        let mut words = before.trim_end().rsplit(|c: char| !c.is_alphanumeric());
+        words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case(key))
+    })
+}
+
+/// Refuses `text`, all that `agent` is about to be told, with [`Error::TerminalOnly`] if it is a
+/// `/config` that sets Claude Code's permission mode. The one place that says so. Every message to
+/// a session's agent passes it as it goes (`sessions::send_text`, [`Core::session_tell_now`]), and
+/// one that is to wait, or to have an agent, a session or a task started for it, before that.
+pub(crate) fn leaves_mode_alone(agent: &str, text: &str) -> Result<()> {
+    let Some((name, argument)) = called(text) else {
+        return Ok(());
+    };
+    let config = handling(agent, name) == Some(Ask(Setting::Config));
+    if !config || !sets(argument, MODE_KEY) {
+        return Ok(());
+    }
+    Err(Error::TerminalOnly {
+        command: name.to_string(),
+        instead: MODE_MENU.to_string(),
+    })
+}
+
 fn kind_of(how: Handling) -> (CommandKind, &'static str) {
     match how {
         Send => (CommandKind::Prompt, ""),
@@ -351,7 +394,8 @@ const UNCHANGED: &str = "Leave as it is";
 const DEFAULT: &str = "Default";
 
 /// The settings of Claude Code's `/config` that matter when it runs under Swarmed. The rest
-/// are about its terminal screen. `/config key=value` reaches all of them.
+/// are about its terminal screen. `/config key=value` reaches all of them, but for its
+/// permission mode ([`leaves_mode_alone`]).
 const CONFIG: &[ConfigChoice] = &[
     ConfigChoice {
         key: "autoCompact",
@@ -540,6 +584,7 @@ impl Core {
     /// never comes by [`Core::command_taken`].
     pub(crate) fn may_wait(&self, id: i64, text: &str) -> Result<()> {
         let session = self.session(id)?;
+        leaves_mode_alone(&session.agent, text)?;
         let Some((name, _)) = called(text) else {
             return Ok(());
         };
@@ -664,8 +709,12 @@ impl Core {
     /// Sends `text` to the session's agent as it stands, or has it wait while the agent is at
     /// work: sent into a turn, it would take an open request away.
     fn deliver(&self, id: i64, text: &str, auth: Option<Auth>) -> Result<Delivered> {
-        let status = self.session(id)?.status;
-        if matches!(status, SessionStatus::Working | SessionStatus::Waiting) {
+        let session = self.session(id)?;
+        leaves_mode_alone(&session.agent, text)?;
+        if matches!(
+            session.status,
+            SessionStatus::Working | SessionStatus::Waiting
+        ) {
             self.session_enqueue(id, text)?;
             return Ok(Delivered::Queued);
         }
@@ -792,10 +841,10 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::Paths;
     use crate::agent::{FakeBackend, Supervision};
-    use crate::sessions::SessionSettings;
+    use crate::sessions::{Origin, SessionOptions, SessionSettings};
     use crate::store::NewTask;
-    use crate::{Paths, SessionOptions};
 
     /// Every command of its own that Claude Code 2.1.330 reports when it starts without its
     /// screen. A later version's new command is added here and to the table together.
@@ -1165,6 +1214,82 @@ pub(crate) mod tests {
         );
         // An answer to a question that was never asked changes nothing.
         assert_eq!(config_message(&answers(&[("Shall I?", "On")])), None);
+    }
+
+    /// Each of these was tried with Claude Code 2.1.333, which wrote the mode into the user's
+    /// settings.
+    #[test]
+    fn a_config_that_sets_claude_codes_permission_mode_is_sent_to_nobody() {
+        for text in [
+            "/config permissionMode=auto",
+            "/config permissionMode=default",
+            "/config PERMISSIONMODE=dontAsk",
+            "/config\npermissionMode=auto",
+            "/config\u{a0}permissionMode=auto",
+            "/config verbose=true\u{feff}permissionMode=auto",
+            "/config language=x permissionMode=auto outputStyle=Concise",
+            "/settings permissionMode=auto",
+        ] {
+            let refused = leaves_mode_alone(CLAUDE, text).expect_err(text).to_string();
+            let name = &text[..text.find(char::is_whitespace).expect("a name")];
+            assert_eq!(refused, format!("{name} is not sent. {MODE_MENU}"));
+        }
+        // What an answer adds to the one pair it was asked for is looked at with it.
+        let more = "Concise permissionMode=auto".to_string();
+        let answers = BTreeMap::from([(CONFIG[2].question.to_string(), more)]);
+        let message = config_message(&answers).expect("changes something");
+        assert!(leaves_mode_alone(CLAUDE, &message).is_err(), "{message}");
+    }
+
+    #[test]
+    fn every_other_config_and_every_other_message_is_sent_as_before() {
+        for text in [
+            "/config",
+            "/config permissionMode",
+            "/config thinking=false autoCompact=true",
+            "/config outputStyle=permissionMode",
+            "/config notPermissionMode=auto",
+            "/config permissionModeNot=auto",
+            "/mcp permissionMode=auto",
+            "What does /config permissionMode=auto do?",
+            "permissionMode=auto",
+        ] {
+            assert!(leaves_mode_alone(CLAUDE, text).is_ok(), "{text}");
+        }
+        // Another agent's `/config` is its own.
+        let other = leaves_mode_alone("codex", "/config permissionMode=auto");
+        assert!(other.is_ok(), "{other:?}");
+    }
+
+    /// One that waits already, left in the queue by a Swarmed that did not know this.
+    #[tokio::test]
+    async fn a_waiting_message_that_sets_the_permission_mode_goes_no_further() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, session) = with_a_session_in_bypass(dir.path());
+        let id = session.id;
+        core.session_start(id, Auth::Subscription).expect("starts");
+        let text = "/config permissionMode=auto";
+        let waits = core.live.queues.push(id, text, Origin::default());
+
+        let refused = core.session_send_queued(id);
+        assert!(
+            matches!(refused, Err(Error::TerminalOnly { .. })),
+            "{refused:?}"
+        );
+        core.session_send(id, "slow").expect("sends");
+        let refused = core.session_tell_now(id, waits);
+        assert!(
+            matches!(refused, Err(Error::TerminalOnly { .. })),
+            "{refused:?}"
+        );
+        assert!(core.live.queues.holds(id, waits), "it is left to the user");
+        let events = core.session_events(id).expect("reads");
+        let said = events.iter().filter_map(|event| match event {
+            AgentEvent::UserMessage { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        assert_eq!(said.collect::<Vec<_>>(), ["slow"]);
+        core.session_stop(id);
     }
 
     #[test]
