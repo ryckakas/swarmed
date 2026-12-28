@@ -199,34 +199,18 @@ describe("requestedHeight", () => {
 });
 
 describe("requestedLink", () => {
-    it("reads a web or mail link a view asks to have opened", () => {
-        expect(requestedLink({ swarmedViewLink: "https://example.test/a?b=1" })).toBe(
-            "https://example.test/a?b=1",
-        );
-        expect(requestedLink({ swarmedViewLink: "HTTP://example.test" })).toBe(
-            "HTTP://example.test",
-        );
-        expect(requestedLink({ swarmedViewLink: "mailto:you@example.test" })).toBe(
-            "mailto:you@example.test",
-        );
+    it("reads the address a view asks to have opened, if it is one to ask about", () => {
+        expect(requestedLink({ swarmedViewLink: "https://example.test/a?b=1" })).toEqual({
+            host: "example.test",
+            whole: "https://example.test/a?b=1",
+        });
+        expect(requestedLink({ swarmedViewLink: "file:///etc/passwd" })).toBeNull();
     });
 
-    it("refuses every other scheme, and anything that is not that message", () => {
-        const refused = [
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "swarmed-view://localhost/1",
-            "x-apple-systempreferences:",
-            " https://example.test",
-            "https://",
-            "",
-        ];
-        for (const link of refused) {
-            expect(requestedLink({ swarmedViewLink: link })).toBeNull();
+    it("hears no other message as one", () => {
+        for (const other of [{ swarmedViewHeight: 240 }, {}, "https://example.test/", 7, null]) {
+            expect(requestedLink(other)).toBeNull();
         }
-        expect(requestedLink({ swarmedViewLink: 7 })).toBeNull();
-        expect(requestedLink({ swarmedViewHeight: 240 })).toBeNull();
-        expect(requestedLink(null)).toBeNull();
     });
 });
 

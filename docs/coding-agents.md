@@ -1385,7 +1385,8 @@ can read them when the app shows nothing.
 - **What an app may do by itself:** size its frame and learn what its call was given and
   returned, in the window's colours. Nothing else happens without you or the agent's own
   permission check:
-  - **A link** it asks to open is shown with its address, and opens when you press **Open**.
+  - **A link** it asks to open is shown with the site it leads to and its whole address, and opens
+    when you press **Open**.
   - **A message** it asks to send is shown in full, and goes to the agent, or waits in the
     queue if the agent is busy, only when you press **Send**. A message is never a command:
     one starting with `/` is refused.

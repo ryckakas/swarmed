@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type { AppShown, ViewRule } from "../api/types";
+import type { AskedAddress } from "../askedAddress";
 import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
 import { appearanceOf } from "../look";
 import {
@@ -33,10 +34,11 @@ import { useStore } from "../store";
 import type { AppItem } from "../transcript";
 import { useViewRule } from "../viewRule";
 import { AfterPress, here } from "./AfterPress";
+import { AskedBar, LinkAsked } from "./AskedBar";
 import { useFullView } from "./fullView";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
-import { AskedOutside, FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
+import { FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
 const STILL_RUNNING_EVERY = 20_000;
@@ -77,7 +79,7 @@ function said(error: unknown): string {
 
 /** What an app asked that waits for the user's yes. */
 type Asked =
-    | { kind: "link"; id: RpcId; url: string }
+    | { kind: "link"; id: RpcId; to: AskedAddress }
     | { kind: "message"; id: RpcId; text: string };
 
 /** Everything the bridge needs to act on one message of an app's. */
@@ -367,7 +369,7 @@ function answerAsked(asked: Asked, yes: boolean, sessionId: number, post: (m: un
     }
     const { report } = useStore.getState();
     if (asked.kind === "link") {
-        api.openLink(asked.url).then(
+        api.openLink(asked.to.whole).then(
             () => post(answer(asked.id, {})),
             (error: unknown) => {
                 report(error);
@@ -403,9 +405,7 @@ function AppFrame(props: {
     return (
         <>
             {!hidden && asked !== null && (
-                <AskedOutside moved={`${full} ${asked.id}`}>
-                    <AskedNote asked={asked} settle={settle} />
-                </AskedOutside>
+                <AskedNote asked={asked} moved={`${full} ${asked.id}`} settle={settle} />
             )}
             <iframe
                 ref={frame}
@@ -424,33 +424,25 @@ function AppFrame(props: {
     );
 }
 
-/** What an app asks the user, with the yes and the no. */
-function AskedNote({ asked, settle }: { asked: Asked; settle: (yes: boolean) => void }) {
-    const yes = (
-        <button type="button" className="changes-refresh" onClick={() => settle(true)}>
-            {asked.kind === "link" ? "Open" : "Send"}
-        </button>
+/** What an app asks the user: whether to open an address, or to send what it says to the agent. */
+function AskedNote(props: { asked: Asked; moved: string; settle: (yes: boolean) => void }) {
+    const { asked, moved, settle } = props;
+    if (asked.kind === "link") {
+        return <LinkAsked by="app" to={asked.to} moved={moved} onAnswer={settle} />;
+    }
+    // Opening an address is this browser's own to do; sending needs the Mac.
+    const send = (
+        <NeedsHost>
+            <button type="button" className="changes-refresh" onClick={() => settle(true)}>
+                Send
+            </button>
+        </NeedsHost>
     );
     return (
-        <div className="html-view-note mcp-app-asked">
-            {asked.kind === "link" ? (
-                <span>
-                    This app asks to open <code>{asked.url}</code>
-                </span>
-            ) : (
-                <>
-                    <span>This app asks to send this to the agent:</span>
-                    <blockquote>{asked.text}</blockquote>
-                </>
-            )}
-            <span className="mcp-app-choices">
-                {/* A link is opened by this browser. */}
-                {asked.kind === "link" ? yes : <NeedsHost>{yes}</NeedsHost>}
-                <button type="button" className="changes-refresh" onClick={() => settle(false)}>
-                    Dismiss
-                </button>
-            </span>
-        </div>
+        <AskedBar moved={moved} yes={send} onDismiss={() => settle(false)}>
+            <span>This app asks to send this to the agent:</span>
+            <blockquote>{asked.text}</blockquote>
+        </AskedBar>
     );
 }
 

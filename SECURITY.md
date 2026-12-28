@@ -90,24 +90,26 @@ advisory is published with credit to you, unless you'd rather not be named.
   paired alike. In the window, two features of the web view macOS gives Swarmed are turned off for
   that as well: connections from one page to another, and connections made ahead for a link. The
   switches for them are macOS's own and undocumented, so the window looks each time whether both
-  features are off. If a version of macOS lacks a switch, it says in the view's place that this macOS
-  cannot keep one off the network, and loads it only after you press Show. So does a paired browser
-  that cannot keep one off the network whole, as Firefox and Safari cannot today ([Remote
-  access](#remote-access)). A link in a view opens only when you press Open. On a phone, a view or
-  an app fills the screen only when you press Full screen, and Swarmed's own line stays above it. A
-  view you open in your browser stands in a sandboxed frame there too, on a page of Swarmed's own:
-  it cannot send that page elsewhere, and reads nothing of yours. But a file cannot have a browser
-  keep a view off the network whole: WebRTC and lookups of names can still leave from there.
-- **An MCP server's app cannot reach the app either, and reaches the network only where its
-  server declared.** Apps that MCP servers attach to their tools are shown the same way, each
-  from an origin of its own, under a policy built from what the server declared: `https:`
-  origins only (and `wss:` for connecting), frames of other pages never. One that declares any
-  address is loaded only after you press Show, with the addresses listed; in a paired browser, or on
-  a version of macOS, that cannot keep an app to them, so is every app, and it says that it cannot.
-  An app is given no
-  device. A link and a message to the agent each wait for you, and a message is never a
-  command. Context it leaves for the agent shows above the message box and goes with your next
-  message unless you take it off. A tool it calls goes through the agent, only for its own
+  features are off. If a version of macOS lacks a switch, it says in the view's place that this
+  macOS cannot keep one off the network, and loads it only after you press Show. So does a paired
+  browser that cannot keep one off the network whole, as Firefox and Safari cannot today ([Remote
+  access](#remote-access)). A link in a view opens only when you press Open. The site it leads to
+  stands by itself there, above the whole address as the browser reads it; the view cannot change it
+  until you have answered, and a press just as it comes up or was moved does nothing. On a phone, a
+  view or an app fills the screen only when you press Full screen, and Swarmed's own line stays
+  above it. A view you open in your browser stands in a sandboxed frame there too, on a page of
+  Swarmed's own: it cannot send that page elsewhere, and reads nothing of yours. But a file cannot
+  have a browser keep a view off the network whole: WebRTC and lookups of names can still leave from
+  there.
+- **An MCP server's app cannot reach the app either, and reaches the network only where its server
+  declared.** Apps that MCP servers attach to their tools are shown the same way, each from an
+  origin of its own, under a policy built from what the server declared: `https:` origins only (and
+  `wss:` for connecting), frames of other pages never. One that declares any address is loaded only
+  after you press Show, with the addresses listed; in a paired browser, or on a version of macOS,
+  that cannot keep an app to them, so is every app, and it says that it cannot. An app is given no
+  device. A link and a message to the agent each wait for you, as a view's link does, and a message
+  is never a command. Context it leaves for the agent shows above the message box and goes with your
+  next message unless you take it off. A tool it calls goes through the agent, only for its own
   server's tools, decided as the agent's own call of that tool would be.
 - **What an agent may change in Swarmed is limited.** Its `configure` tool cannot reach API keys,
   MCP servers, sign-ins, supervision or notes. A rule, an environment, an action that runs a

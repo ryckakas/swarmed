@@ -13,7 +13,6 @@ import {
     hostContext,
     INVALID_PARAMS,
     initializeResult,
-    linkOf,
     MAX_APP_HEIGHT,
     MAX_CONTEXT,
     METHOD_NOT_FOUND,
@@ -147,7 +146,11 @@ describe("decide", () => {
         expect(request("ui/open-link", { url: "https://example.com/docs" })).toEqual({
             kind: "link",
             id: 7,
-            url: "https://example.com/docs",
+            to: { host: "example.com", whole: "https://example.com/docs" },
+        });
+        // Blanks round it are none of the address.
+        expect(request("ui/open-link", { url: " mailto:me@example.com " })).toMatchObject({
+            to: { host: "", whole: "mailto:me@example.com" },
         });
         expect(request("ui/open-link", { url: "file:///etc/passwd" })).toMatchObject({
             kind: "refuse",
@@ -350,15 +353,7 @@ describe("what an app is told", () => {
     });
 });
 
-describe("links, text and contexts", () => {
-    it("opens web and mail addresses only", () => {
-        expect(linkOf(" https://example.com ")).toBe("https://example.com");
-        expect(linkOf("mailto:me@example.com")).toBe("mailto:me@example.com");
-        for (const url of ["javascript:alert(1)", "file:///x", "swarmed-view://app-1/", "", 3]) {
-            expect(linkOf(url)).toBeNull();
-        }
-    });
-
+describe("text and contexts", () => {
     it("reads text blocks only", () => {
         expect(
             textOf([{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }]),

@@ -68,7 +68,8 @@ iframe { display: block; width: 100%; height: 100%; border: 0; }
     // host is shown by itself too: what stands before it in an address can look like another one.
     const ask = (url) => {
         if (!url || !asked.hidden) return;
-        host.textContent = url.host;
+        // Mail goes to none, whatever is written where one would stand.
+        host.textContent = url.protocol === "mailto:" ? "" : url.host;
         shown.textContent = url.href;
         asked.hidden = false;
         open.disabled = true;

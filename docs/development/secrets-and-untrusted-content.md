@@ -127,6 +127,12 @@ untrue updates it. These are the rules that keep the promises.
   themselves only where the page says that both are off. The server never calls the window's side of
   it (`view_rule_in_window`), so that no page elsewhere is taken for the window. Nor may the window
   go to a document that the app does not serve (`navigation.rs`).
+- **What a view or an app asks the user stands in one bar** (`AskedBar.tsx`), which stays as it is
+  until it is answered and takes no press in its first moment, nor just after it was moved. While it
+  is in sight, a conversation that follows what is written pauses for it (`useScrollSpot.ts`). An
+  address is read by `askedAddress.ts` alone, shown with its host by itself, and opened as it is
+  shown, never as it was sent. The page round a view opened in the browser does the same by itself
+  (`views/opened.html`): one table of cases holds the two together (`askedAddressCases.ts`).
 - **An MCP app is a third party's HTML** (`apps.rs`, `mcpApps.ts`): every rule of a view and
   more. What it may do is decided in `mcpApps.ts`; anything else is refused.
 - **What others wrote on GitHub is anyone's.** An issue is drawn only with `UntrustedMarkdown`,

@@ -1,5 +1,7 @@
 // The document an agent's HTML fragment is shown in. Pure, so it can be tested.
 
+import { type AskedAddress, askedAddress } from "./askedAddress";
+
 /** The language a fenced code block names to be shown as a view instead of as code. */
 export const VIEW_LANGUAGE = "html-view";
 
@@ -255,15 +257,9 @@ export interface ScrollsMessage {
     swarmedViewScrolls: boolean;
 }
 
-/**
- * The address a view asks its host to open, if `data` is that message and the address is a
- * web or mail link. Anything else, a file or another program's own scheme, is not opened:
- * what a view sends is written by an agent and may be anything.
- */
-export function requestedLink(data: unknown): string | null {
-    const link = (data as Partial<LinkMessage> | null)?.swarmedViewLink;
-    const known = typeof link === "string" && /^(?:https?:\/\/|mailto:)\S/i.test(link);
-    return known ? link : null;
+/** The address a view asks its host to open, if `data` is that message and it is one to ask about. */
+export function requestedLink(data: unknown): AskedAddress | null {
+    return askedAddress((data as Partial<LinkMessage> | null)?.swarmedViewLink);
 }
 
 /** The colours and type a view starts with, taken from the app's theme. */

@@ -188,6 +188,12 @@ notice adds its line under Unreleased.
 - **Links in a view opened in the browser work.** Pressing a web or mail link there did nothing. The
   page now shows the site it leads to and the whole address, and opens it in a new tab once you press
   **Open**.
+- **You see where a link in an agent's view or an MCP server's app leads before you open it.** The
+  line that asks now shows the site by itself, above the whole address as your browser reads it. The
+  address stays as it is until you answer, and a press just as the line comes up or moves does
+  nothing, so **Open** opens what you read. While it is in sight, the conversation waits where it is
+  and goes on to the latest once you have answered. So it is with **Send**, when an app asks to send
+  a message.
 - **Links that nobody touched are no longer looked up.** Some browsers look up the names of links
   ahead of a press, and agents write the links in a conversation. Swarmed's page in a paired browser,
   the views in it and a conversation exported as HTML now tell them not to.

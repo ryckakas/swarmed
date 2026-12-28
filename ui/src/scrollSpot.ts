@@ -83,6 +83,20 @@ export function letGoSpot(
     return asItWas || atBottom(scrolled, AT_BOTTOM) ? FOLLOWING : heldSpot(scrolled, row);
 }
 
+/** The class of a bar in which a view or an app asks something (`AskedBar.tsx`). */
+export const ASKED_BAR = "html-view-asked";
+
+/** From where to where something is drawn, in pixels down the window. */
+export interface Drawn {
+    top: number;
+    bottom: number;
+}
+
+/** Whether any of `part` is in sight in `view`. What is not drawn has no height, and is not. */
+export function inSight(part: Drawn, view: Drawn): boolean {
+    return part.bottom > part.top && part.bottom > view.top && part.top < view.bottom;
+}
+
 /** A row as it is laid out: its number (`rowNumbers`), and its top in the scroller's content. */
 export interface Row {
     number: number;

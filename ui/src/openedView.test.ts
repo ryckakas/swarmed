@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import opened from "../../crates/core/src/views/opened.html?raw";
+import { ASKED, NOT_ASKED } from "./askedAddressCases";
 
 // The page that a view opened in the browser is shown in, with its script run as a browser runs it.
-// The core writes the page (`views/opened.rs`), and tests there what else is in it.
+// The core writes the page (`views/opened.rs`), and tests there what else is in it. What it asks
+// about is what the app asks about (`askedAddress.ts`): one table of cases is run on both.
 
 /** How long Open waits as the bar comes up. */
 const READ_FIRST = 600;
@@ -156,29 +158,7 @@ describe("the bar of a view opened in the browser", () => {
 
     it("does not come up for what is no web or mail address", () => {
         const at = page();
-        for (const other of [
-            "javascript:alert(1)",
-            "data:text/html,hi",
-            "file:///etc/hosts",
-            "blob:https://example.test/1",
-            "//example.test/",
-            "example.test",
-            "",
-            // These begin as one, and cannot be read as one.
-            "https://",
-            "http:// example.test/",
-            "https://exa mple.test/",
-            "https://example.test:99999/",
-            "https://[::1/",
-            "mailto:",
-            `https://${"a.".repeat(200)}example.test/`,
-            // And these are no text at all.
-            7,
-            null,
-            undefined,
-            { href: "https://example.test/" },
-            ["https://example.test/"],
-        ]) {
+        for (const other of NOT_ASKED) {
             at.asks(other);
             expect(at.asked.hidden, String(other)).toBe(true);
         }
@@ -188,48 +168,17 @@ describe("the bar of a view opened in the browser", () => {
         expect(at.asked.hidden).toBe(true);
     });
 
-    it.each([
-        ["a plain one", "https://example.test/a", "example.test", "https://example.test/a"],
-        [
-            "a long name before it",
-            `https://known.example.${"a".repeat(3000)}@other.example/`,
-            "other.example",
-            `https://known.example.${"a".repeat(3000)}@other.example/`,
-        ],
-        [
-            "a name and a port before it",
-            "https://known.example:443@other.example:8443/",
-            "other.example:8443",
-            "https://known.example:443@other.example:8443/",
-        ],
-        // As the browser reads it, and not as it was written.
-        [
-            "a slash the wrong way round",
-            "HTTPS://Known.Example\\@other.example/",
-            "known.example",
-            "https://known.example/@other.example/",
-        ],
-        [
-            "a letter that looks like another",
-            "https://kn\u043ewn.example/",
-            "xn--knwn-65d.example",
-            "https://xn--knwn-65d.example/",
-        ],
-        ["a number in its own way", "http://0x7f.1/", "127.0.0.1", "http://127.0.0.1/"],
-        [
-            "mail, which goes to no host",
-            "mailto:nobody@example.test?subject=hi",
-            "",
-            "mailto:nobody@example.test?subject=hi",
-        ],
-    ])("shows whose address it is beside the whole of it: %s", (_what, address, host, whole) => {
-        const at = page();
-        at.asks(address);
-        expect([at.host.textContent, at.shown.textContent]).toEqual([host, whole]);
-        vi.advanceTimersByTime(READ_FIRST);
-        at.open.press();
-        expect(at.tabs[0]?.[0]).toBe(whole);
-    });
+    it.each(ASKED)(
+        "shows whose address it is beside the whole of it: %s",
+        (_what, address, host, whole) => {
+            const at = page();
+            at.asks(address);
+            expect([at.host.textContent, at.shown.textContent]).toEqual([host, whole]);
+            vi.advanceTimersByTime(READ_FIRST);
+            at.open.press();
+            expect(at.tabs[0]?.[0]).toBe(whole);
+        },
+    );
 });
 
 describe("the view in the page it is opened in", () => {

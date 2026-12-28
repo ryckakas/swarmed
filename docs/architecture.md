@@ -109,7 +109,8 @@ An agent can answer with HTML. Swarmed shows it in a sandboxed frame (`allow-scr
 from `swarmed-view://`, a scheme the app serves with a policy of its own (`VIEW_POLICY` in
 `views.rs`): no requests, no forms, nothing but inline styles, scripts, and images and fonts
 from `data:`. The app's own policy allows frames from that scheme and nowhere else. A link
-pressed in a view is shown with its address and opened only when the user says so.
+pressed in a view is shown with the site it leads to and its whole address, both as the browser
+reads them, and opened only when the user says so.
 
 Whether a view shows by itself is the core's to say, by one of three rules (`views/rule.rs`): it is
 kept off the network and does; it cannot be kept off it, and waits for a press; or there is nowhere

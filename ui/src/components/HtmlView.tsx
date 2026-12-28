@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { ViewRule } from "../api/types";
+import type { AskedAddress } from "../askedAddress";
 import {
     afterLoad,
     type BuiltView,
@@ -27,11 +28,11 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { useViewRule, viewKey } from "../viewRule";
 import { AfterPress, useMayShow } from "./AfterPress";
+import { LinkAsked } from "./AskedBar";
 import { type FullView, useFullView, VIEW_HEIGHT } from "./fullView";
 import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Spawning } from "./Spawning";
-import { useTouch } from "./touch";
-import { AskedOutside, FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
+import { FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
 
 /**
  * A view is as tall as its content, so it never scrolls inside the conversation. This only
@@ -60,8 +61,9 @@ function currentTheme(element: HTMLElement): ViewTheme {
 interface Heard {
     size: FrameSize;
     /** The address the view asks for, until the user has opened or dismissed it. */
-    asked: string | null;
-    settle: () => void;
+    asked: AskedAddress | null;
+    /** Answers what it asks for: opens it, if that is what the user said. */
+    settle: (open: boolean) => void;
     /** Starts sizing anew, from the height the frame has, for a new document in it. */
     resize: () => void;
 }
@@ -69,7 +71,7 @@ interface Heard {
 /** Hears what a view tells its host. */
 function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
     const [size, setSize] = useState(INITIAL_FRAME);
-    const [asked, setAsked] = useState<string | null>(null);
+    const [asked, setAsked] = useState<AskedAddress | null>(null);
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
             // Only this view's own frame may size it, or ask for one of its links to be opened.
@@ -82,11 +84,10 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
                 setSize((current) => nextFrameSize(current, wanted, MAX_HEIGHT, now));
             }
             // A view's own script can send this without a press, with anything in the address:
-            // the link is only shown, and opened when the user says so outside the view.
+            // the link is only shown, and opened when the user says so outside the view. The one
+            // shown stays until then, or the view could change it under the press that opens it.
             const link = requestedLink(event.data);
-            if (link !== null) {
-                setAsked(link);
-            }
+            setAsked((shown) => shown ?? link);
         };
         window.addEventListener("message", onMessage);
         return () => window.removeEventListener("message", onMessage);
@@ -94,7 +95,12 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
     return {
         size,
         asked,
-        settle: () => setAsked(null),
+        settle: (open) => {
+            if (open && asked !== null) {
+                api.openLink(asked.whole).catch(useStore.getState().report);
+            }
+            setAsked(null);
+        },
         resize: () => setSize((current) => ({ ...INITIAL_FRAME, height: current.height })),
     };
 }
@@ -356,9 +362,7 @@ function ViewHere(props: ViewProps & { rule: ViewRule | null }) {
             {!folded && (
                 <ViewNotes html={html} preview={preview}>
                     {asked !== null && (
-                        <AskedOutside moved={`${view?.full} ${asked}`}>
-                            <LinkAsked address={asked} settle={settle} />
-                        </AskedOutside>
+                        <LinkAsked by="view" to={asked} moved={`${view?.full}`} onAnswer={settle} />
                     )}
                 </ViewNotes>
             )}
@@ -475,37 +479,6 @@ function ViewNotes(props: { html: string; preview: boolean; children: ReactNode 
             )}
             {children}
         </>
-    );
-}
-
-/**
- * Asks the user whether to open the link at `address`, which the view wants opened. Under a finger
- * its buttons are in a row of their own, which stays in view however long the address is.
- */
-function LinkAsked({ address, settle }: { address: string; settle: () => void }) {
-    const touch = useTouch();
-    const choices = (
-        <>
-            <button
-                type="button"
-                className="changes-refresh"
-                onClick={() => {
-                    api.openLink(address).catch(useStore.getState().report);
-                    settle();
-                }}
-            >
-                Open
-            </button>{" "}
-            <button type="button" className="changes-refresh" onClick={settle}>
-                Dismiss
-            </button>
-        </>
-    );
-    return (
-        <p className="html-view-note">
-            This view asks to open <code>{address}</code>{" "}
-            {touch ? <span className="html-view-choices">{choices}</span> : choices}
-        </p>
     );
 }
 

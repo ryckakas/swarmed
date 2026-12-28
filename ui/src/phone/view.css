@@ -25,7 +25,7 @@
 }
 
 /* Its buttons, in view however long what it asks is. */
-.html-view-room :is(.html-view-choices, .mcp-app-choices) {
+.html-view-room .html-view-choices {
     position: sticky;
     bottom: calc(-1 * var(--space-1));
     display: flex;
@@ -100,6 +100,35 @@
     overscroll-behavior: contain;
 }
 
+/*
+ * A link it wants opened: whose address it is has to be in sight as a whole, its end above all. So
+ * the bar takes the room that needs, and the address below it gives way, down to one line.
+ */
+.html-view[data-full="true"] > .request-safe:has(.html-view-to) {
+    flex-shrink: 1;
+    min-height: 0;
+    max-height: none;
+}
+
+.html-view[data-full="true"] .html-view-asked:has(.html-view-to) {
+    flex-flow: column nowrap;
+    align-items: stretch;
+}
+
+.html-view[data-full="true"] .html-view-to {
+    display: contents;
+}
+
+.html-view[data-full="true"] .html-view-to > p,
+.html-view[data-full="true"] .html-view-to ~ .html-view-choices {
+    flex: none;
+}
+
+.html-view[data-full="true"] .html-view-address {
+    min-height: calc(1lh + 2 * var(--space-1));
+    margin-top: 0;
+}
+
 /* The head. */
 
 .phone-view-head {
@@ -157,6 +186,34 @@
         flex: 0 1 45%;
         min-width: 0;
         max-height: none;
+    }
+
+    /* There is no room for a link and the frame: it lies over that until it is answered. */
+    .html-view[data-full="true"]:has(.html-view-to) {
+        display: grid;
+        grid-template: minmax(0, 1fr) / auto minmax(0, 1fr);
+    }
+
+    .html-view[data-full="true"]:has(.html-view-to) > :not(.phone-view-head) {
+        grid-area: 1 / 2;
+        place-self: stretch;
+    }
+
+    /* What the view draws must not show through it. */
+    .html-view[data-full="true"] > .request-safe:has(.html-view-to) {
+        z-index: 1;
+        background: var(--panel);
+    }
+
+    .html-view[data-full="true"] .html-view-asked:has(.html-view-to) {
+        display: grid;
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    }
+
+    .html-view[data-full="true"] .html-view-to ~ .html-view-choices {
+        grid-area: 1 / 2 / span 2;
+        align-self: end;
+        flex-direction: column;
     }
 
     .phone-view-head {
