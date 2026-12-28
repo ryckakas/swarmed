@@ -779,6 +779,24 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Changes a session's model alone, `None` for its agent's default.
+    fn session_set_model(&self, id: i64, model: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sessions SET model = ?2 WHERE id = ?1",
+            params![id, model],
+        )?;
+        Ok(())
+    }
+
+    /// Changes a session's effort alone, `None` for its agent's default.
+    fn session_set_effort(&self, id: i64, effort: Option<Effort>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE sessions SET effort = ?2 WHERE id = ?1",
+            params![id, effort.map(Effort::as_str)],
+        )?;
+        Ok(())
+    }
+
     /// Puts a session on another agent. Its model, fast mode and compact window were that
     /// agent's own, so they go back to the default.
     fn session_set_agent(&self, id: i64, agent: &str) -> Result<()> {
@@ -2372,6 +2390,22 @@ impl Core {
         }
         self.settings_told(id, &before.agent, before.status);
         self.session(id).map(Some)
+    }
+
+    /// Changes a session's model alone, and tells its agent as [`Core::session_configure`] does.
+    pub(crate) fn session_set_model(&self, id: i64, model: Option<&str>) -> Result<()> {
+        let session = self.session(id)?;
+        self.store().session_set_model(id, model)?;
+        self.settings_told(id, &session.agent, session.status);
+        Ok(())
+    }
+
+    /// Changes a session's effort alone, and tells its agent as [`Core::session_configure`] does.
+    pub(crate) fn session_set_effort(&self, id: i64, effort: Option<Effort>) -> Result<()> {
+        let session = self.session(id)?;
+        self.store().session_set_effort(id, effort)?;
+        self.settings_told(id, &session.agent, session.status);
+        Ok(())
     }
 
     /// Changes a session's settings as [`Core::session_configure`] does, by whoever.

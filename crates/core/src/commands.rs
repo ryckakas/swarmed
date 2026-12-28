@@ -28,7 +28,7 @@ use serde::Serialize;
 use crate::agent::{AgentCommand, AgentEvent, Asked, AskedOption, Auth, Effort, ScreenKind};
 use crate::agents::ModelList;
 use crate::error::{Error, Result};
-use crate::sessions::{Session, SessionSettings, SessionStatus, skill_called};
+use crate::sessions::{Session, SessionStatus, skill_called};
 use crate::{CLAUDE, Core};
 
 /// What Swarmed does with a command when it is sent.
@@ -690,7 +690,9 @@ impl Core {
         self.live.note(&self.store, session.id, asked)
     }
 
-    /// Makes the change a setting's command stands for, and says what was done in a line.
+    /// Makes the change a setting's command stands for, and says what was done in a line. Only
+    /// that one setting is written: `session` was read earlier, and what the user changed of the
+    /// others since, such as taking the session out of Bypass, is not put back.
     fn set_as_chosen(
         &self,
         session: &Session,
@@ -698,8 +700,6 @@ impl Core {
         command: &str,
         answer: &str,
     ) -> Result<String> {
-        // The rest, compact window included, as the session has it.
-        let mut settings = SessionSettings::of(session);
         // A model is listed by its name, and chosen by its value.
         let answer = match setting {
             Setting::Model => {
@@ -710,19 +710,18 @@ impl Core {
         };
         let chosen = named(command, &answer)?;
         let shown = chosen.clone().unwrap_or_else(|| "the default".to_string());
-        let said = match setting {
+        match setting {
             Setting::Model => {
-                settings.model = chosen;
-                format!("This session's model is now {shown}.")
+                self.session_set_model(session.id, chosen.as_deref())?;
+                Ok(format!("This session's model is now {shown}."))
             }
             Setting::Effort => {
-                settings.effort = chosen.as_deref().map(effort_named).transpose()?;
-                format!("This session's effort is now {shown}.")
+                let effort = chosen.as_deref().map(effort_named).transpose()?;
+                self.session_set_effort(session.id, effort)?;
+                Ok(format!("This session's effort is now {shown}."))
             }
-            Setting::Config => return Ok(String::new()),
-        };
-        self.session_configure(session.id, &settings)?;
-        Ok(said)
+            Setting::Config => Ok(String::new()),
+        }
     }
 
     /// Answers the questions a command put to the user, each by its text, and makes the
@@ -789,7 +788,14 @@ fn said_plainly(command: &str, said: String) -> AgentEvent {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
     use super::*;
+    use crate::agent::{FakeBackend, Supervision};
+    use crate::sessions::SessionSettings;
+    use crate::store::NewTask;
+    use crate::{Paths, SessionOptions};
 
     /// Every command of its own that Claude Code 2.1.330 reports when it starts without its
     /// screen. A later version's new command is added here and to the table together.
@@ -1208,5 +1214,82 @@ mod tests {
         assert_eq!(open_questions(&[asked.clone(), answered], &id), None);
         assert_eq!(open_questions(&[asked], "model-0"), None);
         assert_eq!(open_questions(&[], &id), None);
+    }
+
+    /// A core with one session, which is in Bypass.
+    fn with_a_session_in_bypass(dir: &Path) -> (Core, Session) {
+        let paths = Paths {
+            data_dir: dir.join("data"),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
+            cursor_mcp: dir.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+        let project = core.store().project_insert("p", dir).expect("inserts").id;
+        let task = NewTask {
+            project_id: project,
+            name: "t",
+            branch: "b",
+            base_ref: "main",
+            worktree_path: dir,
+            slot: 1,
+            environment: None,
+            branch_made: true,
+            issue: None,
+            tracker_issue: None,
+            fetched_head: None,
+            account: None,
+            group_task: None,
+        };
+        let task = core.store().task_insert(&task).expect("inserts").id;
+        let options = SessionOptions {
+            supervision: Supervision::Bypass,
+            ..SessionOptions::default()
+        };
+        let session = core.store().session_insert(task, &options);
+        let session = session.expect("inserts");
+        (core, session)
+    }
+
+    /// Both commands read the session first. What the user changes meanwhile, on the Mac as a
+    /// paired device sends one of them, holds: no lost race puts a session back in Bypass.
+    #[test]
+    fn a_model_and_an_effort_chosen_by_a_command_put_nothing_else_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, read_earlier) = with_a_session_in_bypass(dir.path());
+        let id = read_earlier.id;
+        let out_of_it = SessionSettings {
+            supervision: Supervision::Ask,
+            fast: true,
+            ..SessionSettings::of(&read_earlier)
+        };
+        core.session_configure(id, &out_of_it).expect("takes out");
+        let before_role = Some(Supervision::Plan);
+        let kept = core
+            .store()
+            .session_set_supervision_before_role(id, before_role);
+        kept.expect("keeps");
+        let mut bus = core.subscribe();
+
+        let said = core.set_as_chosen(&read_earlier, Setting::Model, "model", "opus");
+        assert_eq!(said.expect("chooses"), "This session's model is now opus.");
+        let said = core.set_as_chosen(&read_earlier, Setting::Effort, "effort", "High");
+        assert_eq!(said.expect("chooses"), "This session's effort is now High.");
+
+        let now = core.session(id).expect("reads");
+        assert_eq!(now.supervision, Supervision::Ask);
+        assert_eq!(
+            (now.model.as_deref(), now.effort),
+            (Some("opus"), Some(Effort::High))
+        );
+        assert!(now.fast);
+        let kept = core.store().session_supervision_before_role(id);
+        assert_eq!(kept.expect("reads"), before_role);
+        let told = bus.try_recv();
+        assert!(told.is_err(), "its supervision did not change: {told:?}");
     }
 }
