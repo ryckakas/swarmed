@@ -141,7 +141,7 @@ fn grok_usd(usage: &Value) -> Option<f64> {
         return None;
     }
     let ticks = usage.get("costUsdTicks").and_then(Value::as_f64)?;
-    (ticks >= 0.0).then(|| ticks / TICKS_PER_USD)
+    (ticks >= 0.0).then_some(ticks / TICKS_PER_USD)
 }
 
 #[cfg(test)]
