@@ -658,8 +658,10 @@ Swarmed picks the first of those modes the agent has. A mode named `ask` is not 
 Cursor's only answers questions, and refuses to change anything. The app offers Plan for Claude
 Code and Cursor alone, the agents whose plans Swarmed asks you to approve.
 An agent with neither an agent nor an auto mode has its permission requests allowed by Swarmed
-in Auto, so it runs unsupervised there: use Ask for it. Permission requests and questions are
-answered in the conversation. A plan offers **Approve plan**, **Keep planning** and
+in Auto, so it runs unsupervised there: use Ask for it. Codex and Cursor are never allowed
+everything that way: what they ask for in Auto is shown to you even if a later version names its
+modes differently. Permission requests and questions are answered in the conversation. A plan
+offers **Approve plan**, **Keep planning** and
 **Propose changes**. Propose changes opens and focuses the session's message box, keeping
 anything already drafted. The request stays pending while you write. Sending feedback stops
 that waiting turn and sends your message ahead of anything queued, so you can discuss changes
@@ -669,6 +671,18 @@ pending request in place. Keep planning declines the plan without sending feedba
 Approving a plan moves the
 session to the default supervision from the settings, or to Ask if that default is Plan itself.
 Models and effort are chosen per session, and can change mid-session.
+
+A [paired device](configuration.md#what-stays-on-the-mac) can put no session in a mode in which its
+agent asks nothing, and a plan approved from one goes on in Ask instead. That is Bypass on every
+agent, and Auto on these:
+
+- **OpenCode and Grok Build,** which have neither an agent nor an auto mode, so Swarmed allows every
+  request there;
+- **Antigravity,** whose auto mode was never seen to ask;
+- **an agent you set up by hand,** of which Swarmed knows nothing.
+
+On Claude Code, Codex and Cursor, Auto can be chosen from a device too. Cursor asks about the same
+there as in Ask: file edits, and what its own allowlist allows, go through unasked in both.
 
 Grok Build has no modes. Swarmed starts it in its ask mode, by `GROK_AUTO_PERMISSION_MODE` in its
 `agents.toml` entry, so it asks about everything that is not read-only, and Swarmed answers by

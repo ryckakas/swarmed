@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, Namer, Naming};
+use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto, Namer, Naming};
 use swarmed_core::{
     AgentInfo, Attached, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
     SessionStatus, Settings, SideTurn, hooks,
@@ -369,6 +369,7 @@ fn scripted_agent(env: &[(&str, &str)]) -> AcpBackend {
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect(),
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     }
 }
 

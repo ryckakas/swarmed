@@ -210,8 +210,7 @@ export function onlyReads(action: BuiltinAction): boolean {
  * does, or by a step for the user, with the command to run by hand where there is one.
  */
 export type RegistrationStep =
-    | { kind: "run"; command: string }
-    | { kind: "user"; text: string; command: string | null };
+    { kind: "run"; command: string } | { kind: "user"; text: string; command: string | null };
 
 export function registrationStep(registration: BuiltinRegistration): RegistrationStep {
     const { command, step } = registration;

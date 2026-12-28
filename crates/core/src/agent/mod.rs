@@ -49,6 +49,16 @@ pub enum Supervision {
     Plan,
 }
 
+/// What an agent does in [`Supervision::Auto`] with what it does not find safe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InAuto {
+    /// It asks for it.
+    Asks,
+    /// Nothing asks, or it is not known to.
+    #[default]
+    AsksNothing,
+}
+
 /// The tool an agent in plan mode asks to use when its plan is ready. Allowing it approves the
 /// plan, which is the `plan` of its input.
 pub const PLAN_TOOL: &str = "ExitPlanMode";

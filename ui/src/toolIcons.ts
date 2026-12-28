@@ -4,15 +4,7 @@
 
 /** What a tool does, as far as its icon says: run a command, read, change a file, and so on. */
 export type ToolIconKind =
-    | "terminal"
-    | "read"
-    | "edit"
-    | "search"
-    | "web"
-    | "agent"
-    | "list"
-    | "server"
-    | "tool";
+    "terminal" | "read" | "edit" | "search" | "web" | "agent" | "list" | "server" | "tool";
 
 /** In order: the first kind one of whose words the name holds wins, so the web's search is the web's. */
 const KINDS: [words: string[], kind: ToolIconKind][] = [

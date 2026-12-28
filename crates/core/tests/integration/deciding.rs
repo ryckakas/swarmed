@@ -300,6 +300,27 @@ async fn a_planners_plan_is_put_to_its_architect_who_approves_it() {
     assert_eq!(team.queue(planner.id), [], "what was said went with it");
 }
 
+/// The architect decides for the user on the Mac, so what the user has new sessions start in
+/// holds here too, where a paired device's own approval goes on asking (`from_device.rs`).
+#[tokio::test]
+async fn a_plan_the_architect_approves_goes_on_in_the_mac_s_default_bypass_too() {
+    let fx = fixture();
+    let mut team = team(&fx).await;
+    let mut settings = team.core.settings().expect("reads");
+    settings.default_supervision = Supervision::Bypass;
+    team.core.set_settings(&settings).expect("saves");
+    // Not a planner, whose role has it go on in Auto.
+    supervise(&team.core, &team.implementer, Supervision::Plan);
+    let worker = team.implementer.id;
+    team.send(worker, "plan the export");
+    let put = team.put(worker).await;
+    let said = json!({ "decision": "allow" });
+    let (ok, answer) = team.decides(worker, &put.request, said).await;
+    assert!(ok, "{answer}");
+    team.at_rest(worker).await;
+    assert_eq!(team.row(worker).supervision, Supervision::Bypass);
+}
+
 #[tokio::test]
 async fn a_plan_the_architect_refuses_goes_back_with_what_to_change() {
     let fx = fixture();

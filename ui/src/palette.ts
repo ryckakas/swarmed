@@ -591,9 +591,7 @@ function saidEntries(text: string): PaletteEntry[] {
 
 /** What a key pressed in the palette's box does: move the arrows, run their row, or wait. */
 export type PaletteKeyAction =
-    | { kind: "move"; active: number }
-    | { kind: "run" }
-    | { kind: "wait" };
+    { kind: "move"; active: number } | { kind: "run" } | { kind: "wait" };
 
 /**
  * What key `key` does in the palette's box, with the arrows on row `active` of `count`: ↑ and ↓

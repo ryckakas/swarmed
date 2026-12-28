@@ -52,14 +52,7 @@ export type GunMode = "bounce" | "pierce";
  * speed, stacks and is not timed, lasting until hits take it; a gun is never lost.
  */
 export type PickupKind =
-    | "heal"
-    | "weapon"
-    | "shield"
-    | "barrier"
-    | "speed"
-    | "rapid"
-    | SuperKind
-    | GunKind;
+    "heal" | "weapon" | "shield" | "barrier" | "speed" | "rapid" | SuperKind | GunKind;
 
 /** What the boss is doing: a charge is wound up first, so the hero sees it coming. */
 export type BossMode = "enter" | "idle" | "windup" | "charge" | "back";

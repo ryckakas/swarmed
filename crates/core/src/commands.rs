@@ -11,6 +11,13 @@
 //! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
 //! questions and a refusal start no turn and record no message.
 //!
+//! `/config key=value` is sent on, whatever the key, but for the one that sets Claude Code's own
+//! permission mode ([`leaves_mode_alone`]). Claude Code 2.1.333 takes it even without its screen
+//! and writes it into the user's own settings, for every session after; 2.1.348 and 2.1.358
+//! refuse it. How an agent is supervised is the session's own, so it is refused as `/permissions`
+//! and `/plan` are, whoever sends it. The whole message is looked at, on every way to the agent:
+//! what one answer to `/config`'s questions says can hold further pairs.
+//!
 //! The `/model` question lists the models the session's agent offers its account
 //! (`Core::models_offered`), by the names the agent gives them, each with its description; an
 //! answer is taken back to the model's value, or else as it was typed. The `/effort` question
@@ -28,7 +35,7 @@ use serde::Serialize;
 use crate::agent::{AgentCommand, AgentEvent, Asked, AskedOption, Auth, Effort, ScreenKind};
 use crate::agents::ModelList;
 use crate::error::{Error, Result};
-use crate::sessions::{Session, SessionSettings, SessionStatus, skill_called};
+use crate::sessions::{Session, SessionStatus, skill_called};
 use crate::{CLAUDE, Core};
 
 /// What Swarmed does with a command when it is sent.
@@ -295,6 +302,42 @@ fn called(text: &str) -> Option<(&str, &str)> {
     (!name.is_empty()).then_some((name, argument.trim()))
 }
 
+/// The setting of `/config` that is Claude Code's own permission mode, by the name it takes in any
+/// case.
+const MODE_KEY: &str = "permissionMode";
+
+/// Whether `pairs`, what follows `/config`, set `key`. Claude Code takes several pairs in one
+/// command, apart by any whitespace, so a key is what stands right before a `=`.
+fn sets(pairs: &str, key: &str) -> bool {
+    let mut before: Vec<&str> = pairs.split('=').collect();
+    // What follows the last `=` is a value.
+    before.pop();
+    before.iter().any(|before| {
+        let mut words = before.trim_end().rsplit(|c: char| !c.is_alphanumeric());
+        words
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case(key))
+    })
+}
+
+/// Refuses `text`, all that `agent` is about to be told, with [`Error::TerminalOnly`] if it is a
+/// `/config` that sets Claude Code's permission mode. The one place that says so. Every message to
+/// a session's agent passes it as it goes (`sessions::send_text`, [`Core::session_tell_now`]), and
+/// one that is to wait, or to have an agent, a session or a task started for it, before that.
+pub(crate) fn leaves_mode_alone(agent: &str, text: &str) -> Result<()> {
+    let Some((name, argument)) = called(text) else {
+        return Ok(());
+    };
+    let config = handling(agent, name) == Some(Ask(Setting::Config));
+    if !config || !sets(argument, MODE_KEY) {
+        return Ok(());
+    }
+    Err(Error::TerminalOnly {
+        command: name.to_string(),
+        instead: MODE_MENU.to_string(),
+    })
+}
+
 fn kind_of(how: Handling) -> (CommandKind, &'static str) {
     match how {
         Send => (CommandKind::Prompt, ""),
@@ -351,7 +394,8 @@ const UNCHANGED: &str = "Leave as it is";
 const DEFAULT: &str = "Default";
 
 /// The settings of Claude Code's `/config` that matter when it runs under Swarmed. The rest
-/// are about its terminal screen. `/config key=value` reaches all of them.
+/// are about its terminal screen. `/config key=value` reaches all of them, but for its
+/// permission mode ([`leaves_mode_alone`]).
 const CONFIG: &[ConfigChoice] = &[
     ConfigChoice {
         key: "autoCompact",
@@ -540,6 +584,7 @@ impl Core {
     /// never comes by [`Core::command_taken`].
     pub(crate) fn may_wait(&self, id: i64, text: &str) -> Result<()> {
         let session = self.session(id)?;
+        leaves_mode_alone(&session.agent, text)?;
         let Some((name, _)) = called(text) else {
             return Ok(());
         };
@@ -664,8 +709,12 @@ impl Core {
     /// Sends `text` to the session's agent as it stands, or has it wait while the agent is at
     /// work: sent into a turn, it would take an open request away.
     fn deliver(&self, id: i64, text: &str, auth: Option<Auth>) -> Result<Delivered> {
-        let status = self.session(id)?.status;
-        if matches!(status, SessionStatus::Working | SessionStatus::Waiting) {
+        let session = self.session(id)?;
+        leaves_mode_alone(&session.agent, text)?;
+        if matches!(
+            session.status,
+            SessionStatus::Working | SessionStatus::Waiting
+        ) {
             self.session_enqueue(id, text)?;
             return Ok(Delivered::Queued);
         }
@@ -690,7 +739,9 @@ impl Core {
         self.live.note(&self.store, session.id, asked)
     }
 
-    /// Makes the change a setting's command stands for, and says what was done in a line.
+    /// Makes the change a setting's command stands for, and says what was done in a line. Only
+    /// that one setting is written: `session` was read earlier, and what the user changed of the
+    /// others since, such as taking the session out of Bypass, is not put back.
     fn set_as_chosen(
         &self,
         session: &Session,
@@ -698,8 +749,6 @@ impl Core {
         command: &str,
         answer: &str,
     ) -> Result<String> {
-        // The rest, compact window included, as the session has it.
-        let mut settings = SessionSettings::of(session);
         // A model is listed by its name, and chosen by its value.
         let answer = match setting {
             Setting::Model => {
@@ -710,19 +759,18 @@ impl Core {
         };
         let chosen = named(command, &answer)?;
         let shown = chosen.clone().unwrap_or_else(|| "the default".to_string());
-        let said = match setting {
+        match setting {
             Setting::Model => {
-                settings.model = chosen;
-                format!("This session's model is now {shown}.")
+                self.session_set_model(session.id, chosen.as_deref())?;
+                Ok(format!("This session's model is now {shown}."))
             }
             Setting::Effort => {
-                settings.effort = chosen.as_deref().map(effort_named).transpose()?;
-                format!("This session's effort is now {shown}.")
+                let effort = chosen.as_deref().map(effort_named).transpose()?;
+                self.session_set_effort(session.id, effort)?;
+                Ok(format!("This session's effort is now {shown}."))
             }
-            Setting::Config => return Ok(String::new()),
-        };
-        self.session_configure(session.id, &settings)?;
-        Ok(said)
+            Setting::Config => Ok(String::new()),
+        }
     }
 
     /// Answers the questions a command put to the user, each by its text, and makes the
@@ -788,8 +836,15 @@ fn said_plainly(command: &str, said: String) -> AgentEvent {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
     use super::*;
+    use crate::Paths;
+    use crate::agent::{FakeBackend, Supervision};
+    use crate::sessions::{Origin, SessionOptions, SessionSettings};
+    use crate::store::NewTask;
 
     /// Every command of its own that Claude Code 2.1.330 reports when it starts without its
     /// screen. A later version's new command is added here and to the table together.
@@ -1161,6 +1216,82 @@ mod tests {
         assert_eq!(config_message(&answers(&[("Shall I?", "On")])), None);
     }
 
+    /// Each of these was tried with Claude Code 2.1.333, which wrote the mode into the user's
+    /// settings.
+    #[test]
+    fn a_config_that_sets_claude_codes_permission_mode_is_sent_to_nobody() {
+        for text in [
+            "/config permissionMode=auto",
+            "/config permissionMode=default",
+            "/config PERMISSIONMODE=dontAsk",
+            "/config\npermissionMode=auto",
+            "/config\u{a0}permissionMode=auto",
+            "/config verbose=true\u{feff}permissionMode=auto",
+            "/config language=x permissionMode=auto outputStyle=Concise",
+            "/settings permissionMode=auto",
+        ] {
+            let refused = leaves_mode_alone(CLAUDE, text).expect_err(text).to_string();
+            let name = &text[..text.find(char::is_whitespace).expect("a name")];
+            assert_eq!(refused, format!("{name} is not sent. {MODE_MENU}"));
+        }
+        // What an answer adds to the one pair it was asked for is looked at with it.
+        let more = "Concise permissionMode=auto".to_string();
+        let answers = BTreeMap::from([(CONFIG[2].question.to_string(), more)]);
+        let message = config_message(&answers).expect("changes something");
+        assert!(leaves_mode_alone(CLAUDE, &message).is_err(), "{message}");
+    }
+
+    #[test]
+    fn every_other_config_and_every_other_message_is_sent_as_before() {
+        for text in [
+            "/config",
+            "/config permissionMode",
+            "/config thinking=false autoCompact=true",
+            "/config outputStyle=permissionMode",
+            "/config notPermissionMode=auto",
+            "/config permissionModeNot=auto",
+            "/mcp permissionMode=auto",
+            "What does /config permissionMode=auto do?",
+            "permissionMode=auto",
+        ] {
+            assert!(leaves_mode_alone(CLAUDE, text).is_ok(), "{text}");
+        }
+        // Another agent's `/config` is its own.
+        let other = leaves_mode_alone("codex", "/config permissionMode=auto");
+        assert!(other.is_ok(), "{other:?}");
+    }
+
+    /// One that waits already, left in the queue by a Swarmed that did not know this.
+    #[tokio::test]
+    async fn a_waiting_message_that_sets_the_permission_mode_goes_no_further() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, session) = with_a_session_in_bypass(dir.path());
+        let id = session.id;
+        core.session_start(id, Auth::Subscription).expect("starts");
+        let text = "/config permissionMode=auto";
+        let waits = core.live.queues.push(id, text, Origin::default());
+
+        let refused = core.session_send_queued(id);
+        assert!(
+            matches!(refused, Err(Error::TerminalOnly { .. })),
+            "{refused:?}"
+        );
+        core.session_send(id, "slow").expect("sends");
+        let refused = core.session_tell_now(id, waits);
+        assert!(
+            matches!(refused, Err(Error::TerminalOnly { .. })),
+            "{refused:?}"
+        );
+        assert!(core.live.queues.holds(id, waits), "it is left to the user");
+        let events = core.session_events(id).expect("reads");
+        let said = events.iter().filter_map(|event| match event {
+            AgentEvent::UserMessage { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        assert_eq!(said.collect::<Vec<_>>(), ["slow"]);
+        core.session_stop(id);
+    }
+
     #[test]
     fn a_model_is_answered_by_its_name_and_chosen_by_its_value() {
         let offered = models_listed();
@@ -1208,5 +1339,82 @@ mod tests {
         assert_eq!(open_questions(&[asked.clone(), answered], &id), None);
         assert_eq!(open_questions(&[asked], "model-0"), None);
         assert_eq!(open_questions(&[], &id), None);
+    }
+
+    /// A core with one session, which is in Bypass.
+    pub(crate) fn with_a_session_in_bypass(dir: &Path) -> (Core, Session) {
+        let paths = Paths {
+            data_dir: dir.join("data"),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
+            cursor_mcp: dir.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+        let project = core.store().project_insert("p", dir).expect("inserts").id;
+        let task = NewTask {
+            project_id: project,
+            name: "t",
+            branch: "b",
+            base_ref: "main",
+            worktree_path: dir,
+            slot: 1,
+            environment: None,
+            branch_made: true,
+            issue: None,
+            tracker_issue: None,
+            fetched_head: None,
+            account: None,
+            group_task: None,
+        };
+        let task = core.store().task_insert(&task).expect("inserts").id;
+        let options = SessionOptions {
+            supervision: Supervision::Bypass,
+            ..SessionOptions::default()
+        };
+        let session = core.store().session_insert(task, &options);
+        let session = session.expect("inserts");
+        (core, session)
+    }
+
+    /// Both commands read the session first. What the user changes meanwhile, on the Mac as a
+    /// paired device sends one of them, holds: no lost race puts a session back in Bypass.
+    #[test]
+    fn a_model_and_an_effort_chosen_by_a_command_put_nothing_else_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let (core, read_earlier) = with_a_session_in_bypass(dir.path());
+        let id = read_earlier.id;
+        let out_of_it = SessionSettings {
+            supervision: Supervision::Ask,
+            fast: true,
+            ..SessionSettings::of(&read_earlier)
+        };
+        core.session_configure(id, &out_of_it).expect("takes out");
+        let before_role = Some(Supervision::Plan);
+        let kept = core
+            .store()
+            .session_set_supervision_before_role(id, before_role);
+        kept.expect("keeps");
+        let mut bus = core.subscribe();
+
+        let said = core.set_as_chosen(&read_earlier, Setting::Model, "model", "opus");
+        assert_eq!(said.expect("chooses"), "This session's model is now opus.");
+        let said = core.set_as_chosen(&read_earlier, Setting::Effort, "effort", "High");
+        assert_eq!(said.expect("chooses"), "This session's effort is now High.");
+
+        let now = core.session(id).expect("reads");
+        assert_eq!(now.supervision, Supervision::Ask);
+        assert_eq!(
+            (now.model.as_deref(), now.effort),
+            (Some("opus"), Some(Effort::High))
+        );
+        assert!(now.fast);
+        let kept = core.store().session_supervision_before_role(id);
+        assert_eq!(kept.expect("reads"), before_role);
+        let told = bus.try_recv();
+        assert!(told.is_err(), "its supervision did not change: {told:?}");
     }
 }

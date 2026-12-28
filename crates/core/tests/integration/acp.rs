@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde_json::json;
 use swarmed_core::agent::{
-    AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, PLAN_TOOL, Supervision,
-    Tokens,
+    AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, InAuto, PLAN_TOOL,
+    Supervision, Tokens,
 };
 use swarmed_core::{
     AgentInfo, Core, Error, LineRange, McpServerInput, NewTaskOptions, RemoveOptions, SessionEvent,
@@ -28,6 +28,7 @@ fn scripted_agent(env: &[(&str, &str)]) -> AcpBackend {
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect(),
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     }
 }
 
@@ -1547,6 +1548,7 @@ async fn an_agent_that_cannot_be_started_is_an_error_not_a_hang() {
         args: vec![],
         env: vec![],
         default_model: None,
+        in_auto: InAuto::AsksNothing,
     };
     let core = core_with(&fx, missing).await;
     let options = SessionOptions {
@@ -2515,6 +2517,132 @@ async fn a_cursor_plan_carried_out_at_once_is_not_asked_for_again() {
         !words.iter().any(|said| said.contains("Carry it out")),
         "{rest:?}"
     );
+}
+
+/// Sends session `id` a command to run, and checks that its agent asks about it, and runs it only
+/// once that is allowed.
+async fn asks_before_it_runs(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    core.session_send(id, "run: ls").expect("sends");
+    let (before, asked) = until_asked(bus, id).await;
+    let AgentEvent::PermissionRequest {
+        request_id, input, ..
+    } = &asked
+    else {
+        panic!("not a request: {asked:?}");
+    };
+    assert_eq!(input, &json!({ "command": "ls" }));
+    assert!(!ran(&before), "{before:?}");
+    let status = core.session(id).expect("exists").status;
+    assert_eq!(status, SessionStatus::Waiting);
+    core.session_allow(id, request_id).expect("sends");
+    let rest = turn(bus, id).await;
+    assert!(ran(&rest), "{rest:?}");
+}
+
+/// Whether the command of `run:` ran.
+fn ran(events: &[AgentEvent]) -> bool {
+    let done =
+        |event: &AgentEvent| matches!(event, AgentEvent::ToolResult { is_error, .. } if !is_error);
+    events.iter().any(done) || events.contains(&text("ran it"))
+}
+
+/// Swarmed counts Cursor among the agents that ask in Auto (`agent_setup.rs`), and lets a paired
+/// device choose it there for that.
+#[tokio::test]
+async fn cursor_asks_before_a_command_in_auto_as_in_ask() {
+    for supervision in [Supervision::Auto, Supervision::Ask] {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], supervision).await;
+        asks_before_it_runs(&core, &mut bus, id).await;
+    }
+}
+
+#[tokio::test]
+async fn cursor_asks_before_a_command_once_its_plan_is_approved_too() {
+    for goes_on_in in [Supervision::Auto, Supervision::Ask] {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+        let settings = Settings {
+            default_supervision: goes_on_in,
+            ..core.settings().expect("reads")
+        };
+        core.set_settings(&settings).expect("saves");
+        core.session_send(id, "make a plan").expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let request = plan_request(&before, &asked);
+        core.session_allow(id, &request).expect("sends");
+        turn(&mut bus, id).await;
+        let session = core.session(id).expect("exists");
+        assert_eq!(session.supervision, goes_on_in);
+        asks_before_it_runs(&core, &mut bus, id).await;
+    }
+}
+
+/// The modes an agent reports where none is one Swarmed takes for Auto: none at all, and two of
+/// other names.
+const WITHOUT_ITS_MODE: [&[(&str, &str)]; 2] = [&[], &[("FAKE_ACP_MODES", "build,yolo")]];
+
+/// A session under `supervision` on the scripted agent with these settings, known to ask in Auto
+/// or not.
+async fn known_as(
+    fx: &common::Fixture,
+    in_auto: InAuto,
+    env: &[(&str, &str)],
+    supervision: Supervision,
+) -> (Core, Receiver<SessionEvent>, i64) {
+    let agent = AcpBackend {
+        in_auto,
+        ..scripted_agent(env)
+    };
+    let core = core_with(fx, agent).await;
+    let bus = core.subscribe();
+    let id = started(&core, supervision);
+    (core, bus, id)
+}
+
+/// Sends session `id` a command to run, and checks that it runs with nobody asked.
+async fn runs_unasked(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    core.session_send(id, "run: ls").expect("sends");
+    let events = turn(bus, id).await;
+    let asks = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+    assert!(!events.iter().any(asks), "{events:?}");
+    assert!(ran(&events), "{events:?}");
+}
+
+/// A later version can name its modes differently: it is asked about then, not allowed everything.
+#[tokio::test]
+async fn an_agent_known_to_ask_in_auto_is_asked_about_with_no_modes_at_all() {
+    let fx = fixture();
+    let [none, _] = WITHOUT_ITS_MODE;
+    let (core, mut bus, id) = known_as(&fx, InAuto::Asks, none, Supervision::Auto).await;
+    asks_before_it_runs(&core, &mut bus, id).await;
+}
+
+#[tokio::test]
+async fn an_agent_known_to_ask_in_auto_is_asked_about_with_modes_of_other_names() {
+    let fx = fixture();
+    let [_, others] = WITHOUT_ITS_MODE;
+    let (core, mut bus, id) = known_as(&fx, InAuto::Asks, others, Supervision::Auto).await;
+    asks_before_it_runs(&core, &mut bus, id).await;
+}
+
+#[tokio::test]
+async fn an_agent_not_known_to_ask_in_auto_is_allowed_all_there_without_a_mode_for_it() {
+    for modes in WITHOUT_ITS_MODE {
+        let fx = fixture();
+        let not_known = InAuto::AsksNothing;
+        let (core, mut bus, id) = known_as(&fx, not_known, modes, Supervision::Auto).await;
+        runs_unasked(&core, &mut bus, id).await;
+    }
+}
+
+#[tokio::test]
+async fn never_asking_holds_for_an_agent_known_to_ask_in_auto_too() {
+    for modes in WITHOUT_ITS_MODE {
+        let fx = fixture();
+        let (core, mut bus, id) = known_as(&fx, InAuto::Asks, modes, Supervision::Bypass).await;
+        runs_unasked(&core, &mut bus, id).await;
+    }
 }
 
 #[tokio::test]

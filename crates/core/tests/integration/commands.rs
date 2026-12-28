@@ -2,11 +2,12 @@
 //! fake agent, which stands in for Claude Code.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Asked, Auth, Effort};
 use swarmed_core::{
-    Attached, CommandKind, Core, Error, NewTaskOptions, Session, SessionOptions, SessionStatus,
-    hooks,
+    Attached, CHATS, CommandKind, Core, Error, FirstSession, NewTaskOptions, Session,
+    SessionOptions, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -423,6 +424,64 @@ async fn config_asks_about_claude_codes_settings_and_tells_it_only_what_changes(
     .expect("sends");
     turn(&mut bus, session.id).await;
     assert_eq!(said(&core, session.id).len(), 2);
+}
+
+/// Asserts that a message was refused as one that sets what an agent may do without asking.
+#[track_caller]
+fn left_to_the_mode_menu<T: std::fmt::Debug>(refused: Result<T, Error>) {
+    let said = refused.expect_err("refused").to_string();
+    assert!(said.contains(" is not sent. "), "{said}");
+    assert!(said.contains("chosen in the session's mode menu"), "{said}");
+}
+
+#[tokio::test]
+async fn a_config_that_sets_the_permission_mode_is_refused_on_every_way_to_the_agent() {
+    let fx = fixture();
+    let (core, session) = core_with_session(&fx).await;
+    let core = Arc::new(core);
+    let id = session.id;
+    let none = Attached::default();
+    let mut bus = core.subscribe();
+    // Typed, for now or for later, by either name of the command, alone or behind another pair.
+    let typed = "/settings thinking=false permissionMode=dontAsk";
+    left_to_the_mode_menu(core.session_message(id, typed, &none, Auth::Subscription));
+    left_to_the_mode_menu(core.session_message_now(id, typed, &none, Auth::Subscription));
+    left_to_the_mode_menu(core.session_enqueue_message(id, typed, &none));
+    let waiting = core.session_enqueue(id, "hello").expect("waits");
+    left_to_the_mode_menu(core.session_queue_edit(id, waiting[0].id, typed));
+    let waiting = core.session_queue(id).expect("reads");
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].text, "hello");
+
+    // As further pairs in an answer to what `/config` asks, which stays open.
+    core.session_message(id, "/config", &none, Auth::Subscription)
+        .expect("asks");
+    let (request_id, questions) = asked(&mut bus).await;
+    let style = questions.last().expect("asks").question.as_str();
+    let answer = |answer: &str| {
+        let answers = answers(&[(style, answer)]);
+        core.session_command_answer(id, &request_id, Some(answers), Auth::Subscription)
+    };
+    left_to_the_mode_menu(answer("Concise permissionMode=auto"));
+    assert_eq!(core.running_sessions(), [0_i64; 0]);
+    assert_eq!(said(&core, id), [""; 0]);
+    answer("Concise").expect("is passed on");
+    turn(&mut bus, id).await;
+    assert_eq!(said(&core, id)[0], "/config outputStyle=Concise");
+
+    // In a running session too, and as the first message of a task, which is not made then.
+    left_to_the_mode_menu(core.session_send(id, typed));
+    for project in ["demo", CHATS] {
+        let first = FirstSession {
+            prompt: typed.to_owned(),
+            ..FirstSession::default()
+        };
+        let options = NewTaskOptions::default();
+        let sink = &hooks::discard;
+        let started = core.task_start(project, "two", options, first, Auth::Subscription, sink);
+        left_to_the_mode_menu(started.await.map(|(started, _)| started));
+        assert!(core.task(project, "two").is_err());
+    }
 }
 
 #[tokio::test]

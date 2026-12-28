@@ -168,8 +168,7 @@ export type LinkDown = LinkCause | "connecting";
  * milliseconds since 1970, and whether it is being tried right now or waits for its next try.
  */
 export type LinkStanding =
-    | { up: true }
-    | { up: false; kind: LinkDown; since: number; trying: boolean };
+    { up: true } | { up: false; kind: LinkDown; since: number; trying: boolean };
 
 /** A link that is up, as the app's own windows always have. */
 export const LINK_UP: LinkStanding = { up: true };

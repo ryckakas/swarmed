@@ -52,6 +52,12 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    # The CodeQL action's steps are a dependency each, but refuse to run at different versions: apart,
+    # each one's pull request fails for want of the other.
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
 
   # The phone app: its libraries, Gradle's plugins and Gradle itself, all in one pull request.
   # Dependabot renews Gradle's own checksum, but cannot renew those of the libraries and plugins

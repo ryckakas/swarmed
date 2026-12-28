@@ -38,7 +38,7 @@ In the data directory:
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes, whether it was last started in the [Device pane](#the-device-pane) or a window, and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
-| `run/` | stacks' logs and what Swarmed is running |
+| `run/` | stacks' logs and what Swarmed is running; `run/shell-path.log` says when your shell was slow to say its `PATH`, or did not: see [Your shell's `PATH`](#your-shells-path) |
 
 The app and the `swarmed` command write these. The TOML and JSON files may be edited by hand
 as well, and so may `style.css`, whose change the window asks about before applying it.
@@ -74,6 +74,19 @@ file as it is.
 
 Whether the built-in repolore is turned on is kept in `swarmed.db`, not in `settings.toml`, so
 that a Swarmed older than the built-in has no key it does not know to name.
+
+### Your shell's `PATH`
+
+An app opened from the Finder, the Dock or at login gets the system's short `PATH`, without what
+your shell adds to it. So Swarmed asks your shell for its `PATH` as it starts, and gives that to
+agents, hooks and stacks.
+
+If the shell takes longer than 8 seconds, as it can right after the Mac started, Swarmed opens
+without waiting any longer and goes on asking. What it starts before the answer comes gets the
+system's `PATH` and the folders `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
+`~/.opencode/bin` and `~/.grok/bin`; what it starts afterwards gets your shell's. An agent that
+runs already keeps the `PATH` it was started with. If no answer comes at all, that stays so until
+you start Swarmed again. `run/shell-path.log` in the data directory says when either happened.
 
 ### What Swarmed cannot understand
 
@@ -1812,6 +1825,8 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - permission requests and questions, answered there;
 - stopping a turn;
 - starting a task, a session or a chat;
+- changing a session's model and its [supervision](coding-agents.md#supervision), but for a mode in
+  which its agent asks nothing: that is [chosen on the Mac alone](#what-stays-on-the-mac);
 - finding a repository, a task or a session by name, and a session by what was said in it;
 - reading what a task changed, in the Changes tab of its panel or, on a phone, beside its
   conversation: the whole task's changes or [one turn's](#what-a-turn-changed), a group's task's by
@@ -2004,6 +2019,18 @@ What cannot be undone stays there: deleting a session, whose conversation is gon
 removing a task, with its worktree. Closing a session and putting a task away delete neither, so a
 paired device can do those. A task or a repository is pinned and unpinned on the Mac too, and a
 session from either.
+
+A mode in which an agent asks nothing is chosen there alone, whichever way
+[Terminals and the task's browser](#terminals-and-the-tasks-browser) is: Bypass on every agent, and
+Auto on OpenCode, Grok Build, Antigravity and an agent you set up by hand
+([Supervision](coding-agents.md#supervision)). A paired device can neither start a session in one nor
+put one in it, nor accept a schedule or a watch an agent proposes whose sessions would start in one:
+that proposal waits for you on the Mac. If your `default_supervision` is one for the agent you pick,
+what you start from a device starts in Ask, as the page shows before you start it, and a plan you
+approve there goes on in Ask. A session you set to one on the Mac stays in it, named "Never ask (set
+only on the Mac)" or "Auto mode (set only on the Mac)" in a paired browser's full window. You can
+have it ask from there, but not put it back. What this does not keep anyone from is in
+[SECURITY.md](../SECURITY.md#remote-access).
 
 What would show the Mac's screen, run a program there, or hand on something only you see on the Mac
 stays there too: opening a view, an image or a changed file on the Mac, installing a browser for the
@@ -2376,8 +2403,9 @@ the phone's own store for keys does not work for it any more.
 What [a paired browser](#what-a-paired-device-can-do) can do while
 [Terminals and the task's browser](#terminals-and-the-tasks-browser) is off: read every
 conversation, send messages, start tasks and sessions, answer what agents ask and allow what they
-want to run, and change how much a session may do without asking. So whoever holds the phone
-unlocked can have an agent run commands on this Mac.
+want to run, and change how much a session may do without asking, but for
+[a mode in which it asks nothing](#what-stays-on-the-mac). So whoever holds the phone unlocked can
+have an agent run commands on this Mac.
 
 **That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
@@ -2591,7 +2619,7 @@ kept, and shown by its value.
 | --- | --- | --- |
 | `editor` | `code` | the command that opens a folder in your editor |
 | `terminal_app` | `Terminal` | the application "Open in Terminal" uses |
-| `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings |
+| `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings. For what a paired device starts, and for a plan approved from one, `bypass` counts as `ask`, and so does `auto` on an agent that asks nothing in it (see [What stays on the Mac](#what-stays-on-the-mac)) |
 | `max_workers` | `6` | how many open sessions may work for one session, from 1 to 20, before its agent starts no more until one is closed; see [How many may work for one](coding-agents.md#how-many-may-work-for-one). Shown as Workers per session. Agents cannot change it. A number out of range is read as `6` and named as a problem |
 | `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, and the mode an architect's, a planner's and a reviewer's start in (plan mode, plan mode and Auto unless set), as a table per role (below); see [A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode). Shown as Role defaults. Agents cannot change it |
 | `architect_decides` | `true` | whether an architect answers for you what the sessions that work for it ask (plans, permissions, questions) and merges their pull requests; see [An architect decides for you](coding-agents.md#an-architect-decides-for-you). Shown as Architects decide for you. Agents cannot change it |

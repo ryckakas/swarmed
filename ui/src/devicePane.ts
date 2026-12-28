@@ -310,12 +310,7 @@ export function leftOutNote(text: string): string | null {
 
 /** The emulator's buttons, by the key the core takes for each, in the order the pane has them. */
 export type DeviceButtonKey =
-    | "Power"
-    | "AudioVolumeUp"
-    | "AudioVolumeDown"
-    | "GoBack"
-    | "GoHome"
-    | "AppSwitch";
+    "Power" | "AudioVolumeUp" | "AudioVolumeDown" | "GoBack" | "GoHome" | "AppSwitch";
 
 /** What each of the emulator's buttons is called, on its button in the pane. */
 export const DEVICE_BUTTONS: Record<DeviceButtonKey, string> = {

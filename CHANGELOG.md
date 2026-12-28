@@ -146,6 +146,17 @@ notice adds its line under Unreleased.
   your conversations compressed: opening Swarmed on a phone takes about 0.7 MB instead of 2.4 MB,
   and a long conversation comes to about a third of its size. What your agents do while you watch
   is still sent the moment it happens.
+- **A mode in which an agent asks nothing is chosen on the Mac alone.** That is Bypass, and Auto on
+  OpenCode, Grok Build, Antigravity and agents you set up by hand. From a paired browser, a session
+  can no longer be started in one or put in one, and a schedule or a watch that starts such sessions
+  can no longer be accepted. Where your default is one, what you start from there starts in Ask, and
+  a plan you approve there goes on in Ask. A session you set to one on the Mac stays in it. See
+  [What stays on the Mac](docs/configuration.md#what-stays-on-the-mac), and
+  [SECURITY.md](SECURITY.md#remote-access) for what this does not keep anyone from.
+- **`/config permissionMode=…` is no longer sent to Claude Code.** Some versions of it wrote that
+  mode into your own settings, for every Claude Code session after, also outside Swarmed. What an
+  agent may do without asking is chosen in the session's mode menu. Every other setting goes through
+  `/config` as before.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
   reach it from any network. The app is not released and cannot pair yet, and this code is off: it
   connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
@@ -169,6 +180,11 @@ notice adds its line under Unreleased.
 - **The cards on your phone's Waiting tab are as high as your text size needs, from the start.** With
   larger text set on the Mac, a card could keep the height for normal text as the page opened: what
   the agent asked was cut off, and Allow and Deny were only to be found by scrolling in the card.
+- **Changing a session's model or effort no longer undoes a change of its mode made at the same
+  moment.** Sent just as you chose another mode for the session, or fast mode, `/model` and `/effort`
+  could put the old choice back. They now change the model or the effort alone.
+- **Auto mode keeps showing you what Cursor and Codex ask for,** even if a later version of theirs
+  names its modes differently. Before, Swarmed would have allowed everything unasked.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.
@@ -207,6 +223,11 @@ notice adds its line under Unreleased.
   full, all your settings were lost. The file now changes in one step, and if it cannot be saved, it
   stays as it was. So do the files of your agents, MCP servers, actions and saved prompts, of the
   skills you keep back, of your custom layout and the terminal, and `style.css`.
+- **Agents find `gh`, `npx` and your other tools also when Swarmed opens as you log in.** Right after
+  the Mac started, your shell could take longer to say its `PATH` than Swarmed waited, and until you
+  opened Swarmed again no agent found what Homebrew or a version manager installed. Swarmed now goes
+  on asking, and agents get the usual install folders until your shell has answered. See
+  [Your shell's `PATH`](docs/configuration.md#your-shells-path).
 
 ## [0.4.40] - 2026-12-25
 

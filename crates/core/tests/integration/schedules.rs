@@ -939,6 +939,42 @@ async fn a_new_session_that_cannot_start_pauses_its_schedule_and_leaves_no_sessi
 }
 
 #[tokio::test]
+async fn a_schedule_never_sets_claude_codes_permission_mode_nor_holds_up_a_queue_with_it() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let (_, task) = core.task("demo", "one").expect("there");
+    let id = new_session(&core).id;
+    let prompt = "/config permissionMode=dontAsk";
+    let said_of = |id: i64| core.schedule(id).expect("kept").last.expect("ran");
+
+    let into = added(&core, &into_session(id, prompt, hourly()));
+    due_at(&fx, into.id, now());
+    core.schedules_due().await.expect("runs");
+    let said = said_of(into.id);
+    assert!(said.contains("/config is not sent"), "{said}");
+    assert_eq!(core.session_queue(id).expect("reads"), []);
+    assert_eq!(core.running_sessions(), [0_i64; 0]);
+
+    let starts = NewSchedule {
+        prompt: prompt.to_string(),
+        rule: hourly(),
+        target: ScheduleTarget::NewSession {
+            task_id: task.id,
+            start: plain_setup(),
+        },
+        images: Vec::new(),
+    };
+    let starts = added(&core, &starts);
+    due_at(&fx, starts.id, now());
+    core.schedules_due().await.expect("runs");
+    let said = said_of(starts.id);
+    assert!(said.contains("/config is not sent"), "{said}");
+    let paused = core.schedule(starts.id).expect("kept").paused_kind;
+    assert_eq!(paused, Some(PausedKind::StartFailed));
+    assert_eq!(core.sessions("demo", "one").expect("lists").len(), 1);
+}
+
+#[tokio::test]
 async fn a_schedule_into_a_removed_task_pauses_and_keeps_its_run() {
     let fx = fixture();
     let core = house(&fx).await;
