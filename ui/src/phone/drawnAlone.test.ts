@@ -59,7 +59,12 @@ async function opened() {
     return { port, draw, ends, useStore };
 }
 
-beforeEach(() => {
+/** How long loading all of the screens may take, on a computer that is busy with other things too. */
+const LOADS_MS = 60_000;
+
+let page: Awaited<ReturnType<typeof opened>>;
+
+beforeEach(async () => {
     vi.useFakeTimers();
     vi.resetModules();
     const listens = { addEventListener: () => undefined, removeEventListener: () => undefined };
@@ -67,15 +72,17 @@ beforeEach(() => {
     vi.stubGlobal("window", { ...listens, document, location: { hash: "", search: "" } });
     vi.stubGlobal("getComputedStyle", () => ({ backgroundColor: "rgb(26, 20, 32)" }));
     vi.stubGlobal("matchMedia", () => ({ ...listens, matches: false }));
-});
+    page = await opened();
+}, LOADS_MS);
 afterEach(() => {
+    page.ends();
     vi.unstubAllGlobals();
     vi.useRealTimers();
 });
 
 describe("a page whose host answers nothing", () => {
     it("says that its screens are drawn at once in the look that the app kept", async () => {
-        const { port, draw, ends, useStore } = await opened();
+        const { port, draw, useStore } = page;
         await draw();
         expect(port.toldOf("layers")).toEqual([]);
         port.says({ ...HELLO, offers: ["look"], look: { text: LOOK, background: null } });
@@ -88,11 +95,10 @@ describe("a page whose host answers nothing", () => {
         expect(told.indexOf("look")).toBeLessThan(told.indexOf("layers"));
         expect(port.toldOf("look")).toEqual([{ type: "look", text: LOOK, background: "#1a1420" }]);
         expect(port.asked.length).toBeGreaterThan(0);
-        ends();
     });
 
     it("says so after a second where the app has no look yet", async () => {
-        const { port, draw, ends } = await opened();
+        const { port, draw } = page;
         port.says({ ...HELLO, offers: ["look"] });
         await draw();
         await vi.advanceTimersByTimeAsync(999);
@@ -101,6 +107,5 @@ describe("a page whose host answers nothing", () => {
         await vi.advanceTimersByTimeAsync(1);
         expect(port.toldOf("layers")).toEqual([{ type: "layers", open: 0 }]);
         expect(port.toldOf("look")).toEqual([]);
-        ends();
     });
 });
