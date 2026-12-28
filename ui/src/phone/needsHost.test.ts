@@ -49,7 +49,7 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./FileLines.tsx": [2, "picks a line, or shows the newer diff, which is read already"],
     "./FilePage.tsx": [1, "closes the file"],
     "./Folds.tsx": [2, "folds what is under a name, or what is put aside"],
-    "./LinkLine.tsx": [1, "tries the link itself"],
+    "./LinkLine.tsx": [2, "tries the link itself, or has the phone app show its own screen"],
     "./Menu.tsx": [2, "opens a sheet, and in it the full window"],
     "./MessageBox.tsx": [1, "puts the agent's suggestion into the box, to be sent from there"],
     "./Needs.tsx": [1, "closes what lies over the conversation, to what the agent asks"],

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK_UP, type LinkStanding } from "../api/client";
+import { LINK_UP, type LinkDown, type LinkStanding } from "../api/client";
 import { awaySaid, type Line, lineAfter, lineOnceDown, NO_LINE, SAID_AFTER } from "./linkSaid";
 import { onceSeenFor } from "./useBackInView";
 
-const at = (kind: "offline" | "silent", since: number, trying = false) =>
+const at = (kind: LinkDown, since: number, trying = false) =>
     ({ up: false, kind, since, trying }) as const;
 const DOWN = at("silent", 1000);
 
@@ -103,6 +103,13 @@ describe("why the Mac cannot be reached", () => {
         expect(awaySaid(at("silent", since), now)).toMatch(
             /^No answer from the Mac since .*02.*\.$/,
         );
+    });
+
+    it("is what the phone app found out, and nothing of the Mac before anybody asked it", () => {
+        const said = (kind: LinkDown) => awaySaid(at(kind, since), now);
+        expect(said("connecting")).toBe("Connecting to the Mac.");
+        expect(said("no-relay")).toBe("The phone reaches no relay.");
+        expect(said("app-too-old")).toBe("This app is too old for the relay. Update it.");
     });
 
     it("is the Mac for a cause this page does not know yet", () => {

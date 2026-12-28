@@ -124,8 +124,28 @@
     grid-area: 1 / 1;
 }
 
-.phone-link[data-says="back"] :is(.phone-link-away, .try-again) {
+.phone-link-room,
+.phone-link[data-says="back"] :is(.phone-link-away, .phone-link-ways) {
     visibility: hidden;
+}
+
+.phone-link-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+}
+
+/* Beside two buttons the words would be a narrow column: on a phone held upright they stand over them. */
+.phone-link:has(.phone-link-app) .phone-link-said {
+    flex-basis: min(100%, 20rem);
+}
+
+/* Trying again is what mostly helps: the way to the app's own screen is quieter beside it. */
+.phone-link-app {
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
 }
 
 /* The height it never gives to what is above it: lower than that, only what is typed has room. */

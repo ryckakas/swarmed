@@ -1,7 +1,7 @@
 import {
     AnswerLost,
     type Api,
-    type LinkCause,
+    type LinkDown,
     LinkError,
     NotSent,
     ON_THE_MAC,
@@ -124,9 +124,14 @@ export interface Transport {
     limits?: Partial<LinkLimits>;
     /**
      * What this device knows by itself of why the Mac is out of reach, such as having no network;
-     * `null` for nothing. Asked only once it is.
+     * `null` for nothing. Asked only once it is, unless this `holdsLink`.
      */
-    cause?(): LinkCause | null;
+    cause?(): LinkDown | null;
+    /**
+     * Whether the link that `fetch` goes over is held here, as in the phone app, which knows at once
+     * why it has none. A browser only knows of its network, without which a Mac still reaches itself.
+     */
+    holdsLink?: boolean;
     /** Calls `listener` whenever the page comes back into view and the network changes. */
     onDoubt?(listener: () => void): Unsubscribe;
     /** Ends everything: no more tries at the events. */
@@ -529,7 +534,7 @@ class Link implements Host {
         this.limits = { ...LIMITS, ...transport.limits };
         this.keeper = new LinkKeeper(
             this,
-            new Standing(() => transport.cause?.() ?? null),
+            new Standing(() => transport.cause?.() ?? null, transport.holdsLink),
             this.limits,
             transport.retryIn ?? backoff,
             transport.signal,

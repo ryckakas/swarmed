@@ -1,7 +1,8 @@
-import type { Api, AppHost, PhoneApp } from "./client";
+import type { Api, AppHost, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
 // one that brings nothing beyond the link to its host, which it calls "Studio": no photos, no views.
+// It does show its own screen where the page asks for that, which only `pressBack()` tells here.
 //
 // - `?remote&app`: the listing is there at once.
 // - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
@@ -9,7 +10,7 @@ import type { Api, AppHost, PhoneApp } from "./client";
 //   before the listing came.
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
-// one on top; with none the app itself would close.
+// one on top; with none the app itself would close. The app's own screen lies over them all.
 
 const HOST: AppHost = { name: "Studio", colour: "blue" };
 
@@ -21,6 +22,8 @@ const LISTED = 6000;
 export class MockApp implements PhoneApp {
     private greeted: boolean;
     private open = 0;
+    /** Whether its own screen would be over the page. */
+    private own = false;
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
 
@@ -31,7 +34,7 @@ export class MockApp implements PhoneApp {
         }
     }
 
-    offers = () => false;
+    offers = (offer: AppOffer) => offer === "own-screen" && this.greeted;
 
     said = () => this.greeted;
 
@@ -51,9 +54,17 @@ export class MockApp implements PhoneApp {
         return () => this.backs.delete(listener);
     };
 
+    showOwnScreen = () => {
+        this.own = true;
+    };
+
     /** The phone's Back, which the app keeps to itself while no layer is open. */
     pressBack = (): string => {
-        const { open } = this;
+        const { open, own } = this;
+        if (own) {
+            this.own = false;
+            return "The app's own screen was over the page: it closes.";
+        }
         if (open === 0) {
             return "Nothing is open: the app closes.";
         }

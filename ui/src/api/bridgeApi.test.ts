@@ -195,6 +195,43 @@ describe("a page in the phone app", () => {
     });
 });
 
+describe("a link that the app has just lost", () => {
+    /** What the page's link is from the first moment on, each time that changes. */
+    async function lost(...standings: object[]) {
+        const { app, host, remote } = await linked();
+        app.says({ type: "standing", up: true });
+        const kinds: string[] = [];
+        remote.onStanding(() => {
+            const now = remote.standing();
+            const kind = now.up ? "up" : now.kind;
+            if (kinds.at(-1) !== kind) {
+                kinds.push(kind);
+            }
+        });
+        // Asks wait for a link in the app, as the host's events do.
+        host[""] = undefined;
+        for (const standing of standings) {
+            app.says({ type: "standing", up: false, ...standing });
+            await later();
+        }
+        delete host[""];
+        app.says({ type: "standing", up: true });
+        await vi.waitFor(() => expect(remote.standing()).toEqual({ up: true }));
+        return kinds;
+    }
+
+    it("is only being made, until the app says more, and never reads as no answer", async () => {
+        expect(await lost({})).toEqual(["connecting", "up"]);
+        expect(await lost({ cause: "offline" }, {})).toEqual(["offline", "connecting", "up"]);
+        expect(await lost({}, { cause: "no-relay" })).toEqual([
+            "connecting",
+            "no-relay",
+            "connecting",
+            "up",
+        ]);
+    });
+});
+
 describe("a press in the phone app", () => {
     const SENT = "/api/call/session_send";
 

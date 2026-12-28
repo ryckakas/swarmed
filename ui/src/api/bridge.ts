@@ -7,7 +7,7 @@ import {
     type Unread,
     written,
 } from "./bridgeMessages";
-import type { AppOffer, LinkCause, PhoneApp, Unsubscribe } from "./client";
+import type { AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
 
@@ -52,8 +52,11 @@ export interface PageAround {
     onShown(listener: () => void): Unsubscribe;
 }
 
-/** What each offer of the app brings the user, for an app that does not have it yet: a few words. */
-const BRINGS: Record<AppOffer, string> = {
+/**
+ * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
+ * its own screen, which every app shows when it has to: only the way there from the page is new.
+ */
+const BRINGS: Partial<Record<AppOffer, string>> = {
     views: "Agents' views and MCP apps",
     photos: "Photos in a message",
 };
@@ -305,6 +308,11 @@ class Bridge implements Carrier {
             this.sayLayers();
         },
         onBack: (listener) => added(this.backListeners, listener),
+        showOwnScreen: () => {
+            if (this.app.offers("own-screen")) {
+                this.say({ type: "own-screen" });
+            }
+        },
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -362,10 +370,10 @@ class Bridge implements Carrier {
     }
 
     private sayNewer() {
-        const offers = Object.keys(BRINGS) as AppOffer[];
-        const missing = offers.filter((offer) => !this.app.offers(offer));
+        const all = Object.entries(BRINGS) as [AppOffer, string][];
+        const missing = all.filter(([offer]) => !this.app.offers(offer));
         if (missing.length > 0) {
-            this.say({ type: "newer", text: missing.map((offer) => BRINGS[offer]).join("\n") });
+            this.say({ type: "newer", text: missing.map(([, brings]) => brings).join("\n") });
         }
     }
 
@@ -414,9 +422,12 @@ class Bridge implements Carrier {
         }
     }
 
-    cause(): LinkCause | null {
-        // Any other cause is what the link says by itself of a host that does not answer.
-        return causeOf(this.standing) === "offline" ? "offline" : null;
+    /**
+     * What the page's link is while it is down. With the app's own link up it is only being made
+     * too, over that one: where the host does not answer on it, the app gives it up and says so.
+     */
+    cause(): LinkDown {
+        return causeOf(this.standing) ?? "connecting";
     }
 
     /** The first the app says of its link is how it stands, and no change. */
@@ -473,6 +484,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
             };
         },
         onUiChanged: (listener) => bridge.onUiChanged(listener),
+        holdsLink: true,
         findsOut: true,
         app: bridge.app,
     };

@@ -110,7 +110,8 @@ any width.
   itself: whether the device has a network and the page is in view is asked in `browserTransport`
   (`api/http.ts`) alone, and the phone app brings a `Transport` of its own. A new cause is one more
   `LinkCause` with its words in `awaySaid` (`phone/linkSaid.ts`); one without words reads as the Mac
-  not answering.
+  not answering. The words say no more than is known: a link that is only being made says that, and
+  not that the Mac does not answer.
 - **What needs the Mac is off while that is away**, by `NeedsHost` (`components/NeedsHost.tsx`).
   `Request` and `Sheet` have it round what they hold, so a new kind of request or a new sheet has
   to do nothing; a sheet that needs no Mac says `local`. A button anywhere else goes into one, or
@@ -346,7 +347,8 @@ it. The README's screenshot and GIF are of this sample data, never of anyone's r
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
-them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while.
+them without the Mac, with `&app` also `connecting`, `no-relay` and `app-too-old`, and the words in
+`ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
 seconds; `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What
 gives way to the on-screen keyboard shows as the page is made lower with a field focused: from 770

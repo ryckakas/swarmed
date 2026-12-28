@@ -27,6 +27,13 @@ export function useOffered(offer: AppOffer): boolean {
     return useOfApp(() => api.remote?.app?.offers(offer) ?? true);
 }
 
+/** Has the phone app show its own screen over the page; `null` where there is none to be had. */
+export function useOwnScreen(): (() => void) | null {
+    const offered = useOffered("own-screen");
+    const app = api.remote?.app;
+    return offered && app !== undefined ? app.showOwnScreen : null;
+}
+
 /** The host this page is of, as the user named it in the phone app; `null` where that named none. */
 export function useAppHost(): AppHost | null {
     return useOfApp(() => api.remote?.app?.host() ?? null);

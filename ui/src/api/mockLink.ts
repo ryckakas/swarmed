@@ -1,7 +1,7 @@
 import {
     AnswerLost,
     LINK_UP,
-    type LinkCause,
+    type LinkDown,
     LinkError,
     type LinkStanding,
     NotSent,
@@ -14,7 +14,8 @@ import { type Came, isPress, settledBy } from "./presses";
 //
 // With `?remote&link=silent` the Mac goes silent a few seconds after the page was opened, and with
 // `?remote&link=offline` the phone has no network from then on, for good either way: Try again
-// tries, and finds nothing. A few words sent in any session there lose it for a while (`LOSE`),
+// tries, and finds nothing. What only the phone app knows of its link goes the same way, with
+// `connecting`, `no-relay` and `app-too-old` (`?remote&app&link=no-relay`). A few words sent in any session there lose it for a while (`LOSE`),
 // after which everything is read again, as after a real loss:
 //
 // - `drop link`: once the turn ended, for ten seconds, in which nothing gets through.
@@ -32,6 +33,9 @@ const OPENED_FOR = 3000;
 /** How long a link lost by a word stays so, and how long a try at it takes. */
 const LOST_FOR = 10_000;
 const TRY = 1500;
+
+/** How the address can have the link lost, by the word for it there. */
+const KINDS: readonly LinkDown[] = ["connecting", "offline", "no-relay", "app-too-old", "silent"];
 
 /** What becomes of the next thing pressed, and what the Mac can say of it afterwards. */
 interface Loses {
@@ -93,8 +97,9 @@ export class MockLink {
 
     /** Loses it for good a little after the page was opened, where the address says so. */
     opened(search: string) {
-        const kind = new URLSearchParams(search).get("link");
-        if (kind === "offline" || kind === "silent") {
+        const asked = new URLSearchParams(search).get("link");
+        const kind = KINDS.find((one) => one === asked);
+        if (kind !== undefined) {
             setTimeout(() => {
                 this.gone = true;
                 this.down(kind);
@@ -165,7 +170,7 @@ export class MockLink {
         this.timer = setTimeout(() => this.attempt(), LOST_FOR);
     }
 
-    private down(kind: LinkCause) {
+    private down(kind: LinkDown) {
         this.say({ up: false, kind, since: Date.now(), trying: false });
     }
 

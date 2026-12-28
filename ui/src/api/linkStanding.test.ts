@@ -127,6 +127,17 @@ describe("how the link stands", () => {
         standing.down({ trying: true, proven: true });
         expect(standing.now()).toMatchObject({ kind: "silent" });
     });
+
+    it("names it at once where the link is held on this device, also while it is asked about", () => {
+        for (const speaks of [
+            (standing: Standing) => standing.asked(),
+            (standing: Standing) => standing.down({ trying: true, proven: false }),
+        ]) {
+            const standing = new Standing(() => "connecting", true);
+            speaks(standing);
+            expect(standing.now()).toMatchObject({ up: false, kind: "connecting" });
+        }
+    });
 });
 
 describe("a try asked for by hand", () => {
